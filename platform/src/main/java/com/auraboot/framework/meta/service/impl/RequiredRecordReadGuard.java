@@ -280,6 +280,9 @@ public class RequiredRecordReadGuard {
                     // Hidden candidates retain their original semantics, but an observed denial
                     // cannot leave an earlier canonical witness usable by this or a parent operation.
                     invalidateCanonicalRead();
+                    if(LOG.isDebugEnabled()) LOG.debug("Required-read candidate refused model={} type={} locations={}",modelCode,
+                            denied.getClass().getSimpleName(),java.util.Arrays.stream(denied.getStackTrace()).limit(6)
+                                    .map(StackTraceElement::toString).toList());
                 }
                 finally { current.get().terminals.clear(); }
             }
@@ -301,7 +304,11 @@ public class RequiredRecordReadGuard {
         }
         var actor=new Actor(MetaContext.getCurrentTenantId(),MetaContext.getCurrentUserId(),MetaContext.getCurrentMemberId(),
                 null, BusinessResourceReadScope.identity());
-        if(actor.tenant()==null || actor.tenant()<=0 || actor.user()==null || actor.user()<=0 || actor.member()==null || actor.member()<=0) throw denied();
+        if(actor.tenant()==null || actor.tenant()<=0 || actor.user()==null || actor.user()<=0 || actor.member()==null || actor.member()<=0) {
+            LOG.debug("Required-read refusal category=actor-validity tenantPresent={} userPresent={} memberPresent={}",
+                    actor.tenant()!=null && actor.tenant()>0,actor.user()!=null && actor.user()>0,actor.member()!=null && actor.member()>0);
+            throw denied();
+        }
         return actor;
     }
     private static AccessDeniedException denied() { return new AccessDeniedException("All required records must remain readable by the current actor"); }
