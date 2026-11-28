@@ -81,6 +81,33 @@ class CommandRecordActionScopeAccessorFactoryTest {
         var holder = new ConnectionHolder(connection); holder.setSynchronizedWithTransaction(true);
         TransactionSynchronizationManager.bindResource(source, holder);
     }
+    @Test void currentReadsNeverBorrowAnAmbientCommandPermitAndRestoreItAfterSuccess() {
+        when(data.getById("parent","parent-1")).thenAnswer(call->{
+            assertFalse(MetaContext.hasCommandPermitScope(),"Current read checks must evaluate ordinary row and Rule Center policy");
+            return row;
+        });
+        try(var scope=factory.forInvocation(context)) {
+            MetaContext.runWithCommandPermitScope("ALL",()->{
+                assertTrue(scope.accessor().permits("parent","parent-1","read"));
+                assertTrue(MetaContext.hasCommandPermitScopeFor("parent"));
+            });
+        }
+        assertFalse(MetaContext.hasCommandPermitScope());
+    }
+    @Test void currentReadRefusalRestoresTheAmbientCommandPermitWithoutGrantingTheRecord() {
+        when(data.getById("parent","parent-1")).thenAnswer(call->{
+            assertFalse(MetaContext.hasCommandPermitScope());
+            throw new org.springframework.security.access.AccessDeniedException("Current row denied");
+        });
+        try(var scope=factory.forInvocation(context)) {
+            MetaContext.runWithCommandPermitScope("ALL",()->{
+                assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                        ()->scope.accessor().permits("parent","parent-1","read"));
+                assertTrue(MetaContext.hasCommandPermitScopeFor("parent"));
+            });
+        }
+        assertFalse(MetaContext.hasCommandPermitScope());
+    }
     @Test void readAllCannotReplaceUpdateNoneAndNoGenericUpdatePermissionIsGranted() {
         try(var scope = factory.forInvocation(context)) {
             assertFalse(scope.accessor().permits("parent","parent-1","update"));

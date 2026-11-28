@@ -104,7 +104,9 @@ public class CommandRecordActionScopeAccessorFactory {
     private boolean permits(Actor actor, String model, String pid, String action) {
         Map<String,Object> record;
         try {
-            record = MetaContext.runWithCommandPermitScope("ALL", () -> beans.getBean(DynamicDataService.class).getById(model, pid));
+            // Current read authority must include row and Rule Center policy, independently
+            // of the command permit used for governed writes. Restore the permit on every exit.
+            record = MetaContext.runWithoutCommandPermit(() -> beans.getBean(DynamicDataService.class).getById(model, pid));
         } catch (MetaRecordNotFoundException missing) { return false; }
         if (record == null || !pid.equals(record.get("pid")) || Boolean.TRUE.equals(record.get("deleted_flag"))) return false;
         Object tenant = record.get("tenant_id");
