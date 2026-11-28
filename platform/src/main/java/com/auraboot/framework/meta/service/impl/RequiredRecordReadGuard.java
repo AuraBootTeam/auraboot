@@ -12,6 +12,8 @@ import com.auraboot.framework.meta.service.MetaModelService;
 import com.auraboot.framework.meta.service.QueryBuilderService;
 import com.auraboot.framework.meta.util.JsonbFieldHelper;
 import com.auraboot.framework.permission.service.PermissionFacade;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -24,6 +26,7 @@ import java.util.Set;
 /** Additional AND restriction using the original actor's read path; never grants a model or command permit. */
 @Service
 public class RequiredRecordReadGuard {
+    private static final Logger LOG = LoggerFactory.getLogger(RequiredRecordReadGuard.class);
     private final MetaModelService models;
     private final DynamicDataService data;
     private final PermissionFacade permissions;
@@ -170,13 +173,22 @@ public class RequiredRecordReadGuard {
         try {
             if(!actor.equals(traversal.actor) || record==null || !(record.get("pid") instanceof String pid) || !RequiredReadReferences.pid(pid)
                     || !(record.get("tenant_id") instanceof Number tenant) || tenant.longValue()!=actor.tenant()
-                    || Boolean.TRUE.equals(record.get("deleted_flag"))) throw denied();
+                    || Boolean.TRUE.equals(record.get("deleted_flag"))) {
+                LOG.debug("Required-read refusal model={} category=record-identity actorUnchanged={} pidType={} tenantType={}",
+                        modelCode,actor.equals(traversal.actor),valueType(record,"pid"),valueType(record,"tenant_id"));
+                throw denied();
+            }
             var key=new RequiredReadReferences.Reference(modelCode,pid);
             if(traversal.path.size()>=16 || !traversal.path.add(key)) throw new MetaServiceException("Required-read dependency cycle or depth budget exceeded");
             try {
                 List<RequiredReadReferences.Reference> references;
                 try { references=policy.references(record); }
-                catch(RequiredReadReferences.InvalidRecordReferences incomplete) { throw denied(); }
+                catch(RequiredReadReferences.InvalidRecordReferences incomplete) {
+                    // Field types aid diagnosis without exposing configuration or credential values.
+                    if(LOG.isDebugEnabled()) LOG.debug("Required-read refusal model={} category=reference-shape fields={}",modelCode,
+                            policy.fields().stream().map(field->field.field()+":"+valueType(record,field.field())).toList());
+                    throw denied();
+                }
                 if(finalAttempt!=null && finalAttempt.valid && finalAttempt.completed && finalAttempt.verifier==this
                         && finalAttempt.actor.equals(actor) && sameCanonicalActor(actor)
                         && policy.equals(finalAttempt.policy) && references.equals(finalAttempt.references)) return;
@@ -187,7 +199,10 @@ public class RequiredRecordReadGuard {
                     if(actor.machine()!=null) {
                         referenceDecision=MachineDataAccessContext.requireDecision(reference.model());referenceDecision.requireAction("read");
                     } else if(!BusinessResourceReadScope.active()
-                            && !permissions.canAction(actor.member(),reference.model(),"read")) throw denied();
+                            && !permissions.canAction(actor.member(),reference.model(),"read")) {
+                        LOG.debug("Required-read refusal model={} category=reference-model-permission referenceModel={}",modelCode,reference.model());
+                        throw denied();
+                    }
                     // Only leaf nodes have no omitted descendant work/depth. Mutable or virtual
                     // records and every nonterminal still use the ordinary read on every edge.
                     boolean terminal=immutablePhysicalTerminal(reference);
@@ -269,6 +284,7 @@ public class RequiredRecordReadGuard {
                 finally { current.get().terminals.clear(); }
             }
         } finally { if(owner) current.remove(); }
+        LOG.debug("Required-read candidates model={} selected={} permitted={}",modelCode,candidates.size(),permitted.size());
         if(permitted.isEmpty()) return "AND 1 = 0";
         permitted.sort(String::compareTo);
         // Only host-validated ULIDs enter this legacy SQL-fragment interface; no client expression or escaping path exists.
@@ -289,4 +305,8 @@ public class RequiredRecordReadGuard {
         return actor;
     }
     private static AccessDeniedException denied() { return new AccessDeniedException("All required records must remain readable by the current actor"); }
+    private static String valueType(Map<String,Object> record,String field) {
+        Object value=record==null?null:record.get(field);
+        return value==null?"null":value.getClass().getSimpleName();
+    }
 }
