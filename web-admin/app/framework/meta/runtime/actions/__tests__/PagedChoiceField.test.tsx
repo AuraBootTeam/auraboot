@@ -23,8 +23,8 @@ describe('bounded authorized choice field', () => {
         <fieldset aria-label="Target"><PagedChoiceField endpoint="/api/choices" value={second} onChange={setSecond} label="Target" multiple={false} /></fieldset></>;
     }
     render(<Pair />);
-    const source = await within(screen.getByRole('group', { name: 'Source' })).findByRole('radio', { name: alpha.label });
-    const target = await within(screen.getByRole('group', { name: 'Target' })).findByRole('radio', { name: beta.label });
+    const source = await waitFor(() => within(screen.getByRole('group', { name: 'Source' })).getByRole('radio', { name: alpha.label }));
+    const target = await waitFor(() => within(screen.getByRole('group', { name: 'Target' })).getByRole('radio', { name: beta.label }));
     fireEvent.click(source); fireEvent.click(target);
     await waitFor(() => { expect(source).toBeChecked(); expect(target).toBeChecked(); });
     expect(source.getAttribute('name')).not.toBe(target.getAttribute('name'));
