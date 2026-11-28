@@ -132,7 +132,9 @@ public class AggregateQueryServiceImpl extends BaseMetaService implements Aggreg
             "decimal", "number", "double", "float");
 
     @Override
-    @Transactional(readOnly = true)
+    // Required-record dependencies and their field grants must use the same MVCC
+    // snapshot as the aggregate, just as ordinary native record reads do.
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     // Authorization and data scopes are evaluated inside this method. A method-level
     // result cache would bypass them on hits, including after permission revocation.
     public AggregateQueryResponse execute(AggregateQueryRequest request) {
