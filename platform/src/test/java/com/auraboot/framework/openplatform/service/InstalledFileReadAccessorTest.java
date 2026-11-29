@@ -213,6 +213,19 @@ class InstalledFileReadAccessorTest {
             process(a->assertThatThrownBy(()->a.describe(FILE)).isInstanceOf(RuntimeException.class));
         }verifyNoInteractions(delegate);
     }
+    @Test void currentHardDeleteModelsDoNotRequireAnInventedSoftDeleteColumn() {
+        allow();config=config.replace(",\"deleted_flag\"","");
+        when(records.getById("document",RECORD)).thenReturn(Map.of("pid",RECORD,"tenant_id",1L,"original",FILE));
+        process(a->assertThat(a.describe(FILE).fileId()).isEqualTo(FILE));
+        verify(handler).authorizeInstalledFileRead(any());
+    }
+    @Test void anExposedNullOrMalformedDeletionMarkerIsNotTreatedAsAnActiveRecord() {
+        allow();for(Object value:new Object[]{null,"false",0}) {
+            var record=new java.util.HashMap<>(row(RECORD));record.put("deleted_flag",value);
+            when(records.getById("document",RECORD)).thenReturn(record);
+            process(a->assertThatThrownBy(()->a.describe(FILE)).isInstanceOf(RuntimeException.class));
+        }verifyNoInteractions(delegate);
+    }
     @Test void aFieldOutsideTheMachineContractCannotBeReadThroughAnApprovingHandler() {
         allow();config=config.replace(",\"original\"","");
         process(a->assertThatThrownBy(()->a.open(FILE)).isInstanceOf(RuntimeException.class));

@@ -52,10 +52,13 @@ final class InstalledFileReadAccessor implements FileAccessor {
                 throw denied();
             String model = relation.getEntityType(), recordPid = relation.getEntityId(), field = relation.getFieldName();
             InstalledMachineAuthority.requireCompareField(model, field);
+            // The authoritative accessor filters soft-deleted rows for models that enable it.
+            // Hard-delete dynamic models have no marker column; an exposed marker must be false.
             var record = proof.records().getById(model, recordPid);
             if (record == null || !recordPid.equals(record.get("pid"))
                     || !Objects.equals(file.getTenantId(), record.get("tenant_id"))
-                    || !Boolean.FALSE.equals(record.get("deleted_flag")) || !filePid.equals(record.get(field)))
+                    || (record.containsKey("deleted_flag") && !Boolean.FALSE.equals(record.get("deleted_flag")))
+                    || !filePid.equals(record.get(field)))
                 throw denied();
             var request = new InstalledFileReadAuthorizationContext(proof.command(), proof.model(),
                     proof.payload(), proof.binding(), filePid, model, recordPid, field,

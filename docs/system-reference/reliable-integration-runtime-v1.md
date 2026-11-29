@@ -331,7 +331,10 @@ For each describe/open/relationship check, Core requires an exact public file PI
 active finalized retained file, and between one and 256 unique current file relations. Every
 relation must name an active current tenant record whose exact scalar field contains that PID.
 The field must be readable in the existing finite `installedMachineData` contract; the contract
-must also expose the record PID, tenant and deletion marker needed for validation. The handler
+must also expose the record PID and tenant needed for validation. Current record reads use the
+host model's deletion semantics: hard-delete dynamic models have no soft-delete column; when a
+`deleted_flag` marker is exposed it must be exactly `false`. File and file-relation entities
+always require their physical deletion markers to be `false`. The handler
 must authorize **all** relations through the new callback before any file bytes or metadata are
 returned. A readable sibling, ownership, or one permitted relation cannot override a denied one.
 Storage paths and internal numeric file IDs are never accepted.
