@@ -348,6 +348,27 @@ are not proof. This host bridge does not itself validate source provenance, inpu
 leases, or deployment qualification. Consumers keep their original byte/digest/relationship
 validators and must provide real-stack happy-path and denial evidence for their actual purpose.
 
+## Completed delivery read evolution
+
+`completedReceiptReadEvolution()` defaults to an empty list. The exact current provider may declare
+at most four ordered configuration evolutions, newest first. Each removes only explicitly named
+fields from existing finite read arrays in the accept/process/result commands, or the exact current
+provider's newly added result-original contract flag. Empty/replaced read grants, arbitrary settings,
+write grants, permissions, handlers and bindings cannot be removed by this contract. The host
+reconstructs only the ordered historical prefixes, not combinations of possible removals, and
+checks their full registration/command fingerprints. Discovery pins the current registration,
+provider plugin and loaded artifact digest.
+
+Only a receipt whose delivery state is `completed` and whose request PID is valid can use these
+predecessors for a current result query or idempotent replay. Current installation grants, binding
+identity and the returned root still apply. A completed delivery is not proof of a completed build:
+the result query reads the current business state. The host neither rewrites historical receipts nor
+reexecutes accept/process commands. Unfinished delivery requires the separate explicit recovery
+protocol; read compatibility never migrates an accepted request.
+
+Original byte output requires the current command configuration and exact current provider digest.
+A historical completed-query predecessor cannot authorize a newly introduced binary capability.
+
 ## Explicit installed original responses
 
 A provider defaults to no binary result surface. Its optional `originalResultContract()` declares
@@ -359,7 +380,7 @@ It retains the source's installation scope. Duplicate selector values, unknown k
 identities/paths/URLs, ranges and undeclared contracts do not select a file.
 
 The service revalidates the current installation/grant, persisted receipt, binding, provider and
-command fingerprints, then executes the original result command to prove the exact receipt root
+current command fingerprints (without completed-query predecessor compatibility), then executes the original result command to prove the exact receipt root
 before any response bytes. Within the same repeatable-read transaction it runs that current
 result query with a host-owned `InstalledOriginalTransfer` capability. Its command must declare
 `handlerParams.installedOriginalResultContract` equal to the provider's current contract ID and
