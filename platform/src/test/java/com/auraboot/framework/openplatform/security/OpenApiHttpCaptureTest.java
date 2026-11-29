@@ -108,4 +108,19 @@ class OpenApiHttpCaptureTest {
         assertThat(captured.path("response").has("body")).isFalse();
     }
 
+    @Test void attachedJsonOriginalNeverBecomesAnAuditBodyCopy() throws Exception {
+        var request=new OpenApiHttpCapture.Request(new MockHttpServletRequest("GET","/api/open/v1/test"));
+        var response=new OpenApiHttpCapture.Response(new MockHttpServletResponse());
+        response.setContentType("application/json");response.setHeader("Content-Disposition","attachment; filename=\"source-snapshot.json\"");
+        String encoded=java.util.Base64.getEncoder().encodeToString("private retained source original".getBytes(StandardCharsets.UTF_8));
+        response.getOutputStream().write(("{\"contentBase64\":\""+encoded+"\"}").getBytes(StandardCharsets.UTF_8));
+        for(String disposition:new String[]{"attachment; filename=\"source-snapshot.json\"","attachment"," Attachment ; filename=source.json"}) {
+            response.setHeader("Content-Disposition",disposition);
+            var captured=new OpenApiHttpCapture(mapper).snapshot(request,response,true);
+            assertThat(captured.path("response").path("state").asText()).isEqualTo("not_captured");
+            assertThat(captured.path("response").path("reason").asText()).isEqualTo("retained_original_attachment");
+            assertThat(captured.toString()).doesNotContain(encoded,"private retained source original");
+        }
+    }
+
 }

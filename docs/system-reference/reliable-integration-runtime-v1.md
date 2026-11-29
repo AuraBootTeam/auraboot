@@ -381,7 +381,7 @@ prevents a later rejection from leaving a falsely complete `Content-Length` body
 The host controls attachment filename, content type, exact `Content-Length`, `Content-Digest` and
 `Cache-Control: no-store`. A failure before commitment resets headers for the normal error
 boundary. Once committed, the response is closed as a failed/truncated transfer, logged and marked
-`transferStatus: failed` in the business audit; JSON cannot replace partial binary content. Clients
+`transferStatus: failed` in the business audit; JSON cannot replace partial binary content. Attachment responses never become audit body copies, including JSON originals; only their bounded metadata/status is persisted. Clients
 must reject a short/wrong-digest body and independently validate the business format/Git identity.
 The generic response is transport and scoped authorization, not repository-origin authority,
 compatibility, build, deployment or full-product qualification. Explicit predecessor receipt rules
