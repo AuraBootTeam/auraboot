@@ -7,6 +7,7 @@ import com.auraboot.framework.permission.dto.PermissionDTO;
 import com.auraboot.framework.permission.service.PermissionService;
 import com.auraboot.framework.permission.service.RolePermissionService;
 import com.auraboot.framework.plugin.dto.imports.CapabilityDefinitionDTO;
+import com.auraboot.framework.rbac.mapper.RoleMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,7 @@ public class CapabilityViewServiceImpl implements CapabilityViewService {
     private final RolePermissionService rolePermissionService;
     private final MenuMapper menuMapper;
     private final com.auraboot.framework.application.tenant.ApplicationCatalogPolicy catalogPolicy;
+    private final RoleMapper roleMapper;
 
     @Override
     public List<CapabilityGroup> resolveForRole(Long roleId) {
@@ -59,7 +61,16 @@ public class CapabilityViewServiceImpl implements CapabilityViewService {
         Set<String> granted = roleCodes(roleId);
         List<CapabilityDefinitionDTO> declarations = capabilityRegistryService.listDeclarations(tenantId);
         List<CapabilityGroup> groups = capabilityResolver.resolve(declarations, allCodes, granted, names, extensions);
-        return catalogPolicy.read(tenantId).groups(annotateNavigation(groups));
+        return roleCatalog(tenantId, roleId).groups(annotateNavigation(groups));
+    }
+
+    private com.auraboot.framework.application.tenant.ApplicationCatalogPolicy.Scope roleCatalog(Long tenantId, Long roleId) {
+        var scope = catalogPolicy.read(tenantId);
+        if (scope.roleCapabilityCodes().isEmpty()) return scope;
+        var role = roleId == null ? null : roleMapper.selectById(roleId);
+        String roleCode = role != null && Objects.equals(tenantId, role.getTenantId())
+                && !Boolean.TRUE.equals(role.getDeletedFlag()) ? role.getCode() : null;
+        return scope.forRole(roleCode);
     }
 
     /**
@@ -144,7 +155,7 @@ public class CapabilityViewServiceImpl implements CapabilityViewService {
     private CapabilitySelectionPreview calculateSelection(
             Long roleId, Set<String> selectedCapabilityCodes, Set<String> revokedPartialCapabilityCodes,
             List<PermissionDTO> all) {
-        var scope = catalogPolicy.read(MetaContext.getCurrentTenantId());
+        var scope = roleCatalog(MetaContext.getCurrentTenantId(), roleId);
         List<CapabilityDefinitionDTO> allDeclarations = capabilityRegistryService.listDeclarations(MetaContext.getCurrentTenantId());
         List<CapabilityDefinitionDTO> declarations = scope.declarations(allDeclarations);
         Map<String, Set<String>> capabilityCodes = new LinkedHashMap<>();

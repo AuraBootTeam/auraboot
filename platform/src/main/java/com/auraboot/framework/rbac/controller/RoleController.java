@@ -4,6 +4,7 @@ import org.springframework.transaction.annotation.Transactional;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.application.tenant.ApplicationCatalogPolicy;
 import com.auraboot.framework.application.annotation.CurrentUserId;
 import com.auraboot.framework.permission.annotation.RequirePermission;
 import com.auraboot.framework.permission.constants.MetaPermission;
@@ -39,6 +40,9 @@ public class RoleController {
     private RoleService roleService;
 
     @Autowired
+    private ApplicationCatalogPolicy catalogPolicy;
+
+    @Autowired
     private RolePermissionService rolePermissionService;
 
     @Autowired
@@ -70,6 +74,10 @@ public class RoleController {
     public ApiResponse<List<RoleResponse>> getAllRoles() {
         Long tenantId = MetaContext.getCurrentTenantId();
         List<Role> roles = roleService.findByTenantId(tenantId);
+        if (tenantId != null) {
+            var scope = catalogPolicy.read(tenantId);
+            roles = roles.stream().filter(role -> scope.role(role.getCode())).toList();
+        }
         return ApiResponse.success(toResponses(roles));
     }
 

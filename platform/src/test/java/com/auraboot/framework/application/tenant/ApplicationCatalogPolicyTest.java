@@ -37,6 +37,18 @@ class ApplicationCatalogPolicyTest {
         assertThat(policy.read(42L).menus(all)).isSameAs(all);
     }
 
+    @Test void optionalRoleCatalogFiltersOnlyDeclaredRoles() {
+        assertThat(ApplicationCatalogPolicy.parse(declaration()).role("historical")).isTrue();
+        var value = declaration();
+        value.putArray("roleCodes").add("tenant_admin").add("bom_engineering");
+        var scope = ApplicationCatalogPolicy.parse(value);
+        assertThat(scope.role("bom_engineering")).isTrue();
+        assertThat(scope.role("historical")).isFalse();
+        assertThat(scope.role(null)).isFalse();
+        value.putArray("roleCodes");
+        assertThatThrownBy(() -> ApplicationCatalogPolicy.parse(value)).isInstanceOf(IllegalStateException.class);
+    }
+
     @Test void foreignTenantIsRejectedBeforeAStoreRead() {
         MetaContext.setContext(41L,1L,"user","User");
         assertThatThrownBy(()->policy.read(42L)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);

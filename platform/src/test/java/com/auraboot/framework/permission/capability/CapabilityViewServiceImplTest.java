@@ -31,12 +31,13 @@ class CapabilityViewServiceImplTest {
     private final RolePermissionService rolePermissionService = mock(RolePermissionService.class);
     private final MenuMapper menuMapper = mock(MenuMapper.class);
     private final CapabilityResolver resolver = new CapabilityResolver();
+    private final com.auraboot.framework.rbac.mapper.RoleMapper roles = mock(com.auraboot.framework.rbac.mapper.RoleMapper.class);
     private final com.auraboot.framework.tenant.service.TenantPreferenceService preferences = mock(com.auraboot.framework.tenant.service.TenantPreferenceService.class);
     private final CapabilityViewServiceImpl service =
             new CapabilityViewServiceImpl(mock(com.auraboot.framework.permission.service.RoleAuthorizationWriteLock.class), authoringAccess, permissionService, registry, resolver, rolePermissionService, menuMapper,
-                    new com.auraboot.framework.application.tenant.ApplicationCatalogPolicy(preferences,"bom-quote"));
+                    new com.auraboot.framework.application.tenant.ApplicationCatalogPolicy(preferences,"bom-quote"), roles);
 
-    private void productCatalog() {
+    private com.fasterxml.jackson.databind.node.ObjectNode productCatalog() {
         var policy = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
         policy.put("version",1).put("applicationCode","bom-quote");
         policy.putArray("pluginIds");
@@ -51,6 +52,31 @@ class CapabilityViewServiceImplTest {
                 decl("current.cap.write","Current","current.record.write","meta.command.execute"),
                 decl("legacy.cap.read","Legacy","legacy.record.read","meta.command.execute")));
         when(menuMapper.findAllActiveMenus()).thenReturn(List.of());
+        return policy;
+    }
+
+    @Test void roleCapabilityCatalogSegregatesEditingAndPreservesExistingHiddenGrants() {
+        var policy = productCatalog();
+        policy.withArray("capabilityCodes").add("legacy.cap.read");
+        var byRole = policy.putObject("roleCapabilityCodes");
+        byRole.putArray("buyer").add("current.cap.write");
+        byRole.putArray("tenant_admin").add("current.cap.write").add("legacy.cap.read");
+        var role = new com.auraboot.framework.rbac.entity.Role();
+        role.setTenantId(42L);
+        role.setCode("buyer");
+        when(roles.selectById(5L)).thenReturn(role);
+
+        assertThat(service.resolveForRole(5L)).flatExtracting(CapabilityGroup::getCapabilities)
+                .extracting(Capability::getCode).containsExactly("current.cap.write");
+        assertThat(service.previewCapabilitySelection(5L, Set.of("current.cap.write")).revokedCodes()).isEmpty();
+        assertThat(service.previewCapabilitySelection(5L, Set.of()).preservedCodes())
+                .contains("legacy.record.read", "meta.command.execute");
+        assertThatThrownBy(() -> service.previewCapabilitySelection(5L, Set.of("legacy.cap.read")))
+                .isInstanceOf(com.auraboot.framework.exception.RootUnCheckedException.class);
+
+        role.setCode("tenant_admin");
+        assertThat(service.resolveForRole(5L)).flatExtracting(CapabilityGroup::getCapabilities)
+                .extracting(Capability::getCode).containsExactlyInAnyOrder("current.cap.write", "legacy.cap.read");
     }
 
     @Test void productEditorPreservesHiddenBindingsAndTheirSharedDependencies() {
