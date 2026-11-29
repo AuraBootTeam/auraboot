@@ -53,6 +53,36 @@ public class ExternalEventIngressController {
         return result;
     }
 
+    @org.springframework.web.bind.annotation.GetMapping("/{sourceCode}/events/{externalEventId}/originals/{contractId}")
+    public void original(@AuthenticationPrincipal MachinePrincipal principal,
+            @PathVariable String sourceCode, @PathVariable String externalEventId, @PathVariable String contractId,
+            @org.springframework.web.bind.annotation.RequestParam org.springframework.util.MultiValueMap<String,String> selectors,
+            @RequestHeader(value = "Range", required = false) String range, jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
+        com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.attempt(sourceCode,"original",null);
+        try {
+            if (range != null || selectors.size() > 8 || selectors.values().stream().anyMatch(values -> values.size() != 1))
+                throw new SecurityException("Exact whole-original selectors required");
+            installedIntegrations.original(principal,sourceCode,externalEventId,contractId,selectors.toSingleValueMap(),original -> {
+                response.setHeader("Cache-Control","no-store");
+                response.setHeader("Pragma","no-cache");
+                response.setHeader("Content-Disposition","attachment; filename=\"" + original.filename() + "\"");
+                response.setContentType(original.mediaType());
+                response.setContentLengthLong(original.sizeBytes());
+                response.setHeader("Content-Digest","sha-256=:" + java.util.Base64.getEncoder().encodeToString(
+                        java.util.HexFormat.of().parseHex(original.sha256().substring(7))) + ":");
+                return response.getOutputStream();
+            });
+            com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.transferOutcome(true);
+        } catch (RuntimeException failure) {
+            com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.transferOutcome(false);
+            if (!response.isCommitted()) { response.reset(); throw failure; }
+            // A committed binary response cannot be replaced by JSON. Its withheld final block
+            // makes the failure detectably truncated; retain the failure in server/business audit.
+            LOG.error("Installed original response aborted after commitment",failure);
+            response.getOutputStream().close();
+        }
+    }
+
     @PostMapping("/{sourceCode}/events")
     public ResponseEntity<Map<String,Object>> accept(
             @AuthenticationPrincipal MachinePrincipal principal,

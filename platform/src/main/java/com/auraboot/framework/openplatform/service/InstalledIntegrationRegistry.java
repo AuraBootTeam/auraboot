@@ -156,5 +156,25 @@ public class InstalledIntegrationRegistry {
         return addition;
     }
 
+    public Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract> originalResultContract(String source) {
+        var current = registration(source);
+        return current.isEmpty() ? Optional.empty() : originalResultContract(current.get().getKey(),current.get().getValue());
+    }
+
+    public Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract> originalResultContract(
+            Registration current, String expectedArtifact) {
+        var matches = new ArrayList<ExternalEventIngressExtension>();
+        for (var extension : plugins.getExtensionsOfType(ExternalEventIngressExtension.class)) {
+            var declared = Objects.requireNonNull(extension.registration());
+            if (!current.sourceCode().equals(declared.sourceCode())) continue;
+            var artifact = plugins.observeLoadedArtifact(extension.getClass()).orElseThrow(InstalledIntegrationRegistry::denied);
+            if (!current.equals(declared) || !current.providerPluginId().equals(artifact.pluginId())
+                    || !Objects.equals(expectedArtifact,artifact.digest())) throw denied();
+            matches.add(extension);
+        }
+        if (matches.size() != 1) throw denied();
+        return Objects.requireNonNull(matches.getFirst().originalResultContract());
+    }
+
     private static SecurityException denied() { return new SecurityException("Installed integration provider denied"); }
 }

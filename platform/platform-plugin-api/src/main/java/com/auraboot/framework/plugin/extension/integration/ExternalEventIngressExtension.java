@@ -8,6 +8,12 @@ import java.util.Map;
 public interface ExternalEventIngressExtension extends ExtensionPoint {
     Registration registration();
 
+    /** Default-off binary result, bound to the current receipt and finite installed original reader. */
+    default java.util.Optional<InstalledOriginalTransfer.Contract> originalResultContract() {
+        return java.util.Optional.empty();
+    }
+
+
     /** Optional pure adapter for this provider's fixed business contract. No IO or side effects. */
     default java.util.Optional<BusinessRequest> prepareBusinessRequest(java.util.Map<String,Object> input) {
         return java.util.Optional.empty();

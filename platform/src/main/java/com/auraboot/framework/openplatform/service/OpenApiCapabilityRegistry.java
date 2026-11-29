@@ -83,6 +83,10 @@ public class OpenApiCapabilityRegistry {
                     registration.requiredScope(),"installation-bound",1));
             result.add(new Capability(registration.capability()+".result",HttpMethod.GET,path+"/{externalEventId}",
                     registration.requiredScope(),"installation-bound",1));
+            installedIntegrations.originalResultContract(registration.sourceCode()).ifPresent(contract ->
+                    result.add(new Capability(registration.capability()+".original",HttpMethod.GET,
+                            path+"/{externalEventId}/originals/"+contract.id(),registration.requiredScope(),"installation-bound",1)));
+
         }
         return result;
     }

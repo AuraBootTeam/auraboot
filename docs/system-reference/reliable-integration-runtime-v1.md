@@ -323,7 +323,9 @@ independent/replaced transaction, a replaced machine scope, another invocation, 
 handler invalidates the accessor and closes its still-open streams. At most 64 streams may remain
 open concurrently; rejected opens are closed, and one close failure does not skip other streams.
 Read, bulk read, skip and stream
-transfer entry points retain that lifetime check; closing an escaped stream remains possible.
+transfer entry points retain that lifetime check and recheck every previously authorized relation
+purpose before each operation. Relation facts stay in the same repeatable-read snapshot; a business
+lease clock may expire while the file is open. Closing an escaped stream remains possible.
 Result queries may receive the same guarded read capability without acquiring a writer context.
 Their data accessor remains read-only.
 
@@ -345,6 +347,45 @@ validate their exact input lineage and current purpose authorization; caller aut
 are not proof. This host bridge does not itself validate source provenance, input locks, build
 leases, or deployment qualification. Consumers keep their original byte/digest/relationship
 validators and must provide real-stack happy-path and denial evidence for their actual purpose.
+
+## Explicit installed original responses
+
+A provider defaults to no binary result surface. Its optional `originalResultContract()` declares
+one versioned contract, an exact bounded selector-key/type map (public PID or stable name), and an
+original size budget no larger than 1 GiB. The registry verifies the same current registration,
+provider plugin and loaded artifact digest. Only that source's exact GET route is published:
+`/api/open/v1/event-sources/{source}/events/{externalEventId}/originals/{contractId}`.
+It retains the source's installation scope. Duplicate selector values, unknown keys, arbitrary file
+identities/paths/URLs, ranges and undeclared contracts do not select a file.
+
+The service revalidates the current installation/grant, persisted receipt, binding, provider and
+command fingerprints, then executes the original result command to prove the exact receipt root
+before any response bytes. Within the same repeatable-read transaction it runs that current
+result query with a host-owned `InstalledOriginalTransfer` capability. Its command must declare
+`handlerParams.installedOriginalResultContract` equal to the provider's current contract ID and
+retain the existing installed file-reader opt-in and finite fields. The binary request is an
+immutable server invocation fact; it does not broaden the ordinary result payload or process
+target contract. A plugin receives only typed request facts and `write(Original)`, never a servlet,
+output stream, arbitrary sink or escaped input stream. It must resolve the requested original from
+its frozen business root under its live purpose/lease. The descriptor's record PID must equal the
+receipt root; current exact metadata and the existing all-relations file authorization still apply.
+
+Copying runs inside the handler/file-purpose lexical scope with fixed 64 KiB buffers, enforcing
+exact length and raw SHA-256. Truncation, trailing bytes, digest mismatch, purpose expiry, callback
+denial and client failure close the source stream. The final block (at most 64 KiB) stays in
+host-owned memory until all command/result/root checks succeed and the transaction commits.
+Only the synchronous `afterCommit` callback emits and flushes that block; rollback or an earlier
+failure discards and zeroes it. No open stream or read capability survives HandlerPhase. This
+prevents a later rejection from leaving a falsely complete `Content-Length` body.
+
+The host controls attachment filename, content type, exact `Content-Length`, `Content-Digest` and
+`Cache-Control: no-store`. A failure before commitment resets headers for the normal error
+boundary. Once committed, the response is closed as a failed/truncated transfer, logged and marked
+`transferStatus: failed` in the business audit; JSON cannot replace partial binary content. Clients
+must reject a short/wrong-digest body and independently validate the business format/Git identity.
+The generic response is transport and scoped authorization, not repository-origin authority,
+compatibility, build, deployment or full-product qualification. Explicit predecessor receipt rules
+remain in effect; this capability does not migrate old unfinished work or relax configuration hashes.
 
 ## Managed installation binding lookup
 

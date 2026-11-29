@@ -688,6 +688,18 @@ class HandlerPhaseTest {
     }
 
     @Test
+    void execute_doesNotReclassifyHostOriginalIoFailureAsInvalidClientInput() {
+        var failure = new java.io.UncheckedIOException("Original response failed", new java.io.IOException("private stream diagnostic"));
+        CommandHandlerExtension handler = new CommandHandlerExtension() {
+            @Override public String getCommandType() { return PLUGIN_HANDLER_CODE; }
+            @Override public Object execute(CommandContext context) { throw failure; }
+        };
+        when(extensionRegistry.getCommandHandler(PLUGIN_HANDLER_CODE)).thenReturn(Optional.of(handler));
+        var context = buildContext(BUSINESS_COMMAND_CODE, "pr_purchase_order",Map.of("type","custom","handler",PLUGIN_HANDLER_CODE));
+        assertThatThrownBy(() -> phase.execute(context)).isSameAs(failure);
+    }
+
+    @Test
     void execute_preservesTypedDomainClientRejections() {
         for (org.springframework.http.HttpStatus status : List.of(org.springframework.http.HttpStatus.FORBIDDEN,
                 org.springframework.http.HttpStatus.NOT_FOUND, org.springframework.http.HttpStatus.CONFLICT)) {

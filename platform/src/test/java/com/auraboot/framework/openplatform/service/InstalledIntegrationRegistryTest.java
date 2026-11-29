@@ -185,4 +185,28 @@ class InstalledIntegrationRegistryTest {
                 Map.of("native_receipt",Set.of("quantity")),Set.of("integration"),Set.of("password"),Set.of("installedIntegration")));
     }
 
+    @Test void binaryOriginalRouteRequiresExactCurrentProviderAndExplicitContract() {
+        var registry=registry();
+        assertTrue(registry.originalResultContract(registration.sourceCode()).isEmpty());
+        var provider=mock(ExternalEventIngressExtension.class);when(provider.registration()).thenReturn(registration);
+        var contract=new com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract(
+                "test.source-original.v1",Map.of("binding",com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.SelectorType.NAME),1L<<30);
+        when(provider.originalResultContract()).thenReturn(Optional.of(contract));
+        when(plugins.getExtensionsOfType(ExternalEventIngressExtension.class)).thenReturn(List.of(provider));
+        String digest="sha256:"+"a".repeat(64);
+        when(plugins.observeLoadedArtifact(provider.getClass())).thenReturn(Optional.of(new AuraPluginManager.LoadedPluginArtifact(
+                registration.providerPluginId(),Path.of("provider.jar"),digest)));
+        assertEquals(contract,registry.originalResultContract(registration,digest).orElseThrow());
+        var capabilities=new OpenApiCapabilityRegistry(List.of());ReflectionTestUtils.setField(capabilities,"installedIntegrations",registry);
+        String path="/api/open/v1/event-sources/"+registration.sourceCode()+"/events/event-1/originals/"+contract.id();
+        assertEquals(registration.requiredScope(),capabilities.resolve("GET",path).orElseThrow().requiredScope());
+        assertTrue(capabilities.resolve("GET",path+"/extra").isEmpty());
+        assertThrows(SecurityException.class,()->registry.originalResultContract(registration,"sha256:"+"b".repeat(64)));
+        when(plugins.getExtensionsOfType(ExternalEventIngressExtension.class)).thenReturn(List.of(provider,provider));
+        assertThrows(SecurityException.class,()->registry.originalResultContract(registration,digest));
+        when(plugins.getExtensionsOfType(ExternalEventIngressExtension.class)).thenReturn(List.of(provider));
+        when(plugins.observeLoadedArtifact(provider.getClass())).thenReturn(Optional.empty());
+        assertThrows(SecurityException.class,()->registry.originalResultContract(registration,digest));
+    }
+
 }

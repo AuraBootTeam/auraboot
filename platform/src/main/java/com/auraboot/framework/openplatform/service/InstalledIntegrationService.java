@@ -352,6 +352,30 @@ public class InstalledIntegrationService {
         });
     }
 
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public void original(MachinePrincipal principal, String source, String eventId, String contractId,
+            Map<String,String> selectors, InstalledOriginalOutput.Sink sink) {
+        inTenant(principal.tenantId(),principal.installationPid(),() -> {
+            var receipt = receipts.findSnapshot(principal.tenantId(),principal.installationPid(),source,eventId);
+            if (receipt == null) throw denied();
+            var resolved = resolve(principal,source,eventId,receipt.durableEventId());
+            if (!receipt.bindingSha256().equals(resolved.bindingHash()) || !commandMatches(resolved,receipt)
+                    || !providerMatches(resolved,receipt) || !validRequestPid(receipt.requestPid())) throw denied();
+            var contract = registry.originalResultContract(resolved.registration(),resolved.artifact()).orElseThrow(InstalledIntegrationService::denied);
+            if (!contract.id().equals(contractId)) throw denied();
+            var selected = contract.validate(selectors);
+            String command = resolved.registration().resultCommand();
+            var before = execute(resolved,command,Map.of("requestId",eventId),null,true);
+            if (!receipt.requestPid().equals(before.get("recordPid"))) throw denied();
+            try (var output = InstalledOriginalOutput.open(resolved.binding(),contract,receipt.requestPid(),selected,sink)) {
+                var result = execute(resolved,command,Map.of("requestId",eventId),null,true);
+                if (!receipt.requestPid().equals(result.get("recordPid"))) throw denied();
+                output.commit(receipt.requestPid());
+            }
+            return null;
+        });
+    }
+
     private Map<String,Object> execute(Resolved resolved, String code, Map<String,Object> payload, String target, boolean query) {
         return execute(resolved,code,payload,target,query,null);
     }

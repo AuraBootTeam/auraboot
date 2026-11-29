@@ -106,6 +106,32 @@ class InstalledFileReadAccessorTest {
                 && c.commandType().equals(command) && c.relatedRecordPid().equals(RECORD)
                 && c.fieldCode().equals("original") && c.filePid().equals(FILE) && c.records()==records));
     }
+    @FunctionalInterface interface OriginalRead { void run(InputStream input) throws IOException; }
+    @Test void alreadyOpenOriginalRechecksEveryRelationPurposeBeforeEveryReadOperation() {
+        var allowed=new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(files.getFileRelations(FILE)).thenReturn(List.of(relation,relation(OTHER)));
+        when(handler.authorizeInstalledFileRead(any())).thenAnswer(call -> {
+            var purpose=call.<CommandHandlerExtension.InstalledFileReadAuthorizationContext>getArgument(0);
+            return RECORD.equals(purpose.relatedRecordPid()) || allowed.get();
+        });
+        List<OriginalRead> operations=List.of(input->input.read(),input->input.read(new byte[2]),
+                InputStream::readAllBytes,input->input.readNBytes(1),input->input.readNBytes(new byte[2],0,1),
+                input->input.skip(1),input->input.skipNBytes(1),input->input.transferTo(new ByteArrayOutputStream()),
+                InputStream::available,input->input.mark(1),InputStream::reset);
+        for(var operation:operations) {
+            allowed.set(true);
+            var original=new ByteArrayInputStream(new byte[]{1,2,3});when(delegate.open(FILE)).thenReturn(original);
+            process(accessor->{
+                try(var input=accessor.open(FILE)) {
+                    assertThat(input.read()).isEqualTo(1);
+                    allowed.set(false);
+                    assertThatThrownBy(()->operation.run(input)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+                    assertThat(original.available()).isEqualTo(2);
+                } catch(IOException failure){throw new AssertionError(failure);}
+            });
+        }
+    }
+
     @Test void resultQueriesRetainOnlyTheExplicitReadBridgeAndReadOnlyData() {
         allow();process(true,accessor->{
             assertThat(MetaContext.getAuthorizedCommandCode()).isNull();

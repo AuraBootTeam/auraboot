@@ -30,7 +30,9 @@ final class InstalledFileReadAccessor implements FileAccessor {
 
     void verifyInvocation() { proof.verify(); }
 
-    private List<FileRelationEntity> authorize(String filePid) {
+    private List<FileRelationEntity> authorize(String filePid) { return authorize(filePid,null); }
+
+    private List<FileRelationEntity> authorize(String filePid, List<InstalledFileReadAuthorizationContext> purposes) {
         proof.verify();
         if (!publicPid(filePid)) throw denied();
         FileEntity file = files.getFileById(filePid);
@@ -65,6 +67,7 @@ final class InstalledFileReadAccessor implements FileAccessor {
                     java.util.Collections.unmodifiableMap(new java.util.HashMap<>(record)), proof.records());
             if (!proof.handler().authorizeInstalledFileRead(request)) throw denied();
             proof.verify();
+            if (purposes != null) purposes.add(request);
         }
         return List.copyOf(relations);
     }
@@ -83,7 +86,9 @@ final class InstalledFileReadAccessor implements FileAccessor {
     }
 
     @Override public InputStream open(String filePid) {
-        authorize(filePid);
+        var purposes = new java.util.ArrayList<InstalledFileReadAuthorizationContext>();
+        authorize(filePid,purposes);
+        var currentPurposes = List.copyOf(purposes);
         InputStream input = delegate.open(filePid);
         if (input == null) throw denied();
         try { proof.track(input); }
@@ -92,23 +97,32 @@ final class InstalledFileReadAccessor implements FileAccessor {
             throw expired;
         }
         return new FilterInputStream(input) {
-            @Override public void close() throws IOException { proof.closeStream(in); }
-            @Override public int read() throws IOException { proof.verify(); return in.read(); }
-            @Override public int read(byte[] b, int off, int len) throws IOException { proof.verify(); return in.read(b, off, len); }
-            @Override public long skip(long n) throws IOException { proof.verify(); return in.skip(n); }
-            @Override public void skipNBytes(long n) throws IOException { proof.verify(); super.skipNBytes(n); }
-            @Override public byte[] readAllBytes() throws IOException { proof.verify(); return super.readAllBytes(); }
-            @Override public byte[] readNBytes(int n) throws IOException { proof.verify(); return super.readNBytes(n); }
-            @Override public int readNBytes(byte[] b, int off, int len) throws IOException { proof.verify(); return super.readNBytes(b, off, len); }
-            @Override public long transferTo(java.io.OutputStream output) throws IOException {
+            private void verifyReadPurpose() {
                 proof.verify();
+                // Relation/record facts share this repeatable-read snapshot; business purposes
+                // (including a lease clock) must remain valid for each operation on an open stream.
+                for (var purpose : currentPurposes) {
+                    if (!proof.handler().authorizeInstalledFileRead(purpose)) throw denied();
+                    proof.verify();
+                }
+            }
+            @Override public void close() throws IOException { proof.closeStream(in); }
+            @Override public int read() throws IOException { verifyReadPurpose(); return in.read(); }
+            @Override public int read(byte[] b, int off, int len) throws IOException { verifyReadPurpose(); return in.read(b, off, len); }
+            @Override public long skip(long n) throws IOException { verifyReadPurpose(); return in.skip(n); }
+            @Override public void skipNBytes(long n) throws IOException { verifyReadPurpose(); super.skipNBytes(n); }
+            @Override public byte[] readAllBytes() throws IOException { verifyReadPurpose(); return super.readAllBytes(); }
+            @Override public byte[] readNBytes(int n) throws IOException { verifyReadPurpose(); return super.readNBytes(n); }
+            @Override public int readNBytes(byte[] b, int off, int len) throws IOException { verifyReadPurpose(); return super.readNBytes(b, off, len); }
+            @Override public long transferTo(java.io.OutputStream output) throws IOException {
+                verifyReadPurpose();
                 byte[] buffer=new byte[8192];long total=0;int count;
                 while ((count=read(buffer))!=-1) { output.write(buffer,0,count);total+=count; }
                 return total;
             }
-            @Override public int available() throws IOException { proof.verify(); return in.available(); }
-            @Override public synchronized void mark(int limit) { proof.verify(); in.mark(limit); }
-            @Override public synchronized void reset() throws IOException { proof.verify(); in.reset(); }
+            @Override public int available() throws IOException { verifyReadPurpose(); return in.available(); }
+            @Override public synchronized void mark(int limit) { verifyReadPurpose(); in.mark(limit); }
+            @Override public synchronized void reset() throws IOException { verifyReadPurpose(); in.reset(); }
         };
     }
 

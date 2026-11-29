@@ -908,6 +908,7 @@ public class HandlerPhase implements CommandPhase {
                         pluginSettings.keySet().removeIf(key->key.startsWith("__") && !controls.contains(key));
                         pluginSettings.put(CommandHandlerExtension.DATA_ACCESSOR_KEY,businessScope.accessor());
                     }
+                    com.auraboot.framework.openplatform.service.InstalledOriginalOutput.install(pluginSettings);
                     CommandHandlerExtension.CommandContext pluginContext = CommandHandlerExtension.CommandContext.builder()
                             .tenantId(tenantId)
                             .namespace(namespace)
@@ -1005,6 +1006,10 @@ public class HandlerPhase implements CommandPhase {
                         case INVALID_ARGUMENT, BUSINESS_RULE_BLOCKED -> ResponseCode.BadParam;
                     };
                     throw new BusinessException(responseCode, "$i18n:" + rejection.messageKey(), rejection, rejection.messageArgs());
+                }
+                if (e instanceof java.io.UncheckedIOException ioFailure) {
+                    // A host-owned original/response stream failure is not invalid plugin input.
+                    throw ioFailure;
                 }
                 // Preserve the typed persistence boundary: the global response handler
                 // sanitizes database diagnostics in every profile, including dev.

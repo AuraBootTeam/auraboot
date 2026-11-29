@@ -232,6 +232,19 @@ public final class InstalledIntegrationExecution {
         }
     }
 
+    static void verifyOriginalOutput(InstalledIntegrationBinding binding, String contract) {
+        Invocation value = CURRENT.get();
+        if (value == null || !value.query() || value.binding() != binding
+                || VERIFIED.get() != value || VERIFIED_HANDLER.get() != value) throw new SecurityException("Unverified original result query");
+        try {
+            var declared = new com.fasterxml.jackson.databind.ObjectMapper().readTree(value.config())
+                    .path("handlerParams").path("installedOriginalResultContract");
+            if (!declared.isTextual() || !contract.equals(declared.textValue())) throw new SecurityException("Undeclared original result contract");
+        } catch (com.fasterxml.jackson.core.JsonProcessingException malformed) {
+            throw new SecurityException("Malformed original result contract",malformed);
+        }
+    }
+
     public static void finishSettings(Map<String,Object> settings) {
         if (CURRENT.get() == null) return;
         for (String key : java.util.List.of("__independentTransactionAccessor","__asyncTaskAccessor",

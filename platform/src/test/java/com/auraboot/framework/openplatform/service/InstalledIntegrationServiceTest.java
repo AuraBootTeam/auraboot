@@ -891,4 +891,24 @@ class InstalledIntegrationServiceTest {
         assertThrows(SecurityException.class,()->service.result(principal,source,"evt-1"));
     }
 
+    @Test void originalResultRejectsMissingContractAndBadSelectorsBeforeExecutingOrOpeningResponse() {
+        service.accept(principal,source,event());stubReceipt(acceptedReceipt());clearInvocations(executor);
+        var opened=new java.util.concurrent.atomic.AtomicBoolean();
+        InstalledOriginalOutput.Sink sink=original->{opened.set(true);return new java.io.ByteArrayOutputStream();};
+        assertThrows(SecurityException.class,()->service.original(principal,source,"evt-1","test.source-original.v1",Map.of("binding","core"),sink));
+        verifyNoInteractions(executor);assertFalse(opened.get());
+        var contract=new com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract(
+                "test.source-original.v1",Map.of("binding",com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.SelectorType.NAME),1L<<30);
+        when(registry.originalResultContract(eq(registration),anyString())).thenReturn(Optional.of(contract));
+        for(var selectors:List.of(Map.of("filePid","arbitrary"),Map.of("binding","../core"),Map.<String,String>of())) {
+            assertThrows(SecurityException.class,()->service.original(principal,source,"evt-1",contract.id(),selectors,sink));
+        }
+        assertThrows(SecurityException.class,()->service.original(principal,source,"evt-1","foreign.original.v1",Map.of("binding","core"),sink));
+        verifyNoInteractions(executor);assertFalse(opened.get());
+        when(executor.execute(eq(result),any())).thenReturn(CommandExecuteResult.builder().phaseReached("completed")
+                .data(Map.of("recordPid","foreign-root","state","completed")).build());
+        assertThrows(SecurityException.class,()->service.original(principal,source,"evt-1",contract.id(),Map.of("binding","core"),sink));
+        verify(executor,times(1)).execute(eq(result),any());assertFalse(opened.get());
+    }
+
 }
