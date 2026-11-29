@@ -7,6 +7,7 @@
 
 import React, { forwardRef, useEffect, useRef } from 'react';
 import clsx from 'clsx';
+import { CalendarDays } from 'lucide-react';
 import { useSmartField } from '~/plugins/core-designer/components/studio/hooks/runtime/useSmartComponent';
 import { useSmartFieldContract } from '~/plugins/core-designer/components/studio/hooks/runtime/useSmartFieldContract';
 import { useSmartFieldMeta } from '~/plugins/core-designer/components/studio/hooks/runtime/useSmartFieldMeta';
@@ -57,6 +58,7 @@ interface DateRangeProps {
   size?: 'small' | 'medium' | 'large';
   variant?: 'default' | 'outline' | 'filled';
   defaultRange?: DefaultRange;
+  displayFormat?: 'YYYY-MM-DD';
   minDate?: string;
   maxDate?: string;
   validationRules?: any[];
@@ -146,6 +148,7 @@ export const DateRange = forwardRef<HTMLDivElement, DateRangeProps>(
       size = 'medium',
       variant = 'default',
       defaultRange,
+      displayFormat,
       minDate,
       maxDate,
       validationRules = [],
@@ -203,22 +206,82 @@ export const DateRange = forwardRef<HTMLDivElement, DateRangeProps>(
 
     const rangeValue = (field.value as DateRangeValue) ?? {};
 
-    const handleStartChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const newStart = e.target.value;
-      field.setValue({ ...rangeValue, start: newStart });
-    };
-
-    const handleEndChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const newEnd = e.target.value;
-      field.setValue({ ...rangeValue, end: newEnd });
-    };
-
     const handleClear = () => {
       field.setValue(undefined as any);
       onClear?.();
     };
 
     const hasValue = rangeValue.start || rangeValue.end;
+
+    const renderBoundary = (boundary: keyof DateRangeValue, min?: string, max?: string) => {
+      const id = `${name}_${boundary}`;
+      const value = rangeValue[boundary] || '';
+      const isoDisplay = displayFormat === 'YYYY-MM-DD';
+      const styles = clsx(
+        baseStyles,
+        fieldSizeStyles[size],
+        fieldInputHeightStyles[size],
+        fieldVariantStyles[finalVariant],
+        fieldFocusStyles,
+        meta.showError && fieldErrorFocusStyles,
+      );
+      const label = boundary === 'start'
+        ? st({ 'zh-CN': '开始日期', 'en-US': 'Start date' })
+        : st({ 'zh-CN': '结束日期', 'en-US': 'End date' });
+
+      // Date inputs always store ISO dates, but browsers choose their own visual order.
+      // Keep the native input and calendar while rendering the ISO value as the visible face.
+      const openPicker = (event: React.MouseEvent<HTMLInputElement> | React.KeyboardEvent<HTMLInputElement>) => {
+        const input = event.currentTarget;
+        if (!input.showPicker || input.disabled) return;
+        if ('key' in event && event.key !== 'Enter' && event.key !== ' ') return;
+        event.stopPropagation();
+        try {
+          input.showPicker();
+          event.preventDefault();
+        } catch (error) {
+          // A browser may refuse the imperative picker in an embedded frame.
+          if (!(error instanceof DOMException) || !['NotAllowedError', 'SecurityError'].includes(error.name)) throw error;
+        }
+      };
+      const input = (
+        <input
+          type="date"
+          id={id}
+          name={id}
+          value={value}
+          min={min}
+          max={max}
+          disabled={disabledValue}
+          onChange={(event) => field.setValue({ ...rangeValue, [boundary]: event.target.value })}
+          onBlur={field.onBlur}
+          onFocus={onFocus}
+          data-testid={`daterange-${name}-${boundary}`}
+          aria-label={isoDisplay ? label : undefined}
+          onClick={isoDisplay ? openPicker : undefined}
+          onKeyDown={isoDisplay ? openPicker : undefined}
+          className={isoDisplay
+            ? 'pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed'
+            : clsx(styles, 'min-w-0 flex-1')}
+        />
+      );
+
+      if (!isoDisplay) return input;
+
+      return (
+        <div className="relative min-w-32 flex-1">
+          <div
+            data-testid={`daterange-${name}-${boundary}-display`}
+            className={clsx(styles, 'pointer-events-none flex items-center justify-between gap-2 tabular-nums',
+              'focus-within:shadow-focus', disabledValue && 'opacity-50')}
+          >
+            <span aria-hidden="true" className={value ? undefined : 'text-text-3'}>{value || displayFormat}</span>
+            <CalendarDays aria-hidden="true" size={14} />
+            {input}
+          </div>
+        </div>
+      );
+    };
 
     return (
       <FieldBase
@@ -234,51 +297,9 @@ export const DateRange = forwardRef<HTMLDivElement, DateRangeProps>(
             className={clsx('flex w-full items-center gap-2', className)}
             data-testid={`daterange-${name}`}
           >
-            <input
-              type="date"
-              id={`${name}_start`}
-              name={`${name}_start`}
-              value={rangeValue.start || ''}
-              min={minDate}
-              max={rangeValue.end || maxDate}
-              disabled={disabledValue}
-              onChange={handleStartChange}
-              onBlur={field.onBlur}
-              onFocus={onFocus}
-              data-testid={`daterange-${name}-start`}
-              className={clsx(
-                baseStyles,
-                fieldSizeStyles[size],
-                fieldInputHeightStyles[size],
-                fieldVariantStyles[finalVariant],
-                fieldFocusStyles,
-                meta.showError && fieldErrorFocusStyles,
-                'min-w-0 flex-1',
-              )}
-            />
+            {renderBoundary('start', minDate, rangeValue.end || maxDate)}
             <span className="text-text-3 flex-shrink-0">—</span>
-            <input
-              type="date"
-              id={`${name}_end`}
-              name={`${name}_end`}
-              value={rangeValue.end || ''}
-              min={rangeValue.start || minDate}
-              max={maxDate}
-              disabled={disabledValue}
-              onChange={handleEndChange}
-              onBlur={field.onBlur}
-              onFocus={onFocus}
-              data-testid={`daterange-${name}-end`}
-              className={clsx(
-                baseStyles,
-                fieldSizeStyles[size],
-                fieldInputHeightStyles[size],
-                fieldVariantStyles[finalVariant],
-                fieldFocusStyles,
-                meta.showError && fieldErrorFocusStyles,
-                'min-w-0 flex-1',
-              )}
-            />
+            {renderBoundary('end', rangeValue.start || minDate, maxDate)}
             {clearable && hasValue && !disabledValue && (
               <FieldActionGroup>
                 <FieldActionButton
