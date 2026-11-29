@@ -667,6 +667,27 @@ class HandlerPhaseTest {
     }
 
     @Test
+    void execute_preservesExplicitPluginRejectionOverItsPersistenceDiagnosticCause() {
+        for (var code : PluginCommandRejectionException.Code.values()) {
+            var persistence = new org.springframework.dao.DuplicateKeyException("private database diagnostic",
+                    new java.sql.SQLException("private constraint", "23505"));
+            var rejection = new PluginCommandRejectionException(code, "source.error.original_conflict");
+            rejection.initCause(new IllegalStateException("plugin diagnostic", persistence));
+            CommandHandlerExtension handler = new CommandHandlerExtension() {
+                @Override public String getCommandType() { return PLUGIN_HANDLER_CODE; }
+                @Override public Object execute(CommandContext context) { throw rejection; }
+            };
+            when(extensionRegistry.getCommandHandler(PLUGIN_HANDLER_CODE)).thenReturn(Optional.of(handler));
+            var context = buildContext(BUSINESS_COMMAND_CODE, "pr_purchase_order",
+                    Map.of("type", "custom", "handler", PLUGIN_HANDLER_CODE));
+            assertThatThrownBy(() -> phase.execute(context)).isInstanceOf(BusinessException.class)
+                    .hasMessage("$i18n:source.error.original_conflict").hasCause(rejection)
+                    .satisfies(error -> assertThat(((BusinessException) error).getResponseCode()).isEqualTo(com.auraboot.framework.common.constant.ResponseCode.BadParam));
+            assertThat(com.auraboot.framework.meta.service.impl.DynamicDataQueryScope.isActive()).isFalse();
+        }
+    }
+
+    @Test
     void execute_preservesTypedDomainClientRejections() {
         for (org.springframework.http.HttpStatus status : List.of(org.springframework.http.HttpStatus.FORBIDDEN,
                 org.springframework.http.HttpStatus.NOT_FOUND, org.springframework.http.HttpStatus.CONFLICT)) {

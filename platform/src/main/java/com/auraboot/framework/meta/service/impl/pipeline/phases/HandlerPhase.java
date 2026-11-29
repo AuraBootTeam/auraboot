@@ -998,6 +998,14 @@ public class HandlerPhase implements CommandPhase {
                         && dataAccess.code() == DataAccessErrorCode.PERMISSION_DENIED) {
                     throw new AccessDeniedException("Plugin source data access denied", dataAccess);
                 }
+                // An explicit SPI rejection is the plugin's classified public outcome.
+                // Preserve its diagnostic cause without reclassifying that cause as a server fault.
+                if (e instanceof PluginCommandRejectionException rejection) {
+                    ResponseCode responseCode = switch (rejection.code()) {
+                        case INVALID_ARGUMENT, BUSINESS_RULE_BLOCKED -> ResponseCode.BadParam;
+                    };
+                    throw new BusinessException(responseCode, "$i18n:" + rejection.messageKey(), rejection, rejection.messageArgs());
+                }
                 // Preserve the typed persistence boundary: the global response handler
                 // sanitizes database diagnostics in every profile, including dev.
                 // Meta services can wrap mapper failures. Inspect typed causes rather
@@ -1022,12 +1030,6 @@ public class HandlerPhase implements CommandPhase {
                 // Classification is a public SPI contract, independent of diagnostic text or locale.
                 if (e instanceof com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.RequestValidationException invalid) {
                     throw new BusinessException(ResponseCode.BadParam, "Integration business request validation failed", invalid);
-                }
-                if (e instanceof PluginCommandRejectionException rejection) {
-                    ResponseCode responseCode = switch (rejection.code()) {
-                        case INVALID_ARGUMENT, BUSINESS_RULE_BLOCKED -> ResponseCode.BadParam;
-                    };
-                    throw new BusinessException(responseCode, "$i18n:" + rejection.messageKey(), rejection, rejection.messageArgs());
                 }
                 throw new BusinessException(ResponseCode.BadParam, "Plugin handler execution failed: " + e.getMessage());
             }
