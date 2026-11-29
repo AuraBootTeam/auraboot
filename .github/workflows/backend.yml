@@ -92,6 +92,24 @@ jobs:
           --tests com.auraboot.framework.application.ApplicationCapabilitiesControllerTest
           :platform-app:verifyBaseApplicationAssembly
 
+      - name: Verify installed-original local storage safety
+        if: steps.changes.outputs.run == 'true'
+        working-directory: platform
+        run: >-
+          ./gradlew --no-daemon :test
+          --tests com.auraboot.framework.infrastructure.storage.local.LocalStorageProviderTest
+          --max-workers=2 -PauraTestMaxHeap=2g -PauraTestMinHeap=256m
+
+      - name: Retain installed-original local storage evidence
+        if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: installed-original-local-storage-java-${{ matrix.java }}-${{ github.run_attempt }}
+          path: |
+            platform/build/test-results/test/TEST-com.auraboot.framework.infrastructure.storage.local.LocalStorageProviderTest.xml
+            platform/build/reports/jacoco/test/jacocoTestReport.xml
+          if-no-files-found: error
+
       - name: Verify core agent implementation boundary
         if: steps.changes.outputs.run == 'true'
         working-directory: platform
