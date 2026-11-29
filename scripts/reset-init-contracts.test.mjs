@@ -237,6 +237,7 @@ test('plugin import profiles use explicit semantic names and deprecate default',
     'e2e',
     'enterprise-demo',
     'pcba-agent',
+    'quarry-delivery',
   ]);
   assert.deepEqual(profiles.core, [
     'core-meta',
@@ -247,6 +248,8 @@ test('plugin import profiles use explicit semantic names and deprecate default',
     'org-management',
   ]);
   assert.deepEqual(profiles['bom-quote'], ['core-meta', 'platform-admin', 'core-aurabot', 'page-manager', 'org-management']);
+  assert.deepEqual(profiles['quarry-delivery'], ['org-management', 'project-management', 'quarry-industry',
+    'contract-cost', 'construction-process', 'doc-knowledge', 'dual-prevention', 'annual-plan']);
   assert.deepEqual(profiles.demo.slice(0, profiles.core.length), profiles.core);
   assert.ok(profiles.e2e.includes('test-fixtures'));
   for (const [profile, plugins] of Object.entries(profiles)) {

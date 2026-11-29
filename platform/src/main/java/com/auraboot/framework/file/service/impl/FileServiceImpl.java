@@ -72,6 +72,9 @@ public class FileServiceImpl implements FileService {
     @Autowired(required = false)
     private List<FileDeletionGuard> deletionGuards = List.of();
 
+    @Autowired(required = false)
+    private com.auraboot.framework.file.service.InstalledOriginalCompensation installedOriginalCompensation;
+
     @Value("${file.download.base-url:}")
     private String baseUrl;
 
@@ -163,15 +166,21 @@ public class FileServiceImpl implements FileService {
         validateUploadContent(file);
         FileEntity entity=createFileEntity(file,0L);
         entity.setPid(UniqueIdGenerator.generate());entity.setTenantId(MetaContext.getCurrentTenantId());
-        entity.setRetentionLocked(true);String key=entity.getFileName();
-        // Registered before storage I/O, including providers which partially write then throw.
+        entity.setRetentionLocked(true);
+        // This private key cannot collide with the ordinary generated-filename namespace.
+        entity.setFileName("installed-original-"+entity.getPid());String key=entity.getFileName();
+        if(installedOriginalCompensation==null)throw new SecurityException("Durable original compensation is unavailable");
+        var compensation=installedOriginalCompensation;
+        var reservation=compensation.reserve(file,entity);
+        // The durable reservation precedes provider writes, including a crash before this hook runs.
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCompletion(int status) {
-                if(status==STATUS_ROLLED_BACK) {
-                    try {storageProvider.delete(key);}
-                    catch(RuntimeException failed){log.error("Installed original rollback cleanup failed: key={}",key,failed);}
-                } else if(status==STATUS_UNKNOWN) {
-                    log.error("Installed original transaction outcome unknown; preserved key={} for reconciliation",key);
+                try {
+                    var outcome=compensation.reconcile(reservation);
+                    if(!"retained".equals(outcome.state()) && !"reclaimed".equals(outcome.state()))
+                        log.warn("Installed original reconciliation remains durable: filePid={}, result={}",entity.getPid(),outcome.result());
+                } catch(RuntimeException failed) {
+                    log.error("Installed original reconciliation deferred: filePid={}, failureType={}",entity.getPid(),failed.getClass().getName());
                 }
             }
         });
@@ -196,6 +205,8 @@ public class FileServiceImpl implements FileService {
                 .setSortOrder(0).setDeletedFlag(false);
         if(fileRelationMapper.insert(relation)!=1)throw new IllegalStateException("Installed original relation was not retained");
         com.auraboot.framework.openplatform.service.InstalledOriginalWriterScope.verifyRelation(filePid,model,recordPid,field);
+        if(installedOriginalCompensation==null)throw new SecurityException("Durable original compensation is unavailable");
+        installedOriginalCompensation.attach(file,model,recordPid,field);
     }
 
     private void validateUpload(MultipartFile file) {

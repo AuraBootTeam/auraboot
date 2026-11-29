@@ -6,6 +6,8 @@ import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.file.dao.mapper.*;
 import com.auraboot.framework.file.entity.*;
 import com.auraboot.framework.file.service.impl.*;
+import com.auraboot.framework.file.service.InstalledOriginalCompensation;
+import com.auraboot.framework.file.service.InstalledOriginalCompensationState;
 import com.auraboot.framework.file.constant.StorageType;
 import com.auraboot.framework.infrastructure.storage.StorageProvider;
 import com.auraboot.framework.plugin.extension.*;
@@ -37,6 +39,9 @@ class InstalledOriginalWriterScopeTest {
     final FileRelationMapper relations=mock(FileRelationMapper.class);
     final StorageProvider storage=mock(StorageProvider.class);
     final FileRelationMutationGuard ordinaryGuard=mock(FileRelationMutationGuard.class);
+    final InstalledOriginalCompensationState compensationState=mock(InstalledOriginalCompensationState.class);
+    final InstalledOriginalCompensation compensation=new InstalledOriginalCompensation(mapper,compensationState,storage);
+    int databaseOutcome=TransactionSynchronization.STATUS_UNKNOWN;
     final FileServiceImpl files=new FileServiceImpl(mapper,relations,storage,ordinaryGuard);
     final Connection connection=mock(Connection.class);
     final ConnectionHolder holder=new ConnectionHolder(connection);
@@ -62,6 +67,27 @@ class InstalledOriginalWriterScopeTest {
         when(handler.authorizeInstalledOriginalWrite(any())).thenAnswer(call->allowed.get());
         when(records.getById("requests",ROOT)).thenReturn(Map.of("pid",ROOT,"tenant_id",1L,"row_version",1L));
         when(storage.type()).thenReturn(StorageType.LOCAL);
+        org.springframework.test.util.ReflectionTestUtils.setField(files,"installedOriginalCompensation",compensation);
+        when(storage.compensationNamespaceIdentity()).thenReturn(Optional.of("1".repeat(64)));
+        when(mapper.currentPhysicalTransactionIdentity()).thenReturn("111");
+        when(mapper.currentOriginalStorageConnectionIdentity()).thenReturn("111:222:333:444");
+        when(compensationState.currentConnectionIdentity()).thenReturn("111:222:333:444");
+        when(storage.exists(anyString())).thenAnswer(call->Files.exists(directory.resolve((String)call.getArgument(0)),LinkOption.NOFOLLOW_LINKS));
+        doAnswer(call->{
+            if(!storage.compensationNamespaceIdentity().orElseThrow().equals(call.getArgument(1)))throw new SecurityException("Changed fixture namespace");
+            storage.delete(call.getArgument(0));return null;
+        }).when(storage).deleteCompensatedOriginal(anyString(),anyString());
+        when(compensationState.currentOwner()).thenReturn(new InstalledOriginalCompensation.OwnerTransaction("111","222","333"));
+        // Only the database outcome decision is a collaborator. Actual namespace checking and deletion stay real.
+        when(compensationState.reconcile(any(),any())).thenAnswer(call->{
+            var ticket=(InstalledOriginalCompensation.Ticket)call.getArgument(0);
+            var provider=(InstalledOriginalCompensation.QualifiedStorage)call.getArgument(1);
+            if(databaseOutcome==TransactionSynchronization.STATUS_ROLLED_BACK) {
+                if(!provider.matches(ticket))return new InstalledOriginalCompensationState.Outcome(ticket.filePid(),"review","namespace-changed");
+                provider.reclaim(ticket);return new InstalledOriginalCompensationState.Outcome(ticket.filePid(),"reclaimed","aborted");
+            }
+            return new InstalledOriginalCompensationState.Outcome(ticket.filePid(),databaseOutcome==TransactionSynchronization.STATUS_COMMITTED?"retained":"pending","fixture-database-outcome");
+        });
         when(storage.upload(anyString(),any(),anyLong(),anyString())).thenAnswer(call->{
             Path target=directory.resolve((String)call.getArgument(0));
             Files.copy((InputStream)call.getArgument(1),target);return target.toString();
@@ -105,7 +131,7 @@ class InstalledOriginalWriterScopeTest {
             });
         }
     }
-    void complete(int status){for(var callback:TransactionSynchronizationManager.getSynchronizations())callback.afterCompletion(status);}
+    void complete(int status){databaseOutcome=status;for(var callback:TransactionSynchronizationManager.getSynchronizations())callback.afterCompletion(status);}
     @Test void streamsTwoOwnedOriginalsCreatesWitnessesAndRetainsBothWithoutOrdinaryWriterAuthority() throws Exception {
         process(writer->{
             var first=writer.store(original("control"),values(),new ByteArrayInputStream(BYTES));
@@ -113,6 +139,10 @@ class InstalledOriginalWriterScopeTest {
             assertThat(first.recordPid()).isNotEqualTo(second.recordPid());assertThat(first.filePid()).isNotEqualTo(second.filePid());
             assertThat(first.sha256()).isEqualTo(original("control").sha256());
         });
+        var order=inOrder(compensationState,storage,mapper,relations);
+        order.verify(compensationState).reserve(any());order.verify(storage).upload(anyString(),any(),anyLong(),anyString());
+        order.verify(mapper).insert(any(FileEntity.class));order.verify(relations).insert(any(FileRelationEntity.class));
+        order.verify(compensationState).attach(any(),any());
         assertThat(saved).hasSize(2).allSatisfy(file->{assertThat(file.getCreatedBy()).isZero();assertThat(file.getTenantId()).isEqualTo(1L);assertThat(file.getRetentionLocked()).isTrue();});
         assertThat(linked).hasSize(2);assertThat(linked.getFirst().getFileId()).isEqualTo("1");
         assertThat(linked.getFirst().getEntityType()).isEqualTo("artifacts");assertThat(linked.getFirst().getFieldName()).isEqualTo("original");
@@ -151,6 +181,39 @@ class InstalledOriginalWriterScopeTest {
     @Test void unknownTransactionOutcomePreservesPotentiallyCommittedOriginal() {
         process(writer->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES)));
         complete(TransactionSynchronization.STATUS_UNKNOWN);
+        assertThat(Path.of(saved.getFirst().getLocalPath())).exists();verify(storage,never()).delete(anyString());
+    }
+    @Test void aDifferentPhysicalMapperConnectionCannotReserveDespiteAnEqualXid() {
+        when(mapper.currentOriginalStorageConnectionIdentity()).thenReturn("111:222:333:445");
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class));
+        verify(compensationState,never()).reserve(any());verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void anExistingUnreservedStorageObjectCannotBeAdoptedOrReclaimed() {
+        when(storage.exists(anyString())).thenReturn(true);
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class));
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);
+        verify(compensationState,never()).reserve(any());verify(compensationState,never()).reconcile(any(),any());verify(storage,never()).delete(anyString());
+    }
+    @Test void missingCompensationServiceCannotFallBackToAnUnjournaledUpload() {
+        org.springframework.test.util.ReflectionTestUtils.setField(files,"installedOriginalCompensation",null);
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class));
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());verify(compensationState,never()).reserve(any());
+    }
+    @Test void unavailableDurableReservationRefusesBeforeProviderIo() {
+        doThrow(new IllegalStateException("durable reservation unavailable")).when(compensationState).reserve(any());
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES)))
+                .isInstanceOf(IllegalStateException.class).hasMessage("durable reservation unavailable"));
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());verify(mapper,never()).insert(any(FileEntity.class));
+    }
+    @Test void unqualifiedStorageCannotBeginAnInstalledOriginal() {
+        when(storage.compensationNamespaceIdentity()).thenReturn(Optional.empty());
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class));
+        verify(compensationState,never()).reserve(any());verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void changedStorageNamespacePreservesTheFailedOriginalForReview() {
+        process(writer->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES)));
+        when(storage.compensationNamespaceIdentity()).thenReturn(Optional.of("2".repeat(64)));
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);
         assertThat(Path.of(saved.getFirst().getLocalPath())).exists();verify(storage,never()).delete(anyString());
     }
     @Test void digestAndSizeMismatchRefuseBeforeStorageOrRecordCreation() {

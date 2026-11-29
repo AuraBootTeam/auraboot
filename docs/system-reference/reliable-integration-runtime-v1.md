@@ -531,19 +531,21 @@ verifies its returned native identity/owner/fields, and links only this fresh fi
 This witness is separate from ordinary human attachment creation. `InstalledFileReadAccessor` remains
 read-only and `CommandTargetFileAccessorFactory` still excludes installed-machine invocations.
 
-Storage cleanup is registered before provider I/O. A known transaction rollback removes only the new
-storage keys, including partial writes and later record/CAS failures. An unknown transaction outcome
-preserves potentially committed originals and logs the owned key for reconciliation. Provider cleanup
-failures are also reported for reconciliation; they are not a zero-orphan qualification. Temporary spool
-files are reclaimed on every exit, and write failures mark the current connection holders rollback-only.
-No global pruning, background retry or age-based deletion is introduced.
+Before provider I/O, the host independently commits the durable reservation described below and
+registers the completion hook. Recovery reads the physical PostgreSQL outcome: only an aborted owner
+with no file references may reclaim the new private key. Unknown outcomes preserve the reservation;
+provider cleanup failures remain pending. Recovery is no longer dependent on a log-only hook.
+The input spool is removed on ordinary Java exits, but a process crash during staging can still leave
+an unjournaled temporary file. The provider-phase journal does not qualify whole-writer zero-orphan
+recovery. Write failures mark connection holders rollback-only; origin-holder scoping for an escaped
+writer remains a separate review item. No global pruning, background retry or age-based deletion is introduced.
 
 Component contracts and filesystem compensation have targeted evidence in the existing Orbit/BOM
 journey report. Real installed HTTP/multipart intake, PostgreSQL terminal-CAS compensation, business
 output-set registration and the current Jenkins build are separate, still-required qualifications.
 The existing Orbit build accept-phase legacy writes cannot opt into this rooted process capability:
-move completion to its authenticated durable process boundary before enabling the writer; do not
-weaken its root checks to accommodate an unrooted accept command.
+completion has moved to its authenticated durable process boundary, but business intake/output-set
+and terminal-CAS qualification must precede enabling the writer. Do not weaken its root checks.
 
 
 ## Installed persisted process input (default off)
@@ -573,3 +575,43 @@ bindings remain fingerprinted; the existing bounded predecessor chain is unchang
 The service dispatch contract preserves `{requestPid}` while passing the verified original input.
 Disconnecting the envelope from this dispatch is rejected by the focused service test. These
 collaborator contracts are separate from target-runtime HTTP/PostgreSQL business qualification.
+
+
+## Durable compensation contract for installed originals
+
+Generated originals require a durable reservation before any provider upload. Each reservation binds
+one host-created file PID and its private `installed-original-<filePid>` storage key to the tenant,
+installation, business root, contract/output key, expected size/SHA, physical PostgreSQL transaction
+ID, cluster system identifier, database OID, provider type and qualified storage namespace.
+Ordinary upload keys cannot enter this namespace. Reservation and relation-witness updates commit
+independently of the producing snapshot transaction; they do not reference uncommitted rows by FK.
+A missing reservation service, database permission or qualified namespace denies before upload.
+
+Recovery is an explicit bounded operation, with no startup repair, timer, scheduler or retry loop.
+Jenkins remains the external scheduling authority. It rechecks the original cluster/database and
+storage namespace, then uses PostgreSQL `pg_xact_status(xid8)` rather than age, connection loss or
+a caller's claimed transaction outcome. In-progress/prepared and unknown/discarded outcomes retain
+the reservation. A committed transaction is never a storage deletion candidate. Its exact retained
+file and relation witness must match before the reservation is acknowledged as retained; mismatches
+remain visible for review. Only an aborted owner transaction with no file identity/key references
+may reclaim its newly allocated key. Provider deletion failure leaves durable pending work.
+The journal retains terminal outcomes and forbids key reuse. Concurrent recovery must serialize
+per reservation, and provider/DB identity drift must not redirect deletion to another resource.
+
+The normal after-completion hook requests the same durable recovery; losing that hook does not
+lose the reservation. This contract must be qualified with real PostgreSQL commit/rollback,
+connection-loss recovery, unknown outcome preservation, namespace mismatch, cleanup failure and
+concurrent reconciliation. It is separate from machine HTTP intake and business output-set/CAS
+qualification. Current implementation and evidence status remain in the paired Orbit report.
+
+Reference: https://www.postgresql.org/docs/17/functions-info.html (transaction ID/status functions).
+
+The local provider qualifies an existing nonsymlink physical root using its path and directory file
+identity. Recovery only unlinks the exact private key and never prunes directories. On systems offering
+`SecureDirectoryStream`, deletion is relative to the verified directory handle. Other systems verify
+namespace identity before and after deletion and require the lifecycle to prevent root rebinding
+during the operation; this does not claim atomic protection against privileged OS renames. Providers
+without an explicit namespace/deletion contract reject generated-original admission while ordinary
+upload behavior stays available. No public recovery endpoint or Jenkins maintenance adapter is
+provided by this internal service. Whole-input staging crash recovery and Linux-specific qualification
+remain separate requirements before the original writer can be enabled for business completion.

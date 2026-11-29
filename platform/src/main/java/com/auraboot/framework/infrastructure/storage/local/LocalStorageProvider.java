@@ -31,6 +31,51 @@ public class LocalStorageProvider implements StorageProvider {
     }
 
     @Override
+    public java.util.Optional<String> compensationNamespaceIdentity() {
+        try {
+            if (Files.isSymbolicLink(basePath) || !Files.isDirectory(basePath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                return java.util.Optional.empty();
+            Path physical = basePath.toRealPath();
+            Object fileKey=Files.readAttributes(physical,java.nio.file.attribute.BasicFileAttributes.class,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS).fileKey();
+            if(fileKey==null)return java.util.Optional.empty();
+            String identity="local-originals.v1\0"+physical+"\0"+fileKey;
+            return java.util.Optional.of(java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot verify original storage namespace", failure);
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    @Override
+    public void deleteCompensatedOriginal(String key,String expectedNamespace) {
+        if(key==null || !key.matches("installed-original-[0-7][0-9A-HJKMNP-TV-Z]{25}")
+                || expectedNamespace==null || !expectedNamespace.matches("[a-f0-9]{64}"))throw new SecurityException("Private original cleanup identity required");
+        if(compensationNamespaceIdentity().filter(expectedNamespace::equals).isEmpty())throw new SecurityException("Original cleanup namespace is not qualified");
+        try(var directory=Files.newDirectoryStream(basePath)) {
+            if(directory instanceof java.nio.file.SecureDirectoryStream<Path> secured) {
+                Object fileKey=secured.getFileAttributeView(java.nio.file.attribute.BasicFileAttributeView.class).readAttributes().fileKey();
+                String physical=basePath.toRealPath().toString();
+                String descriptor="local-originals.v1\0"+physical+"\0"+fileKey;
+                String actual=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(descriptor.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                if(fileKey==null || !actual.equals(expectedNamespace))throw new SecurityException("Original cleanup directory changed");
+                try {secured.deleteFile(Path.of(key));}catch(java.nio.file.NoSuchFileException absent){ /* Idempotent owned-key reclamation. */ }
+            } else {
+                // macOS lacks SecureDirectoryStream. The configured root is immutable in this provider;
+                // lifecycle rebinds require a stopped store. Never follow the final key or prune a directory.
+                if(compensationNamespaceIdentity().filter(expectedNamespace::equals).isEmpty())throw new SecurityException("Original cleanup directory changed");
+                Path target=resolveAndValidate(key);
+                if(Files.isDirectory(target,java.nio.file.LinkOption.NOFOLLOW_LINKS))throw new SecurityException("Original key is not a file");
+                Files.deleteIfExists(target);
+                if(compensationNamespaceIdentity().filter(expectedNamespace::equals).isEmpty())throw new SecurityException("Original cleanup directory changed during unlink");
+            }
+        }catch(IOException failure){throw new UncheckedIOException("Cannot reclaim owned original",failure);}
+        catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
+    }
+
+    @Override
     public String upload(String key, InputStream input, long size, String contentType) {
         Path filePath = resolveAndValidate(key);
         try {
@@ -74,7 +119,7 @@ public class LocalStorageProvider implements StorageProvider {
 
     @Override
     public boolean exists(String key) {
-        return Files.exists(resolveAndValidate(key));
+        return Files.exists(resolveAndValidate(key), java.nio.file.LinkOption.NOFOLLOW_LINKS);
     }
 
     /**

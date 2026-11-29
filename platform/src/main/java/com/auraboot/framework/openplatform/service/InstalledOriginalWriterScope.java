@@ -109,6 +109,14 @@ public final class InstalledOriginalWriterScope implements InstalledOriginalWrit
             if(spool!=null)try{Files.deleteIfExists(spool);}catch(IOException failed){rollback();throw new UncheckedIOException("Cannot reclaim installed original spool",failed);}
         }
     }
+    /** Server-owned journal metadata; available only inside the verified current writer frame. */
+    public static com.auraboot.framework.file.service.InstalledOriginalCompensation.Ownership storageOwnership() {
+        Frame frame=CURRENT.get();if(frame==null)throw denied();frame.verify();
+        var owner=frame.owner;
+        return new com.auraboot.framework.file.service.InstalledOriginalCompensation.Ownership(
+                owner.write.binding().tenantId(),owner.write.binding().installationPid(),owner.write.rootModel(),owner.write.rootPid(),
+                owner.contract.id(),frame.original.key(),frame.original.sha256(),frame.original.sizeBytes());
+    }
     /** Only FileService may persist the exact host-staged MultipartFile in the current frame. */
     public static void verifyStorage(MultipartFile file) {
         Frame frame=CURRENT.get();if(frame==null || frame.upload!=file || frame.stored!=null)throw denied();frame.verify();
