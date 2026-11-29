@@ -88,4 +88,24 @@ class OpenApiHttpCaptureTest {
         }
     }
 
+    @Test void binaryCaptureStaysBoundedAndForwardsCloseToTheActualResponse() throws Exception {
+        var closed=new java.util.concurrent.atomic.AtomicBoolean();var written=new java.util.concurrent.atomic.AtomicLong();
+        var downstream=new jakarta.servlet.ServletOutputStream() {
+            @Override public boolean isReady(){return true;}
+            @Override public void setWriteListener(jakarta.servlet.WriteListener listener) { }
+            @Override public void write(int value){written.incrementAndGet();}
+            @Override public void write(byte[] bytes,int offset,int length){written.addAndGet(length);}
+            @Override public void close(){closed.set(true);}
+        };
+        var transport=new MockHttpServletResponse(){@Override public jakarta.servlet.ServletOutputStream getOutputStream(){return downstream;}};
+        var response=new OpenApiHttpCapture.Response(transport);response.setContentType("application/gzip");
+        byte[] block=new byte[8192];for(int index=0;index<1024;index++)response.getOutputStream().write(block);
+        response.getOutputStream().close();
+        assertThat(closed).isTrue();assertThat(written).hasValue(8388608);
+        var request=new OpenApiHttpCapture.Request(new MockHttpServletRequest("GET","/api/open/v1/test"));
+        var captured=new OpenApiHttpCapture(mapper).snapshot(request,response,true);
+        assertThat(captured.path("response").path("capturedBytes").asInt()).isEqualTo(OpenApiHttpCapture.LIMIT);
+        assertThat(captured.path("response").has("body")).isFalse();
+    }
+
 }

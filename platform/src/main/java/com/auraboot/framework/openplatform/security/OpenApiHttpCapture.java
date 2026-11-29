@@ -170,6 +170,7 @@ public final class OpenApiHttpCapture {
                         if (capture > 0) bytes.write(b, off, capture); count += len;
                     }
                     @Override public void flush() throws IOException { delegate.flush(); }
+                    @Override public void close() throws IOException { delegate.close(); }
                 };
             }
             return output;
