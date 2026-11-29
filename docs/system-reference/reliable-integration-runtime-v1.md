@@ -509,9 +509,14 @@ worker, source-origin attestation, build completion or deployment authority.
 identities with the original SHA-256 and size. Its contract declares one model, distinct file/digest/size
 fields, the exact set of scalar metadata fields, a per-original limit of at most 1 GiB, and at most
 16 distinct output keys per invocation. System identities and existing file references cannot be supplied.
-The host stages bytes with a fixed 64 KiB buffer, verifies exact length/SHA before storage, and verifies
-that the storage provider consumed that same original. It does not expose storage paths or materialize
-large originals as `byte[]`. Suggested names and media types remain strictly bounded. The verified
+The host preloads at most 64 KiB into memory for existing header/content validation, then reserves the
+private storage key durably before consuming the remaining source. It creates no disk spool. Originals
+within that prefix are length/SHA-checked before storage; larger originals are streamed once into the
+reserved private key. Before publishing file metadata, the host requires the provider to consume the
+exact declared length/SHA and verifies original EOF, including providers that read only the advertised
+length. Extra/truncated bytes, zero progress and premature close fail with no file/record publication.
+The outer writer closes its source once on success or failure. It does not expose storage paths or
+materialize large originals as `byte[]`. Suggested names and media types remain strictly bounded. The verified
 writer contract admits generated-original size; ordinary HTTP multipart size limits remain unchanged.
 Both paths keep the existing filename/content-type validation.
 
@@ -520,7 +525,7 @@ thread, rooted command permit and original synchronized writable physical connec
 The declared and physical isolation must be REPEATABLE_READ or SERIALIZABLE; READ_COMMITTED cannot
 borrow snapshot root facts.
 Impersonation, read-only/query invocations, replaced transactions and escaped capabilities deny.
-Root facts share one physical repeatable-read frame and refresh at staging, storage, record-create and
+Root facts share one physical repeatable-read frame and refresh at prefix validation, storage, record-create and
 relation boundaries. Before and after input/storage operations it invokes the handler's current original-write purpose
 against the server-loaded root. Business handlers must bind that purpose to their precise live lease,
 frozen inputs/output declaration and final CAS; the host does not infer these facts from metadata.
@@ -535,10 +540,12 @@ Before provider I/O, the host independently commits the durable reservation desc
 registers the completion hook. Recovery reads the physical PostgreSQL outcome: only an aborted owner
 with no file references may reclaim the new private key. Unknown outcomes preserve the reservation;
 provider cleanup failures remain pending. Recovery is no longer dependent on a log-only hook.
-The input spool is removed on ordinary Java exits, but a process crash during staging can still leave
-an unjournaled temporary file. The provider-phase journal does not qualify whole-writer zero-orphan
-recovery. Write failures mark connection holders rollback-only; origin-holder scoping for an escaped
-writer remains a separate review item. No global pruning, background retry or age-based deletion is introduced.
+A crash before reservation has only bounded process memory to discard; the former unjournaled disk
+spool has been removed. Once provider I/O starts, its durable reservation survives a lost completion
+hook. Failure marks only the same thread's still-bound original physical connection holders while
+the captured synchronization lifetime remains active. Expired capabilities, replacement holders and
+later unrelated transactions are not marked. This storage contract still requires real business
+terminal-CAS and full output-set qualification before a whole-journey zero-orphan claim. No global pruning, background retry or age-based deletion is introduced.
 
 Component contracts and filesystem compensation have targeted evidence in the existing Orbit/BOM
 journey report. Real installed HTTP/multipart intake, PostgreSQL terminal-CAS compensation, business
@@ -613,5 +620,5 @@ namespace identity before and after deletion and require the lifecycle to preven
 during the operation; this does not claim atomic protection against privileged OS renames. Providers
 without an explicit namespace/deletion contract reject generated-original admission while ordinary
 upload behavior stays available. No public recovery endpoint or Jenkins maintenance adapter is
-provided by this internal service. Whole-input staging crash recovery and Linux-specific qualification
-remain separate requirements before the original writer can be enabled for business completion.
+provided by this internal service. Linux-specific qualification and actual business output-set/terminal-CAS
+recovery remain requirements before the original writer can be enabled for business completion.

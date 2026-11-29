@@ -250,6 +250,18 @@ public final class InstalledIntegrationExecution {
         InstalledIntegrationBinding binding() {return invocation.binding();}
         com.auraboot.framework.plugin.extension.CommandHandlerExtension handler() {return handler;}
         com.auraboot.framework.plugin.extension.DataAccessor records() {return records;}
+        /** Failure can mark only the still-bound original transaction, even after authority is revoked. */
+        void rollbackOriginalTransaction() {
+            if(!active || Thread.currentThread()!=thread
+                    || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()
+                    || !org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations().contains(lifetime))return;
+            for(var entry:transactions.entrySet()) {
+                var holder=entry.getValue();
+                if(org.springframework.transaction.support.TransactionSynchronizationManager.getResource(entry.getKey())==holder
+                        && holder.isSynchronizedWithTransaction() && holder.getConnection()==connections.get(entry.getKey()))
+                    holder.setRollbackOnly();
+            }
+        }
         synchronized void track(java.io.InputStream stream) {
             verify();
             if (streams.size()>=64) throw new SecurityException("Installed original open-stream budget exceeded");

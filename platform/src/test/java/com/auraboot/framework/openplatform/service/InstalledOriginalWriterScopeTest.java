@@ -178,6 +178,118 @@ class InstalledOriginalWriterScopeTest {
         process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),changed)).isInstanceOf(SecurityException.class));
         verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
     }
+    @Test void largeSourceDoesNotPassTheBoundedPrefixBeforeDurableReservation() throws Exception {
+        byte[] bytes=("{\"padding\":\""+"x".repeat(200000)+"\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var read=new AtomicInteger();
+        var input=new ByteArrayInputStream(bytes) {
+            @Override public synchronized int read(byte[] value,int offset,int length) {
+                int count=super.read(value,offset,length);if(count>0)read.addAndGet(count);return count;
+            }
+        };
+        doAnswer(call->{assertThat(read.get()).isLessThanOrEqualTo(65536);return null;}).when(compensationState).reserve(any());
+        var original=new InstalledOriginalWriter.Original("control","output.json","application/json",bytes.length,
+                "sha256:"+HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)));
+        process(writer->writer.store(original,values(),input));
+        assertThat(read.get()).isEqualTo(bytes.length);
+        assertThat(Files.readAllBytes(Path.of(saved.getFirst().getLocalPath()))).isEqualTo(bytes);
+    }
+    @Test void nullInputMarksTheOriginalTransactionForRollback() {
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),null)).isInstanceOf(SecurityException.class));
+        assertThat(holder.isRollbackOnly()).isTrue();verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void expiredWriterDoesNotPoisonASubsequentTransaction() {
+        InstalledOriginalWriter[] retained={null};process(writer->retained[0]=writer);
+        var unrelated=new ConnectionHolder(mock(Connection.class));
+        TransactionSynchronizationManager.unbindResource(resource);TransactionSynchronizationManager.bindResource(resource,unrelated);
+        TransactionSynchronizationManager.clearSynchronization();TransactionSynchronizationManager.initSynchronization();
+        assertThatThrownBy(()->retained[0].store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class);
+        assertThat(unrelated.isRollbackOnly()).isFalse();assertThat(holder.isRollbackOnly()).isFalse();
+    }
+    @Test void replacingAHolderCannotRollbackEitherTheForeignHolderOrDetachedOriginal() {
+        var unrelated=new ConnectionHolder(mock(Connection.class));
+        process(writer->{
+            TransactionSynchronizationManager.unbindResource(resource);TransactionSynchronizationManager.bindResource(resource,unrelated);
+            assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class);
+            assertThat(unrelated.isRollbackOnly()).isFalse();assertThat(holder.isRollbackOnly()).isFalse();
+        });
+    }
+    byte[] largeBytes(){return ("{\"padding\":\""+"x".repeat(200000)+"\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);}
+    InstalledOriginalWriter.Original described(byte[] bytes) throws Exception {
+        return new InstalledOriginalWriter.Original("control","output.json","application/json",bytes.length,
+                "sha256:"+HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)));
+    }
+    void assertUnpublishedAndReclaimed() throws Exception {
+        assertThat(saved).isEmpty();verify(records,never()).create(anyString(),anyMap());assertThat(holder.isRollbackOnly()).isTrue();
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);try(var entries=Files.list(directory)){assertThat(entries.count()).isZero();}
+    }
+    @Test void largeWrongDigestCannotPublishMetadataAndItsPrivateBytesAreReclaimed() throws Exception {
+        byte[] bytes=largeBytes();var original=described(bytes);bytes[100000]='y';
+        process(writer->assertThatThrownBy(()->writer.store(original,values(),new ByteArrayInputStream(bytes))).isInstanceOf(SecurityException.class));
+        verify(compensationState).reserve(any());verify(storage).upload(anyString(),any(),anyLong(),anyString());assertUnpublishedAndReclaimed();
+    }
+    @Test void truncatedLargeSourceCannotPublishMetadata() throws Exception {
+        byte[] bytes=largeBytes();var original=described(bytes);
+        process(writer->assertThatThrownBy(()->writer.store(original,values(),new ByteArrayInputStream(Arrays.copyOf(bytes,100000)))).isInstanceOf(SecurityException.class));
+        assertUnpublishedAndReclaimed();
+    }
+    @Test void providerReadingOnlyDeclaredLengthCannotHideAnExtraTailByte() throws Exception {
+        byte[] bytes=largeBytes();var original=described(bytes);
+        // The provider explicitly reads exactly its declared length and does not consume/probe the tail.
+        doAnswer(call->{Path target=directory.resolve((String)call.getArgument(0));InputStream input=call.getArgument(1);
+            try(var output=Files.newOutputStream(target)){byte[] buffer=new byte[8192];int left=bytes.length;
+                while(left>0){int count=input.read(buffer,0,Math.min(left,buffer.length));assertThat(count).isPositive();output.write(buffer,0,count);left-=count;}}
+            return target.toString();}).when(storage).upload(anyString(),any(),anyLong(),anyString());
+        process(writer->assertThatThrownBy(()->writer.store(original,values(),new ByteArrayInputStream(Arrays.copyOf(bytes,bytes.length+1)))).isInstanceOf(SecurityException.class));
+        assertUnpublishedAndReclaimed();
+    }
+    @Test void exactLengthProviderUsesHostEofProbeAndSourceIsClosedOnce() throws Exception {
+        byte[] bytes=largeBytes();var original=described(bytes);var closes=new AtomicInteger();
+        InputStream input=new ByteArrayInputStream(bytes){@Override public void close(){closes.incrementAndGet();}};
+        doAnswer(call->{Path target=directory.resolve((String)call.getArgument(0));InputStream stream=call.getArgument(1);
+            try(var output=Files.newOutputStream(target)){byte[] buffer=new byte[8192];int left=bytes.length;
+                while(left>0){int count=stream.read(buffer,0,Math.min(left,buffer.length));assertThat(count).isPositive();output.write(buffer,0,count);left-=count;}}
+            return target.toString();}).when(storage).upload(anyString(),any(),anyLong(),anyString());
+        process(writer->writer.store(original,values(),input));
+        assertThat(closes.get()).isEqualTo(1);assertThat(Files.readAllBytes(Path.of(saved.getFirst().getLocalPath()))).isEqualTo(bytes);
+    }
+    @Test void providerClosingBeforeHostCanVerifyEofCannotPublishMetadata() throws Exception {
+        byte[] bytes=largeBytes();var original=described(bytes);
+        doAnswer(call->{Path target=directory.resolve((String)call.getArgument(0));InputStream stream=call.getArgument(1);
+            try(var output=Files.newOutputStream(target)){byte[] buffer=new byte[8192];int left=bytes.length;
+                while(left>0){int count=stream.read(buffer,0,Math.min(left,buffer.length));assertThat(count).isPositive();output.write(buffer,0,count);left-=count;}}
+            stream.close();return target.toString();}).when(storage).upload(anyString(),any(),anyLong(),anyString());
+        process(writer->assertThatThrownBy(()->writer.store(original,values(),new ByteArrayInputStream(bytes))).isInstanceOf(SecurityException.class));
+        assertUnpublishedAndReclaimed();
+    }
+    @Test void providerClosingAfterObservedEofIsValidAndDoesNotDoubleCloseTheSource() throws Exception {
+        byte[] bytes=largeBytes();var original=described(bytes);var closes=new AtomicInteger();
+        InputStream input=new ByteArrayInputStream(bytes){@Override public void close(){closes.incrementAndGet();}};
+        doAnswer(call->{Path target=directory.resolve((String)call.getArgument(0));InputStream stream=call.getArgument(1);
+            Files.copy(stream,target);stream.close();return target.toString();}).when(storage).upload(anyString(),any(),anyLong(),anyString());
+        process(writer->writer.store(original,values(),input));assertThat(closes.get()).isEqualTo(1);assertThat(saved).hasSize(1);
+    }
+    @Test void zeroProgressAfterReservationFailsInsteadOfSpinningAndReclaimsThePrivateKey() throws Exception {
+        byte[] bytes=largeBytes();var original=described(bytes);
+        InputStream input=new ByteArrayInputStream(bytes){@Override public synchronized int read(byte[] buffer,int offset,int length){
+            return pos>=65536?0:super.read(buffer,offset,length);
+        }};
+        process(writer->assertThatThrownBy(()->writer.store(original,values(),input)).isInstanceOf(IllegalStateException.class).hasMessageContaining("Cannot read installed original"));
+        assertUnpublishedAndReclaimed();
+    }
+    @Test void sourceCloseFailureMarksOnlyOriginalRollbackAndReclaimsItsWrittenKey() throws Exception {
+        InputStream input=new ByteArrayInputStream(BYTES){@Override public void close()throws IOException{throw new IOException("owned source close failure");}};
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),input)).isInstanceOf(UncheckedIOException.class));
+        assertThat(holder.isRollbackOnly()).isTrue();complete(TransactionSynchronization.STATUS_ROLLED_BACK);
+        for(var file:saved)assertThat(Path.of(file.getLocalPath())).doesNotExist();
+    }
+    @Test void newlyBoundUnrelatedHolderIsNotMarkedByAnOriginalFailure() {
+        Object anotherKey=new Object();var unrelated=new ConnectionHolder(mock(Connection.class));
+        process(writer->{TransactionSynchronizationManager.bindResource(anotherKey,unrelated);
+            try{assertThatThrownBy(()->writer.store(original("control"),values(),null)).isInstanceOf(SecurityException.class);
+                assertThat(holder.isRollbackOnly()).isTrue();assertThat(unrelated.isRollbackOnly()).isFalse();}
+            finally{TransactionSynchronizationManager.unbindResource(anotherKey);}
+        });
+    }
     @Test void unknownTransactionOutcomePreservesPotentiallyCommittedOriginal() {
         process(writer->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES)));
         complete(TransactionSynchronization.STATUS_UNKNOWN);

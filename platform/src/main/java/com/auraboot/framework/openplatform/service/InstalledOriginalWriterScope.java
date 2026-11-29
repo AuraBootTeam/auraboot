@@ -6,7 +6,6 @@ import com.auraboot.framework.file.service.FileService;
 import com.auraboot.framework.plugin.extension.*;
 import com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter;
 import java.io.*;
-import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
 import org.springframework.jdbc.datasource.ConnectionHolder;
@@ -16,6 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 /** Host-created file and record witnesses; no caller-selected existing file can enter this frame. */
 public final class InstalledOriginalWriterScope implements InstalledOriginalWriter, AutoCloseable {
     private static final ThreadLocal<Frame> CURRENT=new ThreadLocal<>();
+    private static final int PREFIX_BYTES=65536;
     private final InstalledIntegrationExecution.FileReadProof proof;
     private final InstalledIntegrationExecution.WriteProof write;
     private final Contract contract;
@@ -61,28 +61,28 @@ public final class InstalledOriginalWriterScope implements InstalledOriginalWrit
         proof.verify();write.verify();
     }
     @Override public Stored store(Original original,Map<String,Object> values,InputStream input) {
-        if(input==null)throw denied();
-        Path spool=null;
+        Frame previous=CURRENT.get();
         try(input) {
+            if(input==null)throw denied();
             if(CURRENT.get()!=null || original==null || values==null || original.sizeBytes()>contract.maxBytes()
                     || !values.keySet().equals(contract.valueFields()) || keys.size()>=contract.maxOutputs()
                     || !keys.add(original.key()))throw denied();
             for(Object value:values.values())if(!(value instanceof String text && text.length()<=4096
                     || value instanceof Long || value instanceof Integer || value instanceof Boolean))throw denied();
             var frame=new Frame(this,original,Map.copyOf(values));CURRENT.set(frame);frame.verify();
-            spool=Files.createTempFile("aura-installed-original-",".upload");
-            var digest=MessageDigest.getInstance("SHA-256");long size=0;
-            try(OutputStream output=Files.newOutputStream(spool)) {
-                byte[] block=new byte[65536];int count;
-                while(true) {
-                    frame.verify();count=input.read(block);frame.verify();if(count==-1)break;
-                    if(count==0)throw new IOException("Original stream made no progress");
-                    size+=count;if(size>original.sizeBytes())throw denied();
-                    digest.update(block,0,count);output.write(block,0,count);
-                }
+            // Only a bounded in-memory prefix exists before the durable storage reservation.
+            byte[] prefix=new byte[(int)Math.min(PREFIX_BYTES,original.sizeBytes())];int offset=0;
+            while(offset<prefix.length) {
+                frame.verify();int count=input.read(prefix,offset,prefix.length-offset);frame.verify();
+                if(count==-1)throw denied();
+                if(count<=0 || count>prefix.length-offset)throw new IOException("Original stream made invalid progress");
+                offset+=count;
             }
-            if(size!=original.sizeBytes() || !("sha256:"+HexFormat.of().formatHex(digest.digest())).equals(original.sha256()))throw denied();
-            frame.refresh();frame.upload=new Spool(spool,original,frame);
+            if(original.sizeBytes()<=PREFIX_BYTES) {
+                frame.verify();int extra=input.read();frame.verify();
+                if(extra!=-1 || !("sha256:"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(prefix))).equals(original.sha256()))throw denied();
+            }
+            frame.refresh();frame.upload=new StreamingOriginal(prefix,input,original,frame);
             frame.stored=files.persistInstalledOriginal(frame.upload);
             if(frame.stored==null || frame.stored.getId()==null || !Objects.equals(frame.stored.getTenantId(),write.binding().tenantId())
                     || !Objects.equals(frame.stored.getCreatedBy(),0L) || !Boolean.TRUE.equals(frame.stored.getRetentionLocked())
@@ -105,8 +105,7 @@ public final class InstalledOriginalWriterScope implements InstalledOriginalWrit
         catch(java.security.NoSuchAlgorithmException impossible){rollback();throw new IllegalStateException(impossible);}
         catch(RuntimeException | Error failed){rollback();throw failed;}
         finally {
-            CURRENT.remove();
-            if(spool!=null)try{Files.deleteIfExists(spool);}catch(IOException failed){rollback();throw new UncheckedIOException("Cannot reclaim installed original spool",failed);}
+            if(previous==null)CURRENT.remove();else CURRENT.set(previous);
         }
     }
     /** Server-owned journal metadata; available only inside the verified current writer frame. */
@@ -117,7 +116,7 @@ public final class InstalledOriginalWriterScope implements InstalledOriginalWrit
                 owner.write.binding().tenantId(),owner.write.binding().installationPid(),owner.write.rootModel(),owner.write.rootPid(),
                 owner.contract.id(),frame.original.key(),frame.original.sha256(),frame.original.sizeBytes());
     }
-    /** Only FileService may persist the exact host-staged MultipartFile in the current frame. */
+    /** Only FileService may persist the exact host-created MultipartFile in the current frame. */
     public static void verifyStorage(MultipartFile file) {
         Frame frame=CURRENT.get();if(frame==null || frame.upload!=file || frame.stored!=null)throw denied();frame.verify();
     }
@@ -125,24 +124,40 @@ public final class InstalledOriginalWriterScope implements InstalledOriginalWrit
     public static InputStream openStorage(MultipartFile file) throws IOException {
         verifyStorage(file);Frame frame=CURRENT.get();
         if(frame.storageInput!=null)throw denied();
-        frame.storageInput=new StorageInput(file.getInputStream(),frame);return frame.storageInput;
+        if(!(file instanceof StreamingOriginal original))throw denied();
+        frame.storageInput=new StorageInput(original.body(),frame);return frame.storageInput;
     }
-    public static void verifyStoredBytes(MultipartFile file) {
+    public static void verifyStoredBytes(MultipartFile file) throws IOException {
         verifyStorage(file);Frame frame=CURRENT.get();var consumed=frame.storageInput;
-        if(consumed==null || consumed.count!=frame.original.sizeBytes()
-                || !("sha256:"+HexFormat.of().formatHex(consumed.digest.digest())).equals(frame.original.sha256()))throw denied();
+        if(consumed==null || consumed.count!=frame.original.sizeBytes())throw denied();
+        // A provider may read exactly its advertised length. Probe the original EOF before publishing metadata.
+        if(!consumed.eof && consumed.read()!=-1)throw denied();
+        if(!("sha256:"+HexFormat.of().formatHex(consumed.digest.digest())).equals(frame.original.sha256()))throw denied();
     }
     private static final class StorageInput extends FilterInputStream {
-        final Frame frame;final MessageDigest digest;long count;
+        final Frame frame;final MessageDigest digest;long count;boolean eof,closed;
         StorageInput(InputStream input,Frame frame){super(input);this.frame=frame;
             try{digest=MessageDigest.getInstance("SHA-256");}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
+        private void verifyOpen(){frame.verify();if(closed)throw denied();}
         @Override public int read()throws IOException {
-            frame.verify();int value=in.read();frame.verify();if(value>=0){if(++count>frame.original.sizeBytes())throw denied();digest.update((byte)value);}return value;
+            verifyOpen();int value=in.read();frame.verify();
+            if(value==-1)eof=true;else{if(++count>frame.original.sizeBytes())throw denied();digest.update((byte)value);}return value;
         }
         @Override public int read(byte[] bytes,int offset,int length)throws IOException {
-            frame.verify();int size=in.read(bytes,offset,length);frame.verify();
-            if(size>0){count+=size;if(count>frame.original.sizeBytes())throw denied();digest.update(bytes,offset,size);}return size;
+            Objects.checkFromIndexSize(offset,length,bytes.length);verifyOpen();if(length==0)return 0;
+            int requested=Math.min(length,PREFIX_BYTES);int size=in.read(bytes,offset,requested);frame.verify();
+            if(size==-1)eof=true;
+            else {
+                if(size<=0 || size>requested)throw new IOException("Original stream made invalid progress");
+                count+=size;if(count>frame.original.sizeBytes())throw denied();digest.update(bytes,offset,size);
+            }
+            return size;
         }
+        @Override public long skip(long count){throw new UnsupportedOperationException("Original bytes must be consumed");}
+        @Override public boolean markSupported(){return false;}
+        @Override public void reset(){throw new UnsupportedOperationException("Original streams cannot rewind");}
+        // The outer writer owns and closes the source exactly once, including all provider failure paths.
+        @Override public void close(){closed=true;}
     }
     /** Only the current host-created record may receive the current host-created file. */
     public static FileEntity verifyRelation(String file,String model,String pid,String field) {
@@ -151,20 +166,30 @@ public final class InstalledOriginalWriterScope implements InstalledOriginalWrit
                 || !frame.createdPid.equals(pid) || !frame.owner.contract.fileField().equals(field))throw denied();
         frame.verify();return frame.stored;
     }
-    private void rollback(){
-        TransactionSynchronizationManager.getResourceMap().values().forEach(resource->{if(resource instanceof ConnectionHolder holder)holder.setRollbackOnly();});
-    }
+    private void rollback(){proof.rollbackOriginalTransaction();}
     @Override public void close(){active=false;proof.close();}
     private static SecurityException denied(){return new SecurityException("Current installed original write purpose required");}
-    private record Spool(Path path,Original original,Frame frame) implements MultipartFile {
+    /** Header inspection sees only the bounded prefix; only openStorage can reach the single source body. */
+    private record StreamingOriginal(byte[] prefix,InputStream source,Original original,Frame frame) implements MultipartFile {
         public String getName(){return "file";}public String getOriginalFilename(){return original.filename();}
         public String getContentType(){return original.mediaType();}public boolean isEmpty(){return false;}
         public long getSize(){return original.sizeBytes();}
         public byte[] getBytes(){throw new UnsupportedOperationException("Originals must remain streaming");}
-        public InputStream getInputStream() throws IOException {
-            frame.verify();return new FilterInputStream(Files.newInputStream(path)) {
+        public InputStream getInputStream() {
+            frame.verify();return new FilterInputStream(new ByteArrayInputStream(prefix)) {
                 @Override public int read() throws IOException {frame.verify();return super.read();}
                 @Override public int read(byte[] bytes,int offset,int length)throws IOException{frame.verify();return super.read(bytes,offset,length);}
+            };
+        }
+        private InputStream body() {
+            frame.verify();return new InputStream() {
+                int offset;
+                @Override public int read() throws IOException {return offset<prefix.length?prefix[offset++]&255:source.read();}
+                @Override public int read(byte[] bytes,int start,int length)throws IOException {
+                    Objects.checkFromIndexSize(start,length,bytes.length);if(length==0)return 0;
+                    if(offset>=prefix.length)return source.read(bytes,start,length);
+                    int count=Math.min(length,prefix.length-offset);System.arraycopy(prefix,offset,bytes,start,count);offset+=count;return count;
+                }
             };
         }
         public void transferTo(File target){throw new UnsupportedOperationException("Only the host storage provider owns original paths");}
