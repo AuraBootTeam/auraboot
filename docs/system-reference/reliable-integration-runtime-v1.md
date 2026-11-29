@@ -2,7 +2,7 @@
 type: system-reference
 status: active
 created: 2026-08-23
-updated: 2026-11-12
+updated: 2026-11-29
 ---
 
 # Reliable Integration Runtime v1
@@ -305,6 +305,43 @@ accept/result commands, other reads/settings, installation binding and request c
 The compatibility path may query the original result or return the original acceptance only; it never
 reruns processing or migrates accepting, accepted, failed or malformed receipts. A read repair is not
 authorization to rewrite historical data, and its actual native receipt replay requires separate evidence.
+
+## Installed retained original file reads
+
+Installed commands remove the general `FileAccessor`. A command may explicitly opt in with
+`handlerParams.installedFileReadAuthorization: true` and implement
+`CommandHandlerExtension.authorizeInstalledFileRead`. The conservative default denies every
+relation. This is a read capability for finalized, retention-locked business originals, and does
+not grant upload, attachment changes, retention mutations, deletion, or access to human intrinsic
+publication artifacts. The boolean must exist in the verified server command configuration;
+payloads and installation bindings cannot activate it.
+
+The bridge requires the managed machine required-reference scope, verified command and handler,
+installation identity, original thread, and the handler's declared JDBC read isolation. It is bound
+to the original synchronized connection holders and transaction synchronization lifetime. An
+independent/replaced transaction, a replaced machine scope, another invocation, or the end of the
+handler invalidates the accessor and closes its still-open streams. At most 64 streams may remain
+open concurrently; rejected opens are closed, and one close failure does not skip other streams.
+Read, bulk read, skip and stream
+transfer entry points retain that lifetime check; closing an escaped stream remains possible.
+Result queries may receive the same guarded read capability without acquiring a writer context.
+Their data accessor remains read-only.
+
+For each describe/open/relationship check, Core requires an exact public file PID, current tenant,
+active finalized retained file, and between one and 256 unique current file relations. Every
+relation must name an active current tenant record whose exact scalar field contains that PID.
+The field must be readable in the existing finite `installedMachineData` contract; the contract
+must also expose the record PID, tenant and deletion marker needed for validation. The handler
+must authorize **all** relations through the new callback before any file bytes or metadata are
+returned. A readable sibling, ownership, or one permitted relation cannot override a denied one.
+Storage paths and internal numeric file IDs are never accepted.
+
+The callback receives authenticated binding/command identity, business input, and host-loaded
+relation facts plus the current machine-scoped record reader. Business handlers must resolve and
+validate their exact input lineage and current purpose authorization; caller authorization flags
+are not proof. This host bridge does not itself validate source provenance, input locks, build
+leases, or deployment qualification. Consumers keep their original byte/digest/relationship
+validators and must provide real-stack happy-path and denial evidence for their actual purpose.
 
 ## Managed installation binding lookup
 

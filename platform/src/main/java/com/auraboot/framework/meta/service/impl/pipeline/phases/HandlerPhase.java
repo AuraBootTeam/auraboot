@@ -887,87 +887,90 @@ public class HandlerPhase implements CommandPhase {
                     pluginSettings.put(com.auraboot.framework.plugin.extension.AnnouncementSealedContentAccessor.SETTINGS_KEY,
                             sealedContentScope.accessor());
                 }
-                com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.finishSettings(pluginSettings);
-                if (businessScope != null) {
-                    // Only the constrained resource capability and authenticated invocation facts
-                    // enter business handlers; other host capabilities require their own contract.
-                    Set<String> controls=new java.util.HashSet<>(Set.of("__commandCode","__handlerCode","__currentUser",
-                            CommandHandlerExtension.CURRENT_USER_PID_KEY,CommandHandlerExtension.CLIENT_REQUEST_ID_KEY,
-                            CommandHandlerExtension.EXPECTED_VERSION_KEY,CommandHandlerExtension.DATA_ACCESSOR_KEY));
-                    if(com.auraboot.framework.meta.security.DocumentArtifactContract.from(execConfig,modelCode)!=null) {
-                        controls.add(com.auraboot.framework.plugin.extension.FileAccessor.SETTINGS_KEY);
-                        controls.add(com.auraboot.framework.plugin.extension.DocumentOutputAccessor.SETTINGS_KEY);
+                try (var installedFiles = com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.installFileReader(
+                        pluginSettings,fileService,handler,modelCode,payload)) {
+                    com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.finishSettings(pluginSettings);
+                    if (businessScope != null) {
+                        // Only the constrained resource capability and authenticated invocation facts
+                        // enter business handlers; other host capabilities require their own contract.
+                        Set<String> controls=new java.util.HashSet<>(Set.of("__commandCode","__handlerCode","__currentUser",
+                                CommandHandlerExtension.CURRENT_USER_PID_KEY,CommandHandlerExtension.CLIENT_REQUEST_ID_KEY,
+                                CommandHandlerExtension.EXPECTED_VERSION_KEY,CommandHandlerExtension.DATA_ACCESSOR_KEY));
+                        if(com.auraboot.framework.meta.security.DocumentArtifactContract.from(execConfig,modelCode)!=null) {
+                            controls.add(com.auraboot.framework.plugin.extension.FileAccessor.SETTINGS_KEY);
+                            controls.add(com.auraboot.framework.plugin.extension.DocumentOutputAccessor.SETTINGS_KEY);
+                        }
+                        var tenantSecrets=businessScope.tenantSecretAccessor(pluginSettings);
+                        if(tenantSecrets!=null) {
+                            controls.add(com.auraboot.framework.plugin.extension.TenantSecretAccessor.SETTINGS_KEY);
+                            pluginSettings.put(com.auraboot.framework.plugin.extension.TenantSecretAccessor.SETTINGS_KEY,tenantSecrets);
+                        }
+                        pluginSettings.keySet().removeIf(key->key.startsWith("__") && !controls.contains(key));
+                        pluginSettings.put(CommandHandlerExtension.DATA_ACCESSOR_KEY,businessScope.accessor());
                     }
-                    var tenantSecrets=businessScope.tenantSecretAccessor(pluginSettings);
-                    if(tenantSecrets!=null) {
-                        controls.add(com.auraboot.framework.plugin.extension.TenantSecretAccessor.SETTINGS_KEY);
-                        pluginSettings.put(com.auraboot.framework.plugin.extension.TenantSecretAccessor.SETTINGS_KEY,tenantSecrets);
-                    }
-                    pluginSettings.keySet().removeIf(key->key.startsWith("__") && !controls.contains(key));
-                    pluginSettings.put(CommandHandlerExtension.DATA_ACCESSOR_KEY,businessScope.accessor());
-                }
-                CommandHandlerExtension.CommandContext pluginContext = CommandHandlerExtension.CommandContext.builder()
-                        .tenantId(tenantId)
-                        .namespace(namespace)
-                        .commandType(handlerCode)
-                        .modelCode(modelCode)
-                        .recordId(effectiveRecordId)
-                        .payload(payload)
-                        .settings(pluginSettings)
-                        .dryRun(request.isDryRun())
-                        .build();
+                    CommandHandlerExtension.CommandContext pluginContext = CommandHandlerExtension.CommandContext.builder()
+                            .tenantId(tenantId)
+                            .namespace(namespace)
+                            .commandType(handlerCode)
+                            .modelCode(modelCode)
+                            .recordId(effectiveRecordId)
+                            .payload(payload)
+                            .settings(pluginSettings)
+                            .dryRun(request.isDryRun())
+                            .build();
 
-                // Primary handler (if any). Gated per-handler on supportsDryRun() (PR-56): a primary
-                // that is not dry-run-safe is skipped under dry-run because external side effects
-                // escape the JDBC rollback envelope.
-                if (handler != null) {
-                    if (request.isDryRun() && !handler.supportsDryRun()) {
-                        log.info("Dry-run: skipping primary handler {} for command {} (supportsDryRun()=false)",
-                                handler.getClass().getName(), handlerCode);
-                    } else {
-                        CommandHandlerExtension selectedHandler = handler;
-                        Object result = com.auraboot.framework.meta.security.DocumentArtifactCommandScope.within(pipelineContext,
-                                () -> {
-                                    if(documentArtifacts==null)throw new AccessDeniedException("Document source projection is unavailable");
-                                    return documentArtifacts.prepare(pipelineContext);
-                                },
-                                () -> inventoryReceiptProvenance == null ? selectedHandler.execute(pluginContext)
-                                        : inventoryReceiptProvenance.route(selectedHandler, pluginContext));
-                        if(businessScope!=null)result=businessScope.projectResult(result);
-                        if (result instanceof Map) {
-                            @SuppressWarnings("unchecked")
-                            Map<String, Object> resultMap = (Map<String, Object>) result;
-                            handlerResults.putAll(resultMap);
-                            log.info("Plugin handler returned {} entries", resultMap.size());
-                        } else if (result != null) {
-                            handlerResults.put("pluginResult", result);
+                    // Primary handler (if any). Gated per-handler on supportsDryRun() (PR-56): a primary
+                    // that is not dry-run-safe is skipped under dry-run because external side effects
+                    // escape the JDBC rollback envelope.
+                    if (handler != null) {
+                        if (request.isDryRun() && !handler.supportsDryRun()) {
+                            log.info("Dry-run: skipping primary handler {} for command {} (supportsDryRun()=false)",
+                                    handler.getClass().getName(), handlerCode);
+                        } else {
+                            CommandHandlerExtension selectedHandler = handler;
+                            Object result = com.auraboot.framework.meta.security.DocumentArtifactCommandScope.within(pipelineContext,
+                                    () -> {
+                                        if(documentArtifacts==null)throw new AccessDeniedException("Document source projection is unavailable");
+                                        return documentArtifacts.prepare(pipelineContext);
+                                    },
+                                    () -> inventoryReceiptProvenance == null ? selectedHandler.execute(pluginContext)
+                                            : inventoryReceiptProvenance.route(selectedHandler, pluginContext));
+                            if(businessScope!=null)result=businessScope.projectResult(result);
+                            if (result instanceof Map) {
+                                @SuppressWarnings("unchecked")
+                                Map<String, Object> resultMap = (Map<String, Object>) result;
+                                handlerResults.putAll(resultMap);
+                                log.info("Plugin handler returned {} entries", resultMap.size());
+                            } else if (result != null) {
+                                handlerResults.put("pluginResult", result);
+                            }
                         }
                     }
-                }
 
-                // Chained secondaries run after the primary, in priority order, sharing the same
-                // context (and DataAccessor) and the same command transaction. A secondary that
-                // throws propagates out and rolls back the whole command (intended atomicity). Their
-                // result keys are merged without clobbering the primary's (putIfAbsent).
-                for (CommandHandlerExtension secondary : secondaryHandlers) {
-                    if (request.isDryRun() && !secondary.supportsDryRun()) {
-                        log.info("Dry-run: skipping secondary handler {} for command {} (supportsDryRun()=false)",
+                    // Chained secondaries run after the primary, in priority order, sharing the same
+                    // context (and DataAccessor) and the same command transaction. A secondary that
+                    // throws propagates out and rolls back the whole command (intended atomicity). Their
+                    // result keys are merged without clobbering the primary's (putIfAbsent).
+                    for (CommandHandlerExtension secondary : secondaryHandlers) {
+                        if (request.isDryRun() && !secondary.supportsDryRun()) {
+                            log.info("Dry-run: skipping secondary handler {} for command {} (supportsDryRun()=false)",
+                                    secondary.getClass().getName(), handlerCode);
+                            continue;
+                        }
+                        log.info("Executing chained secondary handler {} for command {}",
                                 secondary.getClass().getName(), handlerCode);
-                        continue;
+                        Object secResult = inventoryReceiptProvenance == null ? secondary.execute(pluginContext)
+                                : inventoryReceiptProvenance.route(secondary, pluginContext);
+                        if (secResult instanceof Map) {
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> secMap = (Map<String, Object>) secResult;
+                            secMap.forEach(handlerResults::putIfAbsent);
+                            log.info("Secondary handler {} returned {} entries",
+                                    secondary.getClass().getSimpleName(), secMap.size());
+                        }
                     }
-                    log.info("Executing chained secondary handler {} for command {}",
-                            secondary.getClass().getName(), handlerCode);
-                    Object secResult = inventoryReceiptProvenance == null ? secondary.execute(pluginContext)
-                            : inventoryReceiptProvenance.route(secondary, pluginContext);
-                    if (secResult instanceof Map) {
-                        @SuppressWarnings("unchecked")
-                        Map<String, Object> secMap = (Map<String, Object>) secResult;
-                        secMap.forEach(handlerResults::putIfAbsent);
-                        log.info("Secondary handler {} returned {} entries",
-                                secondary.getClass().getSimpleName(), secMap.size());
-                    }
-                }
 
+                }
             } catch (Exception e) {
                 log.error("Plugin command handler execution failed for {} (command={}): {}",
                         handlerCode, commandCode, e.getMessage(), e);

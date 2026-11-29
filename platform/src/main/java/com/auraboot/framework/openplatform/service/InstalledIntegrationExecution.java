@@ -107,6 +107,131 @@ public final class InstalledIntegrationExecution {
                 new InstalledRelatedWriteAccessor(data,proof,reads));
     }
 
+    /** Opt-in retained-original reads; the host never exposes the underlying mutable file bridge. */
+    public static FileReadScope installFileReader(Map<String,Object> settings,
+            com.auraboot.framework.file.service.FileService files,
+            com.auraboot.framework.plugin.extension.CommandHandlerExtension handler,
+            String model, Map<String,Object> payload) {
+        Object opted=settings.get(InstalledFileReadAccessor.OPT_IN);
+        if (opted==null || Boolean.FALSE.equals(opted)) return null;
+        if (!Boolean.TRUE.equals(opted)) throw new SecurityException("Installed original file policy must be boolean");
+        Invocation invocation=CURRENT.get();
+        if (invocation==null || files==null || handler==null || model==null || payload==null
+                || settings.get(InstalledIntegrationBinding.SETTINGS_KEY)!=invocation.binding()
+                || !(settings.get(com.auraboot.framework.plugin.extension.CommandHandlerExtension.DATA_ACCESSOR_KEY)
+                     instanceof com.auraboot.framework.plugin.extension.DataAccessor records)
+                || !(settings.get(com.auraboot.framework.plugin.extension.FileAccessor.SETTINGS_KEY)
+                     instanceof com.auraboot.framework.plugin.extension.FileAccessor delegate))
+            throw new SecurityException("Installed original file policy requires its verified host capabilities");
+        try {
+            var declared=new com.fasterxml.jackson.databind.ObjectMapper().readTree(invocation.config())
+                    .path("handlerParams").path(InstalledFileReadAccessor.OPT_IN);
+            if (!declared.isBoolean() || !declared.booleanValue())
+                throw new SecurityException("Installed original file policy must be declared by the command");
+        } catch (com.fasterxml.jackson.core.JsonProcessingException malformed) {
+            throw new SecurityException("Invalid installed original file command policy",malformed);
+        }
+        FileReadProof proof=new FileReadProof(invocation,handler,model,payload,records);
+        proof.verify();
+        settings.put(com.auraboot.framework.plugin.extension.FileAccessor.SETTINGS_KEY,
+                new InstalledFileReadAccessor(proof,files,delegate));
+        return new FileReadScope(proof);
+    }
+
+    /** Lexically owned by HandlerPhase; it closes before subsequent command phases run. */
+    public static final class FileReadScope implements AutoCloseable {
+        private final FileReadProof proof;
+        private FileReadScope(FileReadProof proof) {this.proof=proof;}
+        @Override public void close() {proof.close();}
+    }
+
+    static final class FileReadProof {
+        private final Invocation invocation;
+        private final com.auraboot.framework.plugin.extension.CommandHandlerExtension handler;
+        private final String model;
+        private final Map<String,Object> payload;
+        private final com.auraboot.framework.plugin.extension.DataAccessor records;
+        private final Thread thread=Thread.currentThread();
+        private boolean active=true;
+        private final java.util.Set<java.io.InputStream> streams=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        private final Object machineScope=com.auraboot.framework.application.security.MachineDataAccessContext.requiredReferenceReadScope();
+        private final org.springframework.transaction.support.TransactionSynchronization lifetime=
+                new org.springframework.transaction.support.TransactionSynchronization() {};
+        private final Map<Object,org.springframework.jdbc.datasource.ConnectionHolder> transactions;
+        private final Map<Object,java.sql.Connection> connections;
+        FileReadProof(Invocation invocation,com.auraboot.framework.plugin.extension.CommandHandlerExtension handler,
+                String model,Map<String,Object> payload,com.auraboot.framework.plugin.extension.DataAccessor records) {
+            this.invocation=invocation;this.handler=handler;this.model=model;
+            this.payload=java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(payload));this.records=records;
+            var resources=org.springframework.transaction.support.TransactionSynchronizationManager.getResourceMap();
+            var holders=new java.util.HashMap<Object,org.springframework.jdbc.datasource.ConnectionHolder>();
+            var physical=new java.util.HashMap<Object,java.sql.Connection>();
+            resources.forEach((key,value)->{
+                if (value instanceof org.springframework.jdbc.datasource.ConnectionHolder holder) {
+                    holders.put(key,holder);physical.put(key,holder.getConnection());
+                }
+            });
+            transactions=Map.copyOf(holders);connections=Map.copyOf(physical);
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(lifetime);
+        }
+        String command() {return invocation.command();}
+        String model() {return model;}
+        Map<String,Object> payload() {return payload;}
+        InstalledIntegrationBinding binding() {return invocation.binding();}
+        com.auraboot.framework.plugin.extension.CommandHandlerExtension handler() {return handler;}
+        com.auraboot.framework.plugin.extension.DataAccessor records() {return records;}
+        synchronized void track(java.io.InputStream stream) {
+            verify();
+            if (streams.size()>=64) throw new SecurityException("Installed original open-stream budget exceeded");
+            streams.add(stream);
+        }
+        synchronized void closeStream(java.io.InputStream stream) throws java.io.IOException {
+            if (streams.contains(stream)) {stream.close();streams.remove(stream);}
+        }
+        private synchronized void close() {
+            active=false;RuntimeException failure=null;
+            for (var stream:java.util.List.copyOf(streams)) {
+                try {closeStream(stream);}
+                catch (java.io.IOException | RuntimeException closeFailure) {
+                    if (failure==null) failure=new IllegalStateException("An installed original stream could not be closed");
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            if (failure!=null) throw failure;
+        }
+        void verify() {
+            if (!active || Thread.currentThread()!=thread || CURRENT.get()!=invocation || VERIFIED.get()!=invocation
+                    || VERIFIED_HANDLER.get()!=invocation || invocation.handler()!=handler
+                    || !com.auraboot.framework.application.security.MachineDataAccessContext.isActive()
+                    || machineScope==null || machineScope!=com.auraboot.framework.application.security.MachineDataAccessContext.requiredReferenceReadScope()
+                    || !Objects.equals(MetaContext.getCurrentUserId(),0L)
+                    || !Objects.equals(MetaContext.getCurrentTenantId(),binding().tenantId())
+                    || !("installation:"+binding().installationPid()).equals(MetaContext.getCurrentUserPid())
+                    || ((!invocation.query() || MetaContext.getAuthorizedCommandCode()!=null)
+                        && !command().equals(MetaContext.getAuthorizedCommandCode())) || transactions.isEmpty()
+                    || !org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                    || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()
+                    || !org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations().contains(lifetime))
+                throw new SecurityException("Installed original file invocation has expired or changed");
+            for (var entry:transactions.entrySet()) {
+                var holder=entry.getValue();
+                if (org.springframework.transaction.support.TransactionSynchronizationManager.getResource(entry.getKey())!=holder
+                        || !holder.isSynchronizedWithTransaction() || holder.getConnection()!=connections.get(entry.getKey()))
+                    throw new SecurityException("Installed original file transaction changed");
+                try {
+                    var connection=holder.getConnection();
+                    var isolation=handler.commandReadIsolation();
+                    if (connection.isClosed() || connection.getAutoCommit() || isolation==null
+                            || connection.getTransactionIsolation()!=isolation.jdbcLevel())
+                        throw new SecurityException("Installed original file transaction is unavailable");
+                } catch (java.sql.SQLException unavailable) {
+                    throw new IllegalStateException("Cannot verify installed original file transaction",unavailable);
+                }
+            }
+        }
+    }
+
     public static void finishSettings(Map<String,Object> settings) {
         if (CURRENT.get() == null) return;
         for (String key : java.util.List.of("__independentTransactionAccessor","__asyncTaskAccessor",
@@ -115,7 +240,14 @@ public final class InstalledIntegrationExecution {
                 "__biTemporalAccessor","__aiProviderAccessor","__fileAccessor","__recordShareAccessor",
                 com.auraboot.framework.plugin.extension.AnnouncementAcknowledgementAccessor.SETTINGS_KEY,
                 com.auraboot.framework.plugin.extension.CommandMembershipLockAccessor.SETTINGS_KEY,
-                com.auraboot.framework.plugin.extension.RecordActionScopeAccessor.SETTINGS_KEY)) settings.remove(key);
+                com.auraboot.framework.plugin.extension.RecordActionScopeAccessor.SETTINGS_KEY)) {
+            if (com.auraboot.framework.plugin.extension.FileAccessor.SETTINGS_KEY.equals(key)
+                    && settings.get(key) instanceof InstalledFileReadAccessor reader) {
+                reader.verifyInvocation();
+                continue;
+            }
+            settings.remove(key);
+        }
         if (query()) {
             settings.remove(com.auraboot.framework.plugin.extension.TenantSecretAccessor.SETTINGS_KEY);
             Object data = settings.get(com.auraboot.framework.plugin.extension.CommandHandlerExtension.DATA_ACCESSOR_KEY);

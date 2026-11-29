@@ -123,6 +123,18 @@ public interface CommandHandlerExtension extends ExtensionPoint {
             String operation, String modelCode, String recordId, Map<String,Object> record,
             boolean createdInInvocation) {}
 
+    /** Installed handlers must authorize every retained file relation; older handlers deny. */
+    default boolean authorizeInstalledFileRead(InstalledFileReadAuthorizationContext context) {
+        return false;
+    }
+
+    /** Host-loaded file relation and current machine-scoped records, never caller authority flags. */
+    record InstalledFileReadAuthorizationContext(String commandType, String modelCode,
+            Map<String,Object> payload,
+            com.auraboot.framework.plugin.extension.integration.InstalledIntegrationBinding binding,
+            String filePid, String relatedModelCode, String relatedRecordPid, String fieldCode,
+            Map<String,Object> record, RecordReadAccessor records) {}
+
     /**
      * Get the command type this handler processes.
      * Format: "namespace:command-name" (e.g., "billing:generate-invoice")
