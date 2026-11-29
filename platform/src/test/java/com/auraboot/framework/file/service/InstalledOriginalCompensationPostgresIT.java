@@ -40,6 +40,7 @@ class InstalledOriginalCompensationPostgresIT {
         source=database();jdbc=new JdbcTemplate(source);manager=new DataSourceTransactionManager(source);state=mapperState(source,manager);
         producer=new TransactionTemplate(manager);producer.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM public.ab_flyway_schema_history WHERE version='20261129160000' AND success",Integer.class));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM public.ab_flyway_schema_history WHERE version='20261129220000' AND success",Integer.class));
         String evidence=System.getenv("ORIGINAL_COMPENSATION_EVIDENCE_DIR");assertNotNull(evidence);
         Path parent=Path.of(evidence);assertTrue(parent.isAbsolute());assertFalse(Files.isSymbolicLink(parent));
         root=parent.resolve(UniqueIdGenerator.generate());Files.createDirectories(root);storage=provider(root);
@@ -93,6 +94,38 @@ class InstalledOriginalCompensationPostgresIT {
         Ticket ticket=aborted();assertTrue(storage.exists(ticket.key()));assertTrue(fresh().pending(null,100).contains(ticket));
         var outcome=fresh().reconcile(ticket,qualified(provider(root)));assertEquals("reclaimed",outcome.state());assertFalse(storage.exists(ticket.key()));
         assertEquals("reclaimed",jdbc.queryForObject("SELECT state FROM public.ab_installed_original_compensation WHERE file_pid=?",String.class,ticket.filePid()));
+    }
+    @Test void sharedOriginalRetainsAllThreeDurableRelationWitnessesAfterCommit() throws Exception {
+        Ownership purpose=ownership();
+        Ticket ticket=producer.execute(status->{var current=ticket(purpose);state.reserve(current);upload(storage,current);insertFile(current,current.filePid(),true);
+            for(int i=0;i<3;i++)attach(current);return current;});
+        assertEquals(3,jdbc.queryForObject("SELECT jsonb_array_length(relation_witnesses) FROM public.ab_installed_original_compensation WHERE file_pid=?",Integer.class,ticket.filePid()));
+        var outcome=fresh().reconcile(ticket,qualified(provider(root)));
+        assertEquals("retained",outcome.state());assertTrue(storage.exists(ticket.key()));
+    }
+    @Test void missingMiddleSharedRelationRequiresReviewAndNeverDeletesTheCommittedOriginal() throws Exception {
+        Ownership purpose=ownership();var witnesses=new ArrayList<Relation>();
+        Ticket ticket=producer.execute(status->{var current=ticket(purpose);state.reserve(current);upload(storage,current);insertFile(current,current.filePid(),true);
+            for(int i=0;i<3;i++)witnesses.add(attach(current));return current;});
+        jdbc.update("DELETE FROM public.ab_file_relation WHERE tenant_id=? AND entity_id=?",TENANT,witnesses.get(1).recordPid());
+        var outcome=fresh().reconcile(ticket,qualified(provider(root)));
+        assertEquals("review",outcome.state());assertEquals("committed-witness-mismatch",outcome.result());assertTrue(storage.exists(ticket.key()));
+    }
+    @Test void rolledBackSharedOriginalReclaimsOnePhysicalObjectAfterAllRelationsDisappear() throws Exception {
+        Ownership purpose=ownership();
+        Ticket ticket=producer.execute(status->{var current=ticket(purpose);state.reserve(current);upload(storage,current);insertFile(current,current.filePid(),true);
+            for(int i=0;i<3;i++)attach(current);status.setRollbackOnly();return current;});
+        assertEquals(3,jdbc.queryForObject("SELECT jsonb_array_length(relation_witnesses) FROM public.ab_installed_original_compensation WHERE file_pid=?",Integer.class,ticket.filePid()));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM public.ab_file WHERE tenant_id=? AND pid=?",Integer.class,TENANT,ticket.filePid()));
+        var outcome=fresh().reconcile(ticket,qualified(provider(root)));
+        assertEquals("reclaimed",outcome.state());assertFalse(storage.exists(ticket.key()));
+    }
+    @Test void duplicateSharedWitnessCannotReplaceOrDuplicateTheFirstRelation() throws Exception {
+        Ownership purpose=ownership();
+        Ticket ticket=producer.execute(status->{var current=ticket(purpose);state.reserve(current);upload(storage,current);insertFile(current,current.filePid(),true);
+            var witness=attach(current);assertThrows(SecurityException.class,()->state.attach(current,witness));return current;});
+        assertEquals(1,jdbc.queryForObject("SELECT jsonb_array_length(relation_witnesses) FROM public.ab_installed_original_compensation WHERE file_pid=?",Integer.class,ticket.filePid()));
+        assertEquals("retained",fresh().reconcile(ticket,qualified(provider(root))).state());
     }
     @Test void rootRollbackAfterFileAndRelationWorkRemovesRowsAndReclaimsOnlyItsOriginal() throws Exception {
         Ownership purpose=ownership();

@@ -508,7 +508,14 @@ worker, source-origin attestation, build completion or deployment authority.
 `InstalledOriginalWriter` consumes and closes one bounded input stream and returns public record/file
 identities with the original SHA-256 and size. Its contract declares one model, distinct file/digest/size
 fields, the exact set of scalar metadata fields, a per-original limit of at most 1 GiB, and at most
-16 distinct output keys per invocation. System identities and existing file references cannot be supplied.
+16 fresh output records per invocation, with distinct physical-original keys. System identities and existing file references cannot be supplied.
+`storeShared` consumes one new original and creates a bounded ordered set of fresh records sharing
+that host-created file PID. All records use the same declared model/file/digest/size contract, with
+distinct complete scalar metadata. Every record purpose is checked before I/O and again at each
+mutation boundary; no caller can add an alias to an existing file. The record budget is shared with
+ordinary `store` calls, and actual iteration is bounded even for a caller-defined list. A failed
+record or relation marks the original physical transaction for rollback. Older host implementations
+deny multi-record calls through the default SPI method and close their unconsumed input.
 The host preloads at most 64 KiB into memory for existing header/content validation, then reserves the
 private storage key durably before consuming the remaining source. It creates no disk spool. Originals
 within that prefix are length/SHA-checked before storage; larger originals are streamed once into the
@@ -599,9 +606,16 @@ Jenkins remains the external scheduling authority. It rechecks the original clus
 storage namespace, then uses PostgreSQL `pg_xact_status(xid8)` rather than age, connection loss or
 a caller's claimed transaction outcome. In-progress/prepared and unknown/discarded outcomes retain
 the reservation. A committed transaction is never a storage deletion candidate. Its exact retained
-file and relation witness must match before the reservation is acknowledged as retained; mismatches
+file and every declared relation witness must match before the reservation is acknowledged as retained; mismatches
 remain visible for review. Only an aborted owner transaction with no file identity/key references
 may reclaim its newly allocated key. Provider deletion failure leaves durable pending work.
+Migration `V20261129220000` adds an ordered bounded JSON witness set and backfills existing
+single-relation reservations. The original three witness columns retain the first relation for
+compatibility and must agree with that set. Duplicate/oversized witnesses deny; missing, malformed
+or mismatched committed witnesses require review and never permit deletion. The frozen earlier
+reservation migration is unchanged. A shared original still has one reservation, transaction owner,
+private storage key and physical upload; all its relations are checked after commit, while rollback
+reclaims the one physical object only after file references are absent.
 The journal retains terminal outcomes and forbids key reuse. Concurrent recovery must serialize
 per reservation, and provider/DB identity drift must not redirect deletion to another resource.
 

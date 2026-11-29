@@ -11177,6 +11177,7 @@ CREATE TABLE public.ab_installed_original_compensation (
     last_result character varying(64),
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    relation_witnesses jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT ab_installed_original_compensation_attempts_check CHECK ((attempts >= 0)),
     CONSTRAINT ab_installed_original_compensation_check CHECK (((storage_key)::text = ('installed-original-'::text || (file_pid)::text))),
     CONSTRAINT ab_installed_original_compensation_check1 CHECK ((((relation_model IS NULL) AND (relation_record IS NULL) AND (relation_field IS NULL)) OR ((relation_model IS NOT NULL) AND (relation_record IS NOT NULL) AND (relation_field IS NOT NULL)))),
@@ -11186,7 +11187,8 @@ CREATE TABLE public.ab_installed_original_compensation (
     CONSTRAINT ab_installed_original_compensation_file_pid_check CHECK (((file_pid)::text ~ '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'::text)),
     CONSTRAINT ab_installed_original_compensation_state_check CHECK (((state)::text = ANY ((ARRAY['pending'::character varying, 'retained'::character varying, 'reclaimed'::character varying, 'review'::character varying])::text[]))),
     CONSTRAINT ab_installed_original_compensation_storage_namespace_check CHECK ((storage_namespace ~ '^[a-f0-9]{64}$'::text)),
-    CONSTRAINT ab_installed_original_compensation_tenant_id_check CHECK ((tenant_id > 0))
+    CONSTRAINT ab_installed_original_compensation_tenant_id_check CHECK ((tenant_id > 0)),
+    CONSTRAINT installed_original_relation_witnesses_bounded CHECK (((jsonb_typeof(relation_witnesses) = 'array'::text) AND (jsonb_array_length(relation_witnesses) <= 16)))
 );
 
 

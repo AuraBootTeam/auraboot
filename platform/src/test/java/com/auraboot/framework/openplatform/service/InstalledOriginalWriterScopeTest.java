@@ -132,6 +132,81 @@ class InstalledOriginalWriterScopeTest {
         }
     }
     void complete(int status){databaseOutcome=status;for(var callback:TransactionSynchronizationManager.getSynchronizations())callback.afterCompletion(status);}
+    List<Map<String,Object>> imageRecords() {
+        return List.of("backend","frontend-bff","gerber-sidecar").stream()
+                .map(role->Map.<String,Object>of("label",role,"provenance","build:owned-intent")).toList();
+    }
+    void sharedContract() {
+        when(handler.installedOriginalWriteContract()).thenReturn(Optional.of(new InstalledOriginalWriter.Contract(
+                contract.id(),contract.model(),contract.fileField(),contract.digestField(),contract.sizeField(),contract.valueFields(),contract.maxBytes(),4)));
+    }
+    @Test void sharesOnePhysicalOriginalAcrossThreeFreshRecordsAndWitnesses() throws Exception {
+        sharedContract();
+        process(writer->{
+            var result=writer.storeShared(original("images"),imageRecords(),new ByteArrayInputStream(BYTES));
+            assertThat(result).hasSize(3);
+            assertThat(result.stream().map(InstalledOriginalWriter.Stored::filePid).distinct()).hasSize(1);
+            assertThat(result.stream().map(InstalledOriginalWriter.Stored::recordPid).distinct()).hasSize(3);
+            writer.store(original("control"),values(),new ByteArrayInputStream(BYTES));
+        });
+        assertThat(saved).hasSize(2);assertThat(linked).hasSize(4);
+        assertThat(linked.subList(0,3)).allSatisfy(relation->assertThat(relation.getFileId()).isEqualTo("1"));
+        verify(storage,times(2)).upload(anyString(),any(),anyLong(),anyString());
+        verify(compensationState,times(2)).reserve(any());verify(compensationState,times(4)).attach(any(),any());
+        verifyNoInteractions(ordinaryGuard);complete(TransactionSynchronization.STATUS_COMMITTED);
+        for(var file:saved)assertThat(Files.readAllBytes(Path.of(file.getLocalPath()))).isEqualTo(BYTES);
+    }
+    @Test void everySharedRecordPurposeIsAuthorizedBeforeAnyUpload() {
+        sharedContract();
+        when(handler.authorizeInstalledOriginalWrite(any())).thenAnswer(call->{
+            var purpose=(CommandHandlerExtension.InstalledOriginalWriteAuthorizationContext)call.getArgument(0);
+            return !"frontend-bff".equals(purpose.values().get("label"));
+        });
+        process(writer->assertThatThrownBy(()->writer.storeShared(original("images"),imageRecords(),new ByteArrayInputStream(BYTES)))
+                .isInstanceOf(SecurityException.class));
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());verify(compensationState,never()).reserve(any());
+        assertThat(holder.isRollbackOnly()).isTrue();
+    }
+    @Test void laterSharedRelationFailurePoisonsTheTransactionAndCompensatesTheOnePhysicalFile() {
+        sharedContract();
+        when(relations.insert(any(FileRelationEntity.class))).thenAnswer(call->{
+            linked.add(call.getArgument(0));if(linked.size()==2)throw new IllegalStateException("second relation failed");return 1;
+        });
+        process(writer->assertThatThrownBy(()->writer.storeShared(original("images"),imageRecords(),new ByteArrayInputStream(BYTES)))
+                .isInstanceOf(IllegalStateException.class).hasMessage("second relation failed"));
+        assertThat(saved).hasSize(1);assertThat(holder.isRollbackOnly()).isTrue();
+        verify(storage,times(1)).upload(anyString(),any(),anyLong(),anyString());
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);
+        assertThat(Path.of(saved.getFirst().getLocalPath())).doesNotExist();
+    }
+    @Test void sharedRecordCountAndDuplicateValuesAreRejectedBeforeStorage() {
+        sharedContract();
+        var tooMany=new ArrayList<>(imageRecords());tooMany.add(values());tooMany.add(Map.of("label","extra","provenance","build:owned-intent"));
+        process(writer->assertThatThrownBy(()->writer.storeShared(original("images"),tooMany,new ByteArrayInputStream(BYTES)))
+                .isInstanceOf(SecurityException.class));
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void identicalSharedRecordsAreRejectedBeforeStorage() {
+        sharedContract();
+        process(writer->assertThatThrownBy(()->writer.storeShared(original("images"),List.of(values(),values()),new ByteArrayInputStream(BYTES)))
+                .isInstanceOf(SecurityException.class));
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void callerDefinedListCannotBypassTheActualRecordIterationBudget() {
+        sharedContract();var generated=new AtomicInteger();
+        var supplied=new AbstractList<Map<String,Object>>() {
+            @Override public int size(){return 1;}
+            @Override public Map<String,Object> get(int index){throw new UnsupportedOperationException();}
+            @Override public Iterator<Map<String,Object>> iterator() {
+                return java.util.stream.Stream.generate(()->Map.<String,Object>of(
+                        "label","role-"+generated.incrementAndGet(),"provenance","build:owned-intent")).iterator();
+            }
+        };
+        process(writer->assertThatThrownBy(()->writer.storeShared(original("images"),supplied,new ByteArrayInputStream(BYTES)))
+                .isInstanceOf(SecurityException.class));
+        assertThat(generated.get()).isLessThanOrEqualTo(5);
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
     @Test void streamsTwoOwnedOriginalsCreatesWitnessesAndRetainsBothWithoutOrdinaryWriterAuthority() throws Exception {
         process(writer->{
             var first=writer.store(original("control"),values(),new ByteArrayInputStream(BYTES));

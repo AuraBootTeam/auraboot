@@ -14,7 +14,7 @@ public interface InstalledOriginalCompensationMapper {
     String TABLE="public.ab_installed_original_compensation";
     String COLUMNS="file_pid,tenant_id,installation_pid,root_model,root_pid,contract_id,output_key,"
             +"owner_xid::text AS owner_xid,cluster_id,database_oid::text AS database_oid,storage_type,storage_namespace,"
-            +"storage_key,expected_sha256,expected_size,relation_model,relation_record,relation_field,state";
+            +"storage_key,expected_sha256,expected_size,relation_model,relation_record,relation_field,relation_witnesses::text AS relation_witnesses,state";
     @Options(useCache=false,flushCache=Options.FlushCachePolicy.TRUE)
     @Select("SELECT pg_current_xact_id()::text AS xid,system_identifier::text AS cluster,"
             +"(SELECT oid::text FROM pg_database WHERE datname=current_database()) AS \"databaseOid\","
@@ -37,8 +37,11 @@ public interface InstalledOriginalCompensationMapper {
     @Select({"<script>SELECT "+COLUMNS+" FROM "+TABLE+" WHERE tenant_id=#{tenant} AND file_pid=#{filePid} FOR UPDATE",
             "<if test='skipLocked'> SKIP LOCKED</if></script>"})
     Map<String,Object> lock(@Param("tenant")long tenant,@Param("filePid")String filePid,@Param("skipLocked")boolean skipLocked);
-    @Update("UPDATE "+TABLE+" SET relation_model=#{r.model},relation_record=#{r.recordPid},relation_field=#{r.field},updated_at=clock_timestamp() "
-            +"WHERE file_pid=#{t.filePid} AND tenant_id=#{t.ownership.tenantId} AND state='pending' AND relation_model IS NULL")
+    @Update("UPDATE "+TABLE+" SET relation_model=COALESCE(relation_model,#{r.model}),relation_record=COALESCE(relation_record,#{r.recordPid}),"
+            +"relation_field=COALESCE(relation_field,#{r.field}),relation_witnesses=relation_witnesses || "
+            +"jsonb_build_array(jsonb_build_object('model',CAST(#{r.model} AS text),'recordPid',CAST(#{r.recordPid} AS text),'field',CAST(#{r.field} AS text))),updated_at=clock_timestamp() "
+            +"WHERE file_pid=#{t.filePid} AND tenant_id=#{t.ownership.tenantId} AND state='pending' AND jsonb_array_length(relation_witnesses)<16 "
+            +"AND NOT relation_witnesses @> jsonb_build_array(jsonb_build_object('model',CAST(#{r.model} AS text),'recordPid',CAST(#{r.recordPid} AS text),'field',CAST(#{r.field} AS text)))")
     int attach(@Param("t")Ticket ticket,@Param("r")Relation relation);
     @Options(useCache=false,flushCache=Options.FlushCachePolicy.TRUE)
     @Select("SELECT "+COLUMNS+" FROM "+TABLE+" WHERE state='pending' AND file_pid>#{after} ORDER BY file_pid LIMIT #{limit}")

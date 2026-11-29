@@ -22,11 +22,12 @@ public final class InstalledOriginalWriterScope implements InstalledOriginalWrit
     private final FileService files;
     private final DataAccessor records;
     private final Set<String> keys=new HashSet<>();
+    private int outputCount;
     private boolean active=true;
     private static final class Frame {
-        final InstalledOriginalWriterScope owner;final Original original;final Map<String,Object> values;
+        final InstalledOriginalWriterScope owner;final Original original;final List<Map<String,Object>> values;
         MultipartFile upload;FileEntity stored;String createdPid;StorageInput storageInput;Map<String,Object> root;
-        Frame(InstalledOriginalWriterScope owner,Original original,Map<String,Object> values) {
+        Frame(InstalledOriginalWriterScope owner,Original original,List<Map<String,Object>> values) {
             this.owner=owner;this.original=original;this.values=values;
         }
         void verify() {owner.verify(this);}
@@ -56,20 +57,32 @@ public final class InstalledOriginalWriterScope implements InstalledOriginalWrit
         }
         var context=new CommandHandlerExtension.TargetAuthorizationContext(write.command(),write.rootModel(),write.rootPid(),
                 "update",write.binding().tenantId(),MetaContext.getCurrentUserPid(),frame.root,records);
-        if(!proof.handler().authorizeInstalledOriginalWrite(new CommandHandlerExtension.InstalledOriginalWriteAuthorizationContext(
-                context,write.binding(),frame.original,frame.values)))throw denied();
+        for(var values:frame.values)
+            if(!proof.handler().authorizeInstalledOriginalWrite(new CommandHandlerExtension.InstalledOriginalWriteAuthorizationContext(
+                    context,write.binding(),frame.original,values)))throw denied();
         proof.verify();write.verify();
     }
     @Override public Stored store(Original original,Map<String,Object> values,InputStream input) {
+        return storeShared(original,Collections.singletonList(values),input).getFirst();
+    }
+    @Override public List<Stored> storeShared(Original original,List<Map<String,Object>> values,InputStream input) {
         Frame previous=CURRENT.get();
         try(input) {
             if(input==null)throw denied();
-            if(CURRENT.get()!=null || original==null || values==null || original.sizeBytes()>contract.maxBytes()
-                    || !values.keySet().equals(contract.valueFields()) || keys.size()>=contract.maxOutputs()
+            if(CURRENT.get()!=null || original==null || values==null || values.isEmpty() || values.size()>16
+                    || original.sizeBytes()>contract.maxBytes() || outputCount+values.size()>contract.maxOutputs()
                     || !keys.add(original.key()))throw denied();
-            for(Object value:values.values())if(!(value instanceof String text && text.length()<=4096
-                    || value instanceof Long || value instanceof Integer || value instanceof Boolean))throw denied();
-            var frame=new Frame(this,original,Map.copyOf(values));CURRENT.set(frame);frame.verify();
+            var checked=new ArrayList<Map<String,Object>>();
+            for(var attributes:values) {
+                if(checked.size()>=16 || outputCount+checked.size()>=contract.maxOutputs())throw denied();
+                if(attributes==null || !attributes.keySet().equals(contract.valueFields()))throw denied();
+                for(Object value:attributes.values())if(!(value instanceof String text && text.length()<=4096
+                        || value instanceof Long || value instanceof Integer || value instanceof Boolean))throw denied();
+                checked.add(Map.copyOf(attributes));
+            }
+            if(checked.isEmpty() || new HashSet<>(checked).size()!=checked.size())throw denied();
+            outputCount+=checked.size();
+            var frame=new Frame(this,original,List.copyOf(checked));CURRENT.set(frame);frame.verify();
             // Only a bounded in-memory prefix exists before the durable storage reservation.
             byte[] prefix=new byte[(int)Math.min(PREFIX_BYTES,original.sizeBytes())];int offset=0;
             while(offset<prefix.length) {
@@ -88,19 +101,23 @@ public final class InstalledOriginalWriterScope implements InstalledOriginalWrit
                     || !Objects.equals(frame.stored.getCreatedBy(),0L) || !Boolean.TRUE.equals(frame.stored.getRetentionLocked())
                     || !Objects.equals(frame.stored.getFileSize(),original.sizeBytes()) || !"success".equals(frame.stored.getStatus())
                     || frame.stored.getPid()==null || !frame.stored.getPid().matches("[0-7][0-9A-HJKMNP-TV-Z]{25}"))throw denied();
-            frame.refresh();var attributes=new LinkedHashMap<>(frame.values);
-            attributes.put(contract.fileField(),frame.stored.getPid());attributes.put(contract.digestField(),original.sha256());attributes.put(contract.sizeField(),original.sizeBytes());
-            var created=records.create(contract.model(),attributes);
-            if(created==null || !(created.get("pid") instanceof String pid) || !pid.matches("[0-7][0-9A-HJKMNP-TV-Z]{25}"))throw denied();
-            var current=records.getById(contract.model(),pid);
-            if(current==null || !pid.equals(current.get("pid")) || !Objects.equals(current.get("tenant_id"),write.binding().tenantId())
-                    || !Objects.equals(current.get("created_by"),0L) || !(current.get("id") instanceof Number)
-                    || !(current.get("row_version") instanceof Number version) || version.longValue()<0
-                    || Boolean.TRUE.equals(current.get("deleted_flag"))
-                    || attributes.entrySet().stream().anyMatch(entry->!Objects.equals(current.get(entry.getKey()),entry.getValue())))throw denied();
-            frame.createdPid=pid;frame.refresh();
-            files.linkInstalledOriginal(frame.stored.getPid(),contract.model(),pid,contract.fileField());
-            frame.refresh();return new Stored(pid,frame.stored.getPid(),original.sha256(),original.sizeBytes());
+            var result=new ArrayList<Stored>();
+            for(var valuesForRecord:frame.values) {
+                frame.refresh();var attributes=new LinkedHashMap<>(valuesForRecord);
+                attributes.put(contract.fileField(),frame.stored.getPid());attributes.put(contract.digestField(),original.sha256());attributes.put(contract.sizeField(),original.sizeBytes());
+                var created=records.create(contract.model(),attributes);
+                if(created==null || !(created.get("pid") instanceof String pid) || !pid.matches("[0-7][0-9A-HJKMNP-TV-Z]{25}"))throw denied();
+                var current=records.getById(contract.model(),pid);
+                if(current==null || !pid.equals(current.get("pid")) || !Objects.equals(current.get("tenant_id"),write.binding().tenantId())
+                        || !Objects.equals(current.get("created_by"),0L) || !(current.get("id") instanceof Number)
+                        || !(current.get("row_version") instanceof Number version) || version.longValue()<0
+                        || Boolean.TRUE.equals(current.get("deleted_flag"))
+                        || attributes.entrySet().stream().anyMatch(entry->!Objects.equals(current.get(entry.getKey()),entry.getValue())))throw denied();
+                frame.createdPid=pid;frame.refresh();
+                files.linkInstalledOriginal(frame.stored.getPid(),contract.model(),pid,contract.fileField());
+                frame.refresh();result.add(new Stored(pid,frame.stored.getPid(),original.sha256(),original.sizeBytes()));
+            }
+            return List.copyOf(result);
         } catch(IOException failed) {rollback();throw new UncheckedIOException(failed);}
         catch(java.security.NoSuchAlgorithmException impossible){rollback();throw new IllegalStateException(impossible);}
         catch(RuntimeException | Error failed){rollback();throw failed;}

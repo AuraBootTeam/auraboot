@@ -52,7 +52,8 @@ public class InstalledOriginalCompensationState {
         independent.executeWithoutResult(status->{
             requireDatabase(ticket);var row=locked(ticket,false);
             if(row==null || !"pending".equals(row.get("state")))throw new SecurityException("Original reservation is unavailable");
-            if(row.get("relation_model")!=null)throw new SecurityException("Original relation is already witnessed");
+            var witnessed=relations(row);
+            if(witnessed.size()>=16 || witnessed.contains(relation))throw new SecurityException("Original relation is already witnessed or exceeds its bound");
             if(mapper.attach(ticket,relation)!=1)
                 throw new IllegalStateException("Original relation was not witnessed");
         });
@@ -71,7 +72,7 @@ public class InstalledOriginalCompensationState {
             if(transaction==null)return outcome(ticket,"pending","transaction-unknown");
             if("in progress".equals(transaction))return outcome(ticket,"pending","transaction-active");
             if("committed".equals(transaction)) {
-                boolean retained=row.get("relation_model")!=null && retained(ticket,row);
+                boolean retained=retained(ticket,row);
                 return outcome(ticket,retained?"retained":"review",retained?"committed-retained":"committed-witness-mismatch");
             }
             if(!"aborted".equals(transaction))return outcome(ticket,"review","transaction-status-invalid");
@@ -97,7 +98,29 @@ public class InstalledOriginalCompensationState {
         if(count==null)throw new IllegalStateException("Original file references are unavailable");return count;
     }
     private boolean retained(Ticket ticket,Map<String,Object> row) {
-        return Objects.equals(mapper.retainedWitness(ticket,text(row,"relation_model"),text(row,"relation_record"),text(row,"relation_field")),1L);
+        try {
+            var witnesses=relations(row);
+            return !witnesses.isEmpty() && witnesses.stream().allMatch(relation->Objects.equals(
+                    mapper.retainedWitness(ticket,relation.model(),relation.recordPid(),relation.field()),1L));
+        } catch(SecurityException invalid){return false;}
+    }
+    private List<Relation> relations(Map<String,Object> row) {
+        String raw=text(row,"relation_witnesses");
+        if(raw.length()>16384)throw new SecurityException("Original relation witnesses exceed their bound");
+        try {
+            var values=new com.fasterxml.jackson.databind.ObjectMapper().readerFor(Relation[].class)
+                    .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).<Relation[]>readValue(raw);
+            if(values==null || values.length>16 || Arrays.stream(values).anyMatch(Objects::isNull)
+                    || new HashSet<>(Arrays.asList(values)).size()!=values.length)
+                throw new SecurityException("Exact distinct original relation witnesses required");
+            var result=List.of(values);
+            if(result.isEmpty() != (row.get("relation_model")==null) || !result.isEmpty()
+                    && !result.getFirst().equals(new Relation(text(row,"relation_model"),text(row,"relation_record"),text(row,"relation_field"))))
+                throw new SecurityException("Original relation witness compatibility changed");
+            return result;
+        } catch(com.fasterxml.jackson.core.JsonProcessingException malformed) {
+            throw new SecurityException("Original relation witnesses are invalid");
+        }
     }
     private Outcome outcome(Ticket ticket,String state,String result) {
         if(mapper.outcome(ticket,state,result)!=1)throw new IllegalStateException("Original recovery fence changed");

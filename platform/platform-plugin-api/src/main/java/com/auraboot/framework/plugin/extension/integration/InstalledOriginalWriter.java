@@ -3,12 +3,19 @@ package com.auraboot.framework.plugin.extension.integration;
 import java.io.InputStream;
 import java.util.Map;
 import java.util.Set;
+import java.util.List;
 
 /** Default-off host writer for new, retained originals in one installed process transaction. */
 public interface InstalledOriginalWriter {
     String SETTINGS_KEY="__installedOriginalWriter";
     /** Consumes and closes the input. Only the host may assign file, record and tenant identities. */
     Stored store(Original original, Map<String,Object> values, InputStream input);
+    /** One new physical original shared by bounded new records; never accepts an existing file identity. */
+    default List<Stored> storeShared(Original original,List<Map<String,Object>> values,InputStream input) {
+        if(values!=null && values.size()==1)return List.of(store(original,values.getFirst(),input));
+        try(input){throw new SecurityException("Shared original writes are unavailable on this host");}
+        catch(java.io.IOException failure){throw new java.io.UncheckedIOException(failure);}
+    }
     static InstalledOriginalWriter from(Map<String,Object> settings) {
         Object value=settings==null?null:settings.get(SETTINGS_KEY);
         if(value==null)return null;

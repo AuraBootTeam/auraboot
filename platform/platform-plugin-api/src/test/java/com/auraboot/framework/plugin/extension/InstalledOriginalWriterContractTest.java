@@ -6,6 +6,17 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
 
 class InstalledOriginalWriterContractTest {
+    @Test void oldHostImplementationsDenySharedWritesAndCloseTheUnconsumedInput() {
+        var called=new java.util.concurrent.atomic.AtomicBoolean();
+        InstalledOriginalWriter writer=(original,values,input)->{called.set(true);return null;};
+        var closed=new java.util.concurrent.atomic.AtomicBoolean();
+        var input=new java.io.ByteArrayInputStream(new byte[]{1}) {
+            @Override public void close(){closed.set(true);}
+        };
+        assertThatThrownBy(()->writer.storeShared(null,List.of(Map.of("role","backend"),Map.of("role","frontend")),input))
+                .isInstanceOf(SecurityException.class);
+        assertThat(closed).isTrue();assertThat(called).isFalse();
+    }
     @Test void existingHandlersCannotGrantMachineOutputWrites() {
         var handler=new CommandHandlerExtension() {
             public String getCommandType(){return "old";}
