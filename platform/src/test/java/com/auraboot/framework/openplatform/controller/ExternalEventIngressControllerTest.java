@@ -16,6 +16,57 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class ExternalEventIngressControllerTest {
+    @Test void abortedOriginalEndsTheWireBeforeTheClientDeadline() throws Exception {
+        var installed = mock(InstalledIntegrationService.class);
+        var original = new com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Original(
+                "01M76YEKYJB7VBH2DGC2K1C0B8", "01M76YEKYJB7VBH2DGC2K1C0B9",
+                "sha256:" + "a".repeat(64), 4000, "original.tar.gz", "application/gzip");
+        doAnswer(invocation -> {
+            var output = invocation.<com.auraboot.framework.openplatform.service.InstalledOriginalOutput.Sink>getArgument(5).start(original);
+            output.write(new byte[1024]);
+            output.flush();
+            throw new SecurityException("Purpose expired after response commitment");
+        }).when(installed).original(isNull(), anyString(), anyString(), anyString(), anyMap(), any());
+        var controller = new ExternalEventIngressController(service, installed);
+        var server = new org.apache.catalina.startup.Tomcat();
+        var directory = java.nio.file.Files.createTempDirectory("original-wire-test-");
+        server.setBaseDir(directory.toString());
+        server.setPort(0);
+        var context = server.addContext("", directory.toString());
+        org.apache.catalina.startup.Tomcat.addServlet(context, "original", new jakarta.servlet.http.HttpServlet() {
+            @Override protected void doGet(jakarta.servlet.http.HttpServletRequest request,
+                    jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
+                controller.original(null, "source", "claim", "source.original.v1",
+                        new org.springframework.util.LinkedMultiValueMap<>(), null, response);
+            }
+        });
+        context.addServletMappingDecoded("/original", "original");
+        var connector = server.getConnector();
+        connector.setProperty("address", "127.0.0.1");
+        try {
+            server.start();
+            try (var socket = new java.net.Socket("127.0.0.1", connector.getLocalPort())) {
+                socket.setSoTimeout(2000);
+                socket.getOutputStream().write("GET /original HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                var input = socket.getInputStream();
+                var headers = new java.io.ByteArrayOutputStream();
+                while (!headers.toString(java.nio.charset.StandardCharsets.US_ASCII).endsWith("\r\n\r\n")) {
+                    int value = input.read();
+                    org.junit.jupiter.api.Assertions.assertTrue(value >= 0 && headers.size() < 8192);
+                    headers.write(value);
+                }
+                org.junit.jupiter.api.Assertions.assertTrue(headers.toString(java.nio.charset.StandardCharsets.US_ASCII).startsWith("HTTP/1.1 200"));
+                // A timeout is a failure, not evidence that the host ended an incomplete response.
+                org.junit.jupiter.api.Assertions.assertEquals(1024, input.readNBytes(4000).length);
+            }
+        } finally {
+            server.stop();
+            server.destroy();
+            try (var files = java.nio.file.Files.walk(directory)) {
+                for (var path : files.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.delete(path);
+            }
+        }
+    }
     @Test void retainedJsonOriginalKeepsItsExactWireLengthWithHostCompressionEnabled() throws Exception {
         var installed = mock(InstalledIntegrationService.class);
         var response = new org.springframework.mock.web.MockHttpServletResponse();

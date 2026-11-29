@@ -66,6 +66,8 @@ public class ExternalEventIngressController {
                 com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.attempt(sourceCode,"original",original.recordPid());
                 // Tomcat must retain the original representation and its exact wire length.
                 response.setHeader("Content-Encoding","identity");
+                // A failed fixed-length body must end at EOF, never wait on a reusable socket.
+                response.setHeader("Connection","close");
                 response.setHeader("Cache-Control","no-store, no-transform");
                 response.setHeader("Pragma","no-cache");
                 response.setHeader("Content-Disposition","attachment; filename=\"" + original.filename() + "\"");
