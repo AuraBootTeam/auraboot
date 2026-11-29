@@ -107,6 +107,34 @@ public final class InstalledIntegrationExecution {
                 new InstalledRelatedWriteAccessor(data,proof,reads));
     }
 
+    /** Default-off process-only new originals, distinct from the immutable input reader. */
+    public static InstalledOriginalWriterScope installOriginalWriter(Map<String,Object> settings,
+            com.auraboot.framework.file.service.FileService files,
+            com.auraboot.framework.plugin.extension.CommandHandlerExtension handler,String model,String target,Map<String,Object> payload) {
+        settings.remove(com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.SETTINGS_KEY);
+        Object declared=settings.get("installedOriginalWriteContract");
+        if(declared==null)return null;
+        Invocation invocation=CURRENT.get();
+        if(invocation==null || handler==null || files==null || target==null || payload==null
+                || settings.get(InstalledIntegrationBinding.SETTINGS_KEY)!=invocation.binding()
+                || !(settings.get(com.auraboot.framework.plugin.extension.CommandHandlerExtension.DATA_ACCESSOR_KEY)
+                     instanceof com.auraboot.framework.plugin.extension.DataAccessor records))throw new SecurityException("Verified installed writer required");
+        var contract=handler.installedOriginalWriteContract().orElseThrow(()->new SecurityException("Original writer contract is unavailable"));
+        try {
+            var configured=new com.fasterxml.jackson.databind.ObjectMapper().readTree(invocation.config()).path("handlerParams").path("installedOriginalWriteContract");
+            if(!configured.isTextual() || !contract.id().equals(configured.textValue()) || !contract.id().equals(declared))
+                throw new SecurityException("Exact installed original writer contract required");
+        }catch(com.fasterxml.jackson.core.JsonProcessingException malformed){throw new SecurityException("Malformed original writer policy",malformed);}
+        if(handler.commandReadIsolation()!=com.auraboot.framework.plugin.extension.BusinessResourceAuthorization.ReadIsolation.REPEATABLE_READ
+                && handler.commandReadIsolation()!=com.auraboot.framework.plugin.extension.BusinessResourceAuthorization.ReadIsolation.SERIALIZABLE)
+            throw new SecurityException("Installed original writes require a physical snapshot transaction");
+        var write=new WriteProof(invocation,model,target,handler);write.verify();
+        var proof=new FileReadProof(invocation,handler,model,payload,records);proof.verify();
+        var writer=new InstalledOriginalWriterScope(proof,write,contract,files,records);
+        settings.put(com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.SETTINGS_KEY,writer);
+        return writer;
+    }
+
     /** Opt-in retained-original reads; the host never exposes the underlying mutable file bridge. */
     public static FileReadScope installFileReader(Map<String,Object> settings,
             com.auraboot.framework.file.service.FileService files,
@@ -189,7 +217,7 @@ public final class InstalledIntegrationExecution {
         synchronized void closeStream(java.io.InputStream stream) throws java.io.IOException {
             if (streams.contains(stream)) {stream.close();streams.remove(stream);}
         }
-        private synchronized void close() {
+        synchronized void close() {
             active=false;RuntimeException failure=null;
             for (var stream:java.util.List.copyOf(streams)) {
                 try {closeStream(stream);}

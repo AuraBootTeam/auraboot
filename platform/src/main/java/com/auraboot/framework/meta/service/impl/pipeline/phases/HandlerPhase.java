@@ -888,7 +888,9 @@ public class HandlerPhase implements CommandPhase {
                             sealedContentScope.accessor());
                 }
                 try (var installedFiles = com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.installFileReader(
-                        pluginSettings,fileService,handler,modelCode,payload)) {
+                        pluginSettings,fileService,handler,modelCode,payload);
+                     var installedOriginalWriter = com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.installOriginalWriter(
+                             pluginSettings,fileService,handler,modelCode,pipelineContext.getRequest().getTargetRecordId(),payload)) {
                     com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.finishSettings(pluginSettings);
                     if (businessScope != null) {
                         // Only the constrained resource capability and authenticated invocation facts

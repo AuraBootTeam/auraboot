@@ -495,3 +495,52 @@ migration checks that exact successful ledger entry and preserves the existing
 table and audit rows. Use the existing reviewed-history process for unapplied
 migrations that precede the copy's installed tip. Keep Flyway validation enabled
 and use the ordinary main-line payload for fresh installs and current main upgrades.
+
+
+## Installed generated original writer (default off)
+
+`handlerParams.installedOriginalWriteContract` may name the exact contract returned by
+`CommandHandlerExtension.installedOriginalWriteContract()`. Existing handlers return no contract
+and deny `authorizeInstalledOriginalWrite`. Payloads cannot enable the capability. This is a
+Java SPI for a verified, rooted **process** invocation; it adds no HTTP upload endpoint, scheduler,
+worker, source-origin attestation, build completion or deployment authority.
+
+`InstalledOriginalWriter` consumes and closes one bounded input stream and returns public record/file
+identities with the original SHA-256 and size. Its contract declares one model, distinct file/digest/size
+fields, the exact set of scalar metadata fields, a per-original limit of at most 1 GiB, and at most
+16 distinct output keys per invocation. System identities and existing file references cannot be supplied.
+The host stages bytes with a fixed 64 KiB buffer, verifies exact length/SHA before storage, and verifies
+that the storage provider consumed that same original. It does not expose storage paths or materialize
+large originals as `byte[]`. Suggested names and media types remain strictly bounded. The verified
+writer contract admits generated-original size; ordinary HTTP multipart size limits remain unchanged.
+Both paths keep the existing filename/content-type validation.
+
+The writer requires the verified installation, original handler, machine required-reference scope,
+thread, rooted command permit and original synchronized writable physical connection holders.
+The declared and physical isolation must be REPEATABLE_READ or SERIALIZABLE; READ_COMMITTED cannot
+borrow snapshot root facts.
+Impersonation, read-only/query invocations, replaced transactions and escaped capabilities deny.
+Root facts share one physical repeatable-read frame and refresh at staging, storage, record-create and
+relation boundaries. Before and after input/storage operations it invokes the handler's current original-write purpose
+against the server-loaded root. Business handlers must bind that purpose to their precise live lease,
+frozen inputs/output declaration and final CAS; the host does not infer these facts from metadata.
+
+The host alone persists a new tenant-owned file with the installation actor (`created_by=0`) and
+retention lock, creates the related record through the existing installed machine model/field grants,
+verifies its returned native identity/owner/fields, and links only this fresh file to this fresh record.
+This witness is separate from ordinary human attachment creation. `InstalledFileReadAccessor` remains
+read-only and `CommandTargetFileAccessorFactory` still excludes installed-machine invocations.
+
+Storage cleanup is registered before provider I/O. A known transaction rollback removes only the new
+storage keys, including partial writes and later record/CAS failures. An unknown transaction outcome
+preserves potentially committed originals and logs the owned key for reconciliation. Provider cleanup
+failures are also reported for reconciliation; they are not a zero-orphan qualification. Temporary spool
+files are reclaimed on every exit, and write failures mark the current connection holders rollback-only.
+No global pruning, background retry or age-based deletion is introduced.
+
+Component contracts and filesystem compensation have targeted evidence in the existing Orbit/BOM
+journey report. Real installed HTTP/multipart intake, PostgreSQL terminal-CAS compensation, business
+output-set registration and the current Jenkins build are separate, still-required qualifications.
+The existing Orbit build accept-phase legacy writes cannot opt into this rooted process capability:
+move completion to its authenticated durable process boundary before enabling the writer; do not
+weaken its root checks to accommodate an unrooted accept command.

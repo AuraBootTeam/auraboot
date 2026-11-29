@@ -85,6 +85,16 @@ public interface CommandHandlerExtension extends ExtensionPoint {
             String operation, String modelCode, String recordId, Map<String,Object> record,
             boolean createdInInvocation) {}
 
+    /** Dedicated new-original writes. Existing handlers cannot opt into generated machine files. */
+    default java.util.Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.Contract> installedOriginalWriteContract() {
+        return java.util.Optional.empty();
+    }
+    default boolean authorizeInstalledOriginalWrite(InstalledOriginalWriteAuthorizationContext context) { return false; }
+    record InstalledOriginalWriteAuthorizationContext(TargetAuthorizationContext root,
+            com.auraboot.framework.plugin.extension.integration.InstalledIntegrationBinding binding,
+            com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.Original original,
+            Map<String,Object> values) { }
+
     /** Installed handlers must authorize every retained file relation; older handlers deny. */
     default boolean authorizeInstalledFileRead(InstalledFileReadAuthorizationContext context) {
         return false;

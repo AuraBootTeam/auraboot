@@ -1,0 +1,254 @@
+package com.auraboot.framework.openplatform.service;
+
+import com.auraboot.framework.application.security.ExternalMachineAuthenticator.MachinePrincipal;
+import com.auraboot.framework.application.security.MachineDataAccessContext;
+import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.file.dao.mapper.*;
+import com.auraboot.framework.file.entity.*;
+import com.auraboot.framework.file.service.impl.*;
+import com.auraboot.framework.file.constant.StorageType;
+import com.auraboot.framework.infrastructure.storage.StorageProvider;
+import com.auraboot.framework.plugin.extension.*;
+import com.auraboot.framework.plugin.extension.integration.*;
+import java.io.*;
+import java.nio.file.*;
+import java.sql.Connection;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.datasource.ConnectionHolder;
+import org.springframework.transaction.support.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+/** Real streaming/storage files and FileService; mocked record/JDBC boundaries are not PG evidence. */
+class InstalledOriginalWriterScopeTest {
+    static final String ROOT="01M5Z215Q89MM18DCZ9PD8FT30",COMMAND="requests:write";
+    static final byte[] BYTES="{\"ok\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    final InstalledOriginalWriter.Contract contract=new InstalledOriginalWriter.Contract("test.output-original.v1","artifacts","original","digest","size",Set.of("label","provenance"),512*1024,2);
+    final InstalledIntegrationBinding binding=new InstalledIntegrationBinding(1L,"app","inst","source","event","durable",1,Map.of());
+    final MachinePrincipal principal=new MachinePrincipal(1L,"inst","Integration",Set.of(),"app","inst",null,null);
+    final CommandHandlerExtension handler=mock(CommandHandlerExtension.class);
+    final DataAccessor records=mock(DataAccessor.class);
+    final FileMapper mapper=mock(FileMapper.class);
+    final FileRelationMapper relations=mock(FileRelationMapper.class);
+    final StorageProvider storage=mock(StorageProvider.class);
+    final FileRelationMutationGuard ordinaryGuard=mock(FileRelationMutationGuard.class);
+    final FileServiceImpl files=new FileServiceImpl(mapper,relations,storage,ordinaryGuard);
+    final Connection connection=mock(Connection.class);
+    final ConnectionHolder holder=new ConnectionHolder(connection);
+    final Object resource=new Object();
+    final AtomicBoolean allowed=new AtomicBoolean(true);
+    final List<FileEntity> saved=new ArrayList<>();
+    final List<FileRelationEntity> linked=new ArrayList<>();
+    @TempDir Path directory;
+    String config="""
+        {"handlerParams":{"installedOriginalWriteContract":"test.output-original.v1",
+         "installedIntegration":{"sourceCode":"source","bindingLookup":{"version":1}},
+         "installedMachineData":{"requests":{"read":["pid","tenant_id","row_version"]},
+           "artifacts":{"read":["id","pid","tenant_id","row_version","created_by","original","digest","size","label","provenance"],
+                        "create":["original","digest","size","label","provenance"]}}}}
+        """;
+    @BeforeEach void setup() throws Exception {
+        MetaContext.setContext(1L,0L,"installation:inst","Integration");
+        when(connection.getAutoCommit()).thenReturn(false);when(connection.getTransactionIsolation()).thenReturn(Connection.TRANSACTION_REPEATABLE_READ);
+        holder.setSynchronizedWithTransaction(true);TransactionSynchronizationManager.initSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(true);TransactionSynchronizationManager.bindResource(resource,holder);
+        when(handler.commandReadIsolation()).thenReturn(BusinessResourceAuthorization.ReadIsolation.REPEATABLE_READ);
+        when(handler.installedOriginalWriteContract()).thenReturn(Optional.of(contract));
+        when(handler.authorizeInstalledOriginalWrite(any())).thenAnswer(call->allowed.get());
+        when(records.getById("requests",ROOT)).thenReturn(Map.of("pid",ROOT,"tenant_id",1L,"row_version",1L));
+        when(storage.type()).thenReturn(StorageType.LOCAL);
+        when(storage.upload(anyString(),any(),anyLong(),anyString())).thenAnswer(call->{
+            Path target=directory.resolve((String)call.getArgument(0));
+            Files.copy((InputStream)call.getArgument(1),target);return target.toString();
+        });
+        doAnswer(call->{Files.deleteIfExists(directory.resolve((String)call.getArgument(0)));return null;}).when(storage).delete(anyString());
+        when(mapper.insert(any(FileEntity.class))).thenAnswer(call->{FileEntity file=call.getArgument(0);file.setId((long)saved.size()+1);saved.add(file);return 1;});
+        when(relations.insert(any(FileRelationEntity.class))).thenAnswer(call->{linked.add(call.getArgument(0));return 1;});
+        var sequence=new AtomicInteger();
+        when(records.create(eq("artifacts"),anyMap())).thenAnswer(call->{
+            var row=new LinkedHashMap<String,Object>((Map<String,Object>)call.getArgument(1));
+            String pid="01M5Z215Q89MM18DCZ9PD8FT4"+sequence.incrementAndGet();
+            row.putAll(Map.of("pid",pid,"id",100L+sequence.get(),"tenant_id",1L,"created_by",0L,"row_version",1L));
+            when(records.getById("artifacts",pid)).thenReturn(row);return row;
+        });
+    }
+    @AfterEach void clear() {
+        if(TransactionSynchronizationManager.hasResource(resource))TransactionSynchronizationManager.unbindResource(resource);
+        if(TransactionSynchronizationManager.isSynchronizationActive())TransactionSynchronizationManager.clearSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(false);TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);MetaContext.clear();
+    }
+    InstalledOriginalWriter.Original original(String key) {
+        try{return new InstalledOriginalWriter.Original(key,"output.json","application/json",BYTES.length,
+                "sha256:"+HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(BYTES)));}
+        catch(Exception impossible){throw new AssertionError(impossible);}
+    }
+    Map<String,Object> values(){return Map.of("label","Built original","provenance","build:owned-intent");}
+    void process(Consumer<InstalledOriginalWriter> work){process(false,contract.id(),work);}
+    void process(boolean query,Object optIn,Consumer<InstalledOriginalWriter> work) {
+        try(var machine=MachineDataAccessContext.begin(principal)) {
+            InstalledIntegrationExecution.run(COMMAND,config,binding,query,handler,ROOT,()->{
+                InstalledIntegrationExecution.verify(COMMAND,1L,config,Map.of("installedIntegration",Map.of()));
+                InstalledIntegrationExecution.verifyHandler(COMMAND,handler,List.of());
+                return MetaContext.runWithCommandPermitPlan("TARGET",1L,"requests",ROOT,
+                        ()->MetaContext.runWithAuthorizedCommandCode(COMMAND,()->{
+                            var settings=new HashMap<String,Object>();if(optIn!=null)settings.put("installedOriginalWriteContract",optIn);
+                            settings.put(CommandHandlerExtension.DATA_ACCESSOR_KEY,records);settings.put(InstalledIntegrationBinding.SETTINGS_KEY,binding);
+                            try(var scope=InstalledIntegrationExecution.installOriginalWriter(settings,files,handler,"requests",ROOT,Map.of("requestPid",ROOT))) {
+                                InstalledIntegrationExecution.finishSettings(settings);work.accept(InstalledOriginalWriter.from(settings));return null;
+                            }
+                        }));
+            });
+        }
+    }
+    void complete(int status){for(var callback:TransactionSynchronizationManager.getSynchronizations())callback.afterCompletion(status);}
+    @Test void streamsTwoOwnedOriginalsCreatesWitnessesAndRetainsBothWithoutOrdinaryWriterAuthority() throws Exception {
+        process(writer->{
+            var first=writer.store(original("control"),values(),new ByteArrayInputStream(BYTES));
+            var second=writer.store(original("images"),values(),new ByteArrayInputStream(BYTES));
+            assertThat(first.recordPid()).isNotEqualTo(second.recordPid());assertThat(first.filePid()).isNotEqualTo(second.filePid());
+            assertThat(first.sha256()).isEqualTo(original("control").sha256());
+        });
+        assertThat(saved).hasSize(2).allSatisfy(file->{assertThat(file.getCreatedBy()).isZero();assertThat(file.getTenantId()).isEqualTo(1L);assertThat(file.getRetentionLocked()).isTrue();});
+        assertThat(linked).hasSize(2);assertThat(linked.getFirst().getFileId()).isEqualTo("1");
+        assertThat(linked.getFirst().getEntityType()).isEqualTo("artifacts");assertThat(linked.getFirst().getFieldName()).isEqualTo("original");
+        verifyNoInteractions(ordinaryGuard);complete(TransactionSynchronization.STATUS_COMMITTED);
+        for(var file:saved)assertThat(Files.readAllBytes(Path.of(file.getLocalPath()))).isEqualTo(BYTES);
+        verify(storage,never()).delete(anyString());
+    }
+    @Test void largeStreamRechecksPurposeWithoutAQueryForEveryBlock() throws Exception {
+        var httpLimits=new org.springframework.boot.servlet.autoconfigure.MultipartProperties();
+        httpLimits.setMaxFileSize(org.springframework.util.unit.DataSize.ofBytes(1));
+        org.springframework.test.util.ReflectionTestUtils.setField(files,"multipartProperties",httpLimits);
+        byte[] bytes=("{\"padding\":\""+"x".repeat(200000)+"\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String digest="sha256:"+HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        var original=new InstalledOriginalWriter.Original("control","output.json","application/json",bytes.length,digest);
+        process(writer->writer.store(original,values(),new ByteArrayInputStream(bytes)));
+        assertThat(Files.readAllBytes(Path.of(saved.getFirst().getLocalPath()))).isEqualTo(bytes);
+        verify(records,atMost(8)).getById("requests",ROOT);
+        verify(handler,atLeast(20)).authorizeInstalledOriginalWrite(any());
+        assertThatThrownBy(()->files.uploadFile(new org.springframework.mock.web.MockMultipartFile("file","output.json","application/json",bytes),0L))
+                .isInstanceOf(com.auraboot.framework.exception.BusinessException.class).hasMessageContaining("File too large");
+    }
+    @Test void ownRootChangesDuringStagingAreRecheckedBeforeStorage() {
+        when(handler.authorizeInstalledOriginalWrite(any())).thenAnswer(call->{
+            var context=(CommandHandlerExtension.InstalledOriginalWriteAuthorizationContext)call.getArgument(0);
+            return Long.valueOf(1).equals(context.root().record().get("row_version"));
+        });
+        var changed=new ByteArrayInputStream(BYTES) {
+            @Override public synchronized int read(byte[] bytes,int offset,int length) {
+                when(records.getById("requests",ROOT)).thenReturn(Map.of("pid",ROOT,"tenant_id",1L,"row_version",2L));
+                return super.read(bytes,offset,length);
+            }
+        };
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),changed)).isInstanceOf(SecurityException.class));
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void unknownTransactionOutcomePreservesPotentiallyCommittedOriginal() {
+        process(writer->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES)));
+        complete(TransactionSynchronization.STATUS_UNKNOWN);
+        assertThat(Path.of(saved.getFirst().getLocalPath())).exists();verify(storage,never()).delete(anyString());
+    }
+    @Test void digestAndSizeMismatchRefuseBeforeStorageOrRecordCreation() {
+        process(writer->{var expected=original("control");
+            var bad=new InstalledOriginalWriter.Original("control",expected.filename(),expected.mediaType(),expected.sizeBytes(),"sha256:"+"0".repeat(64));
+            assertThatThrownBy(()->writer.store(bad,values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class);
+        });
+        assertThat(holder.isRollbackOnly()).isTrue();verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());verify(records,never()).create(anyString(),anyMap());
+    }
+    @Test void partialStorageAndRecordInsertFailuresReclaimOnlyTheCurrentFileOnRollback() throws Exception {
+        doThrow(new IllegalStateException("late insert failed")).when(records).create(eq("artifacts"),anyMap());
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES)))
+                .isInstanceOf(IllegalStateException.class).hasMessage("late insert failed"));
+        assertThat(holder.isRollbackOnly()).isTrue();assertThat(saved).hasSize(1);assertThat(linked).isEmpty();
+        Path target=Path.of(saved.getFirst().getLocalPath());assertThat(target).exists();
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);assertThat(target).doesNotExist();
+    }
+    @Test void changedPurposeDuringStorageReadFailsAndPartialStorageIsReclaimed() throws Exception {
+        doAnswer(call->{
+            Path target=directory.resolve((String)call.getArgument(0));InputStream input=call.getArgument(1);
+            Files.write(target,new byte[]{(byte)input.read()});allowed.set(false);input.read();throw new AssertionError("A read after revoked purpose must not return");
+        }).when(storage).upload(anyString(),any(),anyLong(),anyString());
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class));
+        assertThat(holder.isRollbackOnly()).isTrue();assertThat(saved).isEmpty();
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);try(var entries=Files.list(directory)){assertThat(entries.count()).isZero();}
+    }
+    @Test void storageCannotReportSuccessWithoutConsumingTheValidatedOriginal() throws Exception {
+        doAnswer(call->{Path target=directory.resolve((String)call.getArgument(0));Files.createFile(target);return target.toString();})
+                .when(storage).upload(anyString(),any(),anyLong(),anyString());
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class));
+        assertThat(saved).isEmpty();assertThat(holder.isRollbackOnly()).isTrue();
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);try(var entries=Files.list(directory)){assertThat(entries.count()).isZero();}
+    }
+    @Test void readCommittedCannotBorrowSnapshotRootFacts() throws Exception {
+        when(handler.commandReadIsolation()).thenReturn(BusinessResourceAuthorization.ReadIsolation.READ_COMMITTED);
+        when(connection.getTransactionIsolation()).thenReturn(Connection.TRANSACTION_READ_COMMITTED);
+        assertThatThrownBy(()->process(writer->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES)))).isInstanceOf(SecurityException.class);
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void readOnlyPhysicalTransactionsCannotWriteEvenWhenTheHandlerAllows() throws Exception {
+        when(connection.isReadOnly()).thenReturn(true);
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class));
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void excessBytesCannotEnterStorage() {
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(Arrays.copyOf(BYTES,BYTES.length+1)))).isInstanceOf(SecurityException.class));
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void impersonationCannotBorrowTheSameInstallationIdentity() {
+        MetaContext.setSessionContext(null,null,"tenant",null,null,"active",1,true,99L,"test");
+        assertThatThrownBy(()->process(writer->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES)))).isInstanceOf(SecurityException.class);
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void callerSuppliedFileIdentitiesCannotEnterStorage() {
+        var changed=new HashMap<>(values());changed.put("original","foreign-file");
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),changed,new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class));
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());verify(records,never()).create(anyString(),anyMap());
+    }
+    @Test void declaredOutputCountBoundsAllWritesInThisInvocation() {
+        process(writer->{
+            writer.store(original("control"),values(),new ByteArrayInputStream(BYTES));
+            writer.store(original("images"),values(),new ByteArrayInputStream(BYTES));
+            assertThatThrownBy(()->writer.store(original("extra"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class);
+        });
+        assertThat(holder.isRollbackOnly()).isTrue();assertThat(saved).hasSize(2);
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);
+        for(var file:saved)assertThat(Path.of(file.getLocalPath())).doesNotExist();
+    }
+    @Test void foreignCreatedRecordWitnessCannotRetainTheFreshFile() throws Exception {
+        doAnswer(call->{
+            var row=new LinkedHashMap<String,Object>((Map<String,Object>)call.getArgument(1));
+            String pid="01M5Z215Q89MM18DCZ9PD8FT49";
+            row.putAll(Map.of("pid",pid,"id",100L,"tenant_id",1L,"created_by",99L,"row_version",1L));
+            when(records.getById("artifacts",pid)).thenReturn(row);return row;
+        }).when(records).create(eq("artifacts"),anyMap());
+        process(writer->assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class));
+        assertThat(saved).hasSize(1);assertThat(linked).isEmpty();assertThat(holder.isRollbackOnly()).isTrue();
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);assertThat(Path.of(saved.getFirst().getLocalPath())).doesNotExist();
+    }
+    @Test void duplicateOutputKeyMarksTheWholeInvocationForRollback() {
+        process(writer->{
+            writer.store(original("control"),values(),new ByteArrayInputStream(BYTES));
+            assertThatThrownBy(()->writer.store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class);
+        });
+        assertThat(holder.isRollbackOnly()).isTrue();assertThat(saved).hasSize(1);
+        complete(TransactionSynchronization.STATUS_ROLLED_BACK);assertThat(Path.of(saved.getFirst().getLocalPath())).doesNotExist();
+    }
+    @Test void absentWrongAndQueryPoliciesCannotExposeWriter() {
+        process(false,null,writer->assertThat(writer).isNull());
+        assertThatThrownBy(()->process(false,"other.v1",writer->fail("not admitted"))).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(()->process(true,contract.id(),writer->fail("query cannot write"))).isInstanceOf(SecurityException.class);
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+    @Test void retainedCapabilityAndForeignFileLinksAreDenied() {
+        InstalledOriginalWriter[] retained={null};process(writer->retained[0]=writer);
+        assertThatThrownBy(()->retained[0].store(original("control"),values(),new ByteArrayInputStream(BYTES))).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(()->files.linkInstalledOriginal("foreign","artifacts",ROOT,"original")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(()->files.persistInstalledOriginal(new org.springframework.mock.web.MockMultipartFile("file","output.json","application/json",BYTES))).isInstanceOf(SecurityException.class);
+        verify(storage,never()).upload(anyString(),any(),anyLong(),anyString());
+    }
+}
