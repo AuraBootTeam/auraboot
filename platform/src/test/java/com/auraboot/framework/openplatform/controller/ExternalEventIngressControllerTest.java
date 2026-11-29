@@ -16,6 +16,34 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class ExternalEventIngressControllerTest {
+    @Test void retainedJsonOriginalKeepsItsExactWireLengthWithHostCompressionEnabled() throws Exception {
+        var installed = mock(InstalledIntegrationService.class);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        var original = new com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Original(
+                "01M76YEKYJB7VBH2DGC2K1C0B8", "01M76YEKYJB7VBH2DGC2K1C0B9",
+                "sha256:" + "a".repeat(64), 2002, "source-snapshot.json", "application/json");
+        doAnswer(invocation -> {
+            invocation.<com.auraboot.framework.openplatform.service.InstalledOriginalOutput.Sink>getArgument(5).start(original);
+            return null;
+        }).when(installed).original(isNull(), anyString(), anyString(), anyString(), anyMap(), any());
+        new ExternalEventIngressController(service, installed).original(null, "source", "claim", "source.original.v1",
+                new org.springframework.util.LinkedMultiValueMap<>(), null, response);
+        var request = new org.apache.coyote.Request();
+        request.getMimeHeaders().addValue("Accept-Encoding").setString("gzip");
+        var wire = new org.apache.coyote.Response();
+        wire.setContentType(response.getContentType());
+        wire.setContentLength(response.getContentLengthLong());
+        for (String name : response.getHeaderNames()) for (String value : response.getHeaders(name))
+            wire.getMimeHeaders().addValue(name).setString(value);
+        var compression = new org.apache.coyote.CompressionConfig();
+        compression.setCompression("on");
+        compression.setCompressionMinSize(1024);
+        compression.setCompressibleMimeType("application/json");
+        org.junit.jupiter.api.Assertions.assertFalse(compression.useCompression(request, wire));
+        org.junit.jupiter.api.Assertions.assertEquals(2002, wire.getContentLengthLong());
+        org.junit.jupiter.api.Assertions.assertEquals("identity", response.getHeader("Content-Encoding"));
+        org.junit.jupiter.api.Assertions.assertTrue(response.getHeader("Cache-Control").contains("no-transform"));
+    }
     private final ExternalEventIngressService service = mock(ExternalEventIngressService.class);
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new ExternalEventIngressController(service, mock(InstalledIntegrationService.class)))
             .setCustomArgumentResolvers(new org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver())

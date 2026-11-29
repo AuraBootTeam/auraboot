@@ -63,7 +63,10 @@ public class ExternalEventIngressController {
             if (range != null || selectors.size() > 8 || selectors.values().stream().anyMatch(values -> values.size() != 1))
                 throw new SecurityException("Exact whole-original selectors required");
             installedIntegrations.original(principal,sourceCode,externalEventId,contractId,selectors.toSingleValueMap(),original -> {
-                response.setHeader("Cache-Control","no-store");
+                com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.attempt(sourceCode,"original",original.recordPid());
+                // Tomcat must retain the original representation and its exact wire length.
+                response.setHeader("Content-Encoding","identity");
+                response.setHeader("Cache-Control","no-store, no-transform");
                 response.setHeader("Pragma","no-cache");
                 response.setHeader("Content-Disposition","attachment; filename=\"" + original.filename() + "\"");
                 response.setContentType(original.mediaType());

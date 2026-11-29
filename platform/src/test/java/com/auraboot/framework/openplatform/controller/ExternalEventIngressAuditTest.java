@@ -75,4 +75,22 @@ class ExternalEventIngressAuditTest {
         assertThat(audit.path("recordPid").asText()).isEqualTo(PID);
         assertThat(audit.has("idempotentReplay")).isFalse();
     }
+
+    @Test void originalTransferLinksOnlyTheAuthorizedRootAndCompletion() throws Exception {
+        var original = new com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Original(
+                PID, "01M76YEKYJB7VBH2DGC2K1C0B9", "sha256:" + "a".repeat(64),
+                2002, "source-snapshot.json", "application/json");
+        doAnswer(invocation -> {
+            invocation.<com.auraboot.framework.openplatform.service.InstalledOriginalOutput.Sink>getArgument(5).start(original);
+            return null;
+        }).when(installed).original(isNull(), anyString(), anyString(), anyString(), anyMap(), any());
+        controller.original(null, SOURCE, "original-event", "source.original.v1",
+                new org.springframework.util.LinkedMultiValueMap<>(), null,
+                new org.springframework.mock.web.MockHttpServletResponse());
+        var audit = OpenApiBusinessAudit.details(request);
+        assertThat(audit.path("recordPid").asText()).isEqualTo(PID);
+        assertThat(audit.path("operation").asText()).isEqualTo("original");
+        assertThat(audit.path("transferStatus").asText()).isEqualTo("completed");
+        assertThat(audit.toString()).doesNotContain(original.filePid(), original.sha256(), "synthetic-sensitive-token");
+    }
 }
