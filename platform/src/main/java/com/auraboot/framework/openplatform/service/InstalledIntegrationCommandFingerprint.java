@@ -24,6 +24,39 @@ final class InstalledIntegrationCommandFingerprint {
 
     private InstalledIntegrationCommandFingerprint() {}
 
+    /** Exact ordered predecessors, not the power set of read grants. Unknown settings remain hashed. */
+    static List<Map<String,String>> beforeReadEvolution(ObjectMapper json,Map<String,String> configs,
+            Map<String,String> phases,List<com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.CompletedReadEvolution> steps) {
+        if(steps==null || steps.size()>4 || steps.isEmpty() || !phases.keySet().equals(java.util.Set.of("accept","process","result"))
+                || new java.util.HashSet<>(phases.values()).size()!=3 || !configs.keySet().containsAll(phases.values()))return List.of();
+        var previous=new LinkedHashMap<>(configs);var candidates=new ArrayList<Map<String,String>>();
+        for(var step:steps) {
+            if(step==null)return List.of();
+            for(var entry:step.readFieldsByPhase().entrySet()) {
+                String code=phases.get(entry.getKey());var config=object(json,previous.get(code));
+                for(var model:entry.getValue().entrySet()) {
+                    if(!(config.at("/handlerParams/installedMachineData/"+model.getKey()) instanceof ObjectNode grant)
+                            || !validReadFields(grant.path("read")))return List.of();
+                    var current=new java.util.HashSet<String>();grant.path("read").forEach(field->current.add(field.asText()));
+                    if(!current.containsAll(model.getValue()) || current.size()<=model.getValue().size())return List.of();
+                    var reads=json.createArrayNode();
+                    for(var field:grant.path("read"))if(!model.getValue().contains(field.asText()))reads.add(field.deepCopy());
+                    grant.set("read",reads); // Existing mutations and all unrelated configuration remain pinned.
+                }
+                previous.put(code,config.toString());
+            }
+            if(step.originalResultContract()!=null) {
+                String code=phases.get("result");var config=object(json,previous.get(code));
+                if(!(config.path("handlerParams") instanceof ObjectNode parameters)
+                        || !parameters.path("installedOriginalResultContract").isTextual()
+                        || !step.originalResultContract().equals(parameters.path("installedOriginalResultContract").asText()))return List.of();
+                parameters.remove("installedOriginalResultContract");previous.put(code,config.toString());
+            }
+            candidates.add(Map.copyOf(previous));
+        }
+        return List.copyOf(candidates);
+    }
+
     static Map<String, Object> scoped(ObjectMapper json, Map<String, String> configs, String installation) {
         var result = new LinkedHashMap<String, Object>();
         for (var entry : configs.entrySet()) {

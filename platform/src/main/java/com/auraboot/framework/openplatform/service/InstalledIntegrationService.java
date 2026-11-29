@@ -163,6 +163,14 @@ public class InstalledIntegrationService {
         var readAdditions=registry.completedReceiptProcessReadAdditions(registration,entry.getValue());
         var readFieldAdditions=registry.completedReceiptProcessReadFieldAdditions(registration,entry.getValue());
         var declarations=new HashSet<>(previousRegistrations);declarations.add(registration);
+        for(var previous:InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,configs,
+                Map.of("accept",registration.acceptCommand(),"process",registration.processCommand(),"result",registration.resultCommand()),
+                registry.completedReceiptReadEvolution(registration,entry.getValue()))) {
+            for(var declaration:declarations) {
+                previousReadHashes.add(commandHash(declaration,previous));
+                previousReadHashes.add(scopedCommandHash(declaration,previous,principal.installationPid()));
+            }
+        }
         for(var previous:InstalledIntegrationCommandFingerprint.beforeProcessReadAdditions(
                 json,configs,registration.processCommand(),readAdditions,readFieldAdditions,
                 registry.completedReceiptProcessSecretReadAddition(registration,entry.getValue()))) {
@@ -359,8 +367,8 @@ public class InstalledIntegrationService {
             var receipt = receipts.findSnapshot(principal.tenantId(),principal.installationPid(),source,eventId);
             if (receipt == null) throw denied();
             var resolved = resolve(principal,source,eventId,receipt.durableEventId());
-            if (!receipt.bindingSha256().equals(resolved.bindingHash()) || !commandMatches(resolved,receipt)
-                    || !providerMatches(resolved,receipt) || !validRequestPid(receipt.requestPid())) throw denied();
+            if (!receipt.bindingSha256().equals(resolved.bindingHash()) || !currentCommandMatches(resolved,receipt)
+                    || !receipt.providerSha256().equals(resolved.artifact()) || !validRequestPid(receipt.requestPid())) throw denied();
             var contract = registry.originalResultContract(resolved.registration(),resolved.artifact()).orElseThrow(InstalledIntegrationService::denied);
             if (!contract.id().equals(contractId)) throw denied();
             var selected = contract.validate(selectors);
@@ -461,14 +469,17 @@ public class InstalledIntegrationService {
                 || !r.durableEventId().equals(event.eventId())) throw denied();
     }
     private boolean commandMatches(Resolved resolved, InstalledIntegrationReceiptMapper.Receipt receipt) {
-        if(receipt.commandSha256().equals(resolved.commandHash())
-                || receipt.commandSha256().equals(resolved.legacyCommandHash())
-                || legacyCommandPrefixMatches(resolved.registration(),resolved,receipt.commandSha256()))return true;
+        if(currentCommandMatches(resolved,receipt))return true;
         if(!"completed".equals(receipt.state()) || !validRequestPid(receipt.requestPid()))return false;
         return resolved.completedReadPredecessorHashes().contains(receipt.commandSha256())
                 || resolved.completedCommandHashes().contains(receipt.commandSha256())
                 || resolved.completedRegistrations().stream()
                         .anyMatch(previous -> legacyCommandPrefixMatches(previous,resolved,receipt.commandSha256()));
+    }
+    private boolean currentCommandMatches(Resolved resolved, InstalledIntegrationReceiptMapper.Receipt receipt) {
+        return receipt.commandSha256().equals(resolved.commandHash())
+                || receipt.commandSha256().equals(resolved.legacyCommandHash())
+                || legacyCommandPrefixMatches(resolved.registration(),resolved,receipt.commandSha256());
     }
     private boolean legacyCommandPrefixMatches(Registration registration, Resolved resolved, String original) {
         return InstalledIntegrationCommandFingerprint.legacyPrefixMatches(json,resolved.configs(),

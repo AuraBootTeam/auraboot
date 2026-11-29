@@ -13,6 +13,40 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Pure fingerprint algorithm checks; no persistence or delivery claim. */
 class InstalledIntegrationCommandFingerprintTest {
+    @Test void orderedReadEvolutionKeepsEveryUndeclaredByteOfAuthority() throws Exception {
+        var previous=commands(config("own"));
+        for(String code:previous.keySet()) {
+            var root=(ObjectNode)json.readTree(previous.get(code));
+            var grant=((ObjectNode)root.get("handlerParams")).putObject("installedMachineData").putObject("native_source");
+            grant.putArray("read").add("pid").add("value");grant.putArray("update").add("value");
+            previous.put(code,root.toString());
+        }
+        var current=new LinkedHashMap<>(previous);
+        for(String code:current.keySet()) {
+            var root=(ObjectNode)json.readTree(current.get(code));
+            ((ArrayNode)root.at("/handlerParams/installedMachineData/native_source/read")).add("source_identity");
+            if(code.equals("result"))((ObjectNode)root.get("handlerParams")).put("installedOriginalResultContract","test.original.v1");
+            current.put(code,root.toString());
+        }
+        var phases=Map.of("accept","accept","process","process","result","result");
+        var flag=new com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.CompletedReadEvolution(Map.of(),"test.original.v1");
+        var reads=new com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.CompletedReadEvolution(Map.of(
+                "accept",Map.of("native_source",java.util.Set.of("source_identity")),
+                "process",Map.of("native_source",java.util.Set.of("source_identity")),
+                "result",Map.of("native_source",java.util.Set.of("source_identity"))),null);
+        var chain=List.of(flag,reads);
+        var candidates=InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,current,phases,chain);
+        assertEquals(2,candidates.size());assertEquals(previous,candidates.getLast());
+        // No removal combinations or omission of undeclared settings/writes are accepted.
+        for(String command:current.keySet()) {
+            var changed=new LinkedHashMap<>(current);var root=(ObjectNode)json.readTree(changed.get(command));
+            ((ObjectNode)root.at("/handlerParams/installedMachineData/native_source")).putArray("delete").add("value");
+            changed.put(command,root.toString());
+            assertFalse(InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,changed,phases,chain).contains(previous));
+        }
+        assertTrue(InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,current,phases,List.of(flag,flag)).isEmpty());
+        assertTrue(InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,previous,phases,chain).isEmpty());
+    }
     private final ObjectMapper json = new ObjectMapper();
 
     private String config(String... installations) throws Exception {

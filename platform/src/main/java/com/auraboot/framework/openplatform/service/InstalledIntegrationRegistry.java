@@ -156,6 +156,23 @@ public class InstalledIntegrationRegistry {
         return addition;
     }
 
+    public List<ExternalEventIngressExtension.CompletedReadEvolution> completedReceiptReadEvolution(Registration current,String expectedArtifact) {
+        var matches=new ArrayList<ExternalEventIngressExtension>();
+        for(var extension:plugins.getExtensionsOfType(ExternalEventIngressExtension.class)) {
+            if(!current.sourceCode().equals(extension.registration().sourceCode()))continue;
+            var artifact=plugins.observeLoadedArtifact(extension.getClass()).orElseThrow(InstalledIntegrationRegistry::denied);
+            if(!current.equals(extension.registration()) || !current.providerPluginId().equals(artifact.pluginId())
+                    || !Objects.equals(expectedArtifact,artifact.digest()))throw denied();
+            matches.add(extension);
+        }
+        if(matches.size()!=1)throw denied();
+        var extension=matches.getFirst();var steps=extension.completedReceiptReadEvolution();
+        if(steps==null || steps.size()>4 || steps.stream().anyMatch(Objects::isNull))throw denied();
+        for(var step:steps)if(step.originalResultContract()!=null
+                && !extension.originalResultContract().map(contract -> contract.id().equals(step.originalResultContract())).orElse(false))throw denied();
+        return List.copyOf(steps);
+    }
+
     public Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract> originalResultContract(String source) {
         var current = registration(source);
         return current.isEmpty() ? Optional.empty() : originalResultContract(current.get().getKey(),current.get().getValue());

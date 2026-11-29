@@ -11,6 +11,25 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class InstalledIntegrationRegistryTest {
+    @Test void completedReadEvolutionRequiresExactCurrentProviderAndItsOriginalContract() {
+        var provider=mock(ExternalEventIngressExtension.class);when(provider.registration()).thenReturn(registration);
+        when(plugins.getExtensionsOfType(ExternalEventIngressExtension.class)).thenReturn(List.of(provider));
+        String digest="sha256:"+"a".repeat(64);
+        when(plugins.observeLoadedArtifact(provider.getClass())).thenReturn(Optional.of(
+                new AuraPluginManager.LoadedPluginArtifact(registration.providerPluginId(),Path.of("provider.jar"),digest)));
+        var contract=new com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract("test.original.v1",
+                Map.of("binding",com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.SelectorType.NAME),1024);
+        when(provider.originalResultContract()).thenReturn(Optional.of(contract));
+        var step=new ExternalEventIngressExtension.CompletedReadEvolution(Map.of(),contract.id());
+        when(provider.completedReceiptReadEvolution()).thenReturn(List.of(step));
+        var registry=new InstalledIntegrationRegistry(plugins);
+        assertEquals(List.of(step),registry.completedReceiptReadEvolution(registration,digest));
+        assertThrows(SecurityException.class,()->registry.completedReceiptReadEvolution(registration,"sha256:"+"b".repeat(64)));
+        when(provider.originalResultContract()).thenReturn(Optional.empty());
+        assertThrows(SecurityException.class,()->registry.completedReceiptReadEvolution(registration,digest));
+        when(plugins.getExtensionsOfType(ExternalEventIngressExtension.class)).thenReturn(List.of(provider,provider));
+        assertThrows(SecurityException.class,()->registry.completedReceiptReadEvolution(registration,digest));
+    }
     final Registration registration=new Registration("kingdee-procurement","procurement.inquiry.ingress",
         Set.of("external.kingdee-procurement.inquiry.requested.v1"),"procurement.inquiries.write","qo.procurement.ingress",
         "com.auraboot.quote-engine","com.auraboot.quote-procurement","qo_request:accept","qo_request:process","qo_request:result","ownerUserPid");
