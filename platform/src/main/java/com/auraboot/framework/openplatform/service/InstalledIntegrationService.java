@@ -404,7 +404,7 @@ public class InstalledIntegrationService {
         if (!query) request.setClientRequestId("ii-" + hash(List.of(resolved.binding().durableEventId(),code)).substring(0,48));
         InstalledIntegrationEvent event=envelope==null?null:new InstalledIntegrationEvent(envelope.eventType(),envelope.sequence(),
                 envelope.occurredAt(),envelope.headers().get("externalSubjectType"),envelope.headers().get("externalSubjectPid"));
-        return InstalledIntegrationExecution.run(code,resolved.configs().get(code),resolved.binding(),query,resolved.handlers().get(code), target, event, () ->
+        return InstalledIntegrationExecution.run(code,resolved.configs().get(code),resolved.binding(),query,resolved.handlers().get(code), target, event, envelope==null?null:envelope.payload(), () ->
             MetaContext.runWithExternalCommandPermission(resolved.registration().commandPermission(), () -> {
                 CommandExecuteResult result;
                 try { result = executor.execute(code,request); }

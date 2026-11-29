@@ -544,3 +544,32 @@ output-set registration and the current Jenkins build are separate, still-requir
 The existing Orbit build accept-phase legacy writes cannot opt into this rooted process capability:
 move completion to its authenticated durable process boundary before enabling the writer; do not
 weaken its root checks to accommodate an unrooted accept command.
+
+
+## Installed persisted process input (default off)
+
+`handlerParams.installedRequestDataAuthorization: true` opts a process command into
+`InstalledIntegrationRequestData`. The host freezes the original persisted envelope only after
+installed receipt/envelope verification. It retains the command's exact `{requestPid}` payload and
+root target; event metadata, query results and accept payloads do not gain this capability.
+An absent or false policy leaves it unavailable, and payload fields cannot enable it.
+
+The lexical reader requires the verified rooted process, original handler, installation actor,
+managed machine required-reference scope and original synchronized physical transaction.
+Every read reloads the tenant-owned root and asks `authorizeInstalledRequestData`; existing
+handlers deny by default. Identity changes, queries, unrooted accept commands, missing originals,
+foreign roots and escaped readers deny. Returned data is deeply immutable and carries no authority.
+Business handlers must validate the exact original input, current worker/lease and permitted action.
+This read capability does not confer file creation, related writes or a new upload endpoint.
+
+A completed-read evolution can declare only the process read settings
+`installedRequestDataAuthorization` and `installedFileReadAuthorization`. Historical fingerprint
+derivation removes each only when its current value is boolean true. It may remove explicitly
+named process-only read models together with their exact targetModels entries only when those
+model grants contain solely a nonempty valid read array. Existing fields use exact read-field
+additions. Create/update/delete grants, unrelated targets, unknown settings, write contracts and
+bindings remain fingerprinted; the existing bounded predecessor chain is unchanged.
+
+The service dispatch contract preserves `{requestPid}` while passing the verified original input.
+Disconnecting the envelope from this dispatch is rejected by the focused service test. These
+collaborator contracts are separate from target-runtime HTTP/PostgreSQL business qualification.

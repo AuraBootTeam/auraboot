@@ -9,7 +9,7 @@ import java.util.function.Supplier;
 
 /** Host-only, lexical command identity. Not request data and not an independent data permit. */
 public final class InstalledIntegrationExecution {
-    private record Invocation(String command, String config, InstalledIntegrationBinding binding, boolean query, Object handler, String target, InstalledIntegrationEvent event) {}
+    private record Invocation(String command, String config, InstalledIntegrationBinding binding, boolean query, Object handler, String target, InstalledIntegrationEvent event, Map<String,Object> requestData) {}
     private static final ThreadLocal<Invocation> CURRENT = new ThreadLocal<>();
     private static final ThreadLocal<Invocation> VERIFIED = new ThreadLocal<>();
     private static final ThreadLocal<Invocation> VERIFIED_HANDLER = new ThreadLocal<>();
@@ -26,8 +26,14 @@ public final class InstalledIntegrationExecution {
 
     static <T> T run(String command, String config, InstalledIntegrationBinding binding, boolean query, Object handler,
                      String target, InstalledIntegrationEvent event, Supplier<T> work) {
+        return run(command,config,binding,query,handler,target,event,null,work);
+    }
+
+    static <T> T run(String command,String config,InstalledIntegrationBinding binding,boolean query,Object handler,
+            String target,InstalledIntegrationEvent event,Map<String,Object> requestData,Supplier<T> work) {
         if (CURRENT.get() != null) throw new SecurityException("Nested installed integration invocation denied");
-        CURRENT.set(new Invocation(command, config, binding, query, handler, target, event));
+        CURRENT.set(new Invocation(command, config, binding, query, handler, target, event,
+                requestData==null?null:com.auraboot.framework.plugin.extension.integration.IntegrationEventEnvelope.immutablePayload(requestData)));
         try (var authority = InstalledMachineAuthority.open(binding, config, query)) { return work.get(); }
         finally { VERIFIED_HANDLER.remove(); VERIFIED.remove(); CURRENT.remove(); }
     }
@@ -105,6 +111,41 @@ public final class InstalledIntegrationExecution {
         proof.verify();
         settings.put(com.auraboot.framework.plugin.extension.CommandHandlerExtension.DATA_ACCESSOR_KEY,
                 new InstalledRelatedWriteAccessor(data,proof,reads));
+    }
+
+    /** Read the verified persisted envelope, without replacing the command's requestPid payload. */
+    public static FileReadScope installRequestReader(Map<String,Object> settings,
+            com.auraboot.framework.plugin.extension.CommandHandlerExtension handler,String model,String target,Map<String,Object> payload) {
+        String key=com.auraboot.framework.plugin.extension.integration.InstalledIntegrationRequestData.SETTINGS_KEY;
+        settings.remove(key);Object opted=settings.get("installedRequestDataAuthorization");
+        if(opted==null || Boolean.FALSE.equals(opted))return null;
+        Invocation invocation=CURRENT.get();
+        if(!Boolean.TRUE.equals(opted) || invocation==null || invocation.event()==null || invocation.requestData()==null
+                || target==null || handler==null || payload==null
+                || settings.get(InstalledIntegrationBinding.SETTINGS_KEY)!=invocation.binding()
+                || !(settings.get(com.auraboot.framework.plugin.extension.CommandHandlerExtension.DATA_ACCESSOR_KEY)
+                     instanceof com.auraboot.framework.plugin.extension.DataAccessor records))throw new SecurityException("Verified persisted process input required");
+        try {
+            var configured=new com.fasterxml.jackson.databind.ObjectMapper().readTree(invocation.config())
+                    .path("handlerParams").path("installedRequestDataAuthorization");
+            if(!configured.isBoolean() || !configured.booleanValue())throw new SecurityException("Undeclared process input reader");
+        }catch(com.fasterxml.jackson.core.JsonProcessingException malformed){throw new SecurityException("Malformed process input policy",malformed);}
+        var write=new WriteProof(invocation,model,target,handler);write.verify();
+        var proof=new FileReadProof(invocation,handler,model,payload,records);proof.verify();
+        settings.put(key,new com.auraboot.framework.plugin.extension.integration.InstalledIntegrationRequestData() {
+            @Override public Map<String,Object> read() {
+                proof.verify();write.verify();if(MetaContext.isImpersonating())throw new SecurityException("Installed request identity changed");
+                var row=records.getById(model,target);
+                if(row==null || !target.equals(row.get("pid")) || !Objects.equals(row.get("tenant_id"),invocation.binding().tenantId())
+                        || Boolean.TRUE.equals(row.get("deleted_flag")))throw new SecurityException("Current process root unavailable");
+                var root=new com.auraboot.framework.plugin.extension.CommandHandlerExtension.TargetAuthorizationContext(invocation.command(),model,target,
+                        "update",invocation.binding().tenantId(),MetaContext.getCurrentUserPid(),java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(row)),records);
+                if(!handler.authorizeInstalledRequestData(new com.auraboot.framework.plugin.extension.CommandHandlerExtension.InstalledRequestDataAuthorizationContext(root,invocation.binding())))
+                    throw new SecurityException("Current persisted request purpose denied");
+                proof.verify();write.verify();return invocation.requestData();
+            }
+        });
+        return new FileReadScope(proof);
     }
 
     /** Default-off process-only new originals, distinct from the immutable input reader. */

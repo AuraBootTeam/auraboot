@@ -47,6 +47,46 @@ class InstalledIntegrationCommandFingerprintTest {
         assertTrue(InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,current,phases,List.of(flag,flag)).isEmpty());
         assertTrue(InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,previous,phases,chain).isEmpty());
     }
+    @Test void processRequestReadEvolutionCannotDropWriterOrUnknownSettings() throws Exception {
+        var previous=Map.of("accept",config("inst"),"process",config("inst"),"result",config("inst"));
+        var root=(ObjectNode)json.readTree(previous.get("process"));
+        ((ObjectNode)root.get("handlerParams")).put("installedRequestDataAuthorization",true);
+        var current=new LinkedHashMap<>(previous);current.put("process",root.toString());
+        var step=new com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.CompletedReadEvolution(
+                Map.of(),null,java.util.Set.of("installedRequestDataAuthorization"));
+        var phases=Map.of("accept","accept","process","process","result","result");
+        assertEquals(List.of(previous),InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,current,phases,List.of(step)));
+        ((ObjectNode)root.get("handlerParams")).put("installedOriginalWriteContract","unrelated.writer.v1");current.put("process",root.toString());
+        assertFalse(InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,current,phases,List.of(step)).contains(previous));
+        assertThrows(IllegalArgumentException.class,()->new com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.CompletedReadEvolution(
+                Map.of(),null,java.util.Set.of("installedOriginalWriteContract")));
+    }
+    @Test void processReadModelsRemoveOnlyTheirReadGrantAndExactTarget() throws Exception {
+        var previous=new LinkedHashMap<>(Map.of("accept",config("inst"),"process",config("inst"),"result",config("inst")));
+        var old=(ObjectNode)json.readTree(previous.get("process"));old.putArray("targetModels").add("requests");
+        ((ObjectNode)old.get("handlerParams")).putObject("installedMachineData").putObject("requests").putArray("read").add("pid");
+        previous.put("process",old.toString());var root=old.deepCopy();
+        ((ArrayNode)root.path("targetModels")).add("originals");
+        ((ObjectNode)root.path("handlerParams").path("installedMachineData")).putObject("originals").putArray("read").add("pid").add("file");
+        ((ObjectNode)root.path("handlerParams")).put("installedFileReadAuthorization",true).put("installedRequestDataAuthorization",true);
+        var current=new LinkedHashMap<>(previous);current.put("process",root.toString());
+        var step=new com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.CompletedReadEvolution(
+                Map.of(),null,java.util.Set.of("installedFileReadAuthorization","installedRequestDataAuthorization"),java.util.Set.of("originals"));
+        var phases=Map.of("accept","accept","process","process","result","result");
+        assertEquals(List.of(previous),InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,current,phases,List.of(step)));
+        ((ObjectNode)root.at("/handlerParams/installedMachineData/originals")).putArray("create").add("file");
+        current.put("process",root.toString());assertTrue(InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,current,phases,List.of(step)).isEmpty());
+    }
+    @Test void readEvolutionPinsUnrelatedTargetsAndRequiresTrueReadPolicy() throws Exception {
+        var previous=commands(config("inst"));var root=(ObjectNode)json.readTree(previous.get("process"));
+        ((ObjectNode)root.get("handlerParams")).put("installedFileReadAuthorization",false);
+        var current=new LinkedHashMap<>(previous);current.put("process",root.toString());
+        var step=new com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.CompletedReadEvolution(
+                Map.of(),null,java.util.Set.of("installedFileReadAuthorization"));
+        assertTrue(InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,current,Map.of("accept","accept","process","process","result","result"),List.of(step)).isEmpty());
+        ((ObjectNode)root.get("handlerParams")).put("installedFileReadAuthorization",true);root.putArray("targetModels").add("unrelated");current.put("process",root.toString());
+        assertFalse(InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,current,Map.of("accept","accept","process","process","result","result"),List.of(step)).contains(previous));
+    }
     private final ObjectMapper json = new ObjectMapper();
 
     private String config(String... installations) throws Exception {

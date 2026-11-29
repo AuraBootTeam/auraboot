@@ -19,10 +19,21 @@ public interface ExternalEventIngressExtension extends ExtensionPoint {
      */
     default java.util.List<CompletedReadEvolution> completedReceiptReadEvolution() { return java.util.List.of(); }
 
-    record CompletedReadEvolution(Map<String,Map<String,Set<String>>> readFieldsByPhase, String originalResultContract) {
+    record CompletedReadEvolution(Map<String,Map<String,Set<String>>> readFieldsByPhase, String originalResultContract,
+            Set<String> processReadSettings, Set<String> processReadModels) {
+        public CompletedReadEvolution(Map<String,Map<String,Set<String>>> readFieldsByPhase,String originalResultContract) {
+            this(readFieldsByPhase,originalResultContract,Set.of(),Set.of());
+        }
+        public CompletedReadEvolution(Map<String,Map<String,Set<String>>> readFieldsByPhase,String originalResultContract,
+                Set<String> processReadSettings) {
+            this(readFieldsByPhase,originalResultContract,processReadSettings,Set.of());
+        }
         public CompletedReadEvolution {
             if (readFieldsByPhase == null || readFieldsByPhase.size() > 3
-                    || readFieldsByPhase.isEmpty() && originalResultContract == null
+                    || processReadSettings==null || !Set.of("installedRequestDataAuthorization","installedFileReadAuthorization").containsAll(processReadSettings)
+                    || processReadModels==null || processReadModels.size()>16
+                    || processReadModels.stream().anyMatch(model->model==null || !model.matches("[a-z][a-z0-9_]{1,99}"))
+                    || readFieldsByPhase.isEmpty() && originalResultContract == null && processReadSettings.isEmpty() && processReadModels.isEmpty()
                     || originalResultContract != null && !originalResultContract.matches("[a-z][a-z0-9.-]{1,99}\\.v[1-9][0-9]*"))
                 throw new IllegalArgumentException("Invalid completed read evolution");
             var phases = new java.util.LinkedHashMap<String,Map<String,Set<String>>>();
@@ -39,6 +50,8 @@ public interface ExternalEventIngressExtension extends ExtensionPoint {
                 phases.put(phase,Map.copyOf(grants));
             });
             readFieldsByPhase = Map.copyOf(phases);
+            processReadSettings=Set.copyOf(processReadSettings);
+            processReadModels=Set.copyOf(processReadModels);
         }
     }
 

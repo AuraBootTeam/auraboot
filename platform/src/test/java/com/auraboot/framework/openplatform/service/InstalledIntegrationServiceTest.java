@@ -653,6 +653,55 @@ class InstalledIntegrationServiceTest {
         assertEquals("request-pid",request.getValue().getTargetRecordPid());assertEquals(Map.of("requestPid","request-pid"),request.getValue().getPayload());
         assertThrows(SecurityException.class,()->service.consume(event(Map.of("title","forged"))));
     }
+    @Test void processReaderReceivesPersistedBusinessDataWithoutChangingRequestPidCommand() throws Exception {
+        installationActorRegistration();managedLookupConfig();
+        var lookup=mock(InstalledIntegrationBindingLookup.class);service.setBindingLookup(lookup);
+        when(lookup.resolve(any(MachinePrincipal.class),eq(registration.commandOwnerPluginId()),any())).thenReturn(
+                new InstalledIntegrationBindingLookup.Selection(1,Map.of("connectionPid","00000000000000000000000003")));
+        doReturn(CommandExecuteResult.builder().phaseReached("completed").data(Map.of("recordPid","request-pid","state","accepted")).build())
+                .when(executor).execute(eq(accept),any());
+        var definition=metadata.get(process);var root=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(definition.getExecutionConfig());
+        var params=(com.fasterxml.jackson.databind.node.ObjectNode)root.path("handlerParams");params.put("installedRequestDataAuthorization",true);
+        params.putObject("installedMachineData").putObject(model).putArray("read").add("pid").add("tenant_id");
+        definition.setExecutionConfig(root.toString());
+        var handler=handlers.getCommandHandler(process).orElseThrow();
+        when(handler.commandReadIsolation()).thenReturn(com.auraboot.framework.plugin.extension.BusinessResourceAuthorization.ReadIsolation.REPEATABLE_READ);
+        when(handler.authorizeInstalledRequestData(any())).thenReturn(true);
+        var records=mock(com.auraboot.framework.plugin.extension.DataAccessor.class);
+        when(records.getById(model,"request-pid")).thenReturn(Map.of("pid","request-pid","tenant_id",42L,"row_version",1L));
+        service.accept(principal,source,event());stubReceipt(acceptedReceipt());
+        var connection=mock(java.sql.Connection.class);when(connection.getAutoCommit()).thenReturn(false);
+        when(connection.getTransactionIsolation()).thenReturn(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+        var holder=new org.springframework.jdbc.datasource.ConnectionHolder(connection);holder.setSynchronizedWithTransaction(true);
+        Object resource=new Object();
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+        org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(resource,holder);
+        try {
+            when(executor.execute(eq(process),any())).thenAnswer(call->{
+                CommandExecuteRequest request=call.getArgument(1);
+                assertEquals(Map.of("requestPid","request-pid"),request.getPayload());assertEquals("request-pid",request.getTargetRecordPid());
+                InstalledIntegrationExecution.verify(process,42L,definition.getExecutionConfig(),Map.of("installedIntegration",Map.of()));
+                InstalledIntegrationExecution.verifyHandler(process,handler,List.of());
+                var settings=new HashMap<String,Object>();InstalledIntegrationExecution.install(process,42L,settings);
+                settings.put(com.auraboot.framework.plugin.extension.CommandHandlerExtension.DATA_ACCESSOR_KEY,records);
+                settings.put("installedRequestDataAuthorization",true);
+                return MetaContext.runWithCommandPermitPlan("TARGET",1L,model,"request-pid",()->MetaContext.runWithAuthorizedCommandCode(process,()->{
+                    try(var scope=InstalledIntegrationExecution.installRequestReader(settings,handler,model,"request-pid",request.getPayload())) {
+                        var reader=com.auraboot.framework.plugin.extension.integration.InstalledIntegrationRequestData.from(settings);
+                        assertEquals(event().payload(),reader.read());
+                        assertFalse(reader.read().containsKey("requestPid"));
+                        return CommandExecuteResult.builder().phaseReached("completed").data(Map.of("state","completed")).build();
+                    }
+                }));
+            });
+            service.consume(event());verify(receipts).completed(42L,"inst",source,"evt-1","request-pid");
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.unbindResource(resource);
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+            org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(false);
+        }
+    }
     @Test void processReceivesOriginalVerifiedEnvelopeButResultHasNoInventedEvent() {
         service.accept(principal,source,event());var receipt=acceptedReceipt();
         stubReceipt(receipt);

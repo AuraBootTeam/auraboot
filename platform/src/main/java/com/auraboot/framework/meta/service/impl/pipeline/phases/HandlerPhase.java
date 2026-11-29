@@ -889,6 +889,8 @@ public class HandlerPhase implements CommandPhase {
                 }
                 try (var installedFiles = com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.installFileReader(
                         pluginSettings,fileService,handler,modelCode,payload);
+                     var installedRequestData = com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.installRequestReader(
+                             pluginSettings,handler,modelCode,pipelineContext.getRequest().getTargetRecordId(),payload);
                      var installedOriginalWriter = com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.installOriginalWriter(
                              pluginSettings,fileService,handler,modelCode,pipelineContext.getRequest().getTargetRecordId(),payload)) {
                     com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.finishSettings(pluginSettings);

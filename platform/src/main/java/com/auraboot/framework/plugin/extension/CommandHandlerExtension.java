@@ -123,6 +123,11 @@ public interface CommandHandlerExtension extends ExtensionPoint {
             String operation, String modelCode, String recordId, Map<String,Object> record,
             boolean createdInInvocation) {}
 
+    /** Default-off access to this rooted process's original persisted request facts. */
+    default boolean authorizeInstalledRequestData(InstalledRequestDataAuthorizationContext context) { return false; }
+    record InstalledRequestDataAuthorizationContext(TargetAuthorizationContext root,
+            com.auraboot.framework.plugin.extension.integration.InstalledIntegrationBinding binding) { }
+
     /** Dedicated new-original writes. Existing handlers cannot opt into generated machine files. */
     default java.util.Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.Contract> installedOriginalWriteContract() {
         return java.util.Optional.empty();

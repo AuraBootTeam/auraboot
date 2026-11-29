@@ -45,6 +45,30 @@ final class InstalledIntegrationCommandFingerprint {
                 }
                 previous.put(code,config.toString());
             }
+            if(!step.processReadModels().isEmpty()) {
+                String code=phases.get("process");var config=object(json,previous.get(code));
+                if(!(config.at("/handlerParams/installedMachineData") instanceof ObjectNode grants)
+                        || !config.path("targetModels").isArray())return List.of();
+                var targets=new java.util.HashSet<String>();
+                for(var target:config.path("targetModels"))if(!target.isTextual() || !targets.add(target.asText()))return List.of();
+                if(!targets.containsAll(step.processReadModels()))return List.of();
+                for(String model:step.processReadModels()) {
+                    if(!(grants.get(model) instanceof ObjectNode grant) || grant.size()!=1 || !validReadFields(grant.path("read")))return List.of();
+                    grants.remove(model);
+                }
+                var previousTargets=json.createArrayNode();
+                for(var target:config.path("targetModels"))if(!step.processReadModels().contains(target.asText()))previousTargets.add(target.deepCopy());
+                config.set("targetModels",previousTargets);previous.put(code,config.toString());
+            }
+            if(!step.processReadSettings().isEmpty()) {
+                String code=phases.get("process");var config=object(json,previous.get(code));
+                if(!(config.path("handlerParams") instanceof ObjectNode parameters))return List.of();
+                for(String setting:step.processReadSettings()) {
+                    if(!parameters.path(setting).isBoolean() || !parameters.path(setting).booleanValue())return List.of();
+                    parameters.remove(setting);
+                }
+                previous.put(code,config.toString());
+            }
             if(step.originalResultContract()!=null) {
                 String code=phases.get("result");var config=object(json,previous.get(code));
                 if(!(config.path("handlerParams") instanceof ObjectNode parameters)
