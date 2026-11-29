@@ -35,6 +35,9 @@ import com.auraboot.framework.common.constant.StatusConstants;
 @Slf4j
 @Service
 public class RoleServiceImpl extends ServiceImpl<RoleMapper, Role> implements RoleService {
+
+    @Autowired
+    private com.auraboot.framework.application.tenant.ApplicationCatalogPolicy catalogPolicy;
     @org.springframework.beans.factory.annotation.Autowired
     private com.auraboot.framework.permission.service.RoleAuthorizationWriteLock authorizationWriteLock;
 
@@ -240,6 +243,10 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, Role> implements Ro
         if (tenantId != null) {
             queryWrapper.and(wrapper -> wrapper
                 .eq("tenant_id", tenantId));
+            var roleCodes = catalogPolicy.read(tenantId).roleCodes();
+            if (!roleCodes.isEmpty()) {
+                queryWrapper.in("code", roleCodes);
+            }
         }
         
         if (StringUtils.hasText(keyword)) {

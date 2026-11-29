@@ -1,5 +1,7 @@
 package com.auraboot.framework.rbac.controller;
 
+import com.auraboot.framework.application.tenant.ApplicationCatalogPolicy;
+import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.exception.RootUnCheckedException;
 import com.auraboot.framework.meta.dto.PaginationResult;
@@ -33,11 +35,16 @@ public class RoleMemberController {
 
     private final RoleMemberService roleMemberService;
     private final RoleService roleService;
+    private final ApplicationCatalogPolicy catalogPolicy;
 
-    private Long resolveRoleId(String rolePid) {
+    private Long resolveRoleId(String rolePid, boolean assigning) {
         Role role = roleService.findByPid(rolePid);
         if (role == null) {
             throw new RootUnCheckedException(BadParam, "Role not found by PID: " + rolePid);
+        }
+        Long tenantId = MetaContext.getCurrentTenantId();
+        if (assigning && tenantId != null && !catalogPolicy.read(tenantId).role(role.getCode())) {
+            throw new RootUnCheckedException(BadParam, "Role is outside the application catalog");
         }
         return role.getId();
     }
@@ -49,7 +56,7 @@ public class RoleMemberController {
             @PathVariable String rolePid,
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize) {
-        return ApiResponse.success(roleMemberService.getMembers(resolveRoleId(rolePid), pageNum, pageSize));
+        return ApiResponse.success(roleMemberService.getMembers(resolveRoleId(rolePid, false), pageNum, pageSize));
     }
 
     @PostMapping
@@ -58,7 +65,7 @@ public class RoleMemberController {
     public ApiResponse<Void> addMembers(
             @PathVariable String rolePid,
             @RequestBody List<String> memberPids) {
-        roleMemberService.addMembers(resolveRoleId(rolePid), memberPids);
+        roleMemberService.addMembers(resolveRoleId(rolePid, true), memberPids);
         return ApiResponse.success();
     }
 
@@ -68,7 +75,7 @@ public class RoleMemberController {
     public ApiResponse<Void> assignMembers(
             @PathVariable String rolePid,
             @RequestBody AddRoleMembersRequest request) {
-        roleMemberService.addMembers(resolveRoleId(rolePid), request.getMemberPids(),
+        roleMemberService.addMembers(resolveRoleId(rolePid, true), request.getMemberPids(),
                 request.getEffectiveDate(), request.getExpiryDate());
         return ApiResponse.success();
     }
@@ -79,7 +86,7 @@ public class RoleMemberController {
     public ApiResponse<Void> removeMembers(
             @PathVariable String rolePid,
             @RequestBody List<String> memberPids) {
-        roleMemberService.removeMembers(resolveRoleId(rolePid), memberPids);
+        roleMemberService.removeMembers(resolveRoleId(rolePid, false), memberPids);
         return ApiResponse.success();
     }
 
@@ -89,13 +96,13 @@ public class RoleMemberController {
     public ApiResponse<List<RoleMemberDTO>> getCandidates(
             @PathVariable String rolePid,
             @RequestParam(required = false) String keyword) {
-        return ApiResponse.success(roleMemberService.getCandidates(resolveRoleId(rolePid), keyword));
+        return ApiResponse.success(roleMemberService.getCandidates(resolveRoleId(rolePid, true), keyword));
     }
 
     @GetMapping("/member-tree")
     @RequirePermission(MetaPermission.ROLE_READ)
     @Operation(summary = "Get the department-user tree annotated with role assignment status")
     public ApiResponse<RoleMemberTreeResponse> getMemberTree(@PathVariable String rolePid) {
-        return ApiResponse.success(roleMemberService.getMemberTree(resolveRoleId(rolePid)));
+        return ApiResponse.success(roleMemberService.getMemberTree(resolveRoleId(rolePid, false)));
     }
 }

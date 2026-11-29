@@ -12,7 +12,9 @@ import org.springframework.stereotype.Service;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -21,7 +23,7 @@ import java.util.TreeSet;
 public class ApplicationCatalogPolicy {
     public static final String KEY_PREFIX = "application.catalog.";
     private static final Set<String> KEYS = Set.of("version", "applicationCode", "pluginIds", "menuCodes", "capabilityCodes", "pageKeys");
-    private static final Scope UNSCOPED = new Scope(null, Set.of(), Set.of(), Set.of(), Set.of());
+    private static final Scope UNSCOPED = new Scope(null, Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
     private final TenantPreferenceService preferences;
     private final String applicationCode;
 
@@ -55,6 +57,8 @@ public class ApplicationCatalogPolicy {
     public static Scope parse(JsonNode value) {
         Set<String> keys = new HashSet<>();
         if (value != null) value.fieldNames().forEachRemaining(keys::add);
+        keys.remove("roleCodes");
+        keys.remove("roleCapabilityCodes");
         if (value == null || !value.isObject() || !keys.equals(KEYS)
                 || !value.path("version").isIntegralNumber() || !value.path("version").canConvertToInt()
                 || value.path("version").intValue() != 1
@@ -62,8 +66,30 @@ public class ApplicationCatalogPolicy {
                 || !value.path("applicationCode").asText().matches("[a-z][a-z0-9.-]{0,79}")) {
             throw new IllegalStateException("Invalid application catalog declaration");
         }
+        Set<String> roleCodes = value.has("roleCodes") ? codes(value, "roleCodes") : Set.of();
+        if (value.has("roleCodes") && roleCodes.isEmpty()) throw new IllegalStateException("Empty application role catalog");
+        Set<String> capabilityCodes = codes(value, "capabilityCodes");
         return new Scope(value.path("applicationCode").asText(), codes(value, "menuCodes"),
-                codes(value, "capabilityCodes"), codes(value, "pageKeys"), codes(value, "pluginIds"));
+                capabilityCodes, codes(value, "pageKeys"), codes(value, "pluginIds"), roleCodes,
+                roleCapabilities(value.get("roleCapabilityCodes"), capabilityCodes));
+    }
+
+    private static Map<String, Set<String>> roleCapabilities(JsonNode value, Set<String> catalog) {
+        if (value == null) return Map.of();
+        if (!value.isObject() || value.isEmpty() || value.size() > 5000) {
+            throw new IllegalStateException("Invalid application role capability catalog");
+        }
+        var roles = new HashMap<String, Set<String>>();
+        Iterator<String> names = value.fieldNames();
+        while (names.hasNext()) {
+            String role = names.next();
+            Set<String> allowed = codes(value, role);
+            if (!role.matches("[A-Za-z0-9_.:-]{1,256}") || allowed.isEmpty() || !catalog.containsAll(allowed)) {
+                throw new IllegalStateException("Invalid application role capability entry");
+            }
+            roles.put(role, allowed);
+        }
+        return Map.copyOf(roles);
     }
 
     private static Set<String> codes(JsonNode value, String key) {
@@ -78,11 +104,19 @@ public class ApplicationCatalogPolicy {
         return Collections.unmodifiableSortedSet(result);
     }
 
-    public record Scope(String applicationCode, Set<String> menuCodes, Set<String> capabilityCodes, Set<String> pageKeys, Set<String> pluginIds) {
+    public record Scope(String applicationCode, Set<String> menuCodes, Set<String> capabilityCodes, Set<String> pageKeys,
+                        Set<String> pluginIds, Set<String> roleCodes, Map<String, Set<String>> roleCapabilityCodes) {
         public boolean active() { return applicationCode != null; }
         public boolean capability(String code) { return !active() || code != null && capabilityCodes.contains(code); }
         public boolean page(String key) { return !active() || key != null && pageKeys.contains(key); }
         public boolean plugin(String id) { return !active() || id != null && pluginIds.contains(id); }
+        public boolean role(String code) { return roleCodes.isEmpty() || code != null && roleCodes.contains(code); }
+
+        public Scope forRole(String roleCode) {
+            if (roleCapabilityCodes.isEmpty()) return this;
+            var allowed = roleCode == null ? Set.<String>of() : roleCapabilityCodes.getOrDefault(roleCode, Set.of());
+            return new Scope(applicationCode, menuCodes, allowed, pageKeys, pluginIds, roleCodes, Map.of());
+        }
 
         public List<CapabilityDefinitionDTO> declarations(List<CapabilityDefinitionDTO> all) {
             return !active() ? all : all.stream().filter(item -> capability(item.getCode())).toList();
