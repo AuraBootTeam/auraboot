@@ -3,9 +3,12 @@ package com.auraboot.framework.permission.service;
 import com.auraboot.framework.permission.entity.Permission;
 import org.springframework.security.access.AccessDeniedException;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** Finite published model/action ownership for a domain level; never an expansion into child grants. */
 public final class DomainPermissionPolicy {
+    private static final Pattern MODEL_CODE = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
+
     private DomainPermissionPolicy() {}
 
     public static Map<?, ?> models(Permission permission) {
@@ -15,7 +18,7 @@ public final class DomainPermissionPolicy {
                 || !Set.of("read", "write", "manage").contains(permission.getAction())
                 || !"operation".equals(permission.getResourceType())) throw denied();
         for (var entry : models.entrySet()) {
-            if (!(entry.getKey() instanceof String model) || !model.matches("[A-Za-z_][A-Za-z0-9_]{0,127}")
+            if (!(entry.getKey() instanceof String model) || !MODEL_CODE.matcher(model).matches()
                     || !(entry.getValue() instanceof List<?> actions)
                     || !Set.of("read", "create", "update", "delete").containsAll(actions)) throw denied();
         }
@@ -70,7 +73,7 @@ public final class DomainPermissionPolicy {
                 || !Set.of("write", "manage").contains(permission.getAction())
                 || !"operation".equals(permission.getResourceType())) throw denied();
         for (var entry : effects.entrySet()) {
-            if (!(entry.getKey() instanceof String model) || !model.matches("[A-Za-z_][A-Za-z0-9_]{0,127}")
+            if (!(entry.getKey() instanceof String model) || !MODEL_CODE.matcher(model).matches()
                     || !(entry.getValue() instanceof List<?> actions) || actions.isEmpty()
                     || new HashSet<>(actions).size() != actions.size()
                     || !Set.of("read", "create", "update", "delete").containsAll(actions)) throw denied();

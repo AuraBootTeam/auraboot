@@ -645,6 +645,35 @@ class PermissionSnapshotCacheTest {
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
+    @Test
+    void catalogDomainPoliciesRespectTheNewestDefinitionAndEviction() {
+        Permission previousDomain = permission(901L, "example.cap.read");
+        previousDomain.setResourceType("operation");
+        previousDomain.setAction("read");
+        previousDomain.setExtension(Map.of("domainModels", Map.of("example_record", List.of("read"))));
+        Permission newestOrdinary = permission(902L, "EXAMPLE.CAP.READ");
+        when(permissionMapper.findResolvableDefinitions(100L))
+                .thenReturn(List.of(newestOrdinary, previousDomain), List.of(previousDomain));
+
+        assertThat(cache.hasDomainModel(100L, "example_record")).isFalse();
+        assertThat(cache.resourcePermissionCodes(100L, "example_record", "read"))
+                .doesNotContain("example.cap.read");
+        cache.evictPermissionCatalog(100L);
+        assertThat(cache.hasDomainModel(100L, "example_record")).isTrue();
+        assertThat(cache.resourcePermissionCodes(100L, "example_record", "read"))
+                .containsExactly("example.cap.read");
+    }
+
+    @Test
+    void commandEffectsWithoutDomainRootsStillRejectAccess() {
+        Permission invalid = permission(901L, "example.cap.write");
+        invalid.setExtension(Map.of("commandEffects", Map.of("example_record", List.of("update"))));
+        when(permissionMapper.findResolvableDefinitions(100L)).thenReturn(List.of(invalid));
+
+        assertThatThrownBy(() -> cache.resourcePermissionCodes(100L, "example_record", "update"))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    }
+
     private void stubUserRole(Long tenantId, Long memberId, Long roleId) {
         UserRole userRole = new UserRole();
         userRole.setRoleId(roleId);

@@ -2,6 +2,7 @@ package com.auraboot.framework.permission.service.impl;
 
 import com.auraboot.framework.permission.entity.Permission;
 import com.auraboot.framework.permission.mapper.PermissionMapper;
+import com.auraboot.framework.permission.service.DomainPermissionPolicy;
 import com.auraboot.framework.permission.service.SnapshotTransactionMemo;
 import com.auraboot.framework.rbac.entity.Role;
 import com.auraboot.framework.rbac.entity.UserRole;
@@ -322,7 +323,7 @@ public class PermissionSnapshotCache {
     }
 
     private static PermissionCatalog catalog(List<Permission> permissions) {
-        if (permissions == null || permissions.isEmpty()) return new PermissionCatalog(Map.of(), Map.of());
+        if (permissions == null || permissions.isEmpty()) return new PermissionCatalog(Map.of(), Map.of(), List.of());
         Map<String, Permission> definitionsByCode = new LinkedHashMap<>();
         Map<Long, String> codesById = new LinkedHashMap<>();
         for (Permission permission : permissions) {
@@ -331,38 +332,45 @@ public class PermissionSnapshotCache {
             definitionsByCode.putIfAbsent(permission.getCode().toLowerCase(Locale.ROOT), permission);
             codesById.putIfAbsent(permission.getId(), permission.getCode());
         }
-        return new PermissionCatalog(Collections.unmodifiableMap(definitionsByCode), Collections.unmodifiableMap(codesById));
+        // Select after resolving duplicate codes. Keep malformed domain declarations in
+        // the list so authorization still validates and rejects them on access.
+        List<Permission> domainPolicies = definitionsByCode.values().stream()
+                .filter(permission -> permission.getExtension() instanceof Map<?, ?> extension
+                        && (extension.containsKey("domainModels") || extension.containsKey("commandEffects")))
+                .toList();
+        return new PermissionCatalog(Collections.unmodifiableMap(definitionsByCode),
+                Collections.unmodifiableMap(codesById), domainPolicies);
     }
 
     public List<String> domainPermissionAlternatives(Long tenantId, String code) {
         var required = resolvePermissionDefinition(tenantId, code);
-        if (com.auraboot.framework.permission.service.DomainPermissionPolicy.models(required).isEmpty()) return List.of(code);
+        if (DomainPermissionPolicy.models(required).isEmpty()) return List.of(code);
         var levels = List.of("read", "write", "manage");
-        return getDomainPermissionCatalog(tenantId).definitionsByNormalizedCode().values().stream()
-                .filter(permission -> !com.auraboot.framework.permission.service.DomainPermissionPolicy.models(permission).isEmpty()
+        return getDomainPermissionCatalog(tenantId).domainPolicies().stream()
+                .filter(permission -> !DomainPermissionPolicy.models(permission).isEmpty()
                     && java.util.Objects.equals(required.getResourceCode(), permission.getResourceCode())
                     && levels.indexOf(permission.getAction()) >= levels.indexOf(required.getAction()))
                 .map(Permission::getCode).distinct().sorted().toList();
     }
 
     public boolean hasDomainModel(Long tenantId, String model) {
-        return getDomainPermissionCatalog(tenantId).definitionsByNormalizedCode().values().stream()
-                .anyMatch(permission -> com.auraboot.framework.permission.service.DomainPermissionPolicy.owns(permission, model));
+        return getDomainPermissionCatalog(tenantId).domainPolicies().stream()
+                .anyMatch(permission -> DomainPermissionPolicy.owns(permission, model));
     }
 
     /** Published domain policies replace model-operation grants only for explicitly owned resources. */
     public List<String> resourcePermissionCodes(Long tenantId, String model, String action) {
-        var policies = getDomainPermissionCatalog(tenantId).definitionsByNormalizedCode().values().stream()
-                .filter(permission -> com.auraboot.framework.permission.service.DomainPermissionPolicy.owns(permission, model)).toList();
+        var policies = getDomainPermissionCatalog(tenantId).domainPolicies().stream()
+                .filter(permission -> DomainPermissionPolicy.owns(permission, model)).toList();
         if (policies.isEmpty() || "read".equals(action) && policies.stream().anyMatch(permission ->
                 permission.getExtension() instanceof Map<?,?> extension
                 && extension.get("dataControlledReads") instanceof List<?> protectedModels && protectedModels.contains(model)))
             return com.auraboot.framework.permission.engine.evaluator.PermissionCodeCandidates.forResourceAction(model, action);
         var effects = policies.stream().filter(permission ->
-                com.auraboot.framework.permission.service.DomainPermissionPolicy.isCurrentCommandMutation(permission, model, action))
+                DomainPermissionPolicy.isCurrentCommandMutation(permission, model, action))
                 .map(Permission::getCode).distinct().toList();
         if (!effects.isEmpty()) return effects;
-        var allowed = policies.stream().filter(permission -> com.auraboot.framework.permission.service.DomainPermissionPolicy.permits(permission, model, action)).toList();
+        var allowed = policies.stream().filter(permission -> DomainPermissionPolicy.permits(permission, model, action)).toList();
         var levels = List.of("read", "write", "manage");
         Map<String,Integer> minimum = new java.util.HashMap<>();
         allowed.forEach(permission -> minimum.merge(permission.getResourceCode(), levels.indexOf(permission.getAction()), Math::min));
@@ -417,7 +425,8 @@ public class PermissionSnapshotCache {
 
     private record PermissionCatalog(
             Map<String, Permission> definitionsByNormalizedCode,
-            Map<Long, String> codesById) {
+            Map<Long, String> codesById,
+            List<Permission> domainPolicies) {
     }
 
     private record UserRoleKey(Long tenantId, Long userId, LocalDate effectiveDate) {
