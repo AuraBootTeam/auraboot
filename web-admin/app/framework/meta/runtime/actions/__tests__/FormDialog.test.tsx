@@ -687,22 +687,29 @@ describe('FormDialog calendar and instant fields', () => {
     fireEvent.click(field);
     expect(field).toHaveAttribute('aria-expanded', 'true');
     expect(submit).toBeDisabled();
-    const dateInput = screen.getByPlaceholderText('YYYY-MM-DD');
+    const calendar = screen.getByRole('region', { name: '从日历选择日期' });
+    const date = `${calendar.getAttribute('data-month')}-15`;
     const confirm = screen.getByTestId('form-dialog-date-confirm-cutoffAt');
-    fireEvent.change(dateInput, { target: { value: '2026-02-30' } });
-    fireEvent.change(screen.getByTestId('form-dialog-time-cutoffAt'), { target: { value: '16:17:18' } });
+    const hour = () => screen.getByRole('combobox', { name: '时' });
+    const minute = () => screen.getByRole('combobox', { name: '分' });
+    const second = () => screen.getByRole('combobox', { name: '秒' });
+    const day = screen.getByRole('button', { name: date, exact: true });
+    fireEvent.click(day);
+    expect(day).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(hour(), { target: { value: '16' } });
+    fireEvent.change(minute(), { target: { value: '17' } });
     expect(confirm).toBeDisabled();
-    fireEvent.change(dateInput, { target: { value: '2026-12-01' } });
+    fireEvent.change(second(), { target: { value: '18' } });
     fireEvent.click(confirm);
-    expect(field).toHaveTextContent('2026-12-01 16:17:18');
+    expect(field).toHaveTextContent(`${date} 16:17:18`);
     expect(onSubmit).not.toHaveBeenCalled();
 
     fireEvent.click(field);
-    fireEvent.change(screen.getByTestId('form-dialog-time-cutoffAt'), { target: { value: '19:20:21' } });
+    fireEvent.change(hour(), { target: { value: '19' } });
     fireEvent.click(screen.getByRole('button', { name: '取消选择' }));
-    expect(field).toHaveTextContent('2026-12-01 16:17:18');
+    expect(field).toHaveTextContent(`${date} 16:17:18`);
     fireEvent.click(submit);
-    expect(onSubmit).toHaveBeenCalledWith({ cutoffAt: new Date('2026-12-01T16:17:18').toISOString() });
+    expect(onSubmit).toHaveBeenCalledWith({ cutoffAt: new Date(`${date}T16:17:18`).toISOString() });
   });
 
   it('submits a calendar day unchanged and converts a selected local time into an instant', () => {
