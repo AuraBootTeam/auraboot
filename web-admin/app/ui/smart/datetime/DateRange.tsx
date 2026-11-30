@@ -212,11 +212,11 @@ export const DateRange = forwardRef<HTMLDivElement, DateRangeProps>(
     };
 
     const hasValue = rangeValue.start || rangeValue.end;
+    const isoDisplay = displayFormat === 'YYYY-MM-DD';
 
     const renderBoundary = (boundary: keyof DateRangeValue, min?: string, max?: string) => {
       const id = `${name}_${boundary}`;
       const value = rangeValue[boundary] || '';
-      const isoDisplay = displayFormat === 'YYYY-MM-DD';
       const styles = clsx(
         baseStyles,
         fieldSizeStyles[size],
@@ -275,8 +275,8 @@ export const DateRange = forwardRef<HTMLDivElement, DateRangeProps>(
             className={clsx(styles, 'pointer-events-none flex items-center justify-between gap-2 tabular-nums',
               'focus-within:shadow-focus', disabledValue && 'opacity-50')}
           >
-            <span aria-hidden="true" className={value ? undefined : 'text-text-3'}>{value || displayFormat}</span>
-            <CalendarDays aria-hidden="true" size={14} />
+            <span aria-hidden="true" className={clsx('whitespace-nowrap', !value && 'text-text-3')}>{value || displayFormat}</span>
+            <CalendarDays aria-hidden="true" className="shrink-0" size={14} />
             {input}
           </div>
         </div>
@@ -289,17 +289,21 @@ export const DateRange = forwardRef<HTMLDivElement, DateRangeProps>(
         label={labelText}
         required={requiredValue}
         inline={inline}
+        className={isoDisplay ? '[&>div:first-child]:max-sm:flex-col' : undefined}
+        controlClassName={isoDisplay ? 'min-w-0 max-sm:w-full' : undefined}
         error={meta.showError ? errorText : undefined}
       >
         <FieldControl inline={inline}>
           <div
             ref={ref}
-            className={clsx('flex w-full items-center gap-2', className)}
+            className={clsx('flex w-full items-center gap-2', isoDisplay && 'flex-wrap sm:flex-nowrap', className)}
             data-testid={`daterange-${name}`}
           >
-            {renderBoundary('start', minDate, rangeValue.end || maxDate)}
-            <span className="text-text-3 flex-shrink-0">—</span>
-            {renderBoundary('end', rangeValue.start || minDate, maxDate)}
+            <div className={clsx('flex flex-1 items-center gap-2', isoDisplay ? 'min-w-max' : 'min-w-0')}>
+              {renderBoundary('start', minDate, rangeValue.end || maxDate)}
+              <span className="text-text-3 shrink-0">—</span>
+              {renderBoundary('end', rangeValue.start || minDate, maxDate)}
+            </div>
             {clearable && hasValue && !disabledValue && (
               <FieldActionGroup>
                 <FieldActionButton

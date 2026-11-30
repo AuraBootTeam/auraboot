@@ -672,6 +672,35 @@ describe('FormDialog choice fields', () => {
 });
 
 describe('FormDialog calendar and instant fields', () => {
+  it('commits the opened date and time editor only after confirmation and preserves seconds', () => {
+    const onSubmit = vi.fn();
+    renderDialog({
+      fields: [{
+        field: 'cutoffAt', label: '报价截止时间', type: 'datetime',
+        required: true, props: { confirmDateTime: true, precision: 'second' },
+      }],
+      defaults: {},
+      onSubmit,
+    });
+    const field = screen.getByTestId('form-dialog-field-cutoffAt');
+    const submit = screen.getByTestId('form-dialog-submit');
+    fireEvent.click(field);
+    expect(field).toHaveAttribute('aria-expanded', 'true');
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByTestId('form-dialog-date-cutoffAt'), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByTestId('form-dialog-time-cutoffAt'), { target: { value: '16:17:18' } });
+    fireEvent.click(screen.getByTestId('form-dialog-date-confirm-cutoffAt'));
+    expect(field).toHaveTextContent('2026-12-01 16:17:18');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.click(field);
+    fireEvent.change(screen.getByTestId('form-dialog-time-cutoffAt'), { target: { value: '19:20:21' } });
+    fireEvent.click(screen.getByRole('button', { name: '取消选择' }));
+    expect(field).toHaveTextContent('2026-12-01 16:17:18');
+    fireEvent.click(submit);
+    expect(onSubmit).toHaveBeenCalledWith({ cutoffAt: new Date('2026-12-01T16:17:18').toISOString() });
+  });
+
   it('submits a calendar day unchanged and converts a selected local time into an instant', () => {
     const onSubmit = vi.fn();
     renderDialog({

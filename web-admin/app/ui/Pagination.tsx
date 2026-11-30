@@ -265,10 +265,10 @@ export const Pagination: React.FC<PaginationProps> = ({
             aria-label={label('common.items_per_page_select', '每页条数', 'Items per page')}
             value={pageSize}
             onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-            className="border-border-strong min-h-11 rounded border px-2 py-1 text-sm sm:min-h-0"
+            className="border-border-strong bg-panel text-text min-h-11 rounded border px-2 py-1 text-sm scheme-light sm:min-h-0 dark:scheme-dark"
           >
             {pageSizeOptions.map((option) => (
-              <option key={option} value={option}>
+              <option key={option} value={option} className="bg-panel text-text">
                 {option}
               </option>
             ))}
