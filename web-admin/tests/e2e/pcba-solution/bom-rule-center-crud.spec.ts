@@ -23,6 +23,23 @@ import {
 
 test.use({ locale: 'zh-CN' });
 
+async function openRuleCenterMenu(page: Page, model: string): Promise<void> {
+  await ensureSidebarExpanded(page);
+  const sidebar = page.getByTestId('sidebar');
+  const link = sidebar.locator(`a[href="/p/${model}"]`);
+  if (!(await link.isVisible())) {
+    for (const name of ['BOM转化工具', '规则中心']) {
+      const group = sidebar.getByRole('button', { name, exact: true });
+      await expect(group).toBeVisible();
+      if ((await group.getAttribute('aria-expanded')) === 'false') {
+        await group.click();
+      }
+      await expect(group).toHaveAttribute('aria-expanded', 'true');
+    }
+  }
+  await link.click();
+}
+
 test('engineering maintains header aliases and exact MPN alternatives with a configurable display limit', async ({ page: admin, browser }, info) => {
   test.setTimeout(180_000);
   const marker = `ALIASMPN${Date.now()}`;
@@ -45,15 +62,7 @@ test('engineering maintains header aliases and exact MPN alternatives with a con
   ]);
   async function menu(model: string) {
     await page.goto('/home', { waitUntil: 'domcontentloaded' });
-    await ensureSidebarExpanded(page);
-    const sidebar = page.getByTestId('sidebar');
-    const link = sidebar.locator(`a[href="/p/${model}"]`);
-    if (!(await link.isVisible())) {
-      const center = sidebar.getByRole('button', { name: '规则中心', exact: true });
-      if (!(await center.isVisible())) await sidebar.getByRole('button', { name: 'BOM转化工具', exact: true }).click();
-      await center.click();
-    }
-    await link.click();
+    await openRuleCenterMenu(page, model);
     await expect(page.locator('main')).not.toContainText(/Page Unavailable|Access forbidden/);
   }
   async function save(command: string) {
@@ -362,16 +371,7 @@ for (const c of cases) {
     const records = () =>
       queryDynamicRecords(page, c.model, [{ fieldName: c.key, operator: 'EQ', value: keyValue }]);
     await page.goto('/home', { waitUntil: 'domcontentloaded' });
-    await ensureSidebarExpanded(page);
-    const sidebar = page.getByTestId('sidebar');
-    const link = sidebar.locator(`a[href="/p/${c.model}"]`);
-    if (!(await link.isVisible())) {
-      const center = sidebar.getByRole('button', { name: '规则中心', exact: true });
-      if (!(await center.isVisible()))
-        await sidebar.getByRole('button', { name: 'BOM转化工具', exact: true }).click();
-      await center.click();
-    }
-    await link.click();
+    await openRuleCenterMenu(page, c.model);
     await expect(page).toHaveURL(new RegExp(`/p/${c.model}$`));
     await page.locator('main').getByRole('button', { name: '新建', exact: true }).click();
     await expect(page.getByTestId('dynamic-page-form')).toBeVisible();
@@ -456,16 +456,7 @@ for (const c of cases) {
     const denied = await openQuoteRolePage(page.context().browser()!, deniedUser);
     try {
       await denied.page.goto('/home', { waitUntil: 'domcontentloaded' });
-      await ensureSidebarExpanded(denied.page);
-      const readerSidebar = denied.page.getByTestId('sidebar');
-      const readerLink = readerSidebar.locator(`a[href="/p/${c.model}"]`);
-      if (!(await readerLink.isVisible())) {
-        const center = readerSidebar.getByRole('button', { name: '规则中心', exact: true });
-        if (!(await center.isVisible()))
-          await readerSidebar.getByRole('button', { name: 'BOM转化工具', exact: true }).click();
-        await center.click();
-      }
-      await readerLink.click();
+      await openRuleCenterMenu(denied.page, c.model);
       await expect(denied.page).toHaveURL(new RegExp(`/p/${c.model}$`));
       await expect(denied.page.locator('main').getByRole('button', { name: '新建', exact: true })).toHaveCount(0);
       const readerSearch = denied.page.getByTestId('list-search-input');
@@ -606,15 +597,7 @@ test('category metadata: duplicate category fails safely without changing the ex
   const policyQueries = ['attributes', 'recipe', 'veto', 'fit'];
   const parse = (value: unknown): any => typeof value === 'string' ? JSON.parse(value) : value;
   const openCategory = async (client: Page, row: Record<string, any>, categoryLabel: string, reader: boolean) => {
-    await ensureSidebarExpanded(client);
-    const sidebar = client.getByTestId('sidebar');
-    const link = sidebar.locator('a[href="/p/bom_category_meta"]');
-    if (!(await link.isVisible())) {
-      const center = sidebar.getByRole('button', { name: '规则中心', exact: true });
-      if (!(await center.isVisible())) await sidebar.getByRole('button', { name: 'BOM转化工具', exact: true }).click();
-      await center.click();
-    }
-    await link.click();
+    await openRuleCenterMenu(client, 'bom_category_meta');
     await expect(client).toHaveURL(/\/p\/bom_category_meta$/);
     const search = client.getByTestId('list-search-input');
     await expect(search).toBeVisible();
@@ -798,15 +781,7 @@ test('header alias enabled/disabled affects new BOM conversions and preserves pr
   const projectId = String(project.recordId ?? project.pid ?? project.projectId ?? '');
   expect(projectId).toBeTruthy();
   const field = (name: string) => page.getByTestId(`form-field-${name}`);
-  await ensureSidebarExpanded(page);
-  const sidebar = page.getByTestId('sidebar');
-  const ruleLink = sidebar.locator('a[href="/p/bom_header_alias"]');
-  if (!(await ruleLink.isVisible())) {
-    const center = sidebar.getByRole('button', { name: '规则中心', exact: true });
-    if (!(await center.isVisible())) await sidebar.getByRole('button', { name: 'BOM转化工具', exact: true }).click();
-    await center.click();
-  }
-  await ruleLink.click();
+  await openRuleCenterMenu(page, 'bom_header_alias');
   await expect(page).toHaveURL(/\/p\/bom_header_alias$/);
   await page.locator('main').getByRole('button', { name: '新建', exact: true }).click();
   await field('bom_ha_alias').getByRole('textbox').fill(marker);
@@ -953,10 +928,7 @@ test('header alias enabled/disabled affects new BOM conversions and preserves pr
   expect(await profiles()).toHaveLength(1);
   expect((await profiles())[0].pid).toBe(profileId);
   await page.goto('/home', { waitUntil: 'domcontentloaded' });
-  await ensureSidebarExpanded(page);
-  const formatLink = page.getByTestId('sidebar').locator('a[href="/p/bom_source_format_profile"]');
-  if (!(await formatLink.isVisible())) await page.getByTestId('sidebar').getByRole('button', { name: '规则中心', exact: true }).click();
-  await formatLink.click();
+  await openRuleCenterMenu(page, 'bom_source_format_profile');
   await searchBusinessList(page, '/p/bom_source_format_profile', String(profile.bom_sfp_code));
   let profileRow = page.getByRole('row').filter({ hasText: String(profile.bom_sfp_code) });
   await clickRowActionByLocator(page, profileRow, 'edit', '编辑');
@@ -1037,15 +1009,7 @@ test('header alias enabled/disabled affects new BOM conversions and preserves pr
   const reader = await openQuoteRolePage(page.context().browser()!, readerUser);
   try {
     await reader.page.goto('/home', { waitUntil: 'domcontentloaded' });
-    await ensureSidebarExpanded(reader.page);
-    const sidebar = reader.page.getByTestId('sidebar');
-    const profileLink = sidebar.locator('a[href="/p/bom_source_format_profile"]');
-    if (!(await profileLink.isVisible())) {
-      const center = sidebar.getByRole('button', { name: '规则中心', exact: true });
-      if (!(await center.isVisible())) await sidebar.getByRole('button', { name: 'BOM转化工具', exact: true }).click();
-      await center.click();
-    }
-    await profileLink.click();
+    await openRuleCenterMenu(reader.page, 'bom_source_format_profile');
     await expect(reader.page).toHaveURL(/\/p\/bom_source_format_profile$/);
     await expect(reader.page.locator('main').getByRole('button', { name: '新建', exact: true })).toHaveCount(0);
     await searchBusinessList(reader.page, '/p/bom_source_format_profile', String(profile.bom_sfp_code));
@@ -1134,15 +1098,7 @@ test(`${kind} rule enabled/disabled changes extracted attributes in real BOM con
   const projectId = String(project.recordId ?? project.pid ?? project.projectId ?? '');
   expect(projectId).toBeTruthy();
   const field = (name: string) => page.getByTestId(`form-field-${name}`);
-  await ensureSidebarExpanded(page);
-  const sidebar = page.getByTestId('sidebar');
-  const ruleLink = sidebar.locator(`a[href="/p/${model}"]`);
-  if (!(await ruleLink.isVisible())) {
-    const center = sidebar.getByRole('button', { name: '规则中心', exact: true });
-    if (!(await center.isVisible())) await sidebar.getByRole('button', { name: 'BOM转化工具', exact: true }).click();
-    await center.click();
-  }
-  await ruleLink.click();
+  await openRuleCenterMenu(page, model);
   await expect(page).toHaveURL(new RegExp(`/p/${model}$`));
   await page.locator('main').getByRole('button', { name: '新建', exact: true }).click();
   await field(key).getByRole('textbox').fill(marker);
