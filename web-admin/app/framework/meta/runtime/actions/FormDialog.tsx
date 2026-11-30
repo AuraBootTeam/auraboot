@@ -41,6 +41,7 @@ import { buildRequiredFieldMessage } from '~/framework/meta/utils/validationMess
 import MemberPicker from '~/ui/smart/picker/MemberPicker';
 import BomUploadReviewField, { type BomUploadReviewValue } from './BomUploadReviewField';
 import PagedChoiceField from './PagedChoiceField';
+import { ConfirmDateTimeField } from './ConfirmDateTimeField';
 import { UploadedFilesPromptField } from './UploadedFilesPromptField';
 import { uploadedFilesConfig, validUploadedFilePids } from './uploadedFiles';
 import type { UploadedFilesInputConfig } from '../../schemas/types';
@@ -251,6 +252,7 @@ function FormDialogHost() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dateTimeErrors, setDateTimeErrors] = useState<Record<string, string>>({});
   const [dateTimeDrafts, setDateTimeDrafts] = useState<Record<string, string>>({});
+  const [editingDateTime, setEditingDateTime] = useState<Record<string, boolean>>({});
   const [searchTerms, setSearchTerms] = useState<Record<string, string>>({});
   const firstInputRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -318,6 +320,7 @@ function FormDialogHost() {
       setErrors({});
       setDateTimeErrors({});
       setDateTimeDrafts({});
+      setEditingDateTime({});
       setSearchTerms({});
     };
 
@@ -1392,6 +1395,21 @@ function FormDialogHost() {
                             : 'focus:border-accent focus:ring-accent border-gray-300 dark:border-gray-600'
                         } focus:ring-2 focus:outline-none`}
                       />
+                    ) : fieldType === 'datetime' && field.props?.confirmDateTime === true ? (
+                      <ConfirmDateTimeField
+                        id={`form-dialog-${field.field}-${sourceIndex}`}
+                        field={field.field}
+                        label={label}
+                        value={formData[field.field]}
+                        timezone={timezone}
+                        required={field.required}
+                        invalid={!!error}
+                        seconds={field.props?.precision === 'second'}
+                        onChange={(value) => updateField(field.field, value)}
+                        onEditingChange={(editing) =>
+                          setEditingDateTime((previous) => ({ ...previous, [field.field]: editing }))
+                        }
+                      />
                     ) : fieldType === 'date' || fieldType === 'datetime' ? (
                       <input
                         id={`form-dialog-${field.field}-${sourceIndex}`}
@@ -1583,6 +1601,9 @@ function FormDialogHost() {
             disabled={
               Boolean(state.submission && submissionState?.phase !== 'idle') ||
               state.refreshing ||
+              state.fields.some((field) =>
+                editingDateTime[field.field] && matchesVisibility(field.visibleWhen, formData),
+              ) ||
               state.fields.some(
                 (field) =>
                   field.type === 'uploaded-files' &&
