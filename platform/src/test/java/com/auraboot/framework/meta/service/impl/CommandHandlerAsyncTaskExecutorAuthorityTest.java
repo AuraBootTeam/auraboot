@@ -4,6 +4,9 @@ import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.service.AsyncTaskExecutor.ProgressCallback;
 import com.auraboot.framework.meta.service.AsyncTaskResult;
 import com.auraboot.framework.meta.service.DynamicDataService;
+import com.auraboot.framework.permission.service.DomainCommandAuthorization;
+import com.auraboot.framework.permission.service.impl.PermissionSnapshotCache;
+import com.auraboot.framework.rbac.mapper.RolePermissionMapper;
 import com.auraboot.framework.plugin.extension.CommandHandlerExtension;
 import com.auraboot.framework.plugin.pf4j.ExtensionRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,11 +20,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Delivery installs a fresh boundary decision; serialized permits cannot authorize a job. */
@@ -34,6 +40,8 @@ class CommandHandlerAsyncTaskExecutorAuthorityTest {
 
     @Mock private ExtensionRegistry extensionRegistry;
     @Mock private DynamicDataService dynamicDataService;
+    @Mock private PermissionSnapshotCache snapshots;
+    @Mock private RolePermissionMapper grants;
     @Mock private com.auraboot.framework.tenant.service.TenantMemberService tenantMemberService;
     @Mock private com.auraboot.framework.rbac.service.UserRoleService userRoleService;
 
@@ -133,6 +141,30 @@ class CommandHandlerAsyncTaskExecutorAuthorityTest {
         assertThat(MetaContext.hasCommandAuthority()).isFalse();
     }
 
+    @Test
+    void asyncHandlerReusesGrantsOnlyWithinTheCurrentInvocation() {
+        var domains = new DomainCommandAuthorization(snapshots, grants);
+        var resourceGrant = "qo.price.read";
+        when(snapshots.domainPermissionAlternatives(1L, resourceGrant)).thenReturn(List.of(resourceGrant));
+        when(grants.findBusinessGrants(1L, 42L, 7L, resourceGrant)).thenReturn(List.of());
+        CommandHandlerExtension handler = new CommandHandlerExtension() {
+            @Override public String getCommandType() { return "qo_quote_common:batch_source_prices"; }
+            @Override public Object execute(CommandContext context) {
+                domains.grants(resourceGrant);
+                domains.grants(resourceGrant);
+                return Map.of("ok", true);
+            }
+        };
+        when(extensionRegistry.getCommandHandler(handler.getCommandType())).thenReturn(Optional.of(handler));
+        var executor = injectedExecutor(domains);
+
+        assertThat(executor.execute(input(null), noopCallback()).isSuccess()).isTrue();
+        verify(grants).findBusinessGrants(1L, 42L, 7L, resourceGrant);
+
+        assertThat(executor.execute(input(null), noopCallback()).isSuccess()).isTrue();
+        verify(grants, times(2)).findBusinessGrants(1L, 42L, 7L, resourceGrant);
+    }
+
     private CommandHandlerAsyncTaskExecutor executorWithRecordingHandler() {
         CommandHandlerExtension handler = new CommandHandlerExtension() {
             @Override public String getCommandType() { return "qo_quote_common:batch_source_prices"; }
@@ -155,8 +187,13 @@ class CommandHandlerAsyncTaskExecutorAuthorityTest {
      * active member for the task identity used by {@code input(...)}.
      */
     private CommandHandlerAsyncTaskExecutor injectedExecutor() {
+        return injectedExecutor(new DomainCommandAuthorization(snapshots, grants));
+    }
+
+    private CommandHandlerAsyncTaskExecutor injectedExecutor(DomainCommandAuthorization domainAuthorization) {
         CommandHandlerAsyncTaskExecutor executor =
-                new CommandHandlerAsyncTaskExecutor(extensionRegistry, objectMapper, dynamicDataService);
+                new CommandHandlerAsyncTaskExecutor(extensionRegistry, objectMapper, dynamicDataService,
+                        domainAuthorization);
         var authorization = org.mockito.Mockito.mock(DeferredCommandAuthorization.class);
         org.mockito.Mockito.when(authorization.authorize(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),

@@ -1,6 +1,7 @@
 package com.auraboot.framework.meta.service.impl;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.permission.service.DomainCommandAuthorization;
 import com.auraboot.framework.plugin.extension.AiProviderAccessorFactory;
 import com.auraboot.framework.file.service.FileService;
 import com.auraboot.framework.infrastructure.storage.StorageProvider;
@@ -69,6 +70,7 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
     private final ExtensionRegistry extensionRegistry;
     private final ObjectMapper objectMapper;
     private final DynamicDataService dynamicDataService;
+    private final DomainCommandAuthorization domainAuthorization;
 
     @Autowired
     @org.springframework.context.annotation.Lazy
@@ -299,7 +301,7 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
             java.util.function.Supplier<Object> commandScopedInvocation = commandCode == null
                     ? permittedInvocation
                     : () -> MetaContext.runWithAuthorizedCommandCode(commandCode, permittedInvocation);
-            Object result = commandPermitScope == null
+            java.util.function.Supplier<Object> executeCommand = () -> commandPermitScope == null
                     ? permittedInvocation.get()
                     : MetaContext.runWithCommandPermitPlan(
                             commandPermitScope,
@@ -307,6 +309,11 @@ public class CommandHandlerAsyncTaskExecutor implements AsyncTaskExecutor {
                             modelCode,
                             recordPid,
                             commandScopedInvocation);
+            // The current delivery decision establishes the domain invocation. Record scopes
+            // and field policies are still checked at each use of the data accessor.
+            Object result = commandAuthority == null
+                    ? executeCommand.get()
+                    : domainAuthorization.withinInvocation(executeCommand);
             callback.report(100, "Completed");
 
             JsonNode data = result == null

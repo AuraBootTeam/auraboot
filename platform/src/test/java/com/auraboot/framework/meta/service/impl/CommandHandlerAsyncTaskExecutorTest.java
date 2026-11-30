@@ -4,6 +4,9 @@ import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.service.AsyncTaskExecutor.ProgressCallback;
 import com.auraboot.framework.meta.service.AsyncTaskResult;
 import com.auraboot.framework.meta.service.DynamicDataService;
+import com.auraboot.framework.permission.service.DomainCommandAuthorization;
+import com.auraboot.framework.permission.service.impl.PermissionSnapshotCache;
+import com.auraboot.framework.rbac.mapper.RolePermissionMapper;
 import com.auraboot.framework.plugin.extension.CommandHandlerExtension;
 import com.auraboot.framework.plugin.extension.RecordShareAccessor;
 import com.auraboot.framework.plugin.pf4j.ExtensionRegistry;
@@ -39,7 +42,8 @@ class CommandHandlerAsyncTaskExecutorTest {
     void setUp() {
         extensionRegistry = mock(ExtensionRegistry.class);
         DynamicDataService dynamicDataService = mock(DynamicDataService.class);
-        executor = new CommandHandlerAsyncTaskExecutor(extensionRegistry, objectMapper, dynamicDataService);
+        var domains = new DomainCommandAuthorization(mock(PermissionSnapshotCache.class), mock(RolePermissionMapper.class));
+        executor = new CommandHandlerAsyncTaskExecutor(extensionRegistry, objectMapper, dynamicDataService, domains);
         var members = mock(com.auraboot.framework.tenant.service.TenantMemberService.class);
         var roles = mock(com.auraboot.framework.rbac.service.UserRoleService.class);
         var member = new com.auraboot.framework.tenant.dao.entity.TenantMember();
