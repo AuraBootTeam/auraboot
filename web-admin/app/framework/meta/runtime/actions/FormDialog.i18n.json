@@ -10,6 +10,7 @@
   "invalidDateTimeEntry": { "zh-CN": "请输入有效的日期和 24 小时时间。", "en-US": "Enter a valid date and 24-hour time." },
   "dateTimeRequired": { "zh-CN": "必填", "en-US": "Required" },
   "dateTimeDate": { "zh-CN": "日期", "en-US": "Date" },
+  "dateTimeChooseDate": { "zh-CN": "从日历选择日期", "en-US": "Choose a date from the calendar" },
   "dateTimeTime": { "zh-CN": "时间（24 小时制）", "en-US": "Time (24-hour)" },
   "dateTimeClear": { "zh-CN": "清空时间", "en-US": "Clear date and time" },
   "dateTimeCancel": { "zh-CN": "取消选择", "en-US": "Cancel selection" },

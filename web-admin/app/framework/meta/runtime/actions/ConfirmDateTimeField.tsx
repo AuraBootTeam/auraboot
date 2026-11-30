@@ -31,6 +31,7 @@ export function ConfirmDateTimeField({
   const displayFormat = `YYYY-MM-DD ${timeFormat}`;
   const displayValue = value ? formatInTimezone(value, displayFormat, timezone) : '';
   const instant = draft ? parseDateTimeInTimezone(`${draft.date}T${draft.time}`, timezone) : '';
+  const dateIsComplete = draft?.date.length === 10;
   const timeIsComplete = draft?.time.length === timeFormat.length;
 
   const close = () => {
@@ -66,23 +67,38 @@ export function ConfirmDateTimeField({
       {draft && (
         <div id={`${id}-picker`} className="border-border bg-subtle mt-2 space-y-3 rounded-control border p-3">
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="min-w-0 text-sm">
-              <span className="mb-1 block">{localize('dateTimeDate')}</span>
-              <input
-                data-testid={`form-dialog-date-${field}`}
-                type="date"
-                className={inputClass}
-                value={draft.date}
-                onClick={(event) => {
-                  try {
-                    event.currentTarget.showPicker?.();
-                  } catch (error) {
-                    if (!(error instanceof DOMException) || !['NotAllowedError', 'SecurityError'].includes(error.name)) throw error;
-                  }
-                }}
-                onChange={(event) => setDraft({ ...draft, date: event.target.value })}
-              />
-            </label>
+            <div className="min-w-0 text-sm">
+              <label htmlFor={`${id}-date`} className="mb-1 block">{localize('dateTimeDate')}</label>
+              <div className="relative">
+                <input
+                  id={`${id}-date`}
+                  data-testid={`form-dialog-date-${field}`}
+                  type="text"
+                  placeholder="YYYY-MM-DD"
+                  className={`${inputClass} pr-11`}
+                  value={draft.date}
+                  maxLength={10}
+                  onChange={(event) => setDraft({ ...draft, date: event.target.value })}
+                />
+                <div className="focus-within:ring-accent absolute inset-y-1 right-1 flex w-9 items-center justify-center rounded-control focus-within:ring-2">
+                  <CalendarDays aria-hidden="true" size={16} />
+                  <input
+                    type="date"
+                    aria-label={localize('dateTimeChooseDate')}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    value={draft.date}
+                    onClick={(event) => {
+                      try {
+                        event.currentTarget.showPicker?.();
+                      } catch (error) {
+                        if (!(error instanceof DOMException) || !['NotAllowedError', 'SecurityError'].includes(error.name)) throw error;
+                      }
+                    }}
+                    onChange={(event) => setDraft({ ...draft, date: event.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
             <label className="min-w-0 text-sm">
               <span className="mb-1 block">{localize('dateTimeTime')}</span>
               <input
@@ -96,7 +112,7 @@ export function ConfirmDateTimeField({
               />
             </label>
           </div>
-          {draft.date && timeIsComplete && !instant && (
+          {dateIsComplete && timeIsComplete && !instant && (
             <p role="alert" className="text-sm text-red-600 dark:text-red-400">{localize('invalidDateTimeEntry')}</p>
           )}
           <div className="flex flex-wrap justify-end gap-2">

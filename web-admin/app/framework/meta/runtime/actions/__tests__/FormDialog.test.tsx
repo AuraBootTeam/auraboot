@@ -687,9 +687,13 @@ describe('FormDialog calendar and instant fields', () => {
     fireEvent.click(field);
     expect(field).toHaveAttribute('aria-expanded', 'true');
     expect(submit).toBeDisabled();
-    fireEvent.change(screen.getByTestId('form-dialog-date-cutoffAt'), { target: { value: '2026-12-01' } });
+    const dateInput = screen.getByPlaceholderText('YYYY-MM-DD');
+    const confirm = screen.getByTestId('form-dialog-date-confirm-cutoffAt');
+    fireEvent.change(dateInput, { target: { value: '2026-02-30' } });
     fireEvent.change(screen.getByTestId('form-dialog-time-cutoffAt'), { target: { value: '16:17:18' } });
-    fireEvent.click(screen.getByTestId('form-dialog-date-confirm-cutoffAt'));
+    expect(confirm).toBeDisabled();
+    fireEvent.change(dateInput, { target: { value: '2026-12-01' } });
+    fireEvent.click(confirm);
     expect(field).toHaveTextContent('2026-12-01 16:17:18');
     expect(onSubmit).not.toHaveBeenCalled();
 
