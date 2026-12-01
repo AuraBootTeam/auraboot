@@ -21,9 +21,9 @@ dependencies {
     compileOnly project(':')
 
     // Spring Boot (conditional annotations, lifecycle interfaces)
-    compileOnly 'org.springframework.boot:spring-boot-autoconfigure:4.1.2'
-    compileOnly 'org.springframework:spring-beans:7.0.10'
-    compileOnly 'org.springframework:spring-context:7.0.10'
+    compileOnly 'org.springframework.boot:spring-boot-autoconfigure:4.2.0'
+    compileOnly 'org.springframework:spring-beans:7.1.0'
+    compileOnly 'org.springframework:spring-context:7.1.0'
 
     // SLF4J for @Slf4j
     compileOnly 'org.slf4j:slf4j-api:2.0.20'
@@ -42,8 +42,8 @@ dependencies {
     testImplementation(project(':platform-plugin-api')) {
         transitive = false
     }
-    testImplementation 'org.springframework:spring-beans:7.0.10'
-    testImplementation 'org.springframework.boot:spring-boot:4.1.2'
+    testImplementation 'org.springframework:spring-beans:7.1.0'
+    testImplementation 'org.springframework.boot:spring-boot:4.2.0'
     testImplementation 'org.slf4j:slf4j-api:2.0.20'
     testImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.22'
     testImplementation 'com.baomidou:mybatis-plus-annotation:3.5.18'
