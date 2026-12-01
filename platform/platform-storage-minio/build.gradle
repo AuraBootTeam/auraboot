@@ -45,7 +45,7 @@ dependencies {
     testImplementation 'org.springframework:spring-beans:7.0.10'
     testImplementation 'org.springframework.boot:spring-boot:4.1.2'
     testImplementation 'org.slf4j:slf4j-api:2.0.20'
-    testImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.22'
+    testImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.23'
     testImplementation 'com.baomidou:mybatis-plus-annotation:3.5.18'
 
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
