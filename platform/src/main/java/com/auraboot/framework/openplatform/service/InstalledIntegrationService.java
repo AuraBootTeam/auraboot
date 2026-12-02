@@ -185,6 +185,16 @@ public class InstalledIntegrationService {
             }
         }
 
+        registry.completedReceiptProcessDataFieldAddition(registration,entry.getValue()).ifPresent(addition -> {
+            for (var previous : InstalledIntegrationCommandFingerprint.beforeProcessDataFieldAddition(
+                    json, configs, registration.processCommand(), addition)) {
+                for (var declaration : declarations) {
+                    previousReadHashes.add(commandHash(declaration,previous));
+                    previousReadHashes.add(scopedCommandHash(declaration,previous,principal.installationPid()));
+                }
+            }
+        });
+
         return new Resolved(registration, entry.getValue(), binding, Map.copyOf(configs), Map.copyOf(approvedHandlers), hash(binding),
                 scopedCommandHash(registration,configs,principal.installationPid()), commandHash(registration,configs),
                 previousRegistrations.stream().flatMap(previous -> java.util.stream.Stream.of(

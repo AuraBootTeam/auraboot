@@ -862,6 +862,38 @@ class InstalledIntegrationServiceTest {
             assertThrows(SecurityException.class,()->service.consume(event()),state);
         }
     }
+    @Test
+    void completedReceiptAcceptsAnExactProviderFieldAdditionToTheProcess() throws Exception {
+        var root = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(metadata.get(process).getExecutionConfig());
+        var params = (com.fasterxml.jackson.databind.node.ObjectNode) root.get("handlerParams");
+        var grant = params.putObject("installedMachineData").putObject("pr_purchase_request");
+        for (String operation : List.of("read", "create", "update")) grant.putArray(operation).add("quantity");
+        metadata.get(process).setExecutionConfig(root.toString());
+        service.accept(principal, source, event());
+        var original = acceptedReceipt();
+        var completed = receiptWith(original, "completed", "request-pid", original.bindingSha256(), original.commandSha256());
+        stubReceipt(completed);
+        for (String operation : List.of("read", "create", "update")) grant.withArray(operation).add("qo_pr_source_currency");
+        metadata.get(process).setExecutionConfig(root.toString());
+        clearInvocations(executor);
+        assertThrows(SecurityException.class, () -> service.result(principal, source, "evt-1"));
+
+        var addition = new ExternalEventIngressExtension.CompletedProcessDataFieldAddition(
+                "pr_purchase_request", "qo_pr_source_currency");
+        when(registry.completedReceiptProcessDataFieldAddition(eq(registration), anyString())).thenReturn(Optional.of(addition));
+        when(executor.execute(eq(result), any())).thenReturn(CommandExecuteResult.builder().phaseReached("completed")
+                .data(Map.of("recordPid", "request-pid", "state", "completed")).build());
+        assertEquals("request-pid", service.result(principal, source, "evt-1").get("recordPid"));
+        clearInvocations(executor);
+        stubReceipt(receiptWith(original, "accepted", "request-pid", original.bindingSha256(), original.commandSha256()));
+        assertThrows(SecurityException.class, () -> service.result(principal, source, "evt-1"));
+        stubReceipt(completed);
+        grant.withArray("update").add("other_field");
+        metadata.get(process).setExecutionConfig(root.toString());
+        assertThrows(SecurityException.class, () -> service.result(principal, source, "evt-1"));
+        verifyNoInteractions(executor);
+    }
+
     @Test void exactCreateCapabilityPredecessorNeverMigratesAcceptedWorkOrIgnoresOtherChanges() throws Exception {
         var root=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(metadata.get(process).getExecutionConfig());
         var params=(com.fasterxml.jackson.databind.node.ObjectNode)root.get("handlerParams");

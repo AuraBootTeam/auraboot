@@ -89,6 +89,28 @@ final class InstalledIntegrationCommandFingerprint {
         var previous=new LinkedHashMap<>(configs);previous.put(processCommand,process.toString());result.add(Map.copyOf(previous));
         return List.copyOf(result);
     }
+    static List<Map<String, String>> beforeProcessDataFieldAddition(ObjectMapper json, Map<String, String> configs,
+            String processCommand, com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension
+                    .CompletedProcessDataFieldAddition addition) {
+        if (!configs.containsKey(processCommand)) return List.of();
+        var process = object(json, configs.get(processCommand));
+        var model = process.path("handlerParams").path("installedMachineData").path(addition.model());
+        if (!(model instanceof ObjectNode grant)) return List.of();
+        for (String operation : List.of("read", "create", "update")) {
+            var current = grant.path(operation);
+            if (!validReadFields(current) || current.size() < 2) return List.of();
+            var prior = json.createArrayNode();
+            for (var field : current) {
+                if (!addition.field().equals(field.asText())) prior.add(field);
+            }
+            if (prior.size() != current.size() - 1) return List.of();
+            grant.set(operation, prior);
+        }
+        var previous = new LinkedHashMap<>(configs);
+        previous.put(processCommand, process.toString());
+        return List.of(Map.copyOf(previous));
+    }
+
     private static boolean exactNames(JsonNode values,java.util.Set<String> expected) {
         if(!values.isArray() || values.size()!=expected.size())return false;
         var actual=new java.util.HashSet<String>();
