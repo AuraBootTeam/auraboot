@@ -11,6 +11,7 @@ interface DisplayProps {
   appearance?: 'boxed' | 'plain';
   density?: 'default' | 'compact';
   emphasis?: 'default' | 'primary';
+  labelTone?: 'muted' | 'strong';
   labelLayout?: 'stacked' | 'inline' | 'hidden';
   readOnly?: boolean;
   disabled?: boolean;
@@ -28,6 +29,7 @@ const Display: React.FC<DisplayProps> = ({
   density = 'default',
   emphasis = 'default',
   labelLayout = 'stacked',
+  labelTone = 'muted',
 }) => {
   // 格式化显示值
   const formatValue = (val: any): string => {
@@ -106,7 +108,7 @@ const Display: React.FC<DisplayProps> = ({
 
   return (
     <div className={`${labelLayout === 'inline' ? 'flex items-baseline justify-between gap-3' : 'space-y-1'} ${className}`}>
-      {label && labelLayout !== 'hidden' && <label className={`text-text-3 block ${density === 'compact' ? 'text-xs font-normal' : 'text-sm font-medium'}`}>{label}</label>}
+      {label && labelLayout !== 'hidden' && <label className={`${labelTone === 'strong' ? 'text-text' : 'text-text-3'} block ${density === 'compact' ? 'text-xs font-normal' : 'text-sm font-medium'}`}>{label}</label>}
       <div
         className={appearance === 'plain'
           ? `text-text break-words whitespace-pre-wrap ${emphasis === 'primary' ? 'text-[26px] font-semibold leading-8 tracking-tight tabular-nums' : density === 'compact' ? 'text-xs leading-5' : 'text-sm leading-5'}`
