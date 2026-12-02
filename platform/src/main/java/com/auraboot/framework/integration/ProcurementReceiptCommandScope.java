@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
@@ -25,7 +26,11 @@ public final class ProcurementReceiptCommandScope {
     static final String COMMAND = "pr:consume_confirmed_inventory_receipt";
     static final String MODEL = "pr_purchase_order_line";
     public static final String ASN_MODEL = "pr_asn_common";
+    private static final String ASN_PLAN = "pr_asn_material_plan";
+    private static final String ASN_MATERIAL_RECEIVED = "pr_asn_material_received";
     private static final ObjectMapper JSON = new ObjectMapper().enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
+    private static final ObjectMapper ASN_JSON = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private static final String IMPLEMENTATION = "com.auraboot.plugins.procurement.ReliableProcurementReceiptConsumer";
     private static final Set<String> READS = Set.of(MODEL, "pr_purchase_order", "pr_purchase_receipt", "pr_purchase_receipt_line",
             "pr_inventory_operation_request", "prod_product", "pe_product");
@@ -162,7 +167,6 @@ public final class ProcurementReceiptCommandScope {
     private static boolean advanceAsn(Permit permit, long tenant, String record, String field,
             Object expected, Map<String, Object> patch, DynamicDataService data) {
         if (!"row_version".equals(field) || patch == null
-                || !patch.keySet().equals(Set.of("pr_asn_received_qty", "pr_asn_status"))
                 || permit.targets().isEmpty() || !permit.applied().equals(permit.targets().keySet())
                 || permit.asnApplied().get() || permit.sourceApplied().get()) throw denied();
         OwnerClaim claim = asnClaim(permit, tenant, record, data);
@@ -180,11 +184,21 @@ public final class ProcurementReceiptCommandScope {
         BigDecimal previous = notice.get("pr_asn_received_qty") == null
                 ? BigDecimal.ZERO : decimal(notice.get("pr_asn_received_qty"));
         BigDecimal announced = decimal(notice.get("pr_asn_total_qty"));
+        Map<String, BigDecimal> plan = materialQuantities(notice.get(ASN_PLAN));
+        Map<String, BigDecimal> counter = materialQuantities(notice.get(ASN_MATERIAL_RECEIVED));
+        Map<String, BigDecimal> perLine = new TreeMap<>();
         BigDecimal actual = BigDecimal.ZERO;
         for (Object raw : (List<?>) permit.event().payload().get("lines")) {
-            BigDecimal quantity = decimal(((Map<?, ?>) raw).get("quantity"));
+            if (!(raw instanceof Map<?, ?> line)) throw denied();
+            BigDecimal quantity = decimal(line.get("quantity"));
             if (quantity.signum() <= 0) throw denied();
             actual = actual.add(quantity);
+            if (!plan.isEmpty()) {
+                if (!(line.get("sourceLine") instanceof Map<?, ?> source)
+                        || !(source.get("purchaseOrderLinePid") instanceof String poLine)
+                        || !permit.targets().containsKey(poLine) || !plan.containsKey(poLine)) throw denied();
+                perLine.merge(poLine, quantity, BigDecimal::add);
+            }
         }
         BigDecimal next = previous.add(actual);
         int compared = next.compareTo(announced);
@@ -192,8 +206,17 @@ public final class ProcurementReceiptCommandScope {
         if (actual.signum() <= 0 || compared > 0
                 || decimal(patch.get("pr_asn_received_qty")).compareTo(next) != 0
                 || !status.equals(patch.get("pr_asn_status"))) throw denied();
+        var changes = new HashMap<String, Object>();
+        changes.put("pr_asn_received_qty", next);
+        changes.put("pr_asn_status", status);
+        if (!plan.isEmpty()) {
+            changes.put(ASN_MATERIAL_RECEIVED,
+                    checkedMaterialAdvance(plan, counter, perLine, announced, previous, patch.get(ASN_MATERIAL_RECEIVED)));
+        } else if (!counter.isEmpty()) {
+            throw denied();
+        }
+        if (!changes.keySet().equals(patch.keySet())) throw denied();
         var approved = binding(permit, ASN_MODEL, true);
-        var changes = Map.<String, Object>of("pr_asn_received_qty", next, "pr_asn_status", status);
         return MetaContext.runWithCommandPermitPlan("ALL", version, ASN_MODEL, record,
                 () -> MetaContext.runWithAuthorizedCommandCode(COMMAND, () -> {
                     boolean updated = data.compareAndSet(ASN_MODEL, record, field, version, changes);
@@ -362,6 +385,50 @@ public final class ProcurementReceiptCommandScope {
         if (approved == null) approved = observed;
         InventoryOwnerModelAuthority.assertUnchanged(approved, observed); return approved;
     }
+    private static String checkedMaterialAdvance(Map<String, BigDecimal> plan, Map<String, BigDecimal> before,
+                                                 Map<String, BigDecimal> arrived, BigDecimal announced,
+                                                 BigDecimal received, Object proposed) {
+        if (!plan.keySet().containsAll(before.keySet()) || !plan.keySet().containsAll(arrived.keySet())
+                || plan.values().stream().anyMatch(value -> value.signum() <= 0)
+                || plan.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(announced) != 0
+                || before.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(received) != 0) {
+            throw denied();
+        }
+        var next = new TreeMap<>(before);
+        arrived.forEach((line, quantity) -> next.merge(line, quantity, BigDecimal::add));
+        var expected = materialQuantities(proposed);
+        if (!next.keySet().equals(expected.keySet())
+                || next.entrySet().stream().anyMatch(entry -> entry.getValue().compareTo(plan.get(entry.getKey())) > 0
+                    || entry.getValue().compareTo(expected.get(entry.getKey())) != 0)) throw denied();
+        next.replaceAll((line, quantity) -> quantity.stripTrailingZeros());
+        try {
+            return ASN_JSON.writeValueAsString(next);
+        } catch (JsonProcessingException invalid) {
+            throw denied();
+        }
+    }
+
+    private static Map<String, BigDecimal> materialQuantities(Object raw) {
+        if (raw == null) return Map.of();
+        if (!(raw instanceof String payload) || payload.isBlank() || payload.length() > 64_000) throw denied();
+        try {
+            JsonNode tree = ASN_JSON.readTree(payload);
+            if (tree == null || !tree.isObject() || tree.size() > 200) throw denied();
+            var result = new TreeMap<String, BigDecimal>();
+            var fields = tree.fields();
+            while (fields.hasNext()) {
+                var field = fields.next();
+                if (field.getKey().isBlank() || field.getKey().length() > 128 || !field.getValue().isNumber()) throw denied();
+                BigDecimal value = decimal(field.getValue().asText());
+                if (value.scale() < -38) throw denied();
+                result.put(field.getKey(), value);
+            }
+            return Map.copyOf(result);
+        } catch (JsonProcessingException invalid) {
+            throw denied();
+        }
+    }
+
     private static long number(Object value) {
         if (!(value instanceof Number)) throw denied();
         try { return new BigDecimal(value.toString()).longValueExact(); }
