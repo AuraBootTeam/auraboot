@@ -139,7 +139,7 @@ public class ExternalEventIngressService {
                     idempotencyKey, requestHash,
                     objectMapper.writeValueAsString(Map.of("eventId", event.id(), "accepted", true)));
             if (acceptance != null && completed != 1) throw new IllegalStateException("External acceptance response was not persisted");
-        } catch (Exception exception) {
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
             throw new IllegalStateException("Could not persist external event response", exception);
         }
         return new IngressResult(event.id(), acceptance != null && acceptance.duplicate(),

@@ -7,6 +7,7 @@ import com.auraboot.framework.plugin.extension.integration.ExternalEventIngressE
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotSerializeTransactionException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -44,6 +45,16 @@ class ExternalEventIngressControllerTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("idempotency_conflict"))
                 .andExpect(jsonPath("$.message").isString()).andExpect(jsonPath("$.errors[0].code").value("conflict"))
                 .andExpect(jsonPath("$.requestId").isString());
+    }
+    @Test void serializationCollisionReevaluatesTheSameRequestAgainstTheCommittedClaim() throws Exception {
+        when(service.accept(any(), anyString(), eq("stable-key"), eq("{}")))
+                .thenThrow(new CannotSerializeTransactionException("stale snapshot"))
+                .thenThrow(new ExternalEventIngressService.IdempotencyConflictException());
+        mvc.perform(post(PATH).header("Idempotency-Key", "stable-key")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("idempotency_conflict"));
+        verify(service, times(2)).accept(any(), eq("kingdee-procurement-orders"), eq("stable-key"), eq("{}"));
     }
     @Test void forbiddenResponseDoesNotDisclosePrivateBindingReason() throws Exception {
         when(service.accept(any(), anyString(), any(), anyString())).thenThrow(new SecurityException("private SQL / token / installation config"));
