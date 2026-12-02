@@ -94,7 +94,8 @@ public class ReliableEventDeliveryExecutor {
                 InventoryOwnerCommandScope.consume(envelope, consumer, pluginManager, modelAuthority,
                         () -> ProcurementReceiptCommandScope.consume(envelope, consumer, pluginManager, modelAuthority,
                                 provenance, leaseToken, () -> InventoryIncomingInspectionScope.consume(envelope,
-                                        consumer, pluginManager, modelAuthority, () -> consumer.consume(envelope))));
+                                        consumer, pluginManager, modelAuthority, () -> RejectedPurchaseReturnDeliveryScope.consume(
+                                                envelope, consumer, pluginManager, modelAuthority, () -> consumer.consume(envelope)))));
                 if (outboxEventMapper.countActiveDeliveryLease(envelope.tenantId(), envelope.eventId(), leaseToken) != 1) {
                     metrics.record("lease_fence_lost");
                     throw new IllegalStateException("Reliable integration delivery lease expired before effect commit");

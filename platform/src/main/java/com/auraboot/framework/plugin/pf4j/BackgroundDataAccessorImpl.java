@@ -3,6 +3,7 @@ package com.auraboot.framework.plugin.pf4j;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.integration.InventoryOwnerCommandScope;
 import com.auraboot.framework.integration.ProcurementReceiptCommandScope;
+import com.auraboot.framework.integration.RejectedPurchaseReturnDeliveryScope;
 import com.auraboot.framework.integration.InventoryIncomingInspectionScope;
 import com.auraboot.framework.meta.dto.DynamicQueryRequest;
 import com.auraboot.framework.meta.dto.PaginationResult;
@@ -100,6 +101,8 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
 
     @Override
     public Map<String, Object> getById(long tenantId, String modelCode, String recordId) {
+        if (RejectedPurchaseReturnDeliveryScope.active())
+            return RejectedPurchaseReturnDeliveryScope.read(tenantId, modelCode, recordId, dynamicDataService);
         if (InventoryIncomingInspectionScope.active())
             return InventoryIncomingInspectionScope.read(tenantId, modelCode, recordId, dynamicDataService);
         if (ProcurementReceiptCommandScope.active() && ProcurementReceiptCommandScope.ASN_MODEL.equals(modelCode))
@@ -198,6 +201,7 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
 
     @Override
     public Map<String, Object> update(long tenantId, String modelCode, String recordId, Map<String, Object> data) {
+        InventoryOwnerCommandScope.requireAllowedIntakeUpdate(tenantId, modelCode, recordId, data);
         return withTenant(tenantId, modelCode, "update", () -> dynamicDataService.update(modelCode, recordId, data));
     }
 
@@ -208,6 +212,11 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
                                  String fieldCode,
                                  Object expectedValue,
                                  Object nextValue) {
+        if (RejectedPurchaseReturnDeliveryScope.active())
+            return RejectedPurchaseReturnDeliveryScope.compareAndSet(tenantId, modelCode, recordId, fieldCode,
+                    expectedValue, java.util.Collections.singletonMap(fieldCode, nextValue), dynamicDataService);
+        InventoryOwnerCommandScope.requireAllowedIntakeUpdate(tenantId, modelCode, recordId,
+                java.util.Collections.singletonMap(fieldCode, nextValue));
         if (InventoryIncomingInspectionScope.active())
             return InventoryIncomingInspectionScope.compareAndSet(tenantId, modelCode, recordId, fieldCode,
                     expectedValue, java.util.Collections.singletonMap(fieldCode, nextValue), dynamicDataService);
@@ -225,6 +234,10 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
                                  String fieldCode,
                                  Object expectedValue,
                                  Map<String, Object> nextValues) {
+        if (RejectedPurchaseReturnDeliveryScope.active())
+            return RejectedPurchaseReturnDeliveryScope.compareAndSet(tenantId, modelCode, recordId, fieldCode,
+                    expectedValue, nextValues, dynamicDataService);
+        InventoryOwnerCommandScope.requireAllowedIntakeUpdate(tenantId, modelCode, recordId, nextValues);
         if (InventoryIncomingInspectionScope.active())
             return InventoryIncomingInspectionScope.compareAndSet(tenantId, modelCode, recordId, fieldCode,
                     expectedValue, nextValues, dynamicDataService);
@@ -245,6 +258,8 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
     @Override
     public Optional<Long> incrementWithinCap(long tenantId, String modelCode, String recordId,
                                               String counterCode, long delta, String capCode) {
+        InventoryOwnerCommandScope.requireAllowedIntakeUpdate(tenantId, modelCode, recordId,
+                java.util.Collections.singletonMap(counterCode, delta));
         return withTenant(tenantId, modelCode, "update", () -> dynamicDataService.incrementWithinCap(modelCode, recordId, counterCode, delta, capCode));
     }
 
@@ -259,6 +274,7 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
      */
 
     private <T> T withTenant(long tenantId, String modelCode, String operation, Supplier<T> work) {
+        if (RejectedPurchaseReturnDeliveryScope.active()) throw RejectedPurchaseReturnDeliveryScope.denied();
         if (InventoryIncomingInspectionScope.active()) throw InventoryIncomingInspectionScope.denied();
         if (ProcurementReceiptCommandScope.active())
             return ProcurementReceiptCommandScope.access(tenantId, modelCode, operation, work);

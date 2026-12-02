@@ -58,6 +58,16 @@ public final class InventoryOwnerModelAuthority {
         };
     }
 
+    Binding resolveRejectedReturn(long tenantId, String modelCode, boolean write) {
+        if (write && !"pr_purchase_return".equals(modelCode)) throw denied();
+        return switch (modelCode) {
+            case "pr_purchase_return", "pr_inventory_operation_request" ->
+                    resolveOwned(tenantId, modelCode, "com.auraboot.procurement");
+            case "inv_outbound" -> resolveOwned(tenantId, modelCode, "com.auraboot.inventory");
+            default -> throw denied();
+        };
+    }
+
     private Binding resolveOwned(long tenantId, String modelCode, String writeOwner) {
         if (!Long.valueOf(tenantId).equals(MetaContext.getCurrentTenantId())) throw denied();
         Model model = models.findCurrentByCode(modelCode);
