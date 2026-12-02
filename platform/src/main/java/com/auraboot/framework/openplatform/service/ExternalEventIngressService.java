@@ -89,6 +89,8 @@ public class ExternalEventIngressService {
         if (defaultsEnabled) {
             try {
                 Map<String, Object> input = objectMapper.readValue(rawBody, new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String, Object>>() { });
+                // A generated id identifies the event, but the original caller still supplied no id.
+                if (event.businessRequest() && !input.containsKey("id")) event = event.withoutCallerId();
                 String canonicalHash = secretCodec.sha256(normalizer.canonical(normalizer.fingerprintInput(sourceCode,input)));
                 String prior = idempotencyMapper.findRequestHash(principal.tenantId(), installation.getId(), routeCode, idempotencyKey);
                 if (!requestHash.equals(prior)) requestHash = canonicalHash;
@@ -139,7 +141,7 @@ public class ExternalEventIngressService {
                     idempotencyKey, requestHash,
                     objectMapper.writeValueAsString(Map.of("eventId", event.id(), "accepted", true)));
             if (acceptance != null && completed != 1) throw new IllegalStateException("External acceptance response was not persisted");
-        } catch (Exception exception) {
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
             throw new IllegalStateException("Could not persist external event response", exception);
         }
         return new IngressResult(event.id(), acceptance != null && acceptance.duplicate(),
@@ -323,6 +325,9 @@ public class ExternalEventIngressService {
         ExternalEvent(String id,String type,int schemaVersion,Instant occurredAt,String subjectType,String subjectPid,
                       long sequence,Map<String,Object> data) {
             this(id,type,schemaVersion,occurredAt,subjectType,subjectPid,sequence,data,false,true);
+        }
+        ExternalEvent withoutCallerId() {
+            return new ExternalEvent(id,type,schemaVersion,occurredAt,subjectType,subjectPid,sequence,data,businessRequest,false);
         }
         ExternalEvent withId(String retainedId) {
             return new ExternalEvent(retainedId,type,schemaVersion,occurredAt,subjectType,subjectPid,sequence,data,businessRequest,callerIdProvided);

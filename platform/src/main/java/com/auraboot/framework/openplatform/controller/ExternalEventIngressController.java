@@ -4,6 +4,7 @@ import com.auraboot.framework.application.security.ExternalMachineAuthenticator.
 import com.auraboot.framework.openplatform.service.ExternalEventIngressService;
 import com.auraboot.framework.permission.annotation.AuthenticatedAccess;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.CannotSerializeTransactionException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -37,6 +38,7 @@ public class ExternalEventIngressController {
         return body;
     }
 
+    private static final int MAX_ADMISSION_ATTEMPTS = 3;
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ExternalEventIngressController.class);
 
     private final ExternalEventIngressService ingressService;
@@ -60,10 +62,25 @@ public class ExternalEventIngressController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody String rawBody) {
         com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.attempt(sourceCode,"accept",null);
-        var accepted=ingressService.accept(principal, sourceCode, idempotencyKey, rawBody);
+        var accepted=acceptInFreshSnapshot(principal, sourceCode, idempotencyKey, rawBody);
         com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.result(sourceCode,"accept",
                 accepted.recordPid(),accepted.duplicate());
         return ResponseEntity.accepted().body(accepted.publicReceipt());
+    }
+
+    private ExternalEventIngressService.IngressResult acceptInFreshSnapshot(
+            MachinePrincipal principal, String sourceCode, String idempotencyKey, String rawBody) {
+        // The losing INSERT may have taken its REPEATABLE READ snapshot before the winner committed.
+        // Reenter the service proxy after rollback so replay/conflict checks see the committed claim.
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return ingressService.accept(principal, sourceCode, idempotencyKey, rawBody);
+            } catch (CannotSerializeTransactionException staleSnapshot) {
+                if (attempt == MAX_ADMISSION_ATTEMPTS) throw staleSnapshot;
+                LOG.debug("Retrying external ingress admission after serialization conflict source={} attempt={}",
+                        sourceCode, attempt);
+            }
+        }
     }
 
     @ExceptionHandler(SecurityException.class)
