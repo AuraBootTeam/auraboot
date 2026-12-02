@@ -14,6 +14,18 @@ test('physical-device probe sends anonymous GET and returns evidence without cha
 test('desktop and devtools cannot create phone connectivity evidence',async()=>{
  for(const platform of ['devtools','mac','windows','ohos_pc','']){const f=fixture(platform);await assert.rejects(runtime.probeDeviceConnectivity({wxApi:f.wx,config:config(),path:'/srm/health',verify}),{code:'PHYSICAL_DEVICE_REQUIRED'});assert.equal(f.calls.length,0);}
 });
+test('desktop opt-in still requires a real network probe and rejects DevTools',async()=>{
+ for(const platform of ['mac','windows']){
+  const c=config(),f=fixture(platform);
+  const receipt=await runtime.probeDeviceConnectivity({wxApi:f.wx,config:c,verify,allowDesktop:true});
+  assert.equal(f.calls.length,1);
+  assert.equal(receipt.platform,platform);
+  assert.equal(c.deviceHealthVerified,false);
+ }
+ const f=fixture('devtools');
+ await assert.rejects(runtime.probeDeviceConnectivity({wxApi:f.wx,config:config(),verify,allowDesktop:true}),{code:'PHYSICAL_DEVICE_REQUIRED'});
+ assert.equal(f.calls.length,0);
+});
 test('Android and HarmonyOS phones use the same evidence guard',async()=>{
  for(const platform of ['android','ohos']){const f=fixture(platform);assert.equal((await runtime.probeDeviceConnectivity({wxApi:f.wx,config:config(),verify})).platform,platform);}
 });

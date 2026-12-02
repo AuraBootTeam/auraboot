@@ -179,12 +179,12 @@ export const AddressField: React.FC<AddressFieldProps> = ({
   // ── Styles ───────────────────────────────────────────────────────────────
 
   const selectBase =
-    'w-full rounded-control border border-border-strong bg-panel px-3 py-2 text-sm shadow-sm ' +
+    'w-full rounded-control border border-border-strong bg-panel text-text px-3 py-2 text-sm shadow-sm ' +
     'focus:outline-none focus-visible:shadow-focus ' +
     'disabled:cursor-not-allowed disabled:bg-subtle disabled:text-text-2';
 
   const textareaBase =
-    'w-full rounded-control border border-border-strong bg-panel px-3 py-2 text-sm shadow-sm resize-none ' +
+    'w-full rounded-control border border-border-strong bg-panel text-text placeholder:text-text-2 px-3 py-2 text-sm shadow-sm resize-none ' +
     'focus:outline-none focus-visible:shadow-focus ' +
     'disabled:cursor-not-allowed disabled:bg-subtle disabled:text-text-2';
 
@@ -256,9 +256,9 @@ export const AddressField: React.FC<AddressFieldProps> = ({
               disabled={!isInteractive}
               className={selectBase}
             >
-              <option value="">{text('chooseProvince')}</option>
+              <option className="bg-panel text-text" value="">{text('chooseProvince')}</option>
               {regions.map((p) => (
-                <option key={p.code} value={p.name}>
+                <option className="bg-panel text-text" key={p.code} value={p.name}>
                   {p.name}
                 </option>
               ))}
@@ -279,9 +279,9 @@ export const AddressField: React.FC<AddressFieldProps> = ({
               disabled={!isInteractive || !state.province}
               className={selectBase}
             >
-              <option value="">{text('chooseCity')}</option>
+              <option className="bg-panel text-text" value="">{text('chooseCity')}</option>
               {cityNodes.map((c) => (
-                <option key={c.code} value={c.name}>
+                <option className="bg-panel text-text" key={c.code} value={c.name}>
                   {c.name}
                 </option>
               ))}
@@ -302,12 +302,12 @@ export const AddressField: React.FC<AddressFieldProps> = ({
               disabled={!isInteractive || !state.city}
               className={selectBase}
             >
-              <option value="">
+              <option className="bg-panel text-text" value="">
                 {text('chooseDistrict')}
                 {requireDistrict ? ' *' : ''}
               </option>
               {districtNodes.map((d) => (
-                <option key={d.code} value={d.name}>
+                <option className="bg-panel text-text" key={d.code} value={d.name}>
                   {d.name}
                 </option>
               ))}

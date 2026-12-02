@@ -817,9 +817,9 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
       }
 
       return (
-        <div className="py-1 text-sm text-gray-900">
+        <div className="py-1 text-sm text-text">
           {formattedDisplayValue === '-' ? (
-            <span className="text-gray-400">&mdash;</span>
+            <span className="text-text-3">&mdash;</span>
           ) : (
             String(formattedDisplayValue)
           )}

@@ -62,6 +62,20 @@ function args(presentation: object | null) {
   } as unknown as Parameters<typeof renderDetailPageView>[0];
 }
 describe('actual detail presentation body', () => {
+  it('links directly to the configured list with its saved query rather than moving back in history', () => {
+    const view = args(null);
+    view.schema = { ...view.schema, extension: {
+      ...view.schema?.extension,
+      showBack: true,
+      preserveListContext: true,
+      returnListPath: '/p/c/record_list',
+    } };
+    view.location = { ...view.location, search: '?keyword=prototype&page=3', key: 'from-list' };
+    render(<MemoryRouter>{renderDetailPageView(view)}</MemoryRouter>);
+    expect(screen.getAllByRole('link', { name: 'Back' })[0])
+      .toHaveAttribute('href', '/p/c/record_list?keyword=prototype&page=3');
+  });
+
   it('leaves the sole event title to the modal host while retaining utilities and a zero minimum height', () => {
     render(
       <MemoryRouter>

@@ -3,7 +3,7 @@ const { trace } = require("./http");
 function failure(code) { return Object.assign(new Error(code), { code }); }
 // Probe admission is deliberately separate from business-request admission. This
 // function never marks a configuration verified and never reads stored identity.
-async function probeDeviceConnectivity({ wxApi, config, path = "/health", verify, logger, random }) {
+async function probeDeviceConnectivity({ wxApi, config, path = "/health", verify, logger, random, allowDesktop = false }) {
   if (config.target !== "device" || typeof verify !== "function" ||
       typeof config.runtimeName !== "string" || !config.runtimeName ||
       !/^(\/[a-z][a-z0-9-]*)+$/.test(path)) throw failure("CONFIGURATION_REQUIRED");
@@ -12,7 +12,9 @@ async function probeDeviceConnectivity({ wxApi, config, path = "/health", verify
   const origin = target({ ...config, deviceHealthVerified: true });
   if (!origin.startsWith("https://")) throw failure("CONFIGURATION_REQUIRED");
   const platform = typeof wxApi.getDeviceInfo === "function" ? wxApi.getDeviceInfo().platform : "";
-  if (!["ios", "android", "ohos"].includes(platform)) throw failure("PHYSICAL_DEVICE_REQUIRED");
+  const isPhone = ["ios", "android", "ohos"].includes(platform);
+  const isSupportedDesktop = allowDesktop === true && ["mac", "windows"].includes(platform);
+  if (!isPhone && !isSupportedDesktop) throw failure("PHYSICAL_DEVICE_REQUIRED");
   const context = trace(random);
   if (logger) logger.info("device:connectivity-start", { traceId: context.traceId, route: path });
   return new Promise((resolve, reject) => {
