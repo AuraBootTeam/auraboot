@@ -1,6 +1,6 @@
 package com.auraboot.framework.meta.controller.config;
 
-import org.springframework.transaction.annotation.Transactional;
+import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.meta.dto.*;
 import com.auraboot.framework.meta.service.CommandAuditLogService;
@@ -14,6 +14,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -151,7 +153,13 @@ public class CommandController {
     @com.auraboot.framework.permission.annotation.DomainAuthorizationDelegated
     public ApiResponse<CommandExecuteResult> execute(
             @PathVariable String commandCode,
+            @RequestHeader(name = "X-Aura-PDA-Actor", required = false) String expectedActor,
             @Valid @RequestBody CommandExecuteRequest request) {
+        if (expectedActor != null && (!MetaContext.exists()
+                || MetaContext.getCurrentTenantId() == null || MetaContext.getCurrentUserPid() == null
+                || !expectedActor.equals(MetaContext.getCurrentTenantId() + ":" + MetaContext.getCurrentUserPid()))) {
+            throw new AccessDeniedException("PDA session changed");
+        }
         CommandExecuteResult result = commandExecutor.execute(commandCode, request);
         return ApiResponse.success(result);
     }

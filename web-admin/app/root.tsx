@@ -535,7 +535,7 @@ export default function App() {
 
   const appFrame = (
     <>
-      <PdaOfflineShell enabled={authenticated} />
+      <PdaOfflineShell user={data.user} />
       {data.bootstrapStatus && !data.bootstrapStatus.initialized && (
         <BootstrapBanner status={data.bootstrapStatus} />
       )}

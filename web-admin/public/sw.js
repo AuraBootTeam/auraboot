@@ -32,6 +32,14 @@ const PDA_SHELL_ROUTES = {
 // into an inv_pda_offline_queue row and replays it with the row's create_key
 // (plugins#779 semantics).
 const PDA_COMMAND_EXECUTE_PREFIX = '/api/meta/commands/execute/';
+const PDA_COMMANDS = new Set([
+  'inv:pda_queue_offline',
+  'inv:confirm_warehouse_in',
+  'inv:putaway_confirm',
+  'inv:record_issue_pick',
+  'inv:submit_blind_stock_count',
+  'inv:record_blind_stock_count',
+]);
 
 // Install: pre-cache essential assets
 self.addEventListener('install', (event) => {
@@ -84,27 +92,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Offline capture: command POST that failed at the network level.
-  if (
-    request.method === 'POST' &&
-    url.pathname.startsWith(PDA_COMMAND_EXECUTE_PREFIX) &&
-    decodeURIComponent(url.pathname.slice(PDA_COMMAND_EXECUTE_PREFIX.length)).startsWith('inv:')
-  ) {
-    const snapshot = request.clone();
+  if (request.method === 'POST' && url.pathname.startsWith(PDA_COMMAND_EXECUTE_PREFIX)) {
     const commandCode = decodeURIComponent(url.pathname.slice(PDA_COMMAND_EXECUTE_PREFIX.length));
-    event.respondWith(
-      fetch(request).catch(async () => {
-        await stashOfflineCommand(snapshot, commandCode);
-        return new Response(
-          JSON.stringify({
-            code: 'OFFLINE_QUEUED',
-            message: 'Captured for offline replay (PDA D3)',
-            data: { offlineQueued: true },
-          }),
-          { status: 503, headers: { 'Content-Type': 'application/json' } },
-        );
-      }),
-    );
+    const actor = request.headers?.get('X-Aura-PDA-Actor');
+    const replay = request.headers?.has('X-Aura-PDA-Replay');
+    if (PDA_COMMANDS.has(commandCode) && actor && /^\d+:[A-Za-z0-9_-]{1,64}$/.test(actor) && !replay) {
+      const snapshot = request.clone();
+      event.respondWith(
+        fetch(request).catch(async (networkFailure) => {
+          if (!await stashOfflineCommand(snapshot, commandCode, actor)) throw networkFailure;
+          return new Response(
+            JSON.stringify({
+              code: 'OFFLINE_QUEUED',
+              message: 'Captured for offline replay',
+              data: { offlineQueued: true },
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } },
+          );
+        }),
+      );
+    }
     return;
   }
 
@@ -139,16 +146,13 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-async function stashOfflineCommand(requestSnapshot, commandCode) {
+async function stashOfflineCommand(requestSnapshot, commandCode, actor) {
   try {
     const body = await requestSnapshot.text();
     const entry = {
       capturedAt: new Date().toISOString(),
       commandCode,
-      url: requestSnapshot.url,
-      headers: {
-        'Content-Type': requestSnapshot.headers.get('Content-Type') || 'application/json',
-      },
+      actor,
       body,
     };
     const cache = await caches.open(OUTBOX_CACHE);
@@ -164,9 +168,10 @@ async function stashOfflineCommand(requestSnapshot, commandCode) {
         client.postMessage({ type: 'PDA_OUTBOX_STASHED', pending: count }),
       );
     });
+    return true;
   } catch (err) {
-    // Never break the response path because stashing failed.
     console.warn('[sw] pda offline stash failed', err);
+    return false;
   }
 }
 
