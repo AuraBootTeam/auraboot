@@ -912,6 +912,7 @@ public class HandlerPhase implements CommandPhase {
                         pluginSettings.keySet().removeIf(key->key.startsWith("__") && !controls.contains(key));
                         pluginSettings.put(CommandHandlerExtension.DATA_ACCESSOR_KEY,businessScope.accessor());
                     }
+                    com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.installOriginalInput(pluginSettings);
                     com.auraboot.framework.openplatform.service.InstalledOriginalOutput.install(pluginSettings);
                     CommandHandlerExtension.CommandContext pluginContext = CommandHandlerExtension.CommandContext.builder()
                             .tenantId(tenantId)

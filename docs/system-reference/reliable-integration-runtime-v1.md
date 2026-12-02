@@ -636,3 +636,11 @@ without an explicit namespace/deletion contract reject generated-original admiss
 upload behavior stays available. No public recovery endpoint or Jenkins maintenance adapter is
 provided by this internal service. Linux-specific qualification and actual business output-set/terminal-CAS
 recovery remain requirements before the original writer can be enabled for business completion.
+
+### Installed original submission
+
+An installed provider can declare an input contract on its registered process handler. The current published process command must declare the same `installedOriginalInputContract` and its separately approved `installedOriginalWriteContract`. The access token uses the installed source's scope. The generic JSON acceptance endpoint rejects submissions for an input-enabled process.
+
+Send a POST with `Content-Type: application/octet-stream` to `/api/open/v1/event-sources/{source}/original-submissions/{contract}`. The body begins with a four-byte big-endian length and an exact UTF-8 installed event envelope of at most 64 KiB. It continues with the concatenated whole originals in the order declared by `data.originals`. Each entry supplies `key`, `filename`, `mediaType`, `sizeBytes` and `sha256`. The Idempotency-Key must equal the event id. An unchanged replay supplies the same envelope and whole originals.
+
+After authenticated acceptance, the host verifies the exact original set, lengths and digests in bounded blocks. The process can reopen approved originals through `InstalledOriginalInput` during the transaction. Acceptance, processing, business result and completion receipt share the existing synchronous transaction. The temporary files are removed on normal completion and handled failures. Durable file creation and compensation remain the responsibility of the installed original writer. Recovery of temporary input directories after abrupt host termination requires a separate host reconciliation path.

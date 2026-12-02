@@ -132,6 +132,10 @@ public interface CommandHandlerExtension extends ExtensionPoint {
     default java.util.Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.Contract> installedOriginalWriteContract() {
         return java.util.Optional.empty();
     }
+    /** Input originals require a separate explicit process contract. */
+    default java.util.Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalInput.Contract> installedOriginalInputContract() {
+        return java.util.Optional.empty();
+    }
     default boolean authorizeInstalledOriginalWrite(InstalledOriginalWriteAuthorizationContext context) { return false; }
     record InstalledOriginalWriteAuthorizationContext(TargetAuthorizationContext root,
             com.auraboot.framework.plugin.extension.integration.InstalledIntegrationBinding binding,

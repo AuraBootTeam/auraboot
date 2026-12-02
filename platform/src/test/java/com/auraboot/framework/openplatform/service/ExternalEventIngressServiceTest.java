@@ -55,6 +55,38 @@ class ExternalEventIngressServiceTest {
     void clearTrace() { MDC.remove("requestId"); }
 
     @Test
+    void framesOnlyTheEnvelopeAndPassesTheExactOriginalBytesToTheInstalledSubmission() throws Exception {
+        var installed=mock(InstalledIntegrationService.class);
+        service.setInstalledIntegrations(installed);
+        when(installed.registered("erp")).thenReturn(true);
+        var metadata="""
+                {"id":"event-submit-01","type":"complete","schemaVersion":1,
+                 "occurredAt":"2026-12-02T00:00:00Z","subject":{"type":"worker","pid":"worker-1"},
+                 "sequence":1,"data":{"originals":[]}}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var binary=new byte[]{1,2,0,-1};
+        var framed=java.nio.ByteBuffer.allocate(4+metadata.length+binary.length)
+                .putInt(metadata.length).put(metadata).put(binary).array();
+        when(installed.submitOriginals(eq(principal),eq("erp"),any(),eq("erp.complete.v1"),any()))
+                .thenAnswer(call->{
+                    var envelope=call.<IntegrationEventEnvelope>getArgument(2);
+                    assertEquals("external.erp.complete.v1",envelope.eventType());
+                    assertEquals("event-submit-01",envelope.headers().get("externalEventId"));
+                    org.junit.jupiter.api.Assertions.assertArrayEquals(binary,call.<java.io.InputStream>getArgument(4).readAllBytes());
+                    return new InstalledIntegrationService.SynchronousResult(java.util.Map.of("state","completed"),false);
+                });
+        assertEquals("completed",service.submitOriginals(principal,"erp","erp.complete.v1","event-submit-01",
+                new java.io.ByteArrayInputStream(framed)).data().get("state"));
+        assertThrows(ExternalEventIngressService.InvalidExternalEventException.class,
+                ()->service.submitOriginals(principal,"erp","erp.complete.v1","other-event",
+                        new java.io.ByteArrayInputStream(framed)));
+        assertThrows(ExternalEventIngressService.InvalidExternalEventException.class,
+                ()->service.submitOriginals(principal,"erp","erp.complete.v1","event-submit-01",
+                        new java.io.ByteArrayInputStream(java.nio.ByteBuffer.allocate(4).putInt(65537).array())));
+        verify(accessor,never()).enqueue(any());
+    }
+
+    @Test
     void installedProviderDefaultsReachAcceptanceAndReturnTheCompleteReceipt() {
         var installed = mock(InstalledIntegrationService.class);
         var normalizer = mock(ExternalIngressNormalizer.class);

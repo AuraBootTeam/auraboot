@@ -326,6 +326,22 @@ public final class InstalledIntegrationExecution {
         }
     }
 
+    static void verifyOriginalInput(InstalledIntegrationBinding binding,String target) {
+        Invocation value=CURRENT.get();
+        if(value==null || value.query() || value.binding()!=binding || !Objects.equals(value.target(),target)
+                || VERIFIED.get()!=value || VERIFIED_HANDLER.get()!=value
+                || !com.auraboot.framework.application.security.MachineDataAccessContext.isActive()
+                || !Objects.equals(MetaContext.getCurrentTenantId(),binding.tenantId())
+                || !("installation:"+binding.installationPid()).equals(MetaContext.getCurrentUserPid())
+                || !org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())
+            throw new SecurityException("Unverified installed original input");
+    }
+
+    public static void installOriginalInput(Map<String,Object> settings) {
+        InstalledOriginalInputScope.install(settings);
+    }
+
     public static void finishSettings(Map<String,Object> settings) {
         if (CURRENT.get() == null) return;
         for (String key : java.util.List.of("__independentTransactionAccessor","__asyncTaskAccessor",

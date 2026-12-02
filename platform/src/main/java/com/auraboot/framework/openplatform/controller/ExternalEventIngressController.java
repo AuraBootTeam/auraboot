@@ -88,6 +88,19 @@ public class ExternalEventIngressController {
         }
     }
 
+    @PostMapping(path="/{sourceCode}/original-submissions/{contractId}",consumes="application/octet-stream")
+    public Map<String,Object> submitOriginals(@AuthenticationPrincipal MachinePrincipal principal,
+            @PathVariable String sourceCode,@PathVariable String contractId,
+            @RequestHeader(value="Idempotency-Key",required=false) String key,
+            jakarta.servlet.http.HttpServletRequest request) throws java.io.IOException {
+        com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.attempt(sourceCode,"submit-originals",null);
+        if(request.getHeader("Content-Encoding")!=null)throw new SecurityException("Exact original transport encoding required");
+        var result=ingressService.submitOriginals(principal,sourceCode,contractId,key,request.getInputStream());
+        com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.result(sourceCode,"submit-originals",
+                result.data().get("recordPid") instanceof String pid?pid:null,result.replay());
+        return result.data();
+    }
+
     @PostMapping("/{sourceCode}/events")
     public ResponseEntity<Map<String,Object>> accept(
             @AuthenticationPrincipal MachinePrincipal principal,

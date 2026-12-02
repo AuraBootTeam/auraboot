@@ -193,5 +193,21 @@ public class InstalledIntegrationRegistry {
         return Objects.requireNonNull(matches.getFirst().originalResultContract());
     }
 
+    public Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalInput.Contract> originalSubmissionContract(String source) {
+        var current=registration(source);
+        if(current.isEmpty())return Optional.empty();
+        var matches=plugins.getExtensionsOfType(ExternalEventIngressExtension.class).stream()
+                .filter(extension->source.equals(extension.registration().sourceCode())).toList();
+        if(matches.size()!=1 || !current.get().getKey().equals(matches.getFirst().registration()))throw denied();
+        var provider=matches.getFirst();
+        var artifact=plugins.observeLoadedArtifact(provider.getClass()).orElseThrow(InstalledIntegrationRegistry::denied);
+        if(!artifact.digest().equals(current.get().getValue()) || !artifact.pluginId().equals(current.get().getKey().providerPluginId()))throw denied();
+        if(!(provider instanceof com.auraboot.framework.plugin.extension.CommandHandlerExtension handler)
+                || !handler.supports(current.get().getKey().processCommand()))return Optional.empty();
+        var input=Objects.requireNonNull(handler.installedOriginalInputContract());
+        if(input.isPresent() && handler.installedOriginalWriteContract().isEmpty())throw denied();
+        return input;
+    }
+
     private static SecurityException denied() { return new SecurityException("Installed integration provider denied"); }
 }

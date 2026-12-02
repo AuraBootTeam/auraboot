@@ -130,6 +130,33 @@ class InstalledIntegrationServiceTest {
         verify(receipts, never()).delivery(anyLong(), anyString());
     }
 
+    @Test void originalSubmissionRequiresExplicitContractsAndExactBytesBeforeProcessing() throws Exception {
+        synchronousResults("completed");
+        String inputId="product.submission.v1",writerId="product.output.v1";
+        var input=new com.auraboot.framework.plugin.extension.integration.InstalledOriginalInput.Contract(inputId,Map.of("images",1024L));
+        var writer=new com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.Contract(writerId,
+                "artifact","file_pid","file_digest","file_size",Set.of(),1024,4);
+        var processHandler=handlers.getCommandHandler(process).orElseThrow();
+        when(processHandler.installedOriginalInputContract()).thenReturn(Optional.of(input));
+        when(processHandler.installedOriginalWriteContract()).thenReturn(Optional.of(writer));
+        when(registry.originalSubmissionContract(source)).thenReturn(Optional.of(input));
+        var config=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(metadata.get(process).getExecutionConfig());
+        ((com.fasterxml.jackson.databind.node.ObjectNode)config.path("handlerParams"))
+                .put("installedOriginalInputContract",inputId).put("installedOriginalWriteContract",writerId);
+        metadata.get(process).setExecutionConfig(config.toString());
+        byte[] archive={1,2,3,4};
+        String digest="sha256:"+java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(archive));
+        var envelope=event(Map.of("originals",List.of(Map.of("key","images","filename","images.tar.gz",
+                "mediaType","application/gzip","sizeBytes",archive.length,"sha256",digest))));
+        assertThrows(SecurityException.class,()->service.executeSynchronously(principal,source,envelope));
+        assertThrows(SecurityException.class,()->service.submitOriginals(principal,source,envelope,inputId,
+                new java.io.ByteArrayInputStream(new byte[]{1,2,3,5})));
+        verify(executor,never()).execute(eq(process),any());
+        var completed=service.submitOriginals(principal,source,envelope,inputId,new java.io.ByteArrayInputStream(archive));
+        assertEquals("completed",completed.data().get("state"));
+        verify(executor,times(1)).execute(eq(process),any());
+    }
+
     @Test void synchronousProcessingFailureDoesNotRecordCompletionOrReadAResult() {
         when(executor.execute(eq(process), any())).thenThrow(new IllegalStateException("source read failed"));
         assertThrows(IllegalStateException.class, () -> service.executeSynchronously(principal, source, event()));
