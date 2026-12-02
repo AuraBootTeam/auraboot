@@ -49,6 +49,15 @@ public final class InventoryOwnerModelAuthority {
         return resolveOwned(tenantId, modelCode, RECEIPT_READ_OWNERS.get(modelCode));
     }
 
+    Binding resolveIncomingInspection(long tenantId, String modelCode, boolean write) {
+        if (write && !"inv_inbound_line".equals(modelCode)) throw denied();
+        return switch (modelCode) {
+            case "qc_iqc_order" -> resolveOwned(tenantId, modelCode, "com.auraboot.quality");
+            case "inv_inbound", "inv_inbound_line", "inv_lot" -> resolveOwned(tenantId, modelCode, "com.auraboot.inventory");
+            default -> throw denied();
+        };
+    }
+
     private Binding resolveOwned(long tenantId, String modelCode, String writeOwner) {
         if (!Long.valueOf(tenantId).equals(MetaContext.getCurrentTenantId())) throw denied();
         Model model = models.findCurrentByCode(modelCode);

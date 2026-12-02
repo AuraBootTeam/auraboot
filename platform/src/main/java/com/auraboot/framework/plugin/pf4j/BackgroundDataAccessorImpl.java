@@ -3,6 +3,7 @@ package com.auraboot.framework.plugin.pf4j;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.integration.InventoryOwnerCommandScope;
 import com.auraboot.framework.integration.ProcurementReceiptCommandScope;
+import com.auraboot.framework.integration.InventoryIncomingInspectionScope;
 import com.auraboot.framework.meta.dto.DynamicQueryRequest;
 import com.auraboot.framework.meta.dto.PaginationResult;
 import com.auraboot.framework.meta.dto.QueryCondition;
@@ -99,6 +100,8 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
 
     @Override
     public Map<String, Object> getById(long tenantId, String modelCode, String recordId) {
+        if (InventoryIncomingInspectionScope.active())
+            return InventoryIncomingInspectionScope.read(tenantId, modelCode, recordId, dynamicDataService);
         if (ProcurementReceiptCommandScope.active() && ProcurementReceiptCommandScope.ASN_MODEL.equals(modelCode))
             return ProcurementReceiptCommandScope.readBoundAsn(tenantId, recordId, dynamicDataService);
         return withTenant(tenantId, modelCode, "read", () -> dynamicDataService.getById(modelCode, recordId));
@@ -205,6 +208,9 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
                                  String fieldCode,
                                  Object expectedValue,
                                  Object nextValue) {
+        if (InventoryIncomingInspectionScope.active())
+            return InventoryIncomingInspectionScope.compareAndSet(tenantId, modelCode, recordId, fieldCode,
+                    expectedValue, java.util.Collections.singletonMap(fieldCode, nextValue), dynamicDataService);
         if (ProcurementReceiptCommandScope.active())
             return ProcurementReceiptCommandScope.compareAndSet(tenantId, modelCode, recordId, fieldCode, expectedValue,
                     java.util.Collections.singletonMap(fieldCode, nextValue), dynamicDataService);
@@ -219,6 +225,9 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
                                  String fieldCode,
                                  Object expectedValue,
                                  Map<String, Object> nextValues) {
+        if (InventoryIncomingInspectionScope.active())
+            return InventoryIncomingInspectionScope.compareAndSet(tenantId, modelCode, recordId, fieldCode,
+                    expectedValue, nextValues, dynamicDataService);
         if (ProcurementReceiptCommandScope.active())
             return ProcurementReceiptCommandScope.compareAndSet(tenantId, modelCode, recordId, fieldCode, expectedValue, nextValues, dynamicDataService);
         return withTenant(tenantId, modelCode, "update", () -> dynamicDataService.compareAndSet(
@@ -250,6 +259,7 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
      */
 
     private <T> T withTenant(long tenantId, String modelCode, String operation, Supplier<T> work) {
+        if (InventoryIncomingInspectionScope.active()) throw InventoryIncomingInspectionScope.denied();
         if (ProcurementReceiptCommandScope.active())
             return ProcurementReceiptCommandScope.access(tenantId, modelCode, operation, work);
         if (InventoryOwnerCommandScope.active()) {
