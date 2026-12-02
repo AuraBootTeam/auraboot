@@ -285,6 +285,69 @@ async function submitOwnedKeyword() {
 }
 
 describe('Actual ListPageContent ordinary query and retry contract', () => {
+  it('keeps a filter on its own list when another model opens in the same route renderer', async () => {
+    const router = await vi.importActual<typeof import('react-router')>('react-router');
+    const storedHooks = [vi.mocked(useSearchParams).getMockImplementation(),
+      vi.mocked(useLocation).getMockImplementation(), vi.mocked(useNavigate).getMockImplementation()] as const;
+    vi.mocked(useSearchParams).mockImplementation(router.useSearchParams);
+    vi.mocked(useLocation).mockImplementation(router.useLocation);
+    vi.mocked(useNavigate).mockImplementation(router.useNavigate);
+    try {
+      prepareRuntime();
+      const models = [
+        { code: 'operation_rows', field: 'operation_only', label: 'Operation row' },
+        { code: 'order_rows', field: 'order_only', label: 'Order row' },
+      ];
+      const lists = models.map(({ code, field, label }) => ({
+        ...schema,
+        pageKey: `${code}_list`,
+        modelCode: code,
+        extension: { ...schema.extension, customOnly: false, skipListData: false, hideSavedViews: true },
+        dataSources: {},
+        blocks: [{ ...table, table: { ...table.table, columns: [{ field, label }] }, dataSource: undefined }],
+      }));
+      owned.transport.mockImplementation(async (endpoint: string) => {
+        const metadata = models.find(({ code }) => endpoint === `/api/dynamic/${code}/field-meta`);
+        if (metadata) return { code: '0', data: [{ code: metadata.field, dataType: 'string' }] };
+        const list = models.find(({ code }) => endpoint === `/api/dynamic/${code}/list`);
+        return list
+          ? { code: '0', data: { records: [{ pid: list.code, [list.field]: list.label }], total: 1 } }
+          : { code: '0', data: [] };
+      });
+      function CurrentList() {
+        const { pathname } = useLocation();
+        const navigate = useNavigate();
+        const active = pathname === '/p/order_rows' ? lists[1] : lists[0];
+        owned.runtime.getSchema = () => active;
+        return <>
+          <button onClick={() => navigate('/p/order_rows')}>Open order list</button>
+          <button onClick={() => navigate(-1)}>Return to operations</button>
+          <ListPageContent schema={active} tableName={active.modelCode} token="fixture" />
+        </>;
+      }
+      render(
+        <MemoryRouter initialEntries={['/p/operation_rows?filter_operation_only=operation-filter']}>
+          <ProfileProvider value={adminProfile}><CurrentList /></ProfileProvider>
+        </MemoryRouter>,
+      );
+      const requestsFor = (model: string) => owned.transport.mock.calls
+        .filter(([endpoint]) => endpoint === `/api/dynamic/${model}/list`)
+        .map(([, request]) => JSON.stringify(request.params));
+      await waitFor(() => expect(requestsFor('operation_rows').some(request => request.includes('operation-filter'))).toBe(true));
+      fireEvent.click(screen.getByRole('button', { name: 'Open order list' }));
+      await waitFor(() => expect(requestsFor('order_rows')).not.toHaveLength(0));
+      expect(requestsFor('order_rows').every(request => !request.includes('operation_only'))).toBe(true);
+      const operationRequestCount = requestsFor('operation_rows').length;
+      fireEvent.click(screen.getByRole('button', { name: 'Return to operations' }));
+      await waitFor(() => expect(requestsFor('operation_rows').length).toBeGreaterThan(operationRequestCount));
+      expect(requestsFor('operation_rows').at(-1)).toContain('operation-filter');
+    } finally {
+      vi.mocked(useSearchParams).mockImplementation(storedHooks[0]!);
+      vi.mocked(useLocation).mockImplementation(storedHooks[1]!);
+      vi.mocked(useNavigate).mockImplementation(storedHooks[2]!);
+    }
+  });
+
   it('carries DSL row expansion into the actual ordinary list without eager child loading', async () => {
     mountQueryContract({ type: 'api', endpoint: '/api/owned-orders' }, false, {
       endpoint: '/api/owned-orders/${row.pid}/lines', titleField: 'title',

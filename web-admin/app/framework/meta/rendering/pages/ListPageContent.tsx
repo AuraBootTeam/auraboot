@@ -177,9 +177,11 @@ export function ListPageContent(props: PageContentProps) {
   const listExtensions =
     props.listExtensions ??
     (schemaReloadEventName ? { reloadEventName: schemaReloadEventName } : undefined);
+  // One route renderer can host several lists. Keep submitted filters with their originating list.
+  const listIdentity = JSON.stringify([props.schema.pageKey, props.schema.modelCode, props.tableName]);
   return (
     <AsyncTaskModalProvider>
-      <ListPageContentInner {...props} listExtensions={listExtensions} />
+      <ListPageContentInner key={listIdentity} {...props} listExtensions={listExtensions} />
     </AsyncTaskModalProvider>
   );
 }
