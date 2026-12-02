@@ -68,8 +68,11 @@ public final class RelatedUpdateCommandDataAccessor extends DynamicDataAccessorI
         var context=new CommandHandlerExtension.TargetAuthorizationContext(command,rootModel,rootPid,"update",tenant,actor,root,reads);
         if(!handler.authorizeRelatedCreate(new CommandHandlerExtension.RelatedCreateAuthorizationContext(context,model,intended)))
             throw new AccessDeniedException("Related create is not authorized");
-        return MetaContext.runWithCommandPermitPlan("ALL",null,model,null,()->
+        Map<String,Object> created = MetaContext.runWithCommandPermitPlan("ALL",null,model,null,()->
                 RelatedMutationFieldScope.within(model,"create",null,intended,java.util.Set.of(),()->super.create(model,new LinkedHashMap<>(intended))));
+        // The nested related-model permit cannot attest an attachment for the root command.
+        CommandTargetFileAccessorFactory.recordCreated(model, created);
+        return created;
     }
     @Override public java.util.Optional<Map<String,Object>> tryCreate(String model,Map<String,Object> input) {
         if(!relatedCreates || rootModel.equals(model))return super.tryCreate(model,input);

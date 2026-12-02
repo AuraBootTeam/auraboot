@@ -15,6 +15,8 @@ import com.auraboot.framework.meta.mapper.DynamicDataMapper;
 import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.meta.service.MetaModelService;
 import com.auraboot.framework.meta.service.impl.pipeline.*;
+import com.auraboot.framework.plugin.extension.CommandHandlerExtension;
+import com.auraboot.framework.plugin.extension.RecordReadAccessor;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.Configuration;
 import org.apache.ibatis.session.SqlSessionFactory;
@@ -80,7 +82,9 @@ class CommandTargetFileAccessorFactoryTest {
         ctx.setTargetRecordReadable(true);
         ctx.setPermitPlan(new CommandPermitPlan(CommandPermitPlan.Decision.PERMIT,null,null,null,CommandPermitPlan.ScopeGrade.TARGET,2L));
     }
-    @Test void onlyAttestedSingletonCreationCanCompleteAnImmutableSingleFileField() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void onlyAttestedSingletonCreationCanCompleteAnImmutableSingleFileField(boolean related) {
         field = FieldDefinition.builder().code("proof").columnName("proof").dataType("file").immutable(true)
                 .allowedWriterCommands(List.of("order:repair")).build();
         model = ModelDefinition.builder().code("child").status("published").tableName("mt_child").immutable(true)
@@ -92,7 +96,18 @@ class CommandTargetFileAccessorFactoryTest {
         when(fileMapper.currentPhysicalTransactionIdentity()).thenReturn("physical-tx");
         command(()->{try(var scope=factory.forCommand(ctx)) {
             var delegate=mock(DynamicDataService.class);when(delegate.create(eq("child"),anyMap())).thenReturn(row);
-            new DynamicDataAccessorImpl(delegate).create("child",Map.of("proof","file-pid"));
+            DynamicDataAccessorImpl accessor = new DynamicDataAccessorImpl(delegate);
+            if (related) {
+                var handler = mock(CommandHandlerExtension.class);
+                when(handler.authorizeRelatedCreate(any())).thenReturn(true);
+                var reads = mock(RecordReadAccessor.class);
+                when(reads.getById("order", "order-pid"))
+                        .thenReturn(Map.of("pid", "order-pid", "tenant_id", 1L, "row_version", 2L));
+                accessor = new RelatedUpdateCommandDataAccessor(delegate, 1L, "order:repair",
+                        "order", "order-pid", "user-pid", handler, reads, false, true);
+            }
+            accessor.create("child",Map.of("proof","file-pid"));
+            assertThat(MetaContext.getCommandPermitTargetFor("order")).isEqualTo("order-pid");
             scope.accessor().linkAndRetainExistingToCreatedRecord("file-pid","child","new-child","proof");
         }return null;});
         verify(files).lockRetention("file-pid");verify(relations).insert(any(FileRelationEntity.class));
