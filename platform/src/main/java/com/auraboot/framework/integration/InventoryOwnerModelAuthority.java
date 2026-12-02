@@ -22,6 +22,7 @@ public final class InventoryOwnerModelAuthority {
             "pr_purchase_order_line", "com.auraboot.procurement",
             "pr_purchase_receipt", "com.auraboot.procurement",
             "pr_purchase_receipt_line", "com.auraboot.procurement",
+            "pr_asn_common", "com.auraboot.procurement",
             "pr_inventory_operation_request", "com.auraboot.procurement");
     private static final Set<String> PRODUCT_READS = Set.of("prod_product", "pe_product");
     private final MetaModelService definitions;
@@ -43,7 +44,7 @@ public final class InventoryOwnerModelAuthority {
     }
 
     Binding resolveProcurement(long tenantId, String modelCode, boolean write) {
-        if (write && !Set.of("pr_purchase_order_line", "pr_purchase_receipt").contains(modelCode)) throw denied();
+        if (write && !Set.of("pr_purchase_order_line", "pr_purchase_receipt", "pr_asn_common").contains(modelCode)) throw denied();
         if (!RECEIPT_READ_OWNERS.containsKey(modelCode) && !PRODUCT_READS.contains(modelCode)) throw denied();
         return resolveOwned(tenantId, modelCode, RECEIPT_READ_OWNERS.get(modelCode));
     }

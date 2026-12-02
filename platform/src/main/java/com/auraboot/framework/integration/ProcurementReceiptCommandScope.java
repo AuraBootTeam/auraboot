@@ -5,6 +5,10 @@ import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.plugin.extension.integration.IntegrationEventEnvelope;
 import com.auraboot.framework.plugin.extension.integration.ReliableEventConsumerExtension;
 import com.auraboot.framework.plugin.pf4j.AuraPluginManager;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /** Private delivery authority: persisted Inventory facts advance qualified counters and their exact source state. */
@@ -19,16 +24,19 @@ public final class ProcurementReceiptCommandScope {
     static final String CONSUMER = "procurement.confirmed-receipt-counter.v1";
     static final String COMMAND = "pr:consume_confirmed_inventory_receipt";
     static final String MODEL = "pr_purchase_order_line";
+    public static final String ASN_MODEL = "pr_asn_common";
+    private static final ObjectMapper JSON = new ObjectMapper().enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     private static final String IMPLEMENTATION = "com.auraboot.plugins.procurement.ReliableProcurementReceiptConsumer";
     private static final Set<String> READS = Set.of(MODEL, "pr_purchase_order", "pr_purchase_receipt", "pr_purchase_receipt_line",
             "pr_inventory_operation_request", "prod_product", "pe_product");
     private record Permit(IntegrationEventEnvelope event, String lease, InventoryReceiptEnqueueProvenance provenance,
                           InventoryOwnerModelAuthority authority, Map<String, Boolean> targets,
                           Map<String, InventoryOwnerModelAuthority.Binding> bindings, Set<String> applied,
-                          java.util.concurrent.atomic.AtomicBoolean sourceApplied) {}
+                          AtomicBoolean sourceApplied, AtomicBoolean asnApplied) {}
     private static final ThreadLocal<Permit> CURRENT = new ThreadLocal<>();
     private record CounterWrite(Permit permit, String record, long version, BigDecimal quantity,
-                                String parentPid, long parentVersion, boolean managed, java.util.concurrent.atomic.AtomicBoolean claimed) {}
+                                String parentPid, long parentVersion, boolean managed, AtomicBoolean claimed) {}
+    private record OwnerClaim(Map<String, Object> source, Map<String, Object> request) {}
     private static final ThreadLocal<CounterWrite> COUNTER_WRITE = new ThreadLocal<>();
 
     /** Read-only proof returned only while the verified host CAS delegate is executing. */
@@ -70,7 +78,7 @@ public final class ProcurementReceiptCommandScope {
             }
         }
         if (new HashSet<>(targets.values()).size() > 1) throw denied();
-        CURRENT.set(new Permit(event, lease, provenance, authority, Map.copyOf(targets), new HashMap<>(), new HashSet<>(), new java.util.concurrent.atomic.AtomicBoolean()));
+        CURRENT.set(new Permit(event, lease, provenance, authority, Map.copyOf(targets), new HashMap<>(), new HashSet<>(), new AtomicBoolean(), new AtomicBoolean()));
         try { work.run(); verify(CURRENT.get()); } finally { CURRENT.remove(); }
     }
 
@@ -87,12 +95,24 @@ public final class ProcurementReceiptCommandScope {
         });
     }
 
-    /** No general update authority: exact single-field CAS, server-read version and approved target. */
+    /** ASN reads are permitted only by the exact ASN linked by this durable receipt claim. */
+    public static Map<String, Object> readBoundAsn(long tenant, String record, DynamicDataService data) {
+        Permit permit = require(tenant);
+        asnClaim(permit, tenant, record, data);
+        Map<String, Object> notice = readOwnerRecord(permit, ASN_MODEL, record, data);
+        if (notice == null || !record.equals(notice.get("pid")) || number(notice.get("tenant_id")) != tenant)
+            throw denied();
+        return notice;
+    }
+
+    /** No general update authority; allow only the documented receipt projections. */
     public static boolean compareAndSet(long tenant, String model, String record, String field,
                                        Object expected, Map<String,Object> patch, DynamicDataService data) {
         Permit permit = require(tenant);
         if ("pr_purchase_receipt".equals(model))
             return confirmSource(permit, tenant, record, field, expected, patch, data);
+        if (ASN_MODEL.equals(model))
+            return advanceAsn(permit, tenant, record, field, expected, patch, data);
         if (!MODEL.equals(model) || !permit.targets().containsKey(record) || permit.applied().contains(record)
                 || !"row_version".equals(field) || patch == null || !patch.keySet().equals(Set.of("pr_pol_received_qty"))) throw denied();
         boolean managed = permit.targets().get(record);
@@ -115,7 +135,7 @@ public final class ProcurementReceiptCommandScope {
                     () -> data.getById("pr_purchase_order", parentPid));
             if (parent == null || !parentPid.equals(parent.get("pid")) || number(parent.get("tenant_id")) != tenant
                     || markerMode(parent.get("pr_po_collaboration_managed")) != managed) throw denied();
-            if (!managed) assertOrdinaryOwnerRequest(permit, tenant, parentPid, data);
+            if (!managed) ownerClaim(permit, tenant, parentPid, data);
             long parentVersion = number(parent.get("row_version"));
             if (parentVersion < 0 || COUNTER_WRITE.get() != null) throw denied();
             binding(permit, "pr_purchase_order", false);
@@ -124,7 +144,7 @@ public final class ProcurementReceiptCommandScope {
             return MetaContext.runWithCommandPermitPlan("ALL", version, model, record,
                     () -> MetaContext.runWithAuthorizedCommandCode(COMMAND, () -> {
                         COUNTER_WRITE.set(new CounterWrite(permit, record, version, next, parentPid, parentVersion, managed,
-                                new java.util.concurrent.atomic.AtomicBoolean()));
+                                new AtomicBoolean()));
                         try {
                             boolean result = data.compareAndSet(model, record, field, version, immutablePatch);
                             InventoryOwnerModelAuthority.assertUnchanged(binding, permit.authority().resolveProcurement(tenant, model, true));
@@ -137,6 +157,52 @@ public final class ProcurementReceiptCommandScope {
                         }
                     }));
         });
+    }
+
+    private static boolean advanceAsn(Permit permit, long tenant, String record, String field,
+            Object expected, Map<String, Object> patch, DynamicDataService data) {
+        if (!"row_version".equals(field) || patch == null
+                || !patch.keySet().equals(Set.of("pr_asn_received_qty", "pr_asn_status"))
+                || permit.targets().isEmpty() || !permit.applied().equals(permit.targets().keySet())
+                || permit.asnApplied().get() || permit.sourceApplied().get()) throw denied();
+        OwnerClaim claim = asnClaim(permit, tenant, record, data);
+        String poPid = (String) claim.source().get("pr_rcpt_po_id");
+        Map<String, Object> notice = readOwnerRecord(permit, ASN_MODEL, record, data);
+        Map<String, Object> order = readOwnerRecord(permit, "pr_purchase_order", poPid, data);
+        if (notice == null || !record.equals(notice.get("pid")) || number(notice.get("tenant_id")) != tenant
+                || !"in_transit".equals(notice.get("pr_asn_status")) || !poPid.equals(notice.get("pr_asn_po_id"))
+                || order == null || !poPid.equals(order.get("pid")) || number(order.get("tenant_id")) != tenant
+                || !(order.get("pr_po_supplier") instanceof String supplier) || supplier.isBlank()
+                || !supplier.equals(notice.get("pr_asn_supplier_id"))
+                || number(notice.get("pr_asn_po_version")) != number(order.get("row_version"))) throw denied();
+        long version = number(notice.get("row_version"));
+        if (version < 0 || version != number(expected)) throw denied();
+        BigDecimal previous = notice.get("pr_asn_received_qty") == null
+                ? BigDecimal.ZERO : decimal(notice.get("pr_asn_received_qty"));
+        BigDecimal announced = decimal(notice.get("pr_asn_total_qty"));
+        BigDecimal actual = BigDecimal.ZERO;
+        for (Object raw : (List<?>) permit.event().payload().get("lines")) {
+            BigDecimal quantity = decimal(((Map<?, ?>) raw).get("quantity"));
+            if (quantity.signum() <= 0) throw denied();
+            actual = actual.add(quantity);
+        }
+        BigDecimal next = previous.add(actual);
+        int compared = next.compareTo(announced);
+        String status = compared == 0 ? "received" : "in_transit";
+        if (actual.signum() <= 0 || compared > 0
+                || decimal(patch.get("pr_asn_received_qty")).compareTo(next) != 0
+                || !status.equals(patch.get("pr_asn_status"))) throw denied();
+        var approved = binding(permit, ASN_MODEL, true);
+        var changes = Map.<String, Object>of("pr_asn_received_qty", next, "pr_asn_status", status);
+        return MetaContext.runWithCommandPermitPlan("ALL", version, ASN_MODEL, record,
+                () -> MetaContext.runWithAuthorizedCommandCode(COMMAND, () -> {
+                    boolean updated = data.compareAndSet(ASN_MODEL, record, field, version, changes);
+                    InventoryOwnerModelAuthority.assertUnchanged(approved,
+                            permit.authority().resolveProcurement(tenant, ASN_MODEL, true));
+                    verify(permit);
+                    if (updated) permit.asnApplied().set(true);
+                    return updated;
+                }));
     }
 
     /** Complete only the source of this fact after every qualified counter CAS succeeded. */
@@ -157,6 +223,7 @@ public final class ProcurementReceiptCommandScope {
             if (source == null || !record.equals(source.get("pid")) || number(source.get("tenant_id")) != tenant
                     || !"draft".equals(source.get("pr_rcpt_status"))
                     || !"enqueued".equals(source.get("pr_inventory_integration_status"))
+                    || (source.get("pr_rcpt_asn_id") != null && !permit.asnApplied().get())
                     || !hash.equals(source.get("pr_inventory_request_hash"))
                     || !(source.get("pr_inventory_request_id") instanceof String requestId) || requestId.isBlank()
                     || number(source.get("row_version")) != number(expected) || number(expected) < 0) throw denied();
@@ -226,14 +293,15 @@ public final class ProcurementReceiptCommandScope {
         return true;
     }
 
-    /** Ordinary rows need the same bound private source claim before any counter write. */
-    private static void assertOrdinaryOwnerRequest(Permit permit, long tenant, String parentPid, DynamicDataService data) {
+    /** The durable, original request must belong to this receipt owner and delivery. */
+    private static OwnerClaim ownerClaim(Permit permit, long tenant, String parentPid, DynamicDataService data) {
         if (!hasReceiptOwnerOrigin(permit.event())) throw denied();
         String pid = (String) permit.event().payload().get("sourcePid");
         Map<?,?> origin = (Map<?,?>) permit.event().payload().get("sourceOrigin");
         Map<String,Object> source = readOwnerRecord(permit, "pr_purchase_receipt", pid, data);
         if (source == null || !pid.equals(source.get("pid")) || number(source.get("tenant_id")) != tenant
-                || !parentPid.equals(source.get("pr_rcpt_po_id")) || number(source.get("row_version")) < 0
+                || (parentPid != null && !parentPid.equals(source.get("pr_rcpt_po_id")))
+                || number(source.get("row_version")) < 0
                 || !"draft".equals(source.get("pr_rcpt_status"))
                 || !"enqueued".equals(source.get("pr_inventory_integration_status"))
                 || !origin.get("intentHash").equals(source.get("pr_inventory_request_hash"))
@@ -247,6 +315,32 @@ public final class ProcurementReceiptCommandScope {
                 || !origin.get("eventId").equals(request.get("pr_ior_event_id"))
                 || !origin.get("intentHash").equals(request.get("pr_ior_intent_hash"))
                 || number(origin.get("sourceVersion")) != number(request.get("pr_ior_source_version"))) throw denied();
+        return new OwnerClaim(source, request);
+    }
+
+    private static OwnerClaim asnClaim(Permit permit, long tenant, String record, DynamicDataService data) {
+        if (record == null || record.isBlank() || record.length() > 128) throw denied();
+        OwnerClaim claim = ownerClaim(permit, tenant, null, data);
+        if (!record.equals(claim.source().get("pr_rcpt_asn_id"))
+                || !(claim.source().get("pr_rcpt_po_id") instanceof String poPid) || poPid.isBlank()
+                || !(claim.request().get("pr_ior_payload") instanceof String encoded)
+                || encoded.isBlank() || encoded.length() > 1_048_576) throw denied();
+        try {
+            JsonNode request = JSON.readTree(encoded);
+            if (request == null || !request.isObject()
+                    || !claim.request().get("pr_ior_event_id").equals(request.path("eventId").textValue())
+                    || !"procurement".equals(request.path("source").textValue())
+                    || !"procurement.purchase-order.receipt-requested.v1".equals(request.path("eventType").textValue())
+                    || !request.path("tenantId").isIntegralNumber() || !request.path("tenantId").canConvertToLong()
+                    || request.path("tenantId").longValue() != tenant
+                    || !poPid.equals(request.path("payload").path("purchaseOrderPid").textValue())
+                    || !claim.source().get("pid").equals(request.path("payload").path("sourcePid").textValue())
+                    || !claim.request().get("pr_ior_intent_hash").equals(request.path("payload").path("intentHash").textValue())
+                    || !record.equals(request.path("payload").path("asnPid").textValue())) throw denied();
+        } catch (JsonProcessingException invalid) {
+            throw denied();
+        }
+        return claim;
     }
 
     private static Map<String,Object> readOwnerRecord(Permit permit, String model, String pid, DynamicDataService data) {
@@ -281,5 +375,5 @@ public final class ProcurementReceiptCommandScope {
             return number;
         } catch (NumberFormatException failure) { throw denied(); }
     }
-    private static SecurityException denied() { return new SecurityException("Confirmed receipt access is outside its fixed PO-line CAS authority"); }
+    private static SecurityException denied() { return new SecurityException("Confirmed receipt access is outside its fixed Procurement writeback authority"); }
 }

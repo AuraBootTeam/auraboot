@@ -99,6 +99,8 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
 
     @Override
     public Map<String, Object> getById(long tenantId, String modelCode, String recordId) {
+        if (ProcurementReceiptCommandScope.active() && ProcurementReceiptCommandScope.ASN_MODEL.equals(modelCode))
+            return ProcurementReceiptCommandScope.readBoundAsn(tenantId, recordId, dynamicDataService);
         return withTenant(tenantId, modelCode, "read", () -> dynamicDataService.getById(modelCode, recordId));
     }
 
