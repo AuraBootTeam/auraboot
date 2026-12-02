@@ -12,6 +12,7 @@ import {
 import type { useDetailPageState } from './useDetailPageState';
 import type { useDetailMetadata } from './useDetailMetadata';
 import type { useDetailRecord } from './useDetailRecord';
+import { useDetailPresentation } from '../detail/DetailPresentationContext';
 
 type UseDetailRuntimeArgs = Pick<
   ReturnType<typeof useDetailPageState>,
@@ -31,6 +32,7 @@ export function useDetailRuntime({
   reloadRecord,
   tableName,
 }: UseDetailRuntimeArgs) {
+  const presentation = useDetailPresentation();
   const runtimeContext = useMemo(
     () => ({
       record: recordData,
@@ -41,9 +43,10 @@ export function useDetailRuntime({
         modelCode: (schema as any)?.modelCode,
         pageKey: (schema as any)?.pageKey,
         recordPid: recordPid || undefined,
+        presentation: presentation?.mode,
       },
     }),
-    [recordData, recordPid, schema],
+    [recordData, recordPid, schema, presentation?.mode],
   );
 
   // Data sources referenced only by permission-hidden tabs must not fire: the
@@ -63,6 +66,24 @@ export function useDetailRuntime({
     excludeDataSourceIds: permissionHiddenDataSourceIds,
   });
   useRuntimeStateSubscription(runtime);
+  const refreshField = schema?.extension?.refreshAtField;
+  const refreshAt = typeof refreshField === 'string' && typeof recordData?.[refreshField] === 'string'
+    ? Date.parse(recordData[refreshField])
+    : NaN;
+  useEffect(() => {
+    if (!Number.isFinite(refreshAt) || refreshAt <= Date.now()) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function schedule() {
+      const remaining = refreshAt - Date.now();
+      if (remaining <= 0) {
+        void reloadRecord();
+        return;
+      }
+      timer = setTimeout(schedule, Math.min(remaining, 2_147_483_647));
+    }
+    schedule();
+    return () => clearTimeout(timer);
+  }, [refreshAt, reloadRecord]);
   const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
   const refreshDetailAfterChildChange = useCallback(async () => {
     await reloadRecord();

@@ -373,7 +373,10 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
         const imageUrl = imageField && row[imageField] ? String(row[imageField]) : undefined;
         const viewport = imageUrl ? imageViewport(cfg.imageViewports, imageUrl) : undefined;
         const category = categoryField ? getLocalizedText(row[categoryField], locale, t) : undefined;
-        const rawBadge = badgeField ? row[badgeField] : undefined;
+        const rowContext = { ...runtime.getContext(), row } as any;
+        const rawBadge = cfg.badgeValueWhen
+          ? runtime.getEvaluator().evaluate(cfg.badgeValueWhen, rowContext)
+          : badgeField ? row[badgeField] : undefined;
         const badge =
           rawBadge == null
             ? undefined
@@ -399,7 +402,6 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
         const rowSelectable = !selectionRule || Boolean(currentSelectionRow && positiveRowValue(readOwnPath(currentSelectionRow,selectionRule.positiveField)));
         const rowSelected = selectionRule ? readOwnPath(row,selectionRule.selectedField) === true : false;
         const visibleActions = cardActions.filter(action => actionAllowed(action, row));
-        const rowContext = { ...runtime.getContext(), row } as any;
         const visibleFields = cardFields.filter(field => field.field !== cfg.primaryField && field.field !== cfg.primarySupportingField && (!field.visibleWhen
           || runtime.getEvaluator().evaluateCondition(field.visibleWhen, rowContext)));
         let nextColumn = 0;
@@ -645,10 +647,10 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
     const dialog = cfg.collectionDialog;
     const dialogFields = (fields: FieldConfig[], stacked = false) => <div className={`grid gap-3 ${stacked ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>{fields.map(field => <div key={field.field} className="min-w-0"><FieldRenderer runtime={runtime} field={{...field, readOnly: true}} value={field.valueWhen ? runtime.getEvaluator().evaluate(field.valueWhen, runtime.getContext()) : stateManager.getFieldValue(scopeId, field.field)} /></div>)}</div>;
     return <Dialog open modal={!formDialogOpen} onOpenChange={open => { if (!open && !hasActiveFormDialog()) void runCardAction(dialog.dismissAction, runtime.getContext().form || {}, -1); }}><DialogContent onInteractOutside={event => { if (hasActiveFormDialog()) event.preventDefault(); }} onEscapeKeyDown={event => { if (hasActiveFormDialog()) event.preventDefault(); }} className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-[900px] flex-col gap-0 overflow-hidden p-0" closeLabel={locale.startsWith('zh') ? '关闭' : 'Close'} aria-describedby={undefined}>
-      <div className="border-border border-b px-6 py-5"><DialogTitle>{getLocalizedText(dialog.title, locale, t)}</DialogTitle></div>
-      <div className="min-h-0 overflow-y-auto px-6 py-5"><div className="bg-subtle mb-4 rounded-lg p-4">{dialogFields(dialog.headerFields || [])}</div>{collection}
+      <div className="border-border shrink-0 border-b px-6 py-5"><DialogTitle>{getLocalizedText(dialog.title, locale, t)}</DialogTitle></div>
+      <div className="aura-dialog-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5"><div className="bg-subtle mb-4 rounded-lg p-4">{dialogFields(dialog.headerFields || [])}</div>{collection}
         {dialog.footerFields?.length ? <div className="bg-subtle mt-4 rounded-lg p-4">{dialogFields(dialog.footerFields,true)}</div> : null}</div>
-      <div className="border-border flex justify-end border-t px-6 py-4"><ToolbarBlockRenderer block={{id: `${block.id}-dialog-actions`, blockType: 'toolbar', buttons: dialog.buttons}} runtime={runtime} /></div>
+      <div className="border-border flex shrink-0 justify-end border-t px-6 py-4"><ToolbarBlockRenderer block={{id: `${block.id}-dialog-actions`, blockType: 'toolbar', buttons: dialog.buttons}} runtime={runtime} /></div>
     </DialogContent></Dialog>;
   }
   if (tableItems) return <div data-testid="card-grid-block" className="border-border bg-panel overflow-hidden rounded-lg border">

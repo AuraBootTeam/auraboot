@@ -6,7 +6,7 @@ import { ResultHelper } from '~/utils/type';
 import { getLocalizedText } from '../expression/i18n-renderer';
 import TEXT from './PagedChoiceField.i18n.json';
 
-interface Choice { value: string; label: string | Record<string, string> }
+interface Choice { value: string; label: string | Record<string, string>; title?: string; description?: string }
 interface ChoicePage { records: Choice[]; total: number; pageNum: number; pageSize: number }
 interface Props { endpoint: string; value: string[]; onChange: (value: string[]) => void; label: string; multiple?: boolean }
 
@@ -76,10 +76,10 @@ function PagedChoiceSession({ identity, endpoint, value, onChange, label, multip
   const selected = value.flatMap(id => selectedLabels.has(id) ? [selectedLabels.get(id)!] : []);
   const unavailable = !hydrating && !hydrationFailed && selected.length < value.length;
   const choices = [...selected, ...(loading || failed ? [] : data?.records ?? []).filter(choice => !value.includes(choice.value))];
-  return <div className="overflow-hidden rounded-lg border border-gray-300 dark:border-gray-600">
+  return <div className="border-border bg-panel text-text overflow-hidden rounded-lg border">
     <input type="search" aria-label={`${label}: ${text('search')}`} placeholder={text('search')}
       value={query} onChange={event => { setQuery(event.target.value); setPage(1); }}
-      className="w-full border-0 border-b border-gray-200 bg-transparent px-3 py-2 text-sm" />
+      className="border-border bg-panel text-text placeholder:text-text-3 w-full border-0 border-b px-3 py-2 text-sm" />
     <div className="flex items-center justify-between px-3 py-2 text-sm">
       <span>{text('selected')}: {value.length}</span>
       {value.length > 0 && <button type="button" className="underline" onClick={() => onChange([])}>{text('clear')}</button>}
@@ -88,13 +88,20 @@ function PagedChoiceSession({ identity, endpoint, value, onChange, label, multip
       {text('failed')} <button type="button" className="underline" onClick={() => setRetry(previous => previous + 1)}>{text('retry')}</button>
     </div>}
     {unavailable && <p role="alert" className="px-3 py-2 text-sm text-amber-700">{text('unavailable')}</p>}
-    <div className="max-h-48 overflow-y-auto">
-      {choices.map(choice => <label key={choice.value} className="flex min-h-11 cursor-pointer items-center gap-3 border-t border-gray-100 px-3 py-2 text-sm">
-        <input type={multiple ? 'checkbox' : 'radio'} name={multiple ? undefined : identity}
-          checked={value.includes(choice.value)} onChange={() => onChange(!multiple ? [choice.value] : value.includes(choice.value)
-          ? value.filter(id => id !== choice.value) : [...value, choice.value])} />
-        <span className="min-w-0 break-words">{getLocalizedText(choice.label, locale, t)}</span>
-      </label>)}
+    <div className="aura-dialog-scroll max-h-56 overflow-y-auto">
+      {choices.map(choice => {
+        const selected = value.includes(choice.value);
+        return (
+          <label key={choice.value} className={`border-border text-text hover:bg-hover flex min-h-11 cursor-pointer items-center gap-3 border-t px-3 py-2 text-sm ${selected ? 'bg-accent-weak' : ''}`}>
+            <input type={multiple ? 'checkbox' : 'radio'} checked={selected}
+              onChange={() => onChange(multiple ? (selected ? value.filter(id => id !== choice.value) : [...value, choice.value]) : [choice.value])} />
+            <span className="min-w-0 break-words">
+              <span className="block font-medium">{choice.title ?? getLocalizedText(choice.label, locale, t)}</span>
+              {choice.description ? <span className="text-text-2 mt-0.5 block">{choice.description}</span> : null}
+            </span>
+          </label>
+        );
+      })}
       {(loading || hydrating) && <p role="status" className="px-3 py-2 text-sm">{text('loading')}</p>}
       {!loading && !failed && choices.length === 0 && <p className="px-3 py-3 text-sm text-gray-500">{text('empty')}</p>}
     </div>

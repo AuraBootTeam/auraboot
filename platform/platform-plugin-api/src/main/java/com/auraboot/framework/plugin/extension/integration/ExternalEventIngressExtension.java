@@ -81,6 +81,25 @@ public interface ExternalEventIngressExtension extends ExtensionPoint {
         }
     }
 
+    /**
+     * Declares one field added to the process's existing read, create, and update grants.
+     * The host may reconstruct the exact older command digest for completed receipts only.
+     */
+    default java.util.Optional<CompletedProcessDataFieldAddition> completedReceiptProcessDataFieldAddition() {
+        return java.util.Optional.empty();
+    }
+
+    record CompletedProcessDataFieldAddition(String model, String field) {
+        public CompletedProcessDataFieldAddition {
+            if (model == null || !model.matches("[a-z][a-z0-9_]{1,99}")
+                    || field == null || !field.matches("[a-z][a-z0-9_]{1,127}")
+                    || Set.of("pid", "tenant_id", "deleted_flag", "created_at", "created_by",
+                            "updated_at", "updated_by", "row_version").contains(field)) {
+                throw new IllegalArgumentException("Invalid completed process data field");
+            }
+        }
+    }
+
     /** Opt-in request defaults owned by the provider, before durable acceptance. */
     default java.util.Optional<RequestNormalizer> requestNormalizer() { return java.util.Optional.empty(); }
 

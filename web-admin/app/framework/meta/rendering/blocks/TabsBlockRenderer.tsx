@@ -30,9 +30,9 @@ export const TabsBlockRenderer: React.FC<TabsBlockRendererProps> = ({ block, run
   return (
     <div className={card ? 'tabs-block rounded-lg border border-border bg-panel' : 'tabs-block'}>
       {/* Tab headers */}
-      <div className="border-border min-w-0 border-b">
+      <div className="aura-tab-strip border-border min-w-0 border-b">
         <nav
-          className={`-mb-px flex min-h-11 max-w-full gap-6 overflow-x-auto overscroll-x-contain [scrollbar-width:thin] ${card ? 'px-4' : 'px-1'}`}
+          className={`-mb-px flex min-h-11 max-w-full gap-6 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:thin] ${card ? 'px-4' : 'px-1'}`}
           role="tablist"
           aria-label={getLocalizedText({ 'zh-CN': '页签', en: 'Tabs' }, locale, t)}
         >

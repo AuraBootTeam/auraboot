@@ -1279,7 +1279,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                       });
                     }
                   : undefined;
-              openDetailModal(target, refreshSource);
+              openDetailModal(target, refreshSource, actionDef.presentation.preserveParent === true);
               return;
             }
             // Absolute backend/external URLs (e.g. a file-download endpoint) are

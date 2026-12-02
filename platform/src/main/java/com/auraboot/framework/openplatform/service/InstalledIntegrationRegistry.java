@@ -141,6 +141,19 @@ public class InstalledIntegrationRegistry {
 
     public Optional<ExternalEventIngressExtension.CompletedProcessCapabilityAddition> completedReceiptProcessCapabilityAddition(
             Registration current,String expectedArtifact) {
+        var addition=verifiedCurrentProvider(current,expectedArtifact).completedReceiptProcessCapabilityAddition();
+        if(addition==null)throw denied();
+        return addition;
+    }
+
+    public Optional<ExternalEventIngressExtension.CompletedProcessDataFieldAddition> completedReceiptProcessDataFieldAddition(
+            Registration current,String expectedArtifact) {
+        var addition=verifiedCurrentProvider(current,expectedArtifact).completedReceiptProcessDataFieldAddition();
+        if(addition==null)throw denied();
+        return addition;
+    }
+
+    private ExternalEventIngressExtension verifiedCurrentProvider(Registration current,String expectedArtifact) {
         var matches=new ArrayList<ExternalEventIngressExtension>();
         for(var extension:plugins.getExtensionsOfType(ExternalEventIngressExtension.class)) {
             var declared=Objects.requireNonNull(extension.registration());
@@ -151,9 +164,7 @@ public class InstalledIntegrationRegistry {
             matches.add(extension);
         }
         if(matches.size()!=1)throw denied();
-        var addition=matches.getFirst().completedReceiptProcessCapabilityAddition();
-        if(addition==null)throw denied();
-        return addition;
+        return matches.getFirst();
     }
 
     private static SecurityException denied() { return new SecurityException("Installed integration provider denied"); }
