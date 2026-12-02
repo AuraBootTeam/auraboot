@@ -942,9 +942,17 @@ export async function promptInputForm(
       // must not open an empty form or continue to its mutation command.
       const fallback = translateOrFallback(feedback.t, 'error.data_load_failed', 'Could not load choices. Try again.');
       const code = field.dataSource.commandCode;
-      const payload = field.dataSource.payload ?? {};
+      const sourcePayload = field.dataSource.payload ?? {};
       if (!fetchResult || typeof code !== 'string' || !/^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$/.test(code)
-        || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(fallback);
+        || typeof sourcePayload !== 'object' || Array.isArray(sourcePayload)) throw new Error(fallback);
+      const payload = options.bindingsResolved
+        ? sourcePayload
+        : Object.fromEntries(
+            Object.entries(sourcePayload).map(([key, value]) => [
+              key,
+              resolveInputDefaultValue(value, runtimeContext),
+            ]),
+          );
       const endpoint = `/api/meta/commands/execute/${encodeURIComponent(code)}`;
       const result = await fetchPromptChoices(fetchResult, endpoint,
         { method: 'post', params: { payload } }, feedback);
