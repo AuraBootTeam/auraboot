@@ -278,6 +278,11 @@ export function renderDetailPageView({
     ? resolveDetailReturnTarget(location.search)
     : null;
   const backPath = `/p/${tableName}${location.search || ''}`;
+  const returnListPath = schema.extension?.returnListPath;
+  const configuredReturnTarget = typeof returnListPath === 'string' &&
+    /^\/p\/(?:c\/)?[\w-]+$/.test(returnListPath)
+    ? `${returnListPath}${location.search}`
+    : null;
   const backIcon = (
     <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -385,6 +390,15 @@ export function renderDetailPageView({
                   >
                     {backIcon}
                   </button>
+                ) : configuredReturnTarget ? (
+                  <Link
+                    to={preservedReturnTarget ?? configuredReturnTarget}
+                    replace
+                    aria-label={resolveTextFallback(t, 'action.back', 'Back')}
+                    className="text-text-3 hover:text-text-2 mt-0.5 shrink-0"
+                  >
+                    {backIcon}
+                  </Link>
                 ) : preserveListContext && (preservedReturnTarget || location.key !== 'default') ? (
                   <button
                     type="button"
@@ -966,7 +980,8 @@ export function renderDetailPageView({
                   >
                     {schema.extension?.showBack !== false && (
                       <Link
-                        to={`/p/${tableName}${location.search}`}
+                        to={configuredReturnTarget ? preservedReturnTarget ?? configuredReturnTarget : backPath}
+                        replace={Boolean(configuredReturnTarget)}
                         className="rounded-control border-border-strong bg-panel text-text-2 hover:bg-hover border px-4 py-2 text-sm font-medium"
                       >
                         {t('action.back')}
