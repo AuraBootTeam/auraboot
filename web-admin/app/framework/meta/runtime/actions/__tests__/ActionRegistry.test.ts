@@ -2232,6 +2232,29 @@ describe('ActionRegistry governed command choices', () => {
   const field = { field: 'connectionPid', type: 'select', required: true,
     dataSource: { type: 'command', commandCode: 'example:connection_options' } };
   const items = [{ value: 'connection-a', label: 'Sandbox' }];
+  it('binds static choice parameters to the selected record before loading options', async () => {
+    const fetchResult = vi.fn().mockResolvedValue({ code: '0', data: {
+      phaseReached: 'completed', data: { items, total: 1 },
+    } });
+    const dialog = (event: Event) => (event as CustomEvent).detail.onCancel();
+    window.addEventListener('dialog:form', dialog);
+    try {
+      await expect(actionRegistry.execute('command.execute', {
+        fetchResult,
+        expressionContext: { record: { pid: 'handover-a' } },
+        args: { command: 'example:confirm', inputFields: [{
+          ...field,
+          dataSource: { ...field.dataSource, payload: {
+            handoverPid: '\${record.pid}',
+            limit: 10,
+          } },
+        }] },
+      })).rejects.toBeInstanceOf(ActionCancelledError);
+      expect(fetchResult).toHaveBeenCalledExactlyOnceWith('/api/meta/commands/execute/example%3Aconnection_options', {
+        method: 'post', params: { payload: { handoverPid: 'handover-a', limit: 10 } },
+      });
+    } finally { window.removeEventListener('dialog:form', dialog); }
+  });
   it('loads complete command choices before a cancellable form without submitting a mutation', async () => {
     const dialog = vi.fn((event: Event) => (event as CustomEvent).detail.onCancel());
     const fetchResult = vi.fn().mockResolvedValue({ code: '0', data: {
