@@ -328,6 +328,32 @@ class ExternalEventIngressServiceTest {
     @Test void explicitKeyWithoutCallerIdRestoresLegacyEventIdentity() throws Exception {
         idlessReplayUsesOriginalIdentity(true);
     }
+    @Test void normalizedIdlessReplayPreservesTheClaimAndReturnsTheGeneratedId() throws Exception {
+        var installed = businessProvider();
+        var normalizer = mock(ExternalIngressNormalizer.class);
+        service.setNormalizer(normalizer);
+        String body = businessBody();
+        String id = "generated-event-id";
+        String key = "explicit-key-1";
+        String hash = codec.sha256("canonical");
+        when(normalizer.supports("erp")).thenReturn(true);
+        when(normalizer.normalize(42L, 9L, "erp", key, body))
+                .thenReturn(body.replace("{\"occurredAt\"", "{\"id\":\"" + id + "\",\"occurredAt\""));
+        when(normalizer.canonical(any())).thenReturn("canonical");
+        when(idempotencyMapper.claim(eq(42L), eq(9L), eq("external-event:erp"), eq(key), eq(hash), any())).thenReturn(0);
+        when(idempotencyMapper.findRequestHash(42L, 9L, "external-event:erp", key)).thenReturn(hash);
+        when(idempotencyMapper.findResponse(42L, 9L, "external-event:erp", key)).thenReturn(
+                new OpenApiIdempotencyMapper.StoredResponse(hash, "completed", 202,
+                        "{\"eventId\":\"" + id + "\",\"accepted\":true}", null, null, null, null));
+        when(installed.verifyAcceptedReplay(eq(principal), eq("erp"), any()))
+                .thenReturn(new InstalledIntegrationService.Acceptance("original-pid", true));
+        assertEquals(java.util.Map.of("eventId", id, "recordPid", "original-pid"),
+                service.accept(principal, "erp", key, body).publicReceipt());
+        verify(installed, never()).accept(any(), anyString(), any());
+        verify(accessor, never()).enqueue(any());
+        verify(idempotencyMapper, never()).complete(anyLong(), anyLong(), anyString(), anyString(), anyString(), anyString());
+    }
+
     private void idlessReplayUsesOriginalIdentity(boolean legacy) throws Exception {
         var installed=businessProvider();String body=businessBody();
         String digest=legacy?codec.sha256(body):new OpenApiProtocolHash(new ObjectMapper(),codec).fingerprint(new ObjectMapper().readTree(body),false);
