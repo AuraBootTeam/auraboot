@@ -68,7 +68,10 @@ public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
     public void pollAndDispatch() {
         // Bound scheduler work; each batch retains its own original lease fence.
         for (int batch = 0; batch < MAX_BATCHES_PER_POLL; batch++) {
-            if (dispatchReadyBatch() < BATCH_SIZE) return;
+            DispatchBatch dispatched = dispatchReadyBatch();
+            // An ordered claim exposes only the head. Once that head is delivered its successor
+            // can be ready immediately, even if the previous batch did not fill all claim slots.
+            if (dispatched.result().claimed() < BATCH_SIZE && !dispatched.advancedOrderedGroup()) return;
         }
     }
 
@@ -98,7 +101,7 @@ public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
         String token = UUID.randomUUID().toString();
         List<OutboxEvent> events = claims.claimTenant(tenant, source, eventTypes.stream().sorted().toList(),
                 limit, LEASE_OWNER, token, Instant.now().plus(LEASE_DURATION));
-        return dispatchClaimed(events, token);
+        return dispatchClaimed(events, token).result();
     }
 
     private void requireContractCode(String value, String name) {
@@ -107,18 +110,21 @@ public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
         }
     }
 
-    private int dispatchReadyBatch() {
+    private DispatchBatch dispatchReadyBatch() {
         String token = UUID.randomUUID().toString();
         // Bypass only the global outbox-plane claim, never downstream consumer business queries.
         List<OutboxEvent> events = MetaContext.runWithoutTenantFilter(() -> claims.claimGlobal(
                 BATCH_SIZE, LEASE_OWNER, token, Instant.now().plus(LEASE_DURATION)));
-        return dispatchClaimed(events, token).claimed();
+        return dispatchClaimed(events, token);
     }
 
-    private DispatchResult dispatchClaimed(List<OutboxEvent> events, String leaseToken) {
+    private record DispatchBatch(DispatchResult result, boolean advancedOrderedGroup) {}
+
+    private DispatchBatch dispatchClaimed(List<OutboxEvent> events, String leaseToken) {
         int delivered = 0;
         int failed = 0;
         int leaseLost = 0;
+        boolean advancedOrderedGroup = false;
         List<String> dead = new ArrayList<>();
         for (OutboxEvent event : events) {
             String previousRequestId = org.slf4j.MDC.get("requestId");
@@ -138,6 +144,7 @@ public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
                     else dispatchReliable(event, leaseToken);
                     if (MetaContext.runWithoutTenantFilter(() -> stateService.markDelivered(event, leaseToken))) {
                         delivered++;
+                        advancedOrderedGroup |= event.getOrderingKey() != null;
                     } else {
                         leaseLost++;
                         log.warn("Outbox event {} finished after its lease fence was lost", event.getEventId());
@@ -166,7 +173,8 @@ public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
                 else org.slf4j.MDC.put("requestId", previousRequestId);
             }
         }
-        return new DispatchResult(events.size(), delivered, failed, leaseLost, dead);
+        return new DispatchBatch(new DispatchResult(events.size(), delivered, failed, leaseLost, dead),
+                advancedOrderedGroup);
     }
 
     private void dispatchReliable(OutboxEvent event, String leaseToken) {
