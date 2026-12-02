@@ -66,16 +66,20 @@ class OutboxCommitPrimaryPostgresIT {
     static class Transactions { }
 
     @BeforeEach void prepareOwnedIsolatedQueue() throws Exception {
-        assertEquals("procurement-scope-gaps", System.getenv("AURA_RUNTIME_NAME"));
+        String runtime = System.getenv("AURA_RUNTIME_NAME");
+        assertTrue("procurement-scope-gaps".equals(runtime) || "mes-operator-stack".equals(runtime),
+                "Test requires an explicitly supported local runtime");
+        boolean mes = "mes-operator-stack".equals(runtime);
         String url = System.getenv("TEST_DATABASE_URL");
         assertNotNull(url); assertTrue(url.startsWith("jdbc:postgresql://"));
         URI target = URI.create(url.substring(5));
         assertEquals("127.0.0.1", target.getHost()); assertTrue(target.getPort() > 0);
-        assertEquals("/enterprise_1", target.getPath());
+        assertEquals(mes ? "/auraquote_3" : "/enterprise_1", target.getPath());
         assertTrue(target.getQuery() == null || "charSet=UTF8".equals(target.getQuery()), "Only the owned runtime charset option is allowed");
         assertTrue(target.getUserInfo() == null, "Credentials must be supplied separately");
         String prefix = System.getenv("OUTBOX_COMMIT_PRIMARY_SCHEMA_PREFIX");
-        assertNotNull(prefix); assertTrue(prefix.matches("it_procurement_commit_[a-f0-9]{16}"));
+        assertNotNull(prefix);
+        assertTrue(prefix.matches(mes ? "it_mes_outbox_[a-f0-9]{16}" : "it_procurement_commit_[a-f0-9]{16}"));
         schema = prefix + "_" + SCHEMAS.incrementAndGet();
         String username = System.getenv("TEST_DATABASE_USERNAME");
         String password = System.getenv("TEST_DATABASE_PASSWORD");
@@ -135,7 +139,7 @@ class OutboxCommitPrimaryPostgresIT {
             public Set<String> subscribedEventTypes() { return Set.of(TYPE); }
             public void consume(IntegrationEventEnvelope event) {
                 assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
-                assertEquals(Long.valueOf(TENANT), MetaContext.getCurrentTenantId());
+                assertEquals(Long.valueOf(event.tenantId()), MetaContext.getCurrentTenantId());
                 assertEquals("integration-runtime", MetaContext.getCurrentUserPid());
                 assertTrue(Thread.currentThread().getName().startsWith("reliable-outbox-"), "Effect cannot run on accepting thread");
                 assertEquals(event.correlationId(), org.slf4j.MDC.get("requestId"));
@@ -178,10 +182,14 @@ class OutboxCommitPrimaryPostgresIT {
     }
 
     private IntegrationEventEnvelope event() {
+        return event("test/" + UUID.randomUUID(), 0, TENANT);
+    }
+
+    private IntegrationEventEnvelope event(String orderingKey, long sequence, long tenant) {
         String id = "commit-primary-" + UUID.randomUUID();
         return new IntegrationEventEnvelope("1.0", id, TYPE, "test.procurement", "test/" + id,
-                Instant.parse("2026-11-12T00:00:00Z"), TENANT, "request-" + id, null,
-                "test/" + id, 0, Map.of("fixtureOnly", true), Map.of());
+                Instant.parse("2026-11-12T00:00:00Z"), tenant, "request-" + id, null,
+                orderingKey, sequence, Map.of("fixtureOnly", true), Map.of());
     }
 
     private double metric(String outcome) {
@@ -196,7 +204,7 @@ class OutboxCommitPrimaryPostgresIT {
     private void assertDelivered(IntegrationEventEnvelope event) {
         assertEquals("delivered", jdbc.queryForObject("SELECT status FROM ab_outbox WHERE event_id=?", String.class, event.eventId()));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM ab_integration_receipt WHERE event_id=? AND status='applied'", Integer.class, event.eventId()));
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dispatch_effect WHERE event_id=? AND tenant_id=?", Integer.class, event.eventId(), TENANT));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dispatch_effect WHERE event_id=? AND tenant_id=?", Integer.class, event.eventId(), event.tenantId()));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM ab_integration_dead_letter", Integer.class));
         assertEquals(0, publicJdbc.queryForObject("SELECT count(*) FROM public.ab_outbox WHERE event_id=?", Integer.class, event.eventId()));
     }
@@ -294,6 +302,67 @@ class OutboxCommitPrimaryPostgresIT {
         assertDelivered(event);
         assertEquals(1, metric("receipt_applied")); assertEquals(1, metric("delivered"));
         assertEquals(2, metric("claimed")); assertEquals(1, metric("commit_dispatch_started"));
+    }
+
+    @Test void orderedHeadBackoffDoesNotBlockAnotherTenantAndRecoveryDrainsItsSuccessor() throws Exception {
+        start(false);
+        var transaction = new TransactionTemplate(transactions);
+        String key = "trace/receipt";
+        var head = event(key, 1, TENANT);
+        var tail = event(key, 2, TENANT);
+        var otherTenant = event(key, 1, TENANT + 1);
+        transaction.executeWithoutResult(status -> {
+            accessor.enqueue(head);
+            accessor.enqueue(tail);
+            accessor.enqueue(otherTenant);
+        });
+        assertEquals(1, jdbc.update("UPDATE ab_outbox SET retry_count=8 WHERE event_id=?", head.eventId()));
+        failNextEffect.set(true);
+        executor.submit(worker::pollAndDispatch).get(10, TimeUnit.SECONDS);
+
+        assertDelivered(otherTenant);
+        assertEquals(9, jdbc.queryForObject("SELECT retry_count FROM ab_outbox WHERE event_id=?", Integer.class, head.eventId()));
+        assertEquals("pending", jdbc.queryForObject("SELECT status FROM ab_outbox WHERE event_id=?", String.class, tail.eventId()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM dispatch_effect WHERE tenant_id=?", Integer.class, TENANT));
+        assertTrue(jdbc.queryForObject("SELECT next_retry_at>now() FROM ab_outbox WHERE event_id=?", Boolean.class, head.eventId()));
+        assertEquals(1, jdbc.update("UPDATE ab_outbox SET next_retry_at=clock_timestamp()-interval '1 second' "
+                + "WHERE event_id=? AND status='pending'", head.eventId()));
+        executor.submit(worker::pollAndDispatch).get(10, TimeUnit.SECONDS);
+
+        assertDelivered(head);
+        assertDelivered(tail);
+        assertEquals(List.of(head.eventId(), tail.eventId()), jdbc.queryForList(
+                "SELECT event_id FROM ab_outbox WHERE tenant_id=? ORDER BY delivered_at, id", String.class, TENANT));
+        transaction.executeWithoutResult(status -> assertFalse(accessor.enqueueIdempotent(tail)));
+        executor.submit(worker::pollAndDispatch).get(10, TimeUnit.SECONDS);
+        assertDelivered(tail);
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dispatch_effect", Integer.class));
+    }
+
+    @Test void expiredOrderedLeaseIsReclaimedBeforeItsSuccessorAndRejectsTheOldToken() throws Exception {
+        start(false);
+        var head = event("trace/receipt", 1, TENANT);
+        var tail = event("trace/receipt", 2, TENANT);
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            accessor.enqueue(head);
+            accessor.enqueue(tail);
+        });
+        var claims = context.getBean(ReliableIntegrationClaimService.class);
+        var abandoned = claims.claimGlobal(1, "simulated-crashed-worker", "abandoned", Instant.now().plusSeconds(60));
+        assertEquals(List.of(head.eventId()), abandoned.stream().map(item -> item.getEventId()).toList());
+        executor.submit(worker::pollAndDispatch).get(10, TimeUnit.SECONDS);
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM dispatch_effect", Integer.class));
+        assertEquals(1, jdbc.update("UPDATE ab_outbox SET lease_until=clock_timestamp()-interval '1 second' "
+                + "WHERE event_id=? AND lease_token='abandoned'", head.eventId()));
+
+        executor.submit(worker::pollAndDispatch).get(10, TimeUnit.SECONDS);
+
+        assertDelivered(head);
+        assertDelivered(tail);
+        assertEquals(1, jdbc.queryForObject("SELECT retry_count FROM ab_outbox WHERE event_id=?", Integer.class, head.eventId()));
+        assertEquals(List.of(head.eventId(), tail.eventId()), jdbc.queryForList(
+                "SELECT event_id FROM ab_outbox ORDER BY delivered_at, id", String.class));
+        assertFalse(context.getBean(ReliableIntegrationStateService.class).markDelivered(abandoned.getFirst(), "abandoned"));
     }
 
     @Test void saturatedSignalLeavesCommittedWorkForRecovery() throws Exception {
