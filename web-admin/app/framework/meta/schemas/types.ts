@@ -609,7 +609,7 @@ export type ActionDef =
       to: string;
       command?: string;
       hardReload?: boolean;
-      presentation?: { mode: 'modal'; width?: number };
+      presentation?: { mode: 'modal'; width?: number; preserveParent?: boolean };
     }
   | { type: 'builtin'; name: string }
   | {

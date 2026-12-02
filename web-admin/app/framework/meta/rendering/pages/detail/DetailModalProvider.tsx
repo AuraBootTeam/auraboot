@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -36,7 +37,7 @@ import {
 const DynamicPageRenderer = lazy(() => import('../DynamicPageRenderer'));
 export const DETAIL_MODAL_QUERY = 'detailModal';
 type SourceRefresh = () => void | Promise<void>;
-type OpenDetailModal = (target: DetailModalTarget, onClose?: SourceRefresh) => void;
+type OpenDetailModal = (target: DetailModalTarget, onClose?: SourceRefresh, preserveParent?: boolean) => void;
 const DetailModalContext = createContext<OpenDetailModal | null>(null);
 export function useDetailModal() {
   return useContext(DetailModalContext);
@@ -70,6 +71,17 @@ export function DetailModalProvider({ children }: { children: ReactNode }) {
   const previousModal = useRef<{ scope: string; source: string } | null>(null);
   const sequence = useRef(0);
   const restoreSequence = useRef(0);
+  const [child, setChild] = useState<{ owner: string; target: DetailModalTarget; focus: HTMLElement | null } | null>(null);
+  const parentKey = value ? `${scope}:${source}:${value}` : '';
+  const childTarget = child?.owner === parentKey ? child?.target : null;
+  useEffect(() => {
+    setChild(current => current && current.owner === parentKey ? current : null);
+  }, [parentKey]);
+  const closeChild = useCallback(() => {
+    const opener = child?.focus;
+    setChild(null);
+    window.requestAnimationFrame(() => { if (opener?.isConnected) opener.focus({ preventScroll: true }); });
+  }, [child?.focus]);
   const currentLocation = useRef({ scope, source, value });
   currentLocation.current = { scope, source, value };
   const [sourceRefresh, setSourceRefresh] = useState<{
@@ -82,7 +94,15 @@ export function DetailModalProvider({ children }: { children: ReactNode }) {
       ? sourceRefresh.version
       : 0;
   const open = useCallback<OpenDetailModal>(
-    (target, onClose) => {
+    (target, onClose, preserveParent) => {
+      if (preserveParent && parentKey) {
+        setChild({
+          owner: parentKey,
+          target: resolveDetailModalTarget(new URL(target.path, 'http://detail-modal.invalid').pathname, target.width),
+          focus: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+        });
+        return;
+      }
       const targetValue = new URL(target.path, 'http://detail-modal.invalid').pathname;
       // Revalidate the caller as well as the URL-restoration path.
       resolveDetailModalTarget(targetValue, target.width);
@@ -124,6 +144,7 @@ export function DetailModalProvider({ children }: { children: ReactNode }) {
       location.hash,
       location.state,
       navigate,
+      parentKey,
       scope,
       source,
       value,
@@ -253,7 +274,10 @@ export function DetailModalProvider({ children }: { children: ReactNode }) {
         {children}
       </DetailSourceRefreshContext.Provider>
       {mounted && value ? (
-        <DetailModal key={`${scope}:${source}:${value}`} target={target} onClose={close} />
+        <DetailModal key={parentKey} target={target} onClose={close} covered={Boolean(childTarget)} />
+      ) : null}
+      {mounted && childTarget ? (
+        <DetailModal key={childTarget.path} target={childTarget} onClose={closeChild} nested />
       ) : null}
     </DetailModalContext.Provider>
   );
@@ -269,9 +293,13 @@ interface DetailLoaderData {
 function DetailModal({
   target,
   onClose,
+  covered = false,
+  nested = false,
 }: {
   target: DetailModalTarget | null;
   onClose: () => void;
+  covered?: boolean;
+  nested?: boolean;
 }) {
   const { t, locale } = useI18n();
   const closeLabel = t('common.close', undefined, locale.startsWith('zh') ? '关闭' : 'Close');
@@ -282,18 +310,19 @@ function DetailModal({
   );
   const [recordTitle, setTitle] = useState<string | null>(null);
   const title = recordTitle || genericTitle;
+  const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const [footerTarget, setFooterTarget] = useState<HTMLDivElement | null>(null);
-  useModalFocusTrap(true, ref, onClose, undefined, false);
+  useModalFocusTrap(!covered, ref, onClose, undefined, false);
   useLayoutEffect(() => {
     const controller = new AbortController();
-    const unregister = registerFormDialogScope(controller.signal, 1);
+    const unregister = registerFormDialogScope(controller.signal, nested ? 2 : 1);
     return () => {
       controller.abort();
       unregister();
       cancelCurrentFormDialog();
     };
-  }, []);
+  }, [nested]);
   const { load, state, data } = useFetcher<DetailLoaderData>();
   const path = target?.path;
   useEffect(() => {
@@ -305,7 +334,8 @@ function DetailModal({
   const failed = matches && Boolean(data?.loadError);
   return createPortal(
     <div
-      className="aura-dialog-presentation fixed inset-0 z-[55] flex items-center justify-center"
+      className={`aura-dialog-presentation fixed inset-0 flex items-center justify-center ${nested ? 'z-[56]' : 'z-[55]'}${covered ? ' invisible' : ''}`}
+      aria-hidden={covered || undefined}
       data-testid="detail-modal"
     >
       <div
@@ -317,14 +347,14 @@ function DetailModal({
         ref={ref}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="detail-modal-title"
+        aria-labelledby={titleId}
         tabIndex={-1}
         className="aura-dialog-presentation__panel border-border bg-panel relative flex min-h-0 flex-col overflow-hidden border"
         style={{ '--dialog-width': `${target?.width ?? 900}px` } as React.CSSProperties}
       >
         <div className="aura-dialog-presentation__header border-border flex shrink-0 items-center justify-between gap-4 border-b">
           <h2
-            id="detail-modal-title"
+            id={titleId}
             className="text-text min-w-0 text-lg font-semibold break-words"
           >
             {title}
@@ -340,7 +370,7 @@ function DetailModal({
           </button>
         </div>
         <div
-          className="aura-dialog-presentation__body min-h-0 flex-1 overflow-y-auto"
+          className="aura-dialog-presentation__body aura-dialog-scroll min-h-0 flex-1 overflow-y-auto"
           data-testid="detail-modal-body"
           data-record-pid={target?.recordPid}
         >

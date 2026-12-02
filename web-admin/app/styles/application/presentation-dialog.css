@@ -27,6 +27,17 @@
 .aura-dialog-presentation__body {
   padding: var(--dialog-body-padding, 22px 24px);
 }
+.aura-dialog-scroll {
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-text-3, #8796a6) transparent;
+}
+.aura-dialog-scroll .aura-tab-strip {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background-color: var(--color-panel, #fff);
+}
 .aura-dialog-presentation__footer {
   align-items: center;
   gap: var(--dialog-footer-gap, 9px);

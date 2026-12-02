@@ -37,6 +37,11 @@ vi.mock('../../DynamicPageRenderer', () => ({
       <div data-testid="detail-identity">
         {identity}
         {recordPid === 'A' && (
+          <>
+          <input aria-label="History position" defaultValue="page 1" />
+          <button onClick={() => open?.(resolveDetailModalTarget('/p/anc_alert/view/B'), undefined, true)}>
+            Open submission
+          </button>
           <button
             onClick={() =>
               open?.(resolveDetailModalTarget('/p/anc_alert/view/B'), navigation.replacementClosed)
@@ -44,6 +49,7 @@ vi.mock('../../DynamicPageRenderer', () => ({
           >
             View B
           </button>
+          </>
         )}
       </div>
     );
@@ -484,4 +490,24 @@ it('keeps the first live source callback and focus owner when a modal itself ope
   await waitFor(() => expect(opener).toHaveFocus());
   expect(navigation.replacementClosed).not.toHaveBeenCalled();
   expect(router.state.location.search).toBe('?status=new');
+});
+
+it('keeps history mounted and restores its scroll, local state and opener after a nested detail', async () => {
+  const { view } = mount('/source', allowed);
+  fireEvent.click(view.getByText('Open A'));
+  const opener = await view.findByText('Open submission');
+  const field = view.getByRole('textbox', { name: 'History position' });
+  fireEvent.change(field, { target: { value: 'page 3' } });
+  const body = view.getByTestId('detail-modal-body');
+  body.scrollTop = 175;
+  opener.focus();
+  fireEvent.click(opener);
+  await view.findByText('anc_alert:B');
+  expect(view.getAllByRole('dialog')).toHaveLength(1);
+  fireEvent.click(view.getByRole('button', { name: 'Close' }));
+  await nextFrame();
+  expect(view.getByRole('textbox', { name: 'History position' })).toHaveValue('page 3');
+  expect(view.getByTestId('detail-modal-body')).toBe(body);
+  expect(body.scrollTop).toBe(175);
+  expect(document.activeElement).toBe(opener);
 });
