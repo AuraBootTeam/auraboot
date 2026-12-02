@@ -189,6 +189,9 @@ apply from: rootProject.file('gradle/platform-testing.gradle')
 apply from: rootProject.file('gradle/platform-app-test-dependencies.gradle')
 
 tasks.withType(Test).configureEach {
+    // These application tests validate HTTP behavior on workers with bounded RLIMIT_MEMLOCK.
+    // Reactor Netty's portable selector avoids host-dependent io_uring ring allocations.
+    systemProperty 'reactor.netty.native', 'false'
     // Bound framework/static test state over the complete application suite.
     // Gradle preserves every class/result and disposes each completed worker;
     // maxParallelForks and the original admitted heap remain unchanged.
