@@ -523,6 +523,49 @@ class ProcurementReceiptCommandScopeTest {
         verify(data, never()).getById("pr_asn_common", "notice");
     }
 
+    @Test void materialNoticeCanOnlyAdvanceTheLinesProvenByTheDeliveredInventoryFact() {
+        installMaterialAsn("line", 3);
+        effect = event -> {
+            advanceCounter();
+            assertThat(accessor.compareAndSet(31, "pr_asn_common", "notice", "row_version", 6, Map.of(
+                    "pr_asn_received_qty", 3, "pr_asn_status", "in_transit", "pr_asn_material_received", "{\"line\":3}")))
+                    .isTrue();
+            confirmSource();
+        };
+        deliver(asnEvent());
+        verify(data).compareAndSet("pr_asn_common", "notice", "row_version", 6L, Map.of(
+                "pr_asn_received_qty", new BigDecimal("3"), "pr_asn_status", "in_transit",
+                "pr_asn_material_received", "{\"line\":3}"));
+    }
+
+    @Test void materialNoticeRejectsQuantityFromAnotherMaterialEvenWithCorrectHeaderTotal() {
+        installMaterialAsn("line", 3);
+        effect = event -> {
+            advanceCounter();
+            accessor.compareAndSet(31, "pr_asn_common", "notice", "row_version", 6, Map.of(
+                    "pr_asn_received_qty", 3, "pr_asn_status", "in_transit",
+                    "pr_asn_material_received", "{\"line\":2,\"other\":1}"));
+        };
+        assertThatThrownBy(() -> deliver(asnEvent())).isInstanceOf(SecurityException.class);
+        installMaterialAsn("line", 2);
+        effect = event -> {
+            advanceCounter();
+            accessor.compareAndSet(31, "pr_asn_common", "notice", "row_version", 6, Map.of(
+                    "pr_asn_received_qty", 3, "pr_asn_status", "in_transit", "pr_asn_material_received", "{\"line\":3}"));
+        };
+        assertThatThrownBy(() -> deliver(asnEvent())).isInstanceOf(SecurityException.class);
+        verify(data, never()).compareAndSet(eq("pr_asn_common"), anyString(), anyString(), any(), anyMap());
+    }
+
+    private void installMaterialAsn(String line, int quantity) {
+        installAsnRows("notice", 0, 4);
+        when(data.getById("pr_asn_common", "notice")).thenReturn(Map.of(
+                "pid", "notice", "tenant_id", 31L, "row_version", 6, "pr_asn_status", "in_transit",
+                "pr_asn_po_id", "order", "pr_asn_supplier_id", "supplier", "pr_asn_total_qty", 8,
+                "pr_asn_received_qty", 0, "pr_asn_po_version", 4,
+                "pr_asn_material_plan", "{\"" + line + "\":" + quantity + ",\"other\":" + (8 - quantity) + "}"));
+    }
+
     @Test void asnWriteRequiresAllCountersAndRejectsFalseQuantityStatusAndStaleVersions() {
         installAsnRows("notice", 0, 4);
         effect = event -> advanceNotice("notice", 6, 3, "in_transit");
