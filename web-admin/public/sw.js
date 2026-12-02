@@ -13,19 +13,19 @@
  *    reconnect (create_key idempotency + version CAS per plugins#779).
  */
 
-const CACHE_NAME = 'auraboot-v3';
+const CACHE_NAME = 'auraboot-v4';
 const OUTBOX_CACHE = 'pda-offline-outbox';
 const STATIC_ASSETS = ['/manifest.json', '/favicon.ico'];
 
 // PDA H5 shells (WMS D3): network-first navigation with cache fallback so a
 // previously visited PDA page keeps rendering offline.
-const PDA_SHELL_ROUTES = [
-  '/inventory/pda-tasks',
-  '/inventory/pda-receive',
-  '/inventory/pda-putaway',
-  '/inventory/pda-pick',
-  '/inventory/pda-stockcheck',
-];
+const PDA_SHELL_ROUTES = {
+  '/inventory/pda-tasks': 'PDA 作业',
+  '/inventory/pda-receive': 'PDA 收货',
+  '/inventory/pda-putaway': 'PDA 上架',
+  '/inventory/pda-pick': 'PDA 拣选',
+  '/inventory/pda-stockcheck': 'PDA 盲盘',
+};
 
 // Offline capture: PDA command POSTs (incl. the offline enqueue itself) that
 // fail at the network level are stashed verbatim; the page executor turns each
@@ -62,22 +62,24 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.includes('/ws') || url.pathname.includes('/stream')) return;
   if (url.origin !== self.location.origin) return;
 
-  // PDA shell navigations: network-first, cache fallback (D3 offline reach)
-  if (
-    request.method === 'GET' &&
-    request.mode === 'navigate' &&
-    PDA_SHELL_ROUTES.some((p) => url.pathname === p || url.pathname.startsWith(p + '/'))
-  ) {
+  const pdaRoute = Object.keys(PDA_SHELL_ROUTES).find(
+    (route) => url.pathname === route || url.pathname.startsWith(route + '/'),
+  );
+  if (request.method === 'GET' && request.mode === 'navigate' && pdaRoute) {
     event.respondWith(
       fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+        .then(async (response) => {
+          if (response.ok && !response.redirected) {
+            try {
+              const cache = await caches.open(CACHE_NAME);
+              await cache.put(pdaRoute, pdaOfflineResponse(pdaRoute));
+            } catch (error) {
+              console.warn('[sw] could not persist the PDA recovery screen', error);
+            }
           }
           return response;
         })
-        .catch(() => caches.match(request).then((cached) => cached || offlineResponse())),
+        .catch(async () => (await (await caches.open(CACHE_NAME)).match(pdaRoute)) || offlineResponse()),
     );
     return;
   }
@@ -176,6 +178,40 @@ function shouldCache(pathname) {
     pathname.endsWith('.svg') ||
     pathname.endsWith('.woff2')
   );
+}
+
+function pdaOfflineResponse(route) {
+  const title = PDA_SHELL_ROUTES[route];
+  const document = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} · 离线</title>
+<style>
+:root{color-scheme:light;--ink:#172334;--muted:#405269;--brand:#1456a1;--line:#ced9e6;--canvas:#f2f6fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+main{margin:clamp(1rem,6vw,3rem) auto;max-width:31rem;padding:1.5rem;background:#fff;border:1px solid var(--line);border-radius:.85rem;width:calc(100% - 2rem)}
+h1{margin:0 0 .65rem;font-size:1.65rem;line-height:1.25}
+p{color:var(--muted);margin:0 0 1.2rem}
+[role=status]{color:var(--ink);font-weight:650}
+a{display:block;text-align:center;padding:.7rem 1rem;background:var(--brand);color:#fff;border-radius:.45rem;text-decoration:none;font-weight:650}
+a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+</style>
+</head>
+<body>
+<main data-testid="pda-offline-shell">
+<h1>${title}</h1>
+<p role="status">当前离线</p>
+<p>联网后重新打开作业页。已入队的作业会在重连后继续提交。</p>
+<a href="${route}">重新连接</a>
+</main>
+</body>
+</html>`;
+  return new Response(document, {
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
 }
 
 function offlineResponse() {
