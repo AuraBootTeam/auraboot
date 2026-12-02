@@ -2,6 +2,7 @@ package com.auraboot.framework.plugin.pf4j;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.exception.MetaRecordNotFoundException;
+import com.auraboot.framework.meta.service.DataPermissionEngine;
 import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.meta.service.impl.pipeline.CommandAuthorizationVerdict;
 import com.auraboot.framework.meta.service.impl.pipeline.CommandPipelineContext;
@@ -40,6 +41,7 @@ class CommandRecordActionScopeAccessorFactoryTest {
     private final ApplicationContext beans = mock(ApplicationContext.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final DynamicDataService data = mock(DynamicDataService.class);
+    private final DataPermissionEngine rowPermissions = mock(DataPermissionEngine.class);
     private final PermissionFacade permissions = mock(PermissionFacade.class);
     private final DataScopeEvaluator scopes = mock(DataScopeEvaluator.class);
     private final RecordShareService shares = mock(RecordShareService.class);
@@ -59,11 +61,13 @@ class CommandRecordActionScopeAccessorFactoryTest {
         factory = new CommandRecordActionScopeAccessorFactory(beans, transactions, sessions);
         when(beans.getBean(DynamicDataService.class)).thenReturn(data);
         when(beans.getBean(PermissionFacade.class)).thenReturn(permissions);
+        when(beans.getBean(DataPermissionEngine.class)).thenReturn(rowPermissions);
         when(beans.getBean(DataScopeEvaluator.class)).thenReturn(scopes);
         when(beans.getBean(RecordShareService.class)).thenReturn(shares);
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         row = new HashMap<>(Map.of("pid", "parent-1", "tenant_id", 7L, "deleted_flag", false));
         when(data.getById("parent", "parent-1")).thenAnswer(call -> row);
+        when(rowPermissions.canAccessRecord(7L, "parent", 20L, row)).thenReturn(true);
         when(permissions.canOperate(30L, "parent", "read", row)).thenReturn(PermissionResult.allow(List.of()));
         when(scopes.evaluate(30L, "parent", "update", row)).thenReturn(step(EvaluationVerdict.DENY));
     }
@@ -93,6 +97,21 @@ class CommandRecordActionScopeAccessorFactoryTest {
                 && t.getIsolationLevel()==TransactionDefinition.ISOLATION_REPEATABLE_READ
                 && t.getPropagationBehavior()==TransactionDefinition.PROPAGATION_REQUIRES_NEW));
     }
+    @Test void scopedReferenceCannotUseTheCommandGradeToBypassActorRowPolicies() {
+        when(rowPermissions.canAccessRecord(7L, "parent", 20L, row)).thenAnswer(call -> {
+            assertFalse(MetaContext.hasCommandPermitScope());
+            return false;
+        });
+        try (var scope = factory.forInvocation(context)) {
+            MetaContext.runWithCommandPermitScope("ALL", () -> {
+                assertFalse(scope.accessor().permits("parent", "parent-1", "read"));
+                assertFalse(scope.accessor().permits("parent", "parent-1", "update"));
+                assertEquals("ALL", MetaContext.getCommandPermitScope());
+            });
+        }
+        verify(scopes, never()).evaluate(30L, "parent", "update", row);
+    }
+
     @Test void exactActionSharingIsRecheckedOnEveryCallAndDoesNotBecomeReadAuthority() {
         try(var scope = factory.forInvocation(context)) {
             when(shares.isSharedByPid(7L,"parent","parent-1",30L,"actor","read")).thenReturn(true);

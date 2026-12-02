@@ -2,6 +2,7 @@ package com.auraboot.framework.plugin.pf4j;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.exception.MetaRecordNotFoundException;
+import com.auraboot.framework.meta.service.DataPermissionEngine;
 import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.meta.service.impl.pipeline.CommandPipelineContext;
 import com.auraboot.framework.permission.service.PermissionFacade;
@@ -111,6 +112,11 @@ public class CommandRecordActionScopeAccessorFactory {
         if (!(tenant instanceof Number id) || !Objects.equals(id.longValue(), actor.tenant())) return false;
         var read = beans.getBean(PermissionFacade.class).canOperate(actor.memberId(), model, "read", record);
         if (read == null || !read.granted()) return false;
+        // The internal exact-row load supplies the host's authorization input. It does
+        // not replace the actor's row policies for the referenced warehouse or record.
+        boolean actorCanRead = MetaContext.runWithoutCommandPermit(() -> beans.getBean(DataPermissionEngine.class)
+                .canAccessRecord(actor.tenant(), model, actor.userId(), record));
+        if (!actorCanRead) return false;
         return "read".equals(action) || CommandRecordActionScopePolicy.permits(beans, actor.tenant(), actor.memberId(),
                 actor.userPid(), model, pid, action, record);
     }
