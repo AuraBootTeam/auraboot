@@ -24,6 +24,7 @@ interface ListPageRuntimeInput {
   filters: Record<string, any>;
   tableBlock: any;
   listUrlWritesEnabledRef: React.RefObject<boolean>;
+  keywordRef: React.RefObject<string>;
   searchParams: URLSearchParams;
   tableName: string;
   urlViewPid: string | null;
@@ -57,6 +58,7 @@ export function useListPageRuntime({
   filters,
   tableBlock,
   listUrlWritesEnabledRef,
+  keywordRef,
   searchParams,
   tableName,
   urlViewPid,
@@ -109,11 +111,16 @@ export function useListPageRuntime({
 
   const appendListSearch = useCallback(
     (path: string) => {
-      const query = searchParams.toString();
+      const params = new URLSearchParams(searchParams);
+      // Results can already reflect the search while its debounced URL write is pending.
+      const keyword = keywordRef.current.trim();
+      if (keyword) params.set('keyword', keyword);
+      else params.delete('keyword');
+      const query = params.toString();
       if (!query) return path;
       return `${path}${path.includes('?') ? '&' : '?'}${query}`;
     },
-    [searchParams],
+    [keywordRef, searchParams],
   );
 
   const navigateToRecordView = useCallback(

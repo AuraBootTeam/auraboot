@@ -275,7 +275,7 @@ export const DateRange = forwardRef<HTMLDivElement, DateRangeProps>(
             className={clsx(styles, 'pointer-events-none flex items-center justify-between gap-2 tabular-nums',
               'focus-within:shadow-focus', disabledValue && 'opacity-50')}
           >
-            <span aria-hidden="true" className={value ? undefined : 'text-text-3'}>{value || displayFormat}</span>
+            <span aria-hidden="true" className={clsx('whitespace-nowrap', !value && 'text-text-3')}>{value || displayFormat}</span>
             <CalendarDays aria-hidden="true" size={14} />
             {input}
           </div>

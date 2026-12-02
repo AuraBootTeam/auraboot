@@ -672,6 +672,46 @@ describe('FormDialog choice fields', () => {
 });
 
 describe('FormDialog calendar and instant fields', () => {
+  it('commits the opened date and time editor only after confirmation and preserves seconds', () => {
+    const onSubmit = vi.fn();
+    renderDialog({
+      fields: [{
+        field: 'cutoffAt', label: '报价截止时间', type: 'datetime',
+        required: true, props: { confirmDateTime: true, precision: 'second' },
+      }],
+      defaults: {},
+      onSubmit,
+    });
+    const field = screen.getByTestId('form-dialog-field-cutoffAt');
+    const submit = screen.getByTestId('form-dialog-submit');
+    fireEvent.click(field);
+    expect(field).toHaveAttribute('aria-expanded', 'true');
+    expect(submit).toBeDisabled();
+    const calendar = screen.getByRole('region', { name: '从日历选择日期' });
+    const date = `${calendar.getAttribute('data-month')}-15`;
+    const confirm = screen.getByTestId('form-dialog-date-confirm-cutoffAt');
+    const hour = () => screen.getByRole('combobox', { name: '时' });
+    const minute = () => screen.getByRole('combobox', { name: '分' });
+    const second = () => screen.getByRole('combobox', { name: '秒' });
+    const day = screen.getByRole('button', { name: date, exact: true });
+    fireEvent.click(day);
+    expect(day).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(hour(), { target: { value: '16' } });
+    fireEvent.change(minute(), { target: { value: '17' } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(second(), { target: { value: '18' } });
+    fireEvent.click(confirm);
+    expect(field).toHaveTextContent(`${date} 16:17:18`);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.click(field);
+    fireEvent.change(hour(), { target: { value: '19' } });
+    fireEvent.click(screen.getByRole('button', { name: '取消选择' }));
+    expect(field).toHaveTextContent(`${date} 16:17:18`);
+    fireEvent.click(submit);
+    expect(onSubmit).toHaveBeenCalledWith({ cutoffAt: new Date(`${date}T16:17:18`).toISOString() });
+  });
+
   it('submits a calendar day unchanged and converts a selected local time into an instant', () => {
     const onSubmit = vi.fn();
     renderDialog({

@@ -106,10 +106,12 @@ export function resolveTemporalFormat(
   return formats?.[type] || DEFAULT_DATE_TIME_FORMATS[type];
 }
 
-/** Convert a minute-precision wall time in an explicit zone; gaps reject and folds choose the earlier instant. */
+/** Convert a wall time in an explicit zone; gaps reject and folds choose the earlier instant. */
 export function parseDateTimeInTimezone(value: string, timeZone: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return '';
-  const wall = Date.parse(`${value}:00Z`);
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::([0-5]\d))?$/.exec(value);
+  if (!match) return '';
+  const [, minute, seconds = '00'] = match;
+  const wall = Date.parse(`${minute}:00Z`);
   if (!Number.isFinite(wall)) return '';
   const offsets = new Set<number>();
   for (let hour = -36; hour <= 36; hour += 6) {
@@ -118,6 +120,6 @@ export function parseDateTimeInTimezone(value: string, timeZone: string): string
     offsets.add(Date.parse(`${rendered}:00Z`) - sample);
   }
   const candidates = [...offsets].map((offset) => wall - offset)
-    .filter((instant) => formatInTimezone(instant, 'YYYY-MM-DDTHH:mm', timeZone) === value);
-  return candidates.length ? new Date(Math.min(...candidates)).toISOString() : '';
+    .filter((instant) => formatInTimezone(instant, 'YYYY-MM-DDTHH:mm', timeZone) === minute);
+  return candidates.length ? new Date(Math.min(...candidates) + Number(seconds) * 1000).toISOString() : '';
 }

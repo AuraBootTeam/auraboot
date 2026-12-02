@@ -7,6 +7,17 @@
     "zh-CN": "所选时间在当前时区不存在，请重新选择。",
     "en-US": "This time does not exist in the current time zone. Choose another time."
   },
+  "dateTimeRequired": { "zh-CN": "必填", "en-US": "Required" },
+  "dateTimeChooseDate": { "zh-CN": "从日历选择日期", "en-US": "Choose a date from the calendar" },
+  "dateTimePreviousMonth": { "zh-CN": "上个月", "en-US": "Previous month" },
+  "dateTimeNextMonth": { "zh-CN": "下个月", "en-US": "Next month" },
+  "dateTimeHour": { "zh-CN": "时", "en-US": "Hour" },
+  "dateTimeMinute": { "zh-CN": "分", "en-US": "Minute" },
+  "dateTimeSecond": { "zh-CN": "秒", "en-US": "Second" },
+  "dateTimeTime": { "zh-CN": "时间（24 小时制）", "en-US": "Time (24-hour)" },
+  "dateTimeClear": { "zh-CN": "清空时间", "en-US": "Clear date and time" },
+  "dateTimeCancel": { "zh-CN": "取消选择", "en-US": "Cancel selection" },
+  "dateTimeConfirm": { "zh-CN": "确定", "en-US": "Confirm selection" },
   "invalidAddress": {
     "zh-CN": "请补齐地址信息，并检查地区名称和详细地址长度。",
     "en-US": "Complete the address and check the region names and street-address length."
