@@ -8,12 +8,28 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 租户成员数据访问层
  */
 @Mapper
 public interface TenantMemberMapper extends BaseMapper<TenantMember> {
+
+    /** Read the work contact only when both records hold the same tenant-bound linkage. */
+    @Select("""
+            SELECT e.org_emp_name AS name, e.org_emp_phone AS phone
+            FROM ab_tenant_member m
+            JOIN mt_org_employee e ON e.id = m.employee_id
+              AND e.tenant_id = m.tenant_id AND e.org_emp_member_id = m.pid
+            WHERE m.tenant_id = #{tenantId} AND m.user_id = #{userId}
+              AND m.id = #{memberId} AND m.deleted_flag = FALSE AND m.status = 'active'
+              AND e.deleted_flag = FALSE
+            """)
+    Map<String, Object> findLinkedPersonnelWorkContact(
+            @Param("tenantId") Long tenantId, @Param("userId") Long userId,
+            @Param("memberId") Long memberId);
+
 
     /**
      * 根据租户ID查询成员列表

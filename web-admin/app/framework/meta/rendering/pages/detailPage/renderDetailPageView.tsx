@@ -616,7 +616,7 @@ export function renderDetailPageView({
                       ? 'print-hide border-border overflow-x-auto border-b px-4'
                       : workspace || standardDetail
                         ? 'print-hide border-border mb-4 overflow-x-auto border-b'
-                        : 'print-hide border-border overflow-x-auto border-b px-6'
+                        : 'print-hide border-border overflow-x-auto overflow-y-hidden border-b px-6'
                   }
                   data-print="hide"
                 >
