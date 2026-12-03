@@ -4,6 +4,11 @@ Platform built-in organization management: departments, positions, employees, me
 
 ## Web organization workspace
 
+The [interactive design reference](design/index.html) uses demonstration data and
+simulates account commands in the browser. Use it for component order, interaction
+and status vocabulary. The released desktop workspace uses the shared admin
+width and design tokens.
+
 - Organization Directory keeps departments, job positions, and roster assignment
   together. On wide screens, the department tree and roster use the full admin
   content area. On narrow screens, the department picker sits above the roster.

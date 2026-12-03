@@ -49,6 +49,12 @@ export interface PageExtensionConfig {
   workspaceShell?: WorkspaceShellConfig;
   detailHeaderLayout?: LayoutConfig;
   detailBodyOrder?: 'schema';
+  listCreateDialog?: {
+    buttonCode: string;
+    pageKey: string;
+    command: string;
+    description?: LocalizedText;
+  };
 }
 
 // Layout 配置
@@ -608,6 +614,8 @@ export interface ButtonConfig {
   danger?: boolean;
   variant?: 'default' | 'primary' | 'danger';
   icon?: string;
+  /** Show the configured icon on a pinned list toolbar button. */
+  showIcon?: boolean;
   /**
    * Row actions only — render this button inline in the action column instead of
    * collapsing it into the "⋮" overflow menu. At most 3 buttons are laid out

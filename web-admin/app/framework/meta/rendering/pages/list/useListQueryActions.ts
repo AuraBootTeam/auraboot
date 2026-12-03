@@ -186,6 +186,7 @@ export function useListQueryActions(
   // to avoid temporal dead zone ("Cannot access 'handleAction' before initialization").
   const {
     handleAction,
+    executeCommand,
     error: actionError,
     setError: setActionError,
   } = useActionHandler({
@@ -740,6 +741,7 @@ export function useListQueryActions(
 
   return {
     handleAction,
+    executeCommand,
     actionError,
     setActionError,
     handleTabChange,

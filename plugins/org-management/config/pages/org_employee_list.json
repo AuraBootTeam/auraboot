@@ -6,6 +6,17 @@
   "description": "Employee list with status tabs and CRUD",
   "kind": "list",
   "schemaVersion": 4,
+  "extension": {
+    "listCreateDialog": {
+      "buttonCode": "create",
+      "pageKey": "org_employee_form",
+      "command": "org:create_employee",
+      "description": {
+        "zh-CN": "保存后生成工号。需要登录时，可在人员档案中开通账号。",
+        "en": "The employee code is generated on save. Open a login account from the personnel record when needed."
+      }
+    }
+  },
   "layout": {
     "type": "grid",
     "cols": 12
@@ -77,6 +88,7 @@
           "code": "create",
           "primary": true,
           "icon": "Plus",
+          "showIcon": true,
           "label": {
             "zh-CN": "新建人员",
             "en": "New personnel"

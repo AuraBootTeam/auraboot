@@ -1,7 +1,7 @@
 import { getLocalizedText } from '~/utils/i18n';
 // web-admin/app/framework/meta/runtime/reference-create/ReferenceCreateDialog.tsx
 import React, { useState } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '~/ui/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/ui/ui/dialog';
 import { useDslForm } from '~/framework/meta/hooks/useDslForm';
 import { DslFormRenderer } from '~/framework/meta/rendering/DslFormRenderer';
 import { useI18n } from '~/contexts/I18nContext';
@@ -30,6 +30,9 @@ export interface ReferenceCreateDialogProps {
   createPageKey?: string;
   /** create command code, e.g. "customer:create" */
   createCommand: string;
+  dialogTitle?: string;
+  dialogDescription?: string;
+  dialogClassName?: string;
   /** display field used to compute the selected option label */
   displayField?: string;
   /** initial values copied from the parent form into the quick-create form */
@@ -52,6 +55,9 @@ export function ReferenceCreateDialog({
   targetModel,
   createPageKey,
   createCommand,
+  dialogTitle,
+  dialogDescription,
+  dialogClassName,
   displayField,
   initialValues,
   executeCommand,
@@ -104,12 +110,13 @@ export function ReferenceCreateDialog({
     <Dialog
       open={open}
       onOpenChange={(v) => {
-        if (!v) onClose();
+        if (!v && !form.submitting) onClose();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent className={`max-h-[90dvh] overflow-y-auto ${dialogClassName ?? ''}`}>
         <DialogHeader>
-          <DialogTitle>{form.schema?.title ? `${title}${locale === 'zh-CN' ? '' : ' '}${getLocalizedText(form.schema.title, locale)}` : title}</DialogTitle>
+          <DialogTitle>{dialogTitle ?? (form.schema?.title ? `${title}${locale === 'zh-CN' ? '' : ' '}${getLocalizedText(form.schema.title, locale)}` : title)}</DialogTitle>
+          {dialogDescription && <DialogDescription>{dialogDescription}</DialogDescription>}
         </DialogHeader>
         {submitError && (
           <div className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-600" role="alert">
@@ -121,7 +128,7 @@ export function ReferenceCreateDialog({
             {t('common.loading') || '...'}
           </div>
         ) : (
-          <DslFormRenderer form={form} onCancel={onClose} />
+          <DslFormRenderer form={form} onCancel={() => { if (!form.submitting) onClose(); }} />
         )}
       </DialogContent>
     </Dialog>
