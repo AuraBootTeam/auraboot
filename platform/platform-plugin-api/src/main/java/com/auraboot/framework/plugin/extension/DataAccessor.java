@@ -93,6 +93,11 @@ public interface DataAccessor extends RecordReadAccessor {
         throw new UnsupportedOperationException("DataAccessor public output projection is unavailable");
     }
 
+    /** The work contact bound to the authorized root by the command's declared JSON reference. */
+    default IdentityDirectoryAccessor.PersonnelWorkContact readBusinessPersonnelWorkContact() {
+        return null;
+    }
+
     /**
      * Read original uploaded bytes from one owner-declared attachment field on the authorized root.
      * No caller-selected file identity, URL, storage key or reusable stream is exposed.

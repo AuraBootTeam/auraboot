@@ -17,6 +17,11 @@ public interface IdentityDirectoryAccessor {
     /** Resolve a user only when they are an active member of the current tenant. */
     UserIdentity findActiveTenantUser(Long tenantId, String idOrPid);
 
+    /** Resolve only the work contact of the personnel record linked to a current tenant member. */
+    default PersonnelWorkContact findPersonnelWorkContact(Long tenantId, String userPid) { return null; }
+
+    record PersonnelWorkContact(String name, String phone) {}
+
     /** Strict approval requires both exact role PIDs and enabled membership incarnations. */
     default boolean supportsStrictApprovalIdentity() { return false; }
 

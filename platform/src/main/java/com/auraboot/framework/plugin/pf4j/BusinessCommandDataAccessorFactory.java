@@ -32,6 +32,11 @@ public class BusinessCommandDataAccessorFactory {
     private final SqlSessionFactory sessions;
     private final com.auraboot.framework.meta.mapper.DynamicDataMapper mapper;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private IdentityDirectoryAccessorImpl identityDirectory;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.auraboot.framework.meta.service.impl.CommandPublicOutputProjectionService publicProjection;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -73,6 +78,7 @@ public class BusinessCommandDataAccessorFactory {
                 || !Objects.equals(owner.independentBusinessReadModels(), invocationOwner.independentBusinessReadModels())
                 || !Objects.equals(owner.publicBusinessResourceFields(), invocationOwner.publicBusinessResourceFields())
                 || !Objects.equals(owner.publicBusinessResourceStructuredFields(), invocationOwner.publicBusinessResourceStructuredFields())
+                || !Objects.equals(owner.businessPersonnelWorkContactSource(), invocationOwner.businessPersonnelWorkContactSource())
                 || !Objects.equals(owner.businessTenantSecrets(), invocationOwner.businessTenantSecrets())
                 || !Objects.equals(owner.businessArtifactFields(), invocationOwner.businessArtifactFields())
                 || !Objects.equals(owner.businessCurrentArtifactFields(), invocationOwner.businessCurrentArtifactFields())
@@ -106,6 +112,7 @@ public class BusinessCommandDataAccessorFactory {
         private final Connection connection;
         private final BusinessResourceAuthorization.ReadIsolation readIsolation;
         private final BusinessResourceAuthorization.InputContract inputContract;
+        private final BusinessResourceAuthorization.PersonnelWorkContactSource personnelSource;
         private final Thread thread = Thread.currentThread();
         private final Long tenant, user, member;
         private final String actor, command, rootModel, rootPid;
@@ -148,6 +155,7 @@ public class BusinessCommandDataAccessorFactory {
             this.owner = owner; this.source = source; this.holder = holder; this.connection = connection;
             this.readIsolation = owner.resourceReadIsolation();
             this.inputContract = owner.businessInputContract();
+            this.personnelSource = owner.businessPersonnelWorkContactSource();
             witness = context.getBusinessTargetAuthorization();
             plan = context.getPermitPlan(); authorization = context.getAuthorizationVerdict();
             outputPlan = context.getPublicOutputProjection();
@@ -169,6 +177,7 @@ public class BusinessCommandDataAccessorFactory {
                     || !jsonResultPlan.fields().equals(owner.businessResultProjection()))) throw denied();
             if (deletableModels != null && !deletableModels.equals(owner.businessDeletableResourceModels())) throw denied();
             if (!Objects.equals(inputContract, owner.businessInputContract())
+                    || !Objects.equals(personnelSource, owner.businessPersonnelWorkContactSource())
                     || !Objects.equals(readIsolation, owner.resourceReadIsolation())) throw denied();
             if(tenantSecrets!=null) {
                 if(!tenantSecrets.equals(BusinessTenantSecretContract.references(owner))
@@ -683,6 +692,28 @@ public class BusinessCommandDataAccessorFactory {
                     }
                     projectedModels.add(model);
                     return Collections.unmodifiableMap(result);
+                });
+            }
+            @Override public IdentityDirectoryAccessor.PersonnelWorkContact readBusinessPersonnelWorkContact() {
+                return operation(() -> {
+                    if (personnelSource == null || !structuredDeclarations.getOrDefault(rootModel, Set.of())
+                            .contains(personnelSource.rootField())) throw denied();
+                    var output = projectForPublicOutput(rootModel, List.of(rootPid)).get(rootPid);
+                    Object value = output.get(personnelSource.rootField());
+                    if (value == null) return null;
+                    var json = objectMapper.valueToTree(value);
+                    if (json.isTextual()) {
+                        try { json = objectMapper.readTree(json.textValue()); }
+                        catch (com.fasterxml.jackson.core.JsonProcessingException invalid) { throw denied(); }
+                    }
+                    String pid = json.path(personnelSource.userPidKey()).asText("");
+                    if (!pid.matches("[0-9A-HJKMNP-TV-Z]{26}")) return null;
+                    var personnel = identityDirectory.findPersonnelWorkContact(tenant, pid);
+                    if (personnel != null && !personnel.name().isBlank()) return personnel;
+                    var account = identityDirectory.findActiveTenantUser(tenant, pid);
+                    if (account == null) return personnel;
+                    return new IdentityDirectoryAccessor.PersonnelWorkContact(
+                            Objects.toString(account.displayName(), ""), personnel == null ? "" : personnel.phone());
                 });
             }
             @Override public byte[] readBusinessSourceFile(String field) {

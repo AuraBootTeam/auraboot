@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { fetchResult } from '~/shared/services/http-client';
@@ -19,6 +19,7 @@ export default function PagedChoiceField({ endpoint, value, onChange, label, mul
 
 function PagedChoiceSession({ identity, endpoint, value, onChange, label, multiple }: Props & { identity: string }) {
   const { locale, t } = useI18n();
+  const radioGroupName = useId();
   const text = (key: keyof typeof TEXT) => getLocalizedText(TEXT[key], locale, t);
   const currentIdentity = useRef(identity); currentIdentity.current = identity;
   const [query, setQuery] = useState('');
@@ -92,8 +93,9 @@ function PagedChoiceSession({ identity, endpoint, value, onChange, label, multip
       {choices.map(choice => {
         const selected = value.includes(choice.value);
         return (
-          <label key={choice.value} className={`border-border text-text hover:bg-hover flex min-h-11 cursor-pointer items-center gap-3 border-t px-3 py-2 text-sm ${selected ? 'bg-accent-weak' : ''}`}>
-            <input type={multiple ? 'checkbox' : 'radio'} checked={selected}
+          <label key={choice.value} className={`border-border text-text hover:bg-hover grid min-h-11 cursor-pointer grid-cols-[1rem_minmax(0,1fr)] items-start gap-3 border-t px-3 py-2 text-sm ${selected ? 'bg-accent-weak' : ''}`}>
+            <input type={multiple ? 'checkbox' : 'radio'} checked={selected} name={multiple ? undefined : radioGroupName}
+              className="accent-accent focus-visible:ring-accent mt-0.5 h-4 w-4 focus-visible:ring-2"
               onChange={() => onChange(multiple ? (selected ? value.filter(id => id !== choice.value) : [...value, choice.value]) : [choice.value])} />
             <span className="min-w-0 break-words">
               <span className="text-text block font-medium">{choice.title ?? getLocalizedText(choice.label, locale, t)}</span>

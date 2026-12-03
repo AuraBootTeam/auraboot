@@ -5,6 +5,7 @@ import com.auraboot.framework.rbac.entity.Role;
 import com.auraboot.framework.rbac.mapper.RoleMapper;
 import com.auraboot.framework.rbac.mapper.UserRoleMapper;
 import com.auraboot.framework.tenant.dao.entity.TenantMember;
+import com.auraboot.framework.tenant.dao.mapper.TenantMemberMapper;
 import com.auraboot.framework.tenant.service.TenantMemberService;
 import com.auraboot.framework.user.dao.entity.User;
 import com.auraboot.framework.user.mapper.UserMapper;
@@ -22,15 +23,18 @@ public class IdentityDirectoryAccessorImpl implements IdentityDirectoryAccessor 
     private final RoleMapper roleMapper;
     private final UserRoleMapper userRoleMapper;
     private final TenantMemberService tenantMemberService;
+    private final TenantMemberMapper tenantMemberMapper;
     private final UserMapper userMapper;
     private final UserService userService;
 
     public IdentityDirectoryAccessorImpl(RoleMapper roleMapper, UserRoleMapper userRoleMapper,
-                                         TenantMemberService tenantMemberService, UserMapper userMapper,
+                                         TenantMemberService tenantMemberService, TenantMemberMapper tenantMemberMapper,
+                                         UserMapper userMapper,
                                          UserService userService) {
         this.roleMapper = roleMapper;
         this.userRoleMapper = userRoleMapper;
         this.tenantMemberService = tenantMemberService;
+        this.tenantMemberMapper = tenantMemberMapper;
         this.userMapper = userMapper;
         this.userService = userService;
     }
@@ -109,6 +113,17 @@ public class IdentityDirectoryAccessorImpl implements IdentityDirectoryAccessor 
         if(user==null || !user.isEnabled() || Boolean.TRUE.equals(user.getDeletedFlag())) return null;
         TenantMember member=tenantMemberService.findByTenantIdAndUserId(tenantId,identity.id());
         return member==null ? null : new TenantUserIdentity(identity,member.getPid(),member.getId());
+    }
+
+    @Override
+    public PersonnelWorkContact findPersonnelWorkContact(Long tenantId, String userPid) {
+        UserIdentity identity = findActiveTenantUser(tenantId, userPid);
+        if (identity == null || !identity.pid().equals(userPid)) return null;
+        TenantMember member = tenantMemberService.findByTenantIdAndUserId(tenantId, identity.id());
+        if (member == null || member.getEmployeeId() == null) return null;
+        var contact = tenantMemberMapper.findLinkedPersonnelWorkContact(tenantId, identity.id(), member.getId());
+        return contact == null ? null : new PersonnelWorkContact(
+                Objects.toString(contact.get("name"), ""), Objects.toString(contact.get("phone"), ""));
     }
 
     @Override
