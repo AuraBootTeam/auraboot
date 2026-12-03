@@ -9,6 +9,7 @@ import com.auraboot.framework.exception.RootUnCheckedException;
 import com.auraboot.framework.notification.dto.WechatSubscriptionObservationRequest;
 import com.auraboot.framework.notification.mapper.NotificationMapper;
 import com.auraboot.framework.notification.mapper.WechatSubscriptionObservationMapper;
+import com.auraboot.framework.notification.mapper.WechatSubscriptionReservationMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.*;
 
 /** Self-scoped client preference observations. This service cannot create provider consent or delivery intents. */
@@ -28,14 +30,16 @@ public class WechatSubscriptionPreferenceService {
     private final AuthIdentityMapper identities;
     private final NotificationMapper recipients;
     private final WechatSubscriptionObservationMapper observations;
+    private final WechatSubscriptionReservationMapper reservations;
     private final ObjectMapper json = new ObjectMapper();
 
     public WechatSubscriptionPreferenceService(WechatSubscriptionPreferenceProperties settings,
             WechatMiniProperties mini, AuthIdentityMapper identities, NotificationMapper recipients,
-            WechatSubscriptionObservationMapper observations) {
+            WechatSubscriptionObservationMapper observations, WechatSubscriptionReservationMapper reservations) {
         this.identities = identities;
         this.recipients = recipients;
         this.observations = observations;
+        this.reservations = reservations;
         this.appId = mini.getAppId();
         Map<String, String> configured = settings.isEnabled() ? settings.getTemplates() : Map.of();
         if (configured == null || configured.size() > 20 || configured.entrySet().stream().anyMatch(entry ->
@@ -54,6 +58,15 @@ public class WechatSubscriptionPreferenceService {
     public Catalog catalog() {
         if (!templates.isEmpty()) currentIdentity();
         return new Catalog(templates);
+    }
+
+    @Transactional(readOnly = true)
+    public Status subscriptionStatus() {
+        if (templates.isEmpty()) return new Status(List.of());
+        Principal principal = currentIdentity();
+        Instant now = Instant.now();
+        return new Status(templates.stream().map(template -> new Authorization(template.kind(),
+                reservations.hasAvailable(appId, principal.openid(), template.templateId(), now))).toList());
     }
 
     @Transactional
@@ -92,7 +105,7 @@ public class WechatSubscriptionPreferenceService {
                 || identity.getOpenid() == null || identity.getOpenid().isBlank()) {
             throw new RootUnCheckedException(ResponseCode.BadParam);
         }
-        return new Principal(tenant, user, identity.getPid());
+        return new Principal(tenant, user, identity.getPid(), identity.getOpenid());
     }
 
     private void validate(WechatSubscriptionObservationRequest request) {
@@ -110,10 +123,12 @@ public class WechatSubscriptionPreferenceService {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }
         catch (java.security.NoSuchAlgorithmException unavailable) { throw new IllegalStateException("SHA-256 unavailable", unavailable); }
     }
-    private record Principal(long tenant, long user, String identityPid) {
+    private record Principal(long tenant, long user, String identityPid, String openid) {
         @Override public String toString() { return "SubscriptionObserver[redacted]"; }
     }
     public record Template(String kind, String templateId, String type) { }
     public record Catalog(List<Template> records) { public Catalog { records = List.copyOf(records); } }
+    public record Authorization(String kind, boolean authorized) { }
+    public record Status(List<Authorization> records) { public Status { records = List.copyOf(records); } }
     public record Recorded(boolean recorded, boolean delivered) { }
 }
