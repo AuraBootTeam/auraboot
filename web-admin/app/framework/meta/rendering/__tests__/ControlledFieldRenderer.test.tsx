@@ -43,6 +43,36 @@ describe('ControlledFieldRenderer', () => {
     expect(label.parentElement).toBe(wrapper);
   });
 
+  it('centers an inline switch label and preserves its accessible toggle', async () => {
+    vi.resetModules();
+    vi.doMock('~/framework/meta/rendering/components/ComponentLoader', async () => {
+      const { default: Switch } = await import('~/ui/smart/form/Switch');
+      return { ComponentLoader: ({ props }: { props: React.ComponentProps<typeof Switch> }) => <Switch {...props} /> };
+    });
+    const { ControlledFieldRenderer } = await import('../ControlledFieldRenderer');
+    function Filters() {
+      const [value, setValue] = React.useState<boolean>();
+      return <>
+        <ControlledFieldRenderer
+          field={{ field: 'overdueOnly', component: 'switch', label: 'Has overdue quotes', props: { inline: true } } as any}
+          value={value}
+          onChange={(value) => setValue(value as boolean)}
+          context={{ locale: 'en', t: (key: string) => key } as any}
+        />
+        <button onClick={() => setValue(undefined)}>Reset filters</button>
+      </>;
+    }
+    render(<Filters />);
+
+    const toggle = screen.getByRole('switch', { name: 'Has overdue quotes' });
+    expect(screen.getByTestId('field-overdueOnly')).toHaveClass('min-h-9', 'items-center');
+    expect(screen.getByText('Has overdue quotes', { selector: 'label' })).not.toHaveClass('pt-2');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+  });
+
   it.each([undefined, 'today'] as const)('clears the actual date range after reset with preset %s', async (defaultRange) => {
     vi.resetModules();
     vi.doMock('~/framework/meta/rendering/components/ComponentLoader', async () => {
