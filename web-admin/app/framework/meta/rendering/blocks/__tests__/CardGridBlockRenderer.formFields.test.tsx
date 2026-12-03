@@ -227,7 +227,7 @@ describe('Card-grid draft form fields', () => {
   });
 });
 
-function setupJoinedGroups(duplicate = false, pendingParents = false, compact = false, formOnly = false, details = false, nested = false) {
+function setupJoinedGroups(duplicate = false, pendingParents = false, compact = false, formOnly = false, details = false, nested = false, paired = false) {
   let parentsReady = !pendingParents;
   const state = new ScopedStateManager({} as any);state.createScope('joined', { form: pendingParents ? { demands: [] } : {} });
   const parents = [
@@ -244,9 +244,11 @@ function setupJoinedGroups(duplicate = false, pendingParents = false, compact = 
   const listeners = new Set<() => void>();
   const reads: string[] = [];
   if (formOnly) state.updateField('joined', 'demands', parents);
+  const pairedSource = () => ({ targets: parents, offers });
+  let pairedData = pairedSource();
   const manager = {
-    getData: (id: string) => { reads.push(id); return id === 'parents' ? (parentsReady ? parents : null) : offers; },
-    getState: (id: string) => ({ data: id === 'parents' ? (parentsReady ? parents : null) : offers, loading: id === 'parents' && !parentsReady }),
+    getData: (id: string) => { reads.push(id); return id === 'paired' ? pairedData : id === 'parents' ? (parentsReady ? parents : null) : offers; },
+    getState: (id: string) => ({ data: id === 'paired' ? pairedData : id === 'parents' ? (parentsReady ? parents : null) : offers, loading: id === 'parents' && !parentsReady }),
     subscribe: (_id: string, listener: () => void) => {listeners.add(listener);return () => listeners.delete(listener);},
   };
   const runtime = {
@@ -255,19 +257,38 @@ function setupJoinedGroups(duplicate = false, pendingParents = false, compact = 
     getSchema: () => ({ id: 'joined' }),getDataSourceManager: () => manager,triggerFieldLinkage: vi.fn(),
   } as any;
   render(<CardGridBlockRenderer runtime={runtime} block={{
-    id: 'joined',blockType: 'card-grid',dataSource: nested ? 'parents' : 'offers',...(nested ? {childrenField:'children'} : {field:'allocations'}),titleField: 'supplierName',
+    id: 'joined',blockType: 'card-grid',dataSource: paired ? 'paired' : nested ? 'parents' : 'offers',
+    ...(nested ? {childrenField:'children'} : {field:'allocations'}),
+    ...(paired ? {sourceRowsPath:'offers',draftRows:{identityFields:['pid'],preserveFields:['proposedQty']}} : {}),titleField: 'supplierName',
     groupByField: 'sourcePid',groupTitleField: 'sourceLabel',collapsibleGroups: true,groupsDefaultOpen: true,compact,groupDescriptionField: 'remainingQty',
     searchFields: ['supplierName'],searchPlaceholder: 'Search suppliers',
-    groupRows: { ...(formOnly ? {} : {dataSource: 'parents'}),field: 'demands',identityField: 'sourcePid',titleField: 'sourceLabel',
+    groupRows: { ...(formOnly ? {} : {dataSource: paired ? 'paired' : 'parents'}),
+      ...(paired ? {sourceRowsPath:'targets'} : {}),field: 'demands',identityField: 'sourcePid',titleField: 'sourceLabel',
       summaryFields: [{ field: 'remainingQty',label: 'Remaining',component: 'SmartInput',readOnly: true }],
       ...(details ? {detailsLabel: 'Quantity basis', detailsFields: [{field:'remainingQty',label:'Frozen basis',component:'SmartInput',readOnly:true}]} : {}),
       fields: [{ field: 'quantity',label: 'Purchase target',component: 'SmartInput', readOnly: pendingParents || formOnly }],emptyText: 'Not dispatched',
     },fields: [{field:'proposedQty',label:'Proposed quantity',component:'SmartInput'}],
   } as any} />);
-  return { state, reads, loadParents: () => { parentsReady = true; listeners.forEach(fn => fn()); }, refresh: () => { offers = offers.map(row => ({...row,proposedQty:'999'}));listeners.forEach(fn => fn()); } };
+  const refreshPair = () => {
+    pairedData = {
+      targets: [parents[0], {...parents[1], sourcePid:'s-added',sourceLabel:'Added material'}],
+      offers: [offers[0], {...offers[2], pid:'offer-new',sourcePid:'s-added'}],
+    };
+    listeners.forEach(fn=>fn());
+  };
+  return { state, reads, refreshPair, loadParents: () => { parentsReady = true; listeners.forEach(fn => fn()); }, refresh: () => { offers = offers.map(row => ({...row,proposedQty:'999'}));listeners.forEach(fn => fn()); } };
 }
 
 describe('Joined card groups keep source and offer drafts independent', () => {
+  it('replaces paired material and offer membership together while preserving a surviving draft', () => {
+    const {refreshPair,state}=setupJoinedGroups(false,false,false,false,false,false,true);
+    const input=screen.getAllByRole('textbox',{name:'Proposed quantity'})[0];
+    fireEvent.change(input,{target:{value:'23'}});
+    act(refreshPair);
+    expect(screen.getByText('Added material')).toBeInTheDocument();
+    expect(state.getFieldValue('joined','allocations').map((row: any)=>row.pid)).toEqual(['offer-a','offer-new']);
+    expect(state.getFieldValue('joined','allocations')[0].proposedQty).toBe('23');
+  });
   it('reads nested child cards and immutable parents from one response without joining unrelated groups', () => {
     setupJoinedGroups(false,false,true,false,true,true);
     const groups=screen.getAllByTestId('card-grid-group');

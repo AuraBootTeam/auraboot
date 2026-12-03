@@ -81,11 +81,11 @@ export function ConfirmDateTimeField({
       </button>
       {required && <span className="sr-only" id={`${id}-required`}>{localize('dateTimeRequired')}</span>}
       {draft && (
-        <div id={`${id}-picker`} className="border-border bg-subtle mt-2 space-y-3 rounded-control border p-3">
+        <div id={`${id}-picker`} className="border-border bg-subtle text-text mt-2 space-y-3 rounded-control border p-3">
           <div className="grid gap-4 sm:grid-cols-[1.4fr_1fr]">
             <section
               aria-label={localize('dateTimeChooseDate')}
-              className="border-border bg-panel rounded-control border p-2"
+              className="border-border bg-panel text-text rounded-control border p-2"
               data-testid={`form-dialog-calendar-${field}`}
               data-month={draft.month.format('YYYY-MM')}
             >
@@ -106,7 +106,7 @@ export function ConfirmDateTimeField({
               </div>
               <div className="grid grid-cols-7 gap-0.5 text-center text-xs">
                 {Array.from({ length: 7 }, (_, index) => (
-                  <span key={index} className="text-text-3 py-1.5">
+                  <span key={index} className="text-text-2 py-1.5">
                     {weekdays.format(Date.UTC(2026, 0, 5 + index))}
                   </span>
                 ))}
@@ -119,7 +119,7 @@ export function ConfirmDateTimeField({
                   return (
                     <button key={date} type="button" aria-label={date} aria-pressed={selected}
                       data-testid={`form-dialog-calendar-day-${field}-${date}`}
-                      className={`focus-visible:ring-accent min-h-8 rounded-control tabular-nums focus-visible:ring-2 ${selected ? 'bg-accent text-white' : 'hover:bg-hover'}`}
+                      className={`focus-visible:ring-accent min-h-8 rounded-control tabular-nums focus-visible:ring-2 ${selected ? 'bg-accent text-white dark:text-panel' : 'text-text hover:bg-hover'}`}
                       onClick={() => setDraft({ ...draft, date })}>
                       {index + 1}
                     </button>
@@ -166,7 +166,7 @@ export function ConfirmDateTimeField({
               data-testid={`form-dialog-date-confirm-${field}`}
               disabled={!instant}
               onClick={() => { onChange(instant); close(); }}
-              className="bg-accent enabled:hover:bg-accent-hover rounded-control px-3 py-2 text-sm text-white disabled:opacity-50"
+              className="bg-accent enabled:hover:bg-accent-hover rounded-control px-3 py-2 text-sm text-white dark:text-panel disabled:opacity-50"
             >
               {localize('dateTimeConfirm')}
             </button>

@@ -120,6 +120,38 @@ class HandlerPhaseCommandAuthorityTest {
         org.mockito.Mockito.verifyNoInteractions(authorization);
     }
 
+    @org.junit.jupiter.api.Test
+    void companionSettingsExposeOneDeclaredKeyOnlyWithinTheSamePublishedPluginAndPermission() {
+        var registry=org.mockito.Mockito.mock(com.auraboot.framework.plugin.pf4j.ExtensionRegistry.class);
+        var handler=org.mockito.Mockito.mock(com.auraboot.framework.plugin.extension.CommandHandlerExtension.class);
+        var mapper=org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.CommandDefinitionMapper.class);
+        var phase=new HandlerPhase(null,registry,new com.fasterxml.jackson.databind.ObjectMapper(),null,null,null,null,null,null);
+        org.springframework.test.util.ReflectionTestUtils.setField(phase,"commandDefinitionMapper",mapper);
+        var caller=new com.auraboot.framework.meta.entity.CommandDefinition();
+        caller.setTenantId(7L);caller.setPluginPid("procurement");
+        var companion=new com.auraboot.framework.meta.entity.CommandDefinition();
+        companion.setTenantId(7L);companion.setPluginPid("procurement");companion.setStatus("published");
+        companion.setCode("orders:generate");
+        companion.setExecutionConfig("""
+                {"handler":"orders:generate","permissions":["po.write"],"handlerParams":{"mapping":[1],"unused":"private"}}
+                """);
+        org.mockito.Mockito.when(registry.getCommandHandler("orders:generate")).thenReturn(java.util.Optional.of(handler));
+        org.mockito.Mockito.when(mapper.findCurrentByCode("orders:generate")).thenReturn(companion);
+        var spec=java.util.Map.of("command","orders:generate","key","mapping");
+        var config=java.util.Map.of("permissions",java.util.List.of("po.write"));
+        Object result=org.springframework.test.util.ReflectionTestUtils.invokeMethod(phase,"companionCommandSettings",
+                spec,caller,handler,7L,config);
+        assertThat(result).isEqualTo(java.util.Map.of("mapping",java.util.List.of(1)));
+        companion.setTenantId(8L);
+        result=org.springframework.test.util.ReflectionTestUtils.invokeMethod(phase,"companionCommandSettings",
+                spec,caller,handler,7L,config);
+        assertThat(result).isEqualTo(java.util.Map.of());
+        companion.setTenantId(7L);
+        result=org.springframework.test.util.ReflectionTestUtils.invokeMethod(phase,"companionCommandSettings",
+                spec,caller,handler,7L,java.util.Map.of("permissions",java.util.List.of("po.read")));
+        assertThat(result).isEqualTo(java.util.Map.of());
+    }
+
     /**
      * Only the authority decision is under test, so the phase is built without its collaborators —
      * {@code withCommandAuthority} touches none of them. Constructing the real bean graph here would
