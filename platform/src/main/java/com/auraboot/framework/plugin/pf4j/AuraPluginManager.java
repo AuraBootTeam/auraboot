@@ -490,7 +490,9 @@ public class AuraPluginManager extends SpringPluginManager {
             return "com.auraboot.inventory";
         if (type == ReliableEventConsumerExtension.class) {
             if (name.equals("com.auraboot.plugins.inventory.ReliableInventoryEventConsumer")) return "com.auraboot.inventory";
+            if (name.equals("com.auraboot.plugins.inventory.IncomingInspectionResultConsumer")) return "com.auraboot.inventory";
             if (name.equals("com.auraboot.plugins.procurement.ReliableProcurementReceiptConsumer")) return "com.auraboot.procurement";
+            if (name.equals("com.auraboot.plugins.procurement.ReliableRejectedPurchaseReturnConsumer")) return "com.auraboot.procurement";
         }
         return null;
     }

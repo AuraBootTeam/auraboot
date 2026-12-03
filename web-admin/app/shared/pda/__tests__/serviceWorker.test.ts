@@ -6,7 +6,12 @@ import { PDA_SHELL_ROUTES } from '../offlineReplay';
 
 function worker() {
   const listeners = new Map<string, (event: any) => void>();
-  const cache = { addAll: vi.fn().mockResolvedValue(undefined), put: vi.fn() };
+  const cache = {
+    addAll: vi.fn().mockResolvedValue(undefined),
+    put: vi.fn().mockResolvedValue(undefined),
+    match: vi.fn().mockResolvedValue(new Response('PDA recovery screen')),
+    keys: vi.fn().mockResolvedValue([]),
+  };
   const caches = {
     open: vi.fn().mockResolvedValue(cache),
     match: vi.fn().mockResolvedValue(new Response('stale anonymous shell')),
@@ -18,7 +23,7 @@ function worker() {
       addEventListener: (name: string, listener: (event: any) => void) =>
         listeners.set(name, listener),
       skipWaiting: vi.fn(),
-      clients: { claim: vi.fn() },
+      clients: { claim: vi.fn(), matchAll: vi.fn().mockResolvedValue([]) },
     },
     caches,
     fetch,
@@ -35,6 +40,7 @@ describe('service worker document navigation boundary', () => {
     ['/api/auth/me', 'GET'],
     ['/api/commerce/merchant/stores/store/product-types', 'GET'],
     ['/api/meta/commands/execute/cmc:create_product', 'POST'],
+    ['/api/meta/commands/execute/inv:pda_queue_offline', 'POST'],
   ])('leaves session-bound %s %s requests to the browser with a warm cache', (path, method) => {
     const { listeners, caches, fetch } = worker();
     const respondWith = vi.fn();
@@ -51,7 +57,7 @@ describe('service worker document navigation boundary', () => {
     const { listeners, fetch } = worker();
     const request = new Request(
       'https://example.test/api/meta/commands/execute/inv:pda_queue_offline',
-      { method: 'POST', body: '{}' },
+      { method: 'POST', body: '{}', headers: { 'X-Aura-PDA-Actor': '12:operator-one' } },
     );
     let response: Promise<Response> | undefined;
     listeners.get('fetch')!({
@@ -63,6 +69,26 @@ describe('service worker document navigation boundary', () => {
     expect(await (await response)!.text()).toBe('fresh document');
     expect(fetch).toHaveBeenCalledWith(request);
   });
+  it('persists only the original operation and its owner after network failure', async () => {
+    const { listeners, cache, fetch } = worker();
+    fetch.mockRejectedValueOnce(new TypeError('offline'));
+    const body = JSON.stringify({ clientRequestId: 'original', expectedVersion: 3, payload: { countedQty: 2 } });
+    const request = new Request(
+      'https://example.test/api/meta/commands/execute/inv:record_blind_stock_count',
+      { method: 'POST', body, headers: { 'X-Aura-PDA-Actor': '12:operator-one', Authorization: 'Bearer sample' } },
+    );
+    let response: Promise<Response> | undefined;
+    listeners.get('fetch')!({ request, respondWith: (promise: Promise<Response>) => { response = promise; } });
+    expect(await (await response)!.json()).toMatchObject({ code: 'OFFLINE_QUEUED' });
+    expect(cache.put).toHaveBeenCalledOnce();
+    const stored = await (cache.put.mock.calls[0][1] as Response).json();
+    expect(stored).toMatchObject({
+      actor: '12:operator-one', commandCode: 'inv:record_blind_stock_count', body,
+    });
+    expect(JSON.stringify(stored)).not.toContain('Bearer sample');
+    expect(await request.clone().text()).toBe(body);
+  });
+
   it('does not pre-cache the authenticated root redirect', async () => {
     const { listeners, cache } = worker();
     let installed: Promise<unknown> | undefined;
@@ -95,7 +121,7 @@ describe('service worker document navigation boundary', () => {
   it.each(PDA_SHELL_ROUTES)(
     'preserves the %s network-first shell and offline fallback',
     async (path) => {
-      const { listeners, caches, fetch } = worker();
+      const { listeners, cache, fetch } = worker();
       fetch.mockRejectedValueOnce(new TypeError('offline'));
       let response: Promise<Response> | undefined;
       listeners.get('fetch')!({
@@ -104,9 +130,9 @@ describe('service worker document navigation boundary', () => {
           response = promise;
         },
       });
-      expect(await (await response)!.text()).toBe('stale anonymous shell');
+      expect(await (await response)!.text()).toBe('PDA recovery screen');
       expect(fetch).toHaveBeenCalledOnce();
-      expect(caches.match).toHaveBeenCalledOnce();
+      expect(cache.match).toHaveBeenCalledOnce();
     },
   );
 });

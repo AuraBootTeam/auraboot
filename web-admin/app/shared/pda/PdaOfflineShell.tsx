@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router';
+import { pdaActorIdentity } from './pdaOperationScope';
 import {
   isPdaShellPath,
   replayNow,
@@ -8,13 +9,14 @@ import {
 } from './offlineReplay';
 
 /** Schedule inventory replay only while an authenticated PDA route is active. */
-export function PdaOfflineShell({ enabled }: { enabled: boolean }) {
+export function PdaOfflineShell({ user }: { user: { pid?: unknown; tenantId?: unknown } | null }) {
   const { pathname } = useLocation();
+  const actor = pdaActorIdentity(user);
   useEffect(() => {
-    if (!enabled || !isPdaShellPath(pathname)) return;
-    startPdaOfflineShell();
+    if (!actor || !isPdaShellPath(pathname)) return;
+    startPdaOfflineShell(actor);
     if (navigator.onLine) void replayNow('route-entry');
     return suspendPdaOfflineShell;
-  }, [enabled, pathname]);
+  }, [actor, pathname]);
   return null;
 }

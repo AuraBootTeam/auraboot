@@ -22,6 +22,7 @@ public final class InventoryOwnerModelAuthority {
             "pr_purchase_order_line", "com.auraboot.procurement",
             "pr_purchase_receipt", "com.auraboot.procurement",
             "pr_purchase_receipt_line", "com.auraboot.procurement",
+            "pr_asn_common", "com.auraboot.procurement",
             "pr_inventory_operation_request", "com.auraboot.procurement");
     private static final Set<String> PRODUCT_READS = Set.of("prod_product", "pe_product");
     private final MetaModelService definitions;
@@ -43,9 +44,28 @@ public final class InventoryOwnerModelAuthority {
     }
 
     Binding resolveProcurement(long tenantId, String modelCode, boolean write) {
-        if (write && !Set.of("pr_purchase_order_line", "pr_purchase_receipt").contains(modelCode)) throw denied();
+        if (write && !Set.of("pr_purchase_order_line", "pr_purchase_receipt", "pr_asn_common").contains(modelCode)) throw denied();
         if (!RECEIPT_READ_OWNERS.containsKey(modelCode) && !PRODUCT_READS.contains(modelCode)) throw denied();
         return resolveOwned(tenantId, modelCode, RECEIPT_READ_OWNERS.get(modelCode));
+    }
+
+    Binding resolveIncomingInspection(long tenantId, String modelCode, boolean write) {
+        if (write && !"inv_inbound_line".equals(modelCode)) throw denied();
+        return switch (modelCode) {
+            case "qc_iqc_order" -> resolveOwned(tenantId, modelCode, "com.auraboot.quality");
+            case "inv_inbound", "inv_inbound_line", "inv_lot" -> resolveOwned(tenantId, modelCode, "com.auraboot.inventory");
+            default -> throw denied();
+        };
+    }
+
+    Binding resolveRejectedReturn(long tenantId, String modelCode, boolean write) {
+        if (write && !"pr_purchase_return".equals(modelCode)) throw denied();
+        return switch (modelCode) {
+            case "pr_purchase_return", "pr_inventory_operation_request" ->
+                    resolveOwned(tenantId, modelCode, "com.auraboot.procurement");
+            case "inv_outbound" -> resolveOwned(tenantId, modelCode, "com.auraboot.inventory");
+            default -> throw denied();
+        };
     }
 
     private Binding resolveOwned(long tenantId, String modelCode, String writeOwner) {

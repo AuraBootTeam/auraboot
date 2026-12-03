@@ -1,3 +1,4 @@
+import { currentPdaActor, PDA_ACTOR_HEADER, pdaCommandKind } from '~/shared/pda/pdaOperationScope';
 /**
  * Unified Facade Layer
  *
@@ -78,6 +79,16 @@ export async function fetchResult<T>(
 
   // Step 3: Build complete request
   const { url, init } = buildRequest(path, effectiveOptions, context, token);
+  const actor = !request && currentPdaActor();
+  const commandPrefix = '/api/meta/commands/execute/';
+  if (actor && effectiveOptions.method === 'post' && path.startsWith(commandPrefix)) {
+    const command = decodeURIComponent(path.slice(commandPrefix.length));
+    const headers = new Headers(init.headers);
+    if (pdaCommandKind(command) && !headers.has(PDA_ACTOR_HEADER)) {
+      headers.set(PDA_ACTOR_HEADER, actor);
+      init.headers = headers;
+    }
+  }
 
   // Step 4: Execute fetch and handle errors
   const result = await executeFetch<T>(url, init);

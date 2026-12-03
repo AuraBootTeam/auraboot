@@ -7,6 +7,7 @@ import { PDA_SHELL_ROUTES } from '../offlineReplay';
 // Exercise real SPA location changes rather than the shared setup's '/' stub.
 vi.unmock('react-router');
 
+const operator = { pid: 'operator-one', tenantId: '12' };
 const lifecycle = vi.hoisted(() => ({ start: vi.fn(), suspend: vi.fn(), replay: vi.fn() }));
 vi.mock('../offlineReplay', async (original) => ({
   ...(await original<typeof import('../offlineReplay')>()),
@@ -26,12 +27,13 @@ describe('authenticated PDA route lifecycle', () => {
       <MemoryRouter initialEntries={['/p/qo_quote_list']}>
         <Link to="/inventory/pda-pick">PDA</Link>
         <Link to="/p/qo_quote_list">Quotes</Link>
-        <PdaOfflineShell enabled />
+        <PdaOfflineShell user={operator} />
       </MemoryRouter>,
     );
     expect(lifecycle.start).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('PDA'));
     expect(lifecycle.start).toHaveBeenCalledOnce();
+    expect(lifecycle.start).toHaveBeenCalledWith('12:operator-one');
     expect(lifecycle.replay).toHaveBeenCalledWith('route-entry');
     fireEvent.click(screen.getByText('Quotes'));
     expect(lifecycle.suspend).toHaveBeenCalledOnce();
@@ -41,7 +43,7 @@ describe('authenticated PDA route lifecycle', () => {
   it('waits for authentication and suspends when it is removed', () => {
     const content = (enabled: boolean) => (
       <MemoryRouter initialEntries={['/inventory/pda-tasks']}>
-        <PdaOfflineShell enabled={enabled} />
+        <PdaOfflineShell user={enabled ? operator : null} />
       </MemoryRouter>
     );
     const { rerender } = render(content(false));
@@ -55,10 +57,11 @@ describe('authenticated PDA route lifecycle', () => {
   it.each(PDA_SHELL_ROUTES)('retains startup replay on %s', (path) => {
     render(
       <MemoryRouter initialEntries={[path]}>
-        <PdaOfflineShell enabled />
+        <PdaOfflineShell user={operator} />
       </MemoryRouter>,
     );
     expect(lifecycle.start).toHaveBeenCalledOnce();
+    expect(lifecycle.start).toHaveBeenCalledWith('12:operator-one');
     expect(lifecycle.replay).toHaveBeenCalledWith('route-entry');
   });
 });

@@ -17,6 +17,7 @@ import com.auraboot.framework.plugin.extension.integration.IntegrationEventEnvel
 import com.auraboot.framework.plugin.extension.integration.ReliableEventConsumerExtension;
 import com.auraboot.framework.plugin.pf4j.AuraPluginManager;
 import com.auraboot.framework.plugin.pf4j.BackgroundDataAccessorImpl;
+import java.math.BigDecimal;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -87,7 +88,7 @@ class ProcurementReceiptCommandScopeTest {
                 new AuraPluginManager.LoadedPluginArtifact("com.auraboot.procurement", directory, "verified-by-host")));
         when(plugins.getExtensionsOfType(ReliableEventConsumerExtension.class)).thenReturn(List.of(consumer));
         when(plugins.isDiscoveredExtensionInstance(ReliableEventConsumerExtension.class,consumer)).thenReturn(true);
-        for (String code : List.of("pr_purchase_order_line", "pr_purchase_order", "pr_purchase_receipt", "pr_purchase_receipt_line", "pr_inventory_operation_request", "prod_product", "pe_product")) {
+        for (String code : List.of("pr_purchase_order_line", "pr_purchase_order", "pr_purchase_receipt", "pr_purchase_receipt_line", "pr_inventory_operation_request", "pr_asn_common", "prod_product", "pe_product")) {
             Model model = new Model(); model.setId((long) actualModels.size() + 1);
             model.setPid(code + "-definition"); model.setTenantId(31L); model.setCode(code);
             model.setPluginPid(code.startsWith("pr_") ? "procurement-owner" : "product-owner");
@@ -486,6 +487,145 @@ class ProcurementReceiptCommandScopeTest {
             original.occurredAt(),original.tenantId(),original.correlationId(),original.causationId(),original.orderingKey(),original.sequence(),payload,original.headers());
         java.util.concurrent.atomic.AtomicBoolean called=new java.util.concurrent.atomic.AtomicBoolean();effect=event->called.set(true);
         assertThatThrownBy(()->deliver(mixed)).isInstanceOf(SecurityException.class);assertThat(called).isFalse();verifyNoInteractions(data);
+    }
+
+    @Test void boundAsnAllowsOnlyActualPartialOrCompleteWriteback() {
+        for (int alreadyReceived : List.of(0, 5)) {
+            installAsnRows("notice", alreadyReceived, 4);
+            int next = alreadyReceived + 3;
+            String status = next == 8 ? "received" : "in_transit";
+            effect = event -> {
+                assertThat(accessor.getById(31, "pr_asn_common", "notice")).containsEntry("pid", "notice");
+                advanceCounter();
+                assertThat(advanceNotice("notice", 6, next, status)).isTrue();
+                confirmSource();
+            };
+            deliver(asnEvent());
+            verify(data).compareAndSet("pr_asn_common", "notice", "row_version", 6L,
+                    Map.of("pr_asn_received_qty", BigDecimal.valueOf(next), "pr_asn_status", status));
+        }
+    }
+
+    @Test void anAsnCannotAuthorizeAnotherRecordOrABroadRead() {
+        installAsnRows("notice", 0, 4);
+        for (Runnable request : List.<Runnable>of(
+                () -> accessor.getById(31, "pr_asn_common", "other"),
+                () -> accessor.getById(32, "pr_asn_common", "notice"),
+                () -> accessor.query(31, "pr_asn_common", Map.of()),
+                () -> accessor.update(31, "pr_asn_common", "notice", Map.of("pr_asn_status", "received")))) {
+            effect = event -> request.run();
+            assertThatThrownBy(() -> deliver(asnEvent())).isInstanceOf(SecurityException.class);
+        }
+        installAsnRows("different-notice", 0, 4);
+        effect = event -> accessor.getById(31, "pr_asn_common", "notice");
+        assertThatThrownBy(() -> deliver(asnEvent())).isInstanceOf(SecurityException.class);
+        verify(data, never()).getById("pr_asn_common", "other");
+        verify(data, never()).getById("pr_asn_common", "notice");
+    }
+
+    @Test void materialNoticeCanOnlyAdvanceTheLinesProvenByTheDeliveredInventoryFact() {
+        installMaterialAsn("line", 3);
+        effect = event -> {
+            advanceCounter();
+            assertThat(accessor.compareAndSet(31, "pr_asn_common", "notice", "row_version", 6, Map.of(
+                    "pr_asn_received_qty", 3, "pr_asn_status", "in_transit", "pr_asn_material_received", "{\"line\":3}")))
+                    .isTrue();
+            confirmSource();
+        };
+        deliver(asnEvent());
+        verify(data).compareAndSet("pr_asn_common", "notice", "row_version", 6L, Map.of(
+                "pr_asn_received_qty", new BigDecimal("3"), "pr_asn_status", "in_transit",
+                "pr_asn_material_received", "{\"line\":3}"));
+    }
+
+    @Test void materialNoticeRejectsQuantityFromAnotherMaterialEvenWithCorrectHeaderTotal() {
+        installMaterialAsn("line", 3);
+        effect = event -> {
+            advanceCounter();
+            accessor.compareAndSet(31, "pr_asn_common", "notice", "row_version", 6, Map.of(
+                    "pr_asn_received_qty", 3, "pr_asn_status", "in_transit",
+                    "pr_asn_material_received", "{\"line\":2,\"other\":1}"));
+        };
+        assertThatThrownBy(() -> deliver(asnEvent())).isInstanceOf(SecurityException.class);
+        installMaterialAsn("line", 2);
+        effect = event -> {
+            advanceCounter();
+            accessor.compareAndSet(31, "pr_asn_common", "notice", "row_version", 6, Map.of(
+                    "pr_asn_received_qty", 3, "pr_asn_status", "in_transit", "pr_asn_material_received", "{\"line\":3}"));
+        };
+        assertThatThrownBy(() -> deliver(asnEvent())).isInstanceOf(SecurityException.class);
+        verify(data, never()).compareAndSet(eq("pr_asn_common"), anyString(), anyString(), any(), anyMap());
+    }
+
+    private void installMaterialAsn(String line, int quantity) {
+        installAsnRows("notice", 0, 4);
+        when(data.getById("pr_asn_common", "notice")).thenReturn(Map.of(
+                "pid", "notice", "tenant_id", 31L, "row_version", 6, "pr_asn_status", "in_transit",
+                "pr_asn_po_id", "order", "pr_asn_supplier_id", "supplier", "pr_asn_total_qty", 8,
+                "pr_asn_received_qty", 0, "pr_asn_po_version", 4,
+                "pr_asn_material_plan", "{\"" + line + "\":" + quantity + ",\"other\":" + (8 - quantity) + "}"));
+    }
+
+    @Test void asnWriteRequiresAllCountersAndRejectsFalseQuantityStatusAndStaleVersions() {
+        installAsnRows("notice", 0, 4);
+        effect = event -> advanceNotice("notice", 6, 3, "in_transit");
+        assertThatThrownBy(() -> deliver(asnEvent())).isInstanceOf(SecurityException.class);
+        for (Runnable invalid : List.<Runnable>of(
+                () -> advanceNotice("notice", 6, 4, "in_transit"),
+                () -> advanceNotice("notice", 6, 3, "received"),
+                () -> advanceNotice("notice", 5, 3, "in_transit"),
+                () -> accessor.compareAndSet(31, "pr_asn_common", "notice", "row_version", 6,
+                        Map.of("pr_asn_status", "received", "pr_asn_received_qty", 3, "pr_asn_notes", "unexpected")),
+                this::confirmSource)) {
+            effect = event -> { advanceCounter(); invalid.run(); };
+            assertThatThrownBy(() -> deliver(asnEvent())).isInstanceOf(SecurityException.class);
+        }
+        installAsnRows("notice", 0, 3);
+        effect = event -> { advanceCounter(); advanceNotice("notice", 6, 3, "in_transit"); };
+        assertThatThrownBy(() -> deliver(asnEvent())).isInstanceOf(SecurityException.class);
+        installAsnRows("notice", 6, 4);
+        effect = event -> { advanceCounter(); advanceNotice("notice", 6, 9, "received"); };
+        assertThatThrownBy(() -> deliver(asnEvent())).isInstanceOf(SecurityException.class);
+        verify(data, never()).compareAndSet(eq("pr_asn_common"), anyString(), anyString(), any(), anyMap());
+        verify(data, never()).compareAndSet(eq("pr_purchase_receipt"), anyString(), anyString(), any(), anyMap());
+    }
+
+    private boolean advanceNotice(String notice, int version, int received, String status) {
+        return accessor.compareAndSet(31, "pr_asn_common", notice, "row_version", version,
+                Map.of("pr_asn_received_qty", received, "pr_asn_status", status));
+    }
+
+    private void installAsnRows(String originalNotice, int received, int expectedOrderVersion) {
+        installOrdinaryRows();
+        var source = new HashMap<>(sourceRow());
+        source.put("pr_rcpt_po_id", "order");
+        source.put("pr_rcpt_asn_id", "notice");
+        when(data.getById("pr_purchase_receipt", "source")).thenReturn(source);
+        var order = parentChanged("pr_po_collaboration_managed", false);
+        order.put("pr_po_supplier", "supplier");
+        when(data.getById("pr_purchase_order", "order")).thenReturn(order);
+        var request = new HashMap<>(requestRow());
+        request.put("pr_ior_payload", """
+                {"eventId":"origin","source":"procurement","eventType":"procurement.purchase-order.receipt-requested.v1",
+                 "tenantId":31,"payload":{"purchaseOrderPid":"order","sourcePid":"source","intentHash":"%s","asnPid":"%s"}}
+                """.formatted("a".repeat(64), originalNotice));
+        when(data.getById("pr_inventory_operation_request", "request")).thenReturn(request);
+        when(data.getById("pr_asn_common", "notice")).thenReturn(Map.of(
+                "pid", "notice", "tenant_id", 31L, "row_version", 6, "pr_asn_status", "in_transit",
+                "pr_asn_po_id", "order", "pr_asn_supplier_id", "supplier", "pr_asn_total_qty", 8,
+                "pr_asn_received_qty", received, "pr_asn_po_version", expectedOrderVersion));
+    }
+
+    private static IntegrationEventEnvelope asnEvent() {
+        var original = ordinaryEvent(true);
+        var payload = new HashMap<>(original.payload());
+        payload.put("lines", List.of(Map.of("quantity", "3", "sourceLine", Map.of(
+                "collaborationQualified", false, "purchaseOrderLinePid", "line",
+                "modelCode", "pr_purchase_receipt_line", "linePid", "source-line"))));
+        return new IntegrationEventEnvelope(original.schemaVersion(), original.eventId(), original.eventType(),
+                original.source(), original.subject(), original.occurredAt(), original.tenantId(),
+                original.correlationId(), original.causationId(), original.orderingKey(), original.sequence(),
+                payload, original.headers());
     }
 
     private void installOrdinaryRows() {

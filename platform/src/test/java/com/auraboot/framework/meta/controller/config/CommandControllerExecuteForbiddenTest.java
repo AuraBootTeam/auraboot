@@ -1,5 +1,6 @@
 package com.auraboot.framework.meta.controller.config;
 
+import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.application.web.handler.GlobalExceptionHandler;
 import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.exception.BusinessException;
@@ -28,6 +29,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -109,6 +111,22 @@ class CommandControllerExecuteForbiddenTest {
                         .accept(MediaType.APPLICATION_JSON).contentType(MediaType.APPLICATION_JSON).content("{\"payload\":{}}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.context").value("质量冻结中，请先解除冻结后再分配领料"));
+    }
+
+    @Test
+    void refusesRequestsCapturedForADifferentPdaOperatorOrTenantBeforeExecution() throws Exception {
+        MetaContext.setContext(12L, 42L, "operator-current", "warehouse");
+        try {
+            for (String staleSession : new String[]{"12:operator-previous", "21:operator-current"}) {
+                mockMvc.perform(post("/api/meta/commands/execute/inv:putaway_confirm")
+                                .accept(MediaType.APPLICATION_JSON).contentType(MediaType.APPLICATION_JSON)
+                                .header("X-Aura-PDA-Actor", staleSession).content("{\"payload\":{}}"))
+                        .andExpect(status().isForbidden());
+            }
+            verifyNoInteractions(commandExecutor);
+        } finally {
+            MetaContext.clear();
+        }
     }
 
     @Test

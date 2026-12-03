@@ -31,6 +31,7 @@ class AuraPluginDiscoveredInstanceTest {
     static final String PRODUCER="com.auraboot.plugins.inventory.handler.ConfirmWarehouseInHandler";
     static final String INTAKE="com.auraboot.plugins.inventory.ReliableInventoryEventConsumer";
     static final String COUNTER="com.auraboot.plugins.procurement.ReliableProcurementReceiptConsumer";
+    static final String INSPECTION="com.auraboot.plugins.inventory.IncomingInspectionResultConsumer";
     @BeforeEach void prepare() throws Exception {
         Path sources=directory.resolve("sources"),classes=directory.resolve("classes");Files.createDirectories(sources);Files.createDirectories(classes);
         Files.writeString(sources.resolve("ConfirmWarehouseInHandler.java"),"""
@@ -45,15 +46,18 @@ class AuraPluginDiscoveredInstanceTest {
             """);
         Files.writeString(sources.resolve("ReliableInventoryEventConsumer.java"),consumer("inventory","ReliableInventoryEventConsumer","inventory.public-command-adapter.v1"));
         Files.writeString(sources.resolve("ReliableProcurementReceiptConsumer.java"),consumer("procurement","ReliableProcurementReceiptConsumer","procurement.confirmed-receipt-counter.v1"));
+        Files.writeString(sources.resolve("IncomingInspectionResultConsumer.java"),
+                consumer("inventory", "IncomingInspectionResultConsumer", "inventory.incoming-inspection-result.v1"));
         assertThat(ToolProvider.getSystemJavaCompiler().run(null,null,null,"-proc:none","-classpath",System.getProperty("java.class.path"),"-d",classes.toString(),
-            sources.resolve("ConfirmWarehouseInHandler.java").toString(),sources.resolve("ReliableInventoryEventConsumer.java").toString(),sources.resolve("ReliableProcurementReceiptConsumer.java").toString())).isZero();
+            sources.resolve("ConfirmWarehouseInHandler.java").toString(),sources.resolve("ReliableInventoryEventConsumer.java").toString(),sources.resolve("ReliableProcurementReceiptConsumer.java").toString(),
+            sources.resolve("IncomingInspectionResultConsumer.java").toString())).isZero();
         Manifest manifest=new Manifest();var attributes=manifest.getMainAttributes();attributes.put(Attributes.Name.MANIFEST_VERSION,"1.0");
         attributes.putValue("Plugin-Id","com.auraboot.inventory");attributes.putValue("Plugin-Version","1.0.0");attributes.putValue("Plugin-Class","org.pf4j.Plugin");
         Path pluginDir=directory.resolve("plugins");Files.createDirectories(pluginDir);jar=pluginDir.resolve("inventory-fixture.jar");
         try(JarOutputStream output=new JarOutputStream(Files.newOutputStream(jar),manifest)) {
             try(var files=Files.walk(classes)){for(Path file:files.filter(Files::isRegularFile).toList()){
                 output.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\','/')));output.write(Files.readAllBytes(file));output.closeEntry();}}
-            output.putNextEntry(new JarEntry("META-INF/extensions.idx"));output.write((PRODUCER+"\n"+INTAKE+"\n"+COUNTER+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));output.closeEntry();
+            output.putNextEntry(new JarEntry("META-INF/extensions.idx"));output.write((PRODUCER+"\n"+INTAKE+"\n"+COUNTER+"\n"+INSPECTION+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));output.closeEntry();
         }
         context=new GenericApplicationContext();context.refresh();plugins=new AuraPluginManager(pluginDir.toString());plugins.setApplicationContext(context);
         assertThat(plugins.loadPlugin(jar)).isEqualTo("com.auraboot.inventory");assertThat(plugins.startPlugin("com.auraboot.inventory")).isEqualTo(org.pf4j.PluginState.STARTED);
@@ -91,6 +95,39 @@ class AuraPluginDiscoveredInstanceTest {
         finally {com.auraboot.framework.application.tenant.MetaContext.clear();}
         assertThat(applied).isTrue();
     }
+    @Test void exactDiscoveredInspectionInstanceEntersTheReceiptLineScope() throws Exception {
+        var inventory = plugins.getExtensionsOfType(ReliableEventConsumerExtension.class).stream()
+                .filter(consumer -> consumer.getClass().getName().equals(INSPECTION)).findFirst().orElseThrow();
+        var alias = inventory.getClass().getConstructor().newInstance();
+        assertThat(plugins.isDiscoveredExtensionInstance(ReliableEventConsumerExtension.class, inventory)).isTrue();
+        assertThat(plugins.isDiscoveredExtensionInstance(ReliableEventConsumerExtension.class, alias)).isFalse();
+        var event = new com.auraboot.framework.plugin.extension.integration.IntegrationEventEnvelope(
+                "1.0", "inspection-event", "quality.incoming-inspection.completed.v1", "quality",
+                "qc_iqc_order/decision", java.time.Instant.EPOCH, 31, "correlation", "receipt-event", "order", 1,
+                Map.of("inventoryReceiptPid", "receipt", "inventoryReceiptLinePid", "line",
+                        "inspectionPid", "decision"), Map.of());
+        var authority = mock(com.auraboot.framework.integration.InventoryOwnerModelAuthority.class);
+        var scope = com.auraboot.framework.integration.InventoryIncomingInspectionScope.class;
+        var gate = scope.getDeclaredMethod("consume",
+                com.auraboot.framework.plugin.extension.integration.IntegrationEventEnvelope.class,
+                ReliableEventConsumerExtension.class, AuraPluginManager.class,
+                com.auraboot.framework.integration.InventoryOwnerModelAuthority.class, Runnable.class);
+        gate.setAccessible(true);
+        com.auraboot.framework.application.tenant.MetaContext.setContext(31L, 0L, "fixture", "fixture");
+        try {
+            java.util.concurrent.atomic.AtomicBoolean applied = new java.util.concurrent.atomic.AtomicBoolean();
+            gate.invoke(null, event, inventory, plugins, authority, (Runnable) () -> {
+                assertThat(com.auraboot.framework.integration.InventoryIncomingInspectionScope.active()).isTrue();
+                applied.set(true);
+            });
+            assertThat(applied).isTrue();
+            assertThatThrownBy(() -> gate.invoke(null, event, alias, plugins, authority, (Runnable) () -> {}))
+                    .hasCauseInstanceOf(SecurityException.class);
+        } finally {
+            com.auraboot.framework.application.tenant.MetaContext.clear();
+        }
+    }
+
     @Test void cachedCanonicalCommandRegistryInstanceIsAnActualDiscoveredObject() {
         @SuppressWarnings("unchecked") ObjectProvider<CommandHandlerExtension> core=mock(ObjectProvider.class);when(core.stream()).thenAnswer(call->Stream.empty());
         @SuppressWarnings("unchecked") ObjectProvider<ServiceTaskActionExtension> actions=mock(ObjectProvider.class);

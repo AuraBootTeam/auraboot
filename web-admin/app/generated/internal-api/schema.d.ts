@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: e8f1c1b497ac42c62fb894b06102121e44bca322703b4b07264a741eed05ce04
+ * Contract SHA-256: cd3527643a174d398eac23354949c5a39d5f83fc1147a5f2b4c6a6a5fa824285
  */
 export interface paths {
     "/api/activities": {
@@ -63617,7 +63617,9 @@ export interface operations {
     execute_2: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Aura-PDA-Actor"?: string;
+            };
             path: {
                 commandCode: string;
             };

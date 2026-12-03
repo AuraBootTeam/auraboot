@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const operator = '12:operator-one';
+const headers = { 'X-Aura-PDA-Actor': operator, 'X-Aura-PDA-Replay': '1' };
 const fetchResult = vi.hoisted(() => vi.fn());
 vi.mock('~/shared/services/http-client/HttpClient', () => ({ fetchResult }));
 
@@ -36,7 +38,7 @@ describe('PDA replay scheduling boundary', () => {
   it('accepts outbox notifications only from the current same-origin service worker', async () => {
     window.history.replaceState({}, '', '/inventory/pda-pick');
     const replay = await import('../offlineReplay');
-    replay.startPdaOfflineShell();
+    replay.startPdaOfflineShell(operator);
     const handler = workerListeners.get('message')!;
     expect(handler).toBeTypeOf('function');
     expect(listeners.has('message')).toBe(false);
@@ -57,9 +59,9 @@ describe('PDA replay scheduling boundary', () => {
     }
     handler(message as MessageEvent);
     await vi.advanceTimersByTimeAsync(0);
-    expect(fetchResult).toHaveBeenCalledWith('/api/dynamic/inv_pda_offline_queue/list', {
+    expect(fetchResult).toHaveBeenCalledWith('/api/datasource/list', {
       method: 'get',
-      params: { pageNum: 1, pageSize: 100 },
+      params: { datasourceId: 'nq:inv_pda_queue_view', format: 'records', status: 'queued' },
     });
     fetchResult.mockClear();
     Object.defineProperty(navigator.serviceWorker, 'controller', { value: null });
@@ -80,7 +82,7 @@ describe('PDA replay scheduling boundary', () => {
     async (pathname) => {
       window.history.replaceState({}, '', pathname);
       const replay = await import('../offlineReplay');
-      replay.startPdaOfflineShell();
+      replay.startPdaOfflineShell(operator);
       await vi.advanceTimersByTimeAsync(3000);
       await replay.replayNow('manual-probe');
       expect(fetchResult).not.toHaveBeenCalled();
@@ -90,11 +92,11 @@ describe('PDA replay scheduling boundary', () => {
   it('sweeps on an active PDA page and stops scheduling after leaving it', async () => {
     window.history.replaceState({}, '', '/inventory/pda-pick');
     const replay = await import('../offlineReplay');
-    replay.startPdaOfflineShell();
+    replay.startPdaOfflineShell(operator);
     await replay.replayNow('route-entry');
-    expect(fetchResult).toHaveBeenCalledWith('/api/dynamic/inv_pda_offline_queue/list', {
+    expect(fetchResult).toHaveBeenCalledWith('/api/datasource/list', {
       method: 'get',
-      params: { pageNum: 1, pageSize: 100 },
+      params: { datasourceId: 'nq:inv_pda_queue_view', format: 'records', status: 'queued' },
     });
     fetchResult.mockClear();
     window.history.replaceState({}, '', '/p/qo_quote_list');
@@ -106,7 +108,7 @@ describe('PDA replay scheduling boundary', () => {
   it('does not schedule replay after the authenticated PDA lifecycle is suspended', async () => {
     window.history.replaceState({}, '', '/inventory/pda-putaway');
     const replay = await import('../offlineReplay');
-    replay.startPdaOfflineShell();
+    replay.startPdaOfflineShell(operator);
     await replay.replayNow('route-entry');
     fetchResult.mockClear();
     replay.suspendPdaOfflineShell();
@@ -115,19 +117,46 @@ describe('PDA replay scheduling boundary', () => {
     expect(fetchResult).not.toHaveBeenCalled();
   });
 
+  it('leaves another operator’s device capture untouched until the creator returns', async () => {
+    window.history.replaceState({}, '', '/inventory/pda-putaway');
+    const owned = { actor: operator, commandCode: 'inv:pda_queue_offline', body: JSON.stringify({
+      clientRequestId: 'existing-capture', payload: { inv_pq_kind: 'putaway' },
+    }) };
+    const cache = {
+      keys: vi.fn().mockResolvedValue(['captured']),
+      match: vi.fn().mockImplementation(async () => new Response(JSON.stringify(owned))),
+      delete: vi.fn().mockResolvedValue(true),
+    };
+    vi.stubGlobal('caches', { open: vi.fn().mockResolvedValue(cache) });
+    const replay = await import('../offlineReplay');
+    replay.startPdaOfflineShell('12:operator-two');
+    await replay.replayNow('new-operator');
+    expect(cache.delete).not.toHaveBeenCalled();
+    expect(fetchResult.mock.calls.map(call => call[0])).toEqual(['/api/datasource/list']);
+
+    fetchResult.mockClear();
+    replay.startPdaOfflineShell(operator);
+    await replay.replayNow('original-operator');
+    expect(fetchResult).toHaveBeenCalledWith('/api/meta/commands/execute/inv:pda_queue_offline', {
+      method: 'post', headers, body: JSON.parse(owned.body),
+    });
+    expect(cache.delete).toHaveBeenCalledWith('captured');
+  });
+
   it.each([
     ['0', 'inv:pda_mark_replayed'],
     ['CONFLICT', 'inv:pda_mark_rejected'],
   ])('preserves the original command identity and %s outcome', async (code, marked) => {
     window.history.replaceState({}, '', '/inventory/pda-putaway');
     const row = {
-      pid: 'queue-1',
-      created_at: new Date().toISOString(),
-      inv_pq_status: 'queued',
-      inv_pq_command: 'inv:putaway_confirm',
-      inv_pq_target_pid: 'task-1',
-      inv_pq_create_key: 'capture-1',
-      inv_pq_payload: JSON.stringify({ quantity: 2 }),
+      entry_pid: 'queue-1',
+      queued_at: new Date().toISOString(),
+      kind: 'putaway',
+      command_code: 'inv:putaway_confirm',
+      target_pid: 'task-1',
+      create_key: 'capture-1',
+      row_version: 1,
+      payload: { quantity: 2 },
     };
     fetchResult.mockImplementation(async (url: string) =>
       url.endsWith('/list')
@@ -137,10 +166,11 @@ describe('PDA replay scheduling boundary', () => {
           : { code: '0', data: null },
     );
     const replay = await import('../offlineReplay');
-    replay.startPdaOfflineShell();
+    replay.startPdaOfflineShell(operator);
     await replay.replayNow('route-entry');
     expect(fetchResult).toHaveBeenCalledWith('/api/meta/commands/execute/inv:putaway_confirm', {
       method: 'post',
+      headers,
       body: {
         clientRequestId: 'capture-1',
         payload: { quantity: 2 },
@@ -150,6 +180,7 @@ describe('PDA replay scheduling boundary', () => {
     });
     expect(fetchResult).toHaveBeenCalledWith(`/api/meta/commands/execute/${marked}`, {
       method: 'post',
+      headers,
       body: expect.objectContaining({
         targetRecordPid: 'queue-1',
         operationType: 'update',

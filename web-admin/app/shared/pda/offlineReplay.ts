@@ -1,3 +1,5 @@
+import { currentPdaActor, PDA_ACTOR_HEADER, PDA_REPLAY_HEADER, pdaCommandKind, setPdaActor } from './pdaOperationScope';
+
 /**
  * PDA Offline Shell — ServiceWorker registration + auto replay executor (WMS D3).
  *
@@ -22,8 +24,7 @@ const OUTBOX_CACHE = 'pda-offline-outbox';
 const ENQUEUE_COMMAND = 'inv:pda_queue_offline';
 const MARK_REPLAYED_COMMAND = 'inv:pda_mark_replayed';
 const MARK_REJECTED_COMMAND = 'inv:pda_mark_rejected';
-const QUEUE_MODEL = 'inv_pda_offline_queue';
-const COMMAND_EXECUTE_PREFIX = '/api/meta/commands/execute/';
+const QUEUE_VIEW = 'nq:inv_pda_queue_view';
 
 // Match the explicit offline shell routes in public/sw.js.
 export const PDA_SHELL_ROUTES = [
@@ -38,20 +39,9 @@ export function isPdaShellPath(pathname: string): boolean {
   return PDA_SHELL_ROUTES.some((path) => pathname === path || pathname.startsWith(path + '/'));
 }
 
-/** PDA command → queue kind (inv_pq_kind). Unknown commands stay generic. */
-function kindForCommand(commandCode: string): string {
-  if (commandCode.startsWith('inv:putaway_confirm')) return 'putaway';
-  if (commandCode.startsWith('inv:record_issue_pick')) return 'pick';
-  if (commandCode.startsWith('inv:confirm_warehouse_in')) return 'receive';
-  if (commandCode.startsWith('inv:submit_stock_check')) return 'stockcheck';
-  return 'generic';
-}
-
 interface OutboxEntry {
-  capturedAt: string;
+  actor?: string;
   commandCode?: string;
-  url?: string;
-  headers?: Record<string, string>;
   body?: string;
 }
 
@@ -72,11 +62,9 @@ const status: PdaOfflineShellStatus = {
 };
 
 let started = false;
-let active = false;
-
-export function startPdaOfflineShell(): PdaOfflineShellStatus {
+export function startPdaOfflineShell(actor: string): PdaOfflineShellStatus {
   if (typeof window === 'undefined' || !isPdaShellPath(window.location.pathname)) return status;
-  active = true;
+  setPdaActor(actor);
   if (started) return status;
   started = true;
 
@@ -112,7 +100,7 @@ export function startPdaOfflineShell(): PdaOfflineShellStatus {
 }
 
 export function suspendPdaOfflineShell(): void {
-  active = false;
+  setPdaActor(null);
 }
 
 export async function registerServiceWorker(): Promise<boolean> {
@@ -133,8 +121,9 @@ export async function registerServiceWorker(): Promise<boolean> {
 
 /** Drain the offline outbox, then replay queued rows once, in queue order. */
 export async function replayNow(trigger: string): Promise<PdaOfflineShellStatus> {
+  const actor = currentPdaActor();
   if (
-    !active ||
+    !actor ||
     typeof window === 'undefined' ||
     !isPdaShellPath(window.location.pathname) ||
     !navigator.onLine ||
@@ -143,13 +132,13 @@ export async function replayNow(trigger: string): Promise<PdaOfflineShellStatus>
     return status;
   status.replaying = true;
   try {
-    const drained = await drainOutbox();
+    const drained = await drainOutbox(actor);
     if (drained > 0) {
       console.info(
         `[pda-offline] drained ${drained} offline-captured enqueue(s) (trigger=${trigger})`,
       );
     }
-    const replayed = await sweepQueue();
+    const replayed = await sweepQueue(actor);
     if (replayed.total > 0) {
       console.info(
         `[pda-offline] sweep (trigger=${trigger}): ${replayed.replayed} replayed, ${replayed.rejected} rejected`,
@@ -164,13 +153,14 @@ export async function replayNow(trigger: string): Promise<PdaOfflineShellStatus>
 }
 
 async function executeCommand(
+  actor: string,
   command: string,
   body: Record<string, unknown>,
 ): Promise<{ code: string; message: string; data: Record<string, unknown> | null }> {
   const { fetchResult } = await import('~/shared/services/http-client/HttpClient');
   const result = await fetchResult<Record<string, unknown>>(
     `/api/meta/commands/execute/${command}`,
-    { method: 'post', body },
+    { method: 'post', body, headers: { [PDA_ACTOR_HEADER]: actor, [PDA_REPLAY_HEADER]: '1' } },
   );
   return {
     code: String(result.code ?? 'unknown'),
@@ -179,158 +169,117 @@ async function executeCommand(
   };
 }
 
-async function drainOutbox(): Promise<number> {
+async function drainOutbox(actor: string): Promise<number> {
   if (typeof caches === 'undefined') return 0;
   const cache = await caches.open(OUTBOX_CACHE);
-  const keys = await cache.keys();
   let drained = 0;
-  for (const key of keys) {
-    const cached = await cache.match(key);
-    if (!cached) continue;
-    let entry: OutboxEntry;
+  for (const key of await cache.keys()) {
+    if (currentPdaActor() !== actor) break;
+    const response = await cache.match(key);
+    if (!response) continue;
     try {
-      entry = (await cached.json()) as OutboxEntry;
-    } catch {
+      const entry: OutboxEntry = await response.json();
+      // Captures without trustworthy provenance stay on the device for review.
+      if (entry.actor !== actor || !await flushOutboxEntry(entry, actor)) continue;
       await cache.delete(key);
-      continue;
-    }
-    try {
-      const outcome = await flushOutboxEntry(entry);
-      // Flushed: the audit row now exists server-side (or the capture was
-      // durably rejected). Delete either way so a broken capture cannot loop.
-      await cache.delete(key);
-      if (outcome) drained += 1;
+      drained += 1;
     } catch (error) {
-      // Still offline — keep the entry for the next online transition.
- console.warn('[offlineReplay] previously-silent catch', error);    }
+      console.warn('[pda-offline] retaining a capture for retry', error);
+    }
   }
   return drained;
 }
 
-/** Turn one offline capture into an auditable queue row (照 inv_pda_offline_queue
- *  入队命令). The captured enqueue executes verbatim; a captured PDA command is
- *  enqueued as kind/command/target/payload snapshot and replayed afterwards by
- *  sweepQueue with the row's create_key. */
-async function flushOutboxEntry(entry: OutboxEntry): Promise<boolean> {
-  if (!entry.url || typeof entry.body !== 'string') return false;
-  const commandCode = String(entry.commandCode ?? '');
+async function flushOutboxEntry(entry: OutboxEntry, actor: string): Promise<boolean> {
+  const command = String(entry.commandCode ?? '');
+  const kind = pdaCommandKind(command);
+  if (!kind || typeof entry.body !== 'string') return false;
+  const original: Record<string, unknown> = JSON.parse(entry.body);
+  if (currentPdaActor() !== actor || !original || typeof original !== 'object'
+      || typeof original.clientRequestId !== 'string' || !original.clientRequestId) return false;
+  if (command === ENQUEUE_COMMAND) return (await executeCommand(actor, command, original)).code === '0';
 
-  if (commandCode === ENQUEUE_COMMAND) {
-    const res = await fetch(entry.url, {
-      method: 'POST',
-      headers: entry.headers ?? { 'Content-Type': 'application/json' },
-      body: entry.body,
-    });
-    const json = (await res.json().catch(() => ({}))) as { code?: string };
-    return json.code === '0';
-  }
-
-  let original: { payload?: unknown; targetRecordPid?: unknown } = {};
-  try {
-    original = JSON.parse(entry.body) as typeof original;
-  } catch {
-    original = {};
-  }
-  const payload = (
-    original.payload && typeof original.payload === 'object' ? original.payload : {}
-  ) as Record<string, unknown>;
-  const targetPid = String(original.targetRecordPid ?? '');
-  const enqueue = await executeCommand(ENQUEUE_COMMAND, {
+  const enqueue = await executeCommand(actor, ENQUEUE_COMMAND, {
+    clientRequestId: original.clientRequestId + ':pda-enqueue',
     payload: {
-      inv_pq_kind: kindForCommand(commandCode),
-      inv_pq_command: commandCode,
-      inv_pq_target_pid: targetPid,
-      inv_pq_payload: JSON.stringify(payload),
+      inv_pq_kind: kind,
+      inv_pq_command: command,
+      inv_pq_target_pid: String(original.targetRecordPid ?? ''),
+      inv_pq_payload: JSON.stringify({ $pda: original }),
     },
     operationType: 'CREATE',
   });
-  if (enqueue.code !== '0') {
-    console.warn(`[pda-offline] enqueue of captured ${commandCode} failed: ${enqueue.message}`);
-  }
   return enqueue.code === '0';
 }
 
 interface QueueRow {
-  pid: string;
-  created_at?: string;
-  inv_pq_kind?: string;
-  inv_pq_command?: string;
-  inv_pq_target_pid?: string;
-  inv_pq_payload?: string;
-  inv_pq_create_key?: string;
-  inv_pq_status?: string;
+  entry_pid: string;
+  queued_at: string;
+  kind: string;
+  command_code: string;
+  target_pid: string;
+  payload: unknown;
+  create_key: string;
+  row_version: number;
 }
 
-async function sweepQueue(): Promise<{ total: number; replayed: number; rejected: number }> {
+async function sweepQueue(actor: string): Promise<{ total: number; replayed: number; rejected: number }> {
   const { fetchResult } = await import('~/shared/services/http-client/HttpClient');
-  const listed = await fetchResult<{ records?: QueueRow[] }>(`/api/dynamic/${QUEUE_MODEL}/list`, {
+  const listed = await fetchResult<{ records?: QueueRow[] }>('/api/datasource/list', {
     method: 'get',
-    params: { pageNum: 1, pageSize: 100 },
+    params: { datasourceId: QUEUE_VIEW, format: 'records', status: 'queued' },
   });
-  const records = listed.data?.records ?? [];
-  // Recency guard: the auto executor only claims fresh rows (last 24h). Older
-  // queued rows predate the shell and are left for explicit operator action.
+  if (listed.code !== '0') throw new Error(listed.message ?? 'Could not load PDA queue');
   const freshCutoff = Date.now() - 24 * 3600 * 1000;
-  const queued = records
-    .filter((r) => r.inv_pq_status === 'queued')
-    .filter((r) => {
-      const t = Date.parse(String(r.created_at ?? ''));
-      return Number.isNaN(t) ? true : t >= freshCutoff;
-    })
-    .sort((a, b) => String(a.pid).localeCompare(String(b.pid)));
+  const queued = (listed.data?.records ?? [])
+    .filter((row) => Date.parse(row.queued_at) >= freshCutoff)
+    .sort((a, b) => a.entry_pid.localeCompare(b.entry_pid));
 
   let replayed = 0;
   let rejected = 0;
   for (const row of queued) {
-    const outcome = await replayRow(row);
+    if (currentPdaActor() !== actor) break;
+    const outcome = await replayRow(row, actor);
     if (outcome === 'replayed') replayed += 1;
     if (outcome === 'rejected') rejected += 1;
   }
   return { total: queued.length, replayed, rejected };
 }
 
-async function replayRow(row: QueueRow): Promise<'replayed' | 'rejected' | 'skipped'> {
-  const command = String(row.inv_pq_command ?? '');
-  const targetPid = String(row.inv_pq_target_pid ?? '');
-  const createKey = String(row.inv_pq_create_key ?? '');
-  if (!command || !createKey) return 'skipped';
-
-  let payload = parsePayload(row.inv_pq_payload);
-  if (isEmptyPayload(payload)) {
-    const resolved = await resolveDefaultPayload(String(row.inv_pq_kind ?? ''), targetPid);
-    if (resolved === null) {
-      // Cannot invent the operator's actual payload (e.g. picked quantity) —
-      // leave the row queued instead of guessing.
-      console.warn(
-        `[pda-offline] row ${row.pid} (${row.inv_pq_kind}) has no payload snapshot; left queued`,
-      );
-      return 'skipped';
-    }
-    payload = resolved;
+async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 'rejected' | 'skipped'> {
+  const command = row.command_code;
+  const kind = pdaCommandKind(command);
+  if (!kind || kind === 'queue' || !row.create_key) return 'skipped';
+  const snapshot = parsePayload(row.payload);
+  let body: Record<string, unknown>;
+  if (Object.hasOwn(snapshot, '$pda')) {
+    const raw = snapshot.$pda;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'skipped';
+    body = raw as Record<string, unknown>;
+    if (!body.clientRequestId || (body.targetRecordPid ?? '') !== row.target_pid) return 'skipped';
+  } else {
+    const payload = isEmptyPayload(snapshot) ? await resolveDefaultPayload(row.kind, row.target_pid) : snapshot;
+    if (payload === null) return 'skipped';
+    body = {
+      clientRequestId: row.create_key,
+      payload,
+      ...(row.target_pid ? { targetRecordPid: row.target_pid, operationType: 'update' } : {}),
+    };
   }
+  if (currentPdaActor() !== actor) return 'skipped';
+  const replay = await executeCommand(actor, command, body);
+  if (currentPdaActor() !== actor) return 'skipped';
+  if (['401', '419', 'OFFLINE_QUEUED', 'network_error', 'json_parse_error', 'timeout_error'].includes(replay.code)) return 'skipped';
 
-  const replay = await executeCommand(command, {
-    clientRequestId: createKey,
-    payload,
-    ...(targetPid ? { targetRecordPid: targetPid, operationType: 'update' } : {}),
-  });
-
-  if (replay.code === '0') {
-    await executeCommand(MARK_REPLAYED_COMMAND, {
-      payload: { inv_pq_replayed_at: new Date().toISOString() },
-      targetRecordPid: row.pid,
-      operationType: 'update',
-    });
-    return 'replayed';
-  }
-
-  const reason = replay.message || replay.code || 'replay rejected';
-  await executeCommand(MARK_REJECTED_COMMAND, {
-    payload: { inv_pq_reject_reason: reason.slice(0, 480) },
-    targetRecordPid: row.pid,
+  const accepted = replay.code === '0';
+  const marked = await executeCommand(actor, accepted ? MARK_REPLAYED_COMMAND : MARK_REJECTED_COMMAND, {
+    payload: accepted ? { inv_pq_replayed_at: new Date().toISOString() }
+      : { inv_pq_reject_reason: (replay.message || replay.code || 'replay rejected').slice(0, 480) },
+    targetRecordPid: row.entry_pid,
     operationType: 'update',
+    expectedVersion: row.row_version,
   });
-  return 'rejected';
+  return marked.code !== '0' ? 'skipped' : accepted ? 'replayed' : 'rejected';
 }
 
 /** Payload-less rows: re-derive from the live task so replay stays truthful. */
@@ -356,6 +305,7 @@ async function resolveDefaultPayload(
 }
 
 function parsePayload(raw: unknown): Record<string, unknown> {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>;
   if (typeof raw !== 'string' || !raw.trim()) return {};
   try {
     const parsed = JSON.parse(raw);
