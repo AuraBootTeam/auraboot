@@ -12,8 +12,9 @@ function mask(phone: string) {
   return `${phone.slice(0, 3)} •••• ${phone.slice(-4)}`;
 }
 
-export function MemberPhoneBinding({ memberPid, current, canManage, onUpdate }: {
+export function MemberPhoneBinding({ memberPid, loginName, current, canManage, onUpdate }: {
   memberPid: string;
+  loginName?: string | null;
   current?: string | null;
   canManage: boolean;
   onUpdate: () => Promise<void>;
@@ -76,28 +77,28 @@ export function MemberPhoneBinding({ memberPid, current, canManage, onUpdate }: 
   const label = current ? l('换绑手机号','Change phone number') : l('绑定手机号','Bind phone number');
   return (
     <div className="bg-subtle mt-5 flex flex-wrap items-center justify-between gap-4 rounded-card border p-4" data-testid="member-account-mobile">
-      <div className="flex items-center gap-3">
-        <span className="bg-accent-weak text-accent grid size-10 shrink-0 place-items-center rounded-control">
-          <Smartphone aria-hidden className="size-5" />
-        </span>
-        <div>
-          <p className="text-text-2 text-xs">{l('账号手机号','Account phone number')}</p>
-          <p className="text-text mt-0.5 text-lg font-semibold tabular-nums">{current ? mask(current) : l('未绑定','Not bound')}</p>
-          <p className="text-text-2 mt-0.5 text-xs">{l('用于短信验证码登录。','Used for SMS sign-in.')}</p>
-        </div>
+      <div>
+        <p className="text-text text-sm font-semibold">{l('账号手机号','Account phone number')}</p>
+        <p className="text-text mt-0.5 text-sm tabular-nums">{current ? mask(current) : l('未绑定','Not bound')}</p>
+        <p className="text-text-2 mt-0.5 text-xs">{l('用于短信验证码登录。','Used for SMS sign-in.')}</p>
       </div>
-      {canManage && <Button size="sm" onClick={() => setStep('number')}>{label}</Button>}
+      {canManage && <Button size="sm" onClick={() => setStep('number')}>
+        <Smartphone aria-hidden className="size-4" />{label}
+      </Button>}
       <Dialog open={canManage && step !== 'closed'} onOpenChange={open => { if (!open) close(); }}>
         <DialogContent>
           <form onSubmit={submit} className="space-y-4">
             <DialogHeader>
               <DialogTitle>{step === 'code' ? l('验证新手机号','Verify new phone number') : label}</DialogTitle>
               <DialogDescription>{step === 'code' ? mask(mobile)
-                : l('验证新号码后更新登录手机号。人员档案的工作联系电话保持原值。','Verify the new sign-in number. The work phone on the personnel record keeps its current value.')}</DialogDescription>
+              : [loginName, current
+                ? l(`当前账号手机号 · ${mask(current)}`, `Current account phone · ${mask(current)}`)
+                : l('当前账号未绑定手机号','This account has no phone number')].filter(Boolean).join(' · ')}</DialogDescription>
             </DialogHeader>
             {step === 'number' ? <label className="block space-y-1 text-sm">
               <span>{l('新手机号','New phone number')}</span>
               <input type="tel" autoComplete="tel" required maxLength={16} pattern="[+]?[0-9]{10,15}"
+                placeholder={l('输入新手机号','Enter the new phone number')}
                 className="block w-full rounded-md border bg-background p-2"
                 value={mobile} onChange={event => setMobile(event.target.value)} />
             </label> : <label className="block space-y-1 text-sm">
@@ -106,6 +107,9 @@ export function MemberPhoneBinding({ memberPid, current, canManage, onUpdate }: 
                 pattern="[0-9]{6}" className="block w-full rounded-md border bg-background p-2"
                 value={code} onChange={event => setCode(event.target.value)} />
             </label>}
+            {step === 'number' && <p className="bg-subtle text-text-2 rounded-control border p-3 text-sm">
+              {l('验证新号码后更新登录手机号。人员档案的工作联系电话保持原值。','Verify the new sign-in number. The work phone on the personnel record keeps its current value.')}
+            </p>}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <DialogFooter>
               {step === 'code' && <Button type="button" variant="ghost" disabled={busy}

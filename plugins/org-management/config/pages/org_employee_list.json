@@ -78,8 +78,8 @@
           "primary": true,
           "icon": "Plus",
           "label": {
-            "zh-CN": "新建",
-            "en": "Create"
+            "zh-CN": "新建人员",
+            "en": "New personnel"
           },
           "action": {
             "type": "navigate",
@@ -111,13 +111,13 @@
       },
       "columns": [
         {
-          "field": "org_emp_code",
-          "width": 150,
-          "fixed": "left"
-        },
-        {
           "field": "org_emp_name",
-          "width": 150
+          "width": 260,
+          "label": {
+            "zh-CN": "姓名 / 工号",
+            "en": "Name / employee code"
+          },
+          "cellRenderer": "personnel_identity"
         },
         {
           "field": "org_emp_dept_id",
@@ -128,25 +128,14 @@
           "width": 150
         },
         {
-          "field": "org_emp_report_to",
-          "width": 150
-        },
-        {
-          "field": "org_emp_phone",
-          "width": 130
-        },
-        {
-          "field": "org_emp_email",
-          "width": 180
-        },
-        {
-          "field": "org_emp_hire_date",
-          "width": 120
-        },
-        {
           "field": "org_emp_type",
-          "width": 100,
-          "dictCode": "org_emp_type"
+          "label": {
+            "zh-CN": "账号 / 服务身份",
+            "en": "Account / service identity"
+          },
+          "cellRenderer": "personnel_login_status",
+          "allowNullRenderer": true,
+          "width": 180
         },
         {
           "field": "org_emp_status",
@@ -158,6 +147,18 @@
           "field": "actions",
           "isActionColumn": true,
           "buttons": [
+            {
+              "code": "view",
+              "label": {
+                "zh-CN": "查看档案",
+                "en": "View record"
+              },
+              "inline": true,
+              "action": {
+                "type": "navigate",
+                "to": "/p/org_employee/view/{pid}"
+              }
+            },
             {
               "code": "edit",
               "icon": "Edit",

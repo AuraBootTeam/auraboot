@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ChevronDown, Folder, FolderOpen, Network, Plus } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Folder, FolderOpen, Network, Plus } from 'lucide-react';
 import { useAuth } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
@@ -205,8 +205,10 @@ export function OrganizationDirectory() {
   const specific = department !== ROOT && !unassigned;
   const heading = text(slice?.department ?? null, 'org_dept_name') || selected?.name ||
     (unassigned ? unassignedLabel : l('全部部门', 'All departments'));
-  const assignmentName = text(slice?.rows.records.find(row => text(row, 'pid') === candidate) ?? null, 'org_emp_name');
+  const assignee = slice?.rows.records.find(row => text(row, 'pid') === candidate) ?? null;
+  const assignmentName = [text(assignee, 'org_emp_name'), text(assignee, 'org_emp_code')].filter(Boolean).join(' · ');
   const posList = view === 'positions' && !position;
+  const showPositionDepartment = posList && department === ROOT;
   const detailMissing = !summary || !slice;
   const error = summaryError || listError;
   const accountLabel = unassigned ? l('登录账号','Login account') : l('账号 / 服务身份','Account / service identity');
@@ -214,7 +216,9 @@ export function OrganizationDirectory() {
 
   function actionLink(href: string, label: string, primary = false) {
     return <Link to={href} data-tone={primary ? 'primary' : undefined}
-      className={buttonVariants({ variant: primary ? 'default' : 'outline', size: 'sm', className: 'organization-directory__action' })}>{label}</Link>;
+      className={buttonVariants({ variant: primary ? 'default' : 'outline', size: 'sm', className: 'organization-directory__action' })}>
+      {primary && <Plus aria-hidden className="size-4" />}{label}
+    </Link>;
   }
 
   return (
@@ -273,8 +277,9 @@ export function OrganizationDirectory() {
           <div className="organization-directory__pane-header">
             <div>
               <h2 className="organization-directory__pane-title">{heading}</h2>
-              {unassigned && slice && <p className="organization-directory__caption tabular-nums">
-                {l(`${slice.rows.total} 人`, `Personnel: ${slice.rows.total}`)}
+              {!specific && canReadEmployees && summary && <p className="organization-directory__caption tabular-nums">
+                {l(`${unassigned ? summary.unassigned : summary.employees - summary.unassigned} 人`,
+                  `Personnel: ${unassigned ? summary.unassigned : summary.employees - summary.unassigned}`)}
               </p>}
               {selected && canReadEmployees && <p className="organization-directory__caption tabular-nums">
                 {l(`直属 ${selected.employeeCount} 人 · 含下级 ${totalEmployees(selected)} 人`,
@@ -300,7 +305,9 @@ export function OrganizationDirectory() {
           </div>}
           {position && view === 'positions' && <div className="flex items-center justify-between gap-2 px-4 py-2">
             <h3 className="font-semibold">{text(slice?.position ?? null,'org_pos_name')}</h3>
-            <Button variant="ghost" size="sm" onClick={() => navigateDepartment(department,'positions')}>{l('返回职位列表','Back to positions')}</Button>
+            <Button variant="ghost" size="sm" onClick={() => navigateDepartment(department,'positions')}>
+              <ArrowLeft aria-hidden className="size-4" />{l('返回职位列表','Back to positions')}
+            </Button>
           </div>}
           {!error && detailMissing && <p className="p-4 text-sm text-muted-foreground" role="status">{l('加载中…','Loading…')}</p>}
           {!error && slice && (!(posList || canReadEmployees) ? <p className="p-4 text-sm text-muted-foreground">{l('没有查看人员的权限。','You do not have permission to view personnel.')}</p> :
@@ -316,6 +323,7 @@ export function OrganizationDirectory() {
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">{posList ? l('职位','Position') : l('姓名 / 工号','Name / employee code')}</th>
+                    {showPositionDepartment && <th role="columnheader" scope="col">{l('所属部门','Department')}</th>}
                     {!unassigned && <th role="columnheader" scope="col">{affiliationLabel}</th>}
                     {!posList && <th role="columnheader" scope="col">{accountLabel}</th>}
                     <th role="columnheader" scope="col">{l('操作','Actions')}</th>
@@ -340,6 +348,10 @@ export function OrganizationDirectory() {
                         </div>
                       </div>}
                     </td>
+                    {showPositionDepartment && <td role="cell" className="organization-directory__affiliation">
+                      <span aria-hidden className="organization-directory__field-label">{l('所属部门','Department')}</span>
+                      {text(row, 'org_pos_dept_id_display') || tree.find(node => node.pid === text(row, 'org_pos_dept_id'))?.name || '—'}
+                    </td>}
                     {!unassigned && <td role="cell" className={posList ? 'organization-directory__headcount' : 'organization-directory__affiliation'}>
                       <span aria-hidden className="organization-directory__field-label">{affiliationLabel}</span>
                       {posList ? (slice.counts[pid] ?? '—') : <>
@@ -354,7 +366,7 @@ export function OrganizationDirectory() {
                     <td role="cell" className="organization-directory__action-cell"><div className="organization-directory__row-actions">
                       {posList ? <>
                         {canReadEmployees && <Button variant="link" size="sm" className="organization-directory__row-link px-0" onClick={() => navigateDepartment(department,view,pid)}>{l('查看任职人员','View assignees')}</Button>}
-                        {canManage && actionLink(route(POSITION,'edit',pid),l('编辑职位','Edit position'))}
+                        {canManage && <Link className="organization-directory__row-link" to={route(POSITION,'edit',pid)}>{l('编辑职位','Edit position')}</Link>}
                       </> : <>
                         {unassigned && canManage && !ai && <Button size="sm" variant="outline" className="organization-directory__action" onClick={() => {
                           setCandidate(pid); setDestination(''); setWriteError(false); setDialog('assign');

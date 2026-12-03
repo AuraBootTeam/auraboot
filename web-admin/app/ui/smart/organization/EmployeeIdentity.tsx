@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { ArrowUpRight, Bot, ContactRound } from 'lucide-react';
+import { ArrowRight, Bot, ContactRound } from 'lucide-react';
 import { useAuth } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
@@ -63,12 +63,12 @@ export function EmployeeIdentity({ block }: { block?: { props?: { record?: Ident
       <div className="bg-subtle flex flex-wrap items-center justify-between gap-4 border-t px-5 py-4 sm:border-s sm:border-t-0">
         <div className="space-y-1">
           <h3 className="text-text text-sm font-semibold">{digital ? l('服务身份','Service identity') : l('登录账号','Login account')}</h3>
-          <StatusDot tone={digital ? 'blue' : memberPid ? 'green' : 'gray'}
+          <StatusDot tone={digital ? 'blue' : memberPid ? 'green' : 'amber'}
             label={digital ? l('用于执行、授权和审计','Used for execution, authorization, and audit')
               : memberPid ? l('已关联登录账号','Linked to a login account') : l('未开通','Not provisioned')} />
         </div>
-        {link && <Link to={link} className={buttonVariants({ variant:'outline', size:'sm' })}>
-          {digital ? l('查看 Agent','View Agent') : l('查看账号','View account')} <ArrowUpRight aria-hidden className="size-4" />
+        {link && <Link to={link} className={buttonVariants({ variant: digital ? 'outline' : 'default', size:'sm' })}>
+          <ArrowRight aria-hidden className="size-4" />{digital ? l('查看 Agent','View Agent') : l('查看账号','View account')}
         </Link>}
       </div>
     </section>

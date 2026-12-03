@@ -13,7 +13,7 @@ export const RESOURCES: PluginResource[] = [
   {
     key: 'org.teams.new',
     path: '/organization/teams/new',
-    title: { en: 'New Team', zh: '新建团队' },
+    title: { en: 'New Team', zh: '新建群组' },
     menu: false,
     parentKey: 'org.teams',
     file: './plugins/core-organization/pages/organization/team-dsl-new.tsx',
@@ -22,7 +22,7 @@ export const RESOURCES: PluginResource[] = [
   {
     key: 'org.teams.edit',
     path: '/organization/teams/:teamPid/edit',
-    title: { en: 'Edit Team', zh: '编辑团队' },
+    title: { en: 'Edit Team', zh: '编辑群组' },
     menu: false,
     parentKey: 'org.teams',
     file: './plugins/core-organization/pages/organization/team-dsl-edit.tsx',
@@ -31,7 +31,7 @@ export const RESOURCES: PluginResource[] = [
   {
     key: 'org.team-detail',
     path: '/organization/teams/:teamPid',
-    title: { en: 'Team Detail', zh: '团队详情' },
+    title: { en: 'Team Detail', zh: '群组详情' },
     menu: false,
     parentKey: 'org.teams',
     file: './plugins/core-organization/pages/organization/team-dsl-detail.tsx',

@@ -204,6 +204,15 @@ final class DynamicDataReadSupport {
             return records;
         }
 
+        Long tenantId = MetaContext.getCurrentTenantId();
+        boolean applicationRead = tenantId != null && !MachineDataAccessContext.isActive();
+        Long memberId = applicationRead ? currentMemberIdForFieldPermissions() : null;
+        boolean showMobile = memberId != null
+                && permissionFacadeSupplier.get().canAction(memberId, "tenant_member", "rebind_mobile");
+        if (applicationRead) {
+            enrichMemberPersonnelLinks(tenantId, records);
+        }
+
         Set<Long> userIds = records.stream()
                 .map(record -> asLong(record.get("user_id")))
                 .filter(Objects::nonNull)
@@ -235,6 +244,13 @@ final class DynamicDataReadSupport {
             record.put("user_nick_name", nickName);
             record.put("user_username", username);
             record.put("user_email", user.getEmail());
+            if (showMobile) {
+                String mobile = user.getMobile();
+                String masked = mobile == null || mobile.isBlank() ? "" : mobile.length() >= 8
+                        ? mobile.substring(0, 3) + " •••• " + mobile.substring(mobile.length() - 4)
+                        : "••••";
+                record.put("account_mobile_masked", masked);
+            }
 
             if (user.getImgId() != null && !user.getImgId().isBlank()) {
                 try {
@@ -245,6 +261,26 @@ final class DynamicDataReadSupport {
             }
         }
         return records;
+    }
+
+    private void enrichMemberPersonnelLinks(Long tenantId, List<Map<String, Object>> records) {
+        Set<String> memberPids = records.stream()
+                .filter(record -> record.get("user_id") != null)
+                .map(record -> record.get("pid"))
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .collect(Collectors.toSet());
+        if (memberPids.isEmpty()) {
+            return;
+        }
+        Map<Object, Object> links = dynamicDataMapper.selectMemberPersonnelLinks(tenantId, memberPids).stream()
+                .collect(Collectors.toMap(row -> row.get("pid"), row -> row.get("personnel_linked")));
+        records.forEach(record -> {
+            Object linked = links.get(record.get("pid"));
+            if (record.get("user_id") != null && linked != null) {
+                record.put("personnel_linked", linked);
+            }
+        });
     }
 
     /**

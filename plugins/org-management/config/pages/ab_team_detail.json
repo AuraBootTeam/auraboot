@@ -1,6 +1,6 @@
 {
   "pageKey": "ab_team_detail",
-  "name:zh-CN": "团队详情",
+  "name:zh-CN": "群组详情",
   "name:en": "Team Detail",
   "modelCode": "ab_team",
   "description": "DSL-driven team detail page backed by ab_team",
@@ -45,7 +45,7 @@
       "id": "team_basic",
       "blockType": "form-section",
       "title": {
-        "zh-CN": "团队信息",
+        "zh-CN": "群组信息",
         "en": "Team Information"
       },
       "readOnly": true,
@@ -108,14 +108,14 @@
       "props": {
         "teamPidField": "pid",
         "title": {
-          "zh-CN": "团队成员",
+          "zh-CN": "群组成员",
           "en-US": "Team members"
         }
       }
     }
   ],
   "title": {
-    "zh-CN": "团队详情",
+    "zh-CN": "群组详情",
     "en": "Team Detail"
   }
 }

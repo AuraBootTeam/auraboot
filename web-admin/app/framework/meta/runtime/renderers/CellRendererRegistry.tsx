@@ -202,6 +202,44 @@ function renderSmartText(value: any): React.ReactNode {
  */
 cellRendererRegistry.register('workspace', (context) => <WorkspaceCell {...context} />);
 
+cellRendererRegistry.register('personnel_identity', ({ value, record, locale }) => {
+  const name = typeof value === 'string' ? value : '';
+  const kind = record.org_emp_type === 'ai'
+    ? (locale?.startsWith('zh') ? '数字员工' : 'Digital employee')
+    : record.org_emp_type === 'external'
+      ? (locale?.startsWith('zh') ? '外部人员' : 'External')
+      : null;
+  const subtitle = [record.org_emp_code, kind].filter(Boolean).join(' · ');
+  return <span className="flex min-w-0 items-center gap-2">
+    <span aria-hidden className="bg-selection text-accent grid size-8 shrink-0 place-items-center rounded-control font-semibold">
+      {Array.from(name)[0]}
+    </span>
+    <span className="min-w-0">
+      <span className="block truncate font-medium" title={name}>{name}</span>
+      {subtitle && <span className="text-text-2 block truncate text-xs" title={subtitle}>{subtitle}</span>}
+    </span>
+  </span>;
+});
+
+cellRendererRegistry.register('personnel_login_status', ({ value, record, locale }) => {
+  const zh = locale?.startsWith('zh');
+  if (value === 'ai') return <StatusDot tone="blue" label={zh ? '服务身份' : 'Service identity'} />;
+  return record.org_emp_member_id
+    ? <StatusDot tone="green" label={zh ? '已关联' : 'Linked'} />
+    : <StatusDot tone="amber" label={zh ? '未开通' : 'Not provisioned'} />;
+});
+
+cellRendererRegistry.register('account_personnel_status', ({ value, locale }) => {
+  const zh = locale?.startsWith('zh');
+  if (value === true) return <StatusDot tone="green" label={zh ? '已关联人员' : 'Personnel linked'} />;
+  if (value === false) return <StatusDot tone="gray" label={zh ? '无人员档案' : 'No personnel record'} />;
+  return <span className="text-text-3">—</span>;
+});
+
+cellRendererRegistry.register('account_mobile', ({ value, locale }) =>
+  <span className="tabular-nums">{value || (locale?.startsWith('zh') ? '未绑定' : 'Not bound')}</span>,
+);
+
 cellRendererRegistry.register('default', ({ value }) => {
   return renderSmartText(value);
 });

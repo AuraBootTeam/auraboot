@@ -30,13 +30,14 @@
           "action": "edit",
           "permissionCode": "org.hr.manage",
           "label": {
-            "zh-CN": "编辑",
+            "zh-CN": "编辑档案",
             "en": "Edit"
           }
         },
         {
           "code": "open_account",
           "commandCode": "org:open_employee_account",
+          "primary": true,
           "permissionCode": "org.hr.manage",
           "visibleWhen": "record.org_emp_type !== 'ai' && !record.org_emp_member_id",
           "label": {
