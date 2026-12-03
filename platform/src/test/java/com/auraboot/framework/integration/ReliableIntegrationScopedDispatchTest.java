@@ -147,6 +147,73 @@ class ReliableIntegrationScopedDispatchTest {
         verify(claims, never()).claimTenant(anyLong(), anyString(), anyList(), anyInt(), anyString(), anyString(), any());
     }
 
+    @Test
+    void globalPollReclaimsAnOrderedSuccessorAfterDeliveringAnUnderfilledBatch() {
+        MetaContext.clear();
+        var head = event(1L, "trace-unit");
+        var successor = event(2L, "trace-edge");
+        head.setOrderingKey("receipt");
+        successor.setOrderingKey("receipt");
+        successor.setEventSequence(2L);
+        when(registry.consumersFor(anyString())).thenReturn(List.of(consumer));
+        when(claims.claimGlobal(eq(50), anyString(), anyString(), any()))
+                .thenReturn(List.of(head), List.of(successor), List.of());
+        when(state.markDelivered(any(), anyString())).thenReturn(true);
+
+        worker.pollAndDispatch();
+
+        var order = inOrder(claims, state);
+        order.verify(claims).claimGlobal(eq(50), anyString(), anyString(), any());
+        order.verify(state).markDelivered(same(head), anyString());
+        order.verify(claims).claimGlobal(eq(50), anyString(), anyString(), any());
+        order.verify(state).markDelivered(same(successor), anyString());
+        order.verify(claims).claimGlobal(eq(50), anyString(), anyString(), any());
+        verifyNoMoreInteractions(claims, state);
+    }
+
+    @Test
+    void globalPollStopsAtTheBatchBudgetEvenWhenOrderedWorkKeepsBecomingReady() {
+        MetaContext.clear();
+        var successors = IntStream.rangeClosed(1, 9).mapToObj(sequence -> {
+            var item = event(sequence, "trace-" + sequence);
+            item.setOrderingKey("receipt");
+            item.setEventSequence((long) sequence);
+            return item;
+        }).iterator();
+        when(registry.consumersFor(anyString())).thenReturn(List.of(consumer));
+        when(claims.claimGlobal(eq(50), anyString(), anyString(), any()))
+                .thenAnswer(call -> List.of(successors.next()));
+        when(state.markDelivered(any(), anyString())).thenReturn(true);
+
+        worker.pollAndDispatch();
+
+        verify(claims, times(8)).claimGlobal(eq(50), anyString(), anyString(), any());
+        verify(state, times(8)).markDelivered(any(), anyString());
+        assertThat(successors.next().getEventId()).isEqualTo("trace-9");
+    }
+
+    @Test
+    void unorderedDeliveryAndAnOrderedHeadWithALostLeaseDoNotAdvanceAnUnderfilledBatch() {
+        MetaContext.clear();
+        var unordered = event(1L, "unordered");
+        unordered.setSchemaVersion(null);
+        unordered.setEventType("java.util.HashMap");
+        unordered.setOrderingKey(null);
+        unordered.setEventSequence(null);
+        var ordered = event(2L, "ordered");
+        when(registry.consumersFor(anyString())).thenReturn(List.of(consumer));
+        when(claims.claimGlobal(eq(50), anyString(), anyString(), any()))
+                .thenReturn(List.of(unordered, ordered));
+        when(state.markDelivered(same(unordered), anyString())).thenReturn(true);
+        when(state.markDelivered(same(ordered), anyString())).thenReturn(false);
+
+        worker.pollAndDispatch();
+
+        verify(state).markDelivered(same(unordered), anyString());
+        verify(state).markDelivered(same(ordered), anyString());
+        verify(claims).claimGlobal(eq(50), anyString(), anyString(), any());
+    }
+
     private OutboxEvent event(long id, String eventId) {
         var event = new OutboxEvent();
         event.setId(id); event.setTenantId(31L); event.setEventId(eventId); event.setEventType("commerce.a");
