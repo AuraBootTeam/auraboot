@@ -202,7 +202,7 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
     finally { actionInFlight.current = false; setRunningAction(null); }
   };
 
-  const rawData = dataSourceId
+  const sourcePayload = dataSourceId
     ? (() => {
         try {
           return dataSourceManager.getData(dataSourceId);
@@ -211,6 +211,7 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
         }
       })()
     : undefined;
+  const rawData = typeof cfg.sourceRowsPath === 'string' ? readOwnPath(sourcePayload,cfg.sourceRowsPath) : sourcePayload;
   const formRows = formField ? stateManager?.getFieldValue(scopeId, formField) : undefined;
   const freshRows = cfg.childrenField ? normalizeRows(rawData).flatMap(parent => {
     const children = readOwnPath(parent, cfg.childrenField);
@@ -218,17 +219,28 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
     return children;
   }) : normalizeRows(rawData);
   const initialRows = rowSelection ? initializeSelectedRows(freshRows,rowSelection) : freshRows;
-  const rows = Array.isArray(formRows) ? formRows : initialRows;
   const storedParents = parentConfig ? stateManager?.getFieldValue(scopeId, parentConfig.field) : undefined;
   if (parentConfig && !parentConfig.dataSource && !Array.isArray(storedParents))
     throw new Error('Joined card parent form rows must be an array');
-  const rawParents = parentConfig?.dataSource ? dataSourceManager.getData(parentConfig.dataSource) : storedParents;
+  const parentPayload = parentConfig?.dataSource ? dataSourceManager.getData(parentConfig.dataSource) : storedParents;
+  const rawParents = parentConfig?.sourceRowsPath ? readOwnPath(parentPayload,parentConfig.sourceRowsPath) : parentPayload;
   const parentsReadOnly = Boolean(parentConfig && [...(parentConfig.fields || []), ...(parentConfig.detailsFields || []), ...(parentConfig.asideFields || []), ...(parentConfig.asideDetailsFields || []), ...(parentConfig.footerFields || [])].every((field: FieldConfig) => field.readOnly || field.valueWhen));
-  const parentRows = parentsReadOnly ? normalizeRows(rawParents) : Array.isArray(storedParents) ? storedParents : normalizeRows(rawParents);
   const previousParents = useRef<unknown>(undefined);
   const previousRows = useRef<unknown>(undefined);
   const preserveDraft = (condition: string | undefined) => (row: Record<string, unknown>) => !condition
     || runtime.getEvaluator().evaluateCondition(condition, actionContext(row));
+  const pairedResponse = Boolean(dataSourceId && parentConfig?.dataSource === dataSourceId && cfg.sourceRowsPath && parentConfig.sourceRowsPath);
+  // A paired response must render both fresh memberships before effects write back the draft arrays.
+  const rows = Array.isArray(formRows)
+    ? pairedResponse && rawData != null && previousRows.current !== rawData
+      ? cfg.draftRows ? reconcileDraftRows(freshRows,formRows,cfg.draftRows,preserveDraft(cfg.draftRows.preserveWhen)) : initialRows
+      : formRows
+    : initialRows;
+  const freshParents = normalizeRows(rawParents);
+  const parentRows = parentsReadOnly || !Array.isArray(storedParents) ? freshParents
+    : pairedResponse && rawParents != null && previousParents.current !== rawParents
+      ? parentConfig?.draftRows ? reconcileDraftRows(freshParents,storedParents,parentConfig.draftRows,preserveDraft(parentConfig.draftRows.preserveWhen)) : freshParents
+      : storedParents;
   useEffect(() => {
     if (!parentConfig?.dataSource || parentState?.data == null || parentState.loading || parentState.error) return;
     if (storedParents === undefined) {

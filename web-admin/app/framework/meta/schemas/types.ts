@@ -117,6 +117,8 @@ export interface CardDraftRows {
 }
 
 export interface CardGroupRows {
+  /** Array path within the source response. */
+  sourceRowsPath?: string;
   /** Omit only when parent rows already reside in the declared form array. */
   dataSource?: string;
   field: string;
@@ -177,6 +179,8 @@ export interface BlockConfig {
   groupWarningField?: string;
   /** Join child cards to explicit parent rows, including parents without children. */
   groupRows?: CardGroupRows;
+  /** Array path within the card data source response. */
+  sourceRowsPath?: string;
   /** Render nested child arrays while preserving the parent data source for grouping. */
   childrenField?: string;
   /** Reuse the same bound rows as cards, document lines, or a read-only table. */

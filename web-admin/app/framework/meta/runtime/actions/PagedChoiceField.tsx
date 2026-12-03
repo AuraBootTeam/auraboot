@@ -88,7 +88,7 @@ function PagedChoiceSession({ identity, endpoint, value, onChange, label, multip
       {text('failed')} <button type="button" className="underline" onClick={() => setRetry(previous => previous + 1)}>{text('retry')}</button>
     </div>}
     {unavailable && <p role="alert" className="px-3 py-2 text-sm text-amber-700">{text('unavailable')}</p>}
-    <div className="aura-dialog-scroll max-h-56 overflow-y-auto">
+    <div className="aura-dialog-scroll bg-panel text-text max-h-56 overflow-y-auto">
       {choices.map(choice => {
         const selected = value.includes(choice.value);
         return (
@@ -96,7 +96,7 @@ function PagedChoiceSession({ identity, endpoint, value, onChange, label, multip
             <input type={multiple ? 'checkbox' : 'radio'} checked={selected}
               onChange={() => onChange(multiple ? (selected ? value.filter(id => id !== choice.value) : [...value, choice.value]) : [choice.value])} />
             <span className="min-w-0 break-words">
-              <span className="block font-medium">{choice.title ?? getLocalizedText(choice.label, locale, t)}</span>
+              <span className="text-text block font-medium">{choice.title ?? getLocalizedText(choice.label, locale, t)}</span>
               {choice.description ? <span className="text-text-2 mt-0.5 block">{choice.description}</span> : null}
             </span>
           </label>
@@ -105,10 +105,10 @@ function PagedChoiceSession({ identity, endpoint, value, onChange, label, multip
       {(loading || hydrating) && <p role="status" className="px-3 py-2 text-sm">{text('loading')}</p>}
       {!loading && !failed && choices.length === 0 && <p className="px-3 py-3 text-sm text-gray-500">{text('empty')}</p>}
     </div>
-    <div className="flex items-center justify-between gap-2 border-t px-3 py-2 text-sm">
-      <button type="button" className="rounded-md border border-gray-200 px-2 py-1 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-600 dark:hover:bg-gray-700" disabled={loading || page === 1} onClick={() => setPage(previous => previous - 1)}>{text('previous')}</button>
+    <div className="border-border bg-panel text-text flex items-center justify-between gap-2 border-t px-3 py-2 text-sm">
+      <button type="button" className="rounded-md border border-border bg-panel text-text px-2 py-1 hover:bg-hover focus-visible:ring-accent focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50" disabled={loading || page === 1} onClick={() => setPage(previous => previous - 1)}>{text('previous')}</button>
       <span>{page} / {Math.max(1, Math.ceil((data?.total ?? 0) / 25))}</span>
-      <button type="button" className="rounded-md border border-gray-200 px-2 py-1 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-600 dark:hover:bg-gray-700" disabled={loading || failed || page * 25 >= (data?.total ?? 0)} onClick={() => setPage(previous => previous + 1)}>{text('next')}</button>
+      <button type="button" className="rounded-md border border-border bg-panel text-text px-2 py-1 hover:bg-hover focus-visible:ring-accent focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50" disabled={loading || failed || page * 25 >= (data?.total ?? 0)} onClick={() => setPage(previous => previous + 1)}>{text('next')}</button>
     </div>
   </div>;
 }

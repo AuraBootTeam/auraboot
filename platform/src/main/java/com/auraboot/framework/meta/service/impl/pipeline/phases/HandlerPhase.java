@@ -166,6 +166,7 @@ public class HandlerPhase implements CommandPhase {
     private com.auraboot.framework.permission.service.BusinessCommandRecordAuthorization documentAuthorization;
     @Autowired private IdentityDirectoryAccessorImpl identityDirectoryAccessor;
     @Autowired private RoleMapper roleMapper;
+    @Autowired private com.auraboot.framework.meta.mapper.CommandDefinitionMapper commandDefinitionMapper;
     @Autowired private UserRoleService userRoleService;
     @Autowired private TenantMemberService tenantMemberService;
     @Autowired private UserService userService;
@@ -742,6 +743,12 @@ public class HandlerPhase implements CommandPhase {
                 String namespace = handlerCode.contains(":") ? handlerCode.split(":")[0] : null;
                 Map<String, Object> pluginSettings = new HashMap<>();
                 pluginSettings.putAll(resolveHandlerParams(execConfig));
+                pluginSettings.remove("__companionCommandSettings");
+                if(pluginSettings.containsKey("companionCommandSettings")
+                        && !com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()) {
+                    pluginSettings.put("__companionCommandSettings",companionCommandSettings(
+                            pluginSettings.get("companionCommandSettings"),pipelineContext.getCommand(),handler,tenantId,execConfig));
+                }
 
                 if(com.auraboot.framework.meta.security.DocumentArtifactContract.from(execConfig,modelCode)!=null) {
                     if(documentArtifacts==null)throw new AccessDeniedException("Document source projection is unavailable");
@@ -1110,6 +1117,32 @@ public class HandlerPhase implements CommandPhase {
 
         AsyncTaskDTO dto = asyncTaskService.submitTask(taskRequest, tenantId, userId);
         return dto.getTaskCode();
+    }
+
+    private Map<String,Object> companionCommandSettings(Object specification,CommandDefinition caller,
+            CommandHandlerExtension handler,Long tenant,Map<String,Object> execution) {
+        if(!(specification instanceof Map<?,?> reference) || !reference.keySet().equals(Set.of("command","key"))
+                || !(reference.get("command") instanceof String code) || !code.matches("[A-Za-z0-9_:-]{1,128}")
+                || !(reference.get("key") instanceof String key) || !key.matches("[A-Za-z][A-Za-z0-9]{0,79}")
+                || handler==null || tenant==null || caller==null || !tenant.equals(caller.getTenantId()) || !StringUtils.hasText(caller.getPluginPid()))
+            return Map.of();
+        var companion=commandDefinitionMapper.findCurrentByCode(code);
+        if(companion==null || !tenant.equals(companion.getTenantId()) || !caller.getPluginPid().equals(companion.getPluginPid())
+                || !"published".equals(companion.getStatus()) || !code.equals(companion.getCode())
+                || !StringUtils.hasText(companion.getExecutionConfig()))
+            return Map.of();
+        try {
+            Map<String,Object> config=objectMapper.readValue(companion.getExecutionConfig(),
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){});
+            if(config==null || !code.equals(config.get("handler"))
+                    || extensionRegistry.getCommandHandler(code).orElse(null)!=handler
+                    || execution.get("permissions")==null || !Objects.equals(execution.get("permissions"),config.get("permissions")))
+                return Map.of();
+            Object value=resolveHandlerParams(config).get(key);
+            return value==null?Map.of():Map.of(key,value);
+        } catch(com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            return Map.of();
+        }
     }
 
     private Map<String, Object> resolveHandlerParams(Map<String, Object> execConfig) {
