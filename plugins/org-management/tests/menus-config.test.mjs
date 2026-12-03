@@ -124,7 +124,7 @@ describe('org-management RBAC menu configuration', () => {
     const userField = employeeFormPage.blocks
       .flatMap((block) => block.fields ?? [])
       .find((field) => field.field === 'org_emp_user_id');
-    assert.equal(userField.required, false);
+    assert.equal(userField, undefined, 'new employee form keeps the login account flow separate');
   });
 
   it('wires employee open-account command into the list row actions', () => {
@@ -149,7 +149,12 @@ describe('org-management RBAC menu configuration', () => {
     assert.equal(openAccountButton.action.command, 'org:open_employee_account');
     assert.deepEqual(employeeOpenAccountCommand.permissions, [openAccountButton.permissionCode]);
     assert.equal(openAccountButton.label['zh-CN'], '开通账号');
-    for (const button of actionButtons) assert.equal(button.permissionCode, 'org.hr.manage', button.code);
+    const view = actionButtons.find((button) => button.code === 'view');
+    assert.equal(view.permissionCode, 'model.org_employee.read');
+    assert.equal(view.inline, true);
+    for (const button of actionButtons.filter((button) => button.code !== 'view')) {
+      assert.equal(button.permissionCode, 'org.hr.manage', button.code);
+    }
     const create = employeeListPage.blocks.find(block => block.id === 'block_emp_toolbar').buttons[0];
     assert.equal(create.permissionCode, employeeCreateCommand.permissions[0]);
   });

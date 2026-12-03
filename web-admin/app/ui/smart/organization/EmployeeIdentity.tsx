@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
-import { ArrowRight, Bot, ContactRound } from 'lucide-react';
+import { Link, useNavigate } from 'react-router';
+import { ArrowRight, Bot, ContactRound, KeyRound } from 'lucide-react';
 import { useAuth } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
+import { useActionHandler } from '~/framework/meta/hooks/useActionHandler';
+import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
+import type { ButtonConfig } from '~/framework/meta/schemas/types';
 import { get } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
-import { buttonVariants } from '~/ui/ui/button';
+import { Button, buttonVariants } from '~/ui/ui/button';
 
 type IdentityRecord = {
   pid?: string;
@@ -16,16 +19,41 @@ type IdentityRecord = {
   org_emp_member_id?: string;
 };
 
-export function EmployeeIdentity({ block }: { block?: { props?: { record?: IdentityRecord } } }) {
-  const { locale } = useI18n();
-  const { hasPermission } = useAuth();
+export function EmployeeIdentity({ block, runtime }: {
+  block?: { props?: { record?: IdentityRecord; openAccountAction?: ButtonConfig } };
+  runtime?: SchemaRuntime;
+}) {
+  const { locale, t } = useI18n();
+  const { hasPermission, token } = useAuth();
   const l = (zh: string, en: string) => locale.startsWith('zh') ? zh : en;
-  const employee = block?.props?.record;
+  const source = block?.props?.record;
+  const [updated, setUpdated] = useState<IdentityRecord | null>(null);
+  const employee = updated?.pid && updated.pid === source?.pid ? updated : source;
   const employeePid = employee?.pid;
   const memberPid = employee?.org_emp_member_id;
   const digital = employee?.org_emp_type === 'ai';
   const canReadAgent = hasPermission('acp.runtime.manage');
   const [agent, setAgent] = useState<{ employeePid: string; pid: string } | null>(null);
+  const action = block?.props?.openAccountAction;
+  const navigate = useNavigate();
+  const { handleAction, loading } = useActionHandler({
+    runtime,
+    navigate,
+    tableName: 'org_employee',
+    locale,
+    t,
+    token: token ?? undefined,
+    context: {
+      record: employee,
+      loadData: async () => {
+        if (!employeePid) return;
+        const result = await get<IdentityRecord>(`/api/dynamic/org_employee/${encodeURIComponent(employeePid)}`);
+        if (ResultHelper.isSuccess(result) && result.data?.pid === employeePid) {
+          setUpdated(result.data);
+        }
+      },
+    },
+  });
 
   useEffect(() => {
     if (!digital || !employeePid || !canReadAgent) return;
@@ -67,9 +95,14 @@ export function EmployeeIdentity({ block }: { block?: { props?: { record?: Ident
             label={digital ? l('用于执行、授权和审计','Used for execution, authorization, and audit')
               : memberPid ? l('已关联登录账号','Linked to a login account') : l('未开通','Not provisioned')} />
         </div>
-        {link && <Link to={link} className={buttonVariants({ variant: digital ? 'outline' : 'default', size:'sm' })}>
+        {link && <Link to={link} state={digital ? undefined : { personnelRecord: employeePid }}
+          className={buttonVariants({ variant: digital ? 'outline' : 'default', size:'sm' })}>
           <ArrowRight aria-hidden className="size-4" />{digital ? l('查看 Agent','View Agent') : l('查看账号','View account')}
         </Link>}
+        {employeePid && !memberPid && !digital && action?.permissionCode && hasPermission(action.permissionCode) &&
+          <Button size="sm" type="button" disabled={loading} onClick={() => void handleAction(action, employee)}>
+            <KeyRound aria-hidden className="size-4" />{l('开通账号','Open account')}
+          </Button>}
       </div>
     </section>
   );

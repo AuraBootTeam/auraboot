@@ -6,6 +6,14 @@
   "description": "Employee create/edit form",
   "kind": "form",
   "schemaVersion": 4,
+  "extension": {
+    "formPresentation": {
+      "width": "comfortable",
+      "columns": 2,
+      "density": "compact",
+      "actions": "inline"
+    }
+  },
   "layout": {
     "type": "grid",
     "cols": 12,
@@ -41,8 +49,8 @@
             "rowSpan": 1
           },
           "helpText": {
-            "zh-CN": "保存后由系统生成。",
-            "en": "Generated when the record is saved."
+            "zh-CN": "保存后由系统生成工号。",
+            "en": "The employee code is generated when the record is saved."
           }
         },
         {

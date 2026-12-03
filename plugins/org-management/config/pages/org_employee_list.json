@@ -149,6 +149,7 @@
           "buttons": [
             {
               "code": "view",
+              "permissionCode": "model.org_employee.read",
               "label": {
                 "zh-CN": "查看档案",
                 "en": "View record"

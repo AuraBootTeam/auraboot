@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate, useFetcher, Link } from 'react-router';
+import { useParams, useNavigate, useFetcher, useLocation, Link } from 'react-router';
 import {
   ArrowLeftIcon,
   UserIcon,
@@ -107,6 +107,7 @@ function memberStatusLabel(status: string, l: (zh: string, en: string) => string
 export default function MemberDetailPage() {
   const { memberPid } = useParams();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const { showSuccessToast, showErrorToast, showWarningToast, showInfoToast } = useToastContext();
   const { locale, t } = useI18n();
   const { token, hasPermission } = useAuth();
@@ -319,6 +320,15 @@ export default function MemberDetailPage() {
     l('未命名成员', 'Unnamed member');
   const accountName = member.user?.username || member.user?.email || l('未设置账号名称', 'Account name not set');
   const avatarText = (displayName || accountName).charAt(0).toUpperCase();
+  const returnPersonnelPid = employee?.pid === state?.personnelRecord ? employee?.pid : undefined;
+  const backLabel = returnPersonnelPid ? l('返回人员档案', 'Back to personnel record') : l('返回账号列表', 'Back to login accounts');
+  const canImpersonate = member.status === 'active' && Boolean(member.user) && hasPermission('admin.customer.impersonate');
+  const canApprove = member.status === 'pending' && canPerform('approve');
+  const canReject = member.status === 'pending' && canPerform('reject');
+  const canSuspend = member.status === 'active' && canPerform('suspend');
+  const canLeave = member.status === 'active' && canPerform('leave');
+  const canRestore = (member.status === 'suspended' || member.status === 'rejected') && canPerform('restore');
+  const canDelete = canPerform('delete');
 
   const tabs = [
     { key: 'basic' as const, label: l('账号概览', 'Account overview'), icon: UserIcon },
@@ -335,8 +345,11 @@ export default function MemberDetailPage() {
       <div className="bg-panel rounded-card shadow-card mb-4 border p-4">
         <div className="flex items-start gap-5">
         <button
-          onClick={() => navigate('/p/tenant_member')}
-          aria-label={l('返回账号列表', 'Back to login accounts')}
+          onClick={() => navigate(returnPersonnelPid
+            ? `/p/org_employee/view/${encodeURIComponent(returnPersonnelPid)}`
+            : '/p/tenant_member')}
+          aria-label={backLabel}
+          title={backLabel}
           className="mt-1 rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-300"
           data-testid="back-btn"
         >
@@ -372,46 +385,39 @@ export default function MemberDetailPage() {
         </div>
       </div>
 
+      {(canImpersonate || canApprove || canReject || canSuspend || canLeave || canRestore || canDelete) &&
       <details className="text-text-2 mb-4 text-sm">
-        <summary className="hover:text-text w-fit cursor-pointer rounded-control py-2">
+        <summary className="hover:text-text w-fit cursor-pointer rounded-control py-2" data-testid="member-actions-toggle">
           {l('成员管理操作', 'Member management actions')}
         </summary>
         <div className="flex flex-wrap gap-2 pb-3" data-testid="action-bar">
-        {member.status === 'active' && member.user && hasPermission('admin.customer.impersonate') && (
+        {canImpersonate && (
           <ActionButton onClick={() => { setReasonRequired(false); setShowImpersonationDialog(true); }} disabled={actionLoading || impersonationFetcher.state !== 'idle'} variant="primary">
             {l('代客户登录', 'Access as customer')}
           </ActionButton>
         )}
-        {member.status === 'pending' && (
-          <>
-            {canPerform('approve') && (<ActionButton onClick={doApprove} disabled={actionLoading} variant="primary">
+        {canApprove && (<ActionButton onClick={doApprove} disabled={actionLoading} variant="primary">
               {l('审批通过', 'Approve')}
-            </ActionButton>)}
-            {canPerform('reject') && (<ActionButton onClick={doReject} disabled={actionLoading} variant="danger">
+        </ActionButton>)}
+        {canReject && (<ActionButton onClick={doReject} disabled={actionLoading} variant="danger">
               {l('拒绝', 'Reject')}
-            </ActionButton>)}
-          </>
-        )}
-        {member.status === 'active' && (
-          <>
-            {canPerform('suspend') && (<ActionButton onClick={doSuspend} disabled={actionLoading} variant="warning">
+        </ActionButton>)}
+        {canSuspend && (<ActionButton onClick={doSuspend} disabled={actionLoading} variant="warning">
               {l('暂停', 'Suspend')}
-            </ActionButton>)}
-            {canPerform('leave') && (<ActionButton onClick={doLeave} disabled={actionLoading} variant="danger">
+        </ActionButton>)}
+        {canLeave && (<ActionButton onClick={doLeave} disabled={actionLoading} variant="danger">
               {l('离职', 'Leave')}
-            </ActionButton>)}
-          </>
-        )}
-        {(member.status === 'suspended' || member.status === 'rejected') && canPerform('restore') && (
+        </ActionButton>)}
+        {canRestore && (
           <ActionButton onClick={doRestore} disabled={actionLoading} variant="primary">
             {l('恢复', 'Restore')}
           </ActionButton>
         )}
-        {canPerform('delete') && (<ActionButton onClick={doDelete} disabled={actionLoading} variant="danger-outline">
+        {canDelete && (<ActionButton onClick={doDelete} disabled={actionLoading} variant="danger-outline">
           {l('删除', 'Delete')}
         </ActionButton>)}
         </div>
-      </details>
+      </details>}
 
       {showImpersonationDialog && (
         <div
@@ -813,7 +819,7 @@ function TeamsTab({
     return (
       <div className="p-6 py-12 text-center text-gray-500 dark:text-gray-400">
         <UserGroupIcon className="mx-auto mb-3 h-10 w-10 opacity-40" />
-        <p>{l('暂未加入任何团队', 'Not a member of any team')}</p>
+        <p>{l('暂未加入任何群组', 'Not a member of any group')}</p>
       </div>
     );
   }
@@ -823,7 +829,7 @@ function TeamsTab({
       <thead className="bg-gray-50 dark:bg-gray-900">
         <tr>
           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase dark:text-gray-400">
-            {l('团队', 'Team')}
+            {l('群组', 'Group')}
           </th>
           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase dark:text-gray-400">
             {l('编码', 'Code')}

@@ -350,7 +350,7 @@ export function OrganizationDirectory() {
                     </td>
                     {showPositionDepartment && <td role="cell" className="organization-directory__affiliation">
                       <span aria-hidden className="organization-directory__field-label">{l('所属部门','Department')}</span>
-                      {text(row, 'org_pos_dept_id_display') || tree.find(node => node.pid === text(row, 'org_pos_dept_id'))?.name || '—'}
+                      {tree.find(node => node.pid === text(row, 'org_pos_dept_id'))?.name || '—'}
                     </td>}
                     {!unassigned && <td role="cell" className={posList ? 'organization-directory__headcount' : 'organization-directory__affiliation'}>
                       <span aria-hidden className="organization-directory__field-label">{affiliationLabel}</span>

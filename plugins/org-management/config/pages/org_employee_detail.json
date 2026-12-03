@@ -33,8 +33,17 @@
             "zh-CN": "编辑档案",
             "en": "Edit"
           }
-        },
-        {
+        }
+      ]
+    },
+    {
+      "id": "employee_identity",
+      "blockType": "custom",
+      "component": "EmployeeIdentity",
+      "detailPlacement": "header",
+      "area": "main",
+      "props": {
+        "openAccountAction": {
           "code": "open_account",
           "commandCode": "org:open_employee_account",
           "primary": true,
@@ -44,19 +53,9 @@
             "zh-CN": "开通账号",
             "en": "Open account"
           },
-          "confirm": {
-            "zh-CN": "为此人员开通登录账号？新建账号的临时密码只展示一次。",
-            "en": "Open a login account? A new temporary password is shown only once."
-          }
+          "confirm": "orgEmployeeOpenAccount"
         }
-      ]
-    },
-    {
-      "id": "employee_identity",
-      "blockType": "custom",
-      "component": "EmployeeIdentity",
-      "detailPlacement": "header",
-      "area": "main"
+      }
     },
     {
       "id": "block_emp_basic",
