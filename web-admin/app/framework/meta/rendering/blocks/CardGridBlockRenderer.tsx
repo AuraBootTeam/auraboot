@@ -595,6 +595,11 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
             onChange={event => setGroupSearch(current => ({ ...current, [key]: event.target.value }))} />
         </div> : null}
         {group.entries.length === 0 && parentConfig?.emptyText ? <p className="text-text-2 py-3 text-sm">{getLocalizedText(parentConfig.emptyText, locale, t)}</p> : null}
+        {group.entries.length > 0 && entries.length === 0 && (
+          <p role="status" className="text-text-2 py-3 text-sm">
+            {getLocalizedText({ 'zh-CN': '没有匹配结果，请调整搜索条件。', en: 'No matching results. Adjust your search.' }, locale, t)}
+          </p>
+        )}
         {parentConfig?.asideFields?.length ? <div className="grid min-[900px]:grid-cols-[minmax(0,1fr)_220px]">
           <div className="min-w-0">{items}</div><aside className="border-border min-w-0 border-t p-4 min-[900px]:border-t-0 min-[900px]:border-l">{parentFields(group, parentConfig.asideFields, false)}
             {parentConfig.asideDetailsFields?.length ? <><button type="button" className="text-accent mt-3 text-xs hover:underline" onClick={() => setActiveDetails(key)}>{getLocalizedText(parentConfig.asideDetailsLabel || {'zh-CN':'查看完整记录',en:'View full record'},locale,t)}</button>
