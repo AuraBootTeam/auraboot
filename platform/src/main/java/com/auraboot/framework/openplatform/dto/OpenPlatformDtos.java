@@ -70,28 +70,36 @@ public final class OpenPlatformDtos {
                                      long errorCalls, long throttledCalls, double errorRate,
                                      double p95DurationMs, long deadLetterCount) { }
 
+    public record CallAuditFilters(String eventId, String recordPid, String auditPid, Instant since, Instant until,
+                                   Long minDurationMs) { }
+
     public record CallAuditView(String requestId, String method, String path, Integer status,
                                 Long durationMs, Instant occurredAt, String actorKind, String applicationPid,
                                 String installationPid, String capability, String resource, String operation,
-                                String recordPid, Boolean idempotentReplay, String auditPid) { }
+                                String recordPid, Boolean idempotentReplay, String auditPid, String eventId) { }
+
+    public record CallAuditOutcome(String receiptState, String processingDeliveryState, String observedOutcome) { }
 
     public record CallAuditDetail(String auditPid, String requestId, String method, String path,
                                   Integer status, Long durationMs, Instant occurredAt,
                                   String remoteAddress, String captureState,
                                   com.fasterxml.jackson.databind.JsonNode httpDetails) { }
 
+    public record WebhookOperationsQuery(String status, String deliveryPid, String subscriptionPid, String eventId,
+            String requestId, String keyword, Instant since, Instant until, Integer offset, Integer limit) { }
+
     public record WebhookDeliveryView(String pid, String subscriptionName, String eventId, String requestId,
                                       String status, Integer retryCount, Integer maxRetries,
                                       Integer responseStatus, String failureReason,
                                       Instant nextRetryAt, Instant lastAttemptAt, Instant deliveredAt,
                                       Integer replayCount, Instant lastReplayedAt, Instant createdAt,
-                                      boolean replayable) { }
+                                      boolean replayable, String subscriptionPid, boolean testDelivery) { }
 
     public record WebhookSubscriptionHealthView(String pid, String name, String eventType,
                                                 Integer eventVersion, Integer catalogCurrentVersion,
                                                 boolean compatible, String rotationStatus,
                                                 Instant secretRotatedAt, Instant rotationDueAt,
-                                                boolean enabled) { }
+                                                boolean enabled, boolean canTest, Integer maxRetries, Integer timeoutMs) { }
 
     public record TokenResponse(
             @JsonProperty("access_token") String accessToken,

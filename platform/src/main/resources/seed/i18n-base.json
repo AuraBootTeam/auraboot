@@ -7445,6 +7445,51 @@
     "en-US": "Webhook deliveries"
   },
   {
+    "key": "openPlatform.applicationsIntro",
+    "zh-CN": "管理应用、环境及接口访问权限。",
+    "en-US": "Manage applications, environments, and API access."
+  },
+  {
+    "key": "openPlatform.integrationDocs",
+    "zh-CN": "接入文档",
+    "en-US": "Integration docs"
+  },
+  {
+    "key": "openPlatform.logs.applyFilters",
+    "zh-CN": "查询",
+    "en-US": "Search"
+  },
+  {
+    "key": "openPlatform.logs.resource",
+    "zh-CN": "资源",
+    "en-US": "Resource"
+  },
+  {
+    "key": "openPlatform.logs.operation",
+    "zh-CN": "操作",
+    "en-US": "Operation"
+  },
+  {
+    "key": "openPlatform.logs.receiptId",
+    "zh-CN": "记录／回执标识",
+    "en-US": "Record / receipt ID"
+  },
+  {
+    "key": "openPlatform.logs.replay",
+    "zh-CN": "重复请求",
+    "en-US": "Duplicate request"
+  },
+  {
+    "key": "openPlatform.logs.duplicate",
+    "zh-CN": "重复请求",
+    "en-US": "Duplicate request"
+  },
+  {
+    "key": "openPlatform.logs.firstRequest",
+    "zh-CN": "首次请求",
+    "en-US": "First request"
+  },
+  {
     "key": "openPlatform.logs.fullDetails",
     "zh-CN": "查看请求与响应详情",
     "en-US": "View requests and responses"

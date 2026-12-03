@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, redirect, useSearchParams, type LoaderFunctionArgs } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import OpenPlatformOperationsWorkspace, { OpenPlatformOperationsTabs } from './OpenPlatformOperationsWorkspace';
 import {
   ArrowPathIcon,
   ArrowTopRightOnSquareIcon,
   CheckIcon,
+  ChevronDownIcon,
   ClipboardDocumentIcon,
   CodeBracketSquareIcon,
   KeyIcon,
   PlusIcon,
-  ShieldCheckIcon,
   TrashIcon,
   UserGroupIcon,
   WrenchScrewdriverIcon,
@@ -22,16 +22,6 @@ import { IntegrationTokenPanel } from '~/ui/smart/admin/IntegrationTokenPanel';
 import { OpenApiInstallationNotificationEditor } from '~/ui/smart/admin/OpenApiInstallationNotificationEditor';
 import { openPlatformApiFetch as apiFetch } from './open-platform-api';
 import { MemberPicker } from '~/ui/smart/picker/MemberPicker';
-
-// Retired standalone diagnostics bookmarks return to the existing application entry.
-export function loader({ request }: LoaderFunctionArgs) {
-  const url = new URL(request.url);
-  if (url.searchParams.get('view') === 'calls') {
-    url.searchParams.set('view', 'applications');
-    return redirect(`${url.pathname}?${url.searchParams}`);
-  }
-  return null;
-}
 
 interface Capability {
   code: string;
@@ -429,8 +419,9 @@ export default function OpenPlatformPage() {
     }
   };
 
-  if (viewParams.get('view') === 'webhooks') {
-    return <OpenPlatformOperationsWorkspace applications={applications} loading={loading && applications.length === 0} error={error} onRetry={() => void load()} />;
+  const operationsView = viewParams.get('view');
+  if (operationsView === 'calls' || operationsView === 'webhooks') {
+    return <OpenPlatformOperationsWorkspace view={operationsView} applications={applications} loading={loading && applications.length === 0} error={error} onRetry={() => void load()} />;
   }
 
   return (
@@ -441,19 +432,13 @@ export default function OpenPlatformPage() {
       <OpenPlatformOperationsTabs view="applications" />
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-            <ShieldCheckIcon className="h-4 w-4" />
-            {t('openPlatform.badge', undefined, 'Machine-to-machine access')}
-          </div>
           <h1 className="text-2xl font-semibold text-gray-950 dark:text-white">
             {t('openPlatform.title', undefined, 'Open Platform')}
           </h1>
           <p data-testid="open-platform-intro" className="mt-1 max-w-full text-sm break-normal break-words whitespace-normal text-gray-500 sm:max-w-2xl dark:text-gray-400">
-            {t(
-              'openPlatform.subtitle',
-              undefined,
-              'Create tenant-scoped applications, grant minimum scopes, rotate credentials, and inspect the public API contract.',
-            )}
+            {t('openPlatform.applicationsIntro', undefined, locale.startsWith('zh')
+              ? '管理应用、环境及接口访问权限。'
+              : 'Manage applications, environments, and API access.')}
           </p>
         </div>
         <div className="flex flex-wrap gap-2 [&>a]:shrink-0 [&>a]:whitespace-nowrap [&>button]:shrink-0 [&>button]:whitespace-nowrap">
@@ -474,42 +459,50 @@ export default function OpenPlatformPage() {
             className="rounded-control border-border-strong bg-panel text-text inline-flex items-center gap-2 border px-3 py-2 text-sm">
             {t('openPlatform.actions.title', undefined, locale.startsWith('zh') ? '公共业务接口' : 'Public business APIs')}
           </Link>}
-          <a
-            href={locale.startsWith('zh') ? '/docs/open-platform-integration.zh-CN.html' : '/docs/open-platform-integration.html'}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="open-platform-integration-guide"
-            className="rounded-control border-border-strong bg-panel text-text inline-flex items-center gap-2 border px-3 py-2 text-sm"
-          >
-            <ClipboardDocumentIcon className="h-4 w-4" />
-            {t('openPlatform.integrationGuide', undefined, locale.startsWith('zh') ? '接入指南（中文）' : 'Integration guide (English)')}
-            <ArrowTopRightOnSquareIcon className="h-4 w-4" />
-          </a>
-          <a
-            href={locale.startsWith('zh') ? '/docs/open-platform-integration.html' : '/docs/open-platform-integration.zh-CN.html'}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="open-platform-integration-guide-alternate"
-            className="rounded-control border-border-strong bg-panel text-text inline-flex items-center gap-2 border px-3 py-2 text-sm"
-          >
-            {t('openPlatform.integrationGuideAlternate', undefined, locale.startsWith('zh') ? 'English guide' : '接入指南（中文）')}
-            <ArrowTopRightOnSquareIcon className="h-4 w-4" />
-          </a>
-          <button
-            type="button"
-            onClick={() =>
-              window.open(
-                '/swagger-ui/index.html?urls.primaryName=open-platform',
-                '_blank',
-                'noopener,noreferrer',
-              )
-            }
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-          >
-            <CodeBracketSquareIcon className="h-4 w-4" />
-            {t('openPlatform.apiReference', undefined, 'API reference')}
-            <ArrowTopRightOnSquareIcon className="h-4 w-4" />
-          </button>
+          <details className="group relative">
+            <summary data-testid="open-platform-docs-menu" className="rounded-control border-border-strong bg-panel text-text inline-flex items-center gap-2 border px-3 py-2 text-sm cursor-pointer list-none">
+              {t('openPlatform.integrationDocs', undefined, locale.startsWith('zh') ? '接入文档' : 'Integration docs')}
+              <ChevronDownIcon className="h-3.5 w-3.5 group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="rounded-control border-border bg-panel z-10 mt-2 grid w-max max-w-[calc(100vw-3rem)] gap-1 border p-2 shadow-md sm:absolute sm:end-0">
+              <a
+                href={locale.startsWith('zh') ? '/docs/open-platform-integration.zh-CN.html' : '/docs/open-platform-integration.html'}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="open-platform-integration-guide"
+                className="rounded-control border-border-strong bg-panel text-text inline-flex items-center gap-2 border px-3 py-2 text-sm"
+              >
+                <ClipboardDocumentIcon className="h-4 w-4" />
+                {t('openPlatform.integrationGuide', undefined, locale.startsWith('zh') ? '接入指南（中文）' : 'Integration guide (English)')}
+                <ArrowTopRightOnSquareIcon className="h-4 w-4" />
+              </a>
+              <a
+                href={locale.startsWith('zh') ? '/docs/open-platform-integration.html' : '/docs/open-platform-integration.zh-CN.html'}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="open-platform-integration-guide-alternate"
+                className="rounded-control border-border-strong bg-panel text-text inline-flex items-center gap-2 border px-3 py-2 text-sm"
+              >
+                {t('openPlatform.integrationGuideAlternate', undefined, locale.startsWith('zh') ? 'English guide' : '接入指南（中文）')}
+                <ArrowTopRightOnSquareIcon className="h-4 w-4" />
+              </a>
+              <button
+                type="button"
+                onClick={() =>
+                  window.open(
+                    '/swagger-ui/index.html?urls.primaryName=open-platform',
+                    '_blank',
+                    'noopener,noreferrer',
+                  )
+                }
+                className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+              >
+                <CodeBracketSquareIcon className="h-4 w-4" />
+                {t('openPlatform.apiReference', undefined, 'API reference')}
+                <ArrowTopRightOnSquareIcon className="h-4 w-4" />
+              </button>
+            </div>
+          </details>
           {access.canCreateApplications && (
             <button
               type="button"
@@ -523,27 +516,6 @@ export default function OpenPlatformPage() {
           )}
         </div>
       </header>
-
-      <section
-        className="grid gap-3 sm:grid-cols-3"
-        aria-label={t('openPlatform.connectionFlow', undefined, 'Connection flow')}
-      >
-        {[
-          ['1', t('openPlatform.step1', undefined, 'Create an application and installation')],
-          ['2', t('openPlatform.quickStep2', undefined, locale.startsWith('zh') ? '配置接口权限，生成定期或永久 Token' : 'Grant API authority and generate an expiring or permanent token')],
-          ['3', t('openPlatform.quickStep3', undefined, locale.startsWith('zh') ? '直接用 Bearer Token 调用接口' : 'Call APIs directly with the Bearer token')],
-        ].map(([step, label]) => (
-          <div
-            key={step}
-            className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900"
-          >
-            <span className="mb-2 flex h-6 w-6 items-center justify-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200">
-              {step}
-            </span>
-            <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{label}</p>
-          </div>
-        ))}
-      </section>
 
       {loading && applications.length === 0 ? (
         <div className="rounded-xl border border-gray-200 bg-white py-16 text-center text-sm text-gray-500 dark:border-gray-800 dark:bg-gray-900">
@@ -689,6 +661,26 @@ export default function OpenPlatformPage() {
                           </div>
                         </div>
                         <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 sm:flex sm:w-auto sm:flex-wrap sm:justify-end">
+                          {application.permissions.readOperations && (
+                            <Link
+                              to={`/settings/api-docs?${new URLSearchParams({
+                                view: 'calls', application: application.pid, installation: installation.pid,
+                              })}`}
+                              className="rounded-control border-border-strong text-accent inline-flex items-center justify-center border px-2.5 py-1.5 text-xs font-medium"
+                            >
+                              {t('openPlatform.callLogs', undefined, locale.startsWith('zh') ? '接口调用日志' : 'API call logs')}
+                            </Link>
+                          )}
+                          {application.permissions.readOperations && (
+                            <Link
+                              to={`/settings/api-docs?${new URLSearchParams({
+                                view: 'webhooks', application: application.pid, installation: installation.pid,
+                              })}`}
+                              className="rounded-control border-border-strong text-text-2 inline-flex items-center justify-center border px-2.5 py-1.5 text-xs font-medium"
+                            >
+                              {t('openPlatform.webhookDeliveries', undefined, locale.startsWith('zh') ? 'Webhook 投递' : 'Webhook deliveries')}
+                            </Link>
+                          )}
                           {application.permissions.readOperations && (
                             <button
                               type="button"

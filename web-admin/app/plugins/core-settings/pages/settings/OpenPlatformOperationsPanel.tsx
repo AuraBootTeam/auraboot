@@ -93,7 +93,7 @@ export default function OpenPlatformOperationsPanel({
         apiFetch<Overview>(
           `/api/open-platform/installations/${installationPid}/overview?windowHours=24`,
         ),
-        apiFetch<Audit[]>(
+        deliveriesOnly ? Promise.resolve([]) : apiFetch<Audit[]>(
           `/api/open-platform/installations/${installationPid}/audits${auditQuery}`,
         ),
         apiFetch<Delivery[]>(
@@ -118,7 +118,7 @@ export default function OpenPlatformOperationsPanel({
     } finally {
       setLoading(false);
     }
-  }, [deliveryStatus, installationPid, requestId, t]);
+  }, [deliveriesOnly, deliveryStatus, installationPid, requestId, t]);
 
   useEffect(() => {
     void load();
@@ -147,21 +147,25 @@ export default function OpenPlatformOperationsPanel({
   return (
     <section
       className="mt-4 min-w-0 space-y-4 border-t border-gray-100 pt-4 dark:border-gray-800"
+      aria-busy={loading}
       data-testid="open-platform-operations-panel"
     >
       <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-            {t('openPlatform.operationsTitle', undefined, 'Operations')}
-          </h3>
-          <p className="text-xs text-gray-500">
-            {t(
-              'openPlatform.operationsSubtitle',
-              undefined,
-              'Last 24 hours of API traffic and outbound delivery health.',
-            )}
+        {deliveriesOnly ? (
+          <p className="flex items-center gap-2 text-sm text-gray-500">
+            {t('openPlatform.deadLetters', undefined, 'Dead letters')}
+            <strong className="font-semibold text-gray-900 tabular-nums dark:text-white">{overview?.deadLetterCount ?? '—'}</strong>
           </p>
-        </div>
+        ) : (
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+              {t('openPlatform.operationsTitle', undefined, 'Operations')}
+            </h3>
+            <p className="text-xs text-gray-500">
+              {t('openPlatform.operationsSubtitle', undefined, 'Last 24 hours of API traffic and outbound delivery health.')}
+            </p>
+          </div>
+        )}
         <button
           type="button"
           onClick={() => void load()}
@@ -179,34 +183,37 @@ export default function OpenPlatformOperationsPanel({
             {t('openPlatform.retry', undefined, 'Retry')}
           </button>
         </div>
+      ) : deliveriesOnly && loading && !overview ? (
+        <p role="status" className="py-4 text-sm text-gray-500">{t('common.loading', undefined, 'Loading…')}</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
-            {[
-              [t('openPlatform.totalCalls', undefined, 'Calls'), overview?.totalCalls ?? '—'],
-              [t('openPlatform.errorCalls', undefined, 'Errors'), overview?.errorCalls ?? '—'],
-              [
-                t('openPlatform.errorRate', undefined, 'Error rate'),
-                overview ? `${(overview.errorRate * 100).toFixed(2)}%` : '—',
-              ],
-              ['P95', overview ? `${Math.round(overview.p95DurationMs)} ms` : '—'],
-              ['HTTP 429', overview?.throttledCalls ?? '—'],
-              [
-                t('openPlatform.deadLetters', undefined, 'Dead letters'),
-                overview?.deadLetterCount ?? '—',
-              ],
-            ].map(([label, value]) => (
-              <div key={label} className="rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
-                <div className="text-[11px] tracking-wide text-gray-400 uppercase">{label}</div>
-                <div className="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
-                  {value}
+          {!deliveriesOnly && (
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+              {[
+                [t('openPlatform.totalCalls', undefined, 'Calls'), overview?.totalCalls ?? '—'],
+                [t('openPlatform.errorCalls', undefined, 'Errors'), overview?.errorCalls ?? '—'],
+                [
+                  t('openPlatform.errorRate', undefined, 'Error rate'),
+                  overview ? `${(overview.errorRate * 100).toFixed(2)}%` : '—',
+                ],
+                ['P95', overview ? `${Math.round(overview.p95DurationMs)} ms` : '—'],
+                ['HTTP 429', overview?.throttledCalls ?? '—'],
+                [
+                  t('openPlatform.deadLetters', undefined, 'Dead letters'),
+                  overview?.deadLetterCount ?? '—',
+                ],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
+                  <div className="text-[11px] tracking-wide text-gray-400 uppercase">{label}</div>
+                  <div className="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
+                    {value}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
           <div className={`grid min-w-0 gap-4 ${deliveriesOnly ? 'grid-cols-1' : 'lg:grid-cols-2'}`}>
-            <div
-              hidden={deliveriesOnly}
+            {!deliveriesOnly && <div
               data-testid="open-platform-call-audit"
               className="min-w-0 overflow-hidden rounded-lg border border-gray-200 p-3 dark:border-gray-700"
             >
@@ -287,7 +294,7 @@ export default function OpenPlatformOperationsPanel({
                   ))}
                 </div>
               )}
-            </div>
+            </div>}
             <div className="min-w-0 overflow-hidden rounded-lg border border-gray-200 p-3 dark:border-gray-700">
               <div className="mb-3">
                 <label className="text-xs font-medium text-gray-500">
@@ -305,9 +312,11 @@ export default function OpenPlatformOperationsPanel({
                   </select>
                 </label>
               </div>
-              <h4 className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase">
-                {t('openPlatform.webhookDeliveries', undefined, 'Webhook deliveries')}
-              </h4>
+              {!deliveriesOnly && (
+                <h4 className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+                  {t('openPlatform.webhookDeliveries', undefined, 'Webhook deliveries')}
+                </h4>
+              )}
               {deliveries.length === 0 ? (
                 <Empty
                   label={t(

@@ -66,7 +66,14 @@ public interface OpenApiCallAuditMapper extends BaseMapper<OpenApiCallAudit> {
               AND (CAST(#{requestId} AS varchar) IS NULL OR request_id = #{requestId})
               AND (CAST(#{status} AS integer) IS NULL OR response_status = #{status})
               AND (CAST(#{keyword} AS varchar) IS NULL OR request_id ILIKE #{keyword} ESCAPE '\\'
-                   OR request_path ILIKE #{keyword} ESCAPE '\\')
+                   OR request_path ILIKE #{keyword} ESCAPE '\\'
+                   OR business_details->>'eventId' ILIKE #{keyword} ESCAPE '\\'
+                   OR business_details->>'recordPid' ILIKE #{keyword} ESCAPE '\\')
+              AND (CAST(#{extra.eventId} AS varchar) IS NULL OR business_details->>'eventId' = #{extra.eventId})
+              AND (CAST(#{extra.recordPid} AS varchar) IS NULL OR business_details->>'recordPid' = #{extra.recordPid})
+              AND (CAST(#{extra.auditPid} AS varchar) IS NULL OR pid = #{extra.auditPid})
+              AND (CAST(#{extra.until} AS timestamptz) IS NULL OR occurred_at < #{extra.until})
+              AND (CAST(#{extra.minDurationMs} AS bigint) IS NULL OR duration_ms >= #{extra.minDurationMs})
               AND (CAST(#{method} AS varchar) IS NULL OR http_method = #{method})
               AND (#{statusClass} = 'all' OR (#{statusClass} = 'error' AND response_status >= 400)
                    OR (#{statusClass} = 'success' AND response_status BETWEEN 200 AND 299))
@@ -76,7 +83,23 @@ public interface OpenApiCallAuditMapper extends BaseMapper<OpenApiCallAudit> {
             @Param("installationPid") String installationPid, @Param("requestId") String requestId,
             @Param("status") Integer status, @Param("keyword") String keyword,
             @Param("method") String method, @Param("statusClass") String statusClass,
-            @Param("since") Instant since, @Param("limit") int limit, @Param("offset") int offset);
+            @Param("since") Instant since, @Param("limit") int limit, @Param("offset") int offset,
+            @Param("extra") SearchDetails extra);
+
+    @Select("""
+            SELECT business_details->>'businessOutcome'
+            FROM ab_open_api_call_audit
+            WHERE tenant_id=#{tenantId} AND installation_pid=#{installationPid}
+              AND business_details->>'operation'='result'
+              AND business_details->>'resource'=#{source} AND business_details->>'eventId'=#{eventId}
+              AND business_details->>'recordPid'=#{recordPid}
+              AND business_details->>'businessOutcome' IS NOT NULL
+            ORDER BY occurred_at DESC, id DESC LIMIT 1
+            """)
+    String findObservedResult(@Param("tenantId") Long tenantId, @Param("installationPid") String installationPid,
+            @Param("source") String source, @Param("eventId") String eventId, @Param("recordPid") String recordPid);
+
+    record SearchDetails(String eventId, String recordPid, String auditPid, Instant until, Long minDurationMs) { }
 
     @Select("""
             SELECT COUNT(*) AS total_calls,

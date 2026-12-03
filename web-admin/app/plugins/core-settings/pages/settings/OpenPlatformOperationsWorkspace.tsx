@@ -1,6 +1,7 @@
 import { Link, useNavigation, useSearchParams } from "react-router";
 import { useAuditText } from "./open-platform-text";
-import OpenPlatformOperationsPanel from "./OpenPlatformOperationsPanel";
+import OpenPlatformCallLogs from "./OpenPlatformCallLogs";
+import OpenPlatformWebhookDeliveries from "./OpenPlatformWebhookDeliveries";
 
 export interface OperationsApplication {
   pid: string;
@@ -23,11 +24,12 @@ export function OpenPlatformOperationsTabs({ view }: { view: string }) {
     >
       {[
         ["applications", text("applications", "Applications")],
+        ["calls", text("callLogs", "API call logs")],
         ["webhooks", text("webhooks", "Webhook deliveries")],
       ].map(([value, label]) => (
         <Link
           key={value}
-          to={`/settings/api-docs?${new URLSearchParams({ ...Object.fromEntries(params), view: value })}`}
+          to={`/settings/api-docs?${new URLSearchParams({ ...Object.fromEntries([...params].filter(([key]) => ["application", "installation"].includes(key))), view: value })}`}
           className={`pb-3 text-sm ${view === value ? "border-accent text-accent border-b-2 font-medium" : "text-text-2"}`}
           aria-current={view === value ? "page" : undefined}
         >
@@ -38,11 +40,13 @@ export function OpenPlatformOperationsTabs({ view }: { view: string }) {
   );
 }
 export default function OpenPlatformOperationsWorkspace({
+  view,
   applications,
   loading,
   error,
   onRetry,
 }: {
+  view: "calls" | "webhooks";
   applications: OperationsApplication[];
   loading: boolean;
   error: string | null;
@@ -52,7 +56,6 @@ export default function OpenPlatformOperationsWorkspace({
   const [params, setParams] = useSearchParams();
   const navigation = useNavigation();
   const contextPending = navigation.state !== "idle";
-  const view = "webhooks";
   const readable = applications.filter(
     (application) => application.permissions.readOperations,
   );
@@ -67,13 +70,13 @@ export default function OpenPlatformOperationsWorkspace({
     installations.find((item) => item.pid === params.get("installation")) ??
     installations[0];
   const selectApplication = (pid: string) => {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams({ view });
     next.set("application", pid);
     next.delete("installation");
     setParams(next);
   };
   const selectInstallation = (pid: string) => {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams({ view });
     next.set("installation", pid);
     if (selectedApplication) next.set("application", selectedApplication.pid);
     setParams(next);
@@ -94,11 +97,8 @@ export default function OpenPlatformOperationsWorkspace({
           {text("openPlatform", "Open Platform")}
         </p>
         <h1 className="text-text text-2xl font-semibold">
-          {text("webhooks", "Webhook deliveries")}
+          {view === "calls" ? text("callLogs", "API call logs") : text("webhooks", "Webhook deliveries")}
         </h1>
-        <p className="text-text-3 mt-2 text-sm">
-          {text("webhookSubtitle", "Inspect outbound deliveries, retries and integration health separately.")}
-        </p>
       </header>
       <OpenPlatformOperationsTabs view={view} />
       {loading ? (
@@ -180,12 +180,6 @@ export default function OpenPlatformOperationsWorkspace({
                 ))}
               </select>
             </label>
-            <span className="text-text-3 ms-auto text-xs">
-              {text(
-                "isolation",
-                "Application and environment scoped · Tenant isolated",
-              )}
-            </span>
           </div>
           {!installation ? (
             <p className="text-text-3 rounded-card border-border bg-panel border p-8 text-center text-sm">
@@ -194,11 +188,18 @@ export default function OpenPlatformOperationsWorkspace({
                 "This application has no installations. Install it before inspecting calls.",
               )}
             </p>
-          ) : (
-            <OpenPlatformOperationsPanel
-              key={installation.pid}
+          ) : view === "calls" ? (
+            <OpenPlatformCallLogs
+              key={`${installation.pid}:${params}`}
               installationPid={installation.pid}
-              deliveriesOnly
+              canReadBodies={selectedApplication.permissions.manageRuntime}
+            />
+          ) : (
+            <OpenPlatformWebhookDeliveries
+              key={`${installation.pid}:${params}`}
+              installationPid={installation.pid}
+              canManage={selectedApplication.permissions.manageRuntime}
+              active={selectedApplication.status === "active" && installation.status === "active"}
             />
           )}
         </>
