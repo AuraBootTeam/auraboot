@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Folder, FolderOpen, Network, Plus } from 'lucide-react';
+import { ChevronDown, Folder, FolderOpen, Network, Plus } from 'lucide-react';
 import { useAuth } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
@@ -209,6 +209,8 @@ export function OrganizationDirectory() {
   const posList = view === 'positions' && !position;
   const detailMissing = !summary || !slice;
   const error = summaryError || listError;
+  const accountLabel = unassigned ? l('登录账号','Login account') : l('账号 / 服务身份','Account / service identity');
+  const affiliationLabel = posList ? l('任职人数','Headcount') : l('部门 / 职位','Department / position');
 
   function actionLink(href: string, label: string, primary = false) {
     return <Link to={href} data-tone={primary ? 'primary' : undefined}
@@ -227,6 +229,20 @@ export function OrganizationDirectory() {
         <Button variant="outline" size="sm" onClick={() => setVersion(value => value + 1)}>{l('重试','Retry')}</Button>
       </div>}
       <div className="organization-directory__workspace">
+        <label className="organization-directory__scope">
+          <span className="organization-directory__scope-label">{l('部门范围','Department scope')}</span>
+          <span className="organization-directory__scope-control">
+            <select value={department} onChange={event => navigateDepartment(event.target.value)}>
+              <option value={ROOT}>{l('全部部门','All departments')}</option>
+              {specific && !selected && <option value={department}>{heading}</option>}
+              {tree.map(node => <option key={node.pid} value={node.pid}>{node.path}</option>)}
+              {canReadEmployees && <option value={UNASSIGNED}>
+                {unassignedLabel}{summary && l(`（${summary.unassigned}）`, ` (${summary.unassigned})`)}
+              </option>}
+            </select>
+            <ChevronDown aria-hidden />
+          </span>
+        </label>
         <aside className="organization-directory__rail" aria-label={l('部门树','Department tree')}>
           <h2 className="organization-directory__rail-title">{l('部门','Departments')}</h2>
           <div className="organization-directory__tree">
@@ -253,7 +269,7 @@ export function OrganizationDirectory() {
               </Button>}
           </div>
         </aside>
-        <section className="min-w-0" aria-label={heading}>
+        <section className="min-w-0" aria-label={heading} data-unassigned={unassigned || undefined}>
           <div className="organization-directory__pane-header">
             <div>
               <h2 className="organization-directory__pane-title">{heading}</h2>
@@ -296,16 +312,16 @@ export function OrganizationDirectory() {
                 : posList ? l('当前部门暂无职位。','This department has no positions.') : l('当前范围暂无人员。','No personnel in this scope.')}</p>
             </div> :
             <div className="overflow-x-auto">
-              <table className="organization-directory__table" aria-label={posList ? l('部门职位','Positions') : heading}>
-                <thead>
-                  <tr>
-                    <th scope="col">{posList ? l('职位','Position') : l('姓名 / 工号','Name / employee code')}</th>
-                    {!unassigned && <th scope="col" className={posList ? undefined : 'organization-directory__optional'}>{posList ? l('任职人数','Headcount') : l('部门 / 职位','Department / position')}</th>}
-                    {!posList && <th scope="col">{unassigned ? l('登录账号','Login account') : l('账号 / 服务身份','Account / service identity')}</th>}
-                    <th scope="col">{l('操作','Actions')}</th>
+              <table role="table" className="organization-directory__table" aria-label={posList ? l('部门职位','Positions') : heading}>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">{posList ? l('职位','Position') : l('姓名 / 工号','Name / employee code')}</th>
+                    {!unassigned && <th role="columnheader" scope="col">{affiliationLabel}</th>}
+                    {!posList && <th role="columnheader" scope="col">{accountLabel}</th>}
+                    <th role="columnheader" scope="col">{l('操作','Actions')}</th>
                   </tr>
                 </thead>
-                <tbody>{slice.rows.records.map(row => {
+                <tbody role="rowgroup">{slice.rows.records.map(row => {
                   const pid = text(row,'pid');
                   const kind = text(row,'org_emp_type');
                   const ai = kind === 'ai';
@@ -313,8 +329,8 @@ export function OrganizationDirectory() {
                   const identity = ai ? l('服务身份','Service identity') : linked
                     ? l('已关联','Linked') : l('未开通','Not provisioned');
                   const name = text(row, posList ? 'org_pos_name' : 'org_emp_name');
-                  return <tr key={pid} className="hover:bg-subtle">
-                    <td>
+                  return <tr role="row" key={pid} className="hover:bg-subtle">
+                    <td role="cell" className="organization-directory__subject">
                       {posList ? <span className="font-medium">{name}</span> : <div className="organization-directory__identity">
                         <span aria-hidden className="organization-directory__initial">{Array.from(name)[0]}</span>
                         <div className="min-w-0">
@@ -324,16 +340,18 @@ export function OrganizationDirectory() {
                         </div>
                       </div>}
                     </td>
-                    {!unassigned && <td className={posList ? undefined : 'organization-directory__optional'}>
+                    {!unassigned && <td role="cell" className={posList ? 'organization-directory__headcount' : 'organization-directory__affiliation'}>
+                      <span aria-hidden className="organization-directory__field-label">{affiliationLabel}</span>
                       {posList ? (slice.counts[pid] ?? '—') : <>
                         <span className="block break-words">{text(row, 'org_emp_dept_id_display') || selected?.name || l('未分配部门', 'Unassigned')}</span>
                         <span className="organization-directory__secondary block break-words">{text(row,'org_emp_position_id_display') || l('未设置职位','No position')}</span>
                       </>}
                     </td>}
-                    {!posList && <td>
+                    {!posList && <td role="cell" className="organization-directory__account">
+                      <span aria-hidden className="organization-directory__field-label">{accountLabel}</span>
                       <StatusDot tone={ai || linked ? 'green' : 'amber'} className="organization-directory__status" label={identity} />
                     </td>}
-                    <td><div className="organization-directory__row-actions">
+                    <td role="cell" className="organization-directory__action-cell"><div className="organization-directory__row-actions">
                       {posList ? <>
                         {canReadEmployees && <Button variant="link" size="sm" className="organization-directory__row-link px-0" onClick={() => navigateDepartment(department,view,pid)}>{l('查看任职人员','View assignees')}</Button>}
                         {canManage && actionLink(route(POSITION,'edit',pid),l('编辑职位','Edit position'))}

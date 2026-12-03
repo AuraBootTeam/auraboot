@@ -67,6 +67,11 @@
   background: var(--directory-paper);
 }
 
+.organization-directory__scope,
+.organization-directory__field-label {
+  display: none;
+}
+
 .organization-directory__rail {
   min-inline-size: 0;
   border-inline-end: 1px solid var(--directory-line);
@@ -317,28 +322,150 @@
   }
 
   .organization-directory__rail {
-    border-inline-end: 0;
+    display: none;
+  }
+
+  .organization-directory__scope {
+    display: grid;
+    gap: 0.3125rem;
+    min-inline-size: 0;
+    padding: 0.75rem;
     border-block-end: 1px solid var(--directory-line);
+    background: var(--directory-soft);
   }
 
-  .organization-directory__tree {
-    display: flex;
-    flex-wrap: wrap;
+  .organization-directory__scope-label,
+  .organization-directory__field-label {
+    color: var(--directory-secondary);
+    font-size: 0.75rem;
+    line-height: 1.4;
   }
 
-  .organization-directory__node {
-    inline-size: auto;
+  .organization-directory__scope-control {
+    position: relative;
+    min-inline-size: 0;
   }
 
-  .organization-directory__unassigned {
-    margin-block-start: 0;
+  .organization-directory__scope select {
+    appearance: none;
+    inline-size: 100%;
+    min-block-size: 2.75rem;
+    padding: 0.375rem 2.25rem 0.375rem 0.625rem;
+    overflow: hidden;
+    border: 1px solid var(--directory-line);
+    border-radius: 0.4375rem;
+    background: var(--directory-paper);
+    color: var(--directory-ink);
+    font-size: 1rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  .organization-directory__scope select:focus-visible {
+    outline: 2px solid var(--directory-blue);
+    outline-offset: 2px;
+  }
+
+  .organization-directory__scope-control svg {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: 0.6875rem;
+    inline-size: 1rem;
+    block-size: 1rem;
+    color: var(--directory-secondary);
+    pointer-events: none;
+    transform: translateY(-50%);
+  }
+
+  .organization-directory__pane-header {
+    padding: 0.8125rem 0.75rem;
+    overflow-wrap: anywhere;
+  }
+
+  [data-unassigned] > .organization-directory__pane-header {
+    display: none;
+  }
+
+  [data-unassigned] .organization-directory__table tbody tr:first-child {
     border-block-start: 0;
   }
-}
 
-@container organization-directory (max-width: 27rem) {
-  .organization-directory__table .organization-directory__optional,
-  .organization-directory__initial {
+  .organization-directory__tabs {
+    gap: 1.125rem;
+    padding-inline: 0.75rem;
+  }
+
+  .organization-directory__tab,
+  .organization-directory__action,
+  .organization-directory__row-link {
+    min-block-size: 2.75rem;
+    font-size: 0.8125rem;
+  }
+
+  .organization-directory__table,
+  .organization-directory__table tbody {
+    display: block;
+  }
+
+  .organization-directory__table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .organization-directory__table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(43%);
+    align-items: start;
+    gap: 0.5rem 0.625rem;
+    padding: 0.75rem;
+    border-block-start: 1px solid var(--directory-line);
+  }
+
+  .organization-directory__table tbody td {
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .organization-directory__subject {
+    grid-area: 1 / 1;
+    font-size: 0.875rem;
+  }
+
+  .organization-directory__account,
+  .organization-directory__headcount {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+
+  .organization-directory__affiliation,
+  .organization-directory__action-cell {
+    grid-column: 1 / -1;
+  }
+
+  .organization-directory__field-label {
+    display: block;
+    margin-block-end: 0.125rem;
+  }
+
+  .organization-directory__status,
+  .organization-directory__secondary {
+    font-size: 0.75rem;
+  }
+
+  .organization-directory__status > :first-child {
+    flex: none;
+  }
+
+  .organization-directory__action-cell:not(:has(a, button)) {
     display: none;
+  }
+
+  .organization-directory__row-actions {
+    gap: 0.125rem 0.875rem;
   }
 }

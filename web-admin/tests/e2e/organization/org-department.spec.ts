@@ -272,8 +272,24 @@ test.describe('Organization Department', () => {
         const [rail, panel] = await Promise.all([tree.boundingBox(), roster.boundingBox()]);
         return Boolean(rail && panel && rail.x < panel.x && Math.abs(rail.y - panel.y) < 2);
       }).toBe(true);
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('/p/c/org_directory');
+      const scope = directory.getByRole('combobox', { name: /部门范围|Department scope/ });
+      await expect(tree).toBeHidden();
+      await scope.selectOption('unassigned');
+      await expect(scope).toHaveValue('unassigned');
+      await expect(roster).toBeVisible();
+
       const row = directory.getByRole('row').filter({ hasText: name });
-      await row.getByRole('button', { name: /^(分配部门|Assign department)$/ }).click();
+      const assign = row.getByRole('button', { name: /^(分配部门|Assign department)$/ });
+      await expect(row.getByText(/未开通|Not provisioned/)).toBeVisible();
+      await expect(row.getByRole('link', { name: /查看档案|View record/ })).toBeVisible();
+      await expect.poll(async () => {
+        const control = await assign.boundingBox();
+        return control?.height ?? 0;
+      }).toBeGreaterThanOrEqual(44);
+      await assign.click();
       const dialog = page.getByRole('dialog');
       const confirm = dialog.getByRole('button', { name: /确认分配|Confirm assignment/ });
       await expect(confirm).toBeDisabled();
@@ -285,7 +301,7 @@ test.describe('Organization Department', () => {
       await expect(dialog).toHaveCount(0);
       await expect(directory.getByText(/^(部门已分配|Department assigned)$/)).toBeVisible();
       await expect(row).toHaveCount(0);
-      await directory.getByRole('button', { name: new RegExp(departmentName) }).click();
+      await scope.selectOption(department.recordId);
       await expect(row).toBeVisible();
     } finally {
       const cleanup = await page.request.delete(`/api/dynamic/org_employee/${employee.recordId}`);
