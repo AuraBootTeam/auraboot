@@ -116,7 +116,9 @@ test('MEMBER-DETAIL-07: native lifecycle buttons execute commands and persist st
           );
         })
       : null;
-    await page.getByTestId('action-bar').getByRole('button', { name: label, exact: true }).click();
+    const actions = page.getByTestId('action-bar');
+    if (!(await actions.isVisible())) await page.getByTestId('member-actions-toggle').click();
+    await actions.getByRole('button', { name: label, exact: true }).click();
     if (impactResponse) {
       const impact = await impactResponse;
       expect(impact.ok()).toBe(true);
@@ -566,6 +568,7 @@ test('MEMBER-DETAIL-08: independent member-view capability permits reading and r
     for (const code of ['admin_tenant_member', 'model.tenant_member.delete', 'model.tenant_member.suspend']) {
       expect(offboarding.permissionCodes).not.toContain(code);
     }
+    await viewerPage.getByTestId('member-actions-toggle').click();
     await expect(viewerPage.getByTestId('action-bar').getByRole('button', { name: '离职', exact: true })).toBeVisible();
     await expect(viewerPage.getByTestId('action-bar').getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
     expect(await denyLifecycle('remove', 'admin:delete_member')).toBe('active');
@@ -618,6 +621,7 @@ test('MEMBER-DETAIL-08: independent member-view capability permits reading and r
     for (const code of ['admin_tenant_member', 'model.tenant_member.leave', 'model.tenant_member.suspend']) {
       expect(removal.permissionCodes).not.toContain(code);
     }
+    await viewerPage.getByTestId('member-actions-toggle').click();
     await expect(viewerPage.getByTestId('action-bar').getByRole('button', { name: '删除', exact: true })).toBeVisible();
     const removeImpact = viewerPage.waitForResponse(response => {
       const url = new URL(response.url());

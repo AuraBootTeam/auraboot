@@ -9,6 +9,9 @@ import com.auraboot.framework.notification.sms.SmsSendResult;
 import com.auraboot.framework.notification.sms.SmsSenderRouter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
@@ -47,22 +50,37 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
     private final VerificationCodeMapper verificationCodeMapper;
     private final SmsSenderRouter smsSenderRouter;
     private final EmailSender emailSender;
+    private final Environment environment;
 
     public VerificationCodeServiceImpl(VerificationCodeMapper verificationCodeMapper,
                                        SmsSenderRouter smsSenderRouter,
-                                       EmailSender emailSender) {
+                                       EmailSender emailSender,
+                                       Environment environment) {
         this.verificationCodeMapper = verificationCodeMapper;
         this.smsSenderRouter = smsSenderRouter;
         this.emailSender = emailSender;
+        this.environment = environment;
     }
 
     @Override
     @Transactional
     public void sendCode(String target, String type, String ipAddress) {
+        send(target, type, ipAddress, null);
+    }
+
+    @Override
+    @Transactional
+    public void sendScopedCode(String target, String type, String ipAddress, String consumerKey) {
+        if (consumerKey == null || consumerKey.isBlank()) throw new IllegalArgumentException("A consumer key is required");
+        send(target, type, ipAddress, consumerKey);
+    }
+
+    private void send(String target, String type, String ipAddress, String consumerKey) {
         Instant now = Instant.now();
 
-        // Rate limit: same target cannot receive codes within 60 seconds
-        VerificationCode latest = verificationCodeMapper.findLatestUnverified(target, type);
+        VerificationCode latest = consumerKey == null
+                ? verificationCodeMapper.findLatestUnverified(target, type)
+                : verificationCodeMapper.findLatestByPurpose(target, type);
         if (latest != null && latest.getCreatedAt() != null) {
             Duration elapsed = Duration.between(latest.getCreatedAt(), now);
             if (elapsed.compareTo(SEND_INTERVAL) < 0) {
@@ -79,7 +97,9 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
             }
         }
 
-        // Generate 6-digit code
+        if (consumerKey != null) {
+            verificationCodeMapper.expireScopedCodes(target, type, consumerKey);
+        }
         String code = generateCode();
 
         // Persist the code
@@ -87,6 +107,7 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
         entity.setTarget(target);
         entity.setCode(code);
         entity.setType(type);
+        entity.setConsumerKey(consumerKey);
         entity.setCreatedAt(now);
         entity.setExpiresAt(now.plus(CODE_TTL));
         entity.setVerified(false);
@@ -96,7 +117,7 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
 
         // Send via appropriate channel
         if (isPhoneNumber(target)) {
-            sendSms(target, code);
+            sendSms(target, code, consumerKey != null);
         } else {
             sendEmail(target, code, type);
         }
@@ -107,7 +128,17 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
     @Override
     @Transactional
     public boolean verifyCode(String target, String code, String type) {
-        VerificationCode latest = verificationCodeMapper.findLatestUnverified(target, type);
+        return verify(target, code, type, verificationCodeMapper.findLatestUnverified(target, type));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean verifyScopedCode(String target, String code, String type, String consumerKey) {
+        if (consumerKey == null || consumerKey.isBlank()) return false;
+        return verify(target, code, type, verificationCodeMapper.lockScopedCode(target, type, consumerKey));
+    }
+
+    private boolean verify(String target, String code, String type, VerificationCode latest) {
         if (latest == null) {
             log.debug("No unverified code found for target={}, type={}", maskTarget(target), type);
             return false;
@@ -165,12 +196,22 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
     /**
      * Send verification code via SMS.
      */
-    private void sendSms(String phone, String code) {
-        SmsSendResult result = smsSenderRouter.send(
-                phone,
-                "verification_code",
-                Map.of("code", code)
-        );
+    private boolean testSmsAllowed() {
+        return environment.acceptsProfiles(Profiles.of("dev", "local", "test"))
+                && environment.getProperty("aura.security.account-mobile.test-sms", Boolean.class, false);
+    }
+
+    private void sendSms(String phone, String code, boolean scoped) {
+        Map<String, String> templateParameters = Map.of("code", code);
+        SmsSendResult result;
+        if (!scoped) {
+            result = smsSenderRouter.send(phone, "verification_code", templateParameters);
+        } else if (testSmsAllowed()) {
+            result = smsSenderRouter.sendToTestSink(phone, "verification_code", templateParameters);
+        } else {
+            if (!smsSenderRouter.hasRealSender()) throw new BusinessException("SMS delivery is unavailable");
+            result = smsSenderRouter.sendWithRealProvider(phone, "verification_code", templateParameters).sendResult();
+        }
         if (!result.isSuccess()) {
             log.error("Failed to send SMS to {}: {}", maskTarget(phone), result.getErrorMessage());
             throw new BusinessException("Failed to send verification code via SMS");

@@ -3,6 +3,7 @@ import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.mapper.DynamicDataMapper;
 import com.auraboot.framework.meta.service.*;
 import com.auraboot.framework.meta.exception.MetaServiceException;
+import com.auraboot.framework.user.dao.entity.User;
 import com.auraboot.framework.user.mapper.UserMapper;
 import com.auraboot.framework.file.service.FileService;
 import com.auraboot.framework.permission.engine.model.FieldPermissionSet;
@@ -36,5 +37,40 @@ class DynamicDataReadGovernanceTest {
         when(fields.getFieldPermissions(43L,"invoice")).thenThrow(new IllegalStateException("policy unavailable"));
         assertThatThrownBy(() -> support.applyFieldPermissionFilterSingle("invoice",new HashMap<>(Map.of("secret","private")))).isInstanceOf(MetaServiceException.class);
         verifyNoInteractions(audit);
+    }
+
+    @Test void accountListOnlyProjectsRelationshipPresenceAndPermittedMaskedPhone() {
+        var mapper = mock(DynamicDataMapper.class);
+        var users = mock(UserMapper.class);
+        var permission = mock(PermissionFacade.class);
+        var user = new User();
+        user.setId(7L);
+        user.setMobile("13900009837");
+        when(users.selectBatchIds(Set.of(7L))).thenReturn(List.of(user));
+        when(fields.getFieldPermissions(43L, "tenant_member")).thenReturn(
+                new FieldPermissionSet(Set.of(), Set.of(), Set.of()));
+        when(mapper.selectMemberPersonnelLinks(42L, Set.of("member-visible")))
+                .thenReturn(List.of(Map.of("pid", "member-visible", "personnel_linked", true)));
+        var readSupport = new DynamicDataReadSupport(mock(MetaModelService.class), mapper, users,
+                mock(FileService.class), mock(DataPermissionEngine.class), fields, () -> audit,
+                () -> permission, () -> 43L);
+        var visible = new HashMap<String, Object>(Map.of("pid", "member-visible", "user_id", 7L));
+        var hidden = new HashMap<String, Object>(Map.of("pid", "member-hidden"));
+        var records = List.<Map<String, Object>>of(visible, hidden);
+
+        readSupport.enrichListRecords("tenant_member", records);
+        assertThat(visible).containsEntry("personnel_linked", true).doesNotContainKey("account_mobile_masked");
+        assertThat(hidden).doesNotContainKeys("personnel_linked", "account_mobile_masked");
+
+        when(permission.canAction(43L, "tenant_member", "rebind_mobile")).thenReturn(true);
+        readSupport.enrichListRecords("tenant_member", records);
+        assertThat(visible).containsEntry("account_mobile_masked", "139 •••• 9837")
+                .doesNotContainValue("13900009837");
+
+        when(fields.getFieldPermissions(43L, "tenant_member")).thenReturn(
+                new FieldPermissionSet(Set.of(), Set.of(), Set.of("account_mobile_masked", "personnel_linked")));
+        var restricted = new HashMap<String, Object>(Map.of("pid", "member-visible", "user_id", 7L));
+        readSupport.enrichListRecords("tenant_member", List.of(restricted));
+        assertThat(restricted).doesNotContainKeys("account_mobile_masked", "personnel_linked");
     }
 }

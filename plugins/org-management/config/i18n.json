@@ -1,5 +1,17 @@
 [
   {
+    "key": "message.orgEmployeeOpenAccount.title",
+    "zh-CN": "开通账号",
+    "en-US": "Open account",
+    "source": "import"
+  },
+  {
+    "key": "message.orgEmployeeOpenAccount.content",
+    "zh-CN": "开户后可访问当前企业并与此人员档案关联。新账号的临时密码只展示一次，可在账号详情验证并绑定手机号。",
+    "en-US": "The account gains access to this enterprise and links to this personnel record. A new temporary password is shown once. You can verify and bind a mobile number in the account details.",
+    "source": "import"
+  },
+  {
     "key": "model.org_department._meta.label",
     "zh-CN": "部门",
     "en-US": "Department",
@@ -141,15 +153,15 @@
   },
   {
     "key": "model.org_employee.org_emp_phone.label",
-    "zh-CN": "手机号",
-    "en-US": "Phone",
+    "zh-CN": "工作联系电话",
+    "en-US": "Work Phone",
     "source": "import",
     "refType": "field"
   },
   {
     "key": "model.org_employee.org_emp_email.label",
-    "zh-CN": "邮箱",
-    "en-US": "Email",
+    "zh-CN": "工作邮箱",
+    "en-US": "Work Email",
     "source": "import",
     "refType": "field"
   },

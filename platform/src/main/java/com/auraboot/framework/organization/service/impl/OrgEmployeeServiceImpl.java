@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
@@ -30,6 +31,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Employee CRUD service with bidirectional member-employee linking.
@@ -160,6 +162,10 @@ public class OrgEmployeeServiceImpl implements OrgEmployeeService {
         Map<String, Object> employee = dynamicDataService.getById(MODEL_EMPLOYEE, employeePid);
         if (employee == null) {
             throw new BusinessException("Employee not found: " + employeePid);
+        }
+        if ("ai".equals(employee.get(EMP_TYPE))) {
+            throw new BusinessException(ResponseCode.FORBIDDEN,
+                    "Digital employees use service identities");
         }
         if (hasText(value(employee.get(EMP_MEMBER_ID)))) {
             throw new BusinessException("Employee is already linked to a tenant member");
@@ -351,7 +357,7 @@ public class OrgEmployeeServiceImpl implements OrgEmployeeService {
     }
 
     @Override
-    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void transfer(String employeePid, TransferRequest request) {
         log.info("Transferring employee {} to dept {}", employeePid, request.getNewDeptPid());
 
@@ -360,19 +366,45 @@ public class OrgEmployeeServiceImpl implements OrgEmployeeService {
             throw new BusinessException("Employee not found: " + employeePid);
         }
 
-        Map<String, Object> updateData = new HashMap<>();
-        updateData.put(EMP_DEPT_ID, request.getNewDeptPid());
-
-        if (request.getNewPositionPid() != null) {
-            updateData.put(EMP_POSITION_ID, request.getNewPositionPid());
+        String departmentPid = request.getNewDeptPid();
+        String positionPid = normalizeBlankToNull(request.getNewPositionPid());
+        if (dynamicDataService.getById("org_department", departmentPid) == null) {
+            throw new BusinessException(ResponseCode.NOT_FOUND, "Department not found");
+        }
+        if (positionPid != null) {
+            Map<String, Object> position = dynamicDataService.getById("org_position", positionPid);
+            if (position == null || !departmentPid.equals(position.get("org_pos_dept_id"))) {
+                throw new BusinessException(ResponseCode.BadParam, "Position does not belong to the selected department");
+            }
+        } else if (Objects.equals(departmentPid, employee.get(EMP_DEPT_ID))) {
+            positionPid = value(employee.get(EMP_POSITION_ID));
         }
 
-        dynamicDataService.update(MODEL_EMPLOYEE, employeePid, updateData);
-        log.info("Employee transferred: pid={}", employeePid);
+        changeAssignment(employeePid, departmentPid, positionPid);
     }
 
     @Override
-    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public void unassignDepartment(String employeePid) {
+        Map<String, Object> employee = dynamicDataService.getById(MODEL_EMPLOYEE, employeePid);
+        if (employee == null) {
+            throw new BusinessException(ResponseCode.NOT_FOUND, "Employee not found");
+        }
+        if ("ai".equals(employee.get(EMP_TYPE))) {
+            throw new BusinessException(ResponseCode.BadParam, "A digital employee requires an organization department");
+        }
+        changeAssignment(employeePid, null, null);
+    }
+
+    private void changeAssignment(String employeePid, String departmentPid, String positionPid) {
+        Map<String, Object> updateData = new HashMap<>();
+        updateData.put(EMP_DEPT_ID, departmentPid);
+        updateData.put(EMP_POSITION_ID, positionPid);
+        dynamicDataService.update(MODEL_EMPLOYEE, employeePid, updateData);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void batchTransfer(List<String> employeePids, TransferRequest request) {
         log.info("Batch transferring {} employees to dept {}", employeePids.size(), request.getNewDeptPid());
         for (String pid : employeePids) {

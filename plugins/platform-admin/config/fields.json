@@ -348,6 +348,24 @@
     }
   },
   {
+    "code": "personnel_linked",
+    "displayName:zh-CN": "人员关联",
+    "displayName:en": "Personnel link",
+    "dataType": "boolean",
+    "feature": {
+      "virtualType": "transient"
+    }
+  },
+  {
+    "code": "account_mobile_masked",
+    "displayName:zh-CN": "账号手机号",
+    "displayName:en": "Account phone number",
+    "dataType": "string",
+    "feature": {
+      "virtualType": "transient"
+    }
+  },
+  {
     "code": "join_date",
     "displayName:zh-CN": "加入日期",
     "displayName:en": "Join Date",

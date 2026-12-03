@@ -43,6 +43,8 @@ public interface AgentOrganizationService {
      */
     OrgPlacement getOrgPlacement(Long agentId);
 
+    String findAgentPidByEmployee(String employeePid);
+
     /** Read model for {@link #getOrgPlacement(Long)} — public identifiers only. */
     record OrgPlacement(boolean enrolled,
                         String employeePid,

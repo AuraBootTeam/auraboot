@@ -107,5 +107,9 @@
   "title": {
     "zh-CN": "部门信息",
     "en": "Department Form"
+  },
+  "extension": {
+    "backTo": "/p/c/org_directory",
+    "afterSubmitRedirect": "/p/c/org_directory"
   }
 }

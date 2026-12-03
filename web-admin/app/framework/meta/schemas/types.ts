@@ -52,6 +52,12 @@ export interface PageExtensionConfig {
   detailBodyOrder?: 'schema';
   /** Overrides the utility action menu default for standalone detail pages. */
   compactHeaderActions?: boolean;
+  listCreateDialog?: {
+    buttonCode: string;
+    pageKey: string;
+    command: string;
+    description?: LocalizedText;
+  };
 }
 
 // Layout 配置
@@ -661,6 +667,8 @@ export interface ButtonConfig {
   danger?: boolean;
   variant?: 'default' | 'primary' | 'danger' | 'link';
   icon?: string;
+  /** Show the configured icon on a pinned list toolbar button. */
+  showIcon?: boolean;
   /**
    * Row actions only — render this button inline in the action column instead of
    * collapsing it into the "⋮" overflow menu. At most 3 buttons are laid out

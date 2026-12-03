@@ -278,6 +278,13 @@ public class OrgController {
         return ApiResponse.success();
     }
 
+    @DeleteMapping("/employees/{pid}/department")
+    @RequirePermission("org.hr.manage")
+    public ApiResponse<Void> unassignEmployeeDepartment(@PathVariable String pid) {
+        orgEmployeeService.unassignDepartment(pid);
+        return ApiResponse.success();
+    }
+
     /**
      * Batch transfer multiple employees to a new department and/or position.
      */

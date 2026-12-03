@@ -1,12 +1,24 @@
 {
   "code": "org_emp_type",
-  "displayName:zh-CN": "员工类型",
-  "displayName:en": "Employee Type",
+  "displayName:zh-CN": "人员类型",
+  "displayName:en": "Personnel Type",
   "dataType": "enum",
   "enumValues": [
-    { "code": "human", "displayName:zh-CN": "正式员工", "displayName:en": "Human" },
-    { "code": "ai", "displayName:zh-CN": "数字员工", "displayName:en": "AI" },
-    { "code": "external", "displayName:zh-CN": "外部人员", "displayName:en": "External" }
+    {
+      "code": "human",
+      "displayName:zh-CN": "真人",
+      "displayName:en": "Human"
+    },
+    {
+      "code": "ai",
+      "displayName:zh-CN": "数字员工",
+      "displayName:en": "AI"
+    },
+    {
+      "code": "external",
+      "displayName:zh-CN": "外部人员",
+      "displayName:en": "External"
+    }
   ],
   "constraints": {
     "required": false,

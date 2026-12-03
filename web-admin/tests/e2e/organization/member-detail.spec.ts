@@ -196,7 +196,7 @@ test.describe('MEMBER-DETAIL: Detail page', () => {
 
     const hasTeamTable = (await tabContent.locator('table').count()) > 0;
     const hasEmptyState =
-      (await tabContent.getByText(/Not a member of any team|暂未加入任何团队/i).count()) > 0;
+      (await tabContent.getByText(/Not a member of any group|暂未加入任何群组/i).count()) > 0;
     expect(hasTeamTable || hasEmptyState).toBeTruthy();
   });
 
@@ -204,6 +204,7 @@ test.describe('MEMBER-DETAIL: Detail page', () => {
     await page.goto(`/organization/members/${memberPid}`, { waitUntil: 'domcontentloaded' });
 
     const actionBar = page.locator('[data-testid="action-bar"]');
+    await page.getByTestId('member-actions-toggle').click();
     await expect(actionBar).toBeVisible({ timeout: 10000 });
 
     const statusBadge = page.locator('[data-testid="member-status"]');

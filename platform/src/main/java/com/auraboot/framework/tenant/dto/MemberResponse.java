@@ -15,6 +15,7 @@ public class MemberResponse {
     @JsonIgnore
     private Long tenantId;
     private String status;
+    private boolean personnelLinked;
     private Instant joinDate;
     private Instant leaveDate;
     private String permissions;
@@ -33,6 +34,7 @@ public class MemberResponse {
         private String username;
         private String email;
         private String phone;
+        private String userType;
         private String realName;
         private String avatar;
     }

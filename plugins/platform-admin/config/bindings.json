@@ -371,6 +371,22 @@
     "editable": false
   },
   {
+    "modelCode": "tenant_member",
+    "fieldCode": "personnel_linked",
+    "sequence": 5,
+    "required": false,
+    "visible": true,
+    "editable": false
+  },
+  {
+    "modelCode": "tenant_member",
+    "fieldCode": "account_mobile_masked",
+    "sequence": 6,
+    "required": false,
+    "visible": true,
+    "editable": false
+  },
+  {
     "modelCode": "scheduled_task",
     "fieldCode": "name",
     "sequence": 1,

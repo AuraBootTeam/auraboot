@@ -65,6 +65,8 @@ public interface OrgEmployeeService {
      */
     void transfer(String employeePid, TransferRequest request);
 
+    void unassignDepartment(String employeePid);
+
     /**
      * Batch transfer multiple employees.
      *
