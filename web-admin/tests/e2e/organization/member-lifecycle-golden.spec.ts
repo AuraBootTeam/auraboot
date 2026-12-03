@@ -76,19 +76,14 @@ test('MEMBER-DETAIL-07: native lifecycle buttons execute commands and persist st
   await expect.poll(() => statusContent.evaluate((content) =>
     content.scrollWidth <= content.clientWidth),
   { message: 'Member status label is readable without clipping' }).toBe(true);
-  const createdDate = row.locator('[data-testid$="-created_at"]');
-  await expect(createdDate).toContainText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/);
-  await expect.poll(() => createdDate.evaluate((cell) => {
-    const content = cell.querySelector('div.truncate');
-    const actions = cell.closest('tr')?.querySelector('td:last-child');
-    return Boolean(content && actions && content.scrollWidth <= content.clientWidth &&
-      cell.getBoundingClientRect().right <= actions.getBoundingClientRect().left + 1);
-  }), { message: 'Full creation timestamp is readable and not covered by pinned actions' }).toBe(true);
-  await page.screenshot({ path: testInfo.outputPath('native-member-list-dates.png'), fullPage: true });
-  await row.click();
+  await expect(row.getByText('无人员档案', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('native-member-account-list.png'), fullPage: true });
+  await row.getByRole('button', { name: '查看账号', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/organization/members/${pid}$`));
   await expect(page.getByTestId('member-status')).toHaveAttribute('data-status', 'active');
   await expect(page.getByTestId('member-status')).toHaveText('已激活');
+  const createdDate = page.locator('dl > div').filter({ has: page.getByText('创建时间', { exact: true }) }).locator('dd');
+  await expect(createdDate).toContainText(/\d{4}[/.-]\d{1,2}[/.-]\d{1,2}.*\d{2}:\d{2}:\d{2}/);
 
   const capture = async (name: string) => {
     const path = testInfo.outputPath(`${name}.png`);
