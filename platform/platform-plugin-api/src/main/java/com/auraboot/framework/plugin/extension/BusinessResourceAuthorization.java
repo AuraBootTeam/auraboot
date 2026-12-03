@@ -83,6 +83,16 @@ public interface BusinessResourceAuthorization {
      */
     default Map<String, Set<String>> publicBusinessResourceStructuredFields() { return Map.of(); }
 
+    /** An optional personnel contact identified by one key in a public root JSON field. */
+    default PersonnelWorkContactSource businessPersonnelWorkContactSource() { return null; }
+
+    record PersonnelWorkContactSource(String rootField, String userPidKey) {
+        public PersonnelWorkContactSource {
+            identifier(rootField);
+            identifier(userPidKey);
+        }
+    }
+
     /** Finite root file fields and maximum artifact bytes; no arbitrary file capability by default. */
     default Map<String, Integer> businessArtifactFields() { return Map.of(); }
 
