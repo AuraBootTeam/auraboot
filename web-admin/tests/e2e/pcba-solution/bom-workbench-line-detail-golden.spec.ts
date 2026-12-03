@@ -273,7 +273,9 @@ test.describe('BOM workbench list filter + line detail golden (B13-01/B09-04/B20
     const QUEUE = '/p/bom_review_queue';
     // 队列表按 DSL 列序渲染;按表头文本定位"待确认行"列，读精确单元格而非整行文本
     const yellowCountCell = async (row: ReturnType<typeof adminPage.getByRole>) => {
-      const headers = adminPage.locator('table').first().locator('thead th');
+      const table = row.locator('xpath=ancestor::table[1]');
+      const headers = table.getByRole('columnheader');
+      await expect(headers.filter({ hasText: /待确认行|Review Lines/i })).toBeVisible();
       const headerTexts = await headers.allInnerTexts();
       const yellowIdx = headerTexts.findIndex((t) => /待确认行|Review Lines/i.test(t));
       expect(yellowIdx, 'queue table renders the pending review count column').toBeGreaterThanOrEqual(0);
