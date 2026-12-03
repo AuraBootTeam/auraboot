@@ -5,7 +5,7 @@ import { ensureSidebarExpanded } from '../../tests/e2e/helpers';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { FixtureCleanupJournal, immutableQuoteArtifactCleanup, internalQuoteSnapshotCleanup } from '../../tests/e2e/pcba-solution/fixture-cleanup';
+import { FixtureCleanupJournal, immutableQuoteArtifactCleanup, internalQuoteSnapshotCleanup, verifyQuoteFixtureDatabase } from '../../tests/e2e/pcba-solution/fixture-cleanup';
 
 function mockPage(reload: ReturnType<typeof vi.fn>): Page {
   return {
@@ -160,6 +160,32 @@ describe('fixture cleanup evidence', () => {
       expect(request.delete).toHaveBeenCalledTimes(1);
       expect(JSON.parse(readFileSync(f.file, 'utf8')).snapshotPending).toBe(false);
     } finally { f.dispose(); }
+  });
+});
+
+describe('connected Quote fixture database', () => {
+  it('verifies the configured numbered database with a read-only query', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ database: 'enterprise_27' }] });
+    await expect(verifyQuoteFixtureDatabase({ query }, 'enterprise_27')).resolves.toBeUndefined();
+    expect(query).toHaveBeenCalledExactlyOnceWith('SELECT current_database() AS database');
+  });
+
+  it.each([
+    { scenario: 'missing', rows: [] },
+    { scenario: 'different', rows: [{ database: 'enterprise_28' }] },
+    { scenario: 'ambiguous', rows: [{ database: 'enterprise_27' }, { database: 'enterprise_28' }] },
+  ])(
+    'rejects a $scenario connected database identity',
+    async ({ rows }) => {
+      const query = vi.fn().mockResolvedValue({ rows });
+      await expect(verifyQuoteFixtureDatabase({ query }, 'enterprise_27')).rejects.toThrow('Connected PostgreSQL database differs');
+    },
+  );
+
+  it('rejects an unnumbered database before querying', async () => {
+    const query = vi.fn();
+    await expect(verifyQuoteFixtureDatabase({ query }, 'amos_joint_release_20261129')).rejects.toThrow('isolated');
+    expect(query).not.toHaveBeenCalled();
   });
 });
 

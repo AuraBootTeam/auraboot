@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { utils as XLSXUtils, write } from 'xlsx';
 import { expect, test } from '../../fixtures';
-import { FixtureCleanupJournal, immutableQuoteArtifactCleanup, internalQuoteSnapshotCleanup, type FixtureRow } from './fixture-cleanup';
+import { FixtureCleanupJournal, immutableQuoteArtifactCleanup, internalQuoteSnapshotCleanup, verifyQuoteFixtureDatabase, type FixtureRow } from './fixture-cleanup';
 import { loginViaUI } from '../../helpers/auth-fixtures';
 import {
   clickRowActionByLocator,
@@ -807,6 +807,7 @@ export async function cleanupImmutableQuoteArtifacts(created: CreatedRows) {
     const query = immutableQuoteArtifactCleanup(database, created.quoteId, artifactIds);
     await client.query('BEGIN');
     try {
+      await verifyQuoteFixtureDatabase(client, database);
       const result = await client.query(query.text, query.values);
       const deletedIds = result.rows.map(row => String(row.pid));
       expect([...deletedIds].sort(), 'Only exact owned quote artifact fixtures may be purged').toEqual([...artifactIds].sort());
@@ -832,6 +833,7 @@ export async function cleanupRows(page: Page, created: CreatedRows): Promise<voi
     try {
       await client.query('BEGIN');
       try {
+        await verifyQuoteFixtureDatabase(client, database);
         // Purge rows before their import headers, independently of fixture insertion order.
         for (const row of [...snapshots].sort((a, b) =>
           Number(a.model === 'qo_bom_import_common') - Number(b.model === 'qo_bom_import_common'))) {

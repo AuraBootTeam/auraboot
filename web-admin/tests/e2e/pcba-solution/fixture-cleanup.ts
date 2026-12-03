@@ -142,11 +142,26 @@ export class FixtureCleanupJournal {
   }
 }
 
+function requireIsolatedFixtureDatabase(database: string) {
+  if (!/^(enterprise|quote_bom|auraboot)_\d+$/.test(database)) {
+    throw new Error('Quote fixture purge requires an isolated numbered test database');
+  }
+}
+
+export async function verifyQuoteFixtureDatabase(
+  client: { query(sql: string): Promise<{ rows: Array<{ database: string }> }> },
+  expectedDatabase: string,
+): Promise<void> {
+  requireIsolatedFixtureDatabase(expectedDatabase);
+  const { rows } = await client.query('SELECT current_database() AS database');
+  if (rows.length !== 1 || rows[0]?.database !== expectedDatabase) {
+    throw new Error('Connected PostgreSQL database differs from the configured Quote fixture database');
+  }
+}
+
 /** Explicit test-fixture purge; never an application deletion capability. */
 export function immutableQuoteArtifactCleanup(database: string, quoteId: string, artifactIds: string[]) {
-  if (!/^(enterprise|quote_bom|auraboot)_\d+$/.test(database)) {
-    throw new Error('Immutable fixture purge requires an isolated numbered test database');
-  }
+  requireIsolatedFixtureDatabase(database);
   const validPid = (pid: string) => /^[A-Za-z0-9_-]{1,128}$/.test(pid);
   if (!validPid(quoteId) || !artifactIds.length || artifactIds.length > 256
       || artifactIds.some(pid => !validPid(pid)) || new Set(artifactIds).size !== artifactIds.length) {
@@ -168,9 +183,7 @@ export function internalQuoteSnapshotCleanup(database: string, quoteId: string, 
     qo_bom_import_row_common: { table: 'mt_qo_bom_import_row_common', quoteColumn: 'qo_bir_quote_id' },
     qo_bom_import_common: { table: 'mt_qo_bom_import_common', quoteColumn: 'qo_bi_quote_id' },
   };
-  if (!/^(enterprise|quote_bom|auraboot)_\d+$/.test(database)) {
-    throw new Error('Internal fixture purge requires an isolated numbered test database');
-  }
+  requireIsolatedFixtureDatabase(database);
   validateRow(row);
   const target = targets[row.model];
   if (!target || !/^[A-Za-z0-9_-]{1,128}$/.test(quoteId) || row.pid.length > 128) {
