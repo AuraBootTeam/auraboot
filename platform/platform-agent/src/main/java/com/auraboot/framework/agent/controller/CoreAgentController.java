@@ -357,6 +357,13 @@ public class CoreAgentController {
         return ResponseEntity.ok(ApiResponse.success(agentOrganizationService.getOrgPlacement(agent.getId())));
     }
 
+    @GetMapping("/definitions/by-employee/{employeePid}")
+    @RequirePermission(MetaPermission.ACP_RUNTIME_MANAGE)
+    public ResponseEntity<ApiResponse<Map<String, String>>> findAgentByEmployee(@PathVariable String employeePid) {
+        String pid = agentOrganizationService.findAgentPidByEmployee(employeePid);
+        return ResponseEntity.ok(ApiResponse.success(pid == null ? Map.of() : Map.of("pid", pid)));
+    }
+
     @PostMapping("/definitions/{agentPid}/enroll-employee")
     @RequirePermission(MetaPermission.ACP_RUNTIME_MANAGE)
     @SuppressWarnings("unchecked")

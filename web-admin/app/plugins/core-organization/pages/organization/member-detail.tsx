@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate, useFetcher } from 'react-router';
+import { useParams, useNavigate, useFetcher, Link } from 'react-router';
 import {
   ArrowLeftIcon,
   UserIcon,
@@ -16,6 +16,7 @@ import { useActionHandler } from '~/framework/meta/hooks/useActionHandler';
 import type { ButtonConfig } from '~/framework/meta/schemas/types';
 import { authorizationMethodCodes, authorizationMethodLabel } from './member-detail-labels';
 import FormDialog from '~/framework/meta/runtime/actions/FormDialog';
+import { MemberPhoneBinding } from '~/ui/smart/organization/MemberPhoneBinding';
 
 // --- Types ---
 
@@ -24,6 +25,7 @@ interface UserInfo {
   username: string;
   email: string;
   phone: string | null;
+  userType?: string | null;
   realName: string | null;
   avatar: string | null;
 }
@@ -31,6 +33,7 @@ interface UserInfo {
 interface MemberData {
   pid: string;
   status: string;
+  personnelLinked?: boolean;
   joinDate: string | null;
   leaveDate: string | null;
   createdAt: string;
@@ -151,7 +154,7 @@ export default function MemberDetailPage() {
         try {
           const empResult = await get<any>('/api/dynamic/org-employee/list', {
             filters: JSON.stringify([
-              { fieldName: 'org_emp_user_id', operator: 'EQ', value: m.user.pid },
+              { fieldName: 'org_emp_member_id', operator: 'EQ', value: m.pid },
             ]),
             pageSize: '1',
           });
@@ -354,7 +357,6 @@ export default function MemberDetailPage() {
               <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500 dark:text-gray-400">
                 <span className="font-medium text-gray-700 dark:text-gray-300">{accountName}</span>
                 {member.user?.email && member.user.email !== accountName && <span>{member.user.email}</span>}
-                {member.user?.phone && <span>{member.user.phone}</span>}
               </p>
             </div>
             <span
@@ -566,8 +568,9 @@ export default function MemberDetailPage() {
         className="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-900"
         data-testid="tab-content"
       >
-        {activeTab === 'basic' && <BasicInfoTab member={member} displayName={displayName} l={l} />}
-        {activeTab === 'org' && <OrgInfoTab employee={employee} l={l} />}
+        {activeTab === 'basic' && <BasicInfoTab member={member} displayName={displayName} l={l}
+          canManageMobile={hasPermission('model.tenant_member.rebind_mobile')} onMobileUpdate={loadData} />}
+        {activeTab === 'org' && <OrgInfoTab employee={employee} linked={Boolean(member.personnelLinked)} l={l} />}
         {activeTab === 'teams' && <TeamsTab teams={teams} l={l} navigate={navigate} />}
         {activeTab === 'accessHistory' && canReadAccessHistory && (
           <AccessHistoryTab records={accessHistory} loaded={historyLoaded} failed={historyFailed} l={l} />
@@ -643,16 +646,19 @@ function BasicInfoTab({
   member,
   displayName,
   l,
+  canManageMobile,
+  onMobileUpdate,
 }: {
   member: MemberData;
   displayName: string;
+  canManageMobile: boolean;
+  onMobileUpdate: () => Promise<void>;
   l: (zh: string, en: string) => string;
 }) {
   const fields = [
     { label: l('姓名', 'Name'), value: displayName },
     { label: l('用户名', 'Username'), value: member.user?.username },
     { label: l('邮箱', 'Email'), value: member.user?.email },
-    { label: l('手机', 'Phone'), value: member.user?.phone },
     { label: l('状态', 'Status'), value: member.status, isStatus: true },
     {
       label: l('加入日期', 'Join Date'),
@@ -684,25 +690,32 @@ function BasicInfoTab({
           </div>
         ))}
       </dl>
+      {member.user && (!member.user.userType || member.user.userType === 'human') && (
+        <MemberPhoneBinding key={member.pid} memberPid={member.pid} current={member.user.phone}
+          canManage={member.status === 'active' && canManageMobile} onUpdate={onMobileUpdate} />
+      )}
+
     </div>
   );
 }
 
 function OrgInfoTab({
   employee,
+  linked,
   l,
 }: {
   employee: EmployeeData | null;
+  linked: boolean;
   l: (zh: string, en: string) => string;
 }) {
   if (!employee) {
     return (
       <div className="p-6 py-12 text-center text-gray-500 dark:text-gray-400">
         <BuildingOfficeIcon className="mx-auto mb-3 h-10 w-10 opacity-40" />
-        <p>{l('暂无组织信息', 'No organization info')}</p>
-        <p className="mt-1 text-xs">
-          {l('该成员尚未关联员工档案', 'This member has no employee record linked')}
-        </p>
+        <p>{linked ? l('无法查看关联人员档案', 'The linked personnel record is unavailable') : l('无人员档案', 'No personnel record')}</p>
+        {!linked && <p className="mt-1 text-xs">
+          {l('此账号尚未关联人员档案', 'This account has no linked personnel record')}
+        </p>}
       </div>
     );
   }
@@ -722,7 +735,7 @@ function OrgInfoTab({
       label: l('汇报对象', 'Reports To'),
       value: employee.org_emp_report_to_display || employee.org_emp_report_to,
     },
-    { label: l('手机', 'Phone'), value: employee.org_emp_phone },
+    { label: l('工作联系电话', 'Work phone'), value: employee.org_emp_phone },
     { label: l('邮箱', 'Email'), value: employee.org_emp_email },
     { label: l('入职日期', 'Hire Date'), value: employee.org_emp_hire_date },
     { label: l('状态', 'Status'), value: employee.org_emp_status, isStatus: true },
@@ -730,6 +743,12 @@ function OrgInfoTab({
 
   return (
     <div className="p-6">
+      <div className="mb-4 flex items-center justify-between">
+        <h3 className="font-semibold">{l('已关联人员', 'Linked personnel')}</h3>
+        <Link className="text-sm font-medium text-primary hover:underline" to={`/p/org_employee/view/${encodeURIComponent(employee.pid)}`}>
+          {l('查看人员档案', 'View personnel record')}
+        </Link>
+      </div>
       <dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
         {fields.map((f, i) => (
           <div key={i}>

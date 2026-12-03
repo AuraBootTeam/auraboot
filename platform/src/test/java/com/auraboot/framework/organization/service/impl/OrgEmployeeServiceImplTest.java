@@ -469,6 +469,8 @@ class OrgEmployeeServiceImplTest {
         TransferRequest req = new TransferRequest();
         req.setNewDeptPid("d2");
         req.setNewPositionPid("p2");
+        when(dynamicDataService.getById("org_position", "p2")).thenReturn(Map.of("org_pos_dept_id", "d2"));
+        when(dynamicDataService.getById("org_department", "d2")).thenReturn(Map.of());
         service.transfer("emp-1", req);
         verify(dynamicDataService).update(eq("org_employee"), eq("emp-1"), anyMap());
     }
@@ -479,6 +481,7 @@ class OrgEmployeeServiceImplTest {
         when(dynamicDataService.getById("org_employee", "emp-1")).thenReturn(new HashMap<>());
         TransferRequest req = new TransferRequest();
         req.setNewDeptPid("d2");
+        when(dynamicDataService.getById("org_department", "d2")).thenReturn(Map.of());
         service.transfer("emp-1", req);
         verify(dynamicDataService).update(eq("org_employee"), eq("emp-1"), anyMap());
     }
@@ -498,8 +501,41 @@ class OrgEmployeeServiceImplTest {
         when(dynamicDataService.getById(eq("org_employee"), anyString())).thenReturn(new HashMap<>());
         TransferRequest req = new TransferRequest();
         req.setNewDeptPid("d2");
+        when(dynamicDataService.getById("org_department", "d2")).thenReturn(Map.of());
         service.batchTransfer(List.of("e1", "e2", "e3"), req);
         verify(dynamicDataService, times(3)).update(eq("org_employee"), anyString(), anyMap());
+    }
+
+    @Test
+    void transferClearsPreviousPositionWithoutChangingAccount() {
+        when(dynamicDataService.getById("org_employee", "emp-1")).thenReturn(
+                Map.of("org_emp_dept_id", "d1", "org_emp_position_id", "p1", "org_emp_member_id", "m1"));
+        when(dynamicDataService.getById("org_department", "d2")).thenReturn(Map.of());
+        TransferRequest request = new TransferRequest();
+        request.setNewDeptPid("d2");
+
+        service.transfer("emp-1", request);
+
+        Map<String, Object> expected = new HashMap<>();
+        expected.put("org_emp_dept_id", "d2");
+        expected.put("org_emp_position_id", null);
+        verify(dynamicDataService).update("org_employee", "emp-1", expected);
+    }
+
+    @Test
+    void unassignPreservesMembershipAndRejectsDigitalEmployee() {
+        when(dynamicDataService.getById("org_employee", "emp-1")).thenReturn(
+                Map.of("org_emp_dept_id", "d1", "org_emp_member_id", "m1"));
+        when(dynamicDataService.getById("org_employee", "agent-1")).thenReturn(Map.of("org_emp_type", "ai"));
+
+        service.unassignDepartment("emp-1");
+        assertThrows(BusinessException.class, () -> service.unassignDepartment("agent-1"));
+
+        Map<String, Object> expected = new HashMap<>();
+        expected.put("org_emp_dept_id", null);
+        expected.put("org_emp_position_id", null);
+        verify(dynamicDataService).update("org_employee", "emp-1", expected);
+        verify(dynamicDataService, never()).update(eq("org_employee"), eq("agent-1"), anyMap());
     }
 
     @Test

@@ -4,7 +4,7 @@ export const RESOURCES: PluginResource[] = [
   {
     key: 'org.teams',
     path: '/organization/teams',
-    title: { en: 'Teams', zh: '团队' },
+    title: { en: 'Groups', zh: '群组' },
     icon: 'users',
     menu: { order: 10, group: 'organization' },
     file: './plugins/core-organization/pages/organization/team-dsl-list.tsx',
@@ -40,7 +40,7 @@ export const RESOURCES: PluginResource[] = [
   {
     key: 'org.member-detail',
     path: '/organization/members/:memberPid',
-    title: { en: 'Member Detail', zh: '成员详情' },
+    title: { en: 'Account Details', zh: '账号详情' },
     menu: false,
     file: './plugins/core-organization/pages/organization/member-detail.tsx',
   },

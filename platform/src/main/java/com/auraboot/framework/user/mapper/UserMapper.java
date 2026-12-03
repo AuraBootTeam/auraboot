@@ -20,6 +20,21 @@ public interface UserMapper extends BaseMapper<User> {
     int bindVerifiedEmail(@Param("userId") Long userId,
                           @Param("normalizedEmail") String normalizedEmail);
 
+    @Select("SELECT * FROM ab_user WHERE id = #{userId} AND deleted_flag = FALSE FOR UPDATE")
+    User lockForCredentialChange(@Param("userId") Long userId);
+
+    @Select("""
+            SELECT EXISTS (SELECT 1 FROM ab_user
+            WHERE mobile = #{mobile} AND deleted_flag = FALSE AND id <> #{userId})
+            """)
+    boolean isMobileAssignedToAnotherUser(@Param("mobile") String mobile, @Param("userId") Long userId);
+
+    @Update("""
+            UPDATE ab_user SET mobile = #{mobile}, phone_verified = TRUE, updated_at = NOW()
+            WHERE id = #{userId} AND deleted_flag = FALSE
+            """)
+    int bindVerifiedMobile(@Param("userId") Long userId, @Param("mobile") String mobile);
+
     /** Resolve version actors without exposing unrelated users or directory fields. */
     @Select("""
             <script>

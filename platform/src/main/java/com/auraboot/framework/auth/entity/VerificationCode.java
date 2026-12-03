@@ -28,6 +28,8 @@ public class VerificationCode {
     /** LOGIN | BIND | RESET_PASSWORD | DEACTIVATION */
     private String type;
 
+    private String consumerKey;
+
     private Instant createdAt;
 
     private Instant expiresAt;

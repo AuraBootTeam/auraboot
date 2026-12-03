@@ -220,6 +220,37 @@ test.describe('Organization Department', () => {
     await expect(table).toBeVisible({ timeout: 10000 });
   });
 
+  test('ORG-006: department moves preserve an acyclic hierarchy @critical', async ({ page }) => {
+    const parent = await executeCommandViaApi(page, 'org:create_department', {
+      org_dept_name: uniqueId('Parent'),
+    });
+    expect(parent.code).toBe(ErrorCodes.SUCCESS);
+    createdPids.push(parent.recordId);
+    const child = await executeCommandViaApi(page, 'org:create_department', {
+      org_dept_name: uniqueId('Child'),
+      org_dept_parent_id: parent.recordId,
+    });
+    expect(child.code).toBe(ErrorCodes.SUCCESS);
+    createdPids.push(child.recordId);
+
+    for (const invalidParent of [parent.recordId, child.recordId]) {
+      const rejected = await page.request.put(`/api/org/departments/${parent.recordId}`, {
+        data: { org_dept_parent_id: invalidParent },
+      });
+      expect(String((await rejected.json()).code)).not.toBe(ErrorCodes.SUCCESS);
+    }
+
+    const treeResponse = await page.request.get('/api/org/departments/tree');
+    const tree = await treeResponse.json();
+    expect(String(tree.code)).toBe(ErrorCodes.SUCCESS);
+    expect(tree.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        pid: parent.recordId,
+        children: expect.arrayContaining([expect.objectContaining({ pid: child.recordId })]),
+      }),
+    ]));
+  });
+
   /**
    * ORG-005: Delete department via UI
    */

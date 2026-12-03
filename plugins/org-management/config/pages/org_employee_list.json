@@ -1,6 +1,6 @@
 {
   "pageKey": "org_employee_list",
-  "name:zh-CN": "人员管理",
+  "name:zh-CN": "人员档案",
   "name:en": "Employee Management",
   "modelCode": "org_employee",
   "description": "Employee list with status tabs and CRUD",
@@ -144,6 +144,11 @@
           "width": 120
         },
         {
+          "field": "org_emp_type",
+          "width": 100,
+          "dictCode": "org_emp_type"
+        },
+        {
           "field": "org_emp_status",
           "width": 100,
           "renderType": "tag",
@@ -181,7 +186,8 @@
                 "type": "command",
                 "command": "org:open_employee_account"
               },
-              "permissionCode": "org.hr.manage"
+              "permissionCode": "org.hr.manage",
+              "visibleWhen": "row.org_emp_type !== 'ai' && !row.org_emp_member_id"
             },
             {
               "code": "delete",
@@ -217,7 +223,7 @@
     }
   ],
   "title": {
-    "zh-CN": "人员管理",
+    "zh-CN": "人员档案",
     "en": "Employee Management"
   }
 }

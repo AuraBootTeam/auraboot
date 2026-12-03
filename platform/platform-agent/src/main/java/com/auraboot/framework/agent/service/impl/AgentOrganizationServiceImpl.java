@@ -1,5 +1,6 @@
 package com.auraboot.framework.agent.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.auraboot.framework.agent.entity.AgentDefinition;
 import com.auraboot.framework.agent.mapper.AgentDefinitionMapper;
@@ -20,6 +21,7 @@ import com.auraboot.framework.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
@@ -63,7 +65,7 @@ public class AgentOrganizationServiceImpl implements AgentOrganizationService {
     private final AgentReleaseDeploymentService releaseDeploymentService;
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void enrollAsEmployee(Long agentId, String departmentPid, String positionPid) {
         AgentDefinition agent = agentDefinitionMapper.selectById(agentId);
         if (agent == null) {
@@ -131,7 +133,7 @@ public class AgentOrganizationServiceImpl implements AgentOrganizationService {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void removeFromOrg(Long agentId) {
         AgentDefinition agent = agentDefinitionMapper.selectById(agentId);
         if (agent == null) {
@@ -230,6 +232,20 @@ public class AgentOrganizationServiceImpl implements AgentOrganizationService {
         }
         Map<String, Object> record = dynamicDataService.getById(modelCode, String.valueOf(pid));
         return record != null ? (String) record.get(nameField) : null;
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public String findAgentPidByEmployee(String employeePid) {
+        Map<String, Object> employee = dynamicDataService.getById(MODEL_EMPLOYEE, employeePid);
+        if (employee == null || !"ai".equals(employee.get(EMP_TYPE))) {
+            return null;
+        }
+        AgentDefinition agent = agentDefinitionMapper.selectOne(new LambdaQueryWrapper<AgentDefinition>()
+                .select(AgentDefinition::getPid)
+                .eq(AgentDefinition::getTenantId, MetaContext.getCurrentTenantId())
+                .eq(AgentDefinition::getEmployeeId, extractId(employee)));
+        return agent == null ? null : agent.getPid();
     }
 
     private Long extractId(Map<String, Object> record) {

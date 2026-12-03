@@ -124,6 +124,17 @@
     ]
   },
   {
+    "code": "org_emp_type",
+    "name:zh-CN": "人员类型",
+    "name:en": "Personnel type",
+    "dictType": "static",
+    "items": [
+      { "value": "human", "label:zh-CN": "真人", "label:en": "Human", "sortNo": 1 },
+      { "value": "ai", "label:zh-CN": "数字员工", "label:en": "Digital employee", "sortNo": 2 },
+      { "value": "external", "label:zh-CN": "外部人员", "label:en": "External", "sortNo": 3 }
+    ]
+  },
+  {
     "code": "org_emp_status",
     "name:zh-CN": "人员状态",
     "name:en": "Employee Status",

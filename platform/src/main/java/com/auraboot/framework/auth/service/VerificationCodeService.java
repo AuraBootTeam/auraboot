@@ -14,6 +14,13 @@ package com.auraboot.framework.auth.service;
  */
 public interface VerificationCodeService {
 
+    String ACCOUNT_MOBILE_PURPOSE = "account_mobile";
+
+    void sendScopedCode(String target, String type, String ipAddress, String consumerKey);
+
+    boolean verifyScopedCode(String target, String code, String type, String consumerKey);
+
+
     /**
      * Generate and send a verification code to the target (phone or email).
      *

@@ -101,5 +101,9 @@
   "title": {
     "zh-CN": "岗位信息",
     "en": "Position Form"
+  },
+  "extension": {
+    "backTo": "/p/c/org_directory",
+    "afterSubmitRedirect": "/p/c/org_directory"
   }
 }

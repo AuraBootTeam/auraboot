@@ -38,7 +38,7 @@ class VerificationCodeServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new VerificationCodeServiceImpl(mapper, smsSenderRouter, emailSender);
+        service = new VerificationCodeServiceImpl(mapper, smsSenderRouter, emailSender, new org.springframework.mock.env.MockEnvironment());
     }
 
     @Test

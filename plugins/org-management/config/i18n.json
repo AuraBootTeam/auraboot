@@ -141,15 +141,15 @@
   },
   {
     "key": "model.org_employee.org_emp_phone.label",
-    "zh-CN": "手机号",
-    "en-US": "Phone",
+    "zh-CN": "工作联系电话",
+    "en-US": "Work Phone",
     "source": "import",
     "refType": "field"
   },
   {
     "key": "model.org_employee.org_emp_email.label",
-    "zh-CN": "邮箱",
-    "en-US": "Email",
+    "zh-CN": "工作邮箱",
+    "en-US": "Work Email",
     "source": "import",
     "refType": "field"
   },

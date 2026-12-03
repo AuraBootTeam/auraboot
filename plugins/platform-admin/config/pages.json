@@ -1014,8 +1014,8 @@
   },
   {
     "pageKey": "tenant_member_list",
-    "name:zh-CN": "企业成员管理",
-    "name:en": "Tenant Members",
+    "name:zh-CN": "登录账号",
+    "name:en": "Login Accounts",
     "modelCode": "tenant_member",
     "kind": "list",
     "schemaVersion": 4,

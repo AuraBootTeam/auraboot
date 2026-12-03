@@ -1,17 +1,23 @@
 {
   "pageKey": "org_employee_detail",
-  "name:zh-CN": "员工详情",
+  "name:zh-CN": "人员档案",
   "name:en": "Employee Detail",
   "modelCode": "org_employee",
   "description": "Employee read-only detail page",
   "kind": "detail",
   "schemaVersion": 4,
   "title": {
-    "zh-CN": "员工详情",
+    "zh-CN": "人员档案",
     "en": "Employee Detail"
   },
   "layout": {
     "type": "stack"
+  },
+  "extension": {
+    "showShare": false,
+    "showReport": false,
+    "showPrint": false,
+    "showPdfExport": false
   },
   "blocks": [
     {
@@ -27,30 +33,39 @@
             "zh-CN": "编辑",
             "en": "Edit"
           }
+        },
+        {
+          "code": "open_account",
+          "commandCode": "org:open_employee_account",
+          "permissionCode": "org.hr.manage",
+          "visibleWhen": "record.org_emp_type !== 'ai' && !record.org_emp_member_id",
+          "label": {
+            "zh-CN": "开通账号",
+            "en": "Open account"
+          },
+          "confirm": {
+            "zh-CN": "为此人员开通登录账号？新建账号的临时密码只展示一次。",
+            "en": "Open a login account? A new temporary password is shown only once."
+          }
         }
       ]
+    },
+    {
+      "id": "employee_identity",
+      "blockType": "custom",
+      "component": "EmployeeIdentity",
+      "detailPlacement": "header",
+      "area": "main"
     },
     {
       "id": "block_emp_basic",
       "blockType": "form-section",
       "readOnly": true,
       "title": {
-        "zh-CN": "基本信息",
-        "en": "Basic Information"
+        "zh-CN": "任职信息",
+        "en": "Organization Assignment"
       },
       "fields": [
-        {
-          "field": "org_emp_name",
-          "colSpan": 6
-        },
-        {
-          "field": "org_emp_code",
-          "colSpan": 6
-        },
-        {
-          "field": "org_emp_user_id",
-          "colSpan": 6
-        },
         {
           "field": "org_emp_dept_id",
           "colSpan": 6
