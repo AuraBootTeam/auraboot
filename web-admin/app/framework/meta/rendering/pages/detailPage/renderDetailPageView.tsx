@@ -301,6 +301,7 @@ export function renderDetailPageView({
               }
             : undefined
       }
+      data-detail-slot="page"
       data-testid={deriveTestId('detail', schema?.modelCode || tableName, 'container')}
     >
       <div className="min-w-0">

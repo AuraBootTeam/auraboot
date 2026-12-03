@@ -211,7 +211,8 @@ export function OrganizationDirectory() {
   const error = summaryError || listError;
 
   function actionLink(href: string, label: string, primary = false) {
-    return <Link to={href} className={buttonVariants({ variant: primary ? 'default' : 'outline', size: 'sm', className: 'organization-directory__action' })}>{label}</Link>;
+    return <Link to={href} data-tone={primary ? 'primary' : undefined}
+      className={buttonVariants({ variant: primary ? 'default' : 'outline', size: 'sm', className: 'organization-directory__action' })}>{label}</Link>;
   }
 
   return (
@@ -272,7 +273,7 @@ export function OrganizationDirectory() {
               {specific && slice?.department && actionLink(route(DEPARTMENT, 'edit', department), l('编辑部门','Edit department'))}
               {department === ROOT && actionLink(createRoute(DEPARTMENT), l('新建部门','New department'), true)}
               {specific && view === 'positions' && actionLink(createRoute(POSITION,'org_pos_dept_id',department), l('新建职位','New position'), true)}
-              {specific && view === 'people' && <Button size="sm" className="organization-directory__action" onClick={() => {
+              {specific && view === 'people' && <Button size="sm" data-tone="primary" className="organization-directory__action" onClick={() => {
                 setCandidate(''); setSearch(''); setWriteError(false); setDialog('transfer');
               }}><Plus aria-hidden className="size-4" />{l('添加人员','Add personnel')}</Button>}
             </div>}
@@ -295,8 +296,7 @@ export function OrganizationDirectory() {
                 : posList ? l('当前部门暂无职位。','This department has no positions.') : l('当前范围暂无人员。','No personnel in this scope.')}</p>
             </div> :
             <div className="overflow-x-auto">
-              <table className="organization-directory__table" data-unassigned={unassigned || undefined}
-                aria-label={posList ? l('部门职位','Positions') : heading}>
+              <table className="organization-directory__table" aria-label={posList ? l('部门职位','Positions') : heading}>
                 <thead>
                   <tr>
                     <th scope="col">{posList ? l('职位','Position') : l('姓名 / 工号','Name / employee code')}</th>
@@ -318,7 +318,7 @@ export function OrganizationDirectory() {
                       {posList ? <span className="font-medium">{name}</span> : <div className="organization-directory__identity">
                         <span aria-hidden className="organization-directory__initial">{Array.from(name)[0]}</span>
                         <div className="min-w-0">
-                          <span className="block break-words font-medium">{name}</span>
+                          <span className="organization-directory__name block break-words">{name}</span>
                           <span className="organization-directory__secondary block break-words">{[text(row,'org_emp_code'),
                             ai ? l('数字员工','Digital employee') : kind === 'external' ? l('外部人员','External') : ''].filter(Boolean).join(' · ')}</span>
                         </div>
