@@ -831,6 +831,7 @@ test('header alias enabled/disabled affects new BOM conversions and preserves pr
       const task = await readDynamicRecord(page, 'bom_conversion_task_pcba', taskId);
       return task.bom_task_status;
     }, { timeout: 90_000, intervals: [1000, 2000] }).toBe('completed');
+    await expect(page.locator('main')).toContainText('BOM 匹配已完成', { timeout: 20_000 });
     // The completion banner refreshes from taskSummary, while header actions evaluate
     // the detail form loaded at admission time. Reopen the persisted detail so both
     // surfaces observe the same completed task state before asserting its actions.
