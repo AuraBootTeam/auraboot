@@ -174,6 +174,9 @@ public class PermitPlanAssemblyPhase implements CommandPhase {
         }
         try {
             String rowFilter = dataPermissionEngine.buildRowFilter(tenantId, modelCode, userId);
+            if (StringUtils.hasText(rowFilter) && requiresExactTargetPermit(ctx)) {
+                return ScopeGrade.TARGET;
+            }
             // A scalar SELF grade cannot represent TEAM, department or custom predicates.
             // Synchronous, explicitly read-only handlers keep the ordinary record/query policy
             // instead of substituting creator ownership. Write and async permit metadata stays
@@ -192,6 +195,19 @@ public class PermitPlanAssemblyPhase implements CommandPhase {
     }
 
     private boolean requiresReadonlyPolicyFallback(CommandPipelineContext ctx) {
+        return hasVerifiedSynchronousPluginTarget(ctx, "read");
+    }
+
+    private boolean requiresExactTargetPermit(CommandPipelineContext ctx) {
+        // The target phase has already evaluated the caller's model read and action restrictions.
+        // Preserve only that named row when the command opts into exact target writes.
+        return hasVerifiedSynchronousPluginTarget(ctx, "update")
+                && ctx.getTargetRecordVersion() != null
+                && ctx.getExecConfig().get("handlerParams") instanceof java.util.Map<?, ?> params
+                && Boolean.TRUE.equals(params.get("targetScopedPermit"));
+    }
+
+    private boolean hasVerifiedSynchronousPluginTarget(CommandPipelineContext ctx, String action) {
         if (!ctx.isHasPluginHandler() || ctx.isPluginRequiresDslPersistence()
                 || ctx.getRequest() == null || !StringUtils.hasText(ctx.getRequest().getTargetRecordId())
                 || !Boolean.TRUE.equals(ctx.getTargetRecordReadable())
@@ -199,7 +215,7 @@ public class PermitPlanAssemblyPhase implements CommandPhase {
             return false;
         }
         Object params = ctx.getExecConfig() == null ? null : ctx.getExecConfig().get("handlerParams");
-        if (!(params instanceof java.util.Map<?, ?> values) || !"read".equals(values.get("targetRecordAction"))) {
+        if (!(params instanceof java.util.Map<?, ?> values) || !action.equals(values.get("targetRecordAction"))) {
             return false;
         }
         Object async = values.get("async");
