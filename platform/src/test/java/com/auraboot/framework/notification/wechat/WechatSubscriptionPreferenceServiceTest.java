@@ -7,6 +7,7 @@ import com.auraboot.framework.auth.wechat.WechatMiniProperties;
 import com.auraboot.framework.notification.dto.WechatSubscriptionObservationRequest;
 import com.auraboot.framework.notification.mapper.NotificationMapper;
 import com.auraboot.framework.notification.mapper.WechatSubscriptionObservationMapper;
+import com.auraboot.framework.notification.mapper.WechatSubscriptionReservationMapper;
 import org.junit.jupiter.api.*;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
@@ -19,6 +20,7 @@ class WechatSubscriptionPreferenceServiceTest {
     final AuthIdentityMapper identities = mock(AuthIdentityMapper.class);
     final NotificationMapper recipients = mock(NotificationMapper.class);
     final WechatSubscriptionObservationMapper observations = mock(WechatSubscriptionObservationMapper.class);
+    final WechatSubscriptionReservationMapper reservations = mock(WechatSubscriptionReservationMapper.class);
     final WechatSubscriptionPreferenceProperties settings = new WechatSubscriptionPreferenceProperties();
     final WechatMiniProperties mini = new WechatMiniProperties();
     AuthIdentity identity;
@@ -41,7 +43,7 @@ class WechatSubscriptionPreferenceServiceTest {
         service = create();
     }
     @AfterEach void clear() { MetaContext.clear(); }
-    WechatSubscriptionPreferenceService create() { return new WechatSubscriptionPreferenceService(settings, mini, identities, recipients, observations); }
+    WechatSubscriptionPreferenceService create() { return new WechatSubscriptionPreferenceService(settings, mini, identities, recipients, observations, reservations); }
     static WechatSubscriptionObservationRequest.Choice choice(String id, String status) { return new WechatSubscriptionObservationRequest.Choice(id, status); }
     static WechatSubscriptionObservationRequest request(String key, WechatSubscriptionObservationRequest.Choice... choices) {
         return new WechatSubscriptionObservationRequest(List.of(choices), key);
@@ -60,6 +62,16 @@ class WechatSubscriptionPreferenceServiceTest {
         identity.setPid("123456789012345678");
         assertThat(service.catalog().records()).extracting(WechatSubscriptionPreferenceService.Template::kind)
                 .containsExactly("order", "quote");
+        verifyNoInteractions(observations);
+    }
+    @Test void subscriptionStatusUsesProviderGrantAvailabilityForCurrentIdentity() {
+        when(reservations.hasAvailable(eq(APP), eq("synthetic-observer"), eq("synthetic-quote"), any()))
+                .thenReturn(true, false);
+        assertThat(service.subscriptionStatus().records()).containsExactly(
+                new WechatSubscriptionPreferenceService.Authorization("order", false),
+                new WechatSubscriptionPreferenceService.Authorization("quote", true));
+        assertThat(service.subscriptionStatus().records()).extracting(WechatSubscriptionPreferenceService.Authorization::authorized)
+                .containsExactly(false, false);
         verifyNoInteractions(observations);
     }
     @Test void missingIdentityPidCannotReadCatalogOrRecordObservations() {

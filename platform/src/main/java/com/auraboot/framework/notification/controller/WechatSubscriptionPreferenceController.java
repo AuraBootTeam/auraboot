@@ -20,6 +20,11 @@ public class WechatSubscriptionPreferenceController {
         return ApiResponse.success(service.catalog());
     }
 
+    @GetMapping("/status")
+    public ApiResponse<WechatSubscriptionPreferenceService.Status> status() {
+        return ApiResponse.success(service.subscriptionStatus());
+    }
+
     @PostMapping("/observations")
     public ApiResponse<WechatSubscriptionPreferenceService.Recorded> observe(@Valid @RequestBody WechatSubscriptionObservationRequest request) {
         return ApiResponse.success(service.observe(request));
