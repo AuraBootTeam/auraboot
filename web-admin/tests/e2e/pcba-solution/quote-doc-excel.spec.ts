@@ -222,14 +222,21 @@ test.describe('Quote pricing + document excel (QO-04 / QO-07 / XLS-Q) @smoke', (
       // an administrator. Rejection must leave the business-owned history intact.
       const rejectedDelete = await admin.request.delete(`/api/dynamic/ab_document_artifact/${artifactHistory[0].pid}`);
       expect(rejectedDelete.status()).toBe(403);
-      // Native permit phases can reject before model permissions; preserve the
-      // structured denial and document history instead of pinning phase order.
-      expect(await rejectedDelete.json()).toMatchObject({
-        code: '403', context: { detail: expect.stringContaining('ab_document_artifact') },
-      });
-      expect(await queryDynamicRecords(page, 'ab_document_artifact', [
+      // The model permission check and native permit boundary report different denial shapes.
+      const denial = await rejectedDelete.json();
+      expect(denial.code).toBe('403');
+      if (typeof denial.context === 'string') {
+        expect(denial.context).toBe(
+          'Access denied: required permission not found,permissionCode: model.ab_document_artifact.delete',
+        );
+      } else {
+        expect(denial.context).toMatchObject({ detail: expect.stringContaining('ab_document_artifact') });
+      }
+      const preservedArtifacts = await queryDynamicRecords(page, 'ab_document_artifact', [
         { fieldName: 'ab_da_source_record_pid', operator: 'EQ', value: created.quoteId },
-      ])).toHaveLength(4);
+      ]);
+      expect(preservedArtifacts.map(row => String(row.pid)).sort())
+        .toEqual(artifactHistory.map(row => String(row.pid)).sort());
       await page.reload();
       expect((await readDynamicRecord(page, 'qo_quote_common', created.quoteId)).qo_quote_status).toBe('priced');
       await expect(page.getByRole('button', { name: '生成正式报价文档', exact: true })).toBeVisible({ timeout: 20_000 });
