@@ -25,6 +25,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -117,9 +118,10 @@ public class OpenPlatformManagementController {
             @RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "0") int offset,
             @RequestParam(required = false) String keyword, @RequestParam(required = false) String method,
             @RequestParam(defaultValue = "all") String statusClass,
-            @RequestParam(defaultValue = "24") int windowHours) {
+            @RequestParam(defaultValue = "24") int windowHours,
+            @ModelAttribute com.auraboot.framework.openplatform.dto.OpenPlatformDtos.CallAuditFilters filters) {
         return ApiResponse.success(managementService.searchCallAudits(installationPid, requestId, status,
-                limit, offset, keyword, method, statusClass, windowHours));
+                limit, offset, keyword, method, statusClass, windowHours, filters));
     }
 
     @GetMapping("/installations/{installationPid}/audits/{auditPid}")
@@ -128,11 +130,45 @@ public class OpenPlatformManagementController {
         return ApiResponse.success(managementService.getCallAuditDetail(installationPid, auditPid));
     }
 
+    @GetMapping("/installations/{installationPid}/audits/{auditPid}/outcome")
+    public ApiResponse<com.auraboot.framework.openplatform.dto.OpenPlatformDtos.CallAuditOutcome> callAuditOutcome(
+            @PathVariable String installationPid, @PathVariable String auditPid) {
+        return ApiResponse.success(managementService.getCallAuditOutcome(installationPid, auditPid));
+    }
+
     @GetMapping("/installations/{installationPid}/webhook-deliveries")
     public ApiResponse<List<WebhookDeliveryView>> listWebhookDeliveries(
-            @PathVariable String installationPid, @RequestParam(required = false) String status,
-            @RequestParam(defaultValue = "50") int limit) {
-        return ApiResponse.success(managementService.listWebhookDeliveries(installationPid, status, limit));
+            @PathVariable String installationPid, @ModelAttribute com.auraboot.framework.openplatform.dto.OpenPlatformDtos.WebhookOperationsQuery filters) {
+        return ApiResponse.success(managementService.searchWebhookDeliveries(installationPid, filters));
+    }
+
+    @GetMapping("/installations/{installationPid}/webhook-deliveries/{deliveryPid}")
+    public ApiResponse<WebhookDeliveryView> webhookDelivery(@PathVariable String installationPid, @PathVariable String deliveryPid) {
+        return ApiResponse.success(managementService.getWebhookDelivery(installationPid, deliveryPid));
+    }
+
+    @GetMapping("/installations/{installationPid}/webhook-deliveries/{deliveryPid}/attempts")
+    public ApiResponse<List<com.auraboot.framework.webhook.mapper.WebhookDeliveryLogMapper.DeliveryAttempt>> webhookAttempts(
+            @PathVariable String installationPid, @PathVariable String deliveryPid) {
+        return ApiResponse.success(managementService.getWebhookDeliveryAttempts(installationPid, deliveryPid));
+    }
+
+    @GetMapping("/installations/{installationPid}/webhook-deliveries/{deliveryPid}/messages")
+    public ApiResponse<com.auraboot.framework.webhook.mapper.WebhookDeliveryLogMapper.DeliveryMessages> webhookMessages(
+            @PathVariable String installationPid, @PathVariable String deliveryPid) {
+        return ApiResponse.success(managementService.getWebhookDeliveryMessages(installationPid, deliveryPid));
+    }
+
+    @GetMapping("/installations/{installationPid}/webhook-deliveries/overview")
+    public ApiResponse<com.auraboot.framework.webhook.mapper.WebhookDeliveryLogMapper.DeliveryCounts> webhookOverview(
+            @PathVariable String installationPid) {
+        return ApiResponse.success(managementService.getWebhookDeliveryCounts(installationPid));
+    }
+
+    @PostMapping("/installations/{installationPid}/webhook-subscriptions/{subscriptionPid}/test")
+    public ApiResponse<com.auraboot.framework.webhook.service.WebhookDispatchResult.Receipt> testWebhookSubscription(
+            @PathVariable String installationPid, @PathVariable String subscriptionPid) {
+        return ApiResponse.success(managementService.testWebhookSubscription(installationPid, subscriptionPid));
     }
 
     @GetMapping("/installations/{installationPid}/webhook-health")

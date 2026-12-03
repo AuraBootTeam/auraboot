@@ -52,6 +52,8 @@ public class ExternalEventIngressController {
         var result=installedIntegrations.result(principal,sourceCode,externalEventId);
         com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.attempt(sourceCode,"result",
                 result.get("recordPid") instanceof String pid ? pid : null);
+        com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.externalEvent(externalEventId);
+        com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.observeExternalResult(result);
         return result;
     }
 
@@ -65,6 +67,7 @@ public class ExternalEventIngressController {
         var accepted=acceptInFreshSnapshot(principal, sourceCode, idempotencyKey, rawBody);
         com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.result(sourceCode,"accept",
                 accepted.recordPid(),accepted.duplicate());
+        com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.externalEvent(accepted.eventId());
         return ResponseEntity.accepted().body(accepted.publicReceipt());
     }
 

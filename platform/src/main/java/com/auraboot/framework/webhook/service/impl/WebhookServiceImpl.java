@@ -154,13 +154,17 @@ public class WebhookServiceImpl implements WebhookService {
         if (subscription == null) {
             throw new IllegalArgumentException("Webhook subscription not found: " + pid);
         }
-        Map<String, Object> payload = testPayload;
+        var payload = new java.util.LinkedHashMap<String, Object>(testPayload);
         if (subscription.getInstallationPid() != null) {
             int version = subscription.getEventVersion() == null ? 1 : subscription.getEventVersion();
             var descriptor = eventCatalog.requireExternal(subscription.getEventType(), version);
-            payload = eventCatalog.envelope(descriptor, version, "test-" + subscription.getPid(), testPayload);
+            payload = new java.util.LinkedHashMap<>(eventCatalog.envelope(descriptor, version,
+                    "test-" + subscription.getPid(), testPayload));
+        } else {
+            payload.put("id", "test-" + com.auraboot.framework.common.util.UniqueIdGenerator.generate());
         }
-        webhookDispatcher.dispatch(subscription.getEventType(), payload, MetaContext.getCurrentTenantId());
+        payload.put("test", true);
+        webhookDispatcher.dispatchTest(subscription, payload);
     }
 
     @Override

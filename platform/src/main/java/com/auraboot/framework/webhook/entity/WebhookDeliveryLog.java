@@ -33,6 +33,9 @@ public class WebhookDeliveryLog {
     @TableField("event_id")
     private String eventId;
 
+    @TableField("test_delivery")
+    private Boolean testDelivery;
+
     @TableField("request_id")
     private String requestId;
 

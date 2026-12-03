@@ -2900,6 +2900,7 @@ test.describe('Public business API management journey', () => {
     // The project adds Referer for APIRequestContext CSRF. A real noreferrer popup has no such forced header.
     await page.context().setExtraHTTPHeaders({});
     try {
+      await page.getByTestId('open-platform-docs-menu').click();
       const guidePopup = page.waitForEvent('popup');
       await page.getByTestId('open-platform-integration-guide').click();
       const guidePage = await guidePopup; await expect(guidePage.getByRole('heading', { name: publicationLocale === 'zh-CN' ? '外部系统接入指南' : 'External Integration Guide', exact: true })).toBeVisible();

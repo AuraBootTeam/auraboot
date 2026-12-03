@@ -48,6 +48,24 @@ public final class OpenApiBusinessAudit {
         }
     }
 
+    public static void externalEvent(String eventId) {
+        if (eventId == null || eventId.isBlank() || eventId.length() > 200) return;
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return;
+        if (attributes.getRequest().getAttribute(ATTRIBUTE) instanceof com.fasterxml.jackson.databind.node.ObjectNode details)
+            details.put("eventId", eventId);
+    }
+
+    public static void observeExternalResult(java.util.Map<String, Object> result) {
+        if (!"completed".equals(result.get("state"))) return;
+        Object outcome = result.get("result") instanceof java.util.Map<?, ?> nested
+                ? nested.get("outcome") : result.get("outcome");
+        if (!(outcome instanceof String code) || !java.util.Set.of(
+                "invalidated", "state_updated", "updated", "review_required", "not_linked", "stale_ignored").contains(code)) return;
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                && attributes.getRequest().getAttribute(ATTRIBUTE) instanceof com.fasterxml.jackson.databind.node.ObjectNode details)
+            details.put("businessOutcome", code);
+    }
+
     public static JsonNode details(HttpServletRequest request) {
         Object captured = request.getAttribute(ATTRIBUTE);
         return captured instanceof JsonNode details ? details.deepCopy()

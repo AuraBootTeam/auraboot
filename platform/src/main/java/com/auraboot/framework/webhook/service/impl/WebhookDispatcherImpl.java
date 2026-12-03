@@ -126,7 +126,24 @@ public class WebhookDispatcherImpl implements WebhookDispatcher {
 
     private WebhookDispatchResult.Receipt enqueue(WebhookSubscription subscription, Map<String, Object> payload,
                                                  String authorizationContext) {
+        return enqueue(subscription, payload, authorizationContext, false);
+    }
+
+    @Override
+    public WebhookDispatchResult.Receipt dispatchTest(WebhookSubscription subscription, Map<String, Object> payload) {
+        if (!Boolean.TRUE.equals(subscription.getEnabled()))
+            throw new IllegalArgumentException("Enable the subscription before sending a test");
+        if (OpenApiEventCatalog.isModelEvent(subscription.getEventType()))
+            throw new IllegalArgumentException("A published model notification must be tested with an authorized record");
+        var receipt = enqueue(subscription, payload, null, true);
+        if (receipt == null) throw new IllegalArgumentException("The test does not match the subscription configuration");
+        return receipt;
+    }
+
+    private WebhookDispatchResult.Receipt enqueue(WebhookSubscription subscription, Map<String, Object> payload,
+            String authorizationContext, boolean testDelivery) {
         WebhookDeliveryLog delivery = new WebhookDeliveryLog();
+        if (testDelivery) delivery.setTestDelivery(true);
         delivery.setAuthorizationContext(authorizationContext);
         delivery.setSubscriptionPid(subscription.getPid());
         delivery.setTenantId(subscription.getTenantId());
@@ -287,6 +304,7 @@ public class WebhookDispatcherImpl implements WebhookDispatcher {
             requestBuilder.setHeader("X-Webhook-Timestamp", timestamp);
             requestBuilder.setHeader("X-Webhook-Delivery", delivery.getPid());
             if (signature != null) requestBuilder.setHeader("X-Webhook-Signature", signature);
+            if (Boolean.TRUE.equals(delivery.getTestDelivery())) requestBuilder.setHeader("X-Webhook-Test", "true");
 
             // A subscription header cannot replace the persisted originating ID.
             if (delivery.getRequestId() != null && !delivery.getRequestId().isBlank()) {
@@ -298,7 +316,7 @@ public class WebhookDispatcherImpl implements WebhookDispatcher {
                     requestBuilder.build(), HttpResponse.BodyHandlers.ofString());
 
             int status = response.statusCode();
-            if (status >= 400) {
+            if (status < 200 || status >= 300) {
                 throw new ResponseFailure(status, truncate(response.body()));
             }
             deliveryLogMapper.markSuccess(delivery.getId(), delivery.getLeaseToken(),

@@ -79,7 +79,13 @@ public interface WebhookDeliveryLogMapper extends BaseMapper<WebhookDeliveryLog>
                 response_body = #{responseBody}, delivered_at = NOW(), error_message = NULL,
                 lease_owner = NULL, lease_token = NULL, lease_until = NULL, updated_at = NOW()
             WHERE id = #{id} AND delivery_status = 'processing' AND lease_token = #{leaseToken}
-            RETURNING tenant_id,receiver_key)
+            RETURNING id,tenant_id,receiver_key,last_attempt_at,response_status,replay_count),
+            recorded AS (
+                INSERT INTO ab_webhook_delivery_attempt
+                    (delivery_id,started_at,completed_at,outcome,response_status,replay_number)
+                SELECT id,COALESCE(last_attempt_at,clock_timestamp()),clock_timestamp(),'delivered',response_status,replay_count
+                FROM completed
+            )
             UPDATE ab_webhook_receiver_lane l SET lease_token=NULL,lease_until=NULL
             FROM completed c WHERE l.tenant_id=c.tenant_id AND l.receiver_key=c.receiver_key
                 AND l.lease_token=#{leaseToken}
@@ -97,7 +103,13 @@ public interface WebhookDeliveryLogMapper extends BaseMapper<WebhookDeliveryLog>
                 error_message = #{errorMessage}, next_retry_at = #{nextRetryAt},
                 lease_owner = NULL, lease_token = NULL, lease_until = NULL, updated_at = NOW()
             WHERE id = #{id} AND delivery_status = 'processing' AND lease_token = #{leaseToken}
-            RETURNING tenant_id,receiver_key)
+            RETURNING id,tenant_id,receiver_key,last_attempt_at,response_status,replay_count),
+            recorded AS (
+                INSERT INTO ab_webhook_delivery_attempt
+                    (delivery_id,started_at,completed_at,outcome,response_status,replay_number)
+                SELECT id,COALESCE(last_attempt_at,clock_timestamp()),clock_timestamp(),'failed',response_status,replay_count
+                FROM completed
+            )
             UPDATE ab_webhook_receiver_lane l SET lease_token=NULL,lease_until=NULL,
                 ready_at=#{nextRetryAt}
             FROM completed c WHERE l.tenant_id=c.tenant_id AND l.receiver_key=c.receiver_key
@@ -115,7 +127,13 @@ public interface WebhookDeliveryLogMapper extends BaseMapper<WebhookDeliveryLog>
                 error_message = #{errorMessage}, lease_owner = NULL, lease_token = NULL,
                 lease_until = NULL, updated_at = NOW()
             WHERE id = #{id} AND delivery_status = 'processing' AND lease_token = #{leaseToken}
-            RETURNING tenant_id,receiver_key)
+            RETURNING id,tenant_id,receiver_key,last_attempt_at,response_status,replay_count),
+            recorded AS (
+                INSERT INTO ab_webhook_delivery_attempt
+                    (delivery_id,started_at,completed_at,outcome,response_status,replay_number)
+                SELECT id,COALESCE(last_attempt_at,clock_timestamp()),clock_timestamp(),'blocked',NULL,replay_count
+                FROM completed
+            )
             UPDATE ab_webhook_receiver_lane l SET lease_token=NULL,lease_until=NULL
             FROM completed c WHERE l.tenant_id=c.tenant_id AND l.receiver_key=c.receiver_key
                 AND l.lease_token=#{leaseToken}
@@ -178,22 +196,78 @@ public interface WebhookDeliveryLogMapper extends BaseMapper<WebhookDeliveryLog>
                @Param("subscriptionPid") String subscriptionPid, @Param("pid") String pid,
                @Param("actorPid") String actorPid);
 
-    @Select("""
+    String OPERATIONS_DELIVERY = """
             SELECT d.pid, d.subscription_pid, s.name AS subscription_name,
                    d.event_id, d.request_id, d.delivery_status, d.retry_count, d.max_retries,
                    d.response_status, d.next_retry_at, d.last_attempt_at, d.delivered_at,
-                   d.replay_count, d.last_replayed_at, d.created_at, d.error_message
+                   d.replay_count, d.last_replayed_at, d.created_at, d.error_message, d.test_delivery
             FROM ab_webhook_delivery_log d
             LEFT JOIN ab_webhook_subscription s
               ON s.tenant_id = d.tenant_id AND s.pid = d.subscription_pid
             WHERE d.tenant_id = #{tenantId} AND d.installation_pid = #{installationPid}
-              AND (CAST(#{status} AS varchar) IS NULL OR d.delivery_status = #{status})
-            ORDER BY d.created_at DESC, d.id DESC LIMIT #{limit}
+            """;
+
+    @Select(OPERATIONS_DELIVERY + """
+              AND (CAST(#{query.status} AS varchar) IS NULL
+                   OR (#{query.status} = 'attention' AND d.delivery_status IN ('pending','dead_letter','failed'))
+                   OR (#{query.status} = 'retrying' AND d.delivery_status = 'pending' AND d.retry_count > 0)
+                   OR d.delivery_status = #{query.status})
+              AND (CAST(#{query.deliveryPid} AS varchar) IS NULL OR d.pid = #{query.deliveryPid})
+              AND (CAST(#{query.subscriptionPid} AS varchar) IS NULL OR d.subscription_pid = #{query.subscriptionPid})
+              AND (CAST(#{query.eventId} AS varchar) IS NULL OR d.event_id = #{query.eventId})
+              AND (CAST(#{query.requestId} AS varchar) IS NULL OR d.request_id = #{query.requestId})
+              AND (CAST(#{query.keyword} AS varchar) IS NULL OR d.event_id ILIKE #{query.keyword}
+                   OR d.request_id ILIKE #{query.keyword} OR d.pid ILIKE #{query.keyword})
+              AND (CAST(#{query.since} AS timestamptz) IS NULL OR d.created_at >= #{query.since})
+              AND (CAST(#{query.until} AS timestamptz) IS NULL OR d.created_at < #{query.until})
+            ORDER BY d.created_at DESC, d.id DESC LIMIT #{limit} OFFSET #{offset}
             """)
     List<OperationsDelivery> findForOperations(@Param("tenantId") Long tenantId,
-                                                @Param("installationPid") String installationPid,
-                                                @Param("status") String status,
-                                                @Param("limit") int limit);
+            @Param("installationPid") String installationPid, @Param("query") OperationsQuery query,
+            @Param("limit") int limit, @Param("offset") int offset);
+
+    @Select(OPERATIONS_DELIVERY + " AND d.pid = #{pid}")
+    OperationsDelivery findOperationsDelivery(@Param("tenantId") Long tenantId,
+            @Param("installationPid") String installationPid, @Param("pid") String pid);
+
+    @Select("""
+            SELECT d.request_body, d.response_body
+            FROM ab_webhook_delivery_log d
+            WHERE d.tenant_id=#{tenantId} AND d.installation_pid=#{installationPid} AND d.pid=#{pid}
+            """)
+    DeliveryMessages findOperationsMessages(@Param("tenantId") Long tenantId,
+            @Param("installationPid") String installationPid, @Param("pid") String pid);
+
+    @Select("""
+            SELECT a.started_at, a.completed_at, a.outcome, a.response_status, a.replay_number
+            FROM ab_webhook_delivery_attempt a
+            JOIN ab_webhook_delivery_log d ON d.id=a.delivery_id
+            WHERE d.tenant_id=#{tenantId} AND d.installation_pid=#{installationPid} AND d.pid=#{pid}
+            ORDER BY a.id DESC
+            """)
+    List<DeliveryAttempt> findOperationsAttempts(@Param("tenantId") Long tenantId,
+            @Param("installationPid") String installationPid, @Param("pid") String pid);
+
+    @Select("""
+            SELECT COUNT(*) FILTER (WHERE delivery_status IN ('pending','dead_letter','failed')) AS attention,
+                   COUNT(*) FILTER (WHERE delivery_status='dead_letter') AS dead_letters,
+                   COUNT(*) FILTER (WHERE delivery_status='pending' AND retry_count > 0) AS waiting,
+                   COUNT(*) FILTER (WHERE delivery_status='success') AS delivered
+            FROM ab_webhook_delivery_log
+            WHERE tenant_id=#{tenantId} AND installation_pid=#{installationPid} AND created_at >= #{since}
+            """)
+    DeliveryCounts countOperationsDeliveries(@Param("tenantId") Long tenantId,
+            @Param("installationPid") String installationPid, @Param("since") Instant since);
+
+    record OperationsQuery(String status, String deliveryPid, String subscriptionPid, String eventId,
+            String requestId, String keyword, Instant since, Instant until) { }
+
+    record DeliveryMessages(String requestBody, String responseBody) { }
+
+    record DeliveryAttempt(Instant startedAt, Instant completedAt, String outcome, Integer responseStatus,
+            int replayNumber) { }
+
+    record DeliveryCounts(long attention, long deadLetters, long waiting, long delivered) { }
 
     @Select("""
             SELECT COUNT(*) FROM ab_webhook_delivery_log
@@ -230,5 +304,5 @@ public interface WebhookDeliveryLogMapper extends BaseMapper<WebhookDeliveryLog>
                               String eventId, String requestId, String deliveryStatus, Integer retryCount,
                               Integer maxRetries, Integer responseStatus, Instant nextRetryAt,
                               Instant lastAttemptAt, Instant deliveredAt,
-                              Integer replayCount, Instant lastReplayedAt, Instant createdAt, String errorMessage) { }
+                              Integer replayCount, Instant lastReplayedAt, Instant createdAt, String errorMessage, Boolean testDelivery) { }
 }

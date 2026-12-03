@@ -14,12 +14,19 @@ import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.InstallApplicati
 import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.InstallationView;
 import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.OpenPlatformAccessView;
 import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.CallAuditView;
+import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.CallAuditFilters;
+import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.CallAuditOutcome;
+import com.auraboot.framework.openplatform.mapper.InstalledIntegrationReceiptMapper;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.OperationsOverview;
 import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.RotateCredentialRequest;
 import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.RotatedCredentialSecret;
 import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.UpdateInstallationScopesRequest;
 import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.UpsertApplicationMemberRequest;
 import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.WebhookDeliveryView;
+import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.WebhookOperationsQuery;
+import com.auraboot.framework.webhook.service.WebhookDispatcher;
 import com.auraboot.framework.openplatform.dto.OpenPlatformDtos.WebhookSubscriptionHealthView;
 import com.auraboot.framework.openplatform.entity.ApplicationCredential;
 import com.auraboot.framework.openplatform.entity.ApplicationInstallation;
@@ -68,6 +75,8 @@ public class OpenPlatformManagementService {
     private final OpenApiEventCatalog eventCatalog;
     private final UserPermissionService userPermissionService;
     private final UserService userService;
+    private final WebhookDispatcher webhookDispatcher;
+    private final InstalledIntegrationReceiptMapper integrationReceipts;
 
     public OpenPlatformAccessView getAccess() {
         boolean platformAdmin = isPlatformAdmin();
@@ -251,6 +260,12 @@ public class OpenPlatformManagementService {
 
     public List<CallAuditView> searchCallAudits(String installationPid, String requestId,
             Integer status, int limit, int offset, String keyword, String method, String statusClass, int windowHours) {
+        return searchCallAudits(installationPid, requestId, status, limit, offset, keyword, method, statusClass,
+                windowHours, new CallAuditFilters(null, null, null, null, null, null));
+    }
+
+    public List<CallAuditView> searchCallAudits(String installationPid, String requestId, Integer status, int limit,
+            int offset, String keyword, String method, String statusClass, int windowHours, CallAuditFilters filters) {
         Long tenantId = requireTenant();
         ApplicationInstallation installation = requireInstallation(tenantId, installationPid);
         requireInstallationCapability(tenantId, installation, OpenPlatformApplicationRole::canReadOperations);
@@ -259,18 +274,22 @@ public class OpenPlatformManagementService {
                 || windowHours < 1 || windowHours > 720 || limit < 1 || limit > 200 || offset < 0 || offset > 10000
                 || (keyword != null && keyword.length() > 200))
             throw new BusinessException(ResponseCode.BadParam, "Invalid audit filters");
-        String normalizedRequestId = requestId == null || requestId.isBlank() ? null : requestId.trim();
-        String pattern = keyword == null || keyword.isBlank() ? null : "%" + keyword.trim()
-                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-        return auditMapper.searchForOperations(tenantId, installationPid, normalizedRequestId, status,
-                pattern, method, statusClass, Instant.now().minus(windowHours, ChronoUnit.HOURS), limit, offset).stream()
+        Instant since = filters.since() == null ? Instant.now().minus(windowHours, ChronoUnit.HOURS) : filters.since();
+        if (filters.until() != null && !since.isBefore(filters.until())
+                || filters.minDurationMs() != null && filters.minDurationMs() < 0)
+            throw new BusinessException(ResponseCode.BadParam, "Invalid audit time or duration filter");
+        var extra = new OpenApiCallAuditMapper.SearchDetails(normalized(filters.eventId()), normalized(filters.recordPid()),
+                normalized(filters.auditPid()), filters.until(), filters.minDurationMs());
+        return auditMapper.searchForOperations(tenantId, installationPid, normalized(requestId), status,
+                searchPattern(keyword), method, statusClass, since, limit, offset, extra).stream()
                 .map(item -> new CallAuditView(item.getRequestId(), item.getHttpMethod(), item.getRequestPath(),
                         item.getResponseStatus(), item.getDurationMs(), item.getOccurredAt(),
                         auditText(item, "actorKind"), item.getApplicationPid(), item.getInstallationPid(),
                         auditText(item, "capability"), auditText(item, "resource"), auditText(item, "operation"),
                         auditText(item, "recordPid"), item.getBusinessDetails() != null
                             && item.getBusinessDetails().path("idempotentReplay").isBoolean()
-                            ? item.getBusinessDetails().path("idempotentReplay").booleanValue() : null, item.getPid()))
+                            ? item.getBusinessDetails().path("idempotentReplay").booleanValue() : null, item.getPid(),
+                        auditText(item, "eventId")))
                 .toList();
     }
 
@@ -289,25 +308,126 @@ public class OpenPlatformManagementService {
                 item.getHttpDetails() == null ? "not_captured" : "captured", item.getHttpDetails());
     }
 
+    public CallAuditOutcome getCallAuditOutcome(String installationPid, String auditPid) {
+        Long tenantId = requireTenant();
+        requireInstallationCapability(tenantId, requireInstallation(tenantId, installationPid),
+                OpenPlatformApplicationRole::canReadOperations);
+        var audit = auditMapper.findDetail(tenantId, installationPid, auditPid);
+        if (audit == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Call audit not found");
+        String eventId = auditText(audit, "eventId");
+        String source = auditText(audit, "resource");
+        if (eventId == null || source == null || !audit.getRequestPath().startsWith("/api/open/v1/event-sources/"))
+            return new CallAuditOutcome(null, null, null);
+        var receipt = integrationReceipts.findSnapshot(tenantId, installationPid, source, eventId);
+        if (receipt == null || receipt.requestPid() == null || !receipt.requestPid().equals(auditText(audit, "recordPid")))
+            return new CallAuditOutcome(null, null, null);
+        var delivery = integrationReceipts.delivery(tenantId, receipt.durableEventId());
+        String outcome = auditMapper.findObservedResult(tenantId, installationPid, source, eventId, receipt.requestPid());
+        return new CallAuditOutcome(receipt.state(), delivery == null ? null : delivery.status(), outcome);
+    }
+
     private String auditText(com.auraboot.framework.openplatform.entity.OpenApiCallAudit item, String key) {
         var value = item.getBusinessDetails() == null ? null : item.getBusinessDetails().get(key);
         return value != null && value.isTextual() ? value.textValue() : null;
     }
 
     public List<WebhookDeliveryView> listWebhookDeliveries(String installationPid, String status, int limit) {
+        return searchWebhookDeliveries(installationPid,
+                new WebhookOperationsQuery(status, null, null, null, null, null, null, null, 0, limit));
+    }
+
+    public List<WebhookDeliveryView> searchWebhookDeliveries(String installationPid, WebhookOperationsQuery filters) {
         Long tenantId = requireTenant();
-        ApplicationInstallation installation = requireInstallation(tenantId, installationPid);
-        requireInstallationCapability(tenantId, installation, OpenPlatformApplicationRole::canReadOperations);
-        String normalizedStatus = status == null || status.isBlank() ? null : status.trim().toLowerCase();
-        return deliveryMapper.findForOperations(tenantId, installationPid, normalizedStatus,
-                        Math.max(1, Math.min(limit, 200))).stream()
-                .map(item -> new WebhookDeliveryView(item.pid(), item.subscriptionName(), item.eventId(), item.requestId(),
-                        item.deliveryStatus(), item.retryCount(), item.maxRetries(), item.responseStatus(),
-                        safeFailureReason(item.deliveryStatus(), item.responseStatus(), item.errorMessage()),
-                        item.nextRetryAt(), item.lastAttemptAt(), item.deliveredAt(),
-                        item.replayCount(), item.lastReplayedAt(), item.createdAt(),
-                        "dead_letter".equals(item.deliveryStatus()) || "failed".equals(item.deliveryStatus())))
-                .toList();
+        requireInstallationCapability(tenantId, requireInstallation(tenantId, installationPid),
+                OpenPlatformApplicationRole::canReadOperations);
+        String status = normalized(filters.status());
+        int offset = filters.offset() == null ? 0 : filters.offset();
+        int limit = filters.limit() == null ? 50 : Math.max(1, Math.min(filters.limit(), 200));
+        if (offset < 0 || offset > 10000 || (status != null && !Set.of("attention", "retrying", "pending", "processing",
+                "success", "dead_letter", "failed").contains(status))
+                || (filters.since() != null && filters.until() != null && !filters.since().isBefore(filters.until())))
+            throw new BusinessException(ResponseCode.BadParam, "Invalid webhook delivery filters");
+        var query = new WebhookDeliveryLogMapper.OperationsQuery(status, normalized(filters.deliveryPid()),
+                normalized(filters.subscriptionPid()), normalized(filters.eventId()), normalized(filters.requestId()),
+                searchPattern(filters.keyword()), filters.since(), filters.until());
+        return deliveryMapper.findForOperations(tenantId, installationPid, query, limit, offset).stream()
+                .map(this::toWebhookDelivery).toList();
+    }
+
+    public WebhookDeliveryView getWebhookDelivery(String installationPid, String deliveryPid) {
+        Long tenantId = requireTenant();
+        requireInstallationCapability(tenantId, requireInstallation(tenantId, installationPid),
+                OpenPlatformApplicationRole::canReadOperations);
+        var delivery = deliveryMapper.findOperationsDelivery(tenantId, installationPid, deliveryPid);
+        if (delivery == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Webhook delivery not found");
+        return toWebhookDelivery(delivery);
+    }
+
+    public List<WebhookDeliveryLogMapper.DeliveryAttempt> getWebhookDeliveryAttempts(String installationPid, String deliveryPid) {
+        getWebhookDelivery(installationPid, deliveryPid);
+        return deliveryMapper.findOperationsAttempts(requireTenant(), installationPid, deliveryPid);
+    }
+
+    public WebhookDeliveryLogMapper.DeliveryMessages getWebhookDeliveryMessages(String installationPid, String deliveryPid) {
+        Long tenantId = requireTenant();
+        requireInstallationCapability(tenantId, requireInstallation(tenantId, installationPid),
+                OpenPlatformApplicationRole::canManageRuntime);
+        var messages = deliveryMapper.findOperationsMessages(tenantId, installationPid, deliveryPid);
+        if (messages == null) {
+            // A delivery with two uncaptured bodies can also map to null.
+            getWebhookDelivery(installationPid, deliveryPid);
+            return new WebhookDeliveryLogMapper.DeliveryMessages(null, null);
+        }
+        return messages;
+    }
+
+    public WebhookDeliveryLogMapper.DeliveryCounts getWebhookDeliveryCounts(String installationPid) {
+        Long tenantId = requireTenant();
+        requireInstallationCapability(tenantId, requireInstallation(tenantId, installationPid),
+                OpenPlatformApplicationRole::canReadOperations);
+        return deliveryMapper.countOperationsDeliveries(tenantId, installationPid, Instant.now().minus(24, ChronoUnit.HOURS));
+    }
+
+    @Transactional
+    public com.auraboot.framework.webhook.service.WebhookDispatchResult.Receipt testWebhookSubscription(
+            String installationPid, String subscriptionPid) {
+        Long tenantId = requireTenant();
+        var installation = requireInstallation(tenantId, installationPid);
+        requireInstallationCapability(tenantId, installation, OpenPlatformApplicationRole::canManageRuntime);
+        WebhookSubscription subscription = subscriptionMapper.findByPid(tenantId, subscriptionPid);
+        if (subscription == null || !installationPid.equals(subscription.getInstallationPid()))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Webhook subscription not found for this installation");
+        if (!"active".equals(installation.getStatus()) || !Boolean.TRUE.equals(subscription.getEnabled()))
+            throw new BusinessException(ResponseCode.BadParam, "The installation and subscription must be active");
+        int version = subscription.getEventVersion() == null ? 1 : subscription.getEventVersion();
+        try {
+            var descriptor = eventCatalog.requireExternal(tenantId, subscription.getEventType(), version);
+            var envelope = eventCatalog.envelope(descriptor, version, "test-" + UniqueIdGenerator.generate(), java.util.Map.of());
+            envelope.put("test", true);
+            return webhookDispatcher.dispatchTest(subscription, envelope);
+        } catch (IllegalArgumentException error) {
+            throw new BusinessException(ResponseCode.BadParam, error.getMessage());
+        }
+    }
+
+    private WebhookDeliveryView toWebhookDelivery(WebhookDeliveryLogMapper.OperationsDelivery item) {
+        return new WebhookDeliveryView(item.pid(), item.subscriptionName(), item.eventId(), item.requestId(),
+                item.deliveryStatus(), item.retryCount(), item.maxRetries(), item.responseStatus(),
+                safeFailureReason(item.deliveryStatus(), item.responseStatus(), item.errorMessage()),
+                item.nextRetryAt(), item.lastAttemptAt(), item.deliveredAt(), item.replayCount(), item.lastReplayedAt(),
+                item.createdAt(), "dead_letter".equals(item.deliveryStatus()) || "failed".equals(item.deliveryStatus()),
+                item.subscriptionPid(), Boolean.TRUE.equals(item.testDelivery()));
+    }
+
+    private static String normalized(String value) {
+        if (value == null || value.isBlank()) return null;
+        if (value.trim().length() > 200) throw new BusinessException(ResponseCode.BadParam, "Filter value is too long");
+        return value.trim();
+    }
+
+    private static String searchPattern(String keyword) {
+        String value = normalized(keyword);
+        return value == null ? null : "%" + value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
     }
 
     public List<WebhookSubscriptionHealthView> listWebhookHealth(String installationPid) {
@@ -341,7 +461,9 @@ public class OpenPlatformManagementService {
         return new WebhookSubscriptionHealthView(subscription.getPid(), subscription.getName(),
                 subscription.getEventType(), version, descriptor == null ? null : descriptor.currentVersion(),
                 compatible, rotationStatus, subscription.getSecretRotatedAt(), dueAt,
-                Boolean.TRUE.equals(subscription.getEnabled()));
+                Boolean.TRUE.equals(subscription.getEnabled()),
+                compatible && !OpenApiEventCatalog.isModelEvent(subscription.getEventType()),
+                subscription.getMaxRetries(), subscription.getTimeoutMs());
     }
 
     private String safeFailureReason(String status, Integer responseStatus, String errorMessage) {

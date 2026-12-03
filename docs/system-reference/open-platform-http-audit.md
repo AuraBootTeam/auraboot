@@ -6,7 +6,7 @@ created: 2026-11-24
 
 # Open Platform HTTP audit and navigation
 
-The authenticated backend menu tree includes a system navigation group for Platform Management. Open Platform links select applications or Webhook deliveries on the existing settings route. Platform Console is visible only to users with the platform operator role in a platform space; its navigation action posts to the existing space-switch action before redirecting to `/platform/plugins`. The platform route reuses the existing read-only kernel plugin inventory (backend plugin lifecycle management retains its own permissions) instead of falling through to an unconfigured dynamic page. Navigation visibility does not grant application access. Account menus contain identity actions, About and Sign out.
+The authenticated backend menu tree includes a system navigation group for Platform Management. Open Platform links select Applications, API call logs, or Webhook deliveries on the existing settings route. Platform Console is visible only to users with the platform operator role in a platform space; its navigation action posts to the existing space-switch action before redirecting to `/platform/plugins`. The platform route reuses the existing read-only kernel plugin inventory (backend plugin lifecycle management retains its own permissions) instead of falling through to an unconfigured dynamic page. Navigation visibility does not grant application access. Account menus contain identity actions, About and Sign out.
 
 ## Capture contract
 
@@ -20,9 +20,17 @@ Flyway adds a nullable JSONB `http_details` column. NULL means the historical re
 
 ## Query and authorization
 
-`GET /api/open-platform/installations/{installationPid}/audits` retains the list response contract and adds `auditPid` per row. Optional parameters: `requestId` (exact), `status` (exact), `keyword` (literal substring of request ID/path), `method`, `statusClass=all|success|error`, `windowHours=1..720`, `limit=1..200`, and `offset=0..10000`. Consumers can use an extra row as a next-page indicator; a subset count is not a total. List queries omit HTTP payloads.
+`GET /api/open-platform/installations/{installationPid}/audits` retains the list response contract and adds `auditPid` per row. Optional parameters: `requestId` (exact), `status` (exact), `keyword` (literal substring of request ID/path), `method`, `statusClass=all|success|error`, `windowHours=1..720`, `limit=1..200`, `offset=0..10000`, and optional exact `eventId`, `recordPid` and `auditPid` selectors, date bounds and `minDurationMs`. Consumers can use an extra row as a next-page indicator; a subset count is not a total. List queries omit HTTP payloads.
 
 `GET /api/open-platform/installations/{installationPid}/audits/{auditPid}` returns one authorized detail. Summary access retains `canReadOperations`. HTTP detail additionally requires `canManageRuntime`: application owners, maintainers or the existing platform administrator authority. Viewers can inspect summaries but cannot fetch or download bodies. Nonmembers and cross-tenant/cross-installation records cannot resolve through the endpoint. Missing details return 404.
+
+## Webhook operations
+
+The installation delivery list supports keyword and exact delivery, event and request identifiers, subscription, status, time bounds and offset pagination. A detail shows the last outcome, schedule, and attempt history. Attempts are recorded atomically with the worker's lease-guarded result and deleted with their delivery. Historical deliveries can have no attempt history. Replay retains the delivery identifier and appends a new attempt under its replay number. The existing wire body and signing rules apply.
+
+Subscription tests queue only the selected enabled subscription and mark the body and header as a test. They use the normal receiver validation, delivery worker and configured signing. Published model event samples require an authorized business record and cannot be synthesized from the console. Viewer access is limited to summaries and attempt metadata. Reading bodies or performing test and replay actions requires runtime management authority on the exact installation.
+
+The audit outcome endpoint exposes the scoped installed-integration receipt and processing-queue state where available. A recognized business outcome appears after it has been read through the authorized public result endpoint. The operator query does not manufacture a machine identity or execute the customer's result handler. The request-ID link into Webhook is a scoped lookup, and can return an empty result.
 
 ## Viewer behavior
 
@@ -30,6 +38,6 @@ Existing application installation **Operations → Call audit** rows expose inli
 
 `HttpMessageDetails` is the single inline body/header/query presentation shared by installation audits and the existing administration DSL Webhook detail (`/p/webhook/view/{recordPid}`). Legacy Webhook text is adapted to this presentation without claiming it has the inbound capture policy or inventing missing content. The previous standalone `HttpAuditInspector`, expansion/export/cURL viewer and duplicate React Webhook settings page have been removed. Legacy `/settings/webhooks` bookmarks redirect to the existing `/p/webhook` administration menu; its history block consumes the existing Webhook delivery API. The remaining navigation translation hook has no message-rendering implementation.
 
-The duplicate standalone call-log workspace, sidebar entry and top tab remain removed. Legacy `/settings/api-docs?view=calls` bookmarks redirect to `view=applications`. Existing integration receipt/dead-letter/replay storage and Webhook lifecycle remain unchanged; there is no new aggregated log store or second delivery API. Inbound API audit and outbound Webhook records remain their respective sources, with one message presentation in the existing pages.
+API call logs are available at `/settings/api-docs?view=calls`, from the sidebar and from application installations. An installation link preselects the application and environment. The log table filters by request ID or API path, time range, method and status, and retrieves the next page from the existing audit API. Expanding a row reveals call metadata and the shared message viewer for runtime managers. Webhook deliveries at `view=webhooks` use the same application and environment selection and load outbound delivery data. The installation Operations panel remains available for cross-channel diagnostics.
 
 Related implementation checks are in `OpenApiHttpCaptureTest`, `OpenPlatformAuditAuthorizationTest`, `PlatformManagementNavigationTest`, and `web-admin/tests/e2e/settings/open-platform-navigation.golden.spec.ts`. Earlier standalone-workspace browser evidence is historical, not current UI coverage. Test presence does not imply execution; exact run evidence is reported separately.

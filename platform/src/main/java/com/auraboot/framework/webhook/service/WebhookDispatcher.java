@@ -29,6 +29,10 @@ public interface WebhookDispatcher {
     WebhookDispatchResult dispatchPublished(com.auraboot.framework.webhook.entity.WebhookSubscription subscription,
             Map<String, Object> payload, String authorizationContext);
 
+    /** Queues a marked test for the explicitly selected subscription. */
+    WebhookDispatchResult.Receipt dispatchTest(com.auraboot.framework.webhook.entity.WebhookSubscription subscription,
+            Map<String, Object> payload);
+
     /** Execute one delivery that has already been durably claimed by a worker. */
     void processClaimed(WebhookDeliveryLog delivery);
 }
