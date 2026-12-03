@@ -1,0 +1,272 @@
+div:has(> [data-testid='detail-pdf-target'] .organization-directory) > [data-detail-slot='header'] {
+  padding-block-end: 1rem;
+}
+
+[data-detail-slot='body']:has(.organization-directory) {
+  padding: 0;
+}
+
+.organization-directory {
+  container: organization-directory / inline-size;
+  max-inline-size: 50.625rem;
+}
+
+.organization-directory__summary {
+  margin-block-end: 0.625rem;
+  color: var(--color-text-2);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.organization-directory__workspace {
+  display: grid;
+  grid-template-columns: 9.375rem minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+}
+
+.organization-directory__rail {
+  min-inline-size: 0;
+  border-inline-end: 1px solid var(--color-border);
+  background: var(--color-subtle);
+}
+
+.organization-directory__rail-title {
+  padding: 0.75rem 0.8125rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.organization-directory__tree {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0 0.375rem 0.4375rem;
+}
+
+.organization-directory__node {
+  justify-content: start;
+  gap: 0.3125rem;
+  inline-size: 100%;
+  min-block-size: 2rem;
+  block-size: auto;
+  padding: 0.25rem 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: start;
+  white-space: normal;
+}
+
+.organization-directory__node[aria-pressed='true'] {
+  background: var(--color-accent-weak);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.organization-directory__count {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--color-text-2);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.organization-directory__unassigned {
+  margin-block-start: 0.3125rem;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.organization-directory__pane-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 0.8125rem;
+}
+
+.organization-directory__pane-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.organization-directory__caption {
+  margin-block-start: 0.25rem;
+  color: var(--color-text-2);
+  font-size: 0.6875rem;
+  line-height: 1.55;
+}
+
+.organization-directory__tabs {
+  display: flex;
+  gap: 0.875rem;
+  padding-inline: 0.8125rem;
+  border-block-end: 1px solid var(--color-border);
+}
+
+.organization-directory__tab {
+  min-block-size: 2.125rem;
+  padding: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
+  color: var(--color-text-2);
+  font-size: 0.75rem;
+}
+
+.organization-directory__tab[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.organization-directory__table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.organization-directory__table :is(th, td) {
+  padding: 0.5rem 0.6875rem;
+  border-block-start: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.organization-directory__table th {
+  background: var(--color-subtle);
+  color: var(--color-text-2);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.organization-directory__table[data-unassigned] {
+  table-layout: fixed;
+}
+
+.organization-directory__table[data-unassigned] th:first-child {
+  inline-size: 33.333%;
+}
+
+.organization-directory__table[data-unassigned] th:nth-child(2) {
+  inline-size: 20.5%;
+}
+
+.organization-directory__identity {
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+}
+
+.organization-directory__initial {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1.8125rem;
+  block-size: 1.8125rem;
+  border-radius: var(--radius-card);
+  background: var(--color-accent-weak);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.organization-directory__secondary,
+.organization-directory__status {
+  color: var(--color-text-2);
+  font-size: 0.6875rem;
+}
+
+.organization-directory__status > :first-child {
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+}
+
+.organization-directory__status:has(> .bg-status-green) > :last-child {
+  color: var(--color-status-green);
+}
+
+.organization-directory__status:has(> .bg-status-amber) > :last-child {
+  color: var(--color-status-amber);
+}
+
+.organization-directory__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5625rem;
+}
+
+.organization-directory__action {
+  min-block-size: 2.0625rem;
+  block-size: auto;
+  padding-inline: 0.625rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.organization-directory__row-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.75rem;
+  color: var(--color-accent);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.organization-directory__row-link:hover {
+  text-decoration: underline;
+}
+
+@container organization-directory (max-width: 40rem) {
+  .organization-directory__workspace {
+    grid-template-columns: 7.8125rem minmax(0, 1fr);
+  }
+
+  .organization-directory__table :is(th, td) {
+    padding: 0.4375rem;
+  }
+}
+
+@container organization-directory (max-width: 34rem) {
+  .organization-directory__workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .organization-directory__rail {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .organization-directory__tree {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .organization-directory__node {
+    inline-size: auto;
+  }
+
+  .organization-directory__unassigned {
+    margin-block-start: 0;
+    border-block-start: 0;
+  }
+}
+
+@container organization-directory (max-width: 27rem) {
+  .organization-directory__table .organization-directory__optional,
+  .organization-directory__initial {
+    display: none;
+  }
+
+  .organization-directory__table[data-unassigned] {
+    table-layout: auto;
+  }
+
+  .organization-directory__table[data-unassigned] th {
+    inline-size: auto;
+  }
+}

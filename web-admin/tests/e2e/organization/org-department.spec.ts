@@ -260,11 +260,18 @@ test.describe('Organization Department', () => {
     const employee = await executeCommandViaApi(page, 'org:create_employee', { org_emp_name: name });
     expect(employee.code).toBe(ErrorCodes.SUCCESS);
     try {
+      await page.setViewportSize({ width: 800, height: 900 });
       await page.goto('/p/c/org_directory');
       const directory = page.getByTestId('organization-directory');
       await directory.getByRole('button', { name: /未分配人员|Unassigned personnel/ }).click();
       await expect(directory.getByRole('columnheader', { name: /登录账号|Login account/ })).toBeVisible();
       await expect(directory.getByRole('columnheader', { name: /^(职位|Position)$/ })).toHaveCount(0);
+      const tree = directory.getByRole('complementary', { name: /部门树|Department tree/ });
+      const roster = directory.getByRole('region', { name: /未分配人员|Unassigned personnel/ });
+      await expect.poll(async () => {
+        const [rail, panel] = await Promise.all([tree.boundingBox(), roster.boundingBox()]);
+        return Boolean(rail && panel && rail.x < panel.x && Math.abs(rail.y - panel.y) < 2);
+      }).toBe(true);
       const row = directory.getByRole('row').filter({ hasText: name });
       await row.getByRole('button', { name: /^(分配部门|Assign department)$/ }).click();
       const dialog = page.getByRole('dialog');
