@@ -128,6 +128,7 @@ const Switch: React.FC<SwitchProps> = ({
       <div className={`flex items-center gap-3 ${className}`}>
         <button
           type="button"
+          id={name}
           role="switch"
           aria-checked={isChecked}
           aria-disabled={isDisabled}
