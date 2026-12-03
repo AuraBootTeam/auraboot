@@ -191,6 +191,24 @@ class PermitPlanAssemblyPhaseTest {
     }
 
     @Test
+    void scopedPluginWriteKeepsTheAlreadyAuthorizedTargetInsteadOfCreatorOwnership() {
+        var engine = Mockito.mock(DataPermissionEngine.class);
+        when(engine.buildRowFilter(99L, "work_item", 10L)).thenReturn("owner_pid = 'actor-pid'");
+        ReflectionTestUtils.setField(phase, "dataPermissionEngine", engine);
+        var ctx = verifiedReadonlyContext();
+        ctx.setExecConfig(java.util.Map.of("handlerParams", java.util.Map.of(
+                "targetRecordAction", "update", "targetScopedPermit", true)));
+
+        phase.execute(ctx);
+        assertThat(ctx.getPermitPlan().scope()).isEqualTo(ScopeGrade.TARGET);
+        assertThat(ctx.getPermitPlan().expectedVersion()).isEqualTo(7L);
+
+        ctx.setTargetRecordReadable(false);
+        phase.execute(ctx);
+        assertThat(ctx.getPermitPlan().scope()).isEqualTo(ScopeGrade.SELF);
+    }
+
+    @Test
     void asyncHandlersKeepTheirExistingPermitEnvelope() {
         var engine = Mockito.mock(DataPermissionEngine.class);
         when(engine.buildRowFilter(99L, "work_item", 10L)).thenReturn("owner_team IN ('team-a')");

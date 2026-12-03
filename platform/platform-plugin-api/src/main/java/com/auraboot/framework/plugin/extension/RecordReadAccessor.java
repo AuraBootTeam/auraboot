@@ -6,4 +6,9 @@ import java.util.Map;
 public interface RecordReadAccessor {
     Map<String,Object> getById(String modelCode, String recordId);
     DataPage queryPage(String modelCode, DataPageQuery query);
+
+    /** Checks an aggregate parent using the caller's ordinary record read permission. */
+    default boolean canReadInCallerScope(String modelCode, String recordId) {
+        return false;
+    }
 }
