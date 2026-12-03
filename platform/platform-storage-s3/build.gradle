@@ -42,7 +42,7 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-autoconfigure:4.1.2'  // @ConditionalOnProperty
     testImplementation 'org.springframework:spring-context:7.0.10'  // @Component
     testImplementation 'com.baomidou:mybatis-plus-annotation:3.5.18'  // @EnumValue
-    testImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.22'  // @JsonValue
+    testImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.23'  // @JsonValue
     testImplementation 'org.projectlombok:lombok:1.18.48'
     testAnnotationProcessor 'org.projectlombok:lombok:1.18.48'
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'

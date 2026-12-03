@@ -53,7 +53,7 @@ dependencies {
     }
     testImplementation 'org.springframework:spring-beans:7.0.10'
     testImplementation 'org.springframework.boot:spring-boot-autoconfigure:4.1.2'
-    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.22.4'
+    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
 
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
