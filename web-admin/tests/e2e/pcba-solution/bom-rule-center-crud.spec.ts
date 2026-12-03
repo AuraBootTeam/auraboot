@@ -872,10 +872,19 @@ test('header alias enabled/disabled affects new BOM conversions and preserves pr
   await setEnabled(false);
   const disabledAgain = await convert('disabled-again');
   expect(disabledAgain.raw[0].bom_raw_brand ?? '').toBe('');
-  for (const snapshot of snapshots) {
-    const rows = await queryDynamicRecords(page, 'bom_raw_line_pcba', [{ fieldName: 'bom_raw_task_id', operator: 'EQ', value: snapshot.taskId }]);
-    expect(rows).toEqual(snapshot.raw);
+  async function expectHistoryUnchanged() {
+    for (const snapshot of snapshots) {
+      const raw = await queryDynamicRecords(page, 'bom_raw_line_pcba', [
+        { fieldName: 'bom_raw_task_id', operator: 'EQ', value: snapshot.taskId },
+      ]);
+      const standard = await queryDynamicRecords(page, 'bom_standard_line_pcba', [
+        { fieldName: 'bom_std_task_id', operator: 'EQ', value: snapshot.taskId },
+      ]);
+      expect(raw).toEqual(snapshot.raw);
+      expect(standard).toEqual(snapshot.standard);
+    }
   }
+  await expectHistoryUnchanged();
   info.annotations.push({ type: 'rule-effect', description: JSON.stringify({ marker, taskIds: snapshots.map(s => s.taskId) }) });
 
   // Real completed task -> candidate profile -> guarded lifecycle. No synthetic passing baseline.
@@ -1061,8 +1070,7 @@ test('header alias enabled/disabled affects new BOM conversions and preserves pr
   await page.reload();
   await expect(page.locator('main')).toContainText('废弃');
   await page.screenshot({ path: info.outputPath('profile-deprecated.png') });
-  for (const snapshot of snapshots)
-    expect(await queryDynamicRecords(page, 'bom_raw_line_pcba', [{ fieldName: 'bom_raw_task_id', operator: 'EQ', value: snapshot.taskId }])).toEqual(snapshot.raw);
+  await expectHistoryUnchanged();
   info.annotations.push({ type: 'profile-lifecycle', description: JSON.stringify({ profileId, finalStatus: profile.bom_sfp_status }) });
 
 });
