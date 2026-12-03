@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Building2, ContactRound, Folder, FolderOpen, Network, Plus, UsersRound } from 'lucide-react';
+import { ContactRound, Folder, FolderOpen, Network, Plus } from 'lucide-react';
 import { useAuth } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { StatusDot } from '~/framework/meta/runtime/renderers/statusTone';
@@ -42,8 +42,11 @@ function text(row: Row | null, field: string): string {
   return typeof value === 'string' ? value : '';
 }
 
-function flatten(nodes: DepartmentTreeNode[], depth = 0): (DepartmentTreeNode & { depth: number })[] {
-  return nodes.flatMap(node => [{ ...node, depth }, ...flatten(node.children, depth + 1)]);
+function flatten(nodes: DepartmentTreeNode[], ancestors: string[] = []): (DepartmentTreeNode & { depth: number; path: string })[] {
+  return nodes.flatMap(node => {
+    const names = [...ancestors, node.name];
+    return [{ ...node, depth: ancestors.length, path: names.join(' / ') }, ...flatten(node.children, names)];
+  });
 }
 
 function totalEmployees(node: DepartmentTreeNode): number {
@@ -78,8 +81,9 @@ export function OrganizationDirectory() {
   const [summaryError, setSummaryError] = useState(false);
   const [listError, setListError] = useState(false);
   const [version, setVersion] = useState(0);
-  const [dialog, setDialog] = useState<'transfer' | 'remove' | null>(null);
+  const [dialog, setDialog] = useState<'transfer' | 'remove' | 'assign' | null>(null);
   const [candidate, setCandidate] = useState('');
+  const [destination, setDestination] = useState('');
   const [search, setSearch] = useState('');
   const [choices, setChoices] = useState<Row[]>([]);
   const [pending, setPending] = useState(false);
@@ -166,18 +170,22 @@ export function OrganizationDirectory() {
   }, [dialog, findCandidates, search]);
 
   async function changeAssignment() {
-    if (!candidate || pending) return;
+    if (!dialog || !candidate || pending || (dialog === 'assign' && !destination)) return;
     setPending(true);
     setWriteError(false);
     try {
       const endpoint = `/api/org/employees/${encodeURIComponent(candidate)}`;
-      const result = dialog === 'transfer'
-        ? await put(`${endpoint}/transfer`, { newDeptPid: department })
-        : await del(`${endpoint}/department`);
+      const result = dialog === 'remove'
+        ? await del(`${endpoint}/department`)
+        : await put(`${endpoint}/transfer`, { newDeptPid: dialog === 'assign' ? destination : department });
       if (!ResultHelper.isSuccess(result)) throw new Error('Organization assignment rejected');
-      setNotice(dialog === 'transfer' ? l('人员已调入当前部门', 'Employee moved into this department')
-        : l('人员已移至未分配部门', 'Employee is now unassigned'));
+      setNotice(dialog === 'remove' ? l('人员已移出部门', 'Employee is now unassigned')
+        : dialog === 'assign' ? l('部门已分配', 'Department assigned')
+        : l('人员已调入当前部门', 'Employee moved into this department'));
       setDialog(null);
+      if (dialog === 'assign' && page > 1 && slice?.rows.records.length === 1) {
+        navigateDepartment(UNASSIGNED, 'people', undefined, page - 1);
+      }
       setVersion(value => value + 1);
     } catch {
       setWriteError(true);
@@ -188,9 +196,12 @@ export function OrganizationDirectory() {
 
   const tree = flatten(summary?.tree ?? []);
   const selected = tree.find(node => node.pid === department);
-  const specific = department !== ROOT && department !== UNASSIGNED;
+  const unassigned = department === UNASSIGNED;
+  const unassignedLabel = l('未分配人员', 'Unassigned personnel');
+  const specific = department !== ROOT && !unassigned;
   const heading = text(slice?.department ?? null, 'org_dept_name') || selected?.name ||
-    (department === UNASSIGNED ? l('未分配部门', 'Unassigned') : l('全部部门', 'All departments'));
+    (unassigned ? unassignedLabel : l('全部部门', 'All departments'));
+  const assignmentName = text(slice?.rows.records.find(row => text(row, 'pid') === candidate) ?? null, 'org_emp_name');
   const posList = view === 'positions' && !position;
   const detailMissing = !summary || !slice;
   const error = summaryError || listError;
@@ -200,53 +211,49 @@ export function OrganizationDirectory() {
   }
 
   return (
-    <div className="space-y-5" data-testid="organization-directory">
-      <dl className="border-border bg-panel shadow-card grid overflow-hidden rounded-card border sm:grid-cols-3 sm:divide-x">
-        {[
-          { Icon: Building2, label: l('部门总数','Departments'), count: summary?.departments },
-          { Icon: UsersRound, label: l('人员总数','Personnel'), count: summary?.employees },
-          { Icon: ContactRound, label: l('未分配人员','Unassigned'), count: summary?.unassigned },
-        ].slice(0,canReadEmployees ? 3 : 1).map(({ Icon, label, count }) => {
-          return <div key={label} className="flex items-center gap-3 border-b px-4 py-3 last:border-b-0 sm:border-b-0 sm:px-5 sm:py-4">
-            <span className="bg-accent-weak text-accent grid size-10 shrink-0 place-items-center rounded-control">
-              <Icon aria-hidden className="size-5" />
-            </span>
-            <div><dt className="text-text-2 text-xs">{label}</dt><dd className="text-text text-2xl font-semibold leading-tight tabular-nums">{count ?? '—'}</dd></div>
-          </div>;
-        })}
-      </dl>
+    <div className="max-w-7xl space-y-3" data-testid="organization-directory">
+      {summary && <p className="text-text-2 text-sm tabular-nums" aria-label={l('全组织统计', 'Organization totals')}>
+        {l(`${summary.departments} 个部门`, `Departments: ${summary.departments}`)}
+        {canReadEmployees && l(` · ${summary.employees} 名人员`, ` · Personnel: ${summary.employees}`)}
+      </p>}
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       {error && <div role="alert" className="flex items-center gap-3 text-sm">
         {l('无法加载组织数据。', 'Could not load the organization.')}
         <Button variant="outline" size="sm" onClick={() => setVersion(value => value + 1)}>{l('重试','Retry')}</Button>
       </div>}
-      <div className="grid items-start gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
-        <aside className="bg-panel shadow-card rounded-card border p-3" aria-label={l('部门树','Department tree')}>
+      <div className="border-border bg-panel shadow-card grid overflow-hidden rounded-card border lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <aside className="bg-subtle border-border border-b p-3 lg:border-b-0 lg:border-e" aria-label={l('部门树','Department tree')}>
           <h2 className="mb-2 px-2 py-1 text-sm font-semibold">{l('部门','Departments')}</h2>
           <div className="flex flex-col gap-1">
             <Button variant="ghost" size="sm" className="justify-start aria-pressed:bg-accent-weak aria-pressed:text-accent"
-              aria-pressed={department === ROOT} onClick={() => navigateDepartment(ROOT)}><Network aria-hidden />{l('全部部门','All departments')}</Button>
+              aria-pressed={department === ROOT} onClick={() => navigateDepartment(ROOT)}><Network aria-hidden className="size-4" />{l('全部部门','All departments')}</Button>
             {tree.map(node => {
               const active = node.pid === department;
               const FolderIcon = active ? FolderOpen : Folder;
               return <Button key={node.pid} variant="ghost" size="sm"
-                className="h-auto justify-start whitespace-normal py-2 text-start aria-pressed:bg-accent-weak aria-pressed:text-accent"
-                style={{ paddingInlineStart: 8 + Math.min(node.depth, 5) * 12 }}
+                className="h-auto justify-start gap-2 whitespace-normal py-2 text-start font-normal aria-pressed:bg-accent-weak aria-pressed:font-medium aria-pressed:text-accent"
+                style={{ paddingInlineStart: 8 + Math.min(node.depth, 5) * 14 }}
                 aria-pressed={active} onClick={() => navigateDepartment(node.pid)}>
                 <FolderIcon aria-hidden className="size-4 shrink-0" /><span className="min-w-0 break-words">{node.name}</span>
-                {canReadEmployees && <span className="ms-auto shrink-0 text-xs tabular-nums">{node.employeeCount}</span>}
+                {canReadEmployees && <span className="text-text-2 ms-auto shrink-0 text-xs tabular-nums">{node.employeeCount}</span>}
               </Button>;
             })}
             {canReadEmployees && <div className="mt-2 border-t pt-2">
               <Button variant="ghost" size="sm" className="w-full justify-start aria-pressed:bg-accent-weak aria-pressed:text-accent"
-                aria-pressed={department === UNASSIGNED} onClick={() => navigateDepartment(UNASSIGNED)}><ContactRound aria-hidden />{l('未分配部门','Unassigned')}</Button>
+                aria-pressed={unassigned} onClick={() => navigateDepartment(UNASSIGNED)}>
+                <ContactRound aria-hidden className="size-4" />{unassignedLabel}
+                {summary && <span aria-hidden className="text-text-2 ms-auto text-xs tabular-nums">{summary.unassigned}</span>}
+              </Button>
             </div>}
           </div>
         </aside>
-        <section className="bg-panel shadow-card min-w-0 overflow-hidden rounded-card border" aria-label={heading}>
-          <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-5">
+        <section className="min-w-0" aria-label={heading}>
+          <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
             <div>
               <h2 className="text-xl font-semibold tracking-tight">{heading}</h2>
+              {unassigned && slice && <p className="text-text-2 mt-1 text-sm tabular-nums">
+                {l(`${slice.rows.total} 人`, `Personnel: ${slice.rows.total}`)}
+              </p>}
               {selected && canReadEmployees && <p className="text-text-2 mt-1 text-sm tabular-nums">
                 {l(`直属 ${selected.employeeCount} 人 · 含下级 ${totalEmployees(selected)} 人`,
                     `${selected.employeeCount} direct · ${totalEmployees(selected)} including subdepartments`)}
@@ -263,10 +270,9 @@ export function OrganizationDirectory() {
               {specific && view === 'people' && <Button size="sm" onClick={() => {
                 setCandidate(''); setSearch(''); setWriteError(false); setDialog('transfer');
               }}><Plus aria-hidden className="size-4" />{l('添加人员','Add personnel')}</Button>}
-              {department === UNASSIGNED && actionLink(createRoute(EMPLOYEE),l('新建人员','New employee'),true)}
             </div>}
           </div>
-          {department !== UNASSIGNED && <div className="flex gap-4 border-b px-5" role="group" aria-label={l('部门视图','Department views')}>
+          {!unassigned && <div className="flex gap-4 border-b px-5" role="group" aria-label={l('部门视图','Department views')}>
             {canReadEmployees && <Button variant="ghost" size="sm" className="rounded-none border-b-2 border-transparent px-1 aria-pressed:border-accent aria-pressed:text-accent" aria-pressed={view === 'people'} onClick={() => navigateDepartment(department,'people')}>{l('部门人员','Personnel')}</Button>}
             {canReadPositions && <Button variant="ghost" size="sm" className="rounded-none border-b-2 border-transparent px-1 aria-pressed:border-accent aria-pressed:text-accent" aria-pressed={view === 'positions'} onClick={() => navigateDepartment(department,'positions')}>{l('部门职位','Positions')}</Button>}
           </div>}
@@ -280,16 +286,18 @@ export function OrganizationDirectory() {
               <span className="bg-subtle text-text-2 grid size-10 place-items-center rounded-control">
                 <FolderOpen aria-hidden className="size-5" />
               </span>
-              <p className="text-text-2 text-sm">{posList ? l('当前部门暂无职位。','This department has no positions.') : l('当前范围暂无人员。','No personnel in this scope.')}</p>
+              <p className="text-text-2 text-sm">{unassigned ? l('暂无未分配人员。','No unassigned personnel.')
+                : posList ? l('当前部门暂无职位。','This department has no positions.') : l('当前范围暂无人员。','No personnel in this scope.')}</p>
             </div> :
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[30rem] text-left text-sm">
+              <table className={`w-full text-start text-sm ${unassigned ? 'min-w-[24rem] sm:table-fixed' : 'min-w-[30rem]'}`}>
+                {unassigned && <colgroup><col className="sm:w-[42%]" /><col className="sm:w-[24%]" /><col /></colgroup>}
                 <thead className="bg-subtle text-text-2 text-xs">
                   <tr>
-                    <th scope="col" className="px-4 py-2">{posList ? l('职位','Position') : l('姓名 / 工号','Name / employee code')}</th>
-                    <th scope="col" className="px-3 py-2">{posList ? l('任职人数','Headcount') : l('职位','Position')}</th>
-                    {!posList && <th scope="col" className="px-3 py-2">{l('身份关联','Identity link')}</th>}
-                    <th scope="col" className="px-3 py-2">{l('操作','Actions')}</th>
+                    <th scope="col" className="px-5 py-2 text-start">{posList ? l('职位','Position') : l('姓名 / 工号','Name / employee code')}</th>
+                    {!unassigned && <th scope="col" className="px-3 py-2 text-start">{posList ? l('任职人数','Headcount') : l('职位','Position')}</th>}
+                    {!posList && <th scope="col" className="px-3 py-2 text-start">{unassigned ? l('登录账号','Login account') : l('账号 / 服务身份','Account / service identity')}</th>}
+                    <th scope="col" className="px-3 py-2 text-start">{l('操作','Actions')}</th>
                   </tr>
                 </thead>
                 <tbody>{slice.rows.records.map(row => {
@@ -299,13 +307,19 @@ export function OrganizationDirectory() {
                   const linked = Boolean(text(row,'org_emp_member_id'));
                   const identity = ai ? l('服务身份','Service identity') : linked
                     ? l('已关联','Linked') : l('未开通','Not provisioned');
+                  const name = text(row, posList ? 'org_pos_name' : 'org_emp_name');
                   return <tr key={pid} className="hover:bg-subtle border-t">
-                    <td className="px-4 py-3">
-                      <span className="font-medium">{text(row,posList ? 'org_pos_name' : 'org_emp_name')}</span>
-                      {!posList && <span className="mt-0.5 block text-xs text-muted-foreground">{[text(row,'org_emp_code'),
-                        ai ? l('数字员工','Digital employee') : kind === 'external' ? l('外部人员','External') : l('真人','Human')].filter(Boolean).join(' · ')}</span>}
+                    <td className="px-5 py-3">
+                      {posList ? <span className="font-medium">{name}</span> : <div className="flex items-center gap-2.5">
+                        <span aria-hidden className="bg-accent-weak text-accent grid size-8 shrink-0 place-items-center rounded-control text-xs font-medium">{Array.from(name)[0]}</span>
+                        <div className="min-w-0">
+                          <span className="block break-words font-medium">{name}</span>
+                          <span className="text-text-2 mt-0.5 block break-words text-xs">{[text(row,'org_emp_code'),
+                            ai ? l('数字员工','Digital employee') : kind === 'external' ? l('外部人员','External') : ''].filter(Boolean).join(' · ')}</span>
+                        </div>
+                      </div>}
                     </td>
-                    <td className="px-3 py-3">{posList ? (slice.counts[pid] ?? '—') : text(row,'org_emp_position_id_display') || '—'}</td>
+                    {!unassigned && <td className="px-3 py-3">{posList ? (slice.counts[pid] ?? '—') : text(row,'org_emp_position_id_display') || '—'}</td>}
                     {!posList && <td className="px-3 py-3">
                       <StatusDot tone={ai ? 'blue' : linked ? 'green' : 'gray'} label={identity} />
                     </td>}
@@ -314,7 +328,10 @@ export function OrganizationDirectory() {
                         {canReadEmployees && <Button variant="link" size="sm" onClick={() => navigateDepartment(department,view,pid)}>{l('查看任职人员','View assignees')}</Button>}
                         {canManage && actionLink(route(POSITION,'edit',pid),l('编辑职位','Edit position'))}
                       </> : <>
-                        <Link className="font-medium text-primary hover:underline" to={route(EMPLOYEE,'view',pid)}>{l('查看档案','View record')}</Link>
+                        {unassigned && canManage && !ai && <Button size="sm" variant="outline" onClick={() => {
+                          setCandidate(pid); setDestination(''); setWriteError(false); setDialog('assign');
+                        }}>{l('分配部门','Assign department')}</Button>}
+                        <Link className={`whitespace-nowrap text-sm hover:underline ${unassigned && canManage && !ai ? 'text-text-2' : 'text-accent'}`} to={route(EMPLOYEE,'view',pid)}>{l('查看档案','View record')}</Link>
                         {specific && canManage && !ai && <Button variant="ghost" size="sm" onClick={() => {
                           setCandidate(pid); setWriteError(false); setDialog('remove');
                         }}>{l('移出部门','Remove from department')}</Button>}
@@ -334,9 +351,19 @@ export function OrganizationDirectory() {
       <Dialog open={Boolean(dialog)} onOpenChange={open => { if (!open && !pending) setDialog(null); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{dialog === 'transfer' ? l('添加人员','Add personnel') : l('移出部门','Remove from department')}</DialogTitle>
-            <DialogDescription>{dialog === 'transfer' ? heading : l('移出后人员档案和登录资格继续保留。','The personnel record and login access are retained.')}</DialogDescription>
+            <DialogTitle>{dialog === 'transfer' ? l('添加人员','Add personnel')
+              : dialog === 'assign' ? l('分配部门','Assign department') : l('移出部门','Remove from department')}</DialogTitle>
+            <DialogDescription>{dialog === 'transfer' ? heading : dialog === 'assign' ? assignmentName
+              : l('移出后人员档案和登录资格继续保留。','The personnel record and login access are retained.')}</DialogDescription>
           </DialogHeader>
+          {dialog === 'assign' && <label className="block text-sm">
+            {l('目标部门','Target department')}
+            <select className="mt-1 block w-full rounded-md border bg-background p-2" value={destination} disabled={pending}
+              onChange={event => setDestination(event.target.value)}>
+              <option value="">{tree.length ? l('选择部门','Select department') : l('请先新建部门','Create a department first')}</option>
+              {tree.map(node => <option key={node.pid} value={node.pid}>{node.path}</option>)}
+            </select>
+          </label>}
           {dialog === 'transfer' && <div className="space-y-3">
             <label className="block text-sm">
               {l('按姓名或工号搜索','Search by name or code')}
@@ -354,8 +381,9 @@ export function OrganizationDirectory() {
           <DialogFooter>
             <Button variant="outline" disabled={pending} onClick={() => setDialog(null)}>{l('取消','Cancel')}</Button>
             {dialog === 'transfer' && actionLink(createRoute(EMPLOYEE,'org_emp_dept_id',department),l('新建人员','New employee'))}
-            <Button disabled={pending || !candidate} variant={dialog === 'remove' ? 'destructive' : 'default'} onClick={() => void changeAssignment()}>
-              {dialog === 'transfer' ? l('确认调入','Confirm transfer') : l('确认移出','Confirm removal')}
+            <Button disabled={pending || !candidate || (dialog === 'assign' && !destination)} variant={dialog === 'remove' ? 'destructive' : 'default'} onClick={() => void changeAssignment()}>
+              {dialog === 'transfer' ? l('确认调入','Confirm transfer')
+                : dialog === 'assign' ? l('确认分配','Confirm assignment') : l('确认移出','Confirm removal')}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -251,6 +251,41 @@ test.describe('Organization Department', () => {
     ]));
   });
 
+  test('ORG-007: assign a department from the unassigned roster @critical', async ({ page }) => {
+    const name = uniqueId('Personnel');
+    const departmentName = uniqueId('Department');
+    const department = await executeCommandViaApi(page, 'org:create_department', { org_dept_name: departmentName });
+    expect(department.code).toBe(ErrorCodes.SUCCESS);
+    createdPids.push(department.recordId);
+    const employee = await executeCommandViaApi(page, 'org:create_employee', { org_emp_name: name });
+    expect(employee.code).toBe(ErrorCodes.SUCCESS);
+    try {
+      await page.goto('/p/c/org_directory');
+      const directory = page.getByTestId('organization-directory');
+      await directory.getByRole('button', { name: /未分配人员|Unassigned personnel/ }).click();
+      await expect(directory.getByRole('columnheader', { name: /登录账号|Login account/ })).toBeVisible();
+      await expect(directory.getByRole('columnheader', { name: /^(职位|Position)$/ })).toHaveCount(0);
+      const row = directory.getByRole('row').filter({ hasText: name });
+      await row.getByRole('button', { name: /^(分配部门|Assign department)$/ }).click();
+      const dialog = page.getByRole('dialog');
+      const confirm = dialog.getByRole('button', { name: /确认分配|Confirm assignment/ });
+      await expect(confirm).toBeDisabled();
+      await dialog.getByRole('combobox', { name: /目标部门|Target department/ }).selectOption(department.recordId);
+      const saved = page.waitForResponse(response => response.request().method() === 'PUT' &&
+        response.url().endsWith(`/api/org/employees/${employee.recordId}/transfer`));
+      await confirm.click();
+      expect(String((await (await saved).json()).code)).toBe(ErrorCodes.SUCCESS);
+      await expect(dialog).toHaveCount(0);
+      await expect(directory.getByText(/^(部门已分配|Department assigned)$/)).toBeVisible();
+      await expect(row).toHaveCount(0);
+      await directory.getByRole('button', { name: new RegExp(departmentName) }).click();
+      await expect(row).toBeVisible();
+    } finally {
+      const cleanup = await page.request.delete(`/api/dynamic/org_employee/${employee.recordId}`);
+      expect(String((await cleanup.json()).code)).toBe(ErrorCodes.SUCCESS);
+    }
+  });
+
   /**
    * ORG-005: Delete department via UI
    */
