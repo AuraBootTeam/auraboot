@@ -207,9 +207,12 @@ final class DynamicDataReadSupport {
         Long tenantId = MetaContext.getCurrentTenantId();
         boolean applicationRead = tenantId != null && !MachineDataAccessContext.isActive();
         Long memberId = applicationRead ? currentMemberIdForFieldPermissions() : null;
+        Set<String> hiddenFields = memberId == null ? Set.of()
+                : fieldPermissionService.getFieldPermissions(memberId, modelCode).hiddenFields();
         boolean showMobile = memberId != null
+                && !hiddenFields.contains("account_mobile_masked")
                 && permissionFacadeSupplier.get().canAction(memberId, "tenant_member", "rebind_mobile");
-        if (applicationRead) {
+        if (memberId != null && !hiddenFields.contains("personnel_linked")) {
             enrichMemberPersonnelLinks(tenantId, records);
         }
 

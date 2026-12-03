@@ -361,7 +361,7 @@ export function OrganizationDirectory() {
                     </td>}
                     {!posList && <td role="cell" className="organization-directory__account">
                       <span aria-hidden className="organization-directory__field-label">{accountLabel}</span>
-                      <StatusDot tone={ai || linked ? 'green' : 'amber'} className="organization-directory__status" label={identity} />
+                      <StatusDot tone={ai ? 'blue' : linked ? 'green' : 'amber'} className="organization-directory__status" label={identity} />
                     </td>}
                     <td role="cell" className="organization-directory__action-cell"><div className="organization-directory__row-actions">
                       {posList ? <>
