@@ -8,6 +8,7 @@ import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.exception.RootUnCheckedException;
 import com.auraboot.framework.meta.dto.PaginationResult;
 import com.auraboot.framework.permission.annotation.AuthenticatedAccess;
+import com.auraboot.framework.permission.annotation.DisallowImpersonation;
 import com.auraboot.framework.permission.annotation.RequirePermission;
 import com.auraboot.framework.permission.constants.MetaPermission;
 import com.auraboot.framework.tenant.controller.request.ApproveRequest;
@@ -19,6 +20,11 @@ import com.auraboot.framework.tenant.dto.MemberSearchOption;
 import com.auraboot.framework.tenant.dto.TenantMemberOffboardingImpactResponse;
 import com.auraboot.framework.tenant.dto.TenantMemberOffboardingCandidate;
 import com.auraboot.framework.tenant.service.CurrentUserTeamResolver;
+import com.auraboot.framework.tenant.service.MemberMobileBindingService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import com.auraboot.framework.tenant.service.TenantMemberApplicationService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +47,32 @@ public class TenantMemberController {
     private TenantMemberApplicationService memberApplicationService;
     @Autowired
     private CurrentUserTeamResolver currentUserTeamResolver;
+
+    @Autowired
+    private MemberMobileBindingService mobileBindingService;
+
+    @PostMapping("/{memberPid}/mobile/send-code")
+    @RequirePermission(MetaPermission.TENANT_MEMBER_MOBILE_REBIND)
+    @DisallowImpersonation
+    public ApiResponse<Void> sendMobileCode(
+            @PathVariable String memberPid, @CurrentUserId Long actorId,
+            @Valid @RequestBody MobileDestination request, HttpServletRequest rawRequest) {
+        mobileBindingService.send(memberPid, actorId, request.mobile(), rawRequest.getRemoteAddr());
+        return ApiResponse.success();
+    }
+
+    @PostMapping("/{memberPid}/mobile/confirm")
+    @RequirePermission(MetaPermission.TENANT_MEMBER_MOBILE_REBIND)
+    @DisallowImpersonation
+    public ApiResponse<Void> confirmMobile(
+            @PathVariable String memberPid, @CurrentUserId Long actorId,
+            @Valid @RequestBody MobileConfirmation request) {
+        mobileBindingService.confirm(memberPid, actorId, request.mobile(), request.code());
+        return ApiResponse.success();
+    }
+
+    public record MobileDestination(@NotBlank String mobile) {}
+    public record MobileConfirmation(@NotBlank String mobile, @Pattern(regexp = "[0-9]{6}") @NotBlank String code) {}
 
     @PostMapping("/search")
     @ResponseBody

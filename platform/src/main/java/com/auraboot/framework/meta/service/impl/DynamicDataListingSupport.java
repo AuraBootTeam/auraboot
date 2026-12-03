@@ -26,6 +26,10 @@ import java.util.stream.Collectors;
 @Slf4j
 @RequiredArgsConstructor
 final class DynamicDataListingSupport extends BaseMetaService {
+    private static final String HUMAN_LOGIN_MEMBER_FILTER = """
+            user_id IN (SELECT id FROM ab_user WHERE deleted_flag = FALSE
+                AND COALESCE(user_type, 'human') = 'human')
+            """;
     private static final String DEFAULT_LIST_SORT_COLUMN = "updated_at";
 
     private static final String DEFAULT_LIST_SORT_DIRECTION = "DESC";
@@ -140,6 +144,7 @@ final class DynamicDataListingSupport extends BaseMetaService {
         Long tenantId = getCurrentTenantId();
         queryBuilder.addCondition("tenant_id", QueryCondition.Operator.EQ.name(), tenantId);
         MachineDataAccessGuards.constrain(modelCode, queryBuilder);
+        if ("tenant_member".equals(modelCode)) queryBuilder.addRawCondition(HUMAN_LOGIN_MEMBER_FILTER);
         if (request.getKeysetContinuation() != null) {
             var continuation = request.getKeysetContinuation();
             String column = model.getFields().stream().filter(field -> field.getCode().equals(continuation.field()))
@@ -246,6 +251,7 @@ final class DynamicDataListingSupport extends BaseMetaService {
                 model, request.getConditions());
         countBuilder.addCondition("tenant_id", QueryCondition.Operator.EQ.name(), tenantId);
         MachineDataAccessGuards.constrain(modelCode, countBuilder);
+        if ("tenant_member".equals(modelCode)) countBuilder.addRawCondition(HUMAN_LOGIN_MEMBER_FILTER);
 
         // Reuse the exact row-level filter from the data query so count cannot drift and
         // the same request does not re-run permission lookup for the count builder.

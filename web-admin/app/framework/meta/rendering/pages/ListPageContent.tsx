@@ -1,5 +1,9 @@
 import type { PageContentProps } from '@auraboot/runtime-kernel';
+import { useState } from 'react';
 import { AsyncTaskModalProvider } from '~/framework/meta/rendering/components/AsyncTaskModalContext';
+import { ReferenceCreateDialog } from '~/framework/meta/runtime/reference-create/ReferenceCreateDialog';
+import { getLocalizedText } from '~/utils/i18n';
+import type { ButtonConfig } from '~/framework/meta/schemas/types';
 import { renderListPage } from './list/ListPageLayout';
 import { useListBulkActions } from './list/useListBulkActions';
 import { useListColumns } from './list/useListColumns';
@@ -147,7 +151,15 @@ function ListPageContentInner(props: PageContentProps) {
   });
   const memberInvite = useListMemberInvite({ ...pageRuntime, ...state });
   const workspaceTabs = useListWorkspaceTabs({ ...columns, ...state, ...metadata, t: pageRuntime.t, locale: pageRuntime.locale });
-  return renderListPage({
+  const [createOpen, setCreateOpen] = useState<string | null>(null);
+  const configuredCreate = state.schema?.extension?.listCreateDialog;
+  const create = configuredCreate && typeof configuredCreate.pageKey === 'string' &&
+    typeof configuredCreate.command === 'string' && typeof configuredCreate.buttonCode === 'string'
+    ? configuredCreate : null;
+  const createAction = columns.actionBlock?.buttons?.find((button: ButtonConfig) => button.code === create?.buttonCode);
+  const createKey = create ? `${state.schema?.pageKey}:${create.command}` : null;
+  const mayCreate = Boolean(createAction && queryActions.canUseButton(createAction));
+  const list = renderListPage({
     ...state,
     ...pageRuntime,
     ...savedViews,
@@ -161,7 +173,30 @@ function ListPageContentInner(props: PageContentProps) {
     ...quickFilters,
     ...memberInvite,
     ...workspaceTabs,
+    handleAction: async (button, record) => {
+      if (create && button.code === create.buttonCode && !record) {
+        if (mayCreate) setCreateOpen(createKey);
+        return;
+      }
+      await queryActions.handleAction(button, record);
+    },
   });
+  if (!create || !createAction || !mayCreate || !pageRuntime.modelCode) return list;
+  return <>
+    {list}
+    <ReferenceCreateDialog
+      open={createOpen !== null && createOpen === createKey}
+      targetModel={pageRuntime.modelCode}
+      createPageKey={create.pageKey}
+      createCommand={create.command}
+      dialogTitle={queryActions.resolveButtonLabel(createAction)}
+      dialogDescription={create.description ? getLocalizedText(create.description, pageRuntime.locale) : undefined}
+      dialogClassName="sm:max-w-2xl"
+      executeCommand={queryActions.executeCommand}
+      onCreated={() => { void dataLoader.loadData(); }}
+      onClose={() => setCreateOpen(null)}
+    />
+  </>;
 }
 
 /** Page-level async-task context is shared by every action handler. */

@@ -16,6 +16,20 @@ import java.util.Set;
 @Mapper
 public interface DynamicDataMapper {
 
+    /** Relationship presence for the already authorized rows of the login account list. */
+    @Select("""
+            <script>
+            SELECT pid, (employee_id IS NOT NULL) AS personnel_linked
+            FROM ab_tenant_member
+            WHERE tenant_id = #{tenantId} AND deleted_flag = FALSE AND pid IN
+            <foreach collection="memberPids" item="pid" open="(" separator="," close=")">
+              #{pid}
+            </foreach>
+            </script>
+            """)
+    List<Map<String, Object>> selectMemberPersonnelLinks(
+            @Param("tenantId") Long tenantId, @Param("memberPids") Set<String> memberPids);
+
     /** Locks only registered relation children within the explicitly bound tenant. */
     @SelectProvider(type = DynamicSqlProvider.class, method = "selectRelationChildrenForUpdate")
     @InterceptorIgnore(tenantLine = "true")

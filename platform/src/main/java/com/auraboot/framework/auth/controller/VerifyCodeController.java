@@ -3,6 +3,8 @@ package com.auraboot.framework.auth.controller;
 import com.auraboot.framework.auth.dto.SendCodeRequest;
 import com.auraboot.framework.auth.service.VerificationCodeService;
 import com.auraboot.framework.common.dto.ApiResponse;
+import com.auraboot.framework.common.constant.ResponseCode;
+import com.auraboot.framework.exception.BusinessException;
 import com.auraboot.framework.permission.annotation.AuthenticatedAccess;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -36,6 +38,7 @@ public class VerifyCodeController {
     @PostMapping("/send")
     public ApiResponse<Void> sendCode(@Valid @RequestBody SendCodeRequest request,
                                       HttpServletRequest httpRequest) {
+        rejectCredentialChangePurpose(request.getType());
         String ipAddress = extractIpAddress(httpRequest);
         verificationCodeService.sendCode(request.getTarget(), request.getType(), ipAddress);
         return ApiResponse.success();
@@ -46,9 +49,16 @@ public class VerifyCodeController {
      */
     @PostMapping("/verify")
     public ApiResponse<Boolean> verifyCode(@Valid @RequestBody VerifyRequest request) {
+        rejectCredentialChangePurpose(request.getType());
         boolean result = verificationCodeService.verifyCode(
                 request.getTarget(), request.getCode(), request.getType());
         return ApiResponse.success(result);
+    }
+
+    private static void rejectCredentialChangePurpose(String type) {
+        if (VerificationCodeService.ACCOUNT_MOBILE_PURPOSE.equalsIgnoreCase(type.trim())) {
+            throw new BusinessException(ResponseCode.BadParam, "Use the account mobile verification flow");
+        }
     }
 
     /**

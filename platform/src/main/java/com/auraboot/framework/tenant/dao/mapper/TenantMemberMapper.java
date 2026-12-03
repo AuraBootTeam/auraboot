@@ -1,6 +1,7 @@
 package com.auraboot.framework.tenant.dao.mapper;
 
 import com.auraboot.framework.tenant.dao.entity.TenantMember;
+import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.Mapper;
@@ -100,6 +101,14 @@ public interface TenantMemberMapper extends BaseMapper<TenantMember> {
     TenantMember findActiveByTenantIdAndUserPid(
             @Param("tenantId") Long tenantId,
             @Param("userPid") String userPid);
+
+    /** Global credentials may not be changed on behalf of another enterprise. */
+    @InterceptorIgnore(tenantLine = "true")
+    @Select("""
+            SELECT EXISTS (SELECT 1 FROM ab_tenant_member
+            WHERE user_id = #{userId} AND tenant_id <> #{tenantId} AND deleted_flag = FALSE)
+            """)
+    boolean hasMembershipInOtherTenant(@Param("userId") Long userId, @Param("tenantId") Long tenantId);
 
     /**
      * Find a tenant member by public PID within a tenant.

@@ -69,17 +69,9 @@ public class OrganizationServiceImpl implements OrganizationService {
 
     @Override
     public List<DepartmentTreeNode> getDepartmentTree(Long tenantId) {
-        // Query all departments (no filter — tenant isolation is automatic via TenantLineInterceptor)
-        DynamicQueryRequest request = DynamicQueryRequest.builder()
-            .pageNum(1)
-            .pageSize(500)
-            .build();
-        PaginationResult<Map<String, Object>> result = dynamicDataService.list(MODEL_DEPARTMENT, request);
-        List<Map<String, Object>> departments = result.getRecords();
-
-        if (departments == null || departments.isEmpty()) {
-            return List.of();
-        }
+        List<Map<String, Object>> departments = new ArrayList<>();
+        forEachOrganizationPage(MODEL_DEPARTMENT, departments::addAll);
+        if (departments.isEmpty()) return List.of();
 
         // Count employees per department
         Map<String, Integer> empCountByDept = countEmployeesByDepartment();
@@ -87,10 +79,13 @@ public class OrganizationServiceImpl implements OrganizationService {
         // Build tree
         Map<String, List<Map<String, Object>>> childrenMap = new HashMap<>();
         List<Map<String, Object>> roots = new ArrayList<>();
+        Set<String> visiblePids = departments.stream()
+                .map(dept -> asString(dept.get("pid")))
+                .collect(Collectors.toSet());
 
         for (Map<String, Object> dept : departments) {
             String parentPid = asString(dept.get(DEPT_PARENT_ID));
-            if (parentPid == null || parentPid.isBlank()) {
+            if (parentPid == null || !visiblePids.contains(parentPid)) {
                 roots.add(dept);
             } else {
                 childrenMap.computeIfAbsent(parentPid, k -> new ArrayList<>()).add(dept);
@@ -611,25 +606,26 @@ public class OrganizationServiceImpl implements OrganizationService {
     }
 
     private Map<String, Integer> countEmployeesByDepartment() {
-        DynamicQueryRequest request = DynamicQueryRequest.builder()
-            .pageNum(1)
-            .pageSize(500)
-            .build();
-        PaginationResult<Map<String, Object>> result = dynamicDataService.list(MODEL_EMPLOYEE, request);
-        List<Map<String, Object>> employees = result.getRecords();
-
-        if (employees == null) {
-            return Map.of();
-        }
-
-        Map<String, Integer> countMap = new HashMap<>();
-        for (Map<String, Object> emp : employees) {
-            String deptPid = asString(emp.get(EMP_DEPT_ID));
-            if (deptPid != null) {
-                countMap.merge(deptPid, 1, Integer::sum);
+        Map<String, Integer> counts = new HashMap<>();
+        forEachOrganizationPage(MODEL_EMPLOYEE, employees -> {
+            for (Map<String, Object> employee : employees) {
+                String departmentPid = asString(employee.get(EMP_DEPT_ID));
+                if (departmentPid != null) counts.merge(departmentPid, 1, Integer::sum);
             }
+        });
+        return counts;
+    }
+
+    private void forEachOrganizationPage(String model,
+            java.util.function.Consumer<List<Map<String, Object>>> consume) {
+        int page = 1;
+        while (true) {
+            PaginationResult<Map<String, Object>> result = dynamicDataService.list(model,
+                    DynamicQueryRequest.builder().pageNum(page).pageSize(MAX_QUERY_PAGE_SIZE).build());
+            consume.accept(Optional.ofNullable(result.getRecords()).orElse(List.of()));
+            if (result.getTotalPages() == null || page >= result.getTotalPages()) return;
+            page++;
         }
-        return countMap;
     }
 
     public OrgEmployeeDTO toEmployeeDTO(Map<String, Object> record) {

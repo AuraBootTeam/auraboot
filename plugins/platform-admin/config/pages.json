@@ -1014,8 +1014,8 @@
   },
   {
     "pageKey": "tenant_member_list",
-    "name:zh-CN": "企业成员管理",
-    "name:en": "Tenant Members",
+    "name:zh-CN": "登录账号",
+    "name:en": "Login Accounts",
     "modelCode": "tenant_member",
     "kind": "list",
     "schemaVersion": 4,
@@ -1158,8 +1158,8 @@
           {
             "field": "user_id",
             "label": {
-              "zh-CN": "用户",
-              "en-US": "User"
+              "zh-CN": "账户名称 / 登录名",
+              "en-US": "Account name / login"
             },
             "width": 220,
             "sortable": true,
@@ -1173,22 +1173,31 @@
           },
           {
             "field": "status",
-            "width": 120,
+            "label": {
+              "zh-CN": "企业访问",
+              "en-US": "Enterprise access"
+            },
+            "width": 156,
             "renderType": "tag",
             "dictCode": "member_status"
           },
           {
-            "field": "created_at",
-            "width": 200,
-            "valueType": "datetime"
+            "field": "personnel_linked",
+            "label": {
+              "zh-CN": "人员关联",
+              "en-US": "Personnel link"
+            },
+            "cellRenderer": "account_personnel_status",
+            "width": 180
           },
           {
-            "field": "join_date",
-            "width": 128
-          },
-          {
-            "field": "leave_date",
-            "width": 128
+            "field": "account_mobile_masked",
+            "label": {
+              "zh-CN": "账号手机号",
+              "en-US": "Account phone number"
+            },
+            "cellRenderer": "account_mobile",
+            "width": 180
           }
         ],
         "selection": {
@@ -1273,6 +1282,19 @@
           }
         ],
         "rowActions": [
+          {
+            "code": "view_account",
+            "icon": "ArrowRight",
+            "inline": true,
+            "label": {
+              "zh-CN": "查看账号",
+              "en-US": "View account"
+            },
+            "action": {
+              "type": "navigate",
+              "to": "/organization/members/{pid}"
+            }
+          },
           {
             "code": "approve",
             "permissionCode": "model.tenant_member.approve",

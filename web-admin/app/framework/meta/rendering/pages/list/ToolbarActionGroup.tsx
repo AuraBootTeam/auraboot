@@ -10,6 +10,7 @@
  */
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { resolveIcon } from '~/utils/icon-resolver';
 import type { ButtonConfig } from '~/framework/meta/schemas/types';
 import type { ToolbarActionConfig } from '~/framework/smart/types/savedView';
 import { cn } from '~/utils/cn';
@@ -252,6 +253,7 @@ export const ToolbarActionGroup: React.FC<ToolbarActionGroupProps> = ({
           onClick={() => onAction(button)}
           className={cn(
             'rounded-card px-4 py-2 text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
+            button.icon && button.showIcon && 'inline-flex items-center gap-1.5',
             button.primary || button.variant === 'primary'
               ? 'bg-accent hover:bg-accent-hover text-white shadow-sm'
               : button.variant === 'danger' || button.danger
@@ -259,6 +261,7 @@ export const ToolbarActionGroup: React.FC<ToolbarActionGroupProps> = ({
                 : 'border-border bg-panel text-text-2 hover:bg-hover border',
           )}
         >
+          {button.icon && button.showIcon && <span aria-hidden>{resolveIcon(button.icon, '', 16)}</span>}
           {resolveLabel(button)}
         </button>
       ))}

@@ -1,6 +1,6 @@
 {
   "pageKey": "ab_team_list",
-  "name:zh-CN": "团队管理",
+  "name:zh-CN": "群组管理",
   "name:en": "Team Management",
   "modelCode": "ab_team",
   "description": "DSL-driven team list backed by the platform ab_team table",
@@ -57,7 +57,7 @@
           "variant": "primary",
           "icon": "Plus",
           "label": {
-            "zh-CN": "新建团队",
+            "zh-CN": "新建群组",
             "en": "Create Team"
           },
           "action": {
@@ -75,11 +75,11 @@
         {
           "field": "name",
           "placeholder": {
-            "zh-CN": "例如：华东销售团队",
+            "zh-CN": "例如：华东销售群组",
             "en": "e.g. East region sales"
           },
           "helpText": {
-            "zh-CN": "按团队名称查找；无结果时可清空筛选。",
+            "zh-CN": "按群组名称查找；无结果时可清空筛选。",
             "en": "Find a team by name; clear filters if no results."
           }
         },
@@ -90,18 +90,18 @@
             "en": "e.g. east_sales"
           },
           "helpText": {
-            "zh-CN": "按团队业务编码查找。",
+            "zh-CN": "按群组业务编码查找。",
             "en": "Find a team by its business code."
           }
         },
         {
           "field": "status",
           "placeholder": {
-            "zh-CN": "请选择团队状态",
+            "zh-CN": "请选择群组状态",
             "en": "Select team status"
           },
           "helpText": {
-            "zh-CN": "查看启用或停用团队；全部状态可清空此条件。",
+            "zh-CN": "查看启用或停用群组；全部状态可清空此条件。",
             "en": "Filter active or inactive teams; clear this filter to see all statuses."
           },
           "dictCode": "org_team_status"
@@ -120,7 +120,7 @@
         {
           "field": "name",
           "label": {
-            "zh-CN": "团队名称",
+            "zh-CN": "群组名称",
             "en": "Team"
           },
           "width": 220,
@@ -129,7 +129,7 @@
         {
           "field": "code",
           "label": {
-            "zh-CN": "团队编码",
+            "zh-CN": "群组编码",
             "en": "Code"
           },
           "width": 160
@@ -204,7 +204,7 @@
                 "en": "Delete"
               },
               "confirm": {
-                "zh-CN": "确认删除该团队？",
+                "zh-CN": "确认删除该群组？",
                 "en-US": "Delete this team?"
               },
               "action": {
@@ -217,18 +217,18 @@
       ],
       "empty": {
         "title": {
-          "zh-CN": "没有符合条件的团队",
+          "zh-CN": "没有符合条件的群组",
           "en": "No matching teams"
         },
         "description": {
-          "zh-CN": "请清空或调整筛选条件；如需新增团队，请联系团队管理员。",
+          "zh-CN": "请清空或调整筛选条件；如需新增群组，请联系群组管理员。",
           "en": "Clear or adjust the filters. Contact a team administrator to create a team."
         }
       }
     }
   ],
   "title": {
-    "zh-CN": "团队管理",
+    "zh-CN": "群组管理",
     "en": "Team Management"
   }
 }
