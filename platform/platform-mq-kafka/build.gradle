@@ -49,11 +49,11 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot:4.1.2'
     testImplementation 'org.springframework.boot:spring-boot-health:4.1.2'
     testImplementation 'org.slf4j:slf4j-api:2.0.20'
-    testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
-    testRuntimeOnly 'org.postgresql:postgresql:42.7.14'
-    testImplementation 'org.mockito:mockito-core:5.24.0'
-    testImplementation 'org.mockito:mockito-junit-jupiter:5.24.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.1.3'
+    testRuntimeOnly 'org.postgresql:postgresql:42.7.15'
+    testImplementation 'org.mockito:mockito-core:5.25.0'
+    testImplementation 'org.mockito:mockito-junit-jupiter:5.25.0'
 
     // TestContainers Kafka — integration test (may be @Disabled when Docker not available)
     testImplementation 'org.testcontainers:testcontainers:1.21.4'
