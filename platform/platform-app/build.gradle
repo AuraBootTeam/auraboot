@@ -70,6 +70,12 @@ dependencies {
     runtimeOnly project(':platform-storage-s3')
     runtimeOnly project(':platform-storage-oss')
     runtimeOnly project(':platform-storage-cos')
+    // These nodes already belong to the application runtime locks and qualified base image.
+    // Anchor them here: optional transitive XML metadata differs between resolution environments.
+    runtimeOnly 'jaxen:jaxen:2.0.6'
+    runtimeOnly 'net.java.dev.msv:xsdlib:2013.6.1'
+    runtimeOnly 'relaxngDatatype:relaxngDatatype:20020414'
+
     // Preserve the existing explicit scheduler opt-in for this compatibility slice.
     if (providers.gradleProperty('withSchedulerXxl').isPresent()) {
         runtimeOnly project(':platform-scheduler-xxl')
@@ -183,6 +189,9 @@ apply from: rootProject.file('gradle/platform-testing.gradle')
 apply from: rootProject.file('gradle/platform-app-test-dependencies.gradle')
 
 tasks.withType(Test).configureEach {
+    // These application tests validate HTTP behavior on workers with bounded RLIMIT_MEMLOCK.
+    // Reactor Netty's portable selector avoids host-dependent io_uring ring allocations.
+    systemProperty 'reactor.netty.native', 'false'
     // Bound framework/static test state over the complete application suite.
     // Gradle preserves every class/result and disposes each completed worker;
     // maxParallelForks and the original admitted heap remain unchanged.

@@ -205,6 +205,25 @@
           ]
         }
       }
+    },
+    "V20261129160000__installed_original_compensation.sql": {
+      "sha256": "2ef5b88db33c8abc77bc85820513c6594038e2130d897b15fb74e74263c25064",
+      "tables": {
+        "ab_installed_original_compensation": {
+          "scope": "internal-receipt",
+          "exemptMissingColumns": [
+            "created_by",
+            "updated_by",
+            "pid"
+          ],
+          "reason": "Host-only compensation reservation keyed by the generated file_pid, with tenant, installation, business root and physical transaction ownership. This independent storage receipt is not a public editable business entity and has no human creator/updater lifecycle.",
+          "evidence": [
+            "platform/src/main/java/com/auraboot/framework/file/service/InstalledOriginalCompensation.java",
+            "platform/src/main/java/com/auraboot/framework/file/service/InstalledOriginalCompensationState.java",
+            "platform/src/test/java/com/auraboot/framework/file/service/InstalledOriginalCompensationPostgresIT.java"
+          ]
+        }
+      }
     }
   }
 }

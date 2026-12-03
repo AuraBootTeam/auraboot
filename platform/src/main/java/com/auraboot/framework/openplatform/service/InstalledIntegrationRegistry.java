@@ -156,5 +156,58 @@ public class InstalledIntegrationRegistry {
         return addition;
     }
 
+    public List<ExternalEventIngressExtension.CompletedReadEvolution> completedReceiptReadEvolution(Registration current,String expectedArtifact) {
+        var matches=new ArrayList<ExternalEventIngressExtension>();
+        for(var extension:plugins.getExtensionsOfType(ExternalEventIngressExtension.class)) {
+            if(!current.sourceCode().equals(extension.registration().sourceCode()))continue;
+            var artifact=plugins.observeLoadedArtifact(extension.getClass()).orElseThrow(InstalledIntegrationRegistry::denied);
+            if(!current.equals(extension.registration()) || !current.providerPluginId().equals(artifact.pluginId())
+                    || !Objects.equals(expectedArtifact,artifact.digest()))throw denied();
+            matches.add(extension);
+        }
+        if(matches.size()!=1)throw denied();
+        var extension=matches.getFirst();var steps=extension.completedReceiptReadEvolution();
+        if(steps==null || steps.size()>4 || steps.stream().anyMatch(Objects::isNull))throw denied();
+        for(var step:steps)if(step.originalResultContract()!=null
+                && !extension.originalResultContract().map(contract -> contract.id().equals(step.originalResultContract())).orElse(false))throw denied();
+        return List.copyOf(steps);
+    }
+
+    public Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract> originalResultContract(String source) {
+        var current = registration(source);
+        return current.isEmpty() ? Optional.empty() : originalResultContract(current.get().getKey(),current.get().getValue());
+    }
+
+    public Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract> originalResultContract(
+            Registration current, String expectedArtifact) {
+        var matches = new ArrayList<ExternalEventIngressExtension>();
+        for (var extension : plugins.getExtensionsOfType(ExternalEventIngressExtension.class)) {
+            var declared = Objects.requireNonNull(extension.registration());
+            if (!current.sourceCode().equals(declared.sourceCode())) continue;
+            var artifact = plugins.observeLoadedArtifact(extension.getClass()).orElseThrow(InstalledIntegrationRegistry::denied);
+            if (!current.equals(declared) || !current.providerPluginId().equals(artifact.pluginId())
+                    || !Objects.equals(expectedArtifact,artifact.digest())) throw denied();
+            matches.add(extension);
+        }
+        if (matches.size() != 1) throw denied();
+        return Objects.requireNonNull(matches.getFirst().originalResultContract());
+    }
+
+    public Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalInput.Contract> originalSubmissionContract(String source) {
+        var current=registration(source);
+        if(current.isEmpty())return Optional.empty();
+        var matches=plugins.getExtensionsOfType(ExternalEventIngressExtension.class).stream()
+                .filter(extension->source.equals(extension.registration().sourceCode())).toList();
+        if(matches.size()!=1 || !current.get().getKey().equals(matches.getFirst().registration()))throw denied();
+        var provider=matches.getFirst();
+        var artifact=plugins.observeLoadedArtifact(provider.getClass()).orElseThrow(InstalledIntegrationRegistry::denied);
+        if(!artifact.digest().equals(current.get().getValue()) || !artifact.pluginId().equals(current.get().getKey().providerPluginId()))throw denied();
+        if(!(provider instanceof com.auraboot.framework.plugin.extension.CommandHandlerExtension handler)
+                || !handler.supports(current.get().getKey().processCommand()))return Optional.empty();
+        var input=Objects.requireNonNull(handler.installedOriginalInputContract());
+        if(input.isPresent() && handler.installedOriginalWriteContract().isEmpty())throw denied();
+        return input;
+    }
+
     private static SecurityException denied() { return new SecurityException("Installed integration provider denied"); }
 }

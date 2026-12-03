@@ -85,6 +85,37 @@ public interface CommandHandlerExtension extends ExtensionPoint {
             String operation, String modelCode, String recordId, Map<String,Object> record,
             boolean createdInInvocation) {}
 
+    /** Default-off access to this rooted process's original persisted request facts. */
+    default boolean authorizeInstalledRequestData(InstalledRequestDataAuthorizationContext context) { return false; }
+    record InstalledRequestDataAuthorizationContext(TargetAuthorizationContext root,
+            com.auraboot.framework.plugin.extension.integration.InstalledIntegrationBinding binding) { }
+
+    /** Dedicated new-original writes. Existing handlers cannot opt into generated machine files. */
+    default java.util.Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.Contract> installedOriginalWriteContract() {
+        return java.util.Optional.empty();
+    }
+    /** Input originals require a separate explicit process contract. */
+    default java.util.Optional<com.auraboot.framework.plugin.extension.integration.InstalledOriginalInput.Contract> installedOriginalInputContract() {
+        return java.util.Optional.empty();
+    }
+    default boolean authorizeInstalledOriginalWrite(InstalledOriginalWriteAuthorizationContext context) { return false; }
+    record InstalledOriginalWriteAuthorizationContext(TargetAuthorizationContext root,
+            com.auraboot.framework.plugin.extension.integration.InstalledIntegrationBinding binding,
+            com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.Original original,
+            Map<String,Object> values) { }
+
+    /** Installed handlers must authorize every retained file relation; older handlers deny. */
+    default boolean authorizeInstalledFileRead(InstalledFileReadAuthorizationContext context) {
+        return false;
+    }
+
+    /** Host-loaded file relation and current machine-scoped records, never caller authority flags. */
+    record InstalledFileReadAuthorizationContext(String commandType, String modelCode,
+            Map<String,Object> payload,
+            com.auraboot.framework.plugin.extension.integration.InstalledIntegrationBinding binding,
+            String filePid, String relatedModelCode, String relatedRecordPid, String fieldCode,
+            Map<String,Object> record, RecordReadAccessor records) {}
+
     /**
      * Get the command type this handler processes.
      * Format: "namespace:command-name" (e.g., "billing:generate-invoice")

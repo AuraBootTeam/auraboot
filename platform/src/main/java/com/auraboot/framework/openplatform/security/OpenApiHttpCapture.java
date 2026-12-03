@@ -64,9 +64,13 @@ public final class OpenApiHttpCapture {
                 request.getContentType(), requestJson));
         if (request.getContentAsByteArray().length == 0 && request.getContentLengthLong() > 0)
             root.set("request", mapper.createObjectNode().put("state", "not_captured").put("reason", "request_body_not_read"));
-        root.set("response", completed ? body(response.bytes.toByteArray(), response.count > LIMIT,
-                response.getContentType(), parse(response.bytes.toByteArray()))
-                : mapper.createObjectNode().put("state", "not_captured").put("reason", "incomplete_response"));
+        String disposition = response.getHeader("Content-Disposition");
+        boolean original = disposition != null && disposition.split(";", 2)[0].strip().equalsIgnoreCase("attachment");
+        root.set("response", !completed
+                ? mapper.createObjectNode().put("state", "not_captured").put("reason", "incomplete_response")
+                : original ? mapper.createObjectNode().put("state", "not_captured").put("reason", "retained_original_attachment")
+                : body(response.bytes.toByteArray(), response.count > LIMIT,
+                        response.getContentType(), parse(response.bytes.toByteArray())));
         String requestState = root.path("request").path("state").asText();
         if ((requestState.equals("truncated") || requestState.equals("not_captured"))
                 && !root.path("request").path("reason").asText().equals("request_body_not_read")
@@ -170,6 +174,7 @@ public final class OpenApiHttpCapture {
                         if (capture > 0) bytes.write(b, off, capture); count += len;
                     }
                     @Override public void flush() throws IOException { delegate.flush(); }
+                    @Override public void close() throws IOException { delegate.close(); }
                 };
             }
             return output;

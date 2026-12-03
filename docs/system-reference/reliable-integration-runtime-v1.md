@@ -2,7 +2,7 @@
 type: system-reference
 status: active
 created: 2026-08-23
-updated: 2026-11-12
+updated: 2026-11-29
 ---
 
 # Reliable Integration Runtime v1
@@ -306,6 +306,108 @@ The compatibility path may query the original result or return the original acce
 reruns processing or migrates accepting, accepted, failed or malformed receipts. A read repair is not
 authorization to rewrite historical data, and its actual native receipt replay requires separate evidence.
 
+## Installed retained original file reads
+
+Installed commands remove the general `FileAccessor`. A command may explicitly opt in with
+`handlerParams.installedFileReadAuthorization: true` and implement
+`CommandHandlerExtension.authorizeInstalledFileRead`. The conservative default denies every
+relation. This is a read capability for finalized, retention-locked business originals, and does
+not grant upload, attachment changes, retention mutations, deletion, or access to human intrinsic
+publication artifacts. The boolean must exist in the verified server command configuration;
+payloads and installation bindings cannot activate it.
+
+The bridge requires the managed machine required-reference scope, verified command and handler,
+installation identity, original thread, and the handler's declared JDBC read isolation. It is bound
+to the original synchronized connection holders and transaction synchronization lifetime. An
+independent/replaced transaction, a replaced machine scope, another invocation, or the end of the
+handler invalidates the accessor and closes its still-open streams. At most 64 streams may remain
+open concurrently; rejected opens are closed, and one close failure does not skip other streams.
+Read, bulk read, skip and stream
+transfer entry points retain that lifetime check and recheck every previously authorized relation
+purpose before each operation. Relation facts stay in the same repeatable-read snapshot; a business
+lease clock may expire while the file is open. Closing an escaped stream remains possible.
+Result queries may receive the same guarded read capability without acquiring a writer context.
+Their data accessor remains read-only.
+
+For each describe/open/relationship check, Core requires an exact public file PID, current tenant,
+active finalized retained file, and between one and 256 unique current file relations. Every
+relation must name an active current tenant record whose exact scalar field contains that PID.
+The field must be readable in the existing finite `installedMachineData` contract; the contract
+must also expose the record PID and tenant needed for validation. Current record reads use the
+host model's deletion semantics: hard-delete dynamic models have no soft-delete column; when a
+`deleted_flag` marker is exposed it must be exactly `false`. File and file-relation entities
+always require their physical deletion markers to be `false`. The handler
+must authorize **all** relations through the new callback before any file bytes or metadata are
+returned. A readable sibling, ownership, or one permitted relation cannot override a denied one.
+Storage paths and internal numeric file IDs are never accepted.
+
+The callback receives authenticated binding/command identity, business input, and host-loaded
+relation facts plus the current machine-scoped record reader. Business handlers must resolve and
+validate their exact input lineage and current purpose authorization; caller authorization flags
+are not proof. This host bridge does not itself validate source provenance, input locks, build
+leases, or deployment qualification. Consumers keep their original byte/digest/relationship
+validators and must provide real-stack happy-path and denial evidence for their actual purpose.
+
+## Completed delivery read evolution
+
+`completedReceiptReadEvolution()` defaults to an empty list. The exact current provider may declare
+at most four ordered configuration evolutions, newest first. Each removes only explicitly named
+fields from existing finite read arrays in the accept/process/result commands, or the exact current
+provider's newly added result-original contract flag. Empty/replaced read grants, arbitrary settings,
+write grants, permissions, handlers and bindings cannot be removed by this contract. The host
+reconstructs only the ordered historical prefixes, not combinations of possible removals, and
+checks their full registration/command fingerprints. Discovery pins the current registration,
+provider plugin and loaded artifact digest.
+
+Only a receipt whose delivery state is `completed` and whose request PID is valid can use these
+predecessors for a current result query or idempotent replay. Current installation grants, binding
+identity and the returned root still apply. A completed delivery is not proof of a completed build:
+the result query reads the current business state. The host neither rewrites historical receipts nor
+reexecutes accept/process commands. Unfinished delivery requires the separate explicit recovery
+protocol; read compatibility never migrates an accepted request.
+
+Original byte output requires the current command configuration and exact current provider digest.
+A historical completed-query predecessor cannot authorize a newly introduced binary capability.
+
+## Explicit installed original responses
+
+A provider defaults to no binary result surface. Its optional `originalResultContract()` declares
+one versioned contract, an exact bounded selector-key/type map (public PID or stable name), and an
+original size budget no larger than 1 GiB. The registry verifies the same current registration,
+provider plugin and loaded artifact digest. Only that source's exact GET route is published:
+`/api/open/v1/event-sources/{source}/events/{externalEventId}/originals/{contractId}`.
+It retains the source's installation scope. Duplicate selector values, unknown keys, arbitrary file
+identities/paths/URLs, ranges and undeclared contracts do not select a file.
+
+The service revalidates the current installation/grant, persisted receipt, binding, provider and
+current command fingerprints (without completed-query predecessor compatibility), then executes the original result command to prove the exact receipt root
+before any response bytes. Within the same repeatable-read transaction it runs that current
+result query with a host-owned `InstalledOriginalTransfer` capability. Its command must declare
+`handlerParams.installedOriginalResultContract` equal to the provider's current contract ID and
+retain the existing installed file-reader opt-in and finite fields. The binary request is an
+immutable server invocation fact; it does not broaden the ordinary result payload or process
+target contract. A plugin receives only typed request facts and `write(Original)`, never a servlet,
+output stream, arbitrary sink or escaped input stream. It must resolve the requested original from
+its frozen business root under its live purpose/lease. The descriptor's record PID must equal the
+receipt root; current exact metadata and the existing all-relations file authorization still apply.
+
+Copying runs inside the handler/file-purpose lexical scope with fixed 64 KiB buffers, enforcing
+exact length and raw SHA-256. Truncation, trailing bytes, digest mismatch, purpose expiry, callback
+denial and client failure close the source stream. The final block (at most 64 KiB) stays in
+host-owned memory until all command/result/root checks succeed and the transaction commits.
+Only the synchronous `afterCommit` callback emits and flushes that block; rollback or an earlier
+failure discards and zeroes it. No open stream or read capability survives HandlerPhase. This
+prevents a later rejection from leaving a falsely complete `Content-Length` body.
+
+The host controls attachment filename, content type, exact `Content-Length`, `Content-Digest` and
+`Cache-Control: no-store`. A failure before commitment resets headers for the normal error
+boundary. Once committed, the response is closed as a failed/truncated transfer, logged and marked
+`transferStatus: failed` in the business audit; JSON cannot replace partial binary content. Attachment responses never become audit body copies, including JSON originals; only their bounded metadata/status is persisted. Clients
+must reject a short/wrong-digest body and independently validate the business format/Git identity.
+The generic response is transport and scoped authorization, not repository-origin authority,
+compatibility, build, deployment or full-product qualification. Explicit predecessor receipt rules
+remain in effect; this capability does not migrate old unfinished work or relax configuration hashes.
+
 ## Managed installation binding lookup
 
 An installed provider may choose `handlerParams.installedIntegration.bindingLookup`
@@ -393,3 +495,152 @@ migration checks that exact successful ledger entry and preserves the existing
 table and audit rows. Use the existing reviewed-history process for unapplied
 migrations that precede the copy's installed tip. Keep Flyway validation enabled
 and use the ordinary main-line payload for fresh installs and current main upgrades.
+
+
+## Installed generated original writer (default off)
+
+`handlerParams.installedOriginalWriteContract` may name the exact contract returned by
+`CommandHandlerExtension.installedOriginalWriteContract()`. Existing handlers return no contract
+and deny `authorizeInstalledOriginalWrite`. Payloads cannot enable the capability. This is a
+Java SPI for a verified, rooted **process** invocation; it adds no HTTP upload endpoint, scheduler,
+worker, source-origin attestation, build completion or deployment authority.
+
+`InstalledOriginalWriter` consumes and closes one bounded input stream and returns public record/file
+identities with the original SHA-256 and size. Its contract declares one model, distinct file/digest/size
+fields, the exact set of scalar metadata fields, a per-original limit of at most 1 GiB, and at most
+16 fresh output records per invocation, with distinct physical-original keys. System identities and existing file references cannot be supplied.
+`storeShared` consumes one new original and creates a bounded ordered set of fresh records sharing
+that host-created file PID. All records use the same declared model/file/digest/size contract, with
+distinct complete scalar metadata. Every record purpose is checked before I/O and again at each
+mutation boundary; no caller can add an alias to an existing file. The record budget is shared with
+ordinary `store` calls, and actual iteration is bounded even for a caller-defined list. A failed
+record or relation marks the original physical transaction for rollback. Older host implementations
+deny multi-record calls through the default SPI method and close their unconsumed input.
+The host preloads at most 64 KiB into memory for existing header/content validation, then reserves the
+private storage key durably before consuming the remaining source. It creates no disk spool. Originals
+within that prefix are length/SHA-checked before storage; larger originals are streamed once into the
+reserved private key. Before publishing file metadata, the host requires the provider to consume the
+exact declared length/SHA and verifies original EOF, including providers that read only the advertised
+length. Extra/truncated bytes, zero progress and premature close fail with no file/record publication.
+The outer writer closes its source once on success or failure. It does not expose storage paths or
+materialize large originals as `byte[]`. Suggested names and media types remain strictly bounded. The verified
+writer contract admits generated-original size; ordinary HTTP multipart size limits remain unchanged.
+Both paths keep the existing filename/content-type validation.
+
+The writer requires the verified installation, original handler, machine required-reference scope,
+thread, rooted command permit and original synchronized writable physical connection holders.
+The declared and physical isolation must be REPEATABLE_READ or SERIALIZABLE; READ_COMMITTED cannot
+borrow snapshot root facts.
+Impersonation, read-only/query invocations, replaced transactions and escaped capabilities deny.
+Root facts share one physical repeatable-read frame and refresh at prefix validation, storage, record-create and
+relation boundaries. Before and after input/storage operations it invokes the handler's current original-write purpose
+against the server-loaded root. Business handlers must bind that purpose to their precise live lease,
+frozen inputs/output declaration and final CAS; the host does not infer these facts from metadata.
+
+The host alone persists a new tenant-owned file with the installation actor (`created_by=0`) and
+retention lock, creates the related record through the existing installed machine model/field grants,
+verifies its returned native identity/owner/fields, and links only this fresh file to this fresh record.
+This witness is separate from ordinary human attachment creation. `InstalledFileReadAccessor` remains
+read-only and `CommandTargetFileAccessorFactory` still excludes installed-machine invocations.
+
+Before provider I/O, the host independently commits the durable reservation described below and
+registers the completion hook. Recovery reads the physical PostgreSQL outcome: only an aborted owner
+with no file references may reclaim the new private key. Unknown outcomes preserve the reservation;
+provider cleanup failures remain pending. Recovery is no longer dependent on a log-only hook.
+A crash before reservation has only bounded process memory to discard; the former unjournaled disk
+spool has been removed. Once provider I/O starts, its durable reservation survives a lost completion
+hook. Failure marks only the same thread's still-bound original physical connection holders while
+the captured synchronization lifetime remains active. Expired capabilities, replacement holders and
+later unrelated transactions are not marked. This storage contract still requires real business
+terminal-CAS and full output-set qualification before a whole-journey zero-orphan claim. No global pruning, background retry or age-based deletion is introduced.
+
+Component contracts and filesystem compensation have targeted evidence in the existing Orbit/BOM
+journey report. Real installed HTTP/multipart intake, PostgreSQL terminal-CAS compensation, business
+output-set registration and the current Jenkins build are separate, still-required qualifications.
+The existing Orbit build accept-phase legacy writes cannot opt into this rooted process capability:
+completion has moved to its authenticated durable process boundary, but business intake/output-set
+and terminal-CAS qualification must precede enabling the writer. Do not weaken its root checks.
+
+
+## Installed persisted process input (default off)
+
+`handlerParams.installedRequestDataAuthorization: true` opts a process command into
+`InstalledIntegrationRequestData`. The host freezes the original persisted envelope only after
+installed receipt/envelope verification. It retains the command's exact `{requestPid}` payload and
+root target; event metadata, query results and accept payloads do not gain this capability.
+An absent or false policy leaves it unavailable, and payload fields cannot enable it.
+
+The lexical reader requires the verified rooted process, original handler, installation actor,
+managed machine required-reference scope and original synchronized physical transaction.
+Every read reloads the tenant-owned root and asks `authorizeInstalledRequestData`; existing
+handlers deny by default. Identity changes, queries, unrooted accept commands, missing originals,
+foreign roots and escaped readers deny. Returned data is deeply immutable and carries no authority.
+Business handlers must validate the exact original input, current worker/lease and permitted action.
+This read capability does not confer file creation, related writes or a new upload endpoint.
+
+A completed-read evolution can declare only the process read settings
+`installedRequestDataAuthorization` and `installedFileReadAuthorization`. Historical fingerprint
+derivation removes each only when its current value is boolean true. It may remove explicitly
+named process-only read models together with their exact targetModels entries only when those
+model grants contain solely a nonempty valid read array. Existing fields use exact read-field
+additions. Create/update/delete grants, unrelated targets, unknown settings, write contracts and
+bindings remain fingerprinted; the existing bounded predecessor chain is unchanged.
+
+The service dispatch contract preserves `{requestPid}` while passing the verified original input.
+Disconnecting the envelope from this dispatch is rejected by the focused service test. These
+collaborator contracts are separate from target-runtime HTTP/PostgreSQL business qualification.
+
+
+## Durable compensation contract for installed originals
+
+Generated originals require a durable reservation before any provider upload. Each reservation binds
+one host-created file PID and its private `installed-original-<filePid>` storage key to the tenant,
+installation, business root, contract/output key, expected size/SHA, physical PostgreSQL transaction
+ID, cluster system identifier, database OID, provider type and qualified storage namespace.
+Ordinary upload keys cannot enter this namespace. Reservation and relation-witness updates commit
+independently of the producing snapshot transaction; they do not reference uncommitted rows by FK.
+A missing reservation service, database permission or qualified namespace denies before upload.
+
+Recovery is an explicit bounded operation, with no startup repair, timer, scheduler or retry loop.
+Jenkins remains the external scheduling authority. It rechecks the original cluster/database and
+storage namespace, then uses PostgreSQL `pg_xact_status(xid8)` rather than age, connection loss or
+a caller's claimed transaction outcome. In-progress/prepared and unknown/discarded outcomes retain
+the reservation. A committed transaction is never a storage deletion candidate. Its exact retained
+file and every declared relation witness must match before the reservation is acknowledged as retained; mismatches
+remain visible for review. Only an aborted owner transaction with no file identity/key references
+may reclaim its newly allocated key. Provider deletion failure leaves durable pending work.
+Migration `V20261129220000` adds an ordered bounded JSON witness set and backfills existing
+single-relation reservations. The original three witness columns retain the first relation for
+compatibility and must agree with that set. Duplicate/oversized witnesses deny; missing, malformed
+or mismatched committed witnesses require review and never permit deletion. The frozen earlier
+reservation migration is unchanged. A shared original still has one reservation, transaction owner,
+private storage key and physical upload; all its relations are checked after commit, while rollback
+reclaims the one physical object only after file references are absent.
+The journal retains terminal outcomes and forbids key reuse. Concurrent recovery must serialize
+per reservation, and provider/DB identity drift must not redirect deletion to another resource.
+
+The normal after-completion hook requests the same durable recovery; losing that hook does not
+lose the reservation. This contract must be qualified with real PostgreSQL commit/rollback,
+connection-loss recovery, unknown outcome preservation, namespace mismatch, cleanup failure and
+concurrent reconciliation. It is separate from machine HTTP intake and business output-set/CAS
+qualification. Current implementation and evidence status remain in the paired Orbit report.
+
+Reference: https://www.postgresql.org/docs/17/functions-info.html (transaction ID/status functions).
+
+The local provider qualifies an existing nonsymlink physical root using its path and directory file
+identity. Recovery only unlinks the exact private key and never prunes directories. On systems offering
+`SecureDirectoryStream`, deletion is relative to the verified directory handle. Other systems verify
+namespace identity before and after deletion and require the lifecycle to prevent root rebinding
+during the operation; this does not claim atomic protection against privileged OS renames. Providers
+without an explicit namespace/deletion contract reject generated-original admission while ordinary
+upload behavior stays available. No public recovery endpoint or Jenkins maintenance adapter is
+provided by this internal service. Linux-specific qualification and actual business output-set/terminal-CAS
+recovery remain requirements before the original writer can be enabled for business completion.
+
+### Installed original submission
+
+An installed provider can declare an input contract on its registered process handler. The current published process command must declare the same `installedOriginalInputContract` and its separately approved `installedOriginalWriteContract`. The access token uses the installed source's scope. The generic JSON acceptance endpoint rejects submissions for an input-enabled process.
+
+Send a POST with `Content-Type: application/octet-stream` to `/api/open/v1/event-sources/{source}/original-submissions/{contract}`. The body begins with a four-byte big-endian length and an exact UTF-8 installed event envelope of at most 64 KiB. It continues with the concatenated whole originals in the order declared by `data.originals`. Each entry supplies `key`, `filename`, `mediaType`, `sizeBytes` and `sha256`. The Idempotency-Key must equal the event id. An unchanged replay supplies the same envelope and whole originals.
+
+After authenticated acceptance, the host verifies the exact original set, lengths and digests in bounded blocks. The process can reopen approved originals through `InstalledOriginalInput` during the transaction. Acceptance, processing, business result and completion receipt share the existing synchronous transaction. The temporary files are removed on normal completion and handled failures. Durable file creation and compensation remain the responsibility of the installed original writer. Recovery of temporary input directories after abrupt host termination requires a separate host reconciliation path.

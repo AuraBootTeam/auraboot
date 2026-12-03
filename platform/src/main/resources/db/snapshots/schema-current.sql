@@ -11150,6 +11150,49 @@ ALTER TABLE public.ab_installed_integration_recovery ALTER COLUMN id ADD GENERAT
 
 
 --
+-- Name: ab_installed_original_compensation; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_installed_original_compensation (
+    file_pid character varying(26) NOT NULL,
+    tenant_id bigint NOT NULL,
+    installation_pid character varying(100) NOT NULL,
+    root_model character varying(100) NOT NULL,
+    root_pid character varying(100) NOT NULL,
+    contract_id character varying(110) NOT NULL,
+    output_key character varying(64) NOT NULL,
+    owner_xid xid8 NOT NULL,
+    cluster_id character varying(20) NOT NULL,
+    database_oid oid NOT NULL,
+    storage_type character varying(24) NOT NULL,
+    storage_namespace character(64) NOT NULL,
+    storage_key character varying(64) NOT NULL,
+    expected_sha256 character varying(71) NOT NULL,
+    expected_size bigint NOT NULL,
+    relation_model character varying(100),
+    relation_record character varying(100),
+    relation_field character varying(100),
+    state character varying(16) DEFAULT 'pending'::character varying NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_result character varying(64),
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    relation_witnesses jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT ab_installed_original_compensation_attempts_check CHECK ((attempts >= 0)),
+    CONSTRAINT ab_installed_original_compensation_check CHECK (((storage_key)::text = ('installed-original-'::text || (file_pid)::text))),
+    CONSTRAINT ab_installed_original_compensation_check1 CHECK ((((relation_model IS NULL) AND (relation_record IS NULL) AND (relation_field IS NULL)) OR ((relation_model IS NOT NULL) AND (relation_record IS NOT NULL) AND (relation_field IS NOT NULL)))),
+    CONSTRAINT ab_installed_original_compensation_cluster_id_check CHECK (((cluster_id)::text ~ '^[1-9][0-9]{0,19}$'::text)),
+    CONSTRAINT ab_installed_original_compensation_expected_sha256_check CHECK (((expected_sha256)::text ~ '^sha256:[a-f0-9]{64}$'::text)),
+    CONSTRAINT ab_installed_original_compensation_expected_size_check CHECK (((expected_size >= 1) AND (expected_size <= 1073741824))),
+    CONSTRAINT ab_installed_original_compensation_file_pid_check CHECK (((file_pid)::text ~ '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'::text)),
+    CONSTRAINT ab_installed_original_compensation_state_check CHECK (((state)::text = ANY ((ARRAY['pending'::character varying, 'retained'::character varying, 'reclaimed'::character varying, 'review'::character varying])::text[]))),
+    CONSTRAINT ab_installed_original_compensation_storage_namespace_check CHECK ((storage_namespace ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT ab_installed_original_compensation_tenant_id_check CHECK ((tenant_id > 0)),
+    CONSTRAINT installed_original_relation_witnesses_bounded CHECK (((jsonb_typeof(relation_witnesses) = 'array'::text) AND (jsonb_array_length(relation_witnesses) <= 16)))
+);
+
+
+--
 -- Name: ab_integration_dead_letter; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -23024,6 +23067,22 @@ ALTER TABLE ONLY public.ab_installed_integration_recovery
 
 
 --
+-- Name: ab_installed_original_compensation ab_installed_original_compens_storage_namespace_storage_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_installed_original_compensation
+    ADD CONSTRAINT ab_installed_original_compens_storage_namespace_storage_key_key UNIQUE (storage_namespace, storage_key);
+
+
+--
+-- Name: ab_installed_original_compensation ab_installed_original_compensation_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_installed_original_compensation
+    ADD CONSTRAINT ab_installed_original_compensation_pkey PRIMARY KEY (file_pid);
+
+
+--
 -- Name: ab_integration_dead_letter ab_integration_dead_letter_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -29713,6 +29772,13 @@ CREATE INDEX idx_inbox_item_user ON public.ab_inbox_item USING btree (tenant_id,
 --
 
 CREATE INDEX idx_installed_integration_recovery_event ON public.ab_installed_integration_recovery USING btree (tenant_id, durable_event_id, requested_at DESC);
+
+
+--
+-- Name: idx_installed_original_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_installed_original_pending ON public.ab_installed_original_compensation USING btree (file_pid) WHERE ((state)::text = 'pending'::text);
 
 
 --

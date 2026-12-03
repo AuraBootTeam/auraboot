@@ -146,6 +146,26 @@ public class ExternalEventIngressService {
                 acceptance == null ? null : acceptance.recordPid(),event.businessRequest(),event.callerIdProvided());
     }
 
+    public InstalledIntegrationService.SynchronousResult submitOriginals(MachinePrincipal principal,String sourceCode,
+            String contractId,String idempotencyKey,java.io.InputStream body) {
+        if(principal==null || sourceCode==null || !SOURCE_CODE.matcher(sourceCode).matches()
+                || installedIntegrations==null || !installedIntegrations.registered(sourceCode)
+                || idempotencyKey==null || !IDEMPOTENCY_KEY.matcher(idempotencyKey).matches())
+            throw new SecurityException("Installed original submission identity required");
+        try {
+            var input=new java.io.DataInputStream(body);
+            int length=input.readInt();
+            if(length<1 || length>65536)throw new InvalidExternalEventException("invalid_event_body");
+            byte[] header=input.readNBytes(length);
+            if(header.length!=length)throw new InvalidExternalEventException("invalid_event_body");
+            String raw=java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(header)).toString();
+            var event=parseInstalled(sourceCode,raw);
+            if(event.businessRequest() || !idempotencyKey.equals(event.id()))
+                throw new InvalidExternalEventException("invalid_idempotency_key");
+            return installedIntegrations.submitOriginals(principal,sourceCode,envelope(principal,sourceCode,event,true),contractId,input);
+        } catch(java.io.IOException failed){throw new InvalidExternalEventException("invalid_event_body");}
+    }
+
     private IntegrationEventEnvelope envelope(MachinePrincipal principal, String sourceCode, ExternalEvent event, boolean installed) {
         String durableEventId = "ext:" + principal.installationPid() + ":"
                 + (installed ? sourceCode+":" : "") + event.id();

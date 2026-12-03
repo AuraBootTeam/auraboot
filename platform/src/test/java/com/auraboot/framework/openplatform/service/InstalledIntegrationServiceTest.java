@@ -130,6 +130,33 @@ class InstalledIntegrationServiceTest {
         verify(receipts, never()).delivery(anyLong(), anyString());
     }
 
+    @Test void originalSubmissionRequiresExplicitContractsAndExactBytesBeforeProcessing() throws Exception {
+        synchronousResults("completed");
+        String inputId="product.submission.v1",writerId="product.output.v1";
+        var input=new com.auraboot.framework.plugin.extension.integration.InstalledOriginalInput.Contract(inputId,Map.of("images",1024L));
+        var writer=new com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.Contract(writerId,
+                "artifact","file_pid","file_digest","file_size",Set.of(),1024,4);
+        var processHandler=handlers.getCommandHandler(process).orElseThrow();
+        when(processHandler.installedOriginalInputContract()).thenReturn(Optional.of(input));
+        when(processHandler.installedOriginalWriteContract()).thenReturn(Optional.of(writer));
+        when(registry.originalSubmissionContract(source)).thenReturn(Optional.of(input));
+        var config=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(metadata.get(process).getExecutionConfig());
+        ((com.fasterxml.jackson.databind.node.ObjectNode)config.path("handlerParams"))
+                .put("installedOriginalInputContract",inputId).put("installedOriginalWriteContract",writerId);
+        metadata.get(process).setExecutionConfig(config.toString());
+        byte[] archive={1,2,3,4};
+        String digest="sha256:"+java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(archive));
+        var envelope=event(Map.of("originals",List.of(Map.of("key","images","filename","images.tar.gz",
+                "mediaType","application/gzip","sizeBytes",archive.length,"sha256",digest))));
+        assertThrows(SecurityException.class,()->service.executeSynchronously(principal,source,envelope));
+        assertThrows(SecurityException.class,()->service.submitOriginals(principal,source,envelope,inputId,
+                new java.io.ByteArrayInputStream(new byte[]{1,2,3,5})));
+        verify(executor,never()).execute(eq(process),any());
+        var completed=service.submitOriginals(principal,source,envelope,inputId,new java.io.ByteArrayInputStream(archive));
+        assertEquals("completed",completed.data().get("state"));
+        verify(executor,times(1)).execute(eq(process),any());
+    }
+
     @Test void synchronousProcessingFailureDoesNotRecordCompletionOrReadAResult() {
         when(executor.execute(eq(process), any())).thenThrow(new IllegalStateException("source read failed"));
         assertThrows(IllegalStateException.class, () -> service.executeSynchronously(principal, source, event()));
@@ -566,6 +593,10 @@ class InstalledIntegrationServiceTest {
         assertEquals("QUERY",query.getValue().getOperationType());
         assertThrows(ExternalEventIngressService.IdempotencyConflictException.class,
                 ()->service.accept(principal,source,event(Map.of("title","different"))));
+        clearInvocations(executor);
+        assertThrows(SecurityException.class,()->service.original(principal,source,"evt-1","test.original.v1",Map.of(),
+                value -> new java.io.ByteArrayOutputStream()));
+        verifyNoInteractions(executor);
     }
     @Test void providerUpgradeNeverMigratesAcceptedOrInvalidTerminalReceipts() {
         service.accept(principal,source,event());var r=acceptedReceipt();upgradeProvider();clearInvocations(executor);
@@ -648,6 +679,55 @@ class InstalledIntegrationServiceTest {
         service.consume(event());var request=ArgumentCaptor.forClass(CommandExecuteRequest.class);verify(executor).execute(eq(process),request.capture());
         assertEquals("request-pid",request.getValue().getTargetRecordPid());assertEquals(Map.of("requestPid","request-pid"),request.getValue().getPayload());
         assertThrows(SecurityException.class,()->service.consume(event(Map.of("title","forged"))));
+    }
+    @Test void processReaderReceivesPersistedBusinessDataWithoutChangingRequestPidCommand() throws Exception {
+        installationActorRegistration();managedLookupConfig();
+        var lookup=mock(InstalledIntegrationBindingLookup.class);service.setBindingLookup(lookup);
+        when(lookup.resolve(any(MachinePrincipal.class),eq(registration.commandOwnerPluginId()),any())).thenReturn(
+                new InstalledIntegrationBindingLookup.Selection(1,Map.of("connectionPid","00000000000000000000000003")));
+        doReturn(CommandExecuteResult.builder().phaseReached("completed").data(Map.of("recordPid","request-pid","state","accepted")).build())
+                .when(executor).execute(eq(accept),any());
+        var definition=metadata.get(process);var root=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(definition.getExecutionConfig());
+        var params=(com.fasterxml.jackson.databind.node.ObjectNode)root.path("handlerParams");params.put("installedRequestDataAuthorization",true);
+        params.putObject("installedMachineData").putObject(model).putArray("read").add("pid").add("tenant_id");
+        definition.setExecutionConfig(root.toString());
+        var handler=handlers.getCommandHandler(process).orElseThrow();
+        when(handler.commandReadIsolation()).thenReturn(com.auraboot.framework.plugin.extension.BusinessResourceAuthorization.ReadIsolation.REPEATABLE_READ);
+        when(handler.authorizeInstalledRequestData(any())).thenReturn(true);
+        var records=mock(com.auraboot.framework.plugin.extension.DataAccessor.class);
+        when(records.getById(model,"request-pid")).thenReturn(Map.of("pid","request-pid","tenant_id",42L,"row_version",1L));
+        service.accept(principal,source,event());stubReceipt(acceptedReceipt());
+        var connection=mock(java.sql.Connection.class);when(connection.getAutoCommit()).thenReturn(false);
+        when(connection.getTransactionIsolation()).thenReturn(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+        var holder=new org.springframework.jdbc.datasource.ConnectionHolder(connection);holder.setSynchronizedWithTransaction(true);
+        Object resource=new Object();
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+        org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(resource,holder);
+        try {
+            when(executor.execute(eq(process),any())).thenAnswer(call->{
+                CommandExecuteRequest request=call.getArgument(1);
+                assertEquals(Map.of("requestPid","request-pid"),request.getPayload());assertEquals("request-pid",request.getTargetRecordPid());
+                InstalledIntegrationExecution.verify(process,42L,definition.getExecutionConfig(),Map.of("installedIntegration",Map.of()));
+                InstalledIntegrationExecution.verifyHandler(process,handler,List.of());
+                var settings=new HashMap<String,Object>();InstalledIntegrationExecution.install(process,42L,settings);
+                settings.put(com.auraboot.framework.plugin.extension.CommandHandlerExtension.DATA_ACCESSOR_KEY,records);
+                settings.put("installedRequestDataAuthorization",true);
+                return MetaContext.runWithCommandPermitPlan("TARGET",1L,model,"request-pid",()->MetaContext.runWithAuthorizedCommandCode(process,()->{
+                    try(var scope=InstalledIntegrationExecution.installRequestReader(settings,handler,model,"request-pid",request.getPayload())) {
+                        var reader=com.auraboot.framework.plugin.extension.integration.InstalledIntegrationRequestData.from(settings);
+                        assertEquals(event().payload(),reader.read());
+                        assertFalse(reader.read().containsKey("requestPid"));
+                        return CommandExecuteResult.builder().phaseReached("completed").data(Map.of("state","completed")).build();
+                    }
+                }));
+            });
+            service.consume(event());verify(receipts).completed(42L,"inst",source,"evt-1","request-pid");
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.unbindResource(resource);
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+            org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(false);
+        }
     }
     @Test void processReceivesOriginalVerifiedEnvelopeButResultHasNoInventedEvent() {
         service.accept(principal,source,event());var receipt=acceptedReceipt();
@@ -889,6 +969,71 @@ class InstalledIntegrationServiceTest {
         stubReceipt(completed);
         params.put("undeclared",true);metadata.get(process).setExecutionConfig(root.toString());
         assertThrows(SecurityException.class,()->service.result(principal,source,"evt-1"));
+    }
+
+    @Test void exactMultiPhaseReadEvolutionReplaysOnlyCompletedReceiptsWithoutGrantingOriginalOutput() throws Exception {
+        for(String code:List.of(accept,process,result))addMachineReadGrant(code,"native_source");
+        service.accept(principal,source,event());var original=acceptedReceipt();
+        for(String code:List.of(accept,process,result)) {
+            var config=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(metadata.get(code).getExecutionConfig());
+            ((com.fasterxml.jackson.databind.node.ArrayNode)config.at("/handlerParams/installedMachineData/native_source/read")).add("source_identity");
+            if(code.equals(result))((com.fasterxml.jackson.databind.node.ObjectNode)config.get("handlerParams")).put("installedOriginalResultContract","test.original.v1");
+            metadata.get(code).setExecutionConfig(config.toString());
+        }
+        when(registry.completedReceiptReadEvolution(eq(registration),anyString())).thenReturn(List.of(
+                new ExternalEventIngressExtension.CompletedReadEvolution(Map.of(),"test.original.v1"),
+                new ExternalEventIngressExtension.CompletedReadEvolution(Map.of(
+                        "accept",Map.of("native_source",Set.of("source_identity")),
+                        "process",Map.of("native_source",Set.of("source_identity")),
+                        "result",Map.of("native_source",Set.of("source_identity"))),null)));
+        when(executor.execute(eq(result),any())).thenReturn(CommandExecuteResult.builder().phaseReached("completed")
+                .data(Map.of("recordPid","request-pid","state","completed")).build());
+        stubReceipt(receiptWith(original,"completed","request-pid",original.bindingSha256(),original.commandSha256()));
+        when(receipts.claim(any())).thenReturn(0);clearInvocations(executor);
+        assertEquals("request-pid",service.result(principal,source,"evt-1").get("recordPid"));
+        assertTrue(service.accept(principal,source,event()).duplicate());
+        verify(executor,never()).execute(eq(accept),any());verify(executor,never()).execute(eq(process),any());
+        clearInvocations(executor);
+        assertThrows(SecurityException.class,()->service.original(principal,source,"evt-1","test.original.v1",Map.of(),
+                value -> new java.io.ByteArrayOutputStream()));
+        verifyNoInteractions(executor);
+        for(String state:List.of("accepting","accepted","failed")) {
+            stubReceipt(receiptWith(original,state,"request-pid",original.bindingSha256(),original.commandSha256()));
+            assertThrows(SecurityException.class,()->service.result(principal,source,"evt-1"),state);
+            assertThrows(SecurityException.class,()->service.accept(principal,source,event()),state);
+            assertThrows(SecurityException.class,()->service.consume(event()),state);
+        }
+        verifyNoInteractions(executor);
+        stubReceipt(receiptWith(original,"completed","request-pid",original.bindingSha256(),original.commandSha256()));
+        for(String code:List.of(accept,process,result)) {
+            String correct=metadata.get(code).getExecutionConfig();
+            var config=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(correct);
+            ((com.fasterxml.jackson.databind.node.ObjectNode)config.get("handlerParams")).put("undeclaredChange",true);
+            metadata.get(code).setExecutionConfig(config.toString());
+            assertThrows(SecurityException.class,()->service.result(principal,source,"evt-1"),code);
+            metadata.get(code).setExecutionConfig(correct);
+        }
+        verifyNoInteractions(executor);
+    }
+
+    @Test void originalResultRejectsMissingContractAndBadSelectorsBeforeExecutingOrOpeningResponse() {
+        service.accept(principal,source,event());stubReceipt(acceptedReceipt());clearInvocations(executor);
+        var opened=new java.util.concurrent.atomic.AtomicBoolean();
+        InstalledOriginalOutput.Sink sink=original->{opened.set(true);return new java.io.ByteArrayOutputStream();};
+        assertThrows(SecurityException.class,()->service.original(principal,source,"evt-1","test.source-original.v1",Map.of("binding","core"),sink));
+        verifyNoInteractions(executor);assertFalse(opened.get());
+        var contract=new com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract(
+                "test.source-original.v1",Map.of("binding",com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.SelectorType.NAME),1L<<30);
+        when(registry.originalResultContract(eq(registration),anyString())).thenReturn(Optional.of(contract));
+        for(var selectors:List.of(Map.of("filePid","arbitrary"),Map.of("binding","../core"),Map.<String,String>of())) {
+            assertThrows(SecurityException.class,()->service.original(principal,source,"evt-1",contract.id(),selectors,sink));
+        }
+        assertThrows(SecurityException.class,()->service.original(principal,source,"evt-1","foreign.original.v1",Map.of("binding","core"),sink));
+        verifyNoInteractions(executor);assertFalse(opened.get());
+        when(executor.execute(eq(result),any())).thenReturn(CommandExecuteResult.builder().phaseReached("completed")
+                .data(Map.of("recordPid","foreign-root","state","completed")).build());
+        assertThrows(SecurityException.class,()->service.original(principal,source,"evt-1",contract.id(),Map.of("binding","core"),sink));
+        verify(executor,times(1)).execute(eq(result),any());assertFalse(opened.get());
     }
 
 }

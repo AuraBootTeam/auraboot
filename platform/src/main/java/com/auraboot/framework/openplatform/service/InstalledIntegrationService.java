@@ -163,6 +163,14 @@ public class InstalledIntegrationService {
         var readAdditions=registry.completedReceiptProcessReadAdditions(registration,entry.getValue());
         var readFieldAdditions=registry.completedReceiptProcessReadFieldAdditions(registration,entry.getValue());
         var declarations=new HashSet<>(previousRegistrations);declarations.add(registration);
+        for(var previous:InstalledIntegrationCommandFingerprint.beforeReadEvolution(json,configs,
+                Map.of("accept",registration.acceptCommand(),"process",registration.processCommand(),"result",registration.resultCommand()),
+                registry.completedReceiptReadEvolution(registration,entry.getValue()))) {
+            for(var declaration:declarations) {
+                previousReadHashes.add(commandHash(declaration,previous));
+                previousReadHashes.add(scopedCommandHash(declaration,previous,principal.installationPid()));
+            }
+        }
         for(var previous:InstalledIntegrationCommandFingerprint.beforeProcessReadAdditions(
                 json,configs,registration.processCommand(),readAdditions,readFieldAdditions,
                 registry.completedReceiptProcessSecretReadAddition(registration,entry.getValue()))) {
@@ -203,6 +211,8 @@ public class InstalledIntegrationService {
             String external = envelope.headers().get("externalEventId");
             String durable = "ext:" + principal.installationPid() + ":" + source + ":" + external;
             Resolved resolved = resolve(principal, source, external, durable);
+            if(parse(resolved.configs().get(resolved.registration().processCommand())).path("handlerParams")
+                    .has("installedOriginalInputContract"))throw denied();
             verifyEnvelope(resolved, envelope);
             var r = new InstalledIntegrationReceiptMapper.Receipt(principal.tenantId(), principal.installationPid(),
                     source, external, durable, envelopeHash(envelope), resolved.bindingHash(), resolved.commandHash(),
@@ -233,6 +243,8 @@ public class InstalledIntegrationService {
             String external = envelope.headers().get("externalEventId");
             String durable = "ext:" + principal.installationPid() + ":" + source + ":" + external;
             Resolved resolved = resolve(principal, source, external, durable);
+            if(parse(resolved.configs().get(resolved.registration().processCommand())).path("handlerParams")
+                    .has("installedOriginalInputContract"))throw denied();
             verifyEnvelope(resolved, envelope);
             var original = receipts.findSnapshot(principal.tenantId(), principal.installationPid(), source, external);
             if (original == null || !Set.of("accepted", "completed").contains(original.state())
@@ -279,11 +291,35 @@ public class InstalledIntegrationService {
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public SynchronousResult executeSynchronouslyWithReceipt(MachinePrincipal principal, String source,
             IntegrationEventEnvelope envelope) {
+        return executeSynchronous(principal,source,envelope,null,null);
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public SynchronousResult submitOriginals(MachinePrincipal principal,String source,IntegrationEventEnvelope envelope,
+            String contractId,java.io.InputStream body) {
+        if(contractId==null || body==null)throw denied();
+        return executeSynchronous(principal,source,envelope,contractId,body);
+    }
+
+    private SynchronousResult executeSynchronous(MachinePrincipal principal,String source,IntegrationEventEnvelope envelope,
+            String contractId,java.io.InputStream body) {
         if (principal == null || envelope == null) throw denied();
         return inTenant(principal.tenantId(), principal.installationPid(), () -> {
             String external = envelope.headers().get("externalEventId");
             Resolved resolved = resolve(principal, source, external, envelope.eventId());
             verifyEnvelope(resolved, envelope);
+            var process=resolved.registration().processCommand();
+            var parameters=parse(resolved.configs().get(process)).path("handlerParams");
+            java.util.List<com.auraboot.framework.plugin.extension.integration.InstalledOriginalWriter.Original> originals=null;
+            if(contractId!=null) {
+                var handler=(com.auraboot.framework.plugin.extension.CommandHandlerExtension)resolved.handlers().get(process);
+                var contract=handler.installedOriginalInputContract().orElseThrow(InstalledIntegrationService::denied);
+                var writer=handler.installedOriginalWriteContract().orElseThrow(InstalledIntegrationService::denied);
+                if(registry.originalSubmissionContract(source).filter(contract::equals).isEmpty()
+                        || !contractId.equals(contract.id()) || !contractId.equals(parameters.path("installedOriginalInputContract").asText())
+                        || !writer.id().equals(parameters.path("installedOriginalWriteContract").asText()))throw denied();
+                originals=InstalledOriginalInputScope.descriptors(envelope.payload(),contract);
+            } else if(parameters.has("installedOriginalInputContract"))throw denied();
             var receipt = new InstalledIntegrationReceiptMapper.Receipt(principal.tenantId(), principal.installationPid(),
                     source, external, envelope.eventId(), envelopeHash(envelope), resolved.bindingHash(),
                     resolved.commandHash(), resolved.artifact(), null, "accepting");
@@ -293,16 +329,26 @@ public class InstalledIntegrationService {
                 // Never take over a pending asynchronous request or repeat an unknown write.
                 if (!"completed".equals(original.state()) || !validRequestPid(original.requestPid()))
                     throw new ExternalEventIngressService.IdempotencyConflictException();
+                if(originals!=null)try(var inputs=InstalledOriginalInputScope.stage(resolved.binding(),contractId,original.requestPid(),originals,body)) {
+                    // A replay is successful only after the caller resends the same originals.
+                }
                 return new SynchronousResult(completedResult(resolved, external, original.requestPid()), true);
             }
             Map<String,Object> payload = installedPayload(envelope, external);
-            Map<String,Object> accepted = execute(resolved, resolved.registration().acceptCommand(), payload, null, false, envelope);
+            Map<String,Object> accepted;
+            if(originals==null)accepted=execute(resolved,resolved.registration().acceptCommand(),payload,null,false,envelope);
+            else try(var machine=com.auraboot.framework.application.security.MachineDataAccessContext.begin(principal)) {
+                accepted=execute(resolved,resolved.registration().acceptCommand(),payload,null,false,envelope);
+            }
             Object record = accepted.get("recordPid");
             if (!(record instanceof String pid) || !validRequestPid(pid) || !"accepted".equals(accepted.get("state")))
                 throw new IllegalStateException("Invalid native acceptance result");
             if (receipts.accepted(receipt.tenantId(), receipt.installationPid(), source, external, pid) != 1) throw denied();
             try (var machine = com.auraboot.framework.application.security.MachineDataAccessContext.begin(principal)) {
-                execute(resolved, resolved.registration().processCommand(), Map.of("requestPid", pid), pid, false, envelope);
+                if(originals==null)execute(resolved, process, Map.of("requestPid", pid), pid, false, envelope);
+                else try(var inputs=InstalledOriginalInputScope.stage(resolved.binding(),contractId,pid,originals,body)) {
+                    execute(resolved, process, Map.of("requestPid", pid), pid, false, envelope);
+                }
             }
             Map<String,Object> result = completedResult(resolved, external, pid);
             if (receipts.completed(receipt.tenantId(), receipt.installationPid(), source, external, pid) != 1) throw denied();
@@ -352,6 +398,30 @@ public class InstalledIntegrationService {
         });
     }
 
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public void original(MachinePrincipal principal, String source, String eventId, String contractId,
+            Map<String,String> selectors, InstalledOriginalOutput.Sink sink) {
+        inTenant(principal.tenantId(),principal.installationPid(),() -> {
+            var receipt = receipts.findSnapshot(principal.tenantId(),principal.installationPid(),source,eventId);
+            if (receipt == null) throw denied();
+            var resolved = resolve(principal,source,eventId,receipt.durableEventId());
+            if (!receipt.bindingSha256().equals(resolved.bindingHash()) || !currentCommandMatches(resolved,receipt)
+                    || !receipt.providerSha256().equals(resolved.artifact()) || !validRequestPid(receipt.requestPid())) throw denied();
+            var contract = registry.originalResultContract(resolved.registration(),resolved.artifact()).orElseThrow(InstalledIntegrationService::denied);
+            if (!contract.id().equals(contractId)) throw denied();
+            var selected = contract.validate(selectors);
+            String command = resolved.registration().resultCommand();
+            var before = execute(resolved,command,Map.of("requestId",eventId),null,true);
+            if (!receipt.requestPid().equals(before.get("recordPid"))) throw denied();
+            try (var output = InstalledOriginalOutput.open(resolved.binding(),contract,receipt.requestPid(),selected,sink)) {
+                var result = execute(resolved,command,Map.of("requestId",eventId),null,true);
+                if (!receipt.requestPid().equals(result.get("recordPid"))) throw denied();
+                output.commit(receipt.requestPid());
+            }
+            return null;
+        });
+    }
+
     private Map<String,Object> execute(Resolved resolved, String code, Map<String,Object> payload, String target, boolean query) {
         return execute(resolved,code,payload,target,query,null);
     }
@@ -372,7 +442,7 @@ public class InstalledIntegrationService {
         if (!query) request.setClientRequestId("ii-" + hash(List.of(resolved.binding().durableEventId(),code)).substring(0,48));
         InstalledIntegrationEvent event=envelope==null?null:new InstalledIntegrationEvent(envelope.eventType(),envelope.sequence(),
                 envelope.occurredAt(),envelope.headers().get("externalSubjectType"),envelope.headers().get("externalSubjectPid"));
-        return InstalledIntegrationExecution.run(code,resolved.configs().get(code),resolved.binding(),query,resolved.handlers().get(code), target, event, () ->
+        return InstalledIntegrationExecution.run(code,resolved.configs().get(code),resolved.binding(),query,resolved.handlers().get(code), target, event, envelope==null?null:envelope.payload(), () ->
             MetaContext.runWithExternalCommandPermission(resolved.registration().commandPermission(), () -> {
                 CommandExecuteResult result;
                 try { result = executor.execute(code,request); }
@@ -437,14 +507,17 @@ public class InstalledIntegrationService {
                 || !r.durableEventId().equals(event.eventId())) throw denied();
     }
     private boolean commandMatches(Resolved resolved, InstalledIntegrationReceiptMapper.Receipt receipt) {
-        if(receipt.commandSha256().equals(resolved.commandHash())
-                || receipt.commandSha256().equals(resolved.legacyCommandHash())
-                || legacyCommandPrefixMatches(resolved.registration(),resolved,receipt.commandSha256()))return true;
+        if(currentCommandMatches(resolved,receipt))return true;
         if(!"completed".equals(receipt.state()) || !validRequestPid(receipt.requestPid()))return false;
         return resolved.completedReadPredecessorHashes().contains(receipt.commandSha256())
                 || resolved.completedCommandHashes().contains(receipt.commandSha256())
                 || resolved.completedRegistrations().stream()
                         .anyMatch(previous -> legacyCommandPrefixMatches(previous,resolved,receipt.commandSha256()));
+    }
+    private boolean currentCommandMatches(Resolved resolved, InstalledIntegrationReceiptMapper.Receipt receipt) {
+        return receipt.commandSha256().equals(resolved.commandHash())
+                || receipt.commandSha256().equals(resolved.legacyCommandHash())
+                || legacyCommandPrefixMatches(resolved.registration(),resolved,receipt.commandSha256());
     }
     private boolean legacyCommandPrefixMatches(Registration registration, Resolved resolved, String original) {
         return InstalledIntegrationCommandFingerprint.legacyPrefixMatches(json,resolved.configs(),

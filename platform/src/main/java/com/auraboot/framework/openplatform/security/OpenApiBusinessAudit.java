@@ -48,6 +48,13 @@ public final class OpenApiBusinessAudit {
         }
     }
 
+    public static void transferOutcome(boolean completed) {
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return;
+        Object captured = attributes.getRequest().getAttribute(ATTRIBUTE);
+        if (captured instanceof com.fasterxml.jackson.databind.node.ObjectNode details)
+            details.put("transferStatus",completed ? "completed" : "failed");
+    }
+
     public static JsonNode details(HttpServletRequest request) {
         Object captured = request.getAttribute(ATTRIBUTE);
         return captured instanceof JsonNode details ? details.deepCopy()

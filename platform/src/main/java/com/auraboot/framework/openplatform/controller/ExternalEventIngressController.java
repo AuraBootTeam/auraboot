@@ -53,6 +53,54 @@ public class ExternalEventIngressController {
         return result;
     }
 
+    @org.springframework.web.bind.annotation.GetMapping("/{sourceCode}/events/{externalEventId}/originals/{contractId}")
+    public void original(@AuthenticationPrincipal MachinePrincipal principal,
+            @PathVariable String sourceCode, @PathVariable String externalEventId, @PathVariable String contractId,
+            @org.springframework.web.bind.annotation.RequestParam org.springframework.util.MultiValueMap<String,String> selectors,
+            @RequestHeader(value = "Range", required = false) String range, jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
+        com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.attempt(sourceCode,"original",null);
+        try {
+            if (range != null || selectors.size() > 8 || selectors.values().stream().anyMatch(values -> values.size() != 1))
+                throw new SecurityException("Exact whole-original selectors required");
+            installedIntegrations.original(principal,sourceCode,externalEventId,contractId,selectors.toSingleValueMap(),original -> {
+                com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.attempt(sourceCode,"original",original.recordPid());
+                // Tomcat must retain the original representation and its exact wire length.
+                response.setHeader("Content-Encoding","identity");
+                // A failed fixed-length body must end at EOF, never wait on a reusable socket.
+                response.setHeader("Connection","close");
+                response.setHeader("Cache-Control","no-store, no-transform");
+                response.setHeader("Pragma","no-cache");
+                response.setHeader("Content-Disposition","attachment; filename=\"" + original.filename() + "\"");
+                response.setContentType(original.mediaType());
+                response.setContentLengthLong(original.sizeBytes());
+                response.setHeader("Content-Digest","sha-256=:" + java.util.Base64.getEncoder().encodeToString(
+                        java.util.HexFormat.of().parseHex(original.sha256().substring(7))) + ":");
+                return response.getOutputStream();
+            });
+            com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.transferOutcome(true);
+        } catch (RuntimeException failure) {
+            com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.transferOutcome(false);
+            if (!response.isCommitted()) { response.reset(); throw failure; }
+            // A committed binary response cannot be replaced by JSON. Its withheld final block
+            // makes the failure detectably truncated; retain the failure in server/business audit.
+            LOG.error("Installed original response aborted after commitment",failure);
+            response.getOutputStream().close();
+        }
+    }
+
+    @PostMapping(path="/{sourceCode}/original-submissions/{contractId}",consumes="application/octet-stream")
+    public Map<String,Object> submitOriginals(@AuthenticationPrincipal MachinePrincipal principal,
+            @PathVariable String sourceCode,@PathVariable String contractId,
+            @RequestHeader(value="Idempotency-Key",required=false) String key,
+            jakarta.servlet.http.HttpServletRequest request) throws java.io.IOException {
+        com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.attempt(sourceCode,"submit-originals",null);
+        if(request.getHeader("Content-Encoding")!=null)throw new SecurityException("Exact original transport encoding required");
+        var result=ingressService.submitOriginals(principal,sourceCode,contractId,key,request.getInputStream());
+        com.auraboot.framework.openplatform.security.OpenApiBusinessAudit.result(sourceCode,"submit-originals",
+                result.data().get("recordPid") instanceof String pid?pid:null,result.replay());
+        return result.data();
+    }
+
     @PostMapping("/{sourceCode}/events")
     public ResponseEntity<Map<String,Object>> accept(
             @AuthenticationPrincipal MachinePrincipal principal,

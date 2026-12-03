@@ -11,6 +11,25 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class InstalledIntegrationRegistryTest {
+    @Test void completedReadEvolutionRequiresExactCurrentProviderAndItsOriginalContract() {
+        var provider=mock(ExternalEventIngressExtension.class);when(provider.registration()).thenReturn(registration);
+        when(plugins.getExtensionsOfType(ExternalEventIngressExtension.class)).thenReturn(List.of(provider));
+        String digest="sha256:"+"a".repeat(64);
+        when(plugins.observeLoadedArtifact(provider.getClass())).thenReturn(Optional.of(
+                new AuraPluginManager.LoadedPluginArtifact(registration.providerPluginId(),Path.of("provider.jar"),digest)));
+        var contract=new com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract("test.original.v1",
+                Map.of("binding",com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.SelectorType.NAME),1024);
+        when(provider.originalResultContract()).thenReturn(Optional.of(contract));
+        var step=new ExternalEventIngressExtension.CompletedReadEvolution(Map.of(),contract.id());
+        when(provider.completedReceiptReadEvolution()).thenReturn(List.of(step));
+        var registry=new InstalledIntegrationRegistry(plugins);
+        assertEquals(List.of(step),registry.completedReceiptReadEvolution(registration,digest));
+        assertThrows(SecurityException.class,()->registry.completedReceiptReadEvolution(registration,"sha256:"+"b".repeat(64)));
+        when(provider.originalResultContract()).thenReturn(Optional.empty());
+        assertThrows(SecurityException.class,()->registry.completedReceiptReadEvolution(registration,digest));
+        when(plugins.getExtensionsOfType(ExternalEventIngressExtension.class)).thenReturn(List.of(provider,provider));
+        assertThrows(SecurityException.class,()->registry.completedReceiptReadEvolution(registration,digest));
+    }
     final Registration registration=new Registration("kingdee-procurement","procurement.inquiry.ingress",
         Set.of("external.kingdee-procurement.inquiry.requested.v1"),"procurement.inquiries.write","qo.procurement.ingress",
         "com.auraboot.quote-engine","com.auraboot.quote-procurement","qo_request:accept","qo_request:process","qo_request:result","ownerUserPid");
@@ -183,6 +202,30 @@ class InstalledIntegrationRegistryTest {
                 Map.of("native_receipt",Set.of("tenant_id")),Set.of("integration"),Set.of("password"),Set.of()));
         assertThrows(IllegalArgumentException.class,()->new ExternalEventIngressExtension.CompletedProcessCapabilityAddition(
                 Map.of("native_receipt",Set.of("quantity")),Set.of("integration"),Set.of("password"),Set.of("installedIntegration")));
+    }
+
+    @Test void binaryOriginalRouteRequiresExactCurrentProviderAndExplicitContract() {
+        var registry=registry();
+        assertTrue(registry.originalResultContract(registration.sourceCode()).isEmpty());
+        var provider=mock(ExternalEventIngressExtension.class);when(provider.registration()).thenReturn(registration);
+        var contract=new com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.Contract(
+                "test.source-original.v1",Map.of("binding",com.auraboot.framework.plugin.extension.integration.InstalledOriginalTransfer.SelectorType.NAME),1L<<30);
+        when(provider.originalResultContract()).thenReturn(Optional.of(contract));
+        when(plugins.getExtensionsOfType(ExternalEventIngressExtension.class)).thenReturn(List.of(provider));
+        String digest="sha256:"+"a".repeat(64);
+        when(plugins.observeLoadedArtifact(provider.getClass())).thenReturn(Optional.of(new AuraPluginManager.LoadedPluginArtifact(
+                registration.providerPluginId(),Path.of("provider.jar"),digest)));
+        assertEquals(contract,registry.originalResultContract(registration,digest).orElseThrow());
+        var capabilities=new OpenApiCapabilityRegistry(List.of());ReflectionTestUtils.setField(capabilities,"installedIntegrations",registry);
+        String path="/api/open/v1/event-sources/"+registration.sourceCode()+"/events/event-1/originals/"+contract.id();
+        assertEquals(registration.requiredScope(),capabilities.resolve("GET",path).orElseThrow().requiredScope());
+        assertTrue(capabilities.resolve("GET",path+"/extra").isEmpty());
+        assertThrows(SecurityException.class,()->registry.originalResultContract(registration,"sha256:"+"b".repeat(64)));
+        when(plugins.getExtensionsOfType(ExternalEventIngressExtension.class)).thenReturn(List.of(provider,provider));
+        assertThrows(SecurityException.class,()->registry.originalResultContract(registration,digest));
+        when(plugins.getExtensionsOfType(ExternalEventIngressExtension.class)).thenReturn(List.of(provider));
+        when(plugins.observeLoadedArtifact(provider.getClass())).thenReturn(Optional.empty());
+        assertThrows(SecurityException.class,()->registry.originalResultContract(registration,digest));
     }
 
 }

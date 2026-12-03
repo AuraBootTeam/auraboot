@@ -285,6 +285,41 @@ class AggregateQueryServiceImplDataScopeTest {
     }
 
     @Test
+    void transactionalAggregateKeepsRequiredReferenceAuthorizationInOneReadSnapshot() throws Exception {
+        var snapshots = org.mockito.Mockito.mock(com.auraboot.framework.permission.service.impl.PermissionSnapshotCache.class);
+        when(snapshots.withFreshReads(any())).thenAnswer(call -> ((java.util.function.Supplier<?>) call.getArgument(0)).get());
+        var authorization = new com.auraboot.framework.permission.service.BusinessCommandRecordAuthorization(
+                snapshots, null, null, null, null, null, new com.fasterxml.jackson.databind.ObjectMapper(), null);
+        var fields = new NativeRecordFieldAuthorization(null, null, null, authorization);
+        when(metaModelService.getTableName(MODEL_CODE)).thenReturn("mt_phase_one_model");
+        when(dataPermissionEngine.buildRowFilter(TENANT_ID, MODEL_CODE, USER_ID)).thenAnswer(call ->
+                fields.withConfigurationSnapshot(MODEL_CODE, () -> "AND created_by = 20"));
+        when(dataDomainService.buildDomainFilter(MODEL_CODE, USER_ID)).thenReturn("");
+        when(dynamicDataMapper.selectByQuery(anyString(), anyMap())).thenAnswer(call -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()).isTrue();
+            return authorization.withReadProjectionSnapshot(() -> List.of(Map.of("total", 5L)));
+        });
+        var connection = org.mockito.Mockito.mock(java.sql.Connection.class);
+        when(connection.getAutoCommit()).thenReturn(true);
+        when(connection.getTransactionIsolation()).thenReturn(java.sql.Connection.TRANSACTION_READ_COMMITTED);
+        var source = org.mockito.Mockito.mock(javax.sql.DataSource.class);
+        when(source.getConnection()).thenReturn(connection);
+        var transactions = new org.springframework.jdbc.datasource.DataSourceTransactionManager(source);
+        var interceptor = new org.springframework.transaction.interceptor.TransactionInterceptor(transactions,
+                new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource());
+        var factory = new org.springframework.aop.framework.ProxyFactory(service);
+        factory.addAdvice(interceptor);
+        var proxy = (com.auraboot.framework.meta.service.AggregateQueryService) factory.getProxy();
+
+        assertThat(proxy.execute(countRequest()).getRows()).containsExactly(Map.of("total", 5L));
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(dynamicDataMapper).selectByQuery(sql.capture(), anyMap());
+        assertThat(sql.getValue()).contains("created_by = 20");
+        verify(connection).commit();
+        assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+    }
+
+    @Test
     void boundReleaseAggregateUsesItsWhitelistAndRetainsDataScope() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "applicationRuntimeDefinitionCatalog", releaseCatalog);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "applicationRuntimePrimaryEnabled", true);

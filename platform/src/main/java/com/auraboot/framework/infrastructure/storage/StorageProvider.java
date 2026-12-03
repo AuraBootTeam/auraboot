@@ -25,6 +25,16 @@ public interface StorageProvider {
      */
     String upload(String key, InputStream input, long size, String contentType);
 
+    /** Stable, non-secret physical namespace identity for durable generated-original compensation.
+     * Unqualified providers retain ordinary upload behavior but cannot receive installed originals.
+     */
+    default java.util.Optional<String> compensationNamespaceIdentity() { return java.util.Optional.empty(); }
+
+    /** Delete only the private generated-original key in the exact qualified physical namespace. */
+    default void deleteCompensatedOriginal(String key,String expectedNamespace) {
+        throw new UnsupportedOperationException("Durable original cleanup is unavailable for this provider");
+    }
+
     /** Download a file by key. */
     InputStream download(String key);
 

@@ -22,6 +22,13 @@ public interface FileMapper extends BaseMapper<FileEntity> {
     @Select("SELECT pg_current_xact_id()::text")
     String currentPhysicalTransactionIdentity();
 
+    /** Complete physical connection witness for the independent original compensation database. */
+    @InterceptorIgnore(tenantLine = "true")
+    @org.apache.ibatis.annotations.Options(useCache = false, flushCache = org.apache.ibatis.annotations.Options.FlushCachePolicy.TRUE)
+    @Select("SELECT pg_current_xact_id()::text || ':' || system_identifier::text || ':' || "
+            + "(SELECT oid::text FROM pg_database WHERE datname=current_database()) || ':' || pg_backend_pid()::text FROM pg_control_system()")
+    String currentOriginalStorageConnectionIdentity();
+
     /**
      * Lock one tenant-owned public file row before retention/deletion arbitration.
      * Tenant interception is bypassed only because the SQL carries the mandatory tenant predicate.

@@ -72,6 +72,9 @@ public class FileServiceImpl implements FileService {
     @Autowired(required = false)
     private List<FileDeletionGuard> deletionGuards = List.of();
 
+    @Autowired(required = false)
+    private com.auraboot.framework.file.service.InstalledOriginalCompensation installedOriginalCompensation;
+
     @Value("${file.download.base-url:}")
     private String baseUrl;
 
@@ -154,6 +157,58 @@ public class FileServiceImpl implements FileService {
         }
     }
 
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public FileEntity persistInstalledOriginal(MultipartFile file) {
+        requireActiveMutationTransaction();
+        com.auraboot.framework.openplatform.service.InstalledOriginalWriterScope.verifyStorage(file);
+        // The verified writer contract owns generated-original size admission; ordinary HTTP limits remain unchanged.
+        validateUploadContent(file);
+        FileEntity entity=createFileEntity(file,0L);
+        entity.setPid(UniqueIdGenerator.generate());entity.setTenantId(MetaContext.getCurrentTenantId());
+        entity.setRetentionLocked(true);
+        // This private key cannot collide with the ordinary generated-filename namespace.
+        entity.setFileName("installed-original-"+entity.getPid());String key=entity.getFileName();
+        if(installedOriginalCompensation==null)throw new SecurityException("Durable original compensation is unavailable");
+        var compensation=installedOriginalCompensation;
+        var reservation=compensation.reserve(file,entity);
+        // The durable reservation precedes provider writes, including a crash before this hook runs.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                try {
+                    var outcome=compensation.reconcile(reservation);
+                    if(!"retained".equals(outcome.state()) && !"reclaimed".equals(outcome.state()))
+                        log.warn("Installed original reconciliation remains durable: filePid={}, result={}",entity.getPid(),outcome.result());
+                } catch(RuntimeException failed) {
+                    log.error("Installed original reconciliation deferred: filePid={}, failureType={}",entity.getPid(),failed.getClass().getName());
+                }
+            }
+        });
+        try(InputStream input=com.auraboot.framework.openplatform.service.InstalledOriginalWriterScope.openStorage(file)) {
+            entity.setLocalPath(storageProvider.upload(key,input,file.getSize(),file.getContentType()));
+            com.auraboot.framework.openplatform.service.InstalledOriginalWriterScope.verifyStoredBytes(file);
+        }catch(IOException failed){throw new IllegalStateException("Cannot read installed original",failed);}
+        com.auraboot.framework.openplatform.service.InstalledOriginalWriterScope.verifyStorage(file);
+        entity.setStorageType(storageProvider.type());entity.setStatus(UploadStatus.SUCCESS.getCode());
+        if(fileMapper.insert(entity)!=1)throw new IllegalStateException("Installed original was not persisted");
+        return entity;
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void linkInstalledOriginal(String filePid,String model,String recordPid,String field) {
+        requireActiveMutationTransaction();
+        FileEntity file=com.auraboot.framework.openplatform.service.InstalledOriginalWriterScope.verifyRelation(filePid,model,recordPid,field);
+        var relation=new FileRelationEntity().setTenantId(file.getTenantId()).setFileId(String.valueOf(file.getId()))
+                .setEntityType(model).setEntityId(recordPid).setFieldName(field)
+                .setRelationType(com.auraboot.framework.file.constant.RelationType.ATTACHMENT)
+                .setSortOrder(0).setDeletedFlag(false);
+        if(fileRelationMapper.insert(relation)!=1)throw new IllegalStateException("Installed original relation was not retained");
+        com.auraboot.framework.openplatform.service.InstalledOriginalWriterScope.verifyRelation(filePid,model,recordPid,field);
+        if(installedOriginalCompensation==null)throw new SecurityException("Durable original compensation is unavailable");
+        installedOriginalCompensation.attach(file,model,recordPid,field);
+    }
+
     private void validateUpload(MultipartFile file) {
         if (file.isEmpty()) {
             throw new IllegalArgumentException("File must not be empty");
@@ -167,6 +222,10 @@ public class FileServiceImpl implements FileService {
             throw new BusinessException("File too large: max " + (maxFileSize / 1024 / 1024) + "MB");
         }
 
+        validateUploadContent(file);
+    }
+
+    private void validateUploadContent(MultipartFile file) {
         // Validate file extension
         String extension = getFileExtension(file.getOriginalFilename());
         if (BLOCKED_EXTENSIONS.contains(extension.toLowerCase())) {

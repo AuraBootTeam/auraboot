@@ -8,6 +8,54 @@ import java.util.Map;
 public interface ExternalEventIngressExtension extends ExtensionPoint {
     Registration registration();
 
+    /** Default-off binary result, bound to the current receipt and finite installed original reader. */
+    default java.util.Optional<InstalledOriginalTransfer.Contract> originalResultContract() {
+        return java.util.Optional.empty();
+    }
+
+    /** Newest-to-oldest exact read-only configuration evolutions. Only completed receipt
+     * queries/replays may use these predecessors; never delivery or original output.
+     * Each step removes only named additions, preserving all writes and undeclared settings.
+     */
+    default java.util.List<CompletedReadEvolution> completedReceiptReadEvolution() { return java.util.List.of(); }
+
+    record CompletedReadEvolution(Map<String,Map<String,Set<String>>> readFieldsByPhase, String originalResultContract,
+            Set<String> processReadSettings, Set<String> processReadModels) {
+        public CompletedReadEvolution(Map<String,Map<String,Set<String>>> readFieldsByPhase,String originalResultContract) {
+            this(readFieldsByPhase,originalResultContract,Set.of(),Set.of());
+        }
+        public CompletedReadEvolution(Map<String,Map<String,Set<String>>> readFieldsByPhase,String originalResultContract,
+                Set<String> processReadSettings) {
+            this(readFieldsByPhase,originalResultContract,processReadSettings,Set.of());
+        }
+        public CompletedReadEvolution {
+            if (readFieldsByPhase == null || readFieldsByPhase.size() > 3
+                    || processReadSettings==null || !Set.of("installedRequestDataAuthorization","installedFileReadAuthorization").containsAll(processReadSettings)
+                    || processReadModels==null || processReadModels.size()>16
+                    || processReadModels.stream().anyMatch(model->model==null || !model.matches("[a-z][a-z0-9_]{1,99}"))
+                    || readFieldsByPhase.isEmpty() && originalResultContract == null && processReadSettings.isEmpty() && processReadModels.isEmpty()
+                    || originalResultContract != null && !originalResultContract.matches("[a-z][a-z0-9.-]{1,99}\\.v[1-9][0-9]*"))
+                throw new IllegalArgumentException("Invalid completed read evolution");
+            var phases = new java.util.LinkedHashMap<String,Map<String,Set<String>>>();
+            readFieldsByPhase.forEach((phase,models) -> {
+                if (!Set.of("accept","process","result").contains(phase) || models == null || models.isEmpty() || models.size() > 16)
+                    throw new IllegalArgumentException("Invalid completed read phase");
+                var grants = new java.util.LinkedHashMap<String,Set<String>>();
+                models.forEach((model,fields) -> {
+                    if (model == null || !model.matches("[a-z][a-z0-9_]{1,99}") || fields == null || fields.isEmpty() || fields.size() > 64
+                            || fields.stream().anyMatch(field -> field == null || !field.matches("[A-Za-z_][A-Za-z0-9_.]{0,127}")))
+                        throw new IllegalArgumentException("Invalid completed read fields");
+                    grants.put(model,Set.copyOf(fields));
+                });
+                phases.put(phase,Map.copyOf(grants));
+            });
+            readFieldsByPhase = Map.copyOf(phases);
+            processReadSettings=Set.copyOf(processReadSettings);
+            processReadModels=Set.copyOf(processReadModels);
+        }
+    }
+
+
     /** Optional pure adapter for this provider's fixed business contract. No IO or side effects. */
     default java.util.Optional<BusinessRequest> prepareBusinessRequest(java.util.Map<String,Object> input) {
         return java.util.Optional.empty();

@@ -204,6 +204,7 @@ describe('OSS plugin config audit', () => {
       'e2e',
       'enterprise-demo',
       'pcba-agent',
+      'quarry-delivery',
     ]);
   });
 
