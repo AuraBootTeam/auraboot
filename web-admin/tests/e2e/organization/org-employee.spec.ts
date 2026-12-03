@@ -164,7 +164,7 @@ test.describe('Organization Employee', () => {
    */
   test('ORG-011: create employee via UI @smoke', async ({ page }) => {
     test.setTimeout(30000);
-    const { deptName, positionName } = await createEmployeePrerequisites(page);
+    const { deptId, deptName, positionId, positionName } = await createEmployeePrerequisites(page);
 
     await navigateToDynamicPage(page, EMPLOYEE_PAGE_KEY);
 
@@ -178,8 +178,15 @@ test.describe('Organization Employee', () => {
     await dialog.getByTestId('form-field-org_emp_name').locator('input').fill(empName);
     await expect(dialog.getByTestId('form-field-org_emp_code').getByRole('textbox')).not.toBeEditable();
 
-    await selectFieldOption(page, 'org_emp_dept_id', deptName);
-    await selectFieldOption(page, 'org_emp_position_id', positionName);
+    for (const [field, name] of [
+      ['org_emp_dept_id', deptName],
+      ['org_emp_position_id', positionName],
+    ]) {
+      const combobox = dialog.getByTestId(`form-field-${field}`).getByRole('combobox');
+      await combobox.fill(name);
+      await page.getByRole('option', { name, exact: true }).click();
+      await expect(combobox).toHaveValue(name);
+    }
 
     // Click save button
     const saved = page.waitForResponse(response =>
@@ -189,6 +196,17 @@ test.describe('Organization Employee', () => {
     const result = await (await saved).json();
     expect(String(result.code)).toBe(ErrorCodes.SUCCESS);
     await expect(dialog).toBeHidden();
+    const { recordId, recordPid, pid } = result.data.data;
+    const employeePid = recordPid ?? recordId ?? pid;
+    expect(employeePid).toMatch(/^[0-9A-Z]{26}$/);
+    const employeeRead = await page.request.get(`/api/dynamic/org_employee/${employeePid}`);
+    expect(employeeRead.ok()).toBe(true);
+    const employee = (await employeeRead.json()).data;
+    expect(employee.org_emp_name).toBe(empName);
+    expect(employee.org_emp_code).toMatch(/^EMP-/);
+    expect(employee.org_emp_dept_id).toBe(deptId);
+    expect(employee.org_emp_position_id).toBe(positionId);
+    expect(employee.org_emp_member_id ?? null).toBeNull();
   });
 
   /**
