@@ -260,7 +260,7 @@ test.describe('Organization Department', () => {
     const employee = await executeCommandViaApi(page, 'org:create_employee', { org_emp_name: name });
     expect(employee.code).toBe(ErrorCodes.SUCCESS);
     try {
-      await page.setViewportSize({ width: 800, height: 900 });
+      await page.setViewportSize({ width: 1728, height: 950 });
       await page.goto('/p/c/org_directory');
       const directory = page.getByTestId('organization-directory');
       await directory.getByRole('button', { name: /未分配人员|Unassigned personnel/ }).click();
@@ -272,6 +272,10 @@ test.describe('Organization Department', () => {
         const [rail, panel] = await Promise.all([tree.boundingBox(), roster.boundingBox()]);
         return Boolean(rail && panel && rail.x < panel.x && Math.abs(rail.y - panel.y) < 2);
       }).toBe(true);
+      await expect.poll(async () => {
+        const panel = await roster.boundingBox();
+        return panel?.width ?? 0;
+      }).toBeGreaterThan(1000);
 
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto('/p/c/org_directory');
