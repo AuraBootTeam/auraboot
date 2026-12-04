@@ -403,7 +403,7 @@ describe('X-Timezone header injection', () => {
     expect((result.init.headers as Record<string, string>)['X-Timezone']).toBeUndefined();
   });
 
-  it('should NOT add X-Timezone header in SSR context', () => {
+  it('should NOT add X-Timezone header in SSR when no timezone is resolved', () => {
     const context: RequestContext = {
       isServer: true,
       token: 'test-token',

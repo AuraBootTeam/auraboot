@@ -37,7 +37,7 @@ export interface RequestContext {
   /**
    * Effective timezone for query boundary calculations (CSR only).
    * Injected as X-Timezone request header via URLBuilder.
-   * - Set from localStorage('effective-timezone') by createBrowserContext()
+   * - Read from browser storage in CSR and the effective-timezone cookie in SSR
    * - Undefined in SSR mode (server has no user timezone context)
    */
   timezone?: string;
