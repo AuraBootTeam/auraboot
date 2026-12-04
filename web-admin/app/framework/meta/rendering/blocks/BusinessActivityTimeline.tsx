@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import type {
   DataSourceManager,
   DataSourceState,
 } from '~/framework/meta/runtime/data-pipeline/DataSourceManager';
 import type {
   BusinessActivityRecordMapping,
+  BusinessActivityRecordLink,
   BusinessActivityDetailField,
   BusinessActivitySnapshotField,
   LocalizedText,
@@ -28,6 +30,7 @@ export type BusinessActivityDictionaryReader = (code: string) => ReadonlyArray<{
 }>;
 type Value = string | number | boolean | null;
 type FieldValues = Array<{ field: BusinessActivityDetailField; value: Exclude<Value, null> }>;
+type Change = { label: string; before: string; after: string };
 type Entry = {
   pid: string;
   at: string;
@@ -37,6 +40,8 @@ type Entry = {
   transition?: { from: Value | undefined; to: Value | undefined };
   details: FieldValues;
   previous: FieldValues;
+  changes: Change[];
+  linkId: string | null;
 };
 type Data = { rows: Entry[]; total?: number; pageSize?: number; page?: number };
 type Reason = 'configuration' | 'denied' | 'unavailable' | 'invalid';
@@ -53,6 +58,7 @@ interface Props {
   source?: string;
   runtime?: BusinessActivityRuntime;
   mapping?: BusinessActivityRecordMapping;
+  recordLink?: BusinessActivityRecordLink;
   stateDictCode?: string;
   detailFields?: readonly BusinessActivityDetailField[];
   snapshotFields?: readonly BusinessActivitySnapshotField[];
@@ -119,6 +125,24 @@ function readFields(
   }
   return present;
 }
+function readChanges(row: Record<string, unknown>, mapping: BusinessActivityRecordMapping): Change[] {
+  if (!mapping.changes) return [];
+  const changes = row[mapping.changes];
+  if (!Array.isArray(changes)) throw new Error('Invalid history changes');
+  return changes.map((change) => {
+    if (!object(change) || !text(change.label) ||
+        typeof change.before !== 'string' || typeof change.after !== 'string')
+      throw new Error('Invalid history change');
+    return { label: change.label, before: change.before, after: change.after };
+  });
+}
+
+function recordLinkTarget(link: BusinessActivityRecordLink | undefined, id: string | null) {
+  if (!id || typeof link?.to !== 'string' || !/^\/p\/[\w./?-]+[\w.?=&/-]*\{id\}[\w.?=&/-]*$/.test(link.to))
+    return undefined;
+  return link.to.replace('{id}', encodeURIComponent(id));
+}
+
 function readBusinessData(
   raw: unknown,
   pid: string,
@@ -176,6 +200,8 @@ function readBusinessData(
         transition,
         details,
         previous,
+        changes: readChanges(row, mapping),
+        linkId: optionalText(row, mapping.linkId),
         subject: optionalText(row, mapping.subject),
         note: optionalText(row, mapping.content),
         actor: optionalText(row, mapping.actorName),
@@ -201,6 +227,7 @@ export function BusinessActivityTimeline({
   modelCode,
   recordPid,
   mapping = {},
+  recordLink,
   stateDictCode,
   detailFields = [],
   snapshotFields = [],
@@ -218,6 +245,7 @@ export function BusinessActivityTimeline({
     [runtime, source, modelCode, recordPid, mappingKey, fieldsKey],
   );
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [expanded, setExpanded] = useState<{ identity: object; limit: number } | null>(null);
   const retry = useRef<() => void>(() => undefined);
   const label = (key: string, zh: string, en: string) => {
     const translated = t?.(key);
@@ -427,6 +455,57 @@ export function BusinessActivityTimeline({
       </div>
     );
   const data = current.data!;
+  if (mapping.changes) {
+    const limit = expanded?.identity === identity ? expanded.limit : previewLimit ?? 20;
+    return (
+      <div data-testid="activity-timeline" data-record-pid={recordPid}>
+        {data.rows.length === 0 ? (
+          <div data-testid="activity-timeline-empty" role="status">
+            {label('activity.timeline.empty', '暂无历史记录', 'No history records')}
+          </div>
+        ) : (
+          <ol className="border-border ml-2 space-y-6 border-l pl-5">
+            {data.rows.slice(0, limit).map((row) => {
+              const to = recordLinkTarget(recordLink, row.linkId);
+              return (
+                <li key={row.pid} className="relative min-w-0" data-testid={`activity-timeline-item-business-${row.pid}`}>
+                  <span aria-hidden="true" className="bg-accent/40 ring-panel absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full ring-2" />
+                  <div className="text-text-3 flex flex-wrap items-center gap-x-2 text-xs">
+                    <time dateTime={row.at}>{formatInTimezone(row.at, 'YYYY-MM-DD HH:mm', timezone)}</time>
+                    {row.actor && <span>· {row.actor}</span>}
+                  </div>
+                  {row.subject && <h4 className="text-text mt-1 break-words text-sm font-semibold">{row.subject}</h4>}
+                  {row.changes.length > 0 && (
+                    <ul className="text-status-amber mt-1 space-y-1 text-sm [overflow-wrap:anywhere]" data-testid="activity-timeline-changes">
+                      {row.changes.map((change, index) => (
+                        <li key={index}>
+                          <span>{change.label}{locale.startsWith('zh') ? '：' : ': '}</span>
+                          <del className="text-text-2">{change.before}</del>
+                          <span> → </span><strong>{change.after}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {row.note && <p className="text-text-2 mt-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{row.note}</p>}
+                  {to && recordLink && (
+                    <Link to={to} className="text-accent mt-2 inline-block text-sm hover:underline">
+                      {getLocalizedText(recordLink.label, locale, t)}
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {data.rows.length > limit && (
+          <button type="button" className="text-accent mt-4 text-sm hover:underline"
+            onClick={() => setExpanded({ identity, limit: limit + (previewLimit ?? 20) })}>
+            {label('activity.timeline.more', '显示更多记录', 'Show more history')}
+          </button>
+        )}
+      </div>
+    );
+  }
   const limit = Math.min(
     previewLimit ?? data.pageSize ?? 100,
     data.pageSize ?? previewLimit ?? 100,

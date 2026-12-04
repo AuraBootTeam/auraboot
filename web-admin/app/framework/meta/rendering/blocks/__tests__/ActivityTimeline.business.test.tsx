@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityTimeline } from '../ActivityTimeline';
 import { DataSourceManager } from '~/framework/meta/runtime/data-pipeline/DataSourceManager';
@@ -473,4 +474,30 @@ describe('ActivityTimeline named business-only source', () => {
       'Showing 2 of 3; limit 2',
     );
   });
+});
+
+it('keeps field differences together and links only the configured historical record', async () => {
+  fetchResultMock.mockResolvedValue(response([
+    { ...row('history-1'), changes: [{ label: 'Purchase quantity', before: '20', after: '25' }], submission: 'before/after' },
+    { ...row('history-2'), changes: [], submission: '' },
+  ]));
+  render(
+    <MemoryRouter>
+      <ActivityTimeline
+        {...props}
+        runtime={runtime()}
+        previewLimit={1}
+        businessRecordMapping={{ ...mapping, changes: 'changes', linkId: 'submission' }}
+        businessRecordLink={{ label: 'View submitted lines', to: '/p/c/submissions?version={id}', permissionCode: 'read' }}
+      />
+    </MemoryRouter>,
+  );
+  const changes = await screen.findByTestId('activity-timeline-changes');
+  expect(changes).toHaveTextContent('Purchase quantity: 20 → 25');
+  expect(changes.querySelector('del')).toHaveTextContent('20');
+  expect(changes.querySelector('strong')).toHaveTextContent('25');
+  expect(screen.getByRole('link', { name: 'View submitted lines' })).toHaveAttribute('href', '/p/c/submissions?version=before%2Fafter');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more history' }));
+  expect(screen.getAllByTestId(/^activity-timeline-item-business-/)).toHaveLength(2);
+  expect(screen.getAllByRole('link')).toHaveLength(1);
 });
