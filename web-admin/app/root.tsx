@@ -28,6 +28,7 @@ import { ThemeProvider } from '~/contexts/ThemeContext';
 import { ToastProvider } from '~/contexts/ToastContext';
 import { Toaster } from 'sonner';
 import { TimezoneProvider } from '~/contexts/TimezoneContext';
+import { getTimezoneFromRequest } from '~/shared/services/http-client/RequestContext';
 import { TenantThemeProvider } from '~/contexts/TenantThemeContext';
 import { ConfirmDialogProvider } from '~/contexts/ConfirmDialogContext';
 import { getI18nData } from '~/shared/services/form';
@@ -107,20 +108,6 @@ function getLocaleFromRequest(request: Request): string {
   const cookie = request.headers.get('Cookie') || '';
   const match = cookie.match(/(?:^|;\s*)locale=([^;]+)/);
   return match?.[1] || 'zh-CN';
-}
-
-// Read timezone from cookie (set by TimezoneContext on timezone resolve)
-function getTimezoneFromRequest(request: Request): string {
-  const cookie = request.headers.get('Cookie') || '';
-  const match = cookie.match(/(?:^|;\s*)effective-timezone=([^;]+)/);
-  const raw = match?.[1] ? decodeURIComponent(match[1]) : '';
-  if (!raw) return '';
-  try {
-    Intl.DateTimeFormat(undefined, { timeZone: raw });
-    return raw;
-  } catch {
-    return '';
-  }
 }
 
 export async function resolveDeploymentBrandingFromBff(

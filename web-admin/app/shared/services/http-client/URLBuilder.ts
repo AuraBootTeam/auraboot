@@ -116,7 +116,7 @@ export function buildRequest(
     };
   }
 
-  // Step 5.1: Add timezone header (CSR only, when timezone is resolved)
+  // Step 5.1: Add the resolved request timezone
   if (context.timezone) {
     init.headers = {
       ...init.headers,
