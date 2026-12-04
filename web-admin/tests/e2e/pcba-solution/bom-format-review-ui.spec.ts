@@ -66,8 +66,10 @@ test.describe('BOM LLM format-review UI (BOM-09/10 UI counterpart) @smoke', () =
     await ctx.close();
   });
 
-  test.afterAll(async ({ browser }) => {
+  test.afterAll(async ({ browser }, testInfo) => {
     if (!created) return;
+    // Cleanup verifies each deletion before refreshing the shared material snapshot.
+    testInfo.setTimeout(90_000);
     const context = await browser.newContext({
       storageState: process.env.PW_ADMIN_STORAGE_STATE || 'tests/storage/admin.json',
     });
