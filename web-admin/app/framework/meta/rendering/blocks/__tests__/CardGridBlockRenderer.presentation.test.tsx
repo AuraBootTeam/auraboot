@@ -89,6 +89,30 @@ describe('Authored collection presentations', () => {
   await waitFor(() => expect(handleAction).toHaveBeenCalledTimes(1));
   expect(handleAction.mock.calls[0][0].code).toBe('discard-preview');
  });
+ it('keeps collection review open when a separate confirmation handles a pointer', async () => {
+  handleAction.mockClear();
+  setup({
+    collectionDialog: {
+      title: 'Review entire plan',
+      buttons: [],
+      dismissAction: {code: 'discard-preview', action: {type: 'flow', steps: []}},
+    },
+  });
+  render(
+    <div data-confirm-dialog="">
+      <button type="button">Confirm purchase</button>
+    </div>,
+  );
+  // Radix activates document pointer handling after the mounting event.
+  await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+  const confirm = screen.getByText('Confirm purchase');
+  fireEvent.pointerDown(confirm, {pointerType: 'mouse', button: 0});
+  fireEvent.click(confirm);
+  expect(handleAction).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+  await waitFor(() => expect(handleAction).toHaveBeenCalledTimes(1));
+  expect(handleAction.mock.calls[0][0].code).toBe('discard-preview');
+ });
  it('rejects editable arrays for a read-only table presentation', () => {
   expect(() => setup({field:'draft'})).toThrow(/read-only|Nested child/);
  });
