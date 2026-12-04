@@ -8,6 +8,7 @@ import com.auraboot.framework.plugin.extension.NotificationDeliveryAccessor;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
@@ -24,23 +25,38 @@ public final class RegisteredSourceWorker {
     private final NotificationDeliveryAccessor delivery;
     private final TransactionTemplate transaction;
     private final Set<String> wechatSourceTypes;
+    private final com.auraboot.framework.notification.wechat.official.WechatOfficialDelivery official;
     @Autowired
     RegisteredSourceWorker(RegisteredSourcePlanResolver planner, ImportedNotificationMetadataReader reader,
             PluginNotificationDeliveryAccessorImpl delivery, PlatformTransactionManager manager,
-            HostSourceBindingProperties properties, WechatSubscriptionReservationProperties reservations) {
-        this(planner,(SourceBindingReader) reader,(NotificationDeliveryAccessor) delivery, manager, properties, reservations);
+            HostSourceBindingProperties properties, WechatSubscriptionReservationProperties reservations,
+            com.auraboot.framework.notification.wechat.official.WechatOfficialDelivery official) {
+        this(planner,(SourceBindingReader) reader,(NotificationDeliveryAccessor) delivery, manager, properties, reservations, official);
     }
     RegisteredSourceWorker(RegisteredSourcePlanResolver planner, SourceBindingReader reader, NotificationDeliveryAccessor delivery, PlatformTransactionManager manager) {
         this(planner, reader, delivery, manager, new HostSourceBindingProperties(), new WechatSubscriptionReservationProperties());
     }
     RegisteredSourceWorker(RegisteredSourcePlanResolver planner, SourceBindingReader reader, NotificationDeliveryAccessor delivery,
             PlatformTransactionManager manager, HostSourceBindingProperties properties, WechatSubscriptionReservationProperties reservations) {
+        this(planner, reader, delivery, manager, properties, reservations, null);
+    }
+
+    RegisteredSourceWorker(RegisteredSourcePlanResolver planner, SourceBindingReader reader, NotificationDeliveryAccessor delivery,
+            PlatformTransactionManager manager, HostSourceBindingProperties properties,
+            WechatSubscriptionReservationProperties reservations,
+            com.auraboot.framework.notification.wechat.official.WechatOfficialDelivery official) {
+        this.official = official;
         this.planner = planner;
         this.reader = reader;
         this.delivery = delivery;
         transaction = new TransactionTemplate(manager);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_SERIALIZABLE);
+        if (official != null) {
+            official.validateRoutes(properties.getWorker().isEnabled(), planner.registeredBindings().stream()
+                    .collect(Collectors.groupingBy(SourceBindingTypes.Binding::tenantId,
+                            Collectors.mapping(SourceBindingTypes.Binding::code, Collectors.toSet()))));
+        }
         if (properties.getWorker().isWechatSubscriptionEnabled()) {
             SourceBindingTypes.require(properties.isEnabled() && reservations.isEnabled() && !reservations.getSourceTypes().isEmpty());
             Set<String> registered = planner.registeredBindings().stream().map(SourceBindingTypes.Binding::code)
@@ -64,14 +80,27 @@ public final class RegisteredSourceWorker {
     ProcessResult processChannels(long tenant, String bindingCode, String sourcePid) {
         var b = planner.bindings(tenant).stream().filter(x -> x.code().equals(bindingCode)).findFirst();
         if (b.isEmpty()) return new ProcessResult(0, List.of());
+        return processChannels(b.get(), sourcePid, false);
+    }
+
+    ProcessResult processCreated(SourceBindingTypes.Binding binding, String sourcePid) {
+        return processChannels(binding, sourcePid, true);
+    }
+
+    private ProcessResult processChannels(SourceBindingTypes.Binding binding, String sourcePid, boolean created) {
+        long tenant = binding.tenantId();
+        String bindingCode = binding.code();
         return scoped(tenant,() -> transaction.execute(status -> {
-            var plans = planner.plan(b.get(), sourcePid);
+            if (created && !planner.matchesCreatedSource(binding, sourcePid)) return new ProcessResult(0, List.of());
+            var plans = planner.plan(binding, sourcePid);
             for (var p : plans) {
                 var result = delivery.enqueue(new NotificationDeliveryAccessor.Request(tenant, p.reference(), NotificationDeliveryAccessor.Channel.IN_APP));
                 if (result.status() == NotificationDeliveryAccessor.Status.BLOCKED) throw new IllegalStateException("NOTIFICATION_SOURCE_DELIVERY_BLOCKED");
             }
             boolean blocked = false;
-            if (wechatSourceTypes.contains(bindingCode)) {
+            if (official != null && official.supports(tenant, bindingCode)) {
+                for (var plan : plans) blocked |= !official.enqueue(plan);
+            } else if (wechatSourceTypes.contains(bindingCode)) {
                 for (var p : plans) {
                     var result = delivery.enqueue(new NotificationDeliveryAccessor.Request(tenant, p.reference(), NotificationDeliveryAccessor.Channel.WECHAT_SUBSCRIPTION));
                     blocked |= result.status() == NotificationDeliveryAccessor.Status.BLOCKED;

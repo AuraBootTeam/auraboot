@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -167,8 +168,22 @@ final class ImportedNotificationMetadataReader implements SourceBindingReader {
     public JsonNode template(long tenant, String code) {
         return one(rows("SELECT to_jsonb(t)::text FROM ab_notification_template t WHERE tenant_id=? AND code=? FOR SHARE", tenant, code));
     }
+    private static final String ACTIVE_TENANT_USER = """
+            SELECT jsonb_build_object('id',u.id,'pid',u.pid)::text
+            FROM ab_user u JOIN ab_tenant_member tm ON tm.user_id=u.id
+            WHERE tm.tenant_id=? AND tm.status='active' AND tm.deleted_flag=FALSE
+              AND u.deleted_flag=FALSE AND u.is_enabled=TRUE AND u.is_account_non_expired=TRUE
+              AND u.is_account_non_locked=TRUE AND u.is_credentials_non_expired=TRUE AND u.deactivation_status IS NULL
+            """;
+
     @Override
     public String userPid(long tenant, long id) {
-        return one(rows("SELECT jsonb_build_object('pid',u.pid)::text FROM ab_user u JOIN ab_tenant_member tm ON tm.user_id=u.id WHERE tm.tenant_id=? AND u.id=? AND tm.status='active' AND tm.deleted_flag=FALSE AND u.deleted_flag=FALSE AND u.is_enabled=TRUE AND u.is_account_non_expired=TRUE AND u.is_account_non_locked=TRUE AND u.is_credentials_non_expired=TRUE AND u.deactivation_status IS NULL FOR SHARE OF u,tm", tenant, id)).path("pid").textValue();
+        return one(rows(ACTIVE_TENANT_USER + " AND u.id=? FOR SHARE OF u,tm", tenant, id)).path("pid").textValue();
+    }
+
+    @Override
+    public OptionalLong activeUserId(long tenant, String pid) {
+        var matches = rows(ACTIVE_TENANT_USER + " AND u.pid=? FOR SHARE OF u,tm", tenant, pid);
+        return matches.isEmpty() ? OptionalLong.empty() : OptionalLong.of(one(matches).path("id").longValue());
     }
 }

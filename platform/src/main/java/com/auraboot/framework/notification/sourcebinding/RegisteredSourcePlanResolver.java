@@ -70,6 +70,18 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
         SourceBindingTypes.require(TransactionSynchronizationManager.isActualTransactionActive() && Integer.valueOf(org.springframework.transaction.TransactionDefinition.ISOLATION_SERIALIZABLE).equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()));
         validator.validate(b, reader);
     }
+    boolean matchesCreatedSource(SourceBindingTypes.Binding binding, String sourcePid) {
+        validate(binding);
+        var rule = reader.rule(binding.tenantId(), binding.ruleId());
+        if (!"EVENT".equals(rule.path("trigger_type").asText())) return false;
+        checkRule(binding, rule);
+        JsonNode trigger = rule.path("trigger_config");
+        if (trigger.isTextual()) trigger = SourceBindingCanonical.parse(trigger.textValue());
+        if (!"created".equals(trigger.path("event").asText())) return false;
+        var source = reader.record(binding, binding.source().entity().modelCode(), sourcePid);
+        return source != null && matches(source, binding.source().entity().equals());
+    }
+
     List<Plan> plan(SourceBindingTypes.Binding b, String sourcePid) {
         validate(b);
         Map<String, Object> source = record(b, b.source().entity(), sourcePid);
@@ -88,7 +100,8 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
         checkRule(b, rule);
         JsonNode template = reader.template(b.tenantId(), b.templateCode());
         checkTemplate(b, template);
-        List<Long> users = users(rule.path("recipient_field").asText());
+        boolean ownerMembers = "SOURCE_OWNER_MEMBERS".equals(rule.path("recipient_type").asText());
+        List<Long> users = ownerMembers ? ownerMembers(b, owner) : users(rule.path("recipient_field").asText());
         List<String> userPids = new ArrayList<>();
         List<Map<String, Object>> proofs = new ArrayList<>();
         for (long user : users) {
@@ -125,7 +138,9 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
         ((com.fasterxml.jackson.databind.node.ObjectNode) semanticRule).remove(List.of("send_count", "last_evaluated_at", "created_at", "updated_at"));
         JsonNode semanticTemplate = template.deepCopy();
         ((com.fasterxml.jackson.databind.node.ObjectNode) semanticTemplate).remove("created_at");
-        String version = SourceBindingCanonical.hash(Map.of("binding", b, "rule", semanticRule, "template", semanticTemplate, "source", semantic(source), "owner", semantic(ownerRow), "targets", targets.stream().map(this::semantic).toList(), "proofs", proofs.stream().map(this::semantic).toList()));
+        var context = Map.of("binding", b, "rule", semanticRule, "template", semanticTemplate,
+                "source", semantic(source), "owner", semantic(ownerRow), "targets", targets.stream().map(this::semantic).toList());
+        String fixedVersion = ownerMembers ? null : version(context, proofs);
         String title = render(template.path("subject_template").asText(""), b, source, targetPids.size());
         String body = render(template.path("body_template").asText(), b, source, targetPids.size());
         SourceBindingTypes.require(!title.isBlank() && title.length() <= 256 && !body.isBlank());
@@ -136,11 +151,42 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
         });
         List<Plan> plans = new ArrayList<>();
         for (int i = 0; i < users.size(); i++) {
+            String version = ownerMembers ? version(context, proofs.subList(i * 2, i * 2 + 2)) : fixedVersion;
             plans.add(new Plan(b.tenantId(), SourceBindingCanonical.reference(b.code(), sourcePid, users.get(i)),
                     userPids.get(i), version, b.code(), sourcePid, occurred, title, body, path, fields));
         }
         return List.copyOf(plans);
     }
+    private String version(Map<String, ?> context, List<Map<String, Object>> proofs) {
+        var facts = new HashMap<String, Object>(context);
+        facts.put("proofs", proofs.stream().map(this::semantic).toList());
+        return SourceBindingCanonical.hash(facts);
+    }
+
+    private List<Long> ownerMembers(SourceBindingTypes.Binding binding, String owner) {
+        var principal = binding.principal();
+        var predicates = filters(principal.entity().equals());
+        SourceBindingTypes.require(predicates.put(principal.ownerField(), owner) == null
+                && !predicates.containsKey(principal.principalField()));
+        int size = 500;
+        var page = reader.page(binding, principal.entity().modelCode(), predicates, 1, size);
+        SourceBindingTypes.require(page.page() == 1 && page.size() == size && page.total() <= size && page.total() == page.records().size());
+        var users = new ArrayList<Long>(page.records().size());
+        var seen = new HashSet<Long>();
+        for (var row : page.records()) {
+            String pid = SourceBindingTypes.pid(string(row, principal.principalField()));
+            var link = record(binding, principal.entity(), string(row, "pid"));
+            SourceBindingTypes.require(owner.equals(string(link, principal.ownerField()))
+                    && pid.equals(string(link, principal.principalField())));
+            var activeUser = reader.activeUserId(binding.tenantId(), pid);
+            if (activeUser.isEmpty()) continue;
+            long user = activeUser.getAsLong();
+            SourceBindingTypes.require(user > 0 && seen.add(user));
+            users.add(user);
+        }
+        return List.copyOf(users);
+    }
+
     /** Traverse the entire approved relation even after finding a positive balance. */
     private void requireRemainingChild(SourceBindingTypes.Binding binding,
                                        SourceBindingTypes.RemainingChild child, String parentPid) {
@@ -248,7 +294,10 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
         }
     }
     private void checkRule(SourceBindingTypes.Binding b, JsonNode r) {
-        SourceBindingTypes.require(r.path("id").longValue() == b.ruleId() && r.path("tenant_id").longValue() == b.tenantId() && r.path("enabled").asBoolean(false) && r.has("deleted_flag") && !r.path("deleted_flag").asBoolean(true) && "IN_APP".equals(r.path("action_channel").asText()) && "SPECIFIC_USERS".equals(r.path("recipient_type").asText()) && b.templateCode().equals(r.path("action_template_code").asText()) && b.source().entity().modelCode().equals(r.path("condition_model_code").asText()));
+        SourceBindingTypes.require(r.path("id").longValue() == b.ruleId() && r.path("tenant_id").longValue() == b.tenantId() && r.path("enabled").asBoolean(false) && r.has("deleted_flag") && !r.path("deleted_flag").asBoolean(true) && "IN_APP".equals(r.path("action_channel").asText()) && b.templateCode().equals(r.path("action_template_code").asText()) && b.source().entity().modelCode().equals(r.path("condition_model_code").asText()));
+        String recipientType = r.path("recipient_type").asText();
+        SourceBindingTypes.require("SPECIFIC_USERS".equals(recipientType)
+                || "SOURCE_OWNER_MEMBERS".equals(recipientType) && r.path("recipient_field").asText("").isBlank());
         JsonNode filters = r.path("condition_filter");
         if (filters.isTextual()) filters = SourceBindingCanonical.parse(filters.textValue());
         SourceBindingTypes.require(filters.isArray());
