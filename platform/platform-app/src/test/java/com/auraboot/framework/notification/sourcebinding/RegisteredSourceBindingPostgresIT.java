@@ -1010,5 +1010,6 @@ class RegisteredSourceBindingPostgresIT {
         @Override public JsonNode rule(long tenant, long id) { return delegate.rule(tenant, id); }
         @Override public JsonNode template(long tenant, String code) { return delegate.template(tenant, code); }
         @Override public String userPid(long tenant, long id) { return delegate.userPid(tenant, id); }
+        @Override public java.util.OptionalLong activeUserId(long tenant, String pid) { return delegate.activeUserId(tenant, pid); }
     }
 }

@@ -64,8 +64,19 @@ public final class RegisteredSourceWorker {
     ProcessResult processChannels(long tenant, String bindingCode, String sourcePid) {
         var b = planner.bindings(tenant).stream().filter(x -> x.code().equals(bindingCode)).findFirst();
         if (b.isEmpty()) return new ProcessResult(0, List.of());
+        return processChannels(b.get(), sourcePid, false);
+    }
+
+    ProcessResult processCreated(SourceBindingTypes.Binding binding, String sourcePid) {
+        return processChannels(binding, sourcePid, true);
+    }
+
+    private ProcessResult processChannels(SourceBindingTypes.Binding binding, String sourcePid, boolean created) {
+        long tenant = binding.tenantId();
+        String bindingCode = binding.code();
         return scoped(tenant,() -> transaction.execute(status -> {
-            var plans = planner.plan(b.get(), sourcePid);
+            if (created && !planner.matchesCreatedSource(binding, sourcePid)) return new ProcessResult(0, List.of());
+            var plans = planner.plan(binding, sourcePid);
             for (var p : plans) {
                 var result = delivery.enqueue(new NotificationDeliveryAccessor.Request(tenant, p.reference(), NotificationDeliveryAccessor.Channel.IN_APP));
                 if (result.status() == NotificationDeliveryAccessor.Status.BLOCKED) throw new IllegalStateException("NOTIFICATION_SOURCE_DELIVERY_BLOCKED");
