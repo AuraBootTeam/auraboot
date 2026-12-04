@@ -414,14 +414,7 @@ public class CommandTargetScopePhase implements CommandPhase {
                 }
                 @Override
                 public boolean canReadInCallerScope(String model, String id) {
-                    if (!StringUtils.hasText(id)) return false;
-                    try {
-                        return MetaContext.runWithoutCommandPermit(
-                                () -> dynamicDataService.getByIdForProcessing(model, id)) != null;
-                    } catch (MetaRecordNotFoundException | org.springframework.security.access.AccessDeniedException
-                            | com.auraboot.framework.exception.PermissionDeniedException denied) {
-                        return false;
-                    }
+                    return delegate.canReadInCallerScope(model, id);
                 }
             };
             try {

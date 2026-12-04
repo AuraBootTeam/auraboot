@@ -1,5 +1,7 @@
 package com.auraboot.framework.plugin.pf4j;
 
+import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.plugin.extension.BackgroundDataAccessor;
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +27,36 @@ class TenantProjectionAccessorImplTest {
         assertThat(accessor.queryPage("quote", query)).isEqualTo(page);
         verify(delegate).queryPage(41L, "quote", query);
         org.mockito.Mockito.verifyNoMoreInteractions(delegate);
+    }
+
+    @Test
+    void callerReadUsesOrdinaryScopeAndPreservesTheEnclosingCommandPermit() {
+        var projection = mock(BackgroundDataAccessor.class);
+        var service = mock(DynamicDataService.class);
+        var reads = new DynamicDataAccessorImpl(service);
+        var accessor = new TenantProjectionAccessorImpl(41L, projection, reads::canReadInCallerScope);
+        when(service.getByIdForProcessing("task", "owned")).thenAnswer(invocation -> {
+            assertThat(MetaContext.hasCommandPermitScope()).isFalse();
+            return Map.of("pid", "owned");
+        });
+        when(service.getByIdForProcessing("task", "others"))
+                .thenThrow(new org.springframework.security.access.AccessDeniedException("denied"));
+        try {
+            MetaContext.setContext(99L, 7L, "buyer", "buyer");
+            assertThat(accessor.canReadInCallerScope("task", "owned")).isFalse();
+            org.mockito.Mockito.verifyNoInteractions(service);
+            MetaContext.setContext(41L, 7L, "buyer", "buyer");
+            assertThat(new TenantProjectionAccessorImpl(41L, projection).canReadInCallerScope("task", "owned")).isFalse();
+            MetaContext.runWithCommandPermitScope("ALL", () -> {
+                assertThat(accessor.canReadInCallerScope("task", "owned")).isTrue();
+                assertThat(accessor.canReadInCallerScope("task", "others")).isFalse();
+                assertThat(MetaContext.hasCommandPermitScope()).isTrue();
+                return null;
+            });
+            org.mockito.Mockito.verifyNoInteractions(projection);
+        } finally {
+            MetaContext.clear();
+        }
     }
 
     @Test

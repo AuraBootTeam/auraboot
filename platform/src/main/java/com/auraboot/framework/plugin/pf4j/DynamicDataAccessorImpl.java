@@ -47,6 +47,18 @@ public class DynamicDataAccessorImpl implements DataAccessor {
 
     private final DynamicDataService dynamicDataService;
 
+    /** Uses the caller's ordinary record permissions for an aggregate parent. */
+    public boolean canReadInCallerScope(String modelCode, String recordId) {
+        if (recordId == null || recordId.isBlank()) return false;
+        try {
+            return MetaContext.runWithoutCommandPermit(
+                    () -> dynamicDataService.getByIdForProcessing(modelCode, recordId)) != null;
+        } catch (com.auraboot.framework.meta.exception.MetaRecordNotFoundException
+                | AccessDeniedException | com.auraboot.framework.exception.PermissionDeniedException denied) {
+            return false;
+        }
+    }
+
     @Override
     public Map<String, Object> getById(String modelCode, String recordId) {
         log.debug("Plugin DataAccessor: getById({}, {})", modelCode, recordId);

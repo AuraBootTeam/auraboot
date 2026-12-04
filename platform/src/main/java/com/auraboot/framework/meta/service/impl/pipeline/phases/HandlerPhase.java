@@ -798,9 +798,10 @@ public class HandlerPhase implements CommandPhase {
                             new com.auraboot.framework.plugin.pf4j.CommandDispatcherAccessorImpl(commandExecutor));
                 }
                 if (Boolean.TRUE.equals(pluginSettings.get(TenantProjectionAccessor.OPT_IN_HANDLER_PARAM))) {
+                    var callerReads = new com.auraboot.framework.plugin.pf4j.DynamicDataAccessorImpl(dynamicDataService);
                     pluginSettings.put(CommandHandlerExtension.TENANT_PROJECTION_ACCESSOR_KEY,
                             new TenantProjectionAccessorImpl(tenantId,
-                                    new BackgroundDataAccessorImpl(dynamicDataService)));
+                                    new BackgroundDataAccessorImpl(dynamicDataService), callerReads::canReadInCallerScope));
                 }
                 if (Boolean.TRUE.equals(pluginSettings.get(
                         com.auraboot.framework.plugin.pf4j.RelatedCommandDataAccessor.OPT_IN))) {
