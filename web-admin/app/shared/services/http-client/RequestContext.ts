@@ -32,6 +32,7 @@ export async function createServerContext(request: Request): Promise<RequestCont
     isServer: true,
     token,
     request,
+    timezone: getTimezoneFromRequest(request),
   };
 }
 
@@ -116,6 +117,20 @@ function getEffectiveTimezone(): string | undefined {
   if (typeof window === 'undefined') return undefined;
   try {
     return window.localStorage.getItem('effective-timezone') ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The same validated preference is used by SSR rendering and outbound requests. */
+export function getTimezoneFromRequest(request: Request): string | undefined {
+  const cookie = request.headers.get('Cookie') ?? '';
+  const match = cookie.match(/(?:^|;\s*)effective-timezone=([^;]+)/);
+  if (!match?.[1]) return undefined;
+  try {
+    const timezone = decodeURIComponent(match[1]);
+    Intl.DateTimeFormat(undefined, { timeZone: timezone });
+    return timezone;
   } catch {
     return undefined;
   }

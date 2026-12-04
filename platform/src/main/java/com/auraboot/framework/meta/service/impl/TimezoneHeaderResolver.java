@@ -2,6 +2,7 @@ package com.auraboot.framework.meta.service.impl;
 
 import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.exception.BusinessException;
+import com.auraboot.framework.plugin.extension.QueryDateRange;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -21,7 +22,7 @@ import java.time.ZoneId;
 @Component
 public class TimezoneHeaderResolver {
 
-    public static final String HEADER_NAME = "X-Timezone";
+    public static final String HEADER_NAME = QueryDateRange.TIMEZONE_HEADER;
 
     /**
      * Resolve and validate the X-Timezone header from the request.
@@ -32,11 +33,8 @@ public class TimezoneHeaderResolver {
      */
     public ZoneId resolve(HttpServletRequest request) {
         String header = request.getHeader(HEADER_NAME);
-        if (header == null || header.isBlank()) {
-            return null;
-        }
         try {
-            return ZoneId.of(header);
+            return QueryDateRange.resolveZone(header, null);
         } catch (DateTimeException e) {
             log.warn("Invalid X-Timezone header value: '{}'", header);
             throw new BusinessException(ResponseCode.BadParam,
