@@ -98,6 +98,7 @@ export default function ConfirmDialog({
   return (
     <div
       className="pointer-events-auto fixed inset-0 z-[1200] flex items-center justify-center"
+      data-confirm-dialog=""
       data-testid="confirm-dialog"
       onPointerDown={(event) => {
         // A parent modal may disable outside pointer events and listen for
