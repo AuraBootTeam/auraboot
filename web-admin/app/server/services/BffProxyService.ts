@@ -6,6 +6,7 @@ import { config } from '~/server/utils/config';
 import { parseCookieHeader } from '~/server/utils/cookie-security';
 import logger from '~/server/utils/logger';
 import { redactSensitiveUrl } from '~/server/utils/sensitive-url';
+import { isProcurementIngress } from '~/server/utils/procurement-ingress-language';
 import { sessionStorage } from '~/shared/services/session';
 import { JWT_TOKEN_KEY } from '~/constants/AuthConstant';
 
@@ -676,7 +677,7 @@ export class BffProxyService {
     sanitized['content-type'] = sanitized['content-type'] || 'application/json';
 
     // 提取并设置locale信息
-    const locale = this.extractLocale(req);
+    const locale = isProcurementIngress(req.method, path) ? null : this.extractLocale(req);
     if (locale) {
       sanitized['Accept-Language'] = locale;
       sanitized['X-Locale'] = locale;

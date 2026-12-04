@@ -21,7 +21,8 @@ class ExternalEventIngressAuditTest {
     private static final String PID="01M76YEKYJB7VBH2DGC2K1C0B8";
     private final ExternalEventIngressService ingress=mock(ExternalEventIngressService.class);
     private final InstalledIntegrationService installed=mock(InstalledIntegrationService.class);
-    private final ExternalEventIngressController controller=new ExternalEventIngressController(ingress,installed);
+    private final ExternalEventIngressController controller=new ExternalEventIngressController(ingress,installed,
+            mock(com.auraboot.framework.openplatform.service.InstalledIntegrationRegistry.class));
     private MockHttpServletRequest request;
 
     @BeforeEach void request() {
@@ -63,7 +64,7 @@ class ExternalEventIngressAuditTest {
         assertThat(audit.path("resource").asText()).isEqualTo(SOURCE);
         assertThat(audit.path("operation").asText()).isEqualTo("accept");
         assertThat(audit.has("recordPid")).isFalse();assertThat(audit.has("idempotentReplay")).isFalse();
-        assertThat(controller.conflict().getStatusCode().value()).isEqualTo(409);
+        assertThat(controller.conflict(new org.springframework.mock.web.MockHttpServletRequest()).getStatusCode().value()).isEqualTo(409);
     }
 
     @Test void resultReadLinksTheOriginalRecordWithoutInventingReplayMetadata() {

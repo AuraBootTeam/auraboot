@@ -14,6 +14,7 @@ import { bffFlowDesignerService } from '~/server/services/BffFlowDesignerService
 import uploadRouter from '~/server/routes/upload';
 import { config } from '~/server/utils/config';
 import { parseDevAllowedPorts } from '~/server/utils/dev-cors-ports';
+import { isProcurementIngress, procurementInvalidJsonMessage } from '~/server/utils/procurement-ingress-language';
 import { requestLogger, errorLogger } from '~/server/middlewares/RequestLogger';
 import { register, proxyDurationHistogram } from './metrics.server';
 import { buildLoginFailureRedirect } from './login-failure';
@@ -490,7 +491,9 @@ app.use((error: any, req: express.Request, res: express.Response, _next: express
   if (error?.type === 'entity.parse.failed' && error?.status === 400) {
     res.status(400).json({
       error: 'Bad Request',
-      message: 'Invalid JSON request body',
+      message: isProcurementIngress(req.method, req.originalUrl)
+        ? procurementInvalidJsonMessage(req.get('Accept-Language'))
+        : 'Invalid JSON request body',
       requestId,
     });
     return;

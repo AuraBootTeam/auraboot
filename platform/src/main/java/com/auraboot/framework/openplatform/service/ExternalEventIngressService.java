@@ -354,6 +354,7 @@ public class ExternalEventIngressService {
         private final String code;
         private final java.util.List<com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.FieldError> errors;
         private final String explanation;
+        private final String messageKey;
         public InvalidExternalEventException(String code) {
             this(code, "Request validation failed. Check the field constraints in the API documentation.",
                     java.util.List.of(new com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.FieldError(
@@ -361,10 +362,16 @@ public class ExternalEventIngressService {
         }
         public InvalidExternalEventException(String code, String explanation,
                 java.util.List<com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.FieldError> errors) {
+            this(code, code, explanation, errors);
+        }
+        public InvalidExternalEventException(String code, String messageKey, String explanation,
+                java.util.List<com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.FieldError> errors) {
             super(code); this.code = code; this.explanation = explanation; this.errors = java.util.List.copyOf(errors);
+            this.messageKey = messageKey;
         }
         public String code() { return code; }
         public String explanation() { return explanation; }
+        public String messageKey() { return messageKey; }
         public java.util.List<com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.FieldError> errors() { return errors; }
         private static String fieldFor(String code) {
             return switch (code) {

@@ -103,6 +103,11 @@ public interface ExternalEventIngressExtension extends ExtensionPoint {
     /** Opt-in request defaults owned by the provider, before durable acceptance. */
     default java.util.Optional<RequestNormalizer> requestNormalizer() { return java.util.Optional.empty(); }
 
+    /** Resolve a provider-owned public error template at the HTTP boundary. */
+    default java.util.Optional<String> ingressErrorMessage(String key, String language) {
+        return java.util.Optional.empty();
+    }
+
     @FunctionalInterface
     interface RequestNormalizer {
         PreparedRequest normalize(java.util.Map<String, Object> request, RequestDefaults defaults);
@@ -127,7 +132,12 @@ public interface ExternalEventIngressExtension extends ExtensionPoint {
     }
 
     record RequestDefaults(String eventId, java.time.Instant receivedAt) { }
-    record FieldError(String field, String code, String message) { }
+    record FieldError(String field, String code, String message) {
+        /** Use the command i18n marker internally without changing the FieldError SPI shape. */
+        public static FieldError localized(String field, String code, String messageKey) {
+            return new FieldError(field, code, "$i18n:" + messageKey);
+        }
+    }
     record PreparedRequest(java.util.Map<String, Object> envelope,
                            java.util.Map<String, String> stableIdentities,
                            java.util.List<FieldError> errors) {

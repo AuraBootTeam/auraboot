@@ -1,6 +1,7 @@
 package com.auraboot.framework.application.security;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.openplatform.ProcurementIngressErrors;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -53,19 +54,19 @@ public class ExternalMachineAuthenticationFilter extends OncePerRequestFilter {
         } catch (ExternalMachineAuthException exception) {
             authenticator.recordAuthenticationFailure(request, exception.status(), exception.code(),
                     (System.nanoTime() - startedAt) / 1_000_000L);
-            writeError(response, exception.status(), exception.code());
+            writeError(request, response, exception.status(), exception.code());
             return;
         } catch (RuntimeException exception) {
             authenticator.recordAuthenticationFailure(request, HttpServletResponse.SC_UNAUTHORIZED, "invalid_token",
                     (System.nanoTime() - startedAt) / 1_000_000L);
-            writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "invalid_token");
+            writeError(request, response, HttpServletResponse.SC_UNAUTHORIZED, "invalid_token");
             return;
         }
 
         if (principal == null || principal.tenantId() == null || principal.subjectPid() == null) {
             authenticator.recordAuthenticationFailure(request, HttpServletResponse.SC_UNAUTHORIZED, "invalid_token",
                     (System.nanoTime() - startedAt) / 1_000_000L);
-            writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "invalid_token");
+            writeError(request, response, HttpServletResponse.SC_UNAUTHORIZED, "invalid_token");
             return;
         }
 
@@ -97,11 +98,13 @@ public class ExternalMachineAuthenticationFilter extends OncePerRequestFilter {
         }
     }
 
-    private void writeError(HttpServletResponse response, int status, String code) throws IOException {
+    private void writeError(HttpServletRequest request, HttpServletResponse response, int status, String code) throws IOException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("success", false);
         body.put("code", code);
-        body.put("message", code);
+        String language = ProcurementIngressErrors.language(request.getHeader("Accept-Language"));
+        body.put("message", ProcurementIngressErrors.source(request) == null ? code
+                : ProcurementIngressErrors.message(language, code, code));
         response.setStatus(status);
         response.setContentType("application/json;charset=UTF-8");
         response.getWriter().write(objectMapper.writeValueAsString(body));

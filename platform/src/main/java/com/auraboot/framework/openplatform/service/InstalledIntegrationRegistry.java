@@ -60,6 +60,10 @@ public class InstalledIntegrationRegistry {
         return Objects.requireNonNull(matches.getFirst().requestNormalizer());
     }
 
+    public Optional<ExternalEventIngressExtension> errorMessageProvider(String source) {
+        return registration(source).map(current -> verifiedCurrentProvider(current.getKey(), current.getValue()));
+    }
+
     public Set<Registration> completedReceiptRegistrations(String source) {
         var current = registration(source).orElseThrow(InstalledIntegrationRegistry::denied).getKey();
         var matches = plugins.getExtensionsOfType(ExternalEventIngressExtension.class).stream()
