@@ -395,6 +395,12 @@ export function DetailBlockRenderer({
           compact={block.compact ?? (block as any).extension?.density === 'compact'}
           previewLimit={block.previewLimit ?? (block as any).extension?.previewLimit}
           businessRecordMapping={block.businessRecordMapping}
+          businessRecordLink={
+            block.businessRecordLink?.permissionCode &&
+            canReadBlock(block.businessRecordLink.permissionCode)
+              ? block.businessRecordLink
+              : undefined
+          }
         />
       </section>
     );

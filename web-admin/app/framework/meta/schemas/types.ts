@@ -98,6 +98,14 @@ export interface BusinessActivityRecordMapping {
   actorName?: string;
   fromState?: string;
   toState?: string;
+  changes?: string;
+  linkId?: string;
+}
+
+export interface BusinessActivityRecordLink {
+  label: LocalizedText;
+  to: string;
+  permissionCode: string;
 }
 
 /** An actual nullable field of each business history row, displayed read-only when present. */
@@ -206,6 +214,7 @@ export interface BlockConfig {
   businessOnly?: boolean;
   businessDataSource?: string | BusinessActivityDataSource;
   businessRecordMapping?: BusinessActivityRecordMapping;
+  businessRecordLink?: BusinessActivityRecordLink;
   businessStateDictCode?: string;
   businessDetailFields?: BusinessActivityDetailField[];
   businessSnapshotFields?: BusinessActivitySnapshotField[];
