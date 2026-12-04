@@ -90,6 +90,35 @@ class RegisteredSourcePlanResolverTest {
         assertThat(f.resolver.resolve(2, SourceBindingCanonical.reference("notice", "src", 1))).isEmpty();
     }
     @Test
+    void sourceOwnerRulePlansOnlyForTheInvitedOwnerAndKeepsOtherVersionsStable() {
+        f.ownerRecipientRule();
+        f.put("link", "l2", Map.of("user", "user2", "owner", "other", "contact", "c2", "state", "active"));
+        f.put("contact", "c2", Map.of("owner", "other", "state", "active"));
+        var initial = f.resolver.plan(f.binding, "src");
+        assertThat(initial).extracting(Plan::recipientUserPid).containsExactly("user1");
+
+        f.put("link", "l3", Map.of("user", "user3", "owner", "o1", "contact", "c3", "state", "active"));
+        f.put("contact", "c3", Map.of("owner", "o1", "state", "active"));
+        var added = f.resolver.plan(f.binding, "src");
+        assertThat(added).extracting(Plan::recipientUserPid).containsExactly("user1", "user3");
+        assertThat(added.getFirst()).isEqualTo(initial.getFirst());
+
+        f.invalidUser = 1;
+        assertThat(f.resolver.plan(f.binding, "src")).extracting(Plan::recipientUserPid).containsExactly("user3");
+        assertThat(f.resolver.resolve(1, initial.getFirst().reference())).isEmpty();
+    }
+
+    @Test
+    void sourceOwnerRuleRejectsAmbiguousAndCrossOwnerContactProof() {
+        f.ownerRecipientRule();
+        f.links = 2;
+        assertThatThrownBy(() -> f.resolver.plan(f.binding, "src")).isInstanceOf(IllegalArgumentException.class);
+        f.links = 1;
+        f.records.get("contact/c2").put("owner", "other");
+        assertThatThrownBy(() -> f.resolver.plan(f.binding, "src")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void otherResolverProtocolsRemainUnclaimed() {
         assertThat(f.resolver.resolve(1, "trusted-fact-reference")).isEmpty();
         assertThat(f.resolver.resolve(1, null)).isEmpty();
@@ -449,6 +478,66 @@ class RegisteredSourcePlanResolverTest {
         assertThatThrownBy(() -> new RegisteredSourceWorker(f.resolver, f, delivery, tx).process(1, "notice", "src")).isInstanceOf(IllegalStateException.class);
         verify(tx).rollback(any());
     }
+    @Test
+    void creationObserverDefersDeliveryAndProcessesTheExactCommittedSource() {
+        var properties = new HostSourceBindingProperties();
+        properties.getWorker().setEnabled(true);
+        var delivery = mock(NotificationDeliveryAccessor.class);
+        var tx = mock(PlatformTransactionManager.class);
+        when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(delivery.enqueue(any())).thenReturn(new NotificationDeliveryAccessor.Result(
+                NotificationDeliveryAccessor.Status.QUEUED, null, "key"));
+        var worker = new RegisteredSourceWorker(f.resolver, f, delivery, tx);
+        var model = mock(com.auraboot.framework.meta.dto.ModelDefinition.class);
+        when(model.getCode()).thenReturn("source");
+        MetaContext.setContext(1L, 10L, "buyer", "buyer");
+        f.ownerRecipientRule();
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            context.registerBean(org.springframework.transaction.event.TransactionalEventListenerFactory.class);
+            context.registerBean(RegisteredSourceCreationObserver.class,
+                    () -> new RegisteredSourceCreationObserver(properties, f.resolver, worker, context));
+            context.refresh();
+            var observer = context.getBean(RegisteredSourceCreationObserver.class);
+
+            TransactionSynchronizationManager.initSynchronization();
+            observer.observe(model, "src", com.auraboot.framework.meta.service.ModelMutationObserver.Operation.UPDATED);
+            assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
+            observer.observe(model, "src", com.auraboot.framework.meta.service.ModelMutationObserver.Operation.CREATED);
+            verifyNoInteractions(delivery);
+            finishSourceTransaction(org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK);
+            verifyNoInteractions(delivery);
+
+            TransactionSynchronizationManager.initSynchronization();
+            observer.observe(model, "src", com.auraboot.framework.meta.service.ModelMutationObserver.Operation.CREATED);
+            verifyNoInteractions(delivery);
+            finishSourceTransaction(org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED);
+        }
+        verify(delivery, org.mockito.Mockito.times(2)).enqueue(any());
+        verify(tx).commit(any());
+        assertThat(MetaContext.getCurrentUserPid()).isEqualTo("buyer");
+    }
+
+    private void finishSourceTransaction(int outcome) {
+        var listeners = TransactionSynchronizationManager.getSynchronizations();
+        TransactionSynchronizationManager.clearSynchronization();
+        org.springframework.transaction.support.TransactionSynchronizationUtils.invokeAfterCompletion(listeners, outcome);
+    }
+
+    @Test
+    void creationPathDoesNotProcessUpdatedRulesOrMismatchedSources() {
+        var delivery = mock(NotificationDeliveryAccessor.class);
+        var tx = mock(PlatformTransactionManager.class);
+        when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        var worker = new RegisteredSourceWorker(f.resolver, f, delivery, tx);
+        var trigger = (ObjectNode) f.rule.path("trigger_config");
+        trigger.put("event", "updated");
+        assertThat(worker.processCreated(f.binding, "src").processedPlans()).isZero();
+        trigger.put("event", "created");
+        f.records.get("source/src").put("state", "other");
+        assertThat(worker.processCreated(f.binding, "src").processedPlans()).isZero();
+        verifyNoInteractions(delivery);
+    }
+
     @Test
     void workerExplicitWechatOptInQueuesBothChannelsForTheSameAuthorizedUsers() {
         var delivery = mock(NotificationDeliveryAccessor.class);
@@ -1158,14 +1247,28 @@ class RegisteredSourcePlanResolverTest {
                 int start = Math.min(rows.size(), (page - 1) * size);
                 return new DataPage(rows.subList(start, Math.min(rows.size(), start + size)), rows.size(), page, size);
             }
+            if (model.equals("link") && filters.containsKey("owner")) {
+                var rows = records.entrySet().stream().filter(e -> e.getKey().startsWith("link/"))
+                        .sorted(Map.Entry.comparingByKey()).map(Map.Entry::getValue)
+                        .filter(r -> filters.entrySet().stream().allMatch(e -> e.getValue().equals(r.get(e.getKey()))))
+                        .toList();
+                return new DataPage(rows, rows.size(), page, size);
+            }
             String user =(String) filters.get("user");
             return new DataPage(List.of(records.get("link/l" + user.substring(4))), links, page, size);
+        }
+        void ownerRecipientRule() {
+            ((ObjectNode) rule).put("recipient_type", "SOURCE_OWNER_MEMBERS").remove("recipient_field");
         }
         public JsonNode rule(long t, long id) {
             return rule;
         }
         public JsonNode template(long t, String code) {
             return template;
+        }
+        public java.util.OptionalLong activeUserId(long tenant, String pid) {
+            long user = Long.parseLong(pid.substring(4));
+            return user == invalidUser ? java.util.OptionalLong.empty() : java.util.OptionalLong.of(user);
         }
         public String userPid(long t, long id) {
             require(id != invalidUser);

@@ -7,6 +7,7 @@ import java.util.AbstractMap;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Set;
+import java.util.OptionalLong;
 
 /** Host-private finite reads. Not a PF4J or SDK authority capability. */
 interface SourceBindingReader {
@@ -31,4 +32,5 @@ interface SourceBindingReader {
     JsonNode rule(long tenant, long id);
     JsonNode template(long tenant, String code);
     String userPid(long tenant, long id);
+    OptionalLong activeUserId(long tenant, String pid);
 }
