@@ -389,7 +389,7 @@ public class InstalledIntegrationService {
                 catch (com.auraboot.framework.exception.BusinessException failure) {
                     if (code.equals(resolved.registration().acceptCommand())
                             && failure.getCause() instanceof ExternalEventIngressExtension.RequestValidationException invalid)
-                        throw new ExternalEventIngressService.InvalidExternalEventException("invalid_business_request",
+                        throw new ExternalEventIngressService.InvalidExternalEventException("invalid_business_request", "source_conflict",
                                 "The business request conflicts with this integration's configured source. Check the listed fields.", invalid.errors());
                     if (code.equals(resolved.registration().acceptCommand()) && resolved.conflictMessageKey() != null
                             && failure.getCause() instanceof com.auraboot.framework.plugin.extension.PluginCommandRejectionException rejection

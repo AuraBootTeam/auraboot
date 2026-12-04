@@ -120,6 +120,34 @@ class ExternalMachineAuthenticationFilterTest {
     }
 
     @Test
+    void procurementAuthenticationUsesResponseLanguageWithoutChangingItsCode() throws Exception {
+        ExternalMachineAuthenticator authenticator = new ExternalMachineAuthenticator() {
+            public boolean supports(jakarta.servlet.http.HttpServletRequest request) { return true; }
+            public MachinePrincipal authenticate(jakarta.servlet.http.HttpServletRequest request) {
+                throw new ExternalMachineAuthException(401, "invalid_token");
+            }
+        };
+        var mapper = new ObjectMapper();
+        var filter = new ExternalMachineAuthenticationFilter(List.of(authenticator), mapper);
+        String path = "/api/open/v1/event-sources/kingdee-procurement/events";
+        var chinese = new MockHttpServletResponse();
+        filter.doFilter(new MockHttpServletRequest("POST", path), chinese,
+                (request, response) -> { throw new AssertionError("Authentication must fail"); });
+        assertEquals(401, chinese.getStatus());
+        assertEquals("invalid_token", mapper.readTree(chinese.getContentAsByteArray()).path("code").asText());
+        assertEquals("接口令牌缺失或无效，请核对当前环境的令牌。",
+                mapper.readTree(chinese.getContentAsByteArray()).path("message").asText());
+
+        var english = new MockHttpServletResponse();
+        var request = new MockHttpServletRequest("POST", path);
+        request.addHeader("Accept-Language", "en-US");
+        filter.doFilter(request, english, (req, response) -> { throw new AssertionError("Authentication must fail"); });
+        assertEquals(401, english.getStatus());
+        assertEquals("The integration token is missing or invalid. Check the token for this environment.",
+                mapper.readTree(english.getContentAsByteArray()).path("message").asText());
+    }
+
+    @Test
     void unhandledFailureIsAuditedAsServerErrorAndClearsMachineIdentity() {
         var auditedStatus = new java.util.concurrent.atomic.AtomicInteger();
         ExternalMachineAuthenticator authenticator = new ExternalMachineAuthenticator() {

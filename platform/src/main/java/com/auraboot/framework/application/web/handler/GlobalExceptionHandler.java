@@ -483,6 +483,13 @@ public class GlobalExceptionHandler {
             HttpServletRequest request) {
         log.warn("Malformed request body: {}", ex.getMessage());
 
+        if (com.auraboot.framework.openplatform.ProcurementIngressErrors.source(request) != null) {
+            var language = com.auraboot.framework.openplatform.ProcurementIngressErrors.language(request.getHeader("Accept-Language"));
+            var message = com.auraboot.framework.openplatform.ProcurementIngressErrors.message(language, "field.empty_body", "Provide a JSON request body.");
+            ApiResponse<Object> response = ApiResponse.error(ResponseCode.BadParam, message, message);
+            return ResponseEntity.badRequest().body(response);
+        }
+
         // Prefer the most specific message available. Spring wraps Jackson
         // errors so the root cause carries the useful "Cannot deserialize
         // value of type X from Object value" detail.
