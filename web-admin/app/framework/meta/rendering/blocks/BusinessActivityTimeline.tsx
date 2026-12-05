@@ -30,7 +30,12 @@ export type BusinessActivityDictionaryReader = (code: string) => ReadonlyArray<{
 }>;
 type Value = string | number | boolean | null;
 type FieldValues = Array<{ field: BusinessActivityDetailField; value: Exclude<Value, null> }>;
-type Change = { label: string; before: string; after: string };
+type Change = {
+  label: string;
+  before: string;
+  after: string;
+  group?: { id: string; title: string };
+};
 type Entry = {
   pid: string;
   at: string;
@@ -133,7 +138,14 @@ function readChanges(row: Record<string, unknown>, mapping: BusinessActivityReco
     if (!object(change) || !text(change.label) ||
         typeof change.before !== 'string' || typeof change.after !== 'string')
       throw new Error('Invalid history change');
-    return { label: change.label, before: change.before, after: change.after };
+    const result: Change = { label: change.label, before: change.before, after: change.after };
+    const group = change.group;
+    if (group !== undefined) {
+      if (!object(group) || !text(group.id) || !text(group.title))
+        throw new Error('Invalid history change group');
+      result.group = { id: group.id, title: group.title };
+    }
+    return result;
   });
 }
 
@@ -479,9 +491,12 @@ export function BusinessActivityTimeline({
                     <ul className="text-status-amber mt-1 space-y-1 text-sm [overflow-wrap:anywhere]" data-testid="activity-timeline-changes">
                       {row.changes.map((change, index) => (
                         <li key={index}>
+                          {change.group && change.group.id !== row.changes[index - 1]?.group?.id && (
+                            <h5 className="text-text mt-3 mb-1 font-semibold">{change.group.title}</h5>
+                          )}
                           <span>{change.label}{locale.startsWith('zh') ? '：' : ': '}</span>
-                          <del className="text-text-2">{change.before}</del>
-                          <span> → </span><strong>{change.after}</strong>
+                          <del className="text-text-2 whitespace-pre-wrap">{change.before}</del>
+                          <span> → </span><strong className="whitespace-pre-wrap">{change.after}</strong>
                         </li>
                       ))}
                     </ul>

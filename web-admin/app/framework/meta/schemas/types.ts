@@ -228,6 +228,7 @@ export interface BlockConfig {
   businessStateDictCode?: string;
   businessDetailFields?: BusinessActivityDetailField[];
   businessSnapshotFields?: BusinessActivitySnapshotField[];
+  timelinePagination?: PaginationConfig;
   compact?: boolean;
   previewLimit?: number;
 
