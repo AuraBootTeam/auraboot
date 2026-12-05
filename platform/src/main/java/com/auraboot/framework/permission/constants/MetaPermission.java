@@ -267,6 +267,8 @@ public final class MetaPermission {
     /** Tenant member lifecycle administration exposed by the platform-admin DSL plugin. */
     public static final String TENANT_MEMBER_MANAGE = "admin_tenant_member";
 
+    public static final String TENANT_MEMBER_MOBILE_REBIND = "model.tenant_member.rebind_mobile";
+
     /**
      * User-Role binding read permission
      */

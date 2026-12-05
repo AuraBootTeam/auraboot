@@ -164,73 +164,49 @@ test.describe('Organization Employee', () => {
    */
   test('ORG-011: create employee via UI @smoke', async ({ page }) => {
     test.setTimeout(30000);
-    const { deptName, positionName } = await createEmployeePrerequisites(page);
+    const { deptId, deptName, positionId, positionName } = await createEmployeePrerequisites(page);
 
     await navigateToDynamicPage(page, EMPLOYEE_PAGE_KEY);
 
-    const addBtn = page.locator('[data-testid^="toolbar-btn-"]').first();
-    await expect(addBtn).toBeVisible({ timeout: 5000 });
-    await expect
-      .poll(async () => {
-        await addBtn.click().catch(() => null);
-        return /\/new($|\?)/.test(page.url());
-      }, { timeout: 10000, intervals: [100, 250, 500, 1000] })
-      .toBe(true);
-
-    await expect(page).toHaveURL(/\/new/, { timeout: 10000 });
-    await waitForFormReady(page, 10000);
+    await page.getByTestId('toolbar-btn-create').click();
+    const dialog = page.getByRole('dialog', { name: /新建人员|New personnel/ });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('form-field-org_emp_user_id')).toHaveCount(0);
 
     // Fill employee name
     const empName = `E2E Employee ${uniqueId('E')}`;
-    const nameInput = page.locator(
-      '[data-testid="form-field-org_emp_name"] input, ' +
-      'input[name*="emp_name"], ' +
-      'input[name*="name"]'
-    ).first();
+    await dialog.getByTestId('form-field-org_emp_name').locator('input').fill(empName);
+    await expect(dialog.getByTestId('form-field-org_emp_code').getByRole('textbox')).not.toBeEditable();
 
-    const hasNameInput = await nameInput.isVisible({ timeout: 5000 }).catch(() => false);
-    if (hasNameInput) {
-      await nameInput.fill(empName);
-    } else {
-      const textbox = page.getByRole('textbox').first();
-      await textbox.waitFor({ state: 'visible', timeout: 5000 });
-      await textbox.fill(empName);
+    for (const [field, name] of [
+      ['org_emp_dept_id', deptName],
+      ['org_emp_position_id', positionName],
+    ]) {
+      const combobox = dialog.getByTestId(`form-field-${field}`).getByRole('combobox');
+      await combobox.fill(name);
+      await page.getByRole('option', { name, exact: true }).click();
+      await expect(combobox).toHaveValue(name);
     }
-
-    // Fill employee code if visible
-    const codeInput = page.locator(
-      '[data-testid="form-field-org_emp_code"] input, ' +
-      'input[name*="emp_code"], ' +
-      'input[name*="code"]'
-    ).first();
-    const hasCodeInput = await codeInput.isVisible({ timeout: 3000 }).catch(() => false);
-    const codeEditable = hasCodeInput
-      ? await codeInput.isEditable({ timeout: 1000 }).catch(() => false)
-      : false;
-    if (codeEditable) {
-      await codeInput.fill(`EMP-${Date.now()}`);
-    }
-
-    await selectFieldOption(page, 'org_emp_dept_id', deptName);
-    await selectFieldOption(page, 'org_emp_position_id', positionName);
 
     // Click save button
-    const saveBtn = page.locator(
-      '[data-testid="form-btn-submit"], [data-testid="form-btn-save"], button:has-text("保存"), button:has-text("Save"), button:has-text("提交"), button:has-text("Submit")'
-    ).first();
-    await expect(saveBtn).toBeVisible({ timeout: 5000 });
-    const cmdResponse = page.waitForResponse(
-      (r) => r.url().includes('/api/meta/commands/execute/') && r.request().method().toLowerCase() === 'post',
-      { timeout: 10000 }
-    ).catch(() => null);
-
-    await saveBtn.click();
-
-    const resp = await cmdResponse;
-    if (resp) {
-      const body = await resp.json();
-      expect(String(body.code)).toBe(ErrorCodes.SUCCESS);
-    }
+    const saved = page.waitForResponse(response =>
+      response.url().includes('/api/meta/commands/execute/org:create_employee') && response.request().method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: /^(保存人员|保存|Save personnel|Save)$/ }).click();
+    const result = await (await saved).json();
+    expect(String(result.code)).toBe(ErrorCodes.SUCCESS);
+    await expect(dialog).toBeHidden();
+    const { recordId, recordPid, pid } = result.data.data;
+    const employeePid = recordPid ?? recordId ?? pid;
+    expect(employeePid).toMatch(/^[0-9A-Z]{26}$/);
+    const employeeRead = await page.request.get(`/api/dynamic/org_employee/${employeePid}`);
+    expect(employeeRead.ok()).toBe(true);
+    const employee = (await employeeRead.json()).data;
+    expect(employee.org_emp_name).toBe(empName);
+    expect(employee.org_emp_code).toMatch(/^EMP-/);
+    expect(employee.org_emp_dept_id).toBe(deptId);
+    expect(employee.org_emp_position_id).toBe(positionId);
+    expect(employee.org_emp_member_id ?? null).toBeNull();
   });
 
   /**

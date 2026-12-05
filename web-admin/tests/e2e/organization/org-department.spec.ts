@@ -220,6 +220,99 @@ test.describe('Organization Department', () => {
     await expect(table).toBeVisible({ timeout: 10000 });
   });
 
+  test('ORG-006: department moves preserve an acyclic hierarchy @critical', async ({ page }) => {
+    const parent = await executeCommandViaApi(page, 'org:create_department', {
+      org_dept_name: uniqueId('Parent'),
+    });
+    expect(parent.code).toBe(ErrorCodes.SUCCESS);
+    createdPids.push(parent.recordId);
+    const child = await executeCommandViaApi(page, 'org:create_department', {
+      org_dept_name: uniqueId('Child'),
+      org_dept_parent_id: parent.recordId,
+    });
+    expect(child.code).toBe(ErrorCodes.SUCCESS);
+    createdPids.push(child.recordId);
+
+    for (const invalidParent of [parent.recordId, child.recordId]) {
+      const rejected = await page.request.put(`/api/org/departments/${parent.recordId}`, {
+        data: { org_dept_parent_id: invalidParent },
+      });
+      expect(String((await rejected.json()).code)).not.toBe(ErrorCodes.SUCCESS);
+    }
+
+    const treeResponse = await page.request.get('/api/org/departments/tree');
+    const tree = await treeResponse.json();
+    expect(String(tree.code)).toBe(ErrorCodes.SUCCESS);
+    expect(tree.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        pid: parent.recordId,
+        children: expect.arrayContaining([expect.objectContaining({ pid: child.recordId })]),
+      }),
+    ]));
+  });
+
+  test('ORG-007: assign a department from the unassigned roster @critical', async ({ page }) => {
+    const name = uniqueId('Personnel');
+    const departmentName = uniqueId('Department');
+    const department = await executeCommandViaApi(page, 'org:create_department', { org_dept_name: departmentName });
+    expect(department.code).toBe(ErrorCodes.SUCCESS);
+    createdPids.push(department.recordId);
+    const employee = await executeCommandViaApi(page, 'org:create_employee', { org_emp_name: name });
+    expect(employee.code).toBe(ErrorCodes.SUCCESS);
+    try {
+      await page.setViewportSize({ width: 1728, height: 950 });
+      await page.goto('/p/c/org_directory');
+      const directory = page.getByTestId('organization-directory');
+      await directory.getByRole('button', { name: /未分配人员|Unassigned personnel/ }).click();
+      await expect(directory.getByRole('columnheader', { name: /登录账号|Login account/ })).toBeVisible();
+      await expect(directory.getByRole('columnheader', { name: /^(职位|Position)$/ })).toHaveCount(0);
+      const tree = directory.getByRole('complementary', { name: /部门树|Department tree/ });
+      const roster = directory.getByRole('region', { name: /未分配人员|Unassigned personnel/ });
+      await expect.poll(async () => {
+        const [rail, panel] = await Promise.all([tree.boundingBox(), roster.boundingBox()]);
+        return Boolean(rail && panel && rail.x < panel.x && Math.abs(rail.y - panel.y) < 2);
+      }).toBe(true);
+      await expect.poll(async () => {
+        const panel = await roster.boundingBox();
+        return panel?.width ?? 0;
+      }).toBeGreaterThan(1000);
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('/p/c/org_directory');
+      const scope = directory.getByRole('combobox', { name: /部门范围|Department scope/ });
+      await expect(tree).toBeHidden();
+      await scope.selectOption('unassigned');
+      await expect(scope).toHaveValue('unassigned');
+      await expect(roster).toBeVisible();
+
+      const row = directory.getByRole('row').filter({ hasText: name });
+      const assign = row.getByRole('button', { name: /^(分配部门|Assign department)$/ });
+      await expect(row.getByText(/未开通|Not provisioned/)).toBeVisible();
+      await expect(row.getByRole('link', { name: /查看档案|View record/ })).toBeVisible();
+      await expect.poll(async () => {
+        const control = await assign.boundingBox();
+        return control?.height ?? 0;
+      }).toBeGreaterThanOrEqual(44);
+      await assign.click();
+      const dialog = page.getByRole('dialog');
+      const confirm = dialog.getByRole('button', { name: /确认分配|Confirm assignment/ });
+      await expect(confirm).toBeDisabled();
+      await dialog.getByRole('combobox', { name: /目标部门|Target department/ }).selectOption(department.recordId);
+      const saved = page.waitForResponse(response => response.request().method() === 'PUT' &&
+        response.url().endsWith(`/api/org/employees/${employee.recordId}/transfer`));
+      await confirm.click();
+      expect(String((await (await saved).json()).code)).toBe(ErrorCodes.SUCCESS);
+      await expect(dialog).toHaveCount(0);
+      await expect(directory.getByText(/^(部门已分配|Department assigned)$/)).toBeVisible();
+      await expect(row).toHaveCount(0);
+      await scope.selectOption(department.recordId);
+      await expect(row).toBeVisible();
+    } finally {
+      const cleanup = await page.request.delete(`/api/dynamic/org_employee/${employee.recordId}`);
+      expect(String((await cleanup.json()).code)).toBe(ErrorCodes.SUCCESS);
+    }
+  });
+
   /**
    * ORG-005: Delete department via UI
    */

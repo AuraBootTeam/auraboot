@@ -1103,6 +1103,50 @@ $$;
 
 
 --
+-- Name: check_organization_department_parent(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.check_organization_department_parent() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    ancestor_pid varchar(26) := NEW.org_dept_parent_id;
+    visited varchar(26)[] := ARRAY[NEW.pid];
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF NEW.org_dept_parent_id IS NOT DISTINCT FROM OLD.org_dept_parent_id THEN
+            RETURN NEW;
+        END IF;
+    END IF;
+
+    WHILE ancestor_pid IS NOT NULL LOOP
+        IF ancestor_pid = ANY(visited) THEN
+            RAISE EXCEPTION 'A department cannot be placed under itself or a descendant'
+                USING ERRCODE = '23514', CONSTRAINT = 'org_department_acyclic_parent';
+        END IF;
+
+        visited := array_append(visited, ancestor_pid);
+
+        -- Lock every checked ancestor so concurrent moves cannot form a cycle.
+        SELECT department.org_dept_parent_id INTO ancestor_pid
+        FROM mt_org_department AS department
+        WHERE department.pid = ancestor_pid
+          AND department.tenant_id = NEW.tenant_id
+          AND NOT department.deleted_flag
+        FOR SHARE;
+
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'The parent department must be active in the same tenant'
+                USING ERRCODE = '23503', CONSTRAINT = 'org_department_parent_tenant';
+        END IF;
+    END LOOP;
+
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: guard_announcement_content_seal(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -18403,7 +18447,8 @@ CREATE TABLE public.ab_verification_code (
     expires_at timestamp with time zone NOT NULL,
     verified boolean DEFAULT false,
     attempts integer DEFAULT 0,
-    ip_address character varying(45)
+    ip_address character varying(45),
+    consumer_key character varying(128)
 );
 
 
@@ -19094,8 +19139,8 @@ CREATE TABLE public.mt_org_employee (
     org_emp_email character varying(255),
     org_emp_phone character varying(50),
     org_emp_gender character varying(50),
-    org_emp_dept_id character varying(26) NOT NULL,
-    org_emp_position_id character varying(26) NOT NULL,
+    org_emp_dept_id character varying(26),
+    org_emp_position_id character varying(26),
     org_emp_status character varying(50),
     org_emp_type character varying(50),
     org_emp_member_id character varying(26),
@@ -27269,6 +27314,13 @@ CREATE INDEX idx_ab_user_role_role_id ON public.ab_user_role USING btree (role_i
 
 
 --
+-- Name: idx_ab_user_verified_mobile_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_ab_user_verified_mobile_unique ON public.ab_user USING btree (mobile) WHERE ((deleted_flag = false) AND (phone_verified = true) AND (mobile IS NOT NULL));
+
+
+--
 -- Name: idx_action_command_signature; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -31560,6 +31612,13 @@ CREATE INDEX idx_user_soul_profile_tenant_user ON public.ab_agent_user_soul_prof
 
 
 --
+-- Name: idx_verification_code_consumer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_verification_code_consumer ON public.ab_verification_code USING btree (target, type, consumer_key, id DESC) WHERE (verified = false);
+
+
+--
 -- Name: idx_verification_code_target; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -32649,6 +32708,13 @@ CREATE TRIGGER ab_domain_export_attempt_guard BEFORE INSERT OR DELETE OR UPDATE 
 --
 
 CREATE TRIGGER ab_file_business_artifact_provenance BEFORE UPDATE ON public.ab_file FOR EACH ROW EXECUTE FUNCTION public.ab_guard_business_artifact_provenance();
+
+
+--
+-- Name: mt_org_department org_department_parent_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER org_department_parent_guard BEFORE INSERT OR UPDATE OF org_dept_parent_id ON public.mt_org_department FOR EACH ROW EXECUTE FUNCTION public.check_organization_department_parent();
 
 
 --

@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>组织管理 · 可点击原型</title>
+  <style>
+    html { color-scheme: light dark; }
+    body { margin: 0; }
+    button { cursor: pointer; }
+  </style>
+  <script src="https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js"></script>
+</head>
+<body>
+<div id="aura-organization-review" lang="zh-CN">
+  <header class="app-head">
+    <div class="brand"><span class="brand-mark"><i data-lucide="layers" aria-hidden="true"></i></span>AuraBoot</div>
+    <span class="workspace">星桥科技</span>
+    <span class="demo">演示数据</span>
+  </header>
+  <div class="app-layout">
+    <aside class="side">
+      <div class="nav-title"><i data-lucide="building-2" aria-hidden="true"></i>组织管理</div>
+      <nav aria-label="组织管理">
+        <button type="button" data-action="org"><i data-lucide="network" aria-hidden="true"></i>组织架构</button>
+        <button type="button" data-action="people"><i data-lucide="contact-round" aria-hidden="true"></i>人员档案</button>
+        <span><i data-lucide="users-round" aria-hidden="true"></i>群组</span>
+        <button type="button" data-action="accounts"><i data-lucide="key-round" aria-hidden="true"></i>登录账号</button>
+        <span><i data-lucide="shield" aria-hidden="true"></i>角色</span>
+      </nav>
+    </aside>
+    <main class="stage" aria-label="组织管理内容"></main>
+  </div>
+  <div class="feedback" role="status" aria-live="polite"></div>
+  <dialog class="modal" aria-labelledby="aura-dialog-title"></dialog>
+</div>
+<style>
+#aura-organization-review {
+  --paper:light-dark(#fff,#191e29); --canvas:light-dark(#f5f7fb,#121722);
+  --ink:light-dark(#17233a,#e8eef9); --sub:light-dark(#53647b,#aab8ce);
+  --line:light-dark(#e3e9f2,#30394b); --soft:light-dark(#f8fafd,#222a38);
+  --blue:light-dark(#2356c8,#a5c0ff); --wash:light-dark(#eaf1ff,#263a62);
+  --solid:light-dark(#2459d5,#305fce); --on-solid:#fff;
+  --green:light-dark(#08734f,#76d6ac); --amber:light-dark(#936000,#f4ca77);
+  --red:light-dark(#b82c37,#ffb1b7); --red-wash:light-dark(#fff1f2,#402632);
+  color:var(--ink); background:var(--canvas); font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  text-align:left; border:1px solid var(--line); border-radius:13px; position:relative;
+}
+#aura-organization-review * { box-sizing:border-box; }
+#aura-organization-review [hidden] { display:none !important; }
+#aura-organization-review h1,#aura-organization-review h2,#aura-organization-review h3,#aura-organization-review p,#aura-organization-review dl,#aura-organization-review dd { margin:0; }
+#aura-organization-review h1 {font-size:25px;line-height:1.26;font-weight:680;letter-spacing:-.025em;}
+#aura-organization-review h2 {font-size:17px;line-height:1.35;font-weight:660;}
+#aura-organization-review h3 {font-size:14px;font-weight:650;}
+#aura-organization-review button,#aura-organization-review input,#aura-organization-review select {font:inherit;}
+#aura-organization-review button {color:inherit;cursor:inherit;}
+#aura-organization-review button:focus-visible,#aura-organization-review input:focus-visible,#aura-organization-review select:focus-visible {outline:2px solid var(--blue);outline-offset:2px;}
+#aura-organization-review svg {width:16px;height:16px;flex:none;vertical-align:middle;}
+#aura-organization-review .app-head {height:52px;display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--paper);border-bottom:1px solid var(--line);border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0;}
+#aura-organization-review .brand {display:flex;align-items:center;gap:9px;font-size:16px;font-weight:730;white-space:nowrap;}
+#aura-organization-review .brand-mark {display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--solid);color:var(--on-solid);}
+#aura-organization-review .workspace {border-left:1px solid var(--line);padding-left:14px;color:var(--sub);font-size:12px;white-space:nowrap;}
+#aura-organization-review .demo {color:var(--sub);margin-left:auto;font-size:11px;border:1px solid var(--line);border-radius:5px;padding:2px 7px;white-space:nowrap;}
+#aura-organization-review .app-layout {display:grid;grid-template-columns:140px minmax(0,1fr);min-height:505px;}
+#aura-organization-review .side {background:var(--paper);border-right:1px solid var(--line);padding:17px 9px;border-bottom-left-radius:inherit;}
+#aura-organization-review .nav-title {display:flex;align-items:center;gap:8px;font-size:12px;font-weight:650;padding:5px 8px 9px;}
+#aura-organization-review nav {display:grid;gap:3px;}
+#aura-organization-review nav button,#aura-organization-review nav span {display:flex;gap:8px;align-items:center;text-align:left;padding:7px 8px;border:0;border-radius:6px;background:transparent;white-space:nowrap;font-size:13px;}
+#aura-organization-review nav span {color:var(--sub);}
+#aura-organization-review nav button:hover,#aura-organization-review .tree button:hover {background:var(--soft);}
+#aura-organization-review nav button[aria-current],#aura-organization-review .tree button[aria-current] {background:var(--wash);color:var(--blue);font-weight:650;}
+#aura-organization-review .stage {padding:20px;min-width:0;}
+#aura-organization-review .page-head {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;}
+#aura-organization-review .crumb {font-size:11px;color:var(--sub);margin-bottom:4px;}
+#aura-organization-review .description {font-size:12px;color:var(--sub);margin-top:5px;}
+#aura-organization-review .button {display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:6px 10px;min-height:33px;font-size:12px;font-weight:620;white-space:nowrap;}
+#aura-organization-review .button:hover {background:var(--soft);}
+#aura-organization-review .primary {background:var(--solid);border-color:var(--solid);color:var(--on-solid);}
+#aura-organization-review .primary:hover {filter:brightness(1.1);background:var(--solid);}
+#aura-organization-review .danger {color:var(--red);border-color:var(--red);background:var(--red-wash);}
+#aura-organization-review .text-button {background:none;border:0;padding:3px 0;color:var(--blue);font-weight:590;font-size:12px;min-height:28px;text-align:left;white-space:nowrap;}
+#aura-organization-review .text-button:hover {text-decoration:underline;}
+#aura-organization-review .org-overview {color:var(--sub);font-size:12px;margin-bottom:10px;}
+#aura-organization-review .org-grid {display:grid;grid-template-columns:150px minmax(0,1fr);background:var(--paper);border:1px solid var(--line);border-radius:9px;overflow:hidden;}
+#aura-organization-review .org-grid > .panel {border:0;border-radius:0;}
+#aura-organization-review .org-grid > .panel:first-child {background:var(--soft);border-inline-end:1px solid var(--line);}
+#aura-organization-review .panel {background:var(--paper);border:1px solid var(--line);border-radius:9px;min-width:0;}
+#aura-organization-review .panel-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:12px 13px;}
+#aura-organization-review .tree {padding:0 6px 7px;display:grid;gap:2px;}
+#aura-organization-review .tree button {display:flex;align-items:center;gap:5px;min-height:32px;background:transparent;border:0;border-radius:6px;padding:4px 6px;text-align:left;font-size:12px;width:100%;}
+#aura-organization-review .tree .indent {padding-left:15px;}
+#aura-organization-review .tree .count {margin-left:auto;color:var(--sub);font-size:11px;}
+#aura-organization-review .tree .unassigned {margin-top:5px;border-top:1px solid var(--line);}
+#aura-organization-review .department-views {display:flex;gap:14px;padding:0 13px;border-bottom:1px solid var(--line);}
+#aura-organization-review .department-views button {border:0;border-bottom:2px solid transparent;background:none;padding:6px 0 7px;min-height:34px;color:var(--sub);font-size:12px;font-weight:620;}
+#aura-organization-review .department-views button[aria-pressed="true"] {color:var(--blue);border-bottom-color:var(--blue);}
+#aura-organization-review .department-views + table thead th {border-top:0;}
+#aura-organization-review .stats-caption {font-size:11px;color:var(--sub);margin-top:4px;}
+#aura-organization-review table {width:100%;border-collapse:collapse;font-size:12px;}
+#aura-organization-review th,#aura-organization-review td {padding:8px 11px;text-align:left;vertical-align:middle;border-top:1px solid var(--line);}
+#aura-organization-review th {background:var(--soft);font-size:11px;color:var(--sub);font-weight:610;}
+#aura-organization-review tbody tr:hover {background:var(--soft);}
+#aura-organization-review .identity {display:flex;align-items:center;gap:7px;}
+#aura-organization-review .avatar {width:29px;height:29px;display:grid;place-items:center;border-radius:9px;flex:none;background:var(--wash);color:var(--blue);font-weight:680;font-size:12px;}
+#aura-organization-review .stack {display:grid;gap:1px;min-width:0;overflow-wrap:anywhere;}
+#aura-organization-review .stack b {font-weight:650;}
+#aura-organization-review .quiet {color:var(--sub);font-size:11px;}
+#aura-organization-review .status {display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--sub);white-space:nowrap;}
+#aura-organization-review .status::before {content:"";width:6px;height:6px;flex:none;border-radius:50%;background:currentColor;}
+#aura-organization-review .good {color:var(--green);}
+#aura-organization-review .pending {color:var(--amber);}
+#aura-organization-review .row-actions {display:flex;align-items:center;gap:9px;flex-wrap:wrap;}
+#aura-organization-review .empty {padding:20px 12px;text-align:center;color:var(--sub);}
+#aura-organization-review .details {display:grid;gap:11px;}
+#aura-organization-review .detail-banner {padding:13px;display:flex;justify-content:space-between;flex-wrap:wrap;align-items:center;gap:9px;}
+#aura-organization-review .detail-banner .avatar {width:43px;height:43px;font-size:16px;}
+#aura-organization-review .detail-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;padding:0 13px 13px;}
+#aura-organization-review .detail-fields dt {color:var(--sub);font-size:11px;}
+#aura-organization-review .detail-fields dd {margin-top:3px;overflow-wrap:anywhere;}
+#aura-organization-review .details .detail-row {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;border-top:1px solid var(--line);}
+#aura-organization-review .callout {padding:9px 10px;background:var(--soft);border:1px solid var(--line);border-radius:7px;font-size:12px;}
+#aura-organization-review .feedback {position:absolute;bottom:12px;right:12px;z-index:2;background:var(--paper);border:1px solid var(--line);box-shadow:0 5px 18px #101c3325;border-radius:8px;padding:7px 12px;color:var(--green);font-size:12px;max-width:calc(100% - 24px);pointer-events:none;}
+#aura-organization-review .feedback:empty {display:none;}
+#aura-organization-review .modal {width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px);background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:0;box-shadow:0 14px 45px #101c3340;text-align:left;}
+#aura-organization-review .modal::backdrop {background:#14213a66;}
+#aura-organization-review .modal header {display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:13px 15px;border-bottom:1px solid var(--line);}
+#aura-organization-review .modal-body {display:grid;gap:10px;padding:13px 15px;}
+#aura-organization-review .modal footer {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:7px;padding:10px 15px;border-top:1px solid var(--line);}
+#aura-organization-review .form-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;}
+#aura-organization-review .form-grid .full {grid-column:1/-1;}
+#aura-organization-review .field {display:grid;gap:4px;font-size:12px;font-weight:570;}
+#aura-organization-review input,#aura-organization-review select {width:100%;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);padding:6px 8px;min-height:33px;}
+#aura-organization-review .error {color:var(--red);font-size:12px;}
+#aura-organization-review .error:empty {display:none;}
+@media(max-width:820px) {
+  #aura-organization-review .app-layout {grid-template-columns:120px minmax(0,1fr);}
+  #aura-organization-review .stage {padding:14px;}
+  #aura-organization-review .org-grid {grid-template-columns:125px minmax(0,1fr);}
+  #aura-organization-review th,#aura-organization-review td {padding:7px;}
+  #aura-organization-review .row-actions {gap:2px 7px;}
+}
+@media(max-width:690px) {
+  #aura-organization-review .app-layout {grid-template-columns:minmax(0,1fr);min-height:0;}
+  #aura-organization-review .side {border-right:0;border-bottom:1px solid var(--line);padding:7px 9px;}
+  #aura-organization-review .nav-title,#aura-organization-review nav span {display:none;}
+  #aura-organization-review nav {display:flex;flex-wrap:wrap;}
+  #aura-organization-review .org-grid {grid-template-columns:minmax(0,1fr);}
+  #aura-organization-review .org-grid > .panel:first-child {border-inline-end:0;border-bottom:1px solid var(--line);}
+  #aura-organization-review .tree {display:flex;flex-wrap:wrap;}
+  #aura-organization-review .tree button {width:auto;}
+  #aura-organization-review .tree .unassigned {margin:0;border:0;}
+}
+@media(max-width:460px) {
+  #aura-organization-review .stage {padding:10px;}
+  #aura-organization-review .app-head {padding:0 10px;}
+  #aura-organization-review th.optional,#aura-organization-review td.optional {display:none;}
+  #aura-organization-review .identity .avatar {display:none;}
+  #aura-organization-review .form-grid {grid-template-columns:minmax(0,1fr);}
+}
+</style>
+<script>
+(() => {
+  const root = document.getElementById('aura-organization-review');
+  const stage = root.querySelector('.stage');
+  const dialog = root.querySelector('.modal');
+  const feedback = root.querySelector('.feedback');
+  const initialDepartments = [
+    {id:'sales', name:'销售部', manager:'p1'},
+    {id:'east', name:'华东销售组', parent:'sales'},
+    {id:'engineering', name:'产品研发部'},
+    {id:'operations', name:'运营部'}
+  ];
+  const seed = {
+    departments:initialDepartments,
+    positions:[
+      {id:'sales-manager',dept:'sales',name:'销售经理'},
+      {id:'sales-advisor',dept:'sales',name:'销售顾问'},
+      {id:'sales-support',dept:'sales',name:'销售助理'},
+      {id:'east-manager',dept:'east',name:'客户经理'},
+      {id:'designer',dept:'engineering',name:'产品设计师'},
+      {id:'research',dept:'engineering',name:'知识运营专员'},
+      {id:'operator',dept:'operations',name:'运营专员'}
+    ],
+    people:[
+      {id:'p1', name:'林舒', code:'EMP-001', dept:'sales', position:'销售经理', contact:'13800001103', email:'lin.sales@example.com'},
+      {id:'p2', name:'周予安', code:'EMP-002', dept:'sales', position:'销售顾问', contact:'13800001102'},
+      {id:'p3', name:'苏晨', code:'EMP-003', dept:'east', position:'客户经理', contact:''},
+      {id:'p4', name:'陈思远', code:'EMP-004', dept:'engineering', position:'产品设计师', contact:'13800001104'},
+      {id:'p5', name:'陆宁', code:'EMP-005', dept:'operations', position:'运营专员', contact:''},
+      {id:'p6', name:'叶清', code:'EMP-006', dept:'', position:'', contact:''},
+      {id:'ai1', name:'知舟', code:'AI-001', kind:'ai', dept:'engineering', position:'知识运营专员', agent:'企业知识助手'}
+    ],
+    accounts:[
+      {id:'a1', person:'p1', name:'林舒', login:'lin.shu', mobile:'13800002101'},
+      {id:'a2', person:'p4', name:'陈思远', login:'chen.siyuan', mobile:'13800002104'},
+      {id:'a3', person:null, name:'许明远', login:'xu.mingyuan', mobile:'13800002108'}
+    ],
+    page:'org', department:'', selected:null, personBack:'people', personBackId:null, accountBack:'accounts'
+  };
+  const restore = snapshot => snapshot?.version === 2 && Array.isArray(snapshot.data?.people) &&
+    Array.isArray(snapshot.data?.accounts) && Array.isArray(snapshot.data?.departments) && Array.isArray(snapshot.data?.positions);
+  function restoredState(snapshot) {
+    if (restore(snapshot)) return snapshot.data;
+    const fresh = structuredClone(seed);
+    if (snapshot?.version !== 1 || !Array.isArray(snapshot.data?.people) || !Array.isArray(snapshot.data?.accounts)) return fresh;
+    const previous = snapshot.data;
+    fresh.people = [...previous.people, fresh.people.find(item => item.kind === 'ai')];
+    fresh.accounts = previous.accounts;
+    for (const item of previous.people) {
+      if (item.dept && item.position && !fresh.positions.some(position => position.dept === item.dept && position.name === item.position)) {
+        fresh.positions.push({id:'previous-' + item.id,dept:item.dept,name:item.position});
+      }
+    }
+    return fresh;
+  }
+  const saved = window.openai?.widgetState?.privateContent;
+  let state = restoredState(saved);
+  let flow = null;
+  let trigger = null;
+  let messageTimeout;
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  const icon = name => `<i data-lucide="${name}" aria-hidden="true"></i>`;
+  const hydrateIcons = () => globalThis.lucide?.createIcons?.({attrs:{width:16,height:16}});
+  const person = id => state.people.find(item => item.id === id);
+  const account = id => state.accounts.find(item => item.id === id);
+  const linked = id => state.accounts.find(item => item.person === id);
+  const deptName = id => state.departments.find(item => item.id === id)?.name || '未分配部门';
+  const isAI = item => item.kind === 'ai';
+  const childrenOf = parent => state.departments.filter(item => (item.parent || '') === parent);
+  const descendantsOf = parent => childrenOf(parent).flatMap(item => [item,...descendantsOf(item.id)]);
+  const scopedPositions = dept => state.positions.filter(item => item.dept === dept);
+  const recordId = prefix => prefix + '-' + Date.now() + '-' + Math.random().toString(36).slice(2,7);
+  const masked = phone => phone ? `${phone.slice(0,3)} ${'•'.repeat(4)} ${phone.slice(-4)}` : '未绑定';
+  const mobilePattern = /^1[3-9]\d{9}$/;
+  const save = () => window.openai?.setWidgetState?.({
+    modelContent:null, privateContent:{version:2, data:state}
+  })?.catch?.(() => {});
+  const announce = message => {
+    clearTimeout(messageTimeout);
+    feedback.textContent = message;
+    messageTimeout = setTimeout(() => { feedback.textContent = ''; }, 4200);
+  };
+
+  function button(label, action, id = '', style = '', glyph = '') {
+    const type = style === 'link' ? 'text-button' : `button ${style}`;
+    return `<button type="button" class="${type}" data-action="${action}" data-id="${esc(id)}">${glyph ? icon(glyph) : ''}${label}</button>`;
+  }
+
+  function heading(title, description, action = '', path = '组织管理') {
+    return `<div class="page-head"><div><p class="crumb">${path}</p><h1>${esc(title)}</h1>${description ? `<p class="description">${description}</p>` : ''}</div>${action}</div>`;
+  }
+
+  function badge(label, tone = '') {
+    return `<span class="status ${tone}">${label}</span>`;
+  }
+
+  function identity(primary, secondary) {
+    return `<div class="identity"><span class="avatar" aria-hidden="true">${esc(primary[0])}</span><div class="stack"><b>${esc(primary)}</b><span class="quiet">${esc(secondary)}</span></div></div>`;
+  }
+
+  function peopleTable(people, fromOrg = false) {
+    const unassigned = fromOrg && state.department === '';
+    if (!people.length) return `<p class="empty">${unassigned ? '暂无未分配人员。' : '这里还没有人员。'}</p>`;
+    return `<table aria-label="${unassigned ? '未分配人员' : fromOrg ? '部门人员' : '人员档案'}"><thead><tr><th scope="col">姓名 / 工号</th>${unassigned ? '' : '<th class="optional" scope="col">部门 / 职位</th>'}<th scope="col">${unassigned ? '登录账号' : '账号 / 服务身份'}</th><th scope="col">操作</th></tr></thead><tbody>${people.map(item => {
+      const login = linked(item.id);
+      const ai = isAI(item);
+      const remove = !ai && fromOrg && !unassigned && state.department !== 'all' && item.dept === state.department;
+      const status = ai ? badge('服务身份','good') : login ? badge('已关联','good') : badge('未开通','pending');
+      return `<tr><td>${identity(item.name,item.code + (ai ? ' · 数字员工' : ''))}</td>${unassigned ? '' : `<td class="optional"><div class="stack">${esc(deptName(item.dept))}<span class="quiet">${esc(item.position || '未设置职位')}</span></div></td>`}
+        <td>${status}</td>
+        <td><div class="row-actions">${unassigned && !ai ? button('分配部门','assign',item.id) : ''}${button('查看档案','person',item.id,'link')}${remove ? button('移出部门','remove',item.id,'link') : ''}</div></td></tr>`;
+    }).join('')}</tbody></table>`;
+  }
+
+  function orgView() {
+    const selected = state.department;
+    const isDepartment = selected !== 'all' && selected !== '';
+    const showPositions = selected !== '' && ['positions','position'].includes(state.page);
+    const count = id => state.people.filter(item => item.dept === id).length;
+    const direct = count(selected);
+    const total = direct + descendantsOf(selected).reduce((sum, dept) => sum + count(dept.id), 0);
+    const members = selected === 'all' ? state.people : state.people.filter(item => item.dept === selected);
+    const branch = (parent, depth = 0) => childrenOf(parent).flatMap(dept =>
+      [{...dept,depth},...branch(dept.id,depth + 1)]);
+    const options = [{id:'all', name:'全部部门',depth:0},...branch(''),{id:'', name:'未分配人员',depth:0}];
+    const tree = options.map(dept => `<button type="button" class="${dept.id === '' ? 'unassigned' : ''}" style="padding-left:${6 + Math.min(dept.depth,3) * 9}px" data-action="department" data-id="${esc(dept.id)}" ${selected === dept.id ? 'aria-current="true"' : ''}>${icon(dept.id === 'all' ? 'network' : 'folder')}${esc(dept.name)}<span class="count">${dept.id === 'all' ? state.people.length - count('') : count(dept.id)}</span></button>`).join('');
+    const sectionTitle = selected === 'all' ? '全部部门' : isDepartment ? deptName(selected) : '未分配人员';
+    const department = state.departments.find(item => item.id === selected);
+    const manager = department && person(department.manager);
+    const orgInfo = department ? `<p class="quiet">上级部门 ${department.parent ? esc(deptName(department.parent)) : '无'} · 负责人 ${manager ? esc(manager.name) : '未设置'}</p>` : '';
+    const actions = isDepartment ? button('编辑部门','edit-department',selected) +
+      (showPositions ? button('新建职位','new-position',selected,'primary','plus') : button('添加人员','add',selected,'primary','plus')) :
+      selected === 'all' ? button('新建部门','new-department','','primary','plus') : '';
+    const allMembers = selected === 'all' ? members.filter(item => item.dept) : members;
+    const departmentViews = selected === '' ? '' : `<div class="department-views" role="group" aria-label="部门视图">
+      <button type="button" data-action="department-people" aria-pressed="${!showPositions}">部门人员</button>
+      <button type="button" data-action="positions" aria-pressed="${showPositions}">部门职位</button>
+    </div>`;
+    let content = peopleTable(allMembers,true);
+    if (showPositions) {
+      const entries = positions().filter(item => selected === 'all' || item.department === selected);
+      const position = state.page === 'position' && entries.find(item => item.key === state.selected);
+      content = position ? positionMembers(position) : positionsTable(entries);
+    }
+    return heading('组织架构','') +
+      `<p class="org-overview" aria-label="全组织统计">${state.departments.length} 个部门 · ${state.people.length} 名人员</p><div class="org-grid">
+        <section class="panel" aria-label="部门树"><div class="panel-head"><h3>部门</h3></div><div class="tree">${tree}</div></section>
+        <section class="panel"><div class="panel-head">
+          <div><h2>${esc(sectionTitle)}</h2><p class="stats-caption">${isDepartment ? `直属 ${direct} 人 · 含下级 ${total} 人` : `${allMembers.length} 人`}</p>${orgInfo}</div>
+          <div class="row-actions">${actions}</div>
+        </div>${departmentViews}${content}</section></div>`;
+  }
+
+  function peopleView() {
+    return heading('人员档案','查找真人与数字员工，维护任职信息和工作联系方式。',button('新建人员','new','','primary','plus')) +
+      `<section class="panel">${peopleTable(state.people)}</section>`;
+  }
+
+  function positions() {
+    return state.positions.map(item => ({
+      key:item.id, name:item.name, department:item.dept,
+      people:state.people.filter(employee => employee.dept === item.dept && employee.position === item.name)
+    }));
+  }
+
+  function positionsTable(entries) {
+    if (!entries.length) return '<p class="empty">当前部门暂无职位。</p>';
+    const rows = entries.map(item => `<tr>
+      <td><b>${esc(item.name)}</b></td><td class="optional">${esc(deptName(item.department))}</td>
+      <td>${item.people.length} 人</td><td><div class="row-actions">${button('查看任职人员','position',item.key,'link')}${button('编辑职位','edit-position',item.key,'link')}</div></td>
+    </tr>`).join('');
+    return `<table aria-label="部门职位"><thead><tr><th scope="col">职位</th><th class="optional" scope="col">所属部门</th><th scope="col">任职人数</th><th scope="col">操作</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  function positionMembers(item) {
+    return `<div class="panel-head"><div><h3>${esc(item.name)}</h3>
+      <p class="stats-caption">任职人员 ${item.people.length} 人</p></div>
+      ${button('返回职位列表','positions','','','arrow-left')}</div>${peopleTable(item.people)}`;
+  }
+
+  function accountsView() {
+    const rows = state.accounts.map(item => {
+      const employee = person(item.person);
+      return `<tr><td>${identity(item.name,item.login)}</td><td class="optional">${badge('可访问','good')}</td>
+      <td>${employee ? `<div class="stack">${badge('已关联人员','good')}<span class="quiet">${esc(employee.name)} · ${esc(employee.code)}</span></div>` : badge('无人员档案')}</td>
+      <td class="optional">${masked(item.mobile)}</td><td>${button('查看账号','account',item.id,'link')}</td></tr>`;
+    }).join('');
+    return heading('登录账号','管理登录身份、企业访问状态和账号手机号。') +
+      `<section class="panel"><table aria-label="登录账号"><thead><tr><th scope="col">账户名称 / 登录名</th><th class="optional" scope="col">企业访问</th><th scope="col">人员关联</th><th class="optional" scope="col">账号手机号</th><th scope="col">操作</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+  }
+
+  function fields(entries) {
+    return `<dl class="detail-fields">${entries.map(([label,value]) => `<div><dt>${label}</dt><dd>${esc(value || '未填写')}</dd></div>`).join('')}</dl>`;
+  }
+
+  function personView(item) {
+    const login = linked(item.id);
+    const ai = isAI(item);
+    const backLabel = {org:'返回组织架构',position:'返回职位',account:'返回账号详情'}[state.personBack] || '返回人员列表';
+    const profile = [['工号',item.code],['部门',deptName(item.dept)],['职位',item.position],['人员类型',ai ? '数字员工' : '真人']];
+    if (!ai) profile.push(['工作联系电话',item.contact],['工作邮箱',item.email]);
+    const detailActions = `<div class="row-actions">${button(backLabel,'back-person','','','arrow-left')}${button('编辑档案','edit-person',item.id,'primary','pencil')}</div>`;
+    const basic = heading('人员档案','',detailActions,'组织管理 / 人员档案') +
+      `<div class="details"><section class="panel detail-banner">${identity(item.name,item.code + (ai ? ' · 数字员工' : ' · 真人'))}${ai ? badge('服务身份','good') : login ? badge('已关联','good') : badge('未开通','pending')}</section>
+        <section class="panel"><div class="panel-head"><h2>${ai ? '任职信息' : '任职与联系方式'}</h2></div>${fields(profile)}</section>`;
+    if (ai) return basic + `<section class="panel"><div class="panel-head"><h2>服务身份</h2></div><div class="detail-row">
+      <div class="stack"><b>${esc(item.agent)}</b><span class="quiet">用于执行任务、独立授权和审计 · 无真人登录凭据</span></div>
+      ${button('查看 Agent','agent',item.id,'link','arrow-right')}</div></section></div>`;
+    return basic + `<section class="panel"><div class="panel-head"><h2>登录账号</h2></div><div class="detail-row">
+        <div class="stack"><b>${login ? esc(login.login) : '未开通'}</b><span class="quiet">${login ? '此人员已关联登录账号' : '需要访问系统时，可以为此人员开通账号。'}</span></div>
+        ${login ? button('查看账号','account',login.id,'primary','arrow-right') : button('开通账号','provision',item.id,'primary','key-round')}</div></section></div>`;
+  }
+
+  function agentView(item) {
+    return heading('Agent 详情','',button('返回数字员工档案','return-agent',item.id,'','arrow-left'),'组织管理 / 数字员工') +
+      `<div class="details"><section class="panel detail-banner">${identity(item.agent,'数字员工 · ' + item.name)}${badge('已发布','good')}</section>
+      <section class="panel"><div class="panel-head"><h2>运行配置</h2></div>
+      ${fields([['发布版本','v1.2'],['职责','查询企业知识并给出引用'],['知识库','企业知识手册'],['执行身份','独立服务身份']])}</section></div>`;
+  }
+
+  function accountView(item) {
+    const employee = person(item.person);
+    return heading('账号详情','',button(state.accountBack === 'person' ? '返回人员档案' : '返回账号列表','back-account',item.person,'','arrow-left'),'组织管理 / 登录账号') +
+      `<div class="details"><section class="panel detail-banner">${identity(item.name,item.login)}${badge('可访问','good')}</section>
+      <section class="panel"><div class="panel-head"><h2>登录与安全</h2></div>${fields([['登录名',item.login],['登录邮箱',item.email]])}
+      <div class="detail-row"><div class="stack"><b>账号手机号</b><span>${masked(item.mobile)}</span><span class="quiet">用于短信验证码登录</span></div>
+      ${button(item.mobile ? '换绑手机号' : '绑定手机号','mobile',item.id,'primary','smartphone')}</div></section>
+      <section class="panel"><div class="panel-head"><h2>当前企业访问</h2></div>${fields([['成员状态','可访问'],['权限','由当前企业的成员角色授予']])}</section>
+      <section class="panel"><div class="panel-head"><h2>关联人员档案</h2></div><div class="detail-row">
+      ${employee ? `<div class="stack"><b>${esc(employee.name)} · ${esc(employee.code)}</b><span class="quiet">${esc(deptName(employee.dept))}${employee.position ? ' / '+esc(employee.position) : ''}</span></div>${button('查看人员档案','person',employee.id,'link')}` :
+        `<div class="stack">${badge('无人员档案')}<span class="quiet">此账号可以独立访问企业。</span></div>`}</div></section></div>`;
+  }
+
+  function render() {
+    const pages = {org:orgView, people:peopleView, accounts:accountsView, positions:orgView, position:orgView,
+      person:() => personView(person(state.selected)), account:() => accountView(account(state.selected)),
+      agent:() => agentView(person(state.selected))};
+    stage.innerHTML = pages[state.page]();
+    const personSection = state.personBack === 'position' ? 'org' : state.personBack;
+    const active = {person:personSection === 'account' ? 'people' : personSection, account:'accounts', agent:personSection, positions:'org', position:'org'}[state.page] || state.page;
+    for (const item of root.querySelectorAll('nav button')) {
+      if (item.dataset.action === active) item.setAttribute('aria-current','page');
+      else item.removeAttribute('aria-current');
+    }
+    hydrateIcons();
+  }
+
+  function go(page, selected = null) {
+    feedback.textContent = '';
+    state.page = page;
+    state.selected = selected;
+    render();
+    save();
+  }
+
+  function show(title, body, actions, subtitle = '') {
+    feedback.textContent = '';
+    dialog.innerHTML = `<form>
+      <header><div><h2 id="aura-dialog-title">${title}</h2>${subtitle ? `<p class="description">${subtitle}</p>` : ''}</div>
+        <button type="button" class="button" data-action="close" aria-label="关闭">${icon('x')}</button></header>
+      <div class="modal-body">${body}<p role="alert" class="error"></p></div>
+      <footer>${actions}</footer>
+    </form>`;
+    if (!dialog.open) {
+      trigger = document.activeElement;
+      dialog.showModal();
+    }
+    hydrateIcons();
+    const firstField = dialog.querySelector('input,select');
+    if (firstField) firstField.focus();
+  }
+
+  function close() {
+    if (dialog.open) dialog.close();
+    flow = null;
+    trigger?.focus();
+  }
+  dialog.addEventListener('cancel', event => {event.preventDefault();close();});
+
+  const cancel = () => button('取消','close');
+  const submit = (label, style = 'primary') => `<button type="button" data-action="commit" class="button ${style}">${label}</button>`;
+  const field = (label, markup, extra = '') => `<label class="field ${extra}"><span>${label}</span>${markup}</label>`;
+  const input = (name, options = '') => `<input name="${name}" ${options}>`;
+  const warning = message => {dialog.querySelector('.error').textContent = message;};
+
+  function addDialog(dept) {
+    flow = {type:'add',dept};
+    const eligible = state.people.filter(item => item.dept !== dept && !isAI(item));
+    const choices = eligible.map(item => `<option value="${item.id}">${esc(item.name)} · ${esc(item.code)} · ${esc(deptName(item.dept))}</option>`).join('');
+    show('添加人员',eligible.length ? field('选择已有人员',`<select name="employee" required><option value="">请选择人员</option>${choices}</select>`) +
+      '<p class="quiet">已在其他部门的人员将调入当前部门。</p>' : '<p>暂无可调入的人员。</p>',
+      cancel()+button('新建人员','new',dept)+(eligible.length ? submit('确认调入') : ''),`目标部门 · ${deptName(dept)}`);
+  }
+
+  function departmentOptions(selected, excluded = []) {
+    return state.departments.filter(item => !excluded.includes(item.id)).map(item =>
+      `<option value="${esc(item.id)}" ${item.id === selected ? 'selected' : ''}>${esc(item.name)}</option>`).join('');
+  }
+
+  function assignDialog(item) {
+    flow = {type:'assign',id:item.id};
+    show('分配部门',field('目标部门',`<select name="department" required><option value="">选择部门</option>${departmentOptions('')}</select>`),
+      cancel()+submit('确认分配'),`${esc(item.name)} · ${esc(item.code)}`);
+  }
+
+  function positionOptions(dept, selected) {
+    return '<option value="">未设置职位</option>' + scopedPositions(dept).map(item =>
+      `<option value="${esc(item.name)}" ${item.name === selected ? 'selected' : ''}>${esc(item.name)}</option>`).join('');
+  }
+
+  function departmentDialog(item) {
+    flow = {type:'department-edit',id:item?.id};
+    const excluded = item ? [item.id,...descendantsOf(item.id).map(dept => dept.id)] : [];
+    const candidates = state.people.filter(employee => !isAI(employee) && employee.dept && (!item || employee.dept === item.id));
+    const managers = candidates.map(employee => `<option value="${esc(employee.id)}" ${employee.id === item?.manager ? 'selected' : ''}>${esc(employee.name)}</option>`).join('');
+    show(item ? '编辑部门' : '新建部门', `
+      ${field('部门名称 *',input('name',`required maxlength="24" value="${esc(item?.name)}"`))}
+      ${field('上级部门',`<select name="parent"><option value="">无</option>${departmentOptions(item?.parent,excluded)}</select>`)}
+      ${item ? field('负责人',`<select name="manager"><option value="">未设置</option>${managers}</select>`) : ''}`,
+      cancel()+submit('保存部门'));
+  }
+
+  function positionDialog(dept, item) {
+    flow = {type:'position-edit',id:item?.id,dept};
+    show(item ? '编辑职位' : '新建职位',
+      field('职位名称 *',input('name',`required maxlength="30" value="${esc(item?.name)}"`)),
+      cancel()+submit('保存职位'),esc(deptName(dept)));
+  }
+
+  function employeeDialog(dept, item) {
+    flow = {type:'person-edit',from:state.page,id:item?.id};
+    const next = Math.max(0,...state.people.filter(employee => !isAI(employee))
+      .map(employee => Number(employee.code.split('-').at(-1)) || 0)) + 1;
+    const code = item?.code || `EMP-${String(next).padStart(3,'0')}`;
+    const ai = item && isAI(item);
+    show(item ? '编辑人员档案' : '新建人员',`<div class="form-grid">
+      ${field('姓名 *',input('name',`required maxlength="24" value="${esc(item?.name)}" placeholder="例如：赵一诺"`))}
+      ${field('工号',input('code',`value="${esc(code)}" readonly`))}
+      ${field('所属部门',`<select name="department" ${ai ? 'required' : ''}><option value="">${ai ? '请选择部门' : '未分配部门'}</option>${departmentOptions(dept)}</select>`)}
+      ${field('职位',`<select name="position">${positionOptions(dept,item?.position)}</select>`)}
+      ${ai ? '' : field('工作联系电话',input('contact',`type="tel" maxlength="22" value="${esc(item?.contact)}" placeholder="选填"`)) +
+        field('工作邮箱',input('email',`type="email" maxlength="100" value="${esc(item?.email)}" placeholder="选填"`))}
+      </div>${item ? '' : '<p class="callout">保存后人员状态为「未开通」，可从档案开通账号。</p>'}`,cancel()+submit('保存人员'));
+  }
+
+  dialog.addEventListener('change',event => {
+    if (flow?.type === 'person-edit' && event.target.name === 'department') {
+      dialog.querySelector('[name="position"]').innerHTML = positionOptions(event.target.value);
+    }
+  });
+
+  function removeDialog(item) {
+    flow = {type:'remove',id:item.id};
+    show('移出部门',`<p>将 <b>${esc(item.name)}</b> 从 <b>${esc(deptName(item.dept))}</b> 移出？</p>
+      <p class="callout">此人将进入「未分配部门」。人员档案和现有账号访问权限继续保留。</p>`,cancel()+submit('确认移出','danger'));
+  }
+
+  function provisionDialog(item) {
+    flow = {type:'provision',id:item.id};
+    const suggested = item.code.toLowerCase().replace('-', '_');
+    show('开通账号',`${fields([['登录名',suggested]])}
+      <p class="callout">开户后账号可访问当前企业，并与此人员档案关联。可在账号详情验证并绑定手机号。</p>`,cancel()+submit('确认开通'),`${esc(item.name)} · ${esc(item.code)} · ${esc(deptName(item.dept))}`);
+  }
+
+  function mobileDialog(item, draft = '') {
+    flow = {type:'mobile',id:item.id};
+    show(item.mobile ? '换绑手机号' : '绑定手机号',`<p class="quiet">当前账号手机号 · ${masked(item.mobile)}</p>
+      ${field('新手机号 *',input('mobile',`type="tel" inputmode="numeric" required maxlength="11" value="${esc(draft)}" placeholder="输入 11 位手机号"`))}
+      <p class="callout">验证后，新号码将用于短信验证码登录。人员档案中的工作联系电话保持原值。</p>`,
+      cancel()+submit('发送演示验证码'),esc(item.login));
+  }
+
+  function verifyDialog(item, mobile) {
+    flow = {type:'verify',id:item.id,mobile};
+    show('验证新手机号',`<p>新手机号 · ${masked(mobile)}</p>
+      ${field('验证码 *',input('otp','inputmode="numeric" required maxlength="6" autocomplete="off" placeholder="输入 6 位验证码"'))}
+      <p class="callout">演示验证码 <strong>246810</strong></p>`,button('返回修改','edit-mobile',item.id)+cancel()+submit('确认绑定'));
+  }
+
+  function handlePersonOpen(id) {
+    if (state.page === 'account' && state.accountBack === 'person') {
+      go('person',id);
+      return;
+    }
+    state.personBack = ['org','position','account'].includes(state.page) ? state.page : 'people';
+    state.personBackId = ['position','account'].includes(state.page) ? state.selected : null;
+    go('person',id);
+  }
+
+  function handleAccountOpen(id) {
+    state.accountBack = state.page === 'person' && state.personBack !== 'account' ? 'person' : 'accounts';
+    go('account',id);
+  }
+
+  root.addEventListener('click', event => {
+    const target = event.target.closest('button[data-action]');
+    if (!target || !root.contains(target)) return;
+    const {action,id} = target.dataset;
+    switch (action) {
+      case 'org': case 'people': case 'accounts': case 'positions': go(action); break;
+      case 'position': go('position',id); break;
+      case 'department-people': go('org'); break;
+      case 'department': {
+        const keepPositions = id !== '' && ['positions','position'].includes(state.page);
+        state.department = id;
+        go(keepPositions ? 'positions' : 'org');
+        break;
+      }
+      case 'person': handlePersonOpen(id); break;
+      case 'account': handleAccountOpen(id); break;
+      case 'back-person': go(state.personBack,state.personBackId); break;
+      case 'back-account': go(state.accountBack,state.accountBack === 'person' ? id : null); break;
+      case 'add': addDialog(id); break;
+      case 'assign': assignDialog(person(id)); break;
+      case 'new': employeeDialog(id); break;
+      case 'new-department': departmentDialog(); break;
+      case 'edit-department': departmentDialog(state.departments.find(item => item.id === id)); break;
+      case 'new-position': positionDialog(id); break;
+      case 'edit-position': {
+        const item = state.positions.find(entry => entry.id === id);
+        positionDialog(item.dept,item);
+        break;
+      }
+      case 'edit-person': employeeDialog(person(id).dept,person(id)); break;
+      case 'agent': go('agent',id); break;
+      case 'return-agent': go('person',id); break;
+      case 'remove': removeDialog(person(id)); break;
+      case 'provision': provisionDialog(person(id)); break;
+      case 'mobile': mobileDialog(account(id)); break;
+      case 'edit-mobile': mobileDialog(account(id),flow.mobile); break;
+      case 'finish-provision': close(); break;
+      case 'open-provisioned': close(); handleAccountOpen(id); break;
+      case 'commit': commitForm(); break;
+      case 'close': close(); break;
+    }
+  });
+
+  function clearDepartmentManager(employee) {
+    const dept = state.departments.find(item => item.id === employee.dept && item.manager === employee.id);
+    if (dept) dept.manager = '';
+  }
+
+  function commitForm() {
+    const form = dialog.querySelector('form');
+    if (!flow || !form.reportValidity()) return;
+    const values = new FormData(form);
+    const get = name => String(values.get(name) || '').trim();
+    const {type,id} = flow;
+    if (type === 'department-edit') {
+      const name = get('name');
+      const parent = get('parent');
+      if (!name) {warning('请填写部门名称。'); return;}
+      if (state.departments.some(item => item.id !== id && (item.parent || '') === parent && item.name === name)) {
+        warning('同一上级部门下已经有这个名称。'); return;
+      }
+      let department = state.departments.find(item => item.id === id);
+      if (!department) {
+        department = {id:recordId('department')};
+        state.departments.push(department);
+      }
+      Object.assign(department,{name,parent,manager:get('manager')});
+      const destination = state.page === 'positions' || state.page === 'position' ? state.page : 'org';
+      state.department = department.id;
+      const currentPosition = state.selected;
+      close();
+      go(destination,currentPosition);
+      announce('部门已保存');
+    } else if (type === 'position-edit') {
+      const name = get('name');
+      const dept = flow.dept;
+      if (!name) {warning('请填写职位名称。'); return;}
+      if (scopedPositions(dept).some(item => item.id !== id && item.name === name)) {
+        warning('当前部门已有同名职位。'); return;
+      }
+      const item = state.positions.find(entry => entry.id === id);
+      if (item) {
+        for (const employee of state.people) {
+          if (employee.dept === dept && employee.position === item.name) employee.position = name;
+        }
+        item.name = name;
+      } else {
+        state.positions.push({id:recordId('position'),dept,name});
+      }
+      close();
+      go('positions');
+      announce('职位已保存');
+    } else if (type === 'person-edit') {
+      const name = get('name');
+      if (!name) {warning('请填写人员姓名。'); return;}
+      const code = get('code');
+      const previous = person(id);
+      const dept = get('department');
+      const changes = {name,dept,position:get('position'),contact:get('contact'),email:get('email')};
+      if (previous) {
+        if (previous.dept !== dept) clearDepartmentManager(previous);
+        Object.assign(previous,changes);
+      } else {
+        state.people.unshift({id:`p-${code}`,code,...changes});
+        state.personBack = flow.from === 'org' ? 'org' : 'people';
+        state.personBackId = null;
+      }
+      close();
+      go('person',id || `p-${code}`);
+      announce('人员档案已保存');
+    } else if (type === 'add') {
+      const item = person(get('employee'));
+      if (!item) {warning('请选择要调入的人员。'); return;}
+      clearDepartmentManager(item);
+      item.dept = flow.dept;
+      if (!scopedPositions(item.dept).some(position => position.name === item.position)) item.position = '';
+      close();
+      go('org');
+      announce(`${item.name} 已调入 ${deptName(item.dept)}`);
+    } else if (type === 'assign') {
+      const item = person(id);
+      const dept = get('department');
+      if (!state.departments.some(entry => entry.id === dept)) {warning('请选择目标部门。'); return;}
+      item.dept = dept;
+      item.position = '';
+      close();
+      go('org');
+      announce('部门已分配');
+    } else if (type === 'remove') {
+      const item = person(id);
+      clearDepartmentManager(item);
+      item.dept = '';
+      item.position = '';
+      close();
+      go('org');
+      announce(`${item.name} 已移至「未分配部门」`);
+    } else if (type === 'provision') {
+      const employee = person(id);
+      if (isAI(employee) || linked(id)) {warning('此档案已有身份关联。');return;}
+      const login = employee.code.toLowerCase().replace('-', '_');
+      const created = {id:`a-${id}`,person:id,name:employee.name,login,mobile:''};
+      state.accounts.unshift(created);
+      render();
+      save();
+      flow = null;
+      show('账号已开通',`<p>${badge('已关联','good')} <b>${esc(employee.name)} · ${esc(login)}</b></p>
+        <p class="callout">演示临时密码 <strong>Demo-4837</strong><br>临时密码仅在开户完成时展示。</p>`,
+        button('返回人员档案','finish-provision')+button('查看账号','open-provisioned',created.id,'primary','arrow-right'));
+    } else if (type === 'mobile') {
+      const item = account(id);
+      const mobile = get('mobile');
+      if (!mobilePattern.test(mobile)) {warning('请输入有效的 11 位手机号。');return;}
+      if (mobile === item.mobile) {warning('新手机号与当前号码相同。');return;}
+      if (state.accounts.some(other => other.mobile === mobile)) {warning('该手机号已关联其他账号。');return;}
+      verifyDialog(item,mobile);
+    } else if (type === 'verify') {
+      if (get('otp') !== '246810') {warning('验证码有误，请重新输入。');return;}
+      account(id).mobile = flow.mobile;
+      close();
+      go('account',id);
+      announce('账号手机号已更新');
+    }
+  }
+
+  dialog.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing && event.target instanceof HTMLInputElement) {
+      event.preventDefault();
+      commitForm();
+    }
+  });
+
+  window.addEventListener('openai:set_globals', event => {
+    const snapshot = event.detail?.globals?.widgetState?.privateContent;
+    if (restore(snapshot) && !dialog.open) {
+      state = restoredState(snapshot);
+      render();
+    }
+  });
+  render();
+})();
+</script>
+
+</body>
+</html>

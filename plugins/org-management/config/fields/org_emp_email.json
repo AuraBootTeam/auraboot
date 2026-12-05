@@ -1,7 +1,9 @@
 {
   "code": "org_emp_email",
-  "displayName:zh-CN": "邮箱",
-  "displayName:en": "Email",
+  "displayName:zh-CN": "工作邮箱",
+  "displayName:en": "Work Email",
   "dataType": "string",
-  "constraints": { "maxLength": 100 }
+  "constraints": {
+    "maxLength": 100
+  }
 }

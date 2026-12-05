@@ -121,24 +121,13 @@ test.describe('Team Management', () => {
       await expect(statusOption).toBeHidden({ timeout: 3000 }).catch(() => undefined);
     }
 
-    const cmdResponse = page
-      .waitForResponse(
-        (r) =>
-          r.url().includes('/api/meta/commands/execute/') &&
-          r.request().method().toLowerCase() === 'post',
-        { timeout: 10000 },
-      )
-      .catch(() => null);
-    await page
-      .locator(
-        '[data-testid="form-btn-submit"], [data-testid^="form-btn-"], button:has-text("保存"), button:has-text("提交")',
-      )
-      .first()
-      .click();
+    const cmdResponse = page.waitForResponse(response =>
+      response.url().includes('/api/meta/commands/execute/org:create_team') && response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: /^(保存|Save)$/ }).click();
 
     const resp = await cmdResponse;
-    expect(resp, 'create command should fire').not.toBeNull();
-    const body = await resp!.json();
+    const body = await resp.json();
     expect(String(body.code), `create team failed: ${JSON.stringify(body)}`).toBe(
       ErrorCodes.SUCCESS,
     );

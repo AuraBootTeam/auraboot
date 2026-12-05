@@ -86,6 +86,15 @@ public class SmsSenderRouter {
         return new RoutedSmsResult(sender.getProviderCode(), sender.send(phone, templateId, params));
     }
 
+    /** Deliver only to the explicitly enabled development SMS sink. */
+    public SmsSendResult sendToTestSink(String phone, String templateId, Map<String, String> params) {
+        return senders.stream()
+                .filter(NoOpSmsSender.class::isInstance)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("No local SMS test sink available"))
+                .send(phone, templateId, params);
+    }
+
     private boolean isRealSender(SmsSender sender) {
         if (sender instanceof NoOpSmsSender) {
             return false;

@@ -4,7 +4,7 @@
   "displayName:en": "Position",
   "dataType": "reference",
   "constraints": {
-    "required": true
+    "required": false
   },
   "refTarget": {
     "targetModel": "org_position",

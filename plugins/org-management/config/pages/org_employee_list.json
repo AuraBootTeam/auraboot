@@ -1,11 +1,22 @@
 {
   "pageKey": "org_employee_list",
-  "name:zh-CN": "人员管理",
+  "name:zh-CN": "人员档案",
   "name:en": "Employee Management",
   "modelCode": "org_employee",
   "description": "Employee list with status tabs and CRUD",
   "kind": "list",
   "schemaVersion": 4,
+  "extension": {
+    "listCreateDialog": {
+      "buttonCode": "create",
+      "pageKey": "org_employee_form",
+      "command": "org:create_employee",
+      "description": {
+        "zh-CN": "保存后生成工号。需要登录时，可在人员档案中开通账号。",
+        "en": "The employee code is generated on save. Open a login account from the personnel record when needed."
+      }
+    }
+  },
   "layout": {
     "type": "grid",
     "cols": 12
@@ -77,9 +88,10 @@
           "code": "create",
           "primary": true,
           "icon": "Plus",
+          "showIcon": true,
           "label": {
-            "zh-CN": "新建",
-            "en": "Create"
+            "zh-CN": "新建人员",
+            "en": "New personnel"
           },
           "action": {
             "type": "navigate",
@@ -111,13 +123,13 @@
       },
       "columns": [
         {
-          "field": "org_emp_code",
-          "width": 150,
-          "fixed": "left"
-        },
-        {
           "field": "org_emp_name",
-          "width": 150
+          "width": 260,
+          "label": {
+            "zh-CN": "姓名 / 工号",
+            "en": "Name / employee code"
+          },
+          "cellRenderer": "personnel_identity"
         },
         {
           "field": "org_emp_dept_id",
@@ -128,20 +140,14 @@
           "width": 150
         },
         {
-          "field": "org_emp_report_to",
-          "width": 150
-        },
-        {
-          "field": "org_emp_phone",
-          "width": 130
-        },
-        {
-          "field": "org_emp_email",
+          "field": "org_emp_type",
+          "label": {
+            "zh-CN": "账号 / 服务身份",
+            "en": "Account / service identity"
+          },
+          "cellRenderer": "personnel_login_status",
+          "allowNullRenderer": true,
           "width": 180
-        },
-        {
-          "field": "org_emp_hire_date",
-          "width": 120
         },
         {
           "field": "org_emp_status",
@@ -153,6 +159,19 @@
           "field": "actions",
           "isActionColumn": true,
           "buttons": [
+            {
+              "code": "view",
+              "permissionCode": "model.org_employee.read",
+              "label": {
+                "zh-CN": "查看档案",
+                "en": "View record"
+              },
+              "inline": true,
+              "action": {
+                "type": "navigate",
+                "to": "/p/org_employee/view/{pid}"
+              }
+            },
             {
               "code": "edit",
               "icon": "Edit",
@@ -181,7 +200,8 @@
                 "type": "command",
                 "command": "org:open_employee_account"
               },
-              "permissionCode": "org.hr.manage"
+              "permissionCode": "org.hr.manage",
+              "visibleWhen": "row.org_emp_type !== 'ai' && !row.org_emp_member_id"
             },
             {
               "code": "delete",
@@ -217,7 +237,7 @@
     }
   ],
   "title": {
-    "zh-CN": "人员管理",
+    "zh-CN": "人员档案",
     "en": "Employee Management"
   }
 }

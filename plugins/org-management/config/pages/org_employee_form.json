@@ -1,11 +1,19 @@
 {
   "pageKey": "org_employee_form",
-  "name:zh-CN": "员工信息",
+  "name:zh-CN": "人员档案",
   "name:en": "Employee Form",
   "modelCode": "org_employee",
   "description": "Employee create/edit form",
   "kind": "form",
   "schemaVersion": 4,
+  "extension": {
+    "formPresentation": {
+      "width": "comfortable",
+      "columns": 2,
+      "density": "compact",
+      "actions": "inline"
+    }
+  },
   "layout": {
     "type": "grid",
     "cols": 12,
@@ -16,7 +24,7 @@
       "id": "block_emp_basic",
       "blockType": "form-section",
       "title": {
-        "zh-CN": "基本信息",
+        "zh-CN": "任职信息",
         "en": "Basic Information"
       },
       "layout": {
@@ -39,15 +47,11 @@
           "layout": {
             "colSpan": 6,
             "rowSpan": 1
-          }
-        },
-        {
-          "field": "org_emp_user_id",
-          "layout": {
-            "colSpan": 6,
-            "rowSpan": 1
           },
-          "required": false
+          "helpText": {
+            "zh-CN": "保存后由系统生成工号。",
+            "en": "The employee code is generated when the record is saved."
+          }
         },
         {
           "field": "org_emp_dept_id",
@@ -55,7 +59,7 @@
             "colSpan": 6,
             "rowSpan": 1
           },
-          "required": true
+          "required": false
         },
         {
           "field": "org_emp_position_id",
@@ -63,7 +67,7 @@
             "colSpan": 6,
             "rowSpan": 1
           },
-          "required": true
+          "required": false
         },
         {
           "field": "org_emp_report_to",
@@ -122,8 +126,8 @@
           "code": "save",
           "primary": true,
           "label": {
-            "zh-CN": "保存",
-            "en": "Save"
+            "zh-CN": "保存人员",
+            "en": "Save personnel"
           },
           "action": {
             "type": "command"
@@ -144,7 +148,7 @@
     }
   ],
   "title": {
-    "zh-CN": "员工信息",
+    "zh-CN": "人员档案",
     "en": "Employee Form"
   }
 }

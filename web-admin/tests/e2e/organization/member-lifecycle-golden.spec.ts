@@ -76,19 +76,14 @@ test('MEMBER-DETAIL-07: native lifecycle buttons execute commands and persist st
   await expect.poll(() => statusContent.evaluate((content) =>
     content.scrollWidth <= content.clientWidth),
   { message: 'Member status label is readable without clipping' }).toBe(true);
-  const createdDate = row.locator('[data-testid$="-created_at"]');
-  await expect(createdDate).toContainText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/);
-  await expect.poll(() => createdDate.evaluate((cell) => {
-    const content = cell.querySelector('div.truncate');
-    const actions = cell.closest('tr')?.querySelector('td:last-child');
-    return Boolean(content && actions && content.scrollWidth <= content.clientWidth &&
-      cell.getBoundingClientRect().right <= actions.getBoundingClientRect().left + 1);
-  }), { message: 'Full creation timestamp is readable and not covered by pinned actions' }).toBe(true);
-  await page.screenshot({ path: testInfo.outputPath('native-member-list-dates.png'), fullPage: true });
-  await row.click();
+  await expect(row.getByText('无人员档案', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('native-member-account-list.png'), fullPage: true });
+  await row.getByRole('button', { name: '查看账号', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/organization/members/${pid}$`));
   await expect(page.getByTestId('member-status')).toHaveAttribute('data-status', 'active');
   await expect(page.getByTestId('member-status')).toHaveText('已激活');
+  const createdDate = page.locator('dl > div').filter({ has: page.getByText('创建时间', { exact: true }) }).locator('dd');
+  await expect(createdDate).toContainText(/\d{4}[/.-]\d{1,2}[/.-]\d{1,2}.*\d{2}:\d{2}:\d{2}/);
 
   const capture = async (name: string) => {
     const path = testInfo.outputPath(`${name}.png`);
@@ -116,7 +111,9 @@ test('MEMBER-DETAIL-07: native lifecycle buttons execute commands and persist st
           );
         })
       : null;
-    await page.getByTestId('action-bar').getByRole('button', { name: label, exact: true }).click();
+    const actions = page.getByTestId('action-bar');
+    if (!(await actions.isVisible())) await page.getByTestId('member-actions-toggle').click();
+    await actions.getByRole('button', { name: label, exact: true }).click();
     if (impactResponse) {
       const impact = await impactResponse;
       expect(impact.ok()).toBe(true);
@@ -566,6 +563,7 @@ test('MEMBER-DETAIL-08: independent member-view capability permits reading and r
     for (const code of ['admin_tenant_member', 'model.tenant_member.delete', 'model.tenant_member.suspend']) {
       expect(offboarding.permissionCodes).not.toContain(code);
     }
+    await viewerPage.getByTestId('member-actions-toggle').click();
     await expect(viewerPage.getByTestId('action-bar').getByRole('button', { name: '离职', exact: true })).toBeVisible();
     await expect(viewerPage.getByTestId('action-bar').getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
     expect(await denyLifecycle('remove', 'admin:delete_member')).toBe('active');
@@ -618,6 +616,7 @@ test('MEMBER-DETAIL-08: independent member-view capability permits reading and r
     for (const code of ['admin_tenant_member', 'model.tenant_member.leave', 'model.tenant_member.suspend']) {
       expect(removal.permissionCodes).not.toContain(code);
     }
+    await viewerPage.getByTestId('member-actions-toggle').click();
     await expect(viewerPage.getByTestId('action-bar').getByRole('button', { name: '删除', exact: true })).toBeVisible();
     const removeImpact = viewerPage.waitForResponse(response => {
       const url = new URL(response.url());

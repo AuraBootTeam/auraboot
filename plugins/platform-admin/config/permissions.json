@@ -218,5 +218,15 @@
     "module": "enterprise",
     "resourceCode": "tenant_member",
     "action": "reset_member_password"
+  },
+  {
+    "code": "model.tenant_member.rebind_mobile",
+    "name:zh-CN": "换绑账号手机号",
+    "name:en": "Change Account Phone Number",
+    "description": "Authorize verified changes to the login phone number of an eligible tenant member",
+    "resourceType": "model",
+    "module": "enterprise",
+    "resourceCode": "tenant_member",
+    "action": "rebind_mobile"
   }
 ]

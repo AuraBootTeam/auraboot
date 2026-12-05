@@ -664,6 +664,7 @@ public class TenantMemberApplicationServiceImpl implements TenantMemberApplicati
     private MemberResponse convertToMemberResponse(TenantMember member) {
         MemberResponse response = new MemberResponse();
         BeanUtils.copyProperties(member, response);
+        response.setPersonnelLinked(member.getEmployeeId() != null);
         
         // 获取用户信息
         if (member.getUserId() != null) {
@@ -676,6 +677,7 @@ public class TenantMemberApplicationServiceImpl implements TenantMemberApplicati
                     userInfo.setUsername(user.getUserName());
                     userInfo.setEmail(user.getEmail());
                     userInfo.setPhone(user.getMobile());
+                    userInfo.setUserType(user.getUserType());
                     // ab_user.nick_name is the human-facing display name used by
                     // authentication and organization APIs. Expose it through the
                     // existing public DTO field so member pickers never fall back to

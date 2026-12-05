@@ -383,6 +383,7 @@ export function renderDetailPageView({
               }
             : undefined
       }
+      data-detail-slot="page"
       data-testid={deriveTestId('detail', schema?.modelCode || tableName, 'container')}
     >
       <div className="min-w-0">
@@ -391,6 +392,7 @@ export function renderDetailPageView({
           className={
             presentation ? 'print-hide border-border mb-4 border-b pb-4' : 'print-hide pb-6'
           }
+          data-detail-slot="header"
           data-print="hide"
         >
           <div className={headerLayout.container}>
@@ -811,7 +813,7 @@ export function renderDetailPageView({
               </div>
             </div>
           ) : (
-            <div className={presentation || standardDetail ? 'min-w-0 space-y-4' : 'space-y-4 p-5'}>
+            <div className={presentation || standardDetail ? 'min-w-0 space-y-4' : 'space-y-4 p-5'} data-detail-slot="body">
               {workspace && schema.extension?.detailBodyOrder === 'schema' ? (
                 <>
                   {persistentHeaderBlocks.length > 0 && (

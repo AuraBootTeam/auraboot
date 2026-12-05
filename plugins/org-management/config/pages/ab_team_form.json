@@ -1,6 +1,6 @@
 {
   "pageKey": "ab_team_form",
-  "name:zh-CN": "团队表单",
+  "name:zh-CN": "群组表单",
   "name:en": "Team Form",
   "modelCode": "ab_team",
   "description": "DSL-driven team create/edit form backed by ab_team",
@@ -92,7 +92,7 @@
     }
   ],
   "title": {
-    "zh-CN": "团队表单",
+    "zh-CN": "群组表单",
     "en": "Team Form"
   }
 }

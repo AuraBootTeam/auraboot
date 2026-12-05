@@ -171,15 +171,10 @@ test.describe('MEMBER-DETAIL: Detail page', () => {
     await expect(orgTab).toBeVisible({ timeout: 10000 });
     await orgTab.click();
 
-    // Should show either employee info or "no organization info" empty state
     const tabContent = page.locator('[data-testid="tab-content"]');
-    await expect(tabContent).toBeVisible();
-
-    // Either has employee data fields or empty state message
-    const hasOrgData = (await tabContent.locator('dl').count()) > 0;
-    const hasEmptyState =
-      (await tabContent.getByText(/No organization info|暂无组织信息/i).count()) > 0;
-    expect(hasOrgData || hasEmptyState).toBeTruthy();
+    const employeeFields = tabContent.locator('dl');
+    const noPersonnelRecord = tabContent.getByText(/^(无人员档案|No personnel record)$/);
+    await expect(employeeFields.or(noPersonnelRecord)).toBeVisible();
   });
 
   test('MEMBER-DETAIL-04: Teams tab renders', async ({ page }) => {
@@ -196,7 +191,7 @@ test.describe('MEMBER-DETAIL: Detail page', () => {
 
     const hasTeamTable = (await tabContent.locator('table').count()) > 0;
     const hasEmptyState =
-      (await tabContent.getByText(/Not a member of any team|暂未加入任何团队/i).count()) > 0;
+      (await tabContent.getByText(/Not a member of any group|暂未加入任何群组/i).count()) > 0;
     expect(hasTeamTable || hasEmptyState).toBeTruthy();
   });
 
@@ -204,6 +199,7 @@ test.describe('MEMBER-DETAIL: Detail page', () => {
     await page.goto(`/organization/members/${memberPid}`, { waitUntil: 'domcontentloaded' });
 
     const actionBar = page.locator('[data-testid="action-bar"]');
+    await page.getByTestId('member-actions-toggle').click();
     await expect(actionBar).toBeVisible({ timeout: 10000 });
 
     const statusBadge = page.locator('[data-testid="member-status"]');

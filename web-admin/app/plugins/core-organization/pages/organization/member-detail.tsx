@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate, useFetcher } from 'react-router';
+import { useParams, useNavigate, useFetcher, useLocation, Link } from 'react-router';
 import {
   ArrowLeftIcon,
   UserIcon,
@@ -16,6 +16,7 @@ import { useActionHandler } from '~/framework/meta/hooks/useActionHandler';
 import type { ButtonConfig } from '~/framework/meta/schemas/types';
 import { authorizationMethodCodes, authorizationMethodLabel } from './member-detail-labels';
 import FormDialog from '~/framework/meta/runtime/actions/FormDialog';
+import { MemberPhoneBinding } from '~/ui/smart/organization/MemberPhoneBinding';
 
 // --- Types ---
 
@@ -24,6 +25,7 @@ interface UserInfo {
   username: string;
   email: string;
   phone: string | null;
+  userType?: string | null;
   realName: string | null;
   avatar: string | null;
 }
@@ -31,6 +33,7 @@ interface UserInfo {
 interface MemberData {
   pid: string;
   status: string;
+  personnelLinked?: boolean;
   joinDate: string | null;
   leaveDate: string | null;
   createdAt: string;
@@ -104,6 +107,7 @@ function memberStatusLabel(status: string, l: (zh: string, en: string) => string
 export default function MemberDetailPage() {
   const { memberPid } = useParams();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const { showSuccessToast, showErrorToast, showWarningToast, showInfoToast } = useToastContext();
   const { locale, t } = useI18n();
   const { token, hasPermission } = useAuth();
@@ -151,7 +155,7 @@ export default function MemberDetailPage() {
         try {
           const empResult = await get<any>('/api/dynamic/org-employee/list', {
             filters: JSON.stringify([
-              { fieldName: 'org_emp_user_id', operator: 'EQ', value: m.user.pid },
+              { fieldName: 'org_emp_member_id', operator: 'EQ', value: m.pid },
             ]),
             pageSize: '1',
           });
@@ -316,23 +320,36 @@ export default function MemberDetailPage() {
     l('未命名成员', 'Unnamed member');
   const accountName = member.user?.username || member.user?.email || l('未设置账号名称', 'Account name not set');
   const avatarText = (displayName || accountName).charAt(0).toUpperCase();
+  const returnPersonnelPid = employee?.pid === state?.personnelRecord ? employee?.pid : undefined;
+  const backLabel = returnPersonnelPid ? l('返回人员档案', 'Back to personnel record') : l('返回账号列表', 'Back to login accounts');
+  const canImpersonate = member.status === 'active' && Boolean(member.user) && hasPermission('admin.customer.impersonate');
+  const canApprove = member.status === 'pending' && canPerform('approve');
+  const canReject = member.status === 'pending' && canPerform('reject');
+  const canSuspend = member.status === 'active' && canPerform('suspend');
+  const canLeave = member.status === 'active' && canPerform('leave');
+  const canRestore = (member.status === 'suspended' || member.status === 'rejected') && canPerform('restore');
+  const canDelete = canPerform('delete');
 
   const tabs = [
-    { key: 'basic' as const, label: l('基本信息', 'Basic Info'), icon: UserIcon },
+    { key: 'basic' as const, label: l('账号概览', 'Account overview'), icon: UserIcon },
     { key: 'org' as const, label: l('组织信息', 'Organization'), icon: BuildingOfficeIcon },
-    { key: 'teams' as const, label: l('团队', 'Teams'), icon: UserGroupIcon, count: teams.length },
+    { key: 'teams' as const, label: l('群组', 'Groups'), icon: UserGroupIcon, count: teams.length },
     ...(canReadAccessHistory
       ? [{ key: 'accessHistory' as const, label: l('代登录记录', 'Access history'), icon: ClockIcon }]
       : []),
   ];
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-6 py-8">
+    <div className="w-full min-w-0 px-4 py-6 sm:px-6 lg:px-8">
       {/* Header */}
-      <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-900">
+      <div className="bg-panel rounded-card shadow-card mb-4 border p-4">
         <div className="flex items-start gap-5">
         <button
-          onClick={() => navigate('/p/tenant_member')}
+          onClick={() => navigate(returnPersonnelPid
+            ? `/p/org_employee/view/${encodeURIComponent(returnPersonnelPid)}`
+            : '/p/tenant_member')}
+          aria-label={backLabel}
+          title={backLabel}
           className="mt-1 rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 dark:hover:text-gray-300"
           data-testid="back-btn"
         >
@@ -346,7 +363,7 @@ export default function MemberDetailPage() {
             </div>
             <div className="min-w-0">
               <h1
-                className="max-w-4xl truncate text-3xl font-semibold tracking-tight text-gray-950 dark:text-white"
+                className="text-text break-words text-2xl font-semibold tracking-tight"
                 data-testid="member-name"
               >
                 {displayName}
@@ -354,7 +371,6 @@ export default function MemberDetailPage() {
               <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500 dark:text-gray-400">
                 <span className="font-medium text-gray-700 dark:text-gray-300">{accountName}</span>
                 {member.user?.email && member.user.email !== accountName && <span>{member.user.email}</span>}
-                {member.user?.phone && <span>{member.user.phone}</span>}
               </p>
             </div>
             <span
@@ -369,42 +385,39 @@ export default function MemberDetailPage() {
         </div>
       </div>
 
-      {/* Action buttons */}
-      <div className="mb-6 flex flex-wrap gap-2" data-testid="action-bar">
-        {member.status === 'active' && member.user && hasPermission('admin.customer.impersonate') && (
+      {(canImpersonate || canApprove || canReject || canSuspend || canLeave || canRestore || canDelete) &&
+      <details className="text-text-2 mb-4 text-sm">
+        <summary className="hover:text-text w-fit cursor-pointer rounded-control py-2" data-testid="member-actions-toggle">
+          {l('成员管理操作', 'Member management actions')}
+        </summary>
+        <div className="flex flex-wrap gap-2 pb-3" data-testid="action-bar">
+        {canImpersonate && (
           <ActionButton onClick={() => { setReasonRequired(false); setShowImpersonationDialog(true); }} disabled={actionLoading || impersonationFetcher.state !== 'idle'} variant="primary">
             {l('代客户登录', 'Access as customer')}
           </ActionButton>
         )}
-        {member.status === 'pending' && (
-          <>
-            {canPerform('approve') && (<ActionButton onClick={doApprove} disabled={actionLoading} variant="primary">
+        {canApprove && (<ActionButton onClick={doApprove} disabled={actionLoading} variant="primary">
               {l('审批通过', 'Approve')}
-            </ActionButton>)}
-            {canPerform('reject') && (<ActionButton onClick={doReject} disabled={actionLoading} variant="danger">
+        </ActionButton>)}
+        {canReject && (<ActionButton onClick={doReject} disabled={actionLoading} variant="danger">
               {l('拒绝', 'Reject')}
-            </ActionButton>)}
-          </>
-        )}
-        {member.status === 'active' && (
-          <>
-            {canPerform('suspend') && (<ActionButton onClick={doSuspend} disabled={actionLoading} variant="warning">
+        </ActionButton>)}
+        {canSuspend && (<ActionButton onClick={doSuspend} disabled={actionLoading} variant="warning">
               {l('暂停', 'Suspend')}
-            </ActionButton>)}
-            {canPerform('leave') && (<ActionButton onClick={doLeave} disabled={actionLoading} variant="danger">
+        </ActionButton>)}
+        {canLeave && (<ActionButton onClick={doLeave} disabled={actionLoading} variant="danger">
               {l('离职', 'Leave')}
-            </ActionButton>)}
-          </>
-        )}
-        {(member.status === 'suspended' || member.status === 'rejected') && canPerform('restore') && (
+        </ActionButton>)}
+        {canRestore && (
           <ActionButton onClick={doRestore} disabled={actionLoading} variant="primary">
             {l('恢复', 'Restore')}
           </ActionButton>
         )}
-        {canPerform('delete') && (<ActionButton onClick={doDelete} disabled={actionLoading} variant="danger-outline">
+        {canDelete && (<ActionButton onClick={doDelete} disabled={actionLoading} variant="danger-outline">
           {l('删除', 'Delete')}
         </ActionButton>)}
-      </div>
+        </div>
+      </details>}
 
       {showImpersonationDialog && (
         <div
@@ -532,8 +545,8 @@ export default function MemberDetailPage() {
       )}
 
       {/* Tabs */}
-      <div className="mb-6 border-b border-gray-200 dark:border-gray-700">
-        <nav className="-mb-px flex gap-6">
+      <div className="mb-4 border-b border-gray-200 dark:border-gray-700">
+        <nav className="-mb-px flex flex-wrap gap-x-6 gap-y-2">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.key;
             const Icon = tab.icon;
@@ -563,11 +576,12 @@ export default function MemberDetailPage() {
 
       {/* Tab Content */}
       <div
-        className="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-900"
+        className={activeTab === 'basic' ? undefined : 'bg-panel rounded-card shadow-card border'}
         data-testid="tab-content"
       >
-        {activeTab === 'basic' && <BasicInfoTab member={member} displayName={displayName} l={l} />}
-        {activeTab === 'org' && <OrgInfoTab employee={employee} l={l} />}
+        {activeTab === 'basic' && <BasicInfoTab member={member} employee={employee} l={l}
+          canManageMobile={hasPermission('model.tenant_member.rebind_mobile')} onMobileUpdate={loadData} />}
+        {activeTab === 'org' && <OrgInfoTab employee={employee} linked={Boolean(member.personnelLinked)} l={l} />}
         {activeTab === 'teams' && <TeamsTab teams={teams} l={l} navigate={navigate} />}
         {activeTab === 'accessHistory' && canReadAccessHistory && (
           <AccessHistoryTab records={accessHistory} loaded={historyLoaded} failed={historyFailed} l={l} />
@@ -641,18 +655,18 @@ function AccessHistoryTab({
 
 function BasicInfoTab({
   member,
-  displayName,
+  employee,
   l,
+  canManageMobile,
+  onMobileUpdate,
 }: {
   member: MemberData;
-  displayName: string;
+  employee: EmployeeData | null;
+  canManageMobile: boolean;
+  onMobileUpdate: () => Promise<void>;
   l: (zh: string, en: string) => string;
 }) {
   const fields = [
-    { label: l('姓名', 'Name'), value: displayName },
-    { label: l('用户名', 'Username'), value: member.user?.username },
-    { label: l('邮箱', 'Email'), value: member.user?.email },
-    { label: l('手机', 'Phone'), value: member.user?.phone },
     { label: l('状态', 'Status'), value: member.status, isStatus: true },
     {
       label: l('加入日期', 'Join Date'),
@@ -673,8 +687,27 @@ function BasicInfoTab({
   ];
 
   return (
-    <div className="p-6">
-      <dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
+    <div className="space-y-4">
+      <section className="bg-panel rounded-card shadow-card border p-4">
+        <h2 className="text-text mb-3 font-semibold">{l('登录与安全', 'Sign-in and security')}</h2>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <dt className="text-text-2 text-xs">{l('登录名', 'Login name')}</dt>
+            <dd className="text-text mt-1 break-all text-sm">{member.user?.username || '—'}</dd>
+          </div>
+          <div>
+            <dt className="text-text-2 text-xs">{l('登录邮箱', 'Login email')}</dt>
+            <dd className="text-text mt-1 break-all text-sm">{member.user?.email || '—'}</dd>
+          </div>
+        </dl>
+        {member.user && (!member.user.userType || member.user.userType === 'human') && (
+          <MemberPhoneBinding key={member.pid} memberPid={member.pid} loginName={member.user.username} current={member.user.phone}
+            canManage={member.status === 'active' && canManageMobile} onUpdate={onMobileUpdate} />
+        )}
+      </section>
+      <section className="bg-panel rounded-card shadow-card border p-4">
+        <h2 className="text-text mb-3 font-semibold">{l('当前企业访问', 'Enterprise access')}</h2>
+        <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
         {fields.map((f, i) => (
           <div key={i}>
             <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">{f.label}</dt>
@@ -683,26 +716,49 @@ function BasicInfoTab({
             </dd>
           </div>
         ))}
-      </dl>
+        </dl>
+      </section>
+      <section className="bg-panel rounded-card shadow-card border p-4">
+        <h2 className="text-text mb-3 font-semibold">{l('关联人员档案', 'Linked personnel record')}</h2>
+        {employee ? <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-text break-words text-sm font-medium">
+              {[employee.org_emp_name, employee.org_emp_code].filter(Boolean).join(' · ')}
+            </p>
+            <p className="text-text-2 break-words text-xs">
+              {[employee.org_emp_dept_id_display, employee.org_emp_position_id_display].filter(Boolean).join(' / ')}
+            </p>
+          </div>
+          <Link className="text-accent text-sm font-medium hover:underline" to={`/p/org_employee/view/${encodeURIComponent(employee.pid)}`}>
+            {l('查看人员档案', 'View personnel record')}
+          </Link>
+        </div> : <p className="text-text-2 text-sm">
+          {member.personnelLinked
+            ? l('无法查看关联人员档案', 'The linked personnel record is unavailable')
+            : l('无人员档案', 'No personnel record')}
+        </p>}
+      </section>
     </div>
   );
 }
 
 function OrgInfoTab({
   employee,
+  linked,
   l,
 }: {
   employee: EmployeeData | null;
+  linked: boolean;
   l: (zh: string, en: string) => string;
 }) {
   if (!employee) {
     return (
       <div className="p-6 py-12 text-center text-gray-500 dark:text-gray-400">
         <BuildingOfficeIcon className="mx-auto mb-3 h-10 w-10 opacity-40" />
-        <p>{l('暂无组织信息', 'No organization info')}</p>
-        <p className="mt-1 text-xs">
-          {l('该成员尚未关联员工档案', 'This member has no employee record linked')}
-        </p>
+        <p>{linked ? l('无法查看关联人员档案', 'The linked personnel record is unavailable') : l('无人员档案', 'No personnel record')}</p>
+        {!linked && <p className="mt-1 text-xs">
+          {l('此账号尚未关联人员档案', 'This account has no linked personnel record')}
+        </p>}
       </div>
     );
   }
@@ -722,7 +778,7 @@ function OrgInfoTab({
       label: l('汇报对象', 'Reports To'),
       value: employee.org_emp_report_to_display || employee.org_emp_report_to,
     },
-    { label: l('手机', 'Phone'), value: employee.org_emp_phone },
+    { label: l('工作联系电话', 'Work phone'), value: employee.org_emp_phone },
     { label: l('邮箱', 'Email'), value: employee.org_emp_email },
     { label: l('入职日期', 'Hire Date'), value: employee.org_emp_hire_date },
     { label: l('状态', 'Status'), value: employee.org_emp_status, isStatus: true },
@@ -730,6 +786,12 @@ function OrgInfoTab({
 
   return (
     <div className="p-6">
+      <div className="mb-4 flex items-center justify-between">
+        <h3 className="font-semibold">{l('已关联人员', 'Linked personnel')}</h3>
+        <Link className="text-sm font-medium text-primary hover:underline" to={`/p/org_employee/view/${encodeURIComponent(employee.pid)}`}>
+          {l('查看人员档案', 'View personnel record')}
+        </Link>
+      </div>
       <dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
         {fields.map((f, i) => (
           <div key={i}>
@@ -757,7 +819,7 @@ function TeamsTab({
     return (
       <div className="p-6 py-12 text-center text-gray-500 dark:text-gray-400">
         <UserGroupIcon className="mx-auto mb-3 h-10 w-10 opacity-40" />
-        <p>{l('暂未加入任何团队', 'Not a member of any team')}</p>
+        <p>{l('暂未加入任何群组', 'Not a member of any group')}</p>
       </div>
     );
   }
@@ -767,7 +829,7 @@ function TeamsTab({
       <thead className="bg-gray-50 dark:bg-gray-900">
         <tr>
           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase dark:text-gray-400">
-            {l('团队', 'Team')}
+            {l('群组', 'Group')}
           </th>
           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase dark:text-gray-400">
             {l('编码', 'Code')}

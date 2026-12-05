@@ -1,0 +1,23 @@
+{
+  "pageKey": "org_directory",
+  "name:zh-CN": "组织架构",
+  "name:en": "Organization",
+  "kind": "detail",
+  "schemaVersion": 4,
+  "layout": {
+    "type": "stack"
+  },
+  "extension": {
+    "showBack": false,
+    "showEdit": false,
+    "showPrint": false,
+    "showPdfExport": false
+  },
+  "blocks": [
+    {
+      "id": "organization_directory",
+      "blockType": "custom",
+      "component": "OrganizationDirectory"
+    }
+  ]
+}
