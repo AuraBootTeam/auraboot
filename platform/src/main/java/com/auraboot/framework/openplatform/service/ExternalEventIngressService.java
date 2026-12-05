@@ -109,8 +109,9 @@ public class ExternalEventIngressService {
         if (claimed == 0) {
             String existingHash = idempotencyMapper.findRequestHash(principal.tenantId(), installation.getId(),
                     routeCode, idempotencyKey);
+            boolean normalizedBusinessReplay = installed && defaultsEnabled && event.businessRequest();
             var stored = installed && event.businessRequest()
-                    && (!event.callerIdProvided() || !requestHash.equals(existingHash))
+                    && (normalizedBusinessReplay || !event.callerIdProvided() || !requestHash.equals(existingHash))
                     ? idempotencyMapper.findResponse(principal.tenantId(), installation.getId(), routeCode, idempotencyKey) : null;
             if (event.businessRequest() && !event.callerIdProvided()) {
                 // A retry must use the identity committed by the first request, not a new UUID.
@@ -119,9 +120,9 @@ public class ExternalEventIngressService {
                 event = event.withId(originalId);
                 verifyStoredReplay = true;
             }
-            if (!requestHash.equals(existingHash)) {
-                // Older accepted requests used the raw JSON bytes. Only their existing,
-                // event-bound receipt can authorize a formatting-only retry.
+            if (normalizedBusinessReplay || !requestHash.equals(existingHash)) {
+                // Verify the existing event-bound receipt without rewriting a completed claim.
+                // Older raw hashes also require this verification for formatting-only retries.
                 if (!installed || !event.businessRequest()
                         || !event.id().equals(completedEventId(stored))) throw new IdempotencyConflictException();
                 verifyStoredReplay = true;
