@@ -1,5 +1,7 @@
 package com.auraboot.framework.meta.service.impl.pipeline.phases;
 
+import com.auraboot.framework.numbering.BusinessNumberService;
+import com.auraboot.framework.plugin.extension.BusinessNumberAccessor;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.service.impl.pipeline.CommandAuthorizationVerdict;
 import com.auraboot.framework.common.constant.ResponseCode;
@@ -97,6 +99,7 @@ public class HandlerPhase implements CommandPhase {
     private final MetaModelService metaModelService;
     @Autowired(required=false) private com.auraboot.framework.meta.service.CommandService nativeCodeCommands;
     @Autowired(required=false) private com.auraboot.framework.meta.service.impl.CommandAutoSetExecutor nativeCodeGenerator;
+    @Autowired private BusinessNumberService businessNumbers;
     private final RecordSnapshotReader snapshotReader;
     private final DataPermissionEngine dataPermissionEngine;
     private final DataDomainService dataDomainService;
@@ -743,6 +746,11 @@ public class HandlerPhase implements CommandPhase {
                 String namespace = handlerCode.contains(":") ? handlerCode.split(":")[0] : null;
                 Map<String, Object> pluginSettings = new HashMap<>();
                 pluginSettings.putAll(resolveHandlerParams(execConfig));
+                pluginSettings.remove(BusinessNumberAccessor.SETTINGS_KEY);
+                if (pluginSettings.containsKey(BusinessNumberAccessor.RULES_HANDLER_PARAM)) {
+                    pluginSettings.put(BusinessNumberAccessor.SETTINGS_KEY,
+                            businessNumbers.forCommand(pluginSettings.get(BusinessNumberAccessor.RULES_HANDLER_PARAM)));
+                }
                 pluginSettings.remove("__companionCommandSettings");
                 if(pluginSettings.containsKey("companionCommandSettings")
                         && !com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()) {
