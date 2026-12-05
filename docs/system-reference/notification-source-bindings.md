@@ -2,7 +2,7 @@
 type: system-reference
 status: active
 created: 2026-10-23
-updated: 2026-10-27
+updated: 2026-12-05
 ---
 
 # Notification source bindings
@@ -12,6 +12,8 @@ updated: 2026-10-27
 ## Descriptor and configuration binding
 
 Each binding identifies an exact tenant, code, rule ID, template code, approved metadata graphs, source, owner, principal and verification models. Conditions retain explicit STRING or BOOLEAN scalar types. Targets can require an unexpired deadline or a bounded complete child scan with remaining quantity. Rule, template, source facts and unique active account/contact ownership are revalidated before enqueue and delayed consumption.
+
+An optional `remaining-child.date-deadline` descriptor adds a child `date-field`, a source `source-dates-field` and a `zone-id`. Metadata must approve a physical DATE field on the child and a JSON field on the source. The JSON object must contain one ISO calendar date for each target PID. On enqueue and delayed consumption, the host traverses every bounded child page and compares the earliest valid date among rows with positive remaining quantity to the recorded date for that target. A date remains eligible through the end of that day in the configured time zone. Missing, changed or expired dates block the existing source.
 
 Spring configuration uses the canonical constructors of `Exact` and `Target`; Java convenience overloads do not select an alternate deployment format. Omitted optional `native-field-pids` and `variable-to-source-field` collections become empty collections, as the descriptor contract permits. Required identities, approvals, scalar types and fields remain mandatory. Unknown fields and approval flags are rejected. Empty optional collections do not approve metadata or grant authority. Native field identifiers are an unordered set and have a sorted immutable serialization; JVM-specific set iteration must not change a delivery configuration version. Ordered owner/target lists retain their declared order.
 

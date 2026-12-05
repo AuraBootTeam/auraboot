@@ -7,6 +7,9 @@ import jakarta.annotation.PostConstruct;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -132,7 +135,21 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
         }
         var child = b.source().targets().remainingChild();
         if (child != null) {
-            for (String targetPid : targetPids) requireRemainingChild(b, child, targetPid);
+            var date = child.dateDeadline();
+            if (date == null) {
+                for (String targetPid : targetPids) requireRemainingChild(b, child, targetPid);
+            } else {
+                Object raw = source.get(date.sourceDatesField());
+                JsonNode dates = raw instanceof String text ? SourceBindingCanonical.parse(text) : SourceBindingCanonical.tree(raw);
+                SourceBindingTypes.require(dates.isObject() && dates.size() == targetPids.size());
+                LocalDate today = clock.instant().atZone(ZoneId.of(date.zoneId())).toLocalDate();
+                for (String targetPid : targetPids) {
+                    JsonNode expected = dates.path(targetPid);
+                    SourceBindingTypes.require(expected.isTextual());
+                    LocalDate current = requireRemainingChild(b, child, targetPid);
+                    SourceBindingTypes.require(current != null && !current.isBefore(today) && current.toString().equals(expected.textValue()));
+                }
+            }
         }
         JsonNode semanticRule = rule.deepCopy();
         ((com.fasterxml.jackson.databind.node.ObjectNode) semanticRule).remove(List.of("send_count", "last_evaluated_at", "created_at", "updated_at"));
@@ -188,7 +205,7 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
     }
 
     /** Traverse the entire approved relation even after finding a positive balance. */
-    private void requireRemainingChild(SourceBindingTypes.Binding binding,
+    private LocalDate requireRemainingChild(SourceBindingTypes.Binding binding,
                                        SourceBindingTypes.RemainingChild child, String parentPid) {
         Map<String, Object> predicates = filters(child.entity().equals());
         SourceBindingTypes.require(!predicates.containsKey(child.parentField()));
@@ -197,6 +214,7 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
         Set<String> seen = new HashSet<>();
         String previous = null;
         boolean remaining = false;
+        LocalDate earliest = null;
         int size = 100;
         for (int pageNumber = 1; ; pageNumber++) {
             DataPage page = reader.page(binding, child.entity().modelCode(), predicates, pageNumber, size);
@@ -219,11 +237,26 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
                 BigDecimal ordered = exactDecimal(row.get(child.orderedField()));
                 BigDecimal submitted = exactDecimal(row.get(child.submittedField()));
                 SourceBindingTypes.require(submitted.compareTo(ordered) <= 0);
-                remaining |= ordered.compareTo(submitted) > 0;
+                if (ordered.compareTo(submitted) > 0) {
+                    remaining = true;
+                    if (child.dateDeadline() != null) {
+                        LocalDate date = localDate(row.get(child.dateDeadline().dateField()));
+                        if (date != null && (earliest == null || date.isBefore(earliest))) earliest = date;
+                    }
+                }
             }
             if (seen.size() == total) break;
         }
         SourceBindingTypes.require(remaining);
+        return earliest;
+    }
+    private LocalDate localDate(Object value) {
+        if (value == null) return null;
+        try {
+            return LocalDate.parse(value.toString());
+        } catch (DateTimeParseException invalid) {
+            return null;
+        }
     }
     private BigDecimal exactDecimal(Object value) {
         SourceBindingTypes.require(value instanceof BigDecimal || value instanceof String

@@ -73,6 +73,11 @@ final class ImportedNotificationMetadataValidator {
             pidRelation(approvedFields, child.entity().modelCode(), child.parentField(), b.source().targets().entity().modelCode());
             type(result, child.entity().modelCode(), child.orderedField(), DataType.DECIMAL.getCode());
             type(result, child.entity().modelCode(), child.submittedField(), DataType.DECIMAL.getCode());
+            var date = child.dateDeadline();
+            if (date != null) {
+                type(result, child.entity().modelCode(), date.dateField(), DataType.DATE.getCode());
+                type(result, b.source().entity().modelCode(), date.sourceDatesField(), DataType.JSON.getCode());
+            }
             for (var predicate : child.entity().equals()) {
                 predicateType(result, child.entity().modelCode(), predicate);
             }
