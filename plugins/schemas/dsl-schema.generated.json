@@ -525,6 +525,9 @@
             "$ref": "#/definitions/BusinessActivitySnapshotField"
           }
         },
+        "timelinePagination": {
+          "$ref": "#/definitions/PaginationConfig"
+        },
         "compact": {
           "type": "boolean"
         },
