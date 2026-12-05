@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.MDC;
+import org.springframework.dao.CannotSerializeTransactionException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +17,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 @Service
@@ -75,8 +77,10 @@ public class ExternalEventIngressService {
             var replay = retainedBusinessReplay(principal, installation.getId(), sourceCode, idempotencyKey, rawBody);
             if (replay != null) return replay;
         }
+        String callerKey = idempotencyKey;
         String effectiveBody = defaultsEnabled
-                ? normalizer.normalize(principal.tenantId(), installation.getId(), sourceCode, idempotencyKey, rawBody) : rawBody;
+                ? claimInCurrentSnapshot(() -> normalizer.normalize(principal.tenantId(), installation.getId(), sourceCode, callerKey, rawBody))
+                : rawBody;
         ExternalEvent event = installed ? parseInstalled(sourceCode,effectiveBody) : parse(effectiveBody);
         if(idempotencyKey==null) {
             if(!defaultsEnabled && !event.businessRequest())throw new InvalidExternalEventException("invalid_idempotency_key");
@@ -98,13 +102,16 @@ public class ExternalEventIngressService {
                 throw new InvalidExternalEventException("invalid_event_body");
             }
         }
-        int claimed = idempotencyMapper.claim(principal.tenantId(), installation.getId(), routeCode,
-                idempotencyKey, requestHash, Instant.now().plusSeconds(86_400));
+        String claimKey = idempotencyKey;
+        String claimHash = requestHash;
+        int claimed = claimInCurrentSnapshot(() -> idempotencyMapper.claim(principal.tenantId(), installation.getId(),
+                routeCode, claimKey, claimHash, Instant.now().plusSeconds(86_400)));
         if (claimed == 0) {
             String existingHash = idempotencyMapper.findRequestHash(principal.tenantId(), installation.getId(),
                     routeCode, idempotencyKey);
+            boolean normalizedBusinessReplay = installed && defaultsEnabled && event.businessRequest();
             var stored = installed && event.businessRequest()
-                    && (!event.callerIdProvided() || !requestHash.equals(existingHash))
+                    && (normalizedBusinessReplay || !event.callerIdProvided() || !requestHash.equals(existingHash))
                     ? idempotencyMapper.findResponse(principal.tenantId(), installation.getId(), routeCode, idempotencyKey) : null;
             if (event.businessRequest() && !event.callerIdProvided()) {
                 // A retry must use the identity committed by the first request, not a new UUID.
@@ -113,9 +120,9 @@ public class ExternalEventIngressService {
                 event = event.withId(originalId);
                 verifyStoredReplay = true;
             }
-            if (!requestHash.equals(existingHash)) {
-                // Older accepted requests used the raw JSON bytes. Only their existing,
-                // event-bound receipt can authorize a formatting-only retry.
+            if (normalizedBusinessReplay || !requestHash.equals(existingHash)) {
+                // Verify the existing event-bound receipt without rewriting a completed claim.
+                // Older raw hashes also require this verification for formatting-only retries.
                 if (!installed || !event.businessRequest()
                         || !event.id().equals(completedEventId(stored))) throw new IdempotencyConflictException();
                 verifyStoredReplay = true;
@@ -146,6 +153,21 @@ public class ExternalEventIngressService {
         }
         return new IngressResult(event.id(), acceptance != null && acceptance.duplicate(),
                 acceptance == null ? null : acceptance.recordPid(),event.businessRequest(),event.callerIdProvided());
+    }
+
+    private static <T> T claimInCurrentSnapshot(Supplier<T> claim) {
+        try {
+            return claim.get();
+        } catch (CannotSerializeTransactionException conflict) {
+            // CATCH: only pre-handler admission claims may request rollback and a fresh snapshot.
+            throw new ConcurrentAdmissionClaimException(conflict);
+        }
+    }
+
+    public static final class ConcurrentAdmissionClaimException extends CannotSerializeTransactionException {
+        public ConcurrentAdmissionClaimException(CannotSerializeTransactionException cause) {
+            super("Concurrent external ingress claim changed the transaction snapshot", cause);
+        }
     }
 
     private IntegrationEventEnvelope envelope(MachinePrincipal principal, String sourceCode, ExternalEvent event, boolean installed) {

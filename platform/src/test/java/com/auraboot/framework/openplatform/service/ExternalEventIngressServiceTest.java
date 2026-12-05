@@ -98,6 +98,34 @@ class ExternalEventIngressServiceTest {
     }
 
     @Test
+    void normalizedBusinessReplayVerifiesReceiptWithoutCompletingClaimAgain() {
+        var installed = businessProvider();
+        var normalizer = mock(ExternalIngressNormalizer.class);
+        service.setNormalizer(normalizer);
+        String raw = businessBody();
+        String normalized = raw.replace("{\"occurredAt\"", "{\"id\":\"generated-id\",\"occurredAt\"");
+        String key = "explicit-replay";
+        String hash = codec.sha256("canonical");
+        when(normalizer.supports("erp")).thenReturn(true);
+        when(normalizer.hasStoredDefaults(42L, 9L, "erp", key, null)).thenReturn(true);
+        when(normalizer.normalize(42L, 9L, "erp", key, raw)).thenReturn(normalized);
+        when(normalizer.canonical(any())).thenReturn("canonical");
+        when(idempotencyMapper.claim(eq(42L), eq(9L), eq("external-event:erp"), eq(key), eq(hash), any())).thenReturn(0);
+        when(idempotencyMapper.findRequestHash(42L, 9L, "external-event:erp", key)).thenReturn(hash);
+        when(idempotencyMapper.findResponse(42L, 9L, "external-event:erp", key)).thenReturn(
+                new OpenApiIdempotencyMapper.StoredResponse(hash, "completed", 202,
+                        "{\"eventId\":\"generated-id\",\"accepted\":true}", null, null, null, null));
+        when(installed.verifyAcceptedReplay(eq(principal), eq("erp"), any()))
+                .thenReturn(new InstalledIntegrationService.Acceptance("retained-pid", true));
+
+        assertEquals(java.util.Map.of("eventId", "generated-id", "recordPid", "retained-pid"),
+                service.accept(principal, "erp", key, raw).publicReceipt());
+        verify(installed, never()).accept(any(), anyString(), any());
+        verify(idempotencyMapper, never()).complete(anyLong(), anyLong(), anyString(), anyString(), anyString(), anyString());
+        verify(accessor, never()).enqueue(any());
+    }
+
+    @Test
     void retainedBusinessReplayIsReadOnlyBeforeCurrentNormalization() {
         var installed = businessProvider();
         var normalizer = mock(ExternalIngressNormalizer.class); service.setNormalizer(normalizer);

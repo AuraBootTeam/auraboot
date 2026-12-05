@@ -82,7 +82,8 @@ class ExternalEventIngressControllerTest {
     }
     @Test void serializationCollisionReevaluatesTheSameRequestAgainstTheCommittedClaim() throws Exception {
         when(service.accept(any(), anyString(), eq("stable-key"), eq("{}")))
-                .thenThrow(new CannotSerializeTransactionException("stale snapshot"))
+                .thenThrow(new ExternalEventIngressService.ConcurrentAdmissionClaimException(
+                        new CannotSerializeTransactionException("stale snapshot")))
                 .thenThrow(new ExternalEventIngressService.IdempotencyConflictException());
         mvc.perform(post(PATH).header("Idempotency-Key", "stable-key")
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
@@ -97,6 +98,18 @@ class ExternalEventIngressControllerTest {
                 .andExpect(jsonPath("$.requestId").isString())
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private SQL"))));
     }
+
+    @Test void serializationFailureOutsideTheAdmissionClaimIsNotReplayed() {
+        var controller = new ExternalEventIngressController(service, mock(InstalledIntegrationService.class), registry);
+        var failure = new org.springframework.dao.CannotSerializeTransactionException("handler serialization");
+        when(service.accept(null, "kingdee-procurement-orders", null, "{}")).thenThrow(failure);
+
+        org.junit.jupiter.api.Assertions.assertSame(failure, org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.dao.CannotSerializeTransactionException.class,
+                () -> controller.accept(null, "kingdee-procurement-orders", null, "{}")));
+        verify(service).accept(null, "kingdee-procurement-orders", null, "{}");
+    }
+
     @Test void acceptanceKeepsEveryExistingResponseField() throws Exception {
         when(service.accept(any(), anyString(), any(), anyString())).thenReturn(new ExternalEventIngressService.IngressResult("generated-id", false, "request-pid"));
         mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content("{}"))

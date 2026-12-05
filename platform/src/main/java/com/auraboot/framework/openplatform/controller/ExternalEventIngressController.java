@@ -9,7 +9,6 @@ import com.auraboot.framework.plugin.extension.integration.ExternalEventIngressE
 import com.auraboot.framework.plugin.extension.integration.ExternalEventIngressExtension.FieldError;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.CannotSerializeTransactionException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -124,12 +123,12 @@ public class ExternalEventIngressController {
 
     private ExternalEventIngressService.IngressResult acceptInFreshSnapshot(
             MachinePrincipal principal, String sourceCode, String idempotencyKey, String rawBody) {
-        // The losing INSERT may have taken its REPEATABLE READ snapshot before the winner committed.
+        // Only admission claims can retry before a handler has run.
         // Reenter the service proxy after rollback so replay/conflict checks see the committed claim.
         for (int attempt = 1; ; attempt++) {
             try {
                 return ingressService.accept(principal, sourceCode, idempotencyKey, rawBody);
-            } catch (CannotSerializeTransactionException staleSnapshot) {
+            } catch (ExternalEventIngressService.ConcurrentAdmissionClaimException staleSnapshot) {
                 if (attempt == MAX_ADMISSION_ATTEMPTS) throw staleSnapshot;
                 LOG.debug("Retrying external ingress admission after serialization conflict source={} attempt={}",
                         sourceCode, attempt);
