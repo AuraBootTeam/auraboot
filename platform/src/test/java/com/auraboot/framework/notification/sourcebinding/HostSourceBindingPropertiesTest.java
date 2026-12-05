@@ -85,6 +85,22 @@ class HostSourceBindingPropertiesTest {
     }
 
     @Test
+    void shipmentDescriptorBindsOptInDateDeadline() {
+        var base = binding(true, false);
+        var input = properties(base);
+        var prefix = "aura.notification.source-bindings.bindings[0].source.targets.remaining-child.date-deadline.";
+        input.add(prefix + "date-field=arrival");
+        input.add(prefix + "source-dates-field=target_dates");
+        input.add(prefix + "zone-id=Asia/Shanghai");
+        runner.withPropertyValues(input.toArray(String[]::new)).run(context -> {
+            assertThat(context).hasNotFailed();
+            var actual = context.getBean(HostSourceBindingProperties.class).getBindings().getFirst();
+            assertThat(actual.source().targets().remainingChild().dateDeadline())
+                    .isEqualTo(new RemainingChildDate("arrival", "target_dates", "Asia/Shanghai"));
+        });
+    }
+
+    @Test
     void absentOptionalMappingsBindAsEmptyWithoutWeakeningRequiredFields() {
         var expected = binding(false, true);
         runner.withPropertyValues(properties(expected).toArray(String[]::new)).run(context -> {

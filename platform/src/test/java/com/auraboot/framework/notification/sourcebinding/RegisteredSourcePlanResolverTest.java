@@ -18,6 +18,8 @@ import com.auraboot.framework.notification.sourcebinding.SourceBindingTypes.Enti
 import com.auraboot.framework.notification.sourcebinding.SourceBindingTypes.Exact;
 import com.auraboot.framework.notification.sourcebinding.SourceBindingTypes.Owner;
 import com.auraboot.framework.notification.sourcebinding.SourceBindingTypes.Principal;
+import com.auraboot.framework.notification.sourcebinding.SourceBindingTypes.RemainingChild;
+import com.auraboot.framework.notification.sourcebinding.SourceBindingTypes.RemainingChildDate;
 import com.auraboot.framework.notification.sourcebinding.SourceBindingTypes.Source;
 import com.auraboot.framework.notification.sourcebinding.SourceBindingTypes.Target;
 import com.auraboot.framework.notification.sourcebinding.SourceBindingTypes.Verification;
@@ -984,6 +986,57 @@ class RegisteredSourcePlanResolverTest {
         f.records.get("child/d001").put("submitted", "100");
         assertThatThrownBy(() -> f.resolver.plan(f.binding, "src")).isInstanceOf(IllegalArgumentException.class);
     }
+    @Test
+    void remainingChildDateRejectsStaleOrExpiredShipmentWhileAnotherLineRemainsOpen() throws Exception {
+        remainingFixture(1000);
+        addDeadlineFixtureField("source", 9998, "target_dates", "json");
+        addDeadlineFixtureField("child", 9999, "arrival", "date");
+        Binding binding = f.binding;
+        Target target = binding.source().targets();
+        RemainingChild child = target.remainingChild();
+        var datedChild = new RemainingChild(child.entity(), child.parentField(), child.orderedField(),
+                child.submittedField(), child.maxRows(), new RemainingChildDate("arrival", "target_dates", "Asia/Shanghai"));
+        f.binding = new Binding(binding.schemaVersion(), binding.code(), binding.tenantId(), binding.approvals(),
+                new Source(binding.source().entity(), "pid", "owner", "at",
+                        new Target(target.listField(), target.entity(), target.ownerField(), null, datedChild)),
+                binding.owner(), binding.principal(), binding.verification(), binding.ruleId(),
+                binding.templateCode(), binding.variableToSourceField());
+        f.reapprove();
+        var clock = new MutableDeadlineClock();
+        ReflectionTestUtils.setField(f.resolver, "clock", clock);
+        var first = f.records.get("child/d001");
+        var source = f.records.get("source/src");
+        first.put("arrival", "2026-10-14");
+        f.put("child", "d002", Map.of("state", "active", "parent", "t1", "ordered", "10", "submitted", "0",
+                "arrival", "2026-10-15"));
+        source.put("target_dates", Map.of("t1", "2026-10-14"));
+        assertThat(f.resolver.plan(f.binding, "src")).hasSize(2);
+
+        first.put("submitted", "100");
+        assertThatThrownBy(() -> f.resolver.plan(f.binding, "src")).isInstanceOf(IllegalArgumentException.class);
+        source.put("target_dates", "{\"t1\":\"2026-10-15\"}");
+        clock.now.set(Instant.parse("2026-10-15T15:59:59Z"));
+        assertThat(f.resolver.plan(f.binding, "src")).hasSize(2);
+        clock.now.set(Instant.parse("2026-10-15T16:00:00Z"));
+        assertThatThrownBy(() -> f.resolver.plan(f.binding, "src")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private void addDeadlineFixtureField(String model, long id, String field, String type) {
+        JsonNode graph = f.graphs.get(model);
+        long modelId = graph.path("model").path("id").longValue();
+        String bindingPid = model + "-date-binding";
+        ((ArrayNode) graph.path("fields")).add(SourceBindingCanonical.tree(Map.of(
+                "tenant_id", 1, "id", id, "pid", model + "-date-field", "code", field,
+                "plugin_pid", "plugin", "is_current", true, "deleted_flag", false, "data_type", type,
+                "feature", Map.of())));
+        ((ArrayNode) graph.path("bindings")).add(SourceBindingCanonical.tree(Map.of(
+                "tenant_id", 1, "model_id", modelId, "field_id", id, "pid", bindingPid,
+                "alias_code", field, "deleted_flag", false)));
+        ((ArrayNode) graph.path("tracking")).add(SourceBindingCanonical.tree(Map.of(
+                "tenant_id", 1, "plugin_pid", "plugin", "resource_pid", bindingPid,
+                "resource_type", "model_field_binding")));
+    }
+
     @Test
     void delayedConsumeRejectsFullySuppliedChildrenWithoutInboxOrReceipt() throws Exception {
         remainingFixture(1000);

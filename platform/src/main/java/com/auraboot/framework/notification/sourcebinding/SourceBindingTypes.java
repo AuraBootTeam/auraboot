@@ -90,9 +90,21 @@ public final class SourceBindingTypes {
             require(relation == DeadlineRelation.AFTER_HOST_NOW);
         }
     }
+    public record RemainingChildDate(String dateField, String sourceDatesField, String zoneId) {
+        public RemainingChildDate {
+            code(dateField);
+            code(sourceDatesField);
+            require(zoneId != null && java.time.ZoneId.getAvailableZoneIds().contains(zoneId));
+        }
+    }
     /** Finite child eligibility only; counter values are never message variables or configuration versions. */
     public record RemainingChild(Entity entity, String parentField, String orderedField,
-                                 String submittedField, int maxRows) {
+                                 String submittedField, int maxRows,
+                                 @JsonInclude(JsonInclude.Include.NON_NULL) RemainingChildDate dateDeadline) {
+        public RemainingChild(Entity entity, String parentField, String orderedField, String submittedField, int maxRows) {
+            this(entity, parentField, orderedField, submittedField, maxRows, null);
+        }
+        @ConstructorBinding
         public RemainingChild {
             Objects.requireNonNull(entity);
             code(parentField);
