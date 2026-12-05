@@ -125,6 +125,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('ActivityTimeline named business-only source', () => {
+  it('shows order deletion and a later quantity change in their own event and material group', async () => {
+    const patch = { id: 'material-42', title: 'Patch antenna' };
+    const cabinet = { id: 'material-43', title: 'Cabinet antenna' };
+    fetchResultMock.mockResolvedValue(response([
+      { ...row('deleted'), anc_action_name: 'Order changed', anc_action_at: '2026-12-05T12:40:29Z',
+        differences: [
+          { group: cabinet, label: 'Material code', before: 'ANT-43', after: '—' },
+          { group: cabinet, label: 'Source status', before: 'Active', after: 'Deleted' },
+        ] },
+      { ...row('quantity'), anc_action_name: 'Order changed', anc_action_at: '2026-12-05T12:52:32Z',
+        differences: [{ group: patch, label: 'Order quantity', before: '25', after: '15' }] },
+    ]));
+    render(<ActivityTimeline {...props} businessRecordMapping={{ ...mapping, changes: 'differences' }} runtime={runtime()} />);
+    const newer = await screen.findByTestId('activity-timeline-item-business-quantity');
+    const older = screen.getByTestId('activity-timeline-item-business-deleted');
+    expect(newer.nextElementSibling).toBe(older);
+    expect(within(newer).getByRole('heading', { name: 'Patch antenna' })).toBeVisible();
+    expect(newer.querySelector('del')).toHaveTextContent('25');
+    expect(newer.querySelector('strong')).toHaveTextContent('15');
+    expect(older.querySelectorAll('h5')).toHaveLength(1);
+    expect(within(older).getByRole('heading', { name: 'Cabinet antenna' })).toBeVisible();
+    expect(older.querySelectorAll('strong')[1]).toHaveTextContent('Deleted');
+  });
+
   it('waits for the newer same-record DMS read when its initial request is superseded', async () => {
     let first!: (value: ReturnType<typeof response>) => void;
     let second!: (value: ReturnType<typeof response>) => void;

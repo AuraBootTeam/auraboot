@@ -4,7 +4,7 @@ import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
 import type { DataSourceState } from '~/framework/meta/runtime/data-pipeline/DataSourceManager';
 import { Pagination } from '~/ui/Pagination';
 import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
-import { readPath, writeRuntimeState } from './workbenchBlockUtils';
+import { readDataSourceState, readPath, useDataSourceSubscription, writeRuntimeState } from './workbenchBlockUtils';
 
 // Remember one parent signature per configured table for the page runtime's lifetime.
 // Conditional blocks can unmount between parent selections; component refs cannot detect
@@ -97,4 +97,17 @@ export function useTableBlockPagination(
       />
     </fieldset>
   );
+}
+
+export function DataSourcePagination({
+  runtime,
+  source,
+  config,
+}: {
+  runtime: SchemaRuntime;
+  source: string;
+  config: PaginationConfig;
+}) {
+  useDataSourceSubscription(runtime, source);
+  return useTableBlockPagination(runtime, config, source, readDataSourceState(runtime, source));
 }

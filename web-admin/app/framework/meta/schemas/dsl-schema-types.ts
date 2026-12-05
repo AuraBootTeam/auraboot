@@ -46,7 +46,7 @@ export type {
   ThemeConfig,
 } from './types';
 
-import type { BusinessActivityRecordLink, CardImageViewport, LocalizedText, BusinessActivityDataSource, BusinessActivityRecordMapping, BusinessActivityDetailField, BusinessActivitySnapshotField, LayoutConfig, BlockLayoutConfig, FieldConfig, ButtonConfig, TableConfig, ColumnConfig, ListTabConfig, DetailTabConfig, SubTableConfig, MonthlyGridConfig, DefaultSortConfig, SummaryConfig, DataSourceConfig, HandlerConfig, EventConfig, ThemeConfig, PageDataSourceConfig, PageExtensionConfig as RuntimePageExtensionConfig } from './types';
+import type { BusinessActivityRecordLink, CardImageViewport, LocalizedText, BusinessActivityDataSource, BusinessActivityRecordMapping, BusinessActivityDetailField, BusinessActivitySnapshotField, LayoutConfig, BlockLayoutConfig, FieldConfig, ButtonConfig, TableConfig, PaginationConfig, ColumnConfig, ListTabConfig, DetailTabConfig, SubTableConfig, MonthlyGridConfig, DefaultSortConfig, SummaryConfig, DataSourceConfig, HandlerConfig, EventConfig, ThemeConfig, PageDataSourceConfig, PageExtensionConfig as RuntimePageExtensionConfig } from './types';
 import type { AuthoritativeSourceConfig } from './source-state';
 
 /** Serializable open extension boundary; retain the runtime's legacy any compatibility. */
@@ -93,6 +93,7 @@ export interface StrictBlockConfig {
   businessStateDictCode?: string;
   businessDetailFields?: BusinessActivityDetailField[];
   businessSnapshotFields?: BusinessActivitySnapshotField[];
+  timelinePagination?: PaginationConfig;
   compact?: boolean;
   previewLimit?: number;
 
