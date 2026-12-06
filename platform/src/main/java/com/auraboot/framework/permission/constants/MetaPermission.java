@@ -268,6 +268,7 @@ public final class MetaPermission {
     public static final String TENANT_MEMBER_MANAGE = "admin_tenant_member";
 
     public static final String TENANT_MEMBER_MOBILE_REBIND = "model.tenant_member.rebind_mobile";
+    public static final String TENANT_MEMBER_MANAGE_PERSONNEL_LINK = "model.tenant_member.manage_personnel_link";
 
     /**
      * User-Role binding read permission

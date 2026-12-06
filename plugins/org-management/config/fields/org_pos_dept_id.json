@@ -9,6 +9,7 @@
   "refTarget": {
     "targetModel": "org_department",
     "targetField": "org_dept_name",
+    "displayField": "org_dept_name",
     "valueField": "pid"
   },
   "extension": {

@@ -7,6 +7,8 @@ import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.exception.RootUnCheckedException;
 import com.auraboot.framework.meta.dto.PaginationResult;
+import com.auraboot.framework.organization.service.AccountPersonnelLinkService;
+import com.auraboot.framework.organization.service.AccountPersonnelLinkService.PersonnelOption;
 import com.auraboot.framework.permission.annotation.AuthenticatedAccess;
 import com.auraboot.framework.permission.annotation.DisallowImpersonation;
 import com.auraboot.framework.permission.annotation.RequirePermission;
@@ -24,6 +26,8 @@ import com.auraboot.framework.tenant.service.MemberMobileBindingService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Pattern;
 import com.auraboot.framework.tenant.service.TenantMemberApplicationService;
 import lombok.extern.slf4j.Slf4j;
@@ -50,6 +54,37 @@ public class TenantMemberController {
 
     @Autowired
     private MemberMobileBindingService mobileBindingService;
+
+    @Autowired
+    private AccountPersonnelLinkService personnelLinks;
+
+    @GetMapping("/{memberPid}/personnel-candidates")
+    @RequirePermission(MetaPermission.TENANT_MEMBER_MANAGE_PERSONNEL_LINK)
+    @DisallowImpersonation
+    public ApiResponse<PaginationResult<PersonnelOption>> getPersonnelCandidates(
+            @PathVariable String memberPid, @CurrentUserId Long actorId,
+            @RequestParam(defaultValue = "") @Size(max = 100) String keyword,
+            @RequestParam(defaultValue = "1") @Min(1) int page) {
+        return ApiResponse.success(personnelLinks.candidates(memberPid, keyword, page, actorId));
+    }
+
+    @PutMapping("/{memberPid}/personnel/{employeePid}")
+    @RequirePermission(MetaPermission.TENANT_MEMBER_MANAGE_PERSONNEL_LINK)
+    @DisallowImpersonation
+    public ApiResponse<Void> linkPersonnel(@PathVariable String memberPid, @PathVariable String employeePid,
+            @CurrentUserId Long actorId) {
+        personnelLinks.link(memberPid, employeePid, actorId);
+        return ApiResponse.success();
+    }
+
+    @DeleteMapping("/{memberPid}/personnel/{employeePid}")
+    @RequirePermission(MetaPermission.TENANT_MEMBER_MANAGE_PERSONNEL_LINK)
+    @DisallowImpersonation
+    public ApiResponse<Void> unlinkPersonnel(@PathVariable String memberPid, @PathVariable String employeePid,
+            @CurrentUserId Long actorId) {
+        personnelLinks.unlink(memberPid, employeePid, actorId);
+        return ApiResponse.success();
+    }
 
     @PostMapping("/{memberPid}/mobile/send-code")
     @RequirePermission(MetaPermission.TENANT_MEMBER_MOBILE_REBIND)

@@ -59,11 +59,11 @@ describe('org-management RBAC menu configuration', () => {
         {
           code: 'org_positions',
           parentCode: 'org_management',
-          name: '职位',
+          name: '岗位',
           path: '/p/org_position',
           permissionCode: 'org.hr.read',
           orderNo: 20,
-          visible: false,
+          visible: true,
         },
         {
           code: 'org_employees',

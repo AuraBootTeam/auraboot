@@ -54,7 +54,7 @@
             "colSpan": 6,
             "rowSpan": 1
           },
-          "required": true
+          "required": false
         },
         {
           "field": "org_pos_status",
