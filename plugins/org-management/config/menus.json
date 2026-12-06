@@ -19,7 +19,7 @@
   },
   {
     "code": "org_positions",
-    "name:zh-CN": "职位",
+    "name:zh-CN": "岗位",
     "name:en": "Positions",
     "path": "/p/org_position",
     "icon": "IdCard",
@@ -28,7 +28,7 @@
     "orderNo": 20,
     "permissionCode": "org.hr.read",
     "pageKey": "org_position_list",
-    "visible": false
+    "visible": true
   },
   {
     "code": "org_employees",

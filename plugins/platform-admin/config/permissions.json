@@ -1,5 +1,15 @@
 [
   {
+    "code": "model.tenant_member.manage_personnel_link",
+    "name:zh-CN": "管理账号关联人员档案",
+    "name:en": "Manage Account Personnel Link",
+    "description": "Link or unlink an existing personnel record on an account",
+    "resourceType": "model",
+    "module": "enterprise",
+    "resourceCode": "tenant_member",
+    "action": "manage_personnel_link"
+  },
+  {
     "code": "model.tenant_member.provision_member_from_employee",
     "name:zh-CN": "从人员开通账号",
     "name:en": "Provision Member from Employee",

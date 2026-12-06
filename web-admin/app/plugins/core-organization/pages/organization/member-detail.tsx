@@ -17,6 +17,7 @@ import type { ButtonConfig } from '~/framework/meta/schemas/types';
 import { authorizationMethodCodes, authorizationMethodLabel } from './member-detail-labels';
 import FormDialog from '~/framework/meta/runtime/actions/FormDialog';
 import { MemberPhoneBinding } from '~/ui/smart/organization/MemberPhoneBinding';
+import { MemberPersonnelActions } from '~/ui/smart/organization/MemberPersonnelActions';
 
 // --- Types ---
 
@@ -110,7 +111,7 @@ export default function MemberDetailPage() {
   const { state } = useLocation();
   const { showSuccessToast, showErrorToast, showWarningToast, showInfoToast } = useToastContext();
   const { locale, t } = useI18n();
-  const { token, hasPermission } = useAuth();
+  const { token, hasPermission, impersonation } = useAuth();
   const impersonationFetcher = useFetcher<{ ok?: boolean; error?: string }>();
   const l = useCallback((zh: string, en: string) => (locale === 'zh-CN' ? zh : en), [locale]);
 
@@ -580,7 +581,9 @@ export default function MemberDetailPage() {
         data-testid="tab-content"
       >
         {activeTab === 'basic' && <BasicInfoTab member={member} employee={employee} l={l}
-          canManageMobile={hasPermission('model.tenant_member.rebind_mobile')} onMobileUpdate={loadData} />}
+          canManageMobile={hasPermission('model.tenant_member.rebind_mobile')} onUpdate={loadData}
+          canManagePersonnel={!impersonation && hasPermission('model.tenant_member.manage_personnel_link')
+            && hasPermission('model.org_employee.read')} />}
         {activeTab === 'org' && <OrgInfoTab employee={employee} linked={Boolean(member.personnelLinked)} l={l} />}
         {activeTab === 'teams' && <TeamsTab teams={teams} l={l} navigate={navigate} />}
         {activeTab === 'accessHistory' && canReadAccessHistory && (
@@ -658,12 +661,14 @@ function BasicInfoTab({
   employee,
   l,
   canManageMobile,
-  onMobileUpdate,
+  canManagePersonnel,
+  onUpdate,
 }: {
   member: MemberData;
   employee: EmployeeData | null;
   canManageMobile: boolean;
-  onMobileUpdate: () => Promise<void>;
+  canManagePersonnel: boolean;
+  onUpdate: () => Promise<void>;
   l: (zh: string, en: string) => string;
 }) {
   const fields = [
@@ -702,7 +707,7 @@ function BasicInfoTab({
         </dl>
         {member.user && (!member.user.userType || member.user.userType === 'human') && (
           <MemberPhoneBinding key={member.pid} memberPid={member.pid} loginName={member.user.username} current={member.user.phone}
-            canManage={member.status === 'active' && canManageMobile} onUpdate={onMobileUpdate} />
+            canManage={member.status === 'active' && canManageMobile} onUpdate={onUpdate} />
         )}
       </section>
       <section className="bg-panel rounded-card shadow-card border p-4">
@@ -720,23 +725,31 @@ function BasicInfoTab({
       </section>
       <section className="bg-panel rounded-card shadow-card border p-4">
         <h2 className="text-text mb-3 font-semibold">{l('关联人员档案', 'Linked personnel record')}</h2>
-        {employee ? <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {employee ? <div className="min-w-0">
             <p className="text-text break-words text-sm font-medium">
               {[employee.org_emp_name, employee.org_emp_code].filter(Boolean).join(' · ')}
             </p>
             <p className="text-text-2 break-words text-xs">
               {[employee.org_emp_dept_id_display, employee.org_emp_position_id_display].filter(Boolean).join(' / ')}
             </p>
+          </div> : <p className="text-text-2 text-sm">
+            {member.personnelLinked
+              ? l('无法查看关联人员档案', 'The linked personnel record is unavailable')
+              : l('无人员档案', 'No personnel record')}
+          </p>}
+          <div className="flex flex-wrap items-center gap-3">
+            {employee && <Link className="text-accent text-sm font-medium hover:underline"
+              to={`/p/org_employee/view/${encodeURIComponent(employee.pid)}`}>
+              {l('查看人员档案', 'View personnel record')}
+            </Link>}
+            {canManagePersonnel && (employee || (!member.personnelLinked && member.status === 'active'
+              && member.user && (!member.user.userType || member.user.userType === 'human'))) && (
+              <MemberPersonnelActions key={member.pid} memberPid={member.pid} employeePid={employee?.pid}
+                employeeName={employee?.org_emp_name} onUpdate={onUpdate} />
+            )}
           </div>
-          <Link className="text-accent text-sm font-medium hover:underline" to={`/p/org_employee/view/${encodeURIComponent(employee.pid)}`}>
-            {l('查看人员档案', 'View personnel record')}
-          </Link>
-        </div> : <p className="text-text-2 text-sm">
-          {member.personnelLinked
-            ? l('无法查看关联人员档案', 'The linked personnel record is unavailable')
-            : l('无人员档案', 'No personnel record')}
-        </p>}
+        </div>
       </section>
     </div>
   );

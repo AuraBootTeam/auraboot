@@ -2,7 +2,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), handleAction: vi.fn(), navigate: vi.fn(), permissions: new Set<string>(), toast: { showSuccessToast: vi.fn(), showErrorToast: vi.fn(), showInfoToast: vi.fn(), showWarningToast: vi.fn() } }));
-vi.mock('react-router', () => ({ useParams: () => ({ memberPid: 'MEMBER-1' }), useNavigate: () => mocks.navigate, useFetcher: () => ({ state: 'idle', Form: (props: React.ComponentProps<'form'>) => <form {...props} /> }) }));
+vi.mock('react-router', () => ({ useParams: () => ({ memberPid: 'MEMBER-1' }), useNavigate: () => mocks.navigate, useLocation: () => ({ state: null }), useFetcher: () => ({ state: 'idle', Form: (props: React.ComponentProps<'form'>) => <form {...props} /> }) }));
 vi.mock('~/contexts/AuthContext', () => ({ useAuth: () => ({ token: null, hasPermission: (code: string) => mocks.permissions.has(code) }) }));
 vi.mock('~/contexts/I18nContext', () => ({ useI18n: () => ({ locale: 'zh-CN', t: (key: string, _params?: unknown, fallback?: string) => fallback ?? key }) }));
 vi.mock('~/contexts/ToastContext', () => ({ useToastContext: () => mocks.toast }));
@@ -19,7 +19,7 @@ async function loadMember(status = 'active', linkedUser = false) {
   // before dispatching events from tests. A visible action bar alone does not
   // guarantee that passive effects have been installed.
   await act(async () => { view = render(<MemberDetailPage />); });
-  await screen.findByTestId('action-bar');
+  await screen.findByTestId('member-name');
   return view;
 }
 describe('native member lifecycle authorization', () => {
@@ -45,6 +45,14 @@ describe('native member lifecycle authorization', () => {
     await loadMember();
     expect(screen.queryByText(/User #|undefined/)).not.toBeInTheDocument();
     for (const name of ['暂停', '离职', '删除']) expect(screen.queryByRole('button', { name, exact: true })).not.toBeInTheDocument();
+  });
+  it('requires both account-link and personnel-read permission to offer linking', async () => {
+    mocks.permissions.add('model.tenant_member.manage_personnel_link');
+    const view = await loadMember('active', true);
+    expect(screen.queryByRole('button', { name: '关联人员档案' })).not.toBeInTheDocument();
+    mocks.permissions.add('model.org_employee.read');
+    view.rerender(<MemberDetailPage />);
+    expect(screen.getByRole('button', { name: '关联人员档案' })).toBeVisible();
   });
   it('opens customer access only for an authorized active linked member', async () => {
     mocks.permissions.add('admin.customer.impersonate');

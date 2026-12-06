@@ -63,11 +63,12 @@
       "buttons": [
         {
           "code": "create",
+          "permissionCode": "org.hr.manage",
           "primary": true,
           "icon": "Plus",
           "label": {
-            "zh-CN": "新建",
-            "en": "Create"
+            "zh-CN": "新建岗位",
+            "en": "New position"
           },
           "action": {
             "type": "navigate",
