@@ -4,6 +4,7 @@ import { createContext, useContext } from 'react';
 import type { BrandingConfig, BuildIdentity } from '~/config/branding';
 import type { IcpComplianceConfig } from '~/config/icpCompliance';
 import type { BootstrapStatus } from '~/services/bootstrapStatus';
+import type { AgentInstallationState } from '~/shared/services/application-capabilities';
 import type { AccessPolicy } from '~/services/accessPolicy';
 import type { ImpersonationSessionInfo } from '~/shared/services/session';
 
@@ -14,6 +15,7 @@ export interface RootLoaderData {
   permissions: any;
   preferences: any;
   menus: any[];
+  agentInstallation?: AgentInstallationState;
   i18n: Record<string, string>;
   locale: string;
   initialTimezone?: string;

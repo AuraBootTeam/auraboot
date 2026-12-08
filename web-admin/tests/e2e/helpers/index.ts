@@ -459,7 +459,7 @@ export async function expectCollectionViewVisible(page: Page, timeout = 15000): 
  *   - render a space-selection screen (multi-tenant user), or
  *   - redirect directly to the dashboard (single-tenant user).
  *
- * Tests that probe for the tenant list / platform-console button need to
+ * Tests that probe for tenant selection or account controls need to
  * wait for whichever branch actually hydrates, without relying on brittle
  * `waitForTimeout` delays.
  *
@@ -470,7 +470,6 @@ export async function waitForSpaceSelection(page: Page): Promise<void> {
   const timeout = 5000;
   const markers = page.locator(
     '[data-testid="tenant-selection-list"], ' +
-      '[data-testid="platform-console-link"], ' +
       '[data-testid^="tenant-switch-"], ' +
       '[data-testid="current-tenant-name"], ' +
       '[data-testid="user-menu"]',

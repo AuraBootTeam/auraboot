@@ -2161,6 +2161,8 @@ openPlatform:
   callAudit: 调用审计
   noCalls: 没有符合筛选条件的调用
   deliveryStatus: 投递状态
+  applications: 应用管理
+  callLogs: 接口调用日志
   webhookDeliveries: Webhook 投递
   noDeliveries: 没有符合筛选条件的投递
   deletedSubscription: 已删除的订阅

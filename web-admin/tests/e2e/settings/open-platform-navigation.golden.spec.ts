@@ -1,40 +1,205 @@
-import { expect, test } from '@playwright/test';
 import { createServer } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { loginViaUI, ensureBusinessSpace } from '../../helpers/auth-fixtures';
-import { DEFAULT_TEST_ACCOUNT } from '../../helpers/test-accounts';
 import { BACKEND_URL, BASE_URL } from '../../helpers/environments';
+import { expect, test, type Locator } from '@playwright/test';
+import { loginViaUI, ensureBusinessSpace } from '../../helpers/auth-fixtures';
+import { installOpenPlatformSession, openPlatformSession } from '../../helpers/open-platform-session';
+import { DEFAULT_TEST_ACCOUNT } from '../../helpers/test-accounts';
+import { ensureQuoteRoleUser, makeQuoteRoleUser, openQuoteRolePage } from '../pcba-solution/quote-e2e-helpers';
 
+test.setTimeout(90_000);
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'zh-CN', viewport: { width: 1440, height: 1000 }, trace: 'off', video: 'off', screenshot: 'off' });
 process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
 
-test('opens applications, API call logs and Webhook deliveries from the platform navigation', async ({ page }) => {
-  await page.context().addCookies([{ name: 'locale', value: 'zh-CN', url: BASE_URL }]);
-  await page.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
-  await loginViaUI(page, DEFAULT_TEST_ACCOUNT.email, DEFAULT_TEST_ACCOUNT.password);
+async function openDirectory(parent: Locator, name: string) {
+  const toggle = parent.getByRole('button', { name, exact: true });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  return toggle.locator('..');
+}
+
+test('saves Open Platform links independently from the role menu checklist', async ({ page, browser }, info) => {
+  await installOpenPlatformSession(page, await openPlatformSession(DEFAULT_TEST_ACCOUNT));
+  await ensureBusinessSpace(page);
+  const stamp = Date.now().toString(36);
+  const code = `e2e_open_platform_nav_${stamp}`;
+  const created = await page.request.post('/api/roles', {
+    data: { code, name: code, type: 'custom' },
+  });
+  expect(created.ok()).toBe(true);
+  const { pid } = (await created.json()).data;
+  const actor = makeQuoteRoleUser('open-platform-nav', stamp, [code]);
+  await ensureQuoteRoleUser(page, actor);
+
+  const draftPath = `/api/permission/roles/${pid}/draft`;
+  const response = await page.request.get(draftPath);
+  expect(response.ok()).toBe(true);
+  const { navigation } = (await response.json()).data;
+  const choices = navigation.menus as Array<{ pid: string; name: string; parentPid?: string }>;
+  const system = choices.find((item) => item.name === '系统管理');
+  const directory = choices.find((item) => item.parentPid === system?.pid && item.name === '开放平台');
+  expect(directory, 'Open Platform is a child of System Management').toBeDefined();
+  const applications = choices.find((item) => item.parentPid === directory?.pid && item.name === '应用管理');
+  const calls = choices.find((item) => item.parentPid === directory?.pid && item.name === '接口调用日志');
+  const deliveries = choices.find((item) => item.parentPid === directory?.pid && item.name === 'Webhook 投递');
+  expect(applications).toBeDefined();
+  expect(calls).toBeDefined();
+  expect(deliveries).toBeDefined();
+
+  async function openRole() {
+    const nav = page.getByTestId('sidebar');
+    const roles = nav.locator('a[href="/enterprise/permissions"]');
+    if (!(await roles.isVisible())) await openDirectory(nav, '组织管理');
+    await roles.click();
+    await page.getByTestId('role-search-input').fill(code);
+    await page.getByTestId(`role-item-${code}`).click();
+    await expect(page.getByTestId('capability-role-editor')).toHaveAttribute('data-role-pid', pid);
+    await page.getByTestId(`role-menu-expand-${system!.pid}`).click();
+    await page.getByTestId(`role-menu-expand-${directory!.pid}`).click();
+  }
+
+  async function save(expected: string[]) {
+    await page.getByTestId('capability-save').click();
+    await expect(page.getByTestId('confirm-dialog')).toBeVisible();
+    const saved = page.waitForResponse((res) =>
+      new URL(res.url()).pathname === draftPath && res.request().method() === 'PUT',
+    );
+    await page.getByTestId('confirm-ok').click();
+    const result = await saved;
+    expect(result.status()).toBe(200);
+    expect(result.request().postDataJSON().menuPids.slice().sort()).toEqual(expected.slice().sort());
+    expect((await result.json()).data.navigation.selectedMenuPids.slice().sort()).toEqual(expected.slice().sort());
+    await expect(page.getByTestId('capability-save')).toBeDisabled();
+  }
+
+  await page.goto('/home');
+  await openRole();
+  const application = page.getByTestId(`role-menu-${applications!.pid}`);
+  const callLog = page.getByTestId(`role-menu-${calls!.pid}`);
+  const delivery = page.getByTestId(`role-menu-${deliveries!.pid}`);
+  await expect(application).not.toBeChecked();
+  await expect(callLog).not.toBeChecked();
+  await expect(delivery).not.toBeChecked();
+  await application.check();
+  await callLog.check();
+  await delivery.check();
+  await save([applications!.pid, calls!.pid, deliveries!.pid]);
+  await page.goto('/home');
+  await openRole();
+  await expect(application).toBeChecked();
+  await expect(callLog).toBeChecked();
+  await expect(delivery).toBeChecked();
+  await delivery.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('role-selection.png') });
+
+  const member = await openQuoteRolePage(browser, actor);
+  try {
+    const nav = member.page.getByTestId('sidebar');
+    await member.page.goto('/home');
+    let open = await openDirectory(await openDirectory(nav, '系统管理'), '开放平台');
+    await expect(open.locator('a[href="/settings/api-docs?view=applications"]')).toBeVisible();
+    await expect(open.locator('a[href="/settings/api-docs?view=calls"]')).toBeVisible();
+    await expect(open.locator('a[href="/settings/api-docs?view=webhooks"]')).toBeVisible();
+    await expect(nav.getByTestId('platform-console-link')).toHaveCount(0);
+    const selectedMenus = await member.page.request.get('/api/menu/user');
+    expect(selectedMenus.ok()).toBe(true);
+    expect((await selectedMenus.json()).data).toContainEqual(expect.objectContaining({
+      code: 'system_management',
+      children: expect.arrayContaining([expect.objectContaining({
+        code: 'open_platform_entry',
+        children: expect.arrayContaining([
+          expect.objectContaining({ code: 'open_platform_applications' }),
+          expect.objectContaining({ code: 'open_platform_call_logs' }),
+          expect.objectContaining({ code: 'open_platform_deliveries' }),
+        ]),
+      })]),
+    }));
+
+    await delivery.uncheck();
+    await save([applications!.pid, calls!.pid]);
+    await member.page.reload();
+    open = await openDirectory(await openDirectory(nav, '系统管理'), '开放平台');
+    await expect(open.locator('a[href="/settings/api-docs?view=applications"]')).toBeVisible();
+    await expect(open.locator('a[href="/settings/api-docs?view=webhooks"]')).toHaveCount(0);
+    await nav.screenshot({ path: info.outputPath('role-sidebar.png') });
+
+    await application.uncheck();
+    await callLog.uncheck();
+    await save([]);
+    await member.page.reload();
+    await expect(nav.getByRole('button', { name: '开放平台', exact: true, includeHidden: true })).toHaveCount(0);
+    const rawMenus = await member.page.request.get('/api/menu/user');
+    expect(rawMenus.ok()).toBe(true);
+    const menus = (await rawMenus.json()).data;
+    await expect(nav.getByRole('button', { name: '平台管理', exact: true, includeHidden: true })).toHaveCount(0);
+    expect(menus).not.toContainEqual(expect.objectContaining({
+      code: 'open_platform_entry',
+    }));
+  } finally {
+    await member.context.close();
+  }
+});
+
+test('opens applications, API call logs and Webhook deliveries from System Management', async ({ page }, info) => {
+  await installOpenPlatformSession(page, await openPlatformSession(DEFAULT_TEST_ACCOUNT));
   await ensureBusinessSpace(page);
   await page.goto('/home');
   const nav = page.getByTestId('sidebar');
-  await nav.getByRole('link', { name: '应用管理', exact: true }).click();
+  await expect(nav.getByRole('button', { name: '平台管理', exact: true })).toHaveCount(0);
+  const system = await openDirectory(nav, '系统管理');
+  const open = await openDirectory(system, '开放平台');
+  await open.getByRole('link', { name: 'Webhook 投递', exact: true }).scrollIntoViewIfNeeded();
+  await nav.screenshot({ path: info.outputPath('sidebar.png') });
+  await open.getByRole('link', { name: '应用管理', exact: true }).click();
   await expect(page).toHaveURL(/view=applications/);
-  await nav.getByRole('link', { name: '接口调用日志', exact: true }).click();
+  await open.getByRole('link', { name: '接口调用日志', exact: true }).click();
   await expect(page).toHaveURL(/view=calls/);
   await expect(page.getByRole('heading', { name: '接口调用日志', exact: true })).toBeVisible();
   await expect(page.getByTestId('open-platform-operations-panel')).toHaveCount(0);
-  await nav.getByRole('link', { name: 'Webhook 投递', exact: true }).click();
+  await open.getByRole('link', { name: 'Webhook 投递', exact: true }).click();
   await expect(page).toHaveURL(/view=webhooks/);
   await expect(page.getByRole('heading', { name: 'Webhook 投递', level: 1, exact: true })).toBeVisible();
   await expect(page.getByTestId('open-platform-call-audit')).toHaveCount(0);
-  await nav.getByTestId('platform-console-link').click();
-  await expect(page).toHaveURL(/\/platform\/plugins/);
-  await expect(page.getByRole('heading', { name: '内核插件管理', exact: true })).toBeVisible();
-  for (const label of ['Overview', 'Tenants', 'Marketplace', 'Licenses', 'Cloud Config', 'Templates', 'Plugins', 'Audit Log', 'Settings'])
-    await expect(nav.getByRole('link', { name: label, exact: true })).toHaveCount(0);
-  for (const label of ['Commerce', 'Platform', 'System'])
-    await expect(nav.getByRole('button', { name: label, exact: true })).toHaveCount(0);
-  await expect(nav.getByRole('link', { name: '应用管理', exact: true })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Webhook 投递', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: '平台控制台', exact: true })).toHaveCount(0);
+  await expect(nav.getByTestId('platform-console-link')).toHaveCount(0);
+
+  const spacesResponse = await page.request.get('/api/tenant-selection/my-spaces');
+  expect(spacesResponse.ok()).toBe(true);
+  const spaces = (await spacesResponse.json()).data as Array<{ tenantId: string; spaceType: string }>;
+  const platform = spaces.find((space) => space.spaceType === 'platform');
+  expect(platform).toBeDefined();
+  const beforeSwitch = await page.request.get('/api/auth/me');
+  expect(beforeSwitch.ok()).toBe(true);
+  const businessTenantId = String((await beforeSwitch.json()).data.user.tenantId);
+  expect(businessTenantId).not.toBe(String(platform!.tenantId));
+
+  async function switchWorkspace(tenantId: string, screenshot?: string) {
+    await expect(page.locator('header[data-hydrated="true"]')).toBeVisible();
+    const avatar = page.locator('[data-testid="user-menu"] button').first();
+    const dropdown = page.getByTestId('user-dropdown');
+    await expect.poll(async () => {
+      if (!(await dropdown.isVisible())) await avatar.click();
+      return dropdown.isVisible();
+    }).toBe(true);
+    const selector = dropdown.getByTestId(`tenant-switch-${tenantId}`);
+    await expect(selector).toBeVisible();
+    if (screenshot) await page.screenshot({ path: info.outputPath(screenshot) });
+    const switched = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/_action/switch-space' && response.request().method() === 'POST',
+    );
+    await selector.click();
+    expect((await switched).status()).toBe(302);
+    await expect.poll(async () => {
+      const user = await page.request.get('/api/auth/me');
+      return String((await user.json()).data?.user?.tenantId);
+    }).toBe(tenantId);
+  }
+
+  await switchWorkspace(String(platform!.tenantId), 'platform-space-selection.png');
+  await expect(page.getByTestId('sidebar').getByRole('button', {
+    name: '平台管理', exact: true, includeHidden: true,
+  })).toHaveCount(0);
+  await switchWorkspace(businessTenantId);
 });
 
 

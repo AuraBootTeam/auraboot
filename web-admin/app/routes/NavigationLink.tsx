@@ -1,39 +1,7 @@
 import type { ComponentProps } from "react";
-import { NavLink, Form, useLocation } from "react-router";
-import { useRootLoaderData } from "~/root-data";
+import { NavLink, useLocation } from "react-router";
 
 type NavigationProps = ComponentProps<typeof NavLink> & { opening?: string };
-
-function PlatformConsoleLink(props: ComponentProps<typeof NavLink>) {
-  const root = useRootLoaderData();
-  const space = root?.spaces?.find(
-    (space) =>
-      space.spaceType === "platform" &&
-      space.roleCodes?.includes("platform_admin"),
-  );
-  if (!space) return null;
-  const state = { isActive: false, isPending: false, isTransitioning: false };
-  const className =
-    typeof props.className === "function"
-      ? props.className(state)
-      : props.className;
-  return (
-    <Form method="post" action="/_action/switch-space" className="w-full">
-      <input type="hidden" name="tenantId" value={space.tenantId} />
-      <input type="hidden" name="redirectTo" value="/platform/plugins" />
-      <button
-        type="submit"
-        className={`${className || ""} w-full text-start`}
-        title={props.title}
-        data-testid="platform-console-link"
-      >
-        {typeof props.children === "function"
-          ? props.children(state)
-          : props.children}
-      </button>
-    </Form>
-  );
-}
 
 export function matchesNavigationTarget(
   pathname: string,
@@ -51,7 +19,6 @@ export function matchesNavigationTarget(
 /** One renderer for expanded, collapsed and nested navigation links. */
 export default function NavigationLink({ opening, ...props }: NavigationProps) {
   const location = useLocation();
-  if (opening === "platform") return <PlatformConsoleLink {...props} />;
   const external =
     typeof props.to === "string" && /^https?:\/\//i.test(props.to);
   const queryMismatch =

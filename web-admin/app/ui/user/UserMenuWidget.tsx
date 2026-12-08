@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import {
   BuildingOffice2Icon,
+  CogIcon,
   InformationCircleIcon,
   IdentificationIcon,
   PowerIcon,
@@ -56,11 +57,29 @@ export function UserMenuWidget({
 
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [spaces, setSpaces] = useState<
-    Array<{ tenantId: string; tenantName: string; tenantDisplayName: string; spaceType: string }>
+    Array<{
+      tenantId: string;
+      tenantName: string;
+      tenantDisplayName: string;
+      spaceType: string;
+      roleCodes?: string[];
+    }>
   >([]);
   const [actors, setActors] = useState<PartyActorOption[]>([]);
 
   const userDropdownRef = useRef<HTMLDivElement>(null);
+
+  const isPlatformAdminSpace = (space: (typeof spaces)[number]) =>
+    space.spaceType === 'platform' && space.roleCodes?.includes('platform_admin');
+  // In single-tenant deployments, my-spaces exposes only the default business tenant.
+  const inPlatformSpace = spaces.some(
+    (space) => isPlatformAdminSpace(space) && String(space.tenantId) === String(user?.tenantId),
+  );
+  const switchableSpaces = spaces.filter((space) =>
+    space.spaceType === 'business'
+      ? showBusinessWorkspaceSwitcher || inPlatformSpace
+      : isPlatformAdminSpace(space),
+  );
 
   const workspaceLabel = st('$i18n:header.workspaces', 'Workspaces');
   const aboutLabel = t(
@@ -224,59 +243,54 @@ export function UserMenuWidget({
           )}
 
           {/* Tenant list */}
-          {showBusinessWorkspaceSwitcher &&
-            spaces.filter((s) => s.spaceType === 'business').length > 0 && (
-              <div className="border-b border-gray-200 py-1 dark:border-gray-700">
-                <p className="px-4 py-1 text-xs font-semibold tracking-wider text-gray-400 uppercase dark:text-gray-500">
-                  {workspaceLabel}
-                </p>
-                {spaces
-                  .filter((s) => s.spaceType === 'business')
-                  .map((space) => {
-                    const isCurrent = String(user.tenantId) === String(space.tenantId);
-                    return (
-                      <button
-                        key={space.tenantId}
-                        data-testid={`tenant-switch-${space.tenantId}`}
-                        onClick={() => {
-                          if (isCurrent) return;
-                          setShowUserDropdown(false);
-                          const form = document.createElement('form');
-                          form.method = 'POST';
-                          form.action = '/_action/switch-space';
-                          const tid = document.createElement('input');
-                          tid.type = 'hidden';
-                          tid.name = 'tenantId';
-                          tid.value = space.tenantId;
-                          form.appendChild(tid);
-                          const redir = document.createElement('input');
-                          redir.type = 'hidden';
-                          redir.name = 'redirectTo';
-                          redir.value = '/';
-                          form.appendChild(redir);
-                          document.body.appendChild(form);
-                          form.submit();
-                        }}
-                        className={`flex w-full items-center gap-3 px-4 py-2 text-sm transition-colors ${
-                          isCurrent
-                            ? 'bg-blue-50 font-medium text-blue-700 dark:bg-blue-900/20 dark:text-blue-400'
-                            : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700'
-                        }`}
-                      >
-                        <BuildingOffice2Icon
-                          className={`h-4 w-4 flex-shrink-0 ${isCurrent ? 'text-blue-500' : 'text-gray-400'}`}
-                        />
-                        <span className="truncate">
-                          {space.tenantDisplayName || space.tenantName}
-                        </span>
-                        {isCurrent && (
-                          <span className="ms-auto text-xs text-blue-500">&#10003;</span>
-                        )}
-                      </button>
-                    );
-                  })}
-              </div>
-            )}
+          {switchableSpaces.length > 0 && (
+            <div className="border-b border-gray-200 py-1 dark:border-gray-700">
+              <p className="px-4 py-1 text-xs font-semibold tracking-wider text-gray-400 uppercase dark:text-gray-500">
+                {workspaceLabel}
+              </p>
+              {switchableSpaces.map((space) => {
+                const SpaceIcon = space.spaceType === 'platform' ? CogIcon : BuildingOffice2Icon;
+                const isCurrent = String(user.tenantId) === String(space.tenantId);
+                return (
+                  <button
+                    key={space.tenantId}
+                    data-testid={`tenant-switch-${space.tenantId}`}
+                    data-space-type={space.spaceType}
+                    onClick={() => {
+                      if (isCurrent) return;
+                      setShowUserDropdown(false);
+                      const form = document.createElement('form');
+                      form.method = 'POST';
+                      form.action = '/_action/switch-space';
+                      const tid = document.createElement('input');
+                      tid.type = 'hidden';
+                      tid.name = 'tenantId';
+                      tid.value = space.tenantId;
+                      form.appendChild(tid);
+                      const redir = document.createElement('input');
+                      redir.type = 'hidden';
+                      redir.name = 'redirectTo';
+                      redir.value = '/';
+                      form.appendChild(redir);
+                      document.body.appendChild(form);
+                      form.submit();
+                    }}
+                    className={`flex w-full items-center gap-3 px-4 py-2 text-sm transition-colors ${
+                      isCurrent
+                        ? 'bg-blue-50 font-medium text-blue-700 dark:bg-blue-900/20 dark:text-blue-400'
+                        : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700'
+                    }`}
+                  >
+                    <SpaceIcon
+                      className={`h-4 w-4 flex-shrink-0 ${isCurrent ? 'text-blue-500' : 'text-gray-400'}`}
+                    />
+                    <span className="truncate">{space.tenantDisplayName || space.tenantName}</span>
+                    {isCurrent && <span className="ms-auto text-xs text-blue-500">&#10003;</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {user && (
             <div className="border-b border-gray-200 py-1 dark:border-gray-700">

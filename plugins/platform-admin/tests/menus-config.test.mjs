@@ -98,6 +98,8 @@ test('platform-admin exposes system preferences as a DSL form page', () => {
   assert.equal(menu.parentCode, 'system_management');
   assert.equal(menu.path, '/p/c/system_preferences_form');
   assert.equal(menu.pageKey, 'system_preferences_form');
+  assert.equal(menu['name:zh-CN'], '日期与时区');
+  assert.equal(page?.title?.['zh-CN'], menu['name:zh-CN']);
   assert.equal(menu.permissionCode, 'system_management');
   assert.equal(menu.visible, true);
   assert.ok(page, 'system_preferences_form page must exist');
@@ -208,5 +210,22 @@ test('translation administration leaves require an explicitly granted system-man
   for (const menu of leaves) {
     assert.equal(menu.permissionCode, 'system_management', `${menu.code} must be hidden from business-only roles`);
     assert.ok(grants.has(menu.permissionCode), 'the required permission must exist');
+  }
+});
+
+test('Open Platform entries use the standard role menu configuration under System Management', () => {
+  const directory = menus.find((menu) => menu.code === 'open_platform_entry');
+  assert.equal(directory.parentCode, 'system_management');
+  assert.equal(directory.type, 0);
+  const entries = menus.filter((menu) => menu.parentCode === directory.code);
+  assert.deepEqual(entries.map((menu) => menu.path), [
+    '/settings/api-docs?view=applications',
+    '/settings/api-docs?view=calls',
+    '/settings/api-docs?view=webhooks',
+  ]);
+  for (const entry of entries) {
+    assert.equal(entry.type, 1);
+    assert.equal(entry.visible, true);
+    assert.equal(entry.permissionCode, 'system_management');
   }
 });

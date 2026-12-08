@@ -132,6 +132,77 @@
     }
   },
   {
+    "code": "open_platform_entry",
+    "parentCode": "system_management",
+    "name:zh-CN": "开放平台",
+    "name:en": "Open Platform",
+    "path": "",
+    "icon": "code",
+    "type": 0,
+    "orderNo": 95,
+    "visible": true,
+    "i18nKey": "openPlatform.title",
+    "extension": {
+      "platforms": [
+        "web"
+      ]
+    }
+  },
+  {
+    "code": "open_platform_applications",
+    "parentCode": "open_platform_entry",
+    "name:zh-CN": "应用管理",
+    "name:en": "Applications",
+    "path": "/settings/api-docs?view=applications",
+    "icon": "grid",
+    "type": 1,
+    "permissionCode": "system_management",
+    "orderNo": 10,
+    "visible": true,
+    "i18nKey": "openPlatform.applications",
+    "extension": {
+      "platforms": [
+        "web"
+      ]
+    }
+  },
+  {
+    "code": "open_platform_call_logs",
+    "parentCode": "open_platform_entry",
+    "name:zh-CN": "接口调用日志",
+    "name:en": "API call logs",
+    "path": "/settings/api-docs?view=calls",
+    "icon": "list",
+    "type": 1,
+    "permissionCode": "system_management",
+    "orderNo": 15,
+    "visible": true,
+    "i18nKey": "openPlatform.callLogs",
+    "extension": {
+      "platforms": [
+        "web"
+      ]
+    }
+  },
+  {
+    "code": "open_platform_deliveries",
+    "parentCode": "open_platform_entry",
+    "name:zh-CN": "Webhook 投递",
+    "name:en": "Webhook deliveries",
+    "path": "/settings/api-docs?view=webhooks",
+    "icon": "send",
+    "type": 1,
+    "permissionCode": "system_management",
+    "orderNo": 20,
+    "visible": true,
+    "i18nKey": "openPlatform.webhookDeliveries",
+    "extension": {
+      "platforms": [
+        "web"
+      ]
+    }
+  },
+  {
     "code": "audit_log_view",
     "parentCode": "system_management",
     "name": "审计日志",
@@ -265,9 +336,9 @@
   {
     "code": "system_preferences",
     "parentCode": "system_management",
-    "name": "系统偏好",
-    "name:zh-CN": "系统偏好",
-    "name:en": "System Preferences",
+    "name": "日期与时区",
+    "name:zh-CN": "日期与时区",
+    "name:en": "Date and Time Zone",
     "path": "/p/c/system_preferences_form",
     "pageKey": "system_preferences_form",
     "component": null,

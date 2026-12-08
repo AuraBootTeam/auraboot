@@ -84,7 +84,12 @@ export async function getUserMenus(request: Request): Promise<any[]> {
     const result = await fetchResult<MenuItem[]>('/api/menu/user', { token }, request);
 
     if (ResultHelper.isSuccess(result)) {
-      const processedMenus = processMenuData(result.data || []);
+      // This API also serves legacy clients. The Web sidebar uses role-managed menus
+      // and the workspace switcher in place of its synthetic Platform Management group.
+      const catalog = (result.data || []).filter(
+        (item) => item.pid !== 'system-nav-platform_management_navigation',
+      );
+      const processedMenus = processMenuData(catalog);
       // 转换为前端组件期望的格式
       return transformMenuForUI(processedMenus);
     } else {

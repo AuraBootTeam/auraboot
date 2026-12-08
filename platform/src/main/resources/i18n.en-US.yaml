@@ -1970,6 +1970,8 @@ openPlatform:
   callAudit: Call audit
   noCalls: No calls match this filter
   deliveryStatus: Delivery status
+  applications: Applications
+  callLogs: API call logs
   webhookDeliveries: Webhook deliveries
   noDeliveries: No deliveries match this filter
   deletedSubscription: Deleted subscription
