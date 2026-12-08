@@ -176,8 +176,14 @@ test('opens applications, API call logs and Webhook deliveries from System Manag
   expect(businessTenantId).not.toBe(String(platform!.tenantId));
 
   async function switchWorkspace(tenantId: string, screenshot?: string) {
-    await page.locator('[data-testid="user-menu"] button').first().click();
-    const selector = page.getByTestId('user-dropdown').getByTestId(`tenant-switch-${tenantId}`);
+    await expect(page.locator('header[data-hydrated="true"]')).toBeVisible();
+    const avatar = page.locator('[data-testid="user-menu"] button').first();
+    const dropdown = page.getByTestId('user-dropdown');
+    await expect.poll(async () => {
+      if (!(await dropdown.isVisible())) await avatar.click();
+      return dropdown.isVisible();
+    }).toBe(true);
+    const selector = dropdown.getByTestId(`tenant-switch-${tenantId}`);
     await expect(selector).toBeVisible();
     if (screenshot) await page.screenshot({ path: info.outputPath(screenshot) });
     const switched = page.waitForResponse((response) =>
