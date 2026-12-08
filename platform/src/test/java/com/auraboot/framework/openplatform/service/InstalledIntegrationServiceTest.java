@@ -253,6 +253,40 @@ class InstalledIntegrationServiceTest {
         var lookup=mock(InstalledIntegrationBindingLookup.class);service.setBindingLookup(lookup);
         assertFalse(service.accept(principal,source,event()).duplicate());verifyNoInteractions(lookup);
     }
+
+    @Test void kingdeeCutoverReadsTheOldCompletedReceiptUnderCurrentAuthority() throws Exception {
+        synchronousResults("completed");
+        service.executeSynchronously(principal, source, event());
+        var original = acceptedReceipt();
+        stubReceipt(receiptWith(original, "completed", "request-pid", original.bindingSha256(), original.commandSha256()));
+        when(receipts.claim(any())).thenReturn(0);
+        for (var command : metadata.values()) {
+            var config = json.readTree(command.getExecutionConfig());
+            var params = (com.fasterxml.jackson.databind.node.ObjectNode) config.path("handlerParams");
+            var installed = (com.fasterxml.jackson.databind.node.ObjectNode) params.path("installedIntegration");
+            installed.remove("bindings");
+            installed.put("kingdeeSingleAccount", true);
+            if (command.getCode().equals(accept)) {
+                var policy = params.putObject("kingdeeIngress");
+                policy.put("revision", 1);
+                policy.putObject("parameters").put("ownerUserPid", "buyer");
+            }
+            command.setExecutionConfig(json.writeValueAsString(config));
+        }
+        var lookup = mock(InstalledIntegrationBindingLookup.class);
+        service.setBindingLookup(lookup);
+        when(lookup.activeKingdeeConnection(principal)).thenReturn("connection");
+        clearInvocations(executor);
+        assertEquals("completed", service.executeSynchronously(principal, source, event()).get("state"));
+        verify(executor).execute(eq(result), any());
+        verify(executor, never()).execute(eq(accept), any());
+        verify(executor, never()).execute(eq(process), any());
+
+        clearInvocations(executor);
+        when(scopes.findScopes(42L, 9L)).thenReturn(Set.of());
+        assertThrows(SecurityException.class, () -> service.executeSynchronously(principal, source, event()));
+        verifyNoInteractions(executor);
+    }
     @Test void inlineAndLookupDeclarationsCannotBeCombined() throws Exception {
         var lookup=mock(InstalledIntegrationBindingLookup.class);service.setBindingLookup(lookup);
         for(var command:metadata.values()) {

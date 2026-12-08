@@ -2,6 +2,8 @@ package com.auraboot.framework.plugin.extension;
 
 import org.pf4j.ExtensionPoint;
 
+import java.util.function.LongFunction;
+
 /**
  * Extension point for long-running background components contributed by a plugin
  * that need to live inside the host's Spring {@code ApplicationContext}.
@@ -62,5 +64,9 @@ public interface BackgroundComponentExtension extends ExtensionPoint {
      */
     default String beanName() {
         return null;
+    }
+
+    /** Host callback for the BOM material scheduler's tenant-bound Kingdee credential reader. */
+    default void setKingdeeCredentialReader(LongFunction<TenantSecretAccessor> reader) {
     }
 }

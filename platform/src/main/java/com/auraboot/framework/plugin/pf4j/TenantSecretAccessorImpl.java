@@ -2,6 +2,7 @@ package com.auraboot.framework.plugin.pf4j;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.cloudconfig.service.CloudConfigService;
+import com.auraboot.framework.plugin.extension.BackgroundDataAccessor;
 import com.auraboot.framework.plugin.extension.TenantSecretAccessor;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -51,6 +52,27 @@ public final class TenantSecretAccessorImpl implements TenantSecretAccessor {
     @Override public String readCloudSecret(String serviceType, String providerCode, String field) {
         if (!tenantId.equals(MetaContext.getCurrentTenantId()) || MetaContext.getCurrentUserPid() == null
                 || MetaContext.getCurrentUserPid().isBlank()) throw new SecurityException("SECRET_CONTEXT_MISMATCH");
+        return readScopedSecret(serviceType, providerCode, field);
+    }
+
+    static TenantSecretAccessor forScheduledKingdee(long tenantId, BackgroundDataAccessor db,
+            CloudConfigService configs, ObjectMapper json) {
+        var accessor = new TenantSecretAccessorImpl(tenantId, Set.of("integration"), Set.of("appSecret", "password"),
+                configs, json);
+        return (serviceType, providerCode, field) -> {
+            var rows = db.query(tenantId, "customer_pcba_int_kingdee_connection", Map.of("customer_pcba_kd_status", "active"));
+            if (rows.size() != 1) throw new SecurityException("KINGDEE_ACTIVE_CONNECTION_REQUIRED");
+            var row = rows.getFirst();
+            String expectedField = "password".equals(row.get("customer_pcba_kd_auth_type")) ? "password" : "appSecret";
+            if (!"integration".equals(serviceType) || !valid(providerCode) || !expectedField.equals(field)
+                    || !("cloud-config:" + providerCode).equals(row.get("customer_pcba_kd_app_secret_ref"))) {
+                throw new SecurityException("SECRET_SCOPE_DENIED");
+            }
+            return accessor.readScopedSecret(serviceType, providerCode, field);
+        };
+    }
+
+    private String readScopedSecret(String serviceType, String providerCode, String field) {
         if (!serviceTypes.contains(serviceType) || !fields.contains(field) || !valid(providerCode))
             throw new SecurityException("SECRET_SCOPE_DENIED");
         var config = configs.getEffectiveConfig(tenantId, serviceType, providerCode);

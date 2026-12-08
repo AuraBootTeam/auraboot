@@ -37,6 +37,7 @@ class OpenApiMachineDataIntegrationTest extends BaseIntegrationTest {
     @Autowired private OpenPlatformSecretCodec secrets;
     @Autowired private OpenPlatformAuthMapper auth;
     @Autowired private OpenApiResourceService resources;
+    @Autowired private InstalledIntegrationBindingLookup installedBindings;
     @Autowired private org.springframework.test.web.servlet.MockMvc http;
     @Autowired private com.fasterxml.jackson.databind.ObjectMapper json;
     @Autowired private com.auraboot.framework.meta.mapper.MetaModelMapper modelMapper;
@@ -157,6 +158,38 @@ class OpenApiMachineDataIntegrationTest extends BaseIntegrationTest {
                 Set.of("created", "updated", "deleted"));
         publications.saveDraft(contract.code(), new OpenApiPublicationService.DraftRequest(1, contract));
         publications.publish(contract.code(), 2);
+    }
+
+    @Test void installedKingdeeConnectionLookupReadsOnlyOneActiveRowForTheCallerTenant() {
+        String model = "customer_pcba_int_kingdee_connection";
+        String status = "customer_pcba_kd_status";
+        models.saveDefinition(ModelDefinition.builder().code(model).tableName("mt_" + model)
+                .displayName("Kingdee connection fixture").status("published").sourceType("physical").primaryKey("id")
+                .extension(Map.of("softDelete", true))
+                .capabilities(ModelCapabilities.fullPhysical().toBuilder().filterableFields(List.of(status)).build())
+                .fields(List.of(FieldDefinition.builder().code(status).columnName(status).dataType("STRING")
+                        .displayName("Status").filterable(true).build())).build());
+        var schema = schemas.createTableByModel(model);
+        assertThat(schema.isSuccess()).as("Kingdee connection schema: %s", schema.getErrorMessage()).isTrue();
+        String current = (String) MetaContext.runWithCommandPermitScope("ALL", () -> data.create(model, new HashMap<>(Map.of(status, "active")))).get("pid");
+        String inactive = (String) MetaContext.runWithCommandPermitScope("ALL", () -> data.create(model, new HashMap<>(Map.of(status, "inactive")))).get("pid");
+        String deleted = (String) MetaContext.runWithCommandPermitScope("ALL", () -> data.create(model, new HashMap<>(Map.of(status, "active")))).get("pid");
+        eventJdbc.update("UPDATE mt_customer_pcba_int_kingdee_connection SET deleted_flag = true WHERE pid = ?", deleted);
+        eventJdbc.update("INSERT INTO mt_customer_pcba_int_kingdee_connection (id,pid,tenant_id,customer_pcba_kd_status) "
+                + "VALUES (?,?,?,?)", -1L, "foreign-connection", principal.tenantId() + 1, "active");
+
+        assertThatThrownBy(() -> installedBindings.activeKingdeeConnection(principal)).isInstanceOf(SecurityException.class);
+        var before = MetaContext.snapshot();
+        MetaContext.setContext(principal.tenantId(), 0L, "installation:" + principal.installationPid(), "machine");
+        try {
+            assertThat(installedBindings.activeKingdeeConnection(principal)).isEqualTo(current);
+            eventJdbc.update("UPDATE mt_customer_pcba_int_kingdee_connection SET customer_pcba_kd_status = 'active' WHERE pid = ?", inactive);
+            assertThatThrownBy(() -> installedBindings.activeKingdeeConnection(principal)).isInstanceOf(SecurityException.class);
+            eventJdbc.update("UPDATE mt_customer_pcba_int_kingdee_connection SET customer_pcba_kd_status = 'inactive'");
+            assertThatThrownBy(() -> installedBindings.activeKingdeeConnection(principal)).isInstanceOf(SecurityException.class);
+        } finally {
+            MetaContext.restore(before);
+        }
     }
 
     private List<Map<String, Object>> sourceEvents() {

@@ -23,6 +23,12 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class InstalledIntegrationService {
+    private static final Set<String> SINGLE_ACCOUNT_KINGDEE_SOURCES = Set.of(
+            "kingdee-procurement", "kingdee-procurement-orders", "kingdee-procurement-order-changes",
+            "kingdee-procurement-requisition-deletions", "kingdee-procurement-order-deletions");
+    static final String SINGLE_ACCOUNT_KINGDEE = "kingdeeSingleAccount";
+    static final String KINGDEE_INGRESS = "kingdeeIngress";
+
     private final InstalledIntegrationRegistry registry;
     private final com.auraboot.framework.plugin.pf4j.ExtensionRegistry handlers;
     private final AuraPluginManager plugins;
@@ -124,7 +130,21 @@ public class InstalledIntegrationService {
         }
         long bindingRevision;
         Map<String,Object> parameters;
-        if(common.has("bindingLookup")) {
+        boolean kingdee = common.path(SINGLE_ACCOUNT_KINGDEE).asBoolean(false);
+        if (kingdee) {
+            if (bindingLookup == null || !SINGLE_ACCOUNT_KINGDEE_SOURCES.contains(source)
+                    || !"com.auraboot.quote-engine".equals(registration.providerPluginId())
+                    || !"com.auraboot.quote-procurement".equals(registration.commandOwnerPluginId())
+                    || !"ownerUserPid".equals(registration.serverActorParameter())) throw denied();
+            JsonNode policy = parse(configs.get(registration.acceptCommand())).path("handlerParams").path(KINGDEE_INGRESS);
+            if (!policy.isObject() || !keys(policy).equals(Set.of("revision", "parameters"))
+                    || !policy.path("revision").isIntegralNumber() || !policy.path("revision").canConvertToLong()
+                    || policy.path("revision").asLong() < 1 || !policy.path("parameters").isObject()
+                    || policy.path("parameters").has("connectionPid")) throw denied();
+            bindingRevision = policy.path("revision").asLong();
+            parameters = json.convertValue(policy.path("parameters"), new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {});
+            parameters.put("connectionPid", bindingLookup.activeKingdeeConnection(principal));
+        } else if(common.has("bindingLookup")) {
             if(bindingLookup==null || registration.serverActorParameter()!=null)throw denied();
             var selected=bindingLookup.resolve(principal,registration.commandOwnerPluginId(),common.get("bindingLookup"));
             if(selected==null)throw denied();
@@ -194,6 +214,16 @@ public class InstalledIntegrationService {
                 }
             }
         });
+
+        if (kingdee) {
+            var previous = InstalledIntegrationCommandFingerprint.beforeKingdeeSingleAccount(json, configs, binding);
+            previousReadHashes.add(scopedCommandHash(registration, previous, principal.installationPid()));
+            previousReadHashes.add(commandHash(registration, previous));
+            for (var declaration : previousRegistrations) {
+                previousReadHashes.add(scopedCommandHash(declaration, previous, principal.installationPid()));
+                previousReadHashes.add(commandHash(declaration, previous));
+            }
+        }
 
         return new Resolved(registration, entry.getValue(), binding, Map.copyOf(configs), Map.copyOf(approvedHandlers), hash(binding),
                 scopedCommandHash(registration,configs,principal.installationPid()), commandHash(registration,configs),
@@ -512,7 +542,10 @@ public class InstalledIntegrationService {
         boolean inline=fields.equals(Set.of("sourceCode","capability","bindings")) || fields.equals(Set.of("sourceCode","capability","bindings","conflictMessageKey"));
         if(inline)return declaration.path("bindings").isArray() && declaration.path("bindings").size()<=1000;
         boolean lookup=fields.equals(Set.of("sourceCode","capability","bindingLookup")) || fields.equals(Set.of("sourceCode","capability","bindingLookup","conflictMessageKey"));
-        return lookup && declaration.path("bindingLookup").isObject();
+        if (lookup) return declaration.path("bindingLookup").isObject();
+        return (fields.equals(Set.of("sourceCode","capability",SINGLE_ACCOUNT_KINGDEE))
+                || fields.equals(Set.of("sourceCode","capability",SINGLE_ACCOUNT_KINGDEE,"conflictMessageKey")))
+                && declaration.path(SINGLE_ACCOUNT_KINGDEE).isBoolean() && declaration.path(SINGLE_ACCOUNT_KINGDEE).booleanValue();
     }
     String hash(Object value) {
         try { return codec.sha256(json.copy().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS,true).writeValueAsString(value)); }
