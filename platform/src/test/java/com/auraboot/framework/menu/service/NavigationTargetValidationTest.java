@@ -63,16 +63,6 @@ class NavigationTargetValidationTest {
         assertFalse(RoleNavigationService.legacyAllowed(publicLeaf,java.util.Set.of(),java.util.Map.of(1L,publicLeaf),true));
     }
 
-    @org.junit.jupiter.api.Test
-    void openPlatformDefaultsDoNotFallThroughToTheImplicitMemberRole() {
-        var menu = new com.auraboot.framework.menu.entity.Menu();
-        var extension = new com.auraboot.framework.meta.entity.payload.ExtensionBean();
-        extension.setDynamicProperty("navigationDefaultPermission", "system_management");
-        menu.setExtension(extension);
-        assertFalse(RoleNavigationService.legacyAllowed(menu, java.util.Set.of(), java.util.Map.of(), false));
-        assertTrue(RoleNavigationService.legacyAllowed(menu, java.util.Set.of("system_management"), java.util.Map.of(), false));
-    }
-
     @ParameterizedTest
     @CsvSource({"external,https://example.com/docs?tab=guide", "embedded,http://localhost:8000/guide", "internal,/p/qo_quote_common?status=draft", "page,qo_quote_common_list"})
     void acceptsSupportedNavigationTargets(String kind,String target) {

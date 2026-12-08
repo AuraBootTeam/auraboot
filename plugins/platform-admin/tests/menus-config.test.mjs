@@ -211,7 +211,7 @@ test('translation administration leaves require an explicitly granted system-man
   }
 });
 
-test('Open Platform entries are assignable under System Management without granting target access', () => {
+test('Open Platform entries use the standard role menu configuration under System Management', () => {
   const directory = menus.find((menu) => menu.code === 'open_platform_entry');
   assert.equal(directory.parentCode, 'system_management');
   assert.equal(directory.type, 0);
@@ -224,7 +224,6 @@ test('Open Platform entries are assignable under System Management without grant
   for (const entry of entries) {
     assert.equal(entry.type, 1);
     assert.equal(entry.visible, true);
-    assert.equal(entry.permissionCode, undefined);
-    assert.equal(entry.extension.navigationDefaultPermission, 'system_management');
+    assert.equal(entry.permissionCode, 'system_management');
   }
 });

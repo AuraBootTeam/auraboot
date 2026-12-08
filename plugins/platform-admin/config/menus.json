@@ -156,14 +156,14 @@
     "path": "/settings/api-docs?view=applications",
     "icon": "grid",
     "type": 1,
+    "permissionCode": "system_management",
     "orderNo": 10,
     "visible": true,
     "i18nKey": "openPlatform.applications",
     "extension": {
       "platforms": [
         "web"
-      ],
-      "navigationDefaultPermission": "system_management"
+      ]
     }
   },
   {
@@ -174,14 +174,14 @@
     "path": "/settings/api-docs?view=calls",
     "icon": "list",
     "type": 1,
+    "permissionCode": "system_management",
     "orderNo": 15,
     "visible": true,
     "i18nKey": "openPlatform.callLogs",
     "extension": {
       "platforms": [
         "web"
-      ],
-      "navigationDefaultPermission": "system_management"
+      ]
     }
   },
   {
@@ -192,14 +192,14 @@
     "path": "/settings/api-docs?view=webhooks",
     "icon": "send",
     "type": 1,
+    "permissionCode": "system_management",
     "orderNo": 20,
     "visible": true,
     "i18nKey": "openPlatform.webhookDeliveries",
     "extension": {
       "platforms": [
         "web"
-      ],
-      "navigationDefaultPermission": "system_management"
+      ]
     }
   },
   {

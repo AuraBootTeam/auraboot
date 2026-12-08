@@ -35,7 +35,7 @@ public class MenuController {
     private MenuService menuService;
 
     @Autowired
-    private com.auraboot.framework.menu.service.PlatformConsoleNavigation platformConsoleNavigation;
+    private com.auraboot.framework.menu.service.PlatformManagementNavigation platformNavigation;
 
     /**
      * 获取当前用户的菜单树
@@ -48,7 +48,7 @@ public class MenuController {
             @CurrentUserId Long userId ) {
 
         List<Menu> menuTree = menuService.getUserMenuTree(userId, MetaContext.getCurrentTenantId());
-        return ApiResponse.success(platformConsoleNavigation.append(menuTree, userId, MetaContext.getCurrentTenantId()));
+        return ApiResponse.success(platformNavigation.append(menuTree, userId, MetaContext.getCurrentTenantId()));
     }
 
     /**

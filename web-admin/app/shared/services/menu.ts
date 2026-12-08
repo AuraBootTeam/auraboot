@@ -72,6 +72,33 @@ export function transformMenuForUI(menuData: MenuItem[]): any[] {
   }));
 }
 
+// The release backend still appends system links outside the role menu catalog.
+function projectWebMenus(menus: MenuItem[]): MenuItem[] {
+  const legacy = menus.find((menu) => menu.pid === 'system-nav-platform_management_navigation');
+  if (!legacy) return menus;
+
+  const roots = menus.filter((menu) => menu !== legacy);
+  const consoleMenu = legacy.children?.find((menu) => menu.pid === 'system-nav-platform_console_entry');
+  if (!consoleMenu) return roots;
+
+  const system = roots.find((menu) => menu.code === 'system_management' && menu.type === 0);
+  if (system) {
+    return roots.map((menu) =>
+      menu === system ? { ...menu, children: [...(menu.children ?? []), consoleMenu] } : menu,
+    );
+  }
+
+  return [...roots, {
+    ...legacy,
+    pid: 'system-nav-system_management',
+    code: 'system_management',
+    name: 'System Management',
+    i18nKey: 'permission.module.系统管理',
+    icon: 'tool',
+    children: [consoleMenu],
+  }];
+}
+
 // 更新 getUserMenus 函数
 export async function getUserMenus(request: Request): Promise<any[]> {
   const token = await getTokenFromRequest(request);
@@ -86,7 +113,7 @@ export async function getUserMenus(request: Request): Promise<any[]> {
     if (ResultHelper.isSuccess(result)) {
       const processedMenus = processMenuData(result.data || []);
       // 转换为前端组件期望的格式
-      return transformMenuForUI(processedMenus);
+      return transformMenuForUI(projectWebMenus(processedMenus));
     } else {
       console.error('获取用户菜单失败:', result.desc);
       return getDefaultUIMenus();

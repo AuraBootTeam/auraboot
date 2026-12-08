@@ -8,7 +8,7 @@ created: 2026-11-24
 
 **System Management → Open Platform** contains Applications, API call logs, and Webhook deliveries on the existing settings route. All three entries use the tenant navigation catalog and can be selected independently in **Roles → Visible menus**. Roles using legacy navigation default to all three entries when they have System Management permission. Existing explicit selections remain authoritative. Existing installations receive the menu declarations through the normal `platform-admin` plugin import and product menu catalog refresh.
 
-Platform Console appears under System Management only for platform administrators. Its navigation action switches to the platform space before redirecting to `/platform/plugins`, which opens the read-only kernel plugin inventory. Application membership, Webhook permissions, and backend plugin lifecycle permissions are checked separately from menu visibility.
+The Web menu loader drops the legacy Platform Management group that the raw `/api/menu/user` response still appends. It shows the backend-provided Platform Console under System Management for platform administrators. Its navigation action switches to the platform space before redirecting to `/platform/plugins`, which opens the read-only kernel plugin inventory. Application membership, Webhook permissions, and backend plugin lifecycle permissions are checked separately from menu visibility.
 
 ## Capture contract
 
@@ -42,4 +42,4 @@ Existing application installation **Operations → Call audit** rows expose inli
 
 API call logs are available at `/settings/api-docs?view=calls`, from the sidebar and from application installations. An installation link preselects the application and environment. The log table filters by request ID or API path, time range, method and status, and retrieves the next page from the existing audit API. Expanding a row reveals call metadata and the shared message viewer for runtime managers. Webhook deliveries at `view=webhooks` use the same application and environment selection and load outbound delivery data. The installation Operations panel remains available for cross-channel diagnostics.
 
-Related implementation checks are in `OpenApiHttpCaptureTest`, `OpenPlatformAuditAuthorizationTest`, `PlatformConsoleNavigationTest`, and `web-admin/tests/e2e/settings/open-platform-navigation.golden.spec.ts`. Earlier standalone-workspace browser evidence is historical, not current UI coverage. Test presence does not imply execution; exact run evidence is reported separately.
+Related implementation checks are in `OpenApiHttpCaptureTest`, `OpenPlatformAuditAuthorizationTest`, `PlatformManagementNavigationTest`, and `web-admin/tests/e2e/settings/open-platform-navigation.golden.spec.ts`. Earlier standalone-workspace browser evidence is historical, not current UI coverage. Test presence does not imply execution; exact run evidence is reported separately.

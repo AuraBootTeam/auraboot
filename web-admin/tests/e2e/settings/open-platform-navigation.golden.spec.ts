@@ -115,6 +115,11 @@ test('saves Open Platform links independently from the role menu checklist', asy
     await save([]);
     await member.page.reload();
     await expect(nav.getByRole('button', { name: '开放平台', exact: true, includeHidden: true })).toHaveCount(0);
+    const rawMenus = await member.page.request.get('/api/menu/user');
+    expect(rawMenus.ok()).toBe(true);
+    expect((await rawMenus.json()).data).toContainEqual(expect.objectContaining({
+      pid: 'system-nav-platform_management_navigation',
+    }));
   } finally {
     await member.context.close();
   }
