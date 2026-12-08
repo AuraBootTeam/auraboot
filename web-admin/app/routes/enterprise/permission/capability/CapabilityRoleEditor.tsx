@@ -7,6 +7,8 @@ import RoleObjectScopeSettings from './RoleObjectScopeSettings';
 import RoleFieldAccessGrid, { type FieldAccessChange } from './RoleFieldAccessGrid';
 import { getLocalizedText } from '~/utils/i18n';
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { Link } from 'react-router';
+import { usePermission } from '~/contexts/AuthContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { useToastContext } from '~/contexts/ToastContext';
 import type { Capability, CapabilityGroup, CapabilitySelectionPreview } from './types';
@@ -69,6 +71,7 @@ export default function CapabilityRoleEditor({
   onDraftChange,
 }: CapabilityRoleEditorProps) {
   const { t, locale } = useI18n();
+  const canManageDataPolicies = usePermission('admin_data_permission');
   const { showSuccessToast, showErrorToast } = useToastContext();
   const [grantFieldChanges, setGrantFieldChanges] = useState<GrantFieldChange[]>([]);
   const [grantFieldCandidates, setGrantFieldCandidates] = useState<
@@ -1052,6 +1055,13 @@ export default function CapabilityRoleEditor({
             />
           </div>
           <div hidden={activeSection !== 'scope'} className="space-y-4">
+            {canManageDataPolicies && (
+              <div className="flex justify-end">
+                <Link to="/p/data_permission" className="text-accent text-xs underline">
+                  {t('roleFields.managePolicies', undefined, 'Manage data permission policies')}
+                </Link>
+              </div>
+            )}
             {grantFieldChanges.length > 0 && (
               <p
                 data-testid="grant-fields-pending"

@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { filterAgentMenus } from '~/shared/services/agent-surfaces';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationCapabilitiesProvider, AgentRouteBoundary, useApplicationCapabilities } from '../ApplicationCapabilitiesContext';
 
@@ -19,6 +21,22 @@ beforeEach(() => { auth.user = { id: 'actor-a', tenantId: 'tenant-a', jwt: 'sess
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('session scoped application discovery', () => {
+  it('includes authorized AI navigation in the server render when installation is confirmed', () => {
+    function SidebarProbe() {
+      const { agent } = useApplicationCapabilities();
+      const menus = [{ name: 'AI Center', submenu: [{ path: '/aurabot/providers' }] }];
+      return <nav>{filterAgentMenus(menus, agent === 'installed').map(menu => menu.name)}</nav>;
+    }
+
+    const draw = (initialAgent: 'installed' | 'not_installed') => renderToStaticMarkup(
+      <ApplicationCapabilitiesProvider initialAgent={initialAgent}>
+        <SidebarProbe />
+      </ApplicationCapabilitiesProvider>,
+    );
+
+    expect(draw('installed')).toContain('AI Center');
+    expect(draw('not_installed')).not.toContain('AI Center');
+  });
   it('keeps ordinary content usable while discovery is pending', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise(() => {})));
     render(view());

@@ -8,7 +8,7 @@ created: 2026-11-24
 
 **System Management → Open Platform** contains Applications, API call logs, and Webhook deliveries on the existing settings route. All three entries use the tenant navigation catalog and can be selected independently in **Roles → Visible menus**. Roles using legacy navigation default to all three entries when they have System Management permission. Existing explicit selections remain authoritative. Existing installations receive the menu declarations through the normal `platform-admin` plugin import and product menu catalog refresh.
 
-The `/api/menu/user` response returns the authenticated space's menu tree. Platform administrators enter the platform space through the account menu workspace switcher. Enterprise distributions declare the kernel plugin inventory entry (`/platform/plugins`) in the platform space menu. Application membership, Webhook permissions, and backend plugin lifecycle permissions are checked separately from menu visibility.
+The Web sidebar reads the authenticated space's menu catalog from `/api/menu/user` and omits the legacy synthetic Platform Management group that the endpoint still supplies for compatibility. Platform administrators enter the platform space through the account menu workspace switcher. Enterprise distributions declare the kernel plugin inventory entry (`/platform/plugins`) in the platform space menu. Application membership, Webhook permissions, and backend plugin lifecycle permissions are checked separately from menu visibility.
 
 ## Capture contract
 

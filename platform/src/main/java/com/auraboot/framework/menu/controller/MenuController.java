@@ -34,6 +34,9 @@ public class MenuController {
     @Autowired
     private MenuService menuService;
 
+    @Autowired
+    private com.auraboot.framework.menu.service.PlatformManagementNavigation platformNavigation;
+
     /**
      * 获取当前用户的菜单树
      * 用于前端动态渲染菜单
@@ -41,8 +44,11 @@ public class MenuController {
     @GetMapping("/user")
     @ResponseBody
     @Operation(summary = "Get user menu tree", description = "Returns the sidebar menu tree for the current authenticated user based on their roles and permissions.")
-    public ApiResponse<List<Menu>> getUserMenus(@CurrentUserId Long userId) {
-        return ApiResponse.success(menuService.getUserMenuTree(userId, MetaContext.getCurrentTenantId()));
+    public ApiResponse<List<Menu>> getUserMenus(
+            @CurrentUserId Long userId ) {
+
+        List<Menu> menuTree = menuService.getUserMenuTree(userId, MetaContext.getCurrentTenantId());
+        return ApiResponse.success(platformNavigation.append(menuTree, userId, MetaContext.getCurrentTenantId()));
     }
 
     /**

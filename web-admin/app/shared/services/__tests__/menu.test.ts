@@ -56,6 +56,27 @@ describe('getUserMenus', () => {
     fetchSpy.mockRestore();
   });
 
+  it('drops the synthetic platform group and retains role-selected Open Platform links', async () => {
+    getTokenMock.mockResolvedValue('test-jwt');
+    const menu = (id: number, pid: string, path = '', children?: MenuItem[]) =>
+      makeMenu({ id, pid, name: pid, path, type: children ? 0 : 1, visible: true,
+        orderNo: id, children });
+    const configured = menu(1, 'system-management', '', [
+      menu(2, 'role-open-platform', '', [
+        menu(3, 'allowed-open-platform', '/settings/api-docs?view=applications'),
+      ]),
+    ]);
+    const synthetic = menu(4, 'system-nav-platform_management_navigation', '', [
+      menu(5, 'role-bypass', '/settings/api-docs?view=webhooks'),
+    ]);
+    fetchSpy.mockResolvedValue(new Response(JSON.stringify({
+      code: '0', data: [configured, synthetic],
+    })));
+
+    expect(await getUserMenus(new Request('http://localhost/home')))
+      .toEqual(transformMenuForUI([configured]));
+  });
+
   it('uses the SSR BFF URL and transforms active menu items', async () => {
     getTokenMock.mockResolvedValue('test-jwt');
     fetchSpy.mockResolvedValue({

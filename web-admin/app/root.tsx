@@ -33,6 +33,7 @@ import { TenantThemeProvider } from '~/contexts/TenantThemeContext';
 import { ConfirmDialogProvider } from '~/contexts/ConfirmDialogContext';
 import { getI18nData } from '~/shared/services/form';
 import { getUserMenus } from '~/shared/services/menu';
+import { discoverApplication } from '~/shared/services/application-capabilities';
 import {
   RuntimeProfileProvider,
   getRuntimeProfileFromPathname,
@@ -299,8 +300,6 @@ async function loadRoot(
     }
   }
 
-  const menus = user ? await stage('menus', () => getUserMenus(request)) : [];
-
   // Tenant guard: routes outside of auth/tenant-selection require a tenant
   if (!isPublicRoute(pathname) && pathname !== '/tenant-selection' && user && !user.tenantId) {
     return redirect('/tenant-selection');
@@ -313,6 +312,17 @@ async function loadRoot(
   }
 
   const edition = process.env.EDITION?.trim() || 'community';
+  const [menus, { agent: agentInstallation }] = await Promise.all([
+    user ? stage('menus', () => getUserMenus(request)) : [],
+    user && token && shouldBootCorePlugins(runtimeProfile)
+      ? stage('application-capabilities', () =>
+          discoverApplication(AbortSignal.any([request.signal, AbortSignal.timeout(1500)]), {
+            baseUrl: process.env.BFF_INTERNAL_URL || 'http://127.0.0.1:6443',
+            token,
+          }),
+        )
+      : { agent: 'unknown' as const },
+  ]);
   const traceCarrier: Record<string, string> = {};
   tracePropagation.inject(traceContext.active(), traceCarrier);
   const rootData: RootLoaderData = {
@@ -322,6 +332,7 @@ async function loadRoot(
     permissions,
     preferences,
     menus,
+    agentInstallation,
     i18n: i18nData,
     locale,
     initialTimezone: initialTimezone ?? undefined,
@@ -573,7 +584,7 @@ export default function App() {
                 onRejected={onRejected}
                 onError={onError}
               />
-              <ApplicationCapabilitiesProvider>
+              <ApplicationCapabilitiesProvider initialAgent={data.agentInstallation}>
                 <EntitlementProvider>
                   <CorePluginBootstrap enabled={bootCoreRuntime} />
                   <DslRegistryProvider>{sharedProviders}</DslRegistryProvider>

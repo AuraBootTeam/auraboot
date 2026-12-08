@@ -98,6 +98,8 @@ test('platform-admin exposes system preferences as a DSL form page', () => {
   assert.equal(menu.parentCode, 'system_management');
   assert.equal(menu.path, '/p/c/system_preferences_form');
   assert.equal(menu.pageKey, 'system_preferences_form');
+  assert.equal(menu['name:zh-CN'], '日期与时区');
+  assert.equal(page?.title?.['zh-CN'], menu['name:zh-CN']);
   assert.equal(menu.permissionCode, 'system_management');
   assert.equal(menu.visible, true);
   assert.ok(page, 'system_preferences_form page must exist');

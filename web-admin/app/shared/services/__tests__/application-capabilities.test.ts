@@ -8,6 +8,20 @@ describe('application installation discovery', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ schemaVersion: 1, agent: { state } }))));
     expect(await discoverApplication()).toEqual({ agent: state });
   });
+  it('discovers the installation with the current session on the server', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(
+      JSON.stringify({ schemaVersion: 1, agent: { state: 'installed' } }),
+    ));
+    vi.stubGlobal('fetch', fetcher);
+    const signal = new AbortController().signal;
+    expect(await discoverApplication(signal, {
+      baseUrl: 'http://internal.test', token: 'session',
+    })).toEqual({ agent: 'installed' });
+    const [url, options] = fetcher.mock.calls[0];
+    expect(String(url)).toBe('http://internal.test/api/application/capabilities');
+    expect(options.headers.get('Authorization')).toBe('Bearer session');
+    expect(options.signal).toBe(signal);
+  });
   it.each([401, 403, 404, 503])('retains unknown HTTP %s', async status => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status })));
     expect(await discoverApplication()).toEqual({ agent: 'unknown' });

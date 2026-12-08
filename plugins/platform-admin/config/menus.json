@@ -336,9 +336,9 @@
   {
     "code": "system_preferences",
     "parentCode": "system_management",
-    "name": "系统偏好",
-    "name:zh-CN": "系统偏好",
-    "name:en": "System Preferences",
+    "name": "日期与时区",
+    "name:zh-CN": "日期与时区",
+    "name:en": "Date and Time Zone",
     "path": "/p/c/system_preferences_form",
     "pageKey": "system_preferences_form",
     "component": null,

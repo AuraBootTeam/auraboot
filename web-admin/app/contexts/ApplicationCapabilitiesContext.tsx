@@ -9,35 +9,53 @@ interface CapabilitySnapshot { agent: AgentInstallationState; loading: boolean; 
 const Context = createContext<CapabilitySnapshot>({ agent: 'unknown', loading: true, refresh: () => {} });
 export const useApplicationCapabilities = () => useContext(Context);
 
-export function ApplicationCapabilitiesProvider({ children }: { children: ReactNode }) {
+export function ApplicationCapabilitiesProvider({
+  children,
+  initialAgent = 'unknown',
+}: { children: ReactNode; initialAgent?: AgentInstallationState }) {
   const { user, isAuthenticated } = useAuth();
   const session = `${user?.id ?? ''}:${user?.tenantId ?? ''}:${user?.jwt ?? ''}:${isAuthenticated}`;
+  const serverAgent = isAuthenticated ? initialAgent : 'unknown';
   const [revision, setRevision] = useState(0);
-  const [snapshot, setSnapshot] = useState({ session: '', agent: 'unknown' as AgentInstallationState, loading: true });
+  const [snapshot, setSnapshot] = useState<{
+    session: string;
+    serverAgent: AgentInstallationState;
+    agent: AgentInstallationState;
+    loading: boolean;
+  }>();
   const refresh = useCallback(() => setRevision(value => value + 1), []);
   useEffect(() => {
+    if (!isAuthenticated || (revision === 0 && serverAgent !== 'unknown')) return;
     let cancelled = false;
     const controller = new AbortController();
-    setSnapshot(current => ({ session, agent: current.session === session ? current.agent : 'unknown', loading: true }));
-    if (!isAuthenticated) {
-      setSnapshot({ session, agent: 'unknown', loading: false });
-      return () => controller.abort();
-    }
+    setSnapshot(current => ({
+      session,
+      serverAgent,
+      agent: current?.session === session && current.serverAgent === serverAgent
+        ? current.agent : serverAgent,
+      loading: true,
+    }));
     const timeout = setTimeout(() => controller.abort(), 5000);
     void discoverApplication(controller.signal).then(result => {
       if (cancelled) return;
-      if (!controller.signal.aborted) setSnapshot({ session, agent: result.agent, loading: false });
-      else setSnapshot(current => current.session === session ? { session, agent: 'unknown', loading: false } : current);
+      setSnapshot({
+        session,
+        serverAgent,
+        agent: controller.signal.aborted ? 'unknown' : result.agent,
+        loading: false,
+      });
     }).finally(() => clearTimeout(timeout));
     return () => { cancelled = true; clearTimeout(timeout); controller.abort(); };
-  }, [session, isAuthenticated, revision]);
+  }, [session, isAuthenticated, revision, serverAgent]);
   useEffect(() => {
     window.addEventListener('online', refresh);
     window.addEventListener('focus', refresh);
     return () => { window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); };
   }, [refresh]);
-  const current = snapshot.session === session ? snapshot : { agent: 'unknown' as const, loading: true };
-  return <Context.Provider value={{ ...current, refresh }}>{children}</Context.Provider>;
+  const current = snapshot?.session === session && snapshot.serverAgent === serverAgent
+    ? snapshot
+    : { agent: serverAgent, loading: isAuthenticated && serverAgent === 'unknown' };
+  return <Context.Provider value={{ agent: current.agent, loading: current.loading, refresh }}>{children}</Context.Provider>;
 }
 
 /** A deep link cannot mount an AI screen while installation is absent or unverified. */

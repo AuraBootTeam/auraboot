@@ -7336,6 +7336,13 @@
     "refType": "ui"
   },
   {
+    "key": "roleFields.managePolicies",
+    "zh-CN": "管理数据权限策略",
+    "en-US": "Manage data permission policies",
+    "source": "platform-admin",
+    "refType": "ui"
+  },
+  {
     "key": "roleFields.sharedPolicies",
     "zh-CN": "共享字段策略",
     "en-US": "Shared field policies",

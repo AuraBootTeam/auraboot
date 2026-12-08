@@ -131,9 +131,7 @@ test('saves Open Platform links independently from the role menu checklist', asy
     const rawMenus = await member.page.request.get('/api/menu/user');
     expect(rawMenus.ok()).toBe(true);
     const menus = (await rawMenus.json()).data;
-    expect(menus).not.toContainEqual(expect.objectContaining({
-      code: 'platform_management_navigation',
-    }));
+    await expect(nav.getByRole('button', { name: '平台管理', exact: true, includeHidden: true })).toHaveCount(0);
     expect(menus).not.toContainEqual(expect.objectContaining({
       code: 'open_platform_entry',
     }));
@@ -198,11 +196,9 @@ test('opens applications, API call logs and Webhook deliveries from System Manag
   }
 
   await switchWorkspace(String(platform!.tenantId), 'platform-space-selection.png');
-  const platformMenus = await page.request.get('/api/menu/user');
-  expect(platformMenus.ok()).toBe(true);
-  expect((await platformMenus.json()).data).not.toContainEqual(expect.objectContaining({
-    code: 'platform_management_navigation',
-  }));
+  await expect(page.getByTestId('sidebar').getByRole('button', {
+    name: '平台管理', exact: true, includeHidden: true,
+  })).toHaveCount(0);
   await switchWorkspace(businessTenantId);
 });
 
