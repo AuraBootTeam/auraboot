@@ -149,7 +149,6 @@ class InstalledIntegrationCommandFingerprintTest {
             var params = (ObjectNode) root.path("handlerParams");
             var integration = (ObjectNode) params.path("installedIntegration");
             integration.remove("bindings");
-            integration.put(InstalledIntegrationService.SINGLE_ACCOUNT_KINGDEE, true);
             if ("accept".equals(entry.getKey())) {
                 params.putObject(InstalledIntegrationService.KINGDEE_INGRESS).put("revision", 1);
             }

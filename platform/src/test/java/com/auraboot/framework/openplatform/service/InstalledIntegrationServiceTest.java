@@ -265,7 +265,6 @@ class InstalledIntegrationServiceTest {
             var params = (com.fasterxml.jackson.databind.node.ObjectNode) config.path("handlerParams");
             var installed = (com.fasterxml.jackson.databind.node.ObjectNode) params.path("installedIntegration");
             installed.remove("bindings");
-            installed.put("kingdeeSingleAccount", true);
             if (command.getCode().equals(accept)) {
                 var policy = params.putObject("kingdeeIngress");
                 policy.put("revision", 1);

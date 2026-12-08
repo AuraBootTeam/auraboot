@@ -34,8 +34,7 @@ final class InstalledIntegrationCommandFingerprint {
                 JsonNode bindings = integration.get("bindings");
                 int selected = selected(bindings, installation);
                 integration.set("bindings", json.createArrayNode().add(bindings.get(selected).deepCopy()));
-            } else if (!integration.path("bindingLookup").isObject()
-                    && !integration.path(InstalledIntegrationService.SINGLE_ACCOUNT_KINGDEE).asBoolean(false)) {
+            } else if (integration.has("bindingLookup") && !integration.path("bindingLookup").isObject()) {
                 throw invalid();
             }
             // Maps, unlike ObjectNode, honor recursive ORDER_MAP_ENTRIES_BY_KEYS in the host digest.
@@ -53,7 +52,6 @@ final class InstalledIntegrationCommandFingerprint {
             var params = (ObjectNode) root.path("handlerParams");
             params.remove(InstalledIntegrationService.KINGDEE_INGRESS);
             var integration = (ObjectNode) params.path("installedIntegration");
-            integration.remove(InstalledIntegrationService.SINGLE_ACCOUNT_KINGDEE);
             integration.set("bindings", json.valueToTree(List.of(Map.of(
                     "installationPid", binding.installationPid(), "revision", binding.bindingRevision(),
                     "parameters", binding.parameters()))));

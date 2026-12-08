@@ -26,7 +26,6 @@ public class InstalledIntegrationService {
     private static final Set<String> SINGLE_ACCOUNT_KINGDEE_SOURCES = Set.of(
             "kingdee-procurement", "kingdee-procurement-orders", "kingdee-procurement-order-changes",
             "kingdee-procurement-requisition-deletions", "kingdee-procurement-order-deletions");
-    static final String SINGLE_ACCOUNT_KINGDEE = "kingdeeSingleAccount";
     static final String KINGDEE_INGRESS = "kingdeeIngress";
 
     private final InstalledIntegrationRegistry registry;
@@ -130,7 +129,7 @@ public class InstalledIntegrationService {
         }
         long bindingRevision;
         Map<String,Object> parameters;
-        boolean kingdee = common.path(SINGLE_ACCOUNT_KINGDEE).asBoolean(false);
+        boolean kingdee = !common.has("bindings") && !common.has("bindingLookup");
         if (kingdee) {
             if (bindingLookup == null || !SINGLE_ACCOUNT_KINGDEE_SOURCES.contains(source)
                     || !"com.auraboot.quote-engine".equals(registration.providerPluginId())
@@ -543,9 +542,8 @@ public class InstalledIntegrationService {
         if(inline)return declaration.path("bindings").isArray() && declaration.path("bindings").size()<=1000;
         boolean lookup=fields.equals(Set.of("sourceCode","capability","bindingLookup")) || fields.equals(Set.of("sourceCode","capability","bindingLookup","conflictMessageKey"));
         if (lookup) return declaration.path("bindingLookup").isObject();
-        return (fields.equals(Set.of("sourceCode","capability",SINGLE_ACCOUNT_KINGDEE))
-                || fields.equals(Set.of("sourceCode","capability",SINGLE_ACCOUNT_KINGDEE,"conflictMessageKey")))
-                && declaration.path(SINGLE_ACCOUNT_KINGDEE).isBoolean() && declaration.path(SINGLE_ACCOUNT_KINGDEE).booleanValue();
+        return fields.equals(Set.of("sourceCode","capability"))
+                || fields.equals(Set.of("sourceCode","capability","conflictMessageKey"));
     }
     String hash(Object value) {
         try { return codec.sha256(json.copy().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS,true).writeValueAsString(value)); }
