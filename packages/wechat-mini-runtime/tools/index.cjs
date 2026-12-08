@@ -472,4 +472,5 @@ module.exports = {
   captureEvidence,
   readProject,
   openDevTools,
+  withImpersonatedSession: require("./impersonation.cjs").withImpersonatedSession,
 };
