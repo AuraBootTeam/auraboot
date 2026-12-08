@@ -201,7 +201,7 @@ test.describe('Tenant Switch in Avatar Menu', () => {
     // Should show user email
     await expect(dropdown.locator('text=admin@auraboot.com')).toBeVisible();
 
-    const tenantSwitches = dropdown.locator('button[data-testid^="tenant-switch-"]');
+    const tenantSwitches = dropdown.locator('button[data-space-type="business"]');
     if (accessPolicy.deploymentMode === 'single') {
       // SINGLE keeps tenant isolation internally but removes business-tenant
       // selection from the product surface. Party actors are the business context.

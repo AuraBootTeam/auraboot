@@ -89,6 +89,38 @@ describe('UserMenuWidget', () => {
     expect(screen.queryByTestId('platform-console-link')).toBeNull();
   });
 
+  it.each([
+    { tenantId: 'business', showBusiness: false },
+    { tenantId: 'platform', showBusiness: true },
+  ])('preserves platform administrator space selection in single mode from $tenantId', async ({ tenantId, showBusiness }) => {
+    rootLoaderData.value = {
+      ...authedRootData,
+      user: { ...authedRootData.user, tenantId },
+      accessPolicy: { ...authedRootData.accessPolicy, deploymentMode: 'single' },
+    };
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [
+          { tenantId: 'business', tenantName: 'Business', spaceType: 'business', roleCodes: ['tenant_admin'] },
+          { tenantId: 'platform', tenantName: 'Platform', spaceType: 'platform', roleCodes: ['platform_admin'] },
+          { tenantId: 'viewer', tenantName: 'Viewer space', spaceType: 'platform', roleCodes: ['viewer'] },
+        ],
+      }),
+    } as Response);
+    render(
+      <MemoryRouter>
+        <UserMenuWidget />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'User avatar' }));
+    await expect(screen.findByTestId('tenant-switch-platform')).resolves.toBeVisible();
+    expect(Boolean(screen.queryByTestId('tenant-switch-business'))).toBe(showBusiness);
+    expect(screen.queryByTestId('tenant-switch-viewer')).toBeNull();
+    expect(screen.queryByTestId('platform-console-link')).toBeNull();
+  });
+
   it('renders nothing for anonymous visitors', () => {
     rootLoaderData.value = { accessPolicy: {}, branding: authedRootData.branding };
 

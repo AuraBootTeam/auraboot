@@ -170,20 +170,34 @@ test('opens applications, API call logs and Webhook deliveries from System Manag
   const spaces = (await spacesResponse.json()).data as Array<{ tenantId: string; spaceType: string }>;
   const platform = spaces.find((space) => space.spaceType === 'platform');
   expect(platform).toBeDefined();
-  await page.goto('/tenant-selection');
-  const selector = page.getByTestId(`space-platform-${platform!.tenantId}`);
-  await expect(selector).toBeVisible();
-  await page.screenshot({ path: info.outputPath('platform-space-selection.png') });
-  await selector.click();
-  await expect(page).not.toHaveURL(/\/tenant-selection/);
-  const user = await page.request.get('/api/auth/me');
-  expect(user.ok()).toBe(true);
-  expect(String((await user.json()).data.user.tenantId)).toBe(String(platform!.tenantId));
+  const beforeSwitch = await page.request.get('/api/auth/me');
+  expect(beforeSwitch.ok()).toBe(true);
+  const businessTenantId = String((await beforeSwitch.json()).data.user.tenantId);
+  expect(businessTenantId).not.toBe(String(platform!.tenantId));
+
+  async function switchWorkspace(tenantId: string, screenshot?: string) {
+    await page.locator('[data-testid="user-menu"] button').first().click();
+    const selector = page.getByTestId('user-dropdown').getByTestId(`tenant-switch-${tenantId}`);
+    await expect(selector).toBeVisible();
+    if (screenshot) await page.screenshot({ path: info.outputPath(screenshot) });
+    const switched = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/_action/switch-space' && response.request().method() === 'POST',
+    );
+    await selector.click();
+    expect((await switched).status()).toBe(302);
+    await expect.poll(async () => {
+      const user = await page.request.get('/api/auth/me');
+      return String((await user.json()).data?.user?.tenantId);
+    }).toBe(tenantId);
+  }
+
+  await switchWorkspace(String(platform!.tenantId), 'platform-space-selection.png');
   const platformMenus = await page.request.get('/api/menu/user');
   expect(platformMenus.ok()).toBe(true);
   expect((await platformMenus.json()).data).not.toContainEqual(expect.objectContaining({
     code: 'platform_management_navigation',
   }));
+  await switchWorkspace(businessTenantId);
 });
 
 
