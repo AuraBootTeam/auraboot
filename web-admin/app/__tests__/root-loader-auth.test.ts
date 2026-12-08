@@ -139,6 +139,30 @@ describe('root loader authentication guard', () => {
     }
   });
 
+  it('includes the role menu and installation state together in the initial admin payload', async () => {
+    vi.stubEnv('EDITION', 'community');
+    vi.stubEnv('BFF_INTERNAL_URL', 'http://backend.test');
+    mocks.getTokenFromRequest.mockResolvedValue('session-token');
+    mocks.getUserInfo.mockResolvedValue({
+      user: { id: 'actor-1', tenantId: 'tenant-1' },
+      permissions: [],
+      preferences: null,
+    });
+    const menus = [{ name: 'AI Center', submenu: [{ path: '/aurabot/providers' }] }];
+    mocks.getUserMenus.mockResolvedValue(menus);
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      if (new URL(input).pathname === '/api/application/capabilities') {
+        return Response.json({ schemaVersion: 1, agent: { state: 'installed' } });
+      }
+      return Response.json({ data: [] });
+    }));
+
+    const { loader } = await import('~/root');
+    const data = await loader({ request: new Request('http://localhost/home') } as any);
+
+    expect(data).toMatchObject({ agentInstallation: 'installed', menus });
+  });
+
   it('redirects anonymous private routes even when route middleware is bypassed', async () => {
     mocks.getTokenFromRequest.mockResolvedValue(null);
 
