@@ -101,6 +101,19 @@ test('saves Open Platform links independently from the role menu checklist', asy
     await expect(open.locator('a[href="/settings/api-docs?view=calls"]')).toBeVisible();
     await expect(open.locator('a[href="/settings/api-docs?view=webhooks"]')).toBeVisible();
     await expect(nav.getByTestId('platform-console-link')).toHaveCount(0);
+    const selectedMenus = await member.page.request.get('/api/menu/user');
+    expect(selectedMenus.ok()).toBe(true);
+    expect((await selectedMenus.json()).data).toContainEqual(expect.objectContaining({
+      code: 'system_management',
+      children: expect.arrayContaining([expect.objectContaining({
+        code: 'open_platform_entry',
+        children: expect.arrayContaining([
+          expect.objectContaining({ code: 'open_platform_applications' }),
+          expect.objectContaining({ code: 'open_platform_call_logs' }),
+          expect.objectContaining({ code: 'open_platform_deliveries' }),
+        ]),
+      })]),
+    }));
 
     await delivery.uncheck();
     await save([applications!.pid, calls!.pid]);
@@ -117,8 +130,12 @@ test('saves Open Platform links independently from the role menu checklist', asy
     await expect(nav.getByRole('button', { name: '开放平台', exact: true, includeHidden: true })).toHaveCount(0);
     const rawMenus = await member.page.request.get('/api/menu/user');
     expect(rawMenus.ok()).toBe(true);
-    expect((await rawMenus.json()).data).toContainEqual(expect.objectContaining({
-      pid: 'system-nav-platform_management_navigation',
+    const menus = (await rawMenus.json()).data;
+    expect(menus).not.toContainEqual(expect.objectContaining({
+      code: 'platform_management_navigation',
+    }));
+    expect(menus).not.toContainEqual(expect.objectContaining({
+      code: 'open_platform_entry',
     }));
   } finally {
     await member.context.close();

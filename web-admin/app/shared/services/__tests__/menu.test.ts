@@ -94,54 +94,6 @@ describe('getUserMenus', () => {
       }),
     ]);
   });
-
-
-  it.each(['member', 'platform admin', 'platform admin without System Management'])(
-    'replaces the legacy group with the authorized catalog for a %s',
-    async (actor) => {
-      getTokenMock.mockResolvedValue('test-jwt');
-      const configured = makeMenu({
-        id: 1, pid: 'catalog-applications', code: 'open_platform_applications',
-        name: 'Applications', path: '/settings/api-docs?view=applications',
-        type: 1, visible: true, orderNo: 10,
-      });
-      const legacyOpen = makeMenu({
-        ...configured, id: 2, pid: 'system-nav-open_platform_entry', type: 0,
-        children: [{ ...configured, pid: 'system-nav-open_platform_applications' }],
-      });
-      const platformConsole = makeMenu({
-        id: 3, pid: 'system-nav-platform_console_entry', name: 'Platform Console',
-        path: '/platform/plugins', type: 1, visible: true, orderNo: 10,
-        extension: { navigationOpening: 'platform' },
-      });
-      const legacy = makeMenu({
-        id: 4, pid: 'system-nav-platform_management_navigation', name: 'Platform management',
-        path: '', type: 0, visible: true, orderNo: 10000,
-        children: actor === 'member' ? [legacyOpen] : [platformConsole, legacyOpen],
-      });
-      const system = makeMenu({
-        id: 5, pid: 'configured-system', code: 'system_management', name: 'System Management',
-        path: '', type: 0, visible: true, orderNo: 950, children: [configured],
-      });
-      const menus = actor === 'platform admin without System Management' ? [legacy] : [system, legacy];
-      fetchSpy.mockResolvedValue({
-        ok: true,
-        json: async () => ({ code: '0', data: menus }),
-      } as Response);
-
-      const result = await getUserMenus(new Request('http://127.0.0.1:5192/home'));
-      const entries = [
-        expect.objectContaining({ id: 'catalog-applications' }),
-        expect.objectContaining({ id: 'system-nav-platform_console_entry', opening: 'platform' }),
-      ];
-      const submenu = actor === 'member' ? entries.slice(0, 1)
-        : actor === 'platform admin' ? entries : entries.slice(1);
-      expect(result).toEqual([expect.objectContaining({
-        id: menus.includes(system) ? 'configured-system' : 'system-nav-system_management',
-        submenu,
-      })]);
-    },
-  );
 });
 
 // ── processMenuData ───────────────────────────────────────────────────────────
