@@ -210,3 +210,21 @@ test('translation administration leaves require an explicitly granted system-man
     assert.ok(grants.has(menu.permissionCode), 'the required permission must exist');
   }
 });
+
+test('Open Platform entries are assignable under System Management without granting target access', () => {
+  const directory = menus.find((menu) => menu.code === 'open_platform_entry');
+  assert.equal(directory.parentCode, 'system_management');
+  assert.equal(directory.type, 0);
+  const entries = menus.filter((menu) => menu.parentCode === directory.code);
+  assert.deepEqual(entries.map((menu) => menu.path), [
+    '/settings/api-docs?view=applications',
+    '/settings/api-docs?view=calls',
+    '/settings/api-docs?view=webhooks',
+  ]);
+  for (const entry of entries) {
+    assert.equal(entry.type, 1);
+    assert.equal(entry.visible, true);
+    assert.equal(entry.permissionCode, undefined);
+    assert.equal(entry.extension.navigationDefaultPermission, 'system_management');
+  }
+});

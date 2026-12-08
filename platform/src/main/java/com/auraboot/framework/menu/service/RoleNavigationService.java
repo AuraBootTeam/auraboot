@@ -204,6 +204,11 @@ public class RoleNavigationService {
      * Explicit role selections stay independent; unrelated product behavior stays unchanged.
      */
     static boolean legacyAllowed(Menu menu,Set<String> codes,Map<Long,Menu> byId,boolean inheritDirectoryPermission){
+        if (menu.getExtension() != null
+                && menu.getExtension().get("navigationDefaultPermission") instanceof String defaultPermission
+                && !codes.contains(defaultPermission)) {
+            return false;
+        }
         Menu current=menu;var visited=new HashSet<Menu>();
         while(current!=null){
             if(!visited.add(current))return false;

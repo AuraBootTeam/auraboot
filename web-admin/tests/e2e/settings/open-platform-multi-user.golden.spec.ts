@@ -170,6 +170,27 @@ test.describe.serial('Open Platform four-real-account authority', () => {
     const admin = await openPlatformSession(ACCOUNTS.admin);
     const ctx = await pwRequest.newContext();
 
+    const roleCode = `e2e_open_platform_links_${RUN_TAG}`;
+    const headers = sessionHeaders(admin);
+    const roleResponse = await ctx.post(`${WEB_BASE_URL}/api/roles`, {
+      headers,
+      data: { code: roleCode, name: roleCode, type: 'custom' },
+    });
+    expect(roleResponse.ok(), 'provision a navigation-only role for the application authority test').toBeTruthy();
+    const role = (await roleResponse.json()).data;
+    const entries = await ctx.get(`${WEB_BASE_URL}/api/navigation/roles/${role.pid}`, { headers });
+    expect(entries.ok()).toBeTruthy();
+    const selection = (await entries.json()).data;
+    const applications = selection.menus.find((menu: { name: string }) =>
+      ['应用管理', 'Applications'].includes(menu.name),
+    );
+    expect(applications).toBeDefined();
+    const assigned = await ctx.put(`${WEB_BASE_URL}/api/navigation/roles/${role.pid}`, {
+      headers,
+      data: { expectedRevision: selection.revision, selectedMenuPids: [applications.pid] },
+    });
+    expect(assigned.ok()).toBeTruthy();
+
     // Applications are persistent lifecycle records: DELETE disables them.
     // This run uses its own app card and never removes unrelated prior fixtures.
     for (const key of ['maintainer', 'viewer', 'nonmember', 'owner2'] as const) {
@@ -177,7 +198,7 @@ test.describe.serial('Open Platform four-real-account authority', () => {
       const create = await ctx.post(`${WEB_BASE_URL}/api/meta/commands/execute/admin:create_member`, {
         headers: sessionHeaders(admin),
         data: {
-          payload: { name: `OPM ${key} ${RUN_TAG}`, email: account.email, password: account.password },
+          payload: { name: `OPM ${key} ${RUN_TAG}`, email: account.email, password: account.password, roleCodes: [roleCode] },
         },
       });
       expect(create.ok(), `create_member failed for ${key}: ${create.status()} ${await create.text()}`).toBeTruthy();
