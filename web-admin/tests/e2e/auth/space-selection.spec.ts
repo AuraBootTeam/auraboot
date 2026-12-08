@@ -164,7 +164,7 @@ test.describe('Tenant Switch in Avatar Menu', () => {
     }
   });
 
-  test('avatar menu respects deployment mode and shows platform console', async ({ page }) => {
+  test('avatar menu respects deployment mode without a platform console shortcut', async ({ page }) => {
     const accessPolicyResponse = await page.request.get('/api/auth/access-policy');
     expect(accessPolicyResponse.ok()).toBeTruthy();
     const accessPolicy = (await accessPolicyResponse.json()).data as {
@@ -211,9 +211,8 @@ test.describe('Tenant Switch in Avatar Menu', () => {
       await expect(tenantSwitches.first()).toBeVisible();
     }
 
-    // Platform Console should be visible for admin user
-    const platformConsole = page.locator('[data-testid="platform-console-link"]');
-    await expect(platformConsole).toBeVisible();
+    await expect(page.getByTestId('sidebar').getByRole('link', { name: /平台控制台|Platform Console/i })).toHaveCount(0);
+    await expect(page.getByTestId('platform-console-link')).toHaveCount(0);
   });
 
   test('left sidebar account menu switches to another private school and marks it current', async ({ page }) => {

@@ -162,14 +162,28 @@ test('opens applications, API call logs and Webhook deliveries from System Manag
   await expect(page).toHaveURL(/view=webhooks/);
   await expect(page.getByRole('heading', { name: 'Webhook 投递', level: 1, exact: true })).toBeVisible();
   await expect(page.getByTestId('open-platform-call-audit')).toHaveCount(0);
-  await system.getByTestId('platform-console-link').click();
-  await expect(page).toHaveURL(/\/platform\/plugins/);
-  await expect(page.getByRole('heading', { name: '内核插件管理', exact: true })).toBeVisible();
-  for (const label of ['Overview', 'Tenants', 'Marketplace', 'Licenses', 'Cloud Config', 'Templates', 'Plugins', 'Audit Log', 'Settings'])
-    await expect(nav.getByRole('link', { name: label, exact: true })).toHaveCount(0);
-  for (const label of ['Commerce', 'Platform', 'System'])
-    await expect(nav.getByRole('button', { name: label, exact: true })).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath('platform-console.png') });
+  await expect(nav.getByRole('link', { name: '平台控制台', exact: true })).toHaveCount(0);
+  await expect(nav.getByTestId('platform-console-link')).toHaveCount(0);
+
+  const spacesResponse = await page.request.get('/api/tenant-selection/my-spaces');
+  expect(spacesResponse.ok()).toBe(true);
+  const spaces = (await spacesResponse.json()).data as Array<{ tenantId: string; spaceType: string }>;
+  const platform = spaces.find((space) => space.spaceType === 'platform');
+  expect(platform).toBeDefined();
+  await page.goto('/tenant-selection');
+  const selector = page.getByTestId(`space-platform-${platform!.tenantId}`);
+  await expect(selector).toBeVisible();
+  await page.screenshot({ path: info.outputPath('platform-space-selection.png') });
+  await selector.click();
+  await expect(page).not.toHaveURL(/\/tenant-selection/);
+  const user = await page.request.get('/api/auth/me');
+  expect(user.ok()).toBe(true);
+  expect(String((await user.json()).data.user.tenantId)).toBe(String(platform!.tenantId));
+  const platformMenus = await page.request.get('/api/menu/user');
+  expect(platformMenus.ok()).toBe(true);
+  expect((await platformMenus.json()).data).not.toContainEqual(expect.objectContaining({
+    code: 'platform_management_navigation',
+  }));
 });
 
 
