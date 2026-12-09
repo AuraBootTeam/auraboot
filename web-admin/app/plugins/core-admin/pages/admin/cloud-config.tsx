@@ -68,6 +68,8 @@ export default function CloudConfigPage() {
 
   const [activeTab, setActiveTab] = useState<ServiceType>('sms');
 
+  const managingKingdee = activeTab === 'integration';
+  const editorServiceTypes = PAGE_SERVICE_TYPES.filter((type) => managingKingdee || type.key !== 'integration');
   const filteredConfigs = configs.filter((c) => c.serviceType === activeTab);
 
   // -------------------------------------------------------------------------
@@ -91,6 +93,7 @@ export default function CloudConfigPage() {
             </div>
             <button
               onClick={handleCreate}
+              disabled={managingKingdee}
               className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
               data-testid="cloud-config-create-btn"
             >
@@ -112,6 +115,7 @@ export default function CloudConfigPage() {
                 <button
                   key={lv}
                   onClick={() => setLevel(lv)}
+                  disabled={managingKingdee && lv === 'platform'}
                   className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                     level === lv
                       ? 'bg-white text-blue-600 shadow-sm dark:bg-gray-600 dark:text-blue-400'
@@ -133,7 +137,10 @@ export default function CloudConfigPage() {
                 return (
                   <button
                     key={st.key}
-                    onClick={() => setActiveTab(st.key)}
+                    onClick={() => {
+                      setActiveTab(st.key);
+                      if (st.key === 'integration') setLevel('tenant');
+                    }}
                     className={`border-b-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
                       activeTab === st.key
                         ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400'
@@ -167,6 +174,7 @@ export default function CloudConfigPage() {
                 </p>
                 <button
                   onClick={handleCreate}
+                  disabled={managingKingdee}
                   className="mt-3 text-sm text-blue-600 hover:text-blue-700"
                 >
                   + 新建配置
@@ -197,7 +205,7 @@ export default function CloudConfigPage() {
           config={editingConfig}
           currentLevel={level}
           currentServiceType={activeTab}
-          serviceTypes={PAGE_SERVICE_TYPES}
+          serviceTypes={editorServiceTypes}
           onClose={() => setShowEditor(false)}
           onSave={handleSave}
           saveReadbackPending={saveReadbackPending}
