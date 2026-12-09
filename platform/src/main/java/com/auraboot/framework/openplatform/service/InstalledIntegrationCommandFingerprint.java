@@ -34,7 +34,7 @@ final class InstalledIntegrationCommandFingerprint {
                 JsonNode bindings = integration.get("bindings");
                 int selected = selected(bindings, installation);
                 integration.set("bindings", json.createArrayNode().add(bindings.get(selected).deepCopy()));
-            } else if (!integration.path("bindingLookup").isObject()) {
+            } else if (integration.has("bindingLookup") && !integration.path("bindingLookup").isObject()) {
                 throw invalid();
             }
             // Maps, unlike ObjectNode, honor recursive ORDER_MAP_ENTRIES_BY_KEYS in the host digest.

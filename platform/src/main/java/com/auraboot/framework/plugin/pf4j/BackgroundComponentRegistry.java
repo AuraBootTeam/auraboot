@@ -1,6 +1,9 @@
 package com.auraboot.framework.plugin.pf4j;
 
 import com.auraboot.framework.plugin.extension.BackgroundComponentExtension;
+import com.auraboot.framework.plugin.extension.BackgroundDataAccessor;
+import com.auraboot.framework.cloudconfig.service.CloudConfigService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
@@ -87,6 +90,12 @@ public class BackgroundComponentRegistry {
             }
             try {
                 beanFactory.autowireBean(component);
+                if ("com.auraboot.bom-standardization".equals(pluginId)
+                        && "com.auraboot.plugins.bom.job.MaterialSyncScheduler".equals(component.getClass().getName())) {
+                    component.setKingdeeCredentialReader(tenantId -> TenantSecretAccessorImpl.forScheduledKingdee(
+                            tenantId, beanFactory.getBean(BackgroundDataAccessor.class),
+                            beanFactory.getBean(CloudConfigService.class), beanFactory.getBean(ObjectMapper.class)));
+                }
                 Object initialized = beanFactory.initializeBean(component, name);
                 beanFactory.registerSingleton(name, initialized);
                 newlyRegistered.add(name);

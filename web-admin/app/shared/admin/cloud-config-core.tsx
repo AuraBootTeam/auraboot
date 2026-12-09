@@ -31,6 +31,7 @@ export type ServiceType =
   | 'storage'
   | 'cdn'
   | 'im'
+  | 'integration'
   | 'llm'
   | 'prompt_template';
 export type ConfigLevel = 'platform' | 'tenant';
@@ -69,6 +70,7 @@ export const SERVICE_TYPES: { key: ServiceType; label: string }[] = [
   { key: 'storage', label: '对象存储' },
   { key: 'cdn', label: 'CDN 加速' },
   { key: 'im', label: 'IM' },
+  { key: 'integration', label: '金蝶凭据' },
   { key: 'llm', label: 'AI 模型供应商' },
   { key: 'prompt_template', label: 'Prompt 模板' },
 ];
@@ -114,6 +116,7 @@ export const PROVIDERS_BY_TYPE: Record<ServiceType, string[]> = {
   storage: ['local', 's3', 'oss', 'minio'],
   cdn: ['cloudfront', 'aliyun_cdn'],
   im: ['lark', 'feishu_bot', 'dingtalk', 'wecom'],
+  integration: [],
   llm: ['anthropic', 'openai', 'deepseek', 'minimaxi', 'qianwen', 'zhipu', 'moonshot'],
   prompt_template: ['aurabot_system', 'aurabot_context', 'aurabot_tool_hint'],
 };
@@ -488,6 +491,20 @@ export function cloudProviderLabel(code: string, locale: string): string {
   return PROVIDER_LABELS[code] || code;
 }
 
+export function isKingdeeAppSecretConfig(config: CloudConfig): boolean {
+  if (config.serviceType !== 'integration' || config.configLevel !== 'tenant') return false;
+  const appSecret = safeParseJSON(config.config).appSecret;
+  return typeof appSecret === 'string' && appSecret.trim().length > 0;
+}
+
+const KINGDEE_APP_SECRET: ProviderFieldDef = {
+  key: 'appSecret',
+  label: 'New AppSecret',
+  labelZh: '新 AppSecret',
+  sensitive: true,
+  required: true,
+};
+
 export class ProviderConfigValidationError extends Error {}
 
 /** Keep form controls textual while preserving structured values in the persisted JSON. */
@@ -751,10 +768,16 @@ export function useCloudConfigs(options: { apiBase?: string; initialLevel?: Conf
         );
         return false;
       }
-      const providerConfig = serializeProviderConfig(
-        data.providerCode,
-        data.config,
-      );
+      const rotatingKingdee = data.serviceType === 'integration';
+      if (rotatingKingdee && (!editingConfig || !isKingdeeAppSecretConfig(editingConfig) ||
+        data.configLevel !== 'tenant' ||
+        editingConfig.providerCode !== data.providerCode || (data.pid && data.pid !== editingConfig.pid) ||
+        !data.config.appSecret?.trim())) {
+        return false;
+      }
+      const providerConfig = rotatingKingdee && editingConfig
+        ? { ...safeParseJSON(editingConfig.config), appSecret: data.config.appSecret }
+        : serializeProviderConfig(data.providerCode, data.config);
       const body: any = {
         configLevel: data.configLevel,
         serviceType: data.serviceType,
@@ -830,7 +853,7 @@ export function ConfigCard({
   const [expanded, setExpanded] = useState(false);
   const { locale } = useI18n();
   const parsed = safeParseJSON(config.config);
-  const fields = PROVIDER_FIELDS[config.providerCode] || [];
+  const fields = config.serviceType === 'integration' ? [] : (PROVIDER_FIELDS[config.providerCode] || []);
 
   return (
     <div
@@ -847,6 +870,7 @@ export function ConfigCard({
           {/* Enable toggle */}
           <button
             onClick={onToggle}
+            disabled={config.serviceType === 'integration'}
             className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 focus:outline-none ${
               config.enabled ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'
             }`}
@@ -886,7 +910,7 @@ export function ConfigCard({
           </button>
           <button
             onClick={onTest}
-            disabled={testing || !config.enabled || config.providerCode === 'feishu_bot'}
+            disabled={testing || !config.enabled || config.serviceType === 'integration' || config.providerCode === 'feishu_bot'}
             className="rounded p-1.5 text-gray-400 transition-colors hover:text-green-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:text-green-400"
             title={config.providerCode === 'feishu_bot' ? (locale === 'zh-CN' ? '请使用真实签名事件回调验证' : 'Verify with a real signed callback') : '测试连接'}
             data-testid={`cloud-config-test-${config.providerCode}`}
@@ -899,6 +923,7 @@ export function ConfigCard({
           </button>
           <button
             onClick={onEdit}
+            disabled={config.serviceType === 'integration' && config.configLevel !== 'tenant'}
             className="rounded p-1.5 text-gray-400 transition-colors hover:text-blue-600 dark:hover:text-blue-400"
             title="编辑"
             data-testid={`cloud-config-edit-${config.providerCode}`}
@@ -907,6 +932,7 @@ export function ConfigCard({
           </button>
           <button
             onClick={onDelete}
+            disabled={config.serviceType === 'integration'}
             className="rounded p-1.5 text-gray-400 transition-colors hover:text-red-600 dark:hover:text-red-400"
             title="删除"
             data-testid={`cloud-config-delete-${config.providerCode}`}
@@ -1004,7 +1030,7 @@ export function ConfigEditorModal({
   );
   const [providerCode, setProviderCode] = useState(config?.providerCode || '');
   const [configValues, setConfigValues] = useState<Record<string, string>>(
-    config ? providerFormValues(config.config) : {},
+    config && config.serviceType !== 'integration' ? providerFormValues(config.config) : {},
   );
   const [enabled, setEnabled] = useState(config?.enabled ?? true);
   const [priority, setPriority] = useState(config?.priority ?? 0);
@@ -1036,11 +1062,14 @@ export function ConfigEditorModal({
     }
   };
 
-  const fields = PROVIDER_FIELDS[providerCode] || [];
-  const availableProviders = PROVIDERS_BY_TYPE[serviceType] || [];
+  const rotatingKingdee = serviceType === 'integration';
+  const fields = rotatingKingdee ? [KINGDEE_APP_SECRET] : (PROVIDER_FIELDS[providerCode] || []);
+  const availableProviders = rotatingKingdee && isEdit ? [providerCode] : (PROVIDERS_BY_TYPE[serviceType] || []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (rotatingKingdee && (!isEdit || configLevel !== 'tenant')) return;
 
     // Validate required fields
     for (const f of fields) {
@@ -1255,7 +1284,7 @@ export function ConfigEditorModal({
                         required={f.required}
                         placeholder={f.placeholder || ''}
                         className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 pr-9 text-sm text-gray-900 focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-                        autoComplete="off"
+                        autoComplete={rotatingKingdee ? 'new-password' : 'off'}
                       />
                     )}
                     {f.sensitive && (
@@ -1294,6 +1323,7 @@ export function ConfigEditorModal({
               max={99}
               value={priority}
               onChange={(e) => setPriority(Number(e.target.value))}
+              disabled={rotatingKingdee}
               className="w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
             />
             <span className="ml-2 text-xs text-gray-400">
@@ -1311,6 +1341,7 @@ export function ConfigEditorModal({
               }`}
               role="switch"
               aria-checked={enabled}
+                disabled={rotatingKingdee}
             >
               <span
                 className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
@@ -1334,7 +1365,7 @@ export function ConfigEditorModal({
             </button>
             <button
               type="submit"
-              disabled={saving || !providerCode}
+              disabled={saving || !providerCode || (rotatingKingdee && !configValues.appSecret?.trim())}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               data-testid="cloud-config-save-btn"
             >

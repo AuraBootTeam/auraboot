@@ -7,6 +7,7 @@ import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.cloudconfig.dto.CloudConfigSaveRequest;
 import com.auraboot.framework.cloudconfig.mapper.CloudConfigMapper;
 import com.auraboot.framework.cloudconfig.service.CloudConfigService;
+import com.auraboot.framework.plugin.extension.BackgroundDataAccessor;
 import com.auraboot.framework.plugin.extension.TenantSecretAccessor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -17,6 +18,7 @@ import org.springframework.test.context.ActiveProfiles;
 import javax.sql.DataSource;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /** Real CloudConfig service/mapper/encryption evidence on the explicitly selected procurement database. */
 @SpringBootTest(classes=TestApplication.class, properties={
@@ -56,6 +58,34 @@ class TenantSecretAccessorRealDbIT {
         assertThrows(SecurityException.class,()->cap.readCloudSecret("integration",provider,"password"));
         MetaContext.setContext(2L,2L,"other-tenant-buyer","Other");
         assertThrows(SecurityException.class,()->cap.readCloudSecret("integration",provider,"appSecret"));
+    }
+    @Test void scheduledReaderSeesUpdatesToTheEncryptedTenantSecretWithoutCommandContext() throws Exception {
+        assertDatabase();
+        context();
+        String provider = provider();
+        save(provider, "tenant", "first-fixture-value");
+        var db = mock(BackgroundDataAccessor.class);
+        when(db.query(1L, "customer_pcba_int_kingdee_connection", Map.of("customer_pcba_kd_status", "active")))
+                .thenReturn(List.of(Map.of("customer_pcba_kd_app_secret_ref", "cloud-config:" + provider,
+                        "customer_pcba_kd_auth_type", "app-secret")));
+        var reader = TenantSecretAccessorImpl.forScheduledKingdee(1L, db, configs, json);
+        var stored = mapper.getEffectiveConfig(1L, "integration", provider);
+        MetaContext.clear();
+        assertEquals("first-fixture-value", reader.readCloudSecret("integration", provider, "appSecret"));
+
+        context();
+        var change = new CloudConfigSaveRequest();
+        change.setPid(stored.getPid());
+        change.setConfigLevel("tenant");
+        change.setServiceType("integration");
+        change.setProviderCode(provider);
+        change.setConfig("{\"appSecret\":\"rotated-fixture-value\"}");
+        change.setEnabled(true);
+        change.setPriority(1);
+        configs.saveConfig(change);
+        assertFalse(mapper.getEffectiveConfig(1L, "integration", provider).getConfig().contains("rotated-fixture-value"));
+        MetaContext.clear();
+        assertEquals("rotated-fixture-value", reader.readCloudSecret("integration", provider, "appSecret"));
     }
     @Test void actualPlatformDefaultCannotSupplyAMissingTenantSecret() throws Exception {
         assertDatabase();context();String provider=provider();save(provider,"platform","platform-fixture-secret");

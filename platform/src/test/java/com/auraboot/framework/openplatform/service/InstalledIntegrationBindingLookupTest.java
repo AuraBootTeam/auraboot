@@ -65,6 +65,24 @@ class InstalledIntegrationBindingLookupTest {
     }
     @AfterEach void clear() {MetaContext.clear();assertFalse(MachineDataAccessContext.isActive(),"Lookup decisions must not escape their lexical lifetime");}
     void denied() {assertThrows(SecurityException.class,()->lookup.resolve(principal,OWNER,spec));}
+    @Test void singleKingdeeConnectionReadsOnlyTenantScopedNonSecretFields() {
+        String model = "customer_pcba_int_kingdee_connection", status = "customer_pcba_kd_status";
+        var active = Map.<String,Object>of("pid", "customer_pcba_kd_fixture", "tenant_id", 7L, status, "active");
+        when(data.queryPage(eq(7L),eq(model),any())).thenAnswer(call -> {
+            var decision = MachineDataAccessContext.requireDecision(model);
+            assertEquals(Set.of("pid", "tenant_id", status), decision.readableFields());
+            assertEquals(Set.of("read"), decision.actions());
+            DataPageQuery query = call.getArgument(2);
+            assertEquals(Map.of(status, "active"), query.exactFilters());
+            return new DataPage(List.of(active), 1, 1, 2);
+        });
+        assertEquals("customer_pcba_kd_fixture", lookup.activeKingdeeConnection(principal));
+        doReturn(new DataPage(List.of(active, active), 2, 1, 2)).when(data).queryPage(eq(7L),eq(model),any());
+        assertThrows(SecurityException.class, () -> lookup.activeKingdeeConnection(principal));
+        MetaContext.setContext(8L, 0L, "installation:" + id(2), "Wrong tenant");
+        assertThrows(SecurityException.class, () -> lookup.activeKingdeeConnection(principal));
+    }
+
     @Test void resolvesOneExactManagedRecordWithIndependentStableBindingRevision() {
         var result=lookup.resolve(principal,OWNER,spec);assertEquals(3,result.revision());assertEquals(Map.of("workerPid",id(3)),result.parameters());
         row.put("row_version",99L);assertEquals(result,lookup.resolve(principal,OWNER,spec));

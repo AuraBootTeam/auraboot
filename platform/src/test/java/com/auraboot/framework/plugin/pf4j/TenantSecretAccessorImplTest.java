@@ -3,6 +3,7 @@ package com.auraboot.framework.plugin.pf4j;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.cloudconfig.entity.CloudConfig;
 import com.auraboot.framework.cloudconfig.service.CloudConfigService;
+import com.auraboot.framework.plugin.extension.BackgroundDataAccessor;
 import com.auraboot.framework.plugin.extension.TenantSecretAccessor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -89,5 +90,26 @@ class TenantSecretAccessorImplTest {
         when(service.getEffectiveConfig(1L,"integration","kingdee_a")).thenThrow(error);
         assertSame(error,assertThrows(IllegalStateException.class,()->cap.readCloudSecret("integration","kingdee_a","appSecret")));
         verify(service,times(1)).getEffectiveConfig(1L,"integration","kingdee_a"); verifyNoMoreInteractions(service);
+    }
+
+    @Test void scheduledCredentialFollowsOnlyTheActiveTenantConnection() {
+        var db = mock(BackgroundDataAccessor.class);
+        var service = mock(CloudConfigService.class);
+        Map<String, Object> rows = Map.of("customer_pcba_kd_status", "active");
+        String model = "customer_pcba_int_kingdee_connection";
+        when(db.query(1L, model, rows)).thenReturn(List.of(Map.of(
+                "customer_pcba_kd_app_secret_ref", "cloud-config:kingdee_a", "customer_pcba_kd_auth_type", "app-secret")));
+        when(service.getEffectiveConfig(1L, "integration", "kingdee_a"))
+                .thenReturn(config("{\"appSecret\":\"first\"}"), config("{\"appSecret\":\"second\"}"));
+        var reader = TenantSecretAccessorImpl.forScheduledKingdee(1L, db, service, new ObjectMapper());
+        assertThrows(SecurityException.class, () -> reader.readCloudSecret("integration", "other", "appSecret"));
+        assertThrows(SecurityException.class, () -> reader.readCloudSecret("integration", "kingdee_a", "password"));
+        verifyNoInteractions(service);
+        assertEquals("first", reader.readCloudSecret("integration", "kingdee_a", "appSecret"));
+        assertEquals("second", reader.readCloudSecret("integration", "kingdee_a", "appSecret"));
+        when(db.query(1L, model, rows)).thenReturn(List.of());
+        assertThrows(SecurityException.class, () -> reader.readCloudSecret("integration", "kingdee_a", "appSecret"));
+        verify(service, times(2)).getEffectiveConfig(1L, "integration", "kingdee_a");
+        verifyNoMoreInteractions(service);
     }
 }

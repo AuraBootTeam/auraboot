@@ -36,6 +36,28 @@ final class InstalledIntegrationBindingLookup {
             @Lazy BackgroundDataAccessor data) {
         this.models=models;this.metadata=metadata;this.owners=owners;this.data=data;
     }
+    String activeKingdeeConnection(MachinePrincipal principal) {
+        if (!Objects.equals(MetaContext.getCurrentTenantId(), principal.tenantId())
+                || !Objects.equals(MetaContext.getCurrentUserId(), 0L)
+                || !("installation:" + principal.installationPid()).equals(MetaContext.getCurrentUserPid())) throw denied();
+        String model = "customer_pcba_int_kingdee_connection";
+        String status = "customer_pcba_kd_status";
+        var decision = new MachineDataAccessContext.Decision(principal.tenantId(), principal.installationPid(),
+                model, Set.of("read"), Set.of("pid", "tenant_id", status), Set.of(),
+                List.of(new MachineDataAccessContext.Constraint(status, status, List.of("active"))));
+        try (var identity = MachineDataAccessContext.begin(principal);
+                var scope = MachineDataAccessContext.authorizeWithoutRequiredReferenceReads(Map.of(model, decision))) {
+            var page = data.queryPage(principal.tenantId(), model,
+                    new DataPageQuery(Map.of(status, "active"), Map.of(), List.of(), 1, 2));
+            if (page == null || page.total() != 1 || page.records().size() != 1) throw denied();
+            var row = page.records().getFirst();
+            if (!Long.toString(principal.tenantId()).equals(String.valueOf(row.get("tenant_id")))
+                    || !"active".equals(row.get(status)) || Boolean.TRUE.equals(row.get("deleted_flag"))
+                    || !(row.get("pid") instanceof String pid) || !pid.matches("[A-Za-z0-9_-]{1,100}")) throw denied();
+            return pid;
+        }
+    }
+
     Selection resolve(MachinePrincipal principal,String ownerPlugin,JsonNode spec) {
         if(principal==null || principal.tenantId()==null || principal.tenantId()<1
                 || !Objects.equals(MetaContext.getCurrentTenantId(),principal.tenantId())

@@ -23,6 +23,11 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class InstalledIntegrationService {
+    private static final Set<String> SINGLE_ACCOUNT_KINGDEE_SOURCES = Set.of(
+            "kingdee-procurement", "kingdee-procurement-orders", "kingdee-procurement-order-changes",
+            "kingdee-procurement-requisition-deletions", "kingdee-procurement-order-deletions");
+    static final String KINGDEE_INGRESS = "kingdeeIngress";
+
     private final InstalledIntegrationRegistry registry;
     private final com.auraboot.framework.plugin.pf4j.ExtensionRegistry handlers;
     private final AuraPluginManager plugins;
@@ -46,7 +51,7 @@ public class InstalledIntegrationService {
     record Resolved(Registration registration, String artifact, InstalledIntegrationBinding binding,
                     Map<String,String> configs, Map<String,Object> handlers, String bindingHash, String commandHash,
                     String legacyCommandHash, Set<String> completedCommandHashes, Set<String> completedReadPredecessorHashes,
-                    Set<Registration> completedRegistrations, String conflictMessageKey) {}
+                    Set<Registration> completedRegistrations, String conflictMessageKey, boolean kingdeeSingleAccount) {}
     public record Acceptance(String recordPid, boolean duplicate) {}
 
     public boolean registered(String source) { return registry.registration(source).isPresent(); }
@@ -124,7 +129,21 @@ public class InstalledIntegrationService {
         }
         long bindingRevision;
         Map<String,Object> parameters;
-        if(common.has("bindingLookup")) {
+        boolean kingdee = !common.has("bindings") && !common.has("bindingLookup");
+        if (kingdee) {
+            if (bindingLookup == null || !SINGLE_ACCOUNT_KINGDEE_SOURCES.contains(source)
+                    || !"com.auraboot.quote-engine".equals(registration.providerPluginId())
+                    || !"com.auraboot.quote-procurement".equals(registration.commandOwnerPluginId())
+                    || !"ownerUserPid".equals(registration.serverActorParameter())) throw denied();
+            JsonNode policy = parse(configs.get(registration.acceptCommand())).path("handlerParams").path(KINGDEE_INGRESS);
+            if (!policy.isObject() || !keys(policy).equals(Set.of("revision", "parameters"))
+                    || !policy.path("revision").isIntegralNumber() || !policy.path("revision").canConvertToLong()
+                    || policy.path("revision").asLong() < 1 || !policy.path("parameters").isObject()
+                    || policy.path("parameters").has("connectionPid")) throw denied();
+            bindingRevision = policy.path("revision").asLong();
+            parameters = json.convertValue(policy.path("parameters"), new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {});
+            parameters.put("connectionPid", bindingLookup.activeKingdeeConnection(principal));
+        } else if(common.has("bindingLookup")) {
             if(bindingLookup==null || registration.serverActorParameter()!=null)throw denied();
             var selected=bindingLookup.resolve(principal,registration.commandOwnerPluginId(),common.get("bindingLookup"));
             if(selected==null)throw denied();
@@ -200,7 +219,7 @@ public class InstalledIntegrationService {
                 previousRegistrations.stream().flatMap(previous -> java.util.stream.Stream.of(
                         commandHash(previous,configs),scopedCommandHash(previous,configs,principal.installationPid())))
                         .collect(java.util.stream.Collectors.toUnmodifiableSet()),
-                Set.copyOf(previousReadHashes),Set.copyOf(previousRegistrations),common.path("conflictMessageKey").asText(null));
+                Set.copyOf(previousReadHashes),Set.copyOf(previousRegistrations),common.path("conflictMessageKey").asText(null),kingdee);
     }
 
     public Optional<ExternalEventIngressExtension.BusinessRequest> prepareBusinessRequest(String source,Map<String,Object> input) {
@@ -345,8 +364,9 @@ public class InstalledIntegrationService {
             var r = receipts.findSnapshot(principal.tenantId(),principal.installationPid(),source,eventId);
             if (r == null) throw denied();
             Resolved resolved = resolve(principal,source,eventId,r.durableEventId());
-            if (!r.bindingSha256().equals(resolved.bindingHash()) || !commandMatches(resolved,r)
-                    || !providerMatches(resolved,r) || !validRequestPid(r.requestPid())) throw denied();
+            if (!validRequestPid(r.requestPid()) || (!completedKingdeeRead(resolved,r)
+                    && (!r.bindingSha256().equals(resolved.bindingHash()) || !commandMatches(resolved,r) || !providerMatches(resolved,r))))
+                throw denied();
             Map<String,Object> result = new LinkedHashMap<>(execute(resolved,resolved.registration().resultCommand(),Map.of("requestId",eventId),null,true));
             if (!r.requestPid().equals(result.get("recordPid"))) throw denied();
             var observation = receipts.delivery(r.tenantId(),r.durableEventId());
@@ -442,9 +462,13 @@ public class InstalledIntegrationService {
             if (replay) throw new ExternalEventIngressService.IdempotencyConflictException();
             throw denied();
         }
-        if (r == null || !r.bindingSha256().equals(resolved.bindingHash())
-                || !commandMatches(resolved,r) || !providerMatches(resolved,r)
+        if (r == null || (!completedKingdeeRead(resolved,r)
+                && (!r.bindingSha256().equals(resolved.bindingHash()) || !commandMatches(resolved,r) || !providerMatches(resolved,r)))
                 || !r.durableEventId().equals(event.eventId())) throw denied();
+    }
+    private boolean completedKingdeeRead(Resolved resolved, InstalledIntegrationReceiptMapper.Receipt receipt) {
+        // Completed events only read a PID-bound result or acknowledge a duplicate.
+        return resolved.kingdeeSingleAccount() && "completed".equals(receipt.state()) && validRequestPid(receipt.requestPid());
     }
     private boolean commandMatches(Resolved resolved, InstalledIntegrationReceiptMapper.Receipt receipt) {
         if(receipt.commandSha256().equals(resolved.commandHash())
@@ -512,7 +536,9 @@ public class InstalledIntegrationService {
         boolean inline=fields.equals(Set.of("sourceCode","capability","bindings")) || fields.equals(Set.of("sourceCode","capability","bindings","conflictMessageKey"));
         if(inline)return declaration.path("bindings").isArray() && declaration.path("bindings").size()<=1000;
         boolean lookup=fields.equals(Set.of("sourceCode","capability","bindingLookup")) || fields.equals(Set.of("sourceCode","capability","bindingLookup","conflictMessageKey"));
-        return lookup && declaration.path("bindingLookup").isObject();
+        if (lookup) return declaration.path("bindingLookup").isObject();
+        return fields.equals(Set.of("sourceCode","capability"))
+                || fields.equals(Set.of("sourceCode","capability","conflictMessageKey"));
     }
     String hash(Object value) {
         try { return codec.sha256(json.copy().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS,true).writeValueAsString(value)); }

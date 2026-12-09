@@ -13,6 +13,7 @@ import {
   PROVIDERS_BY_TYPE,
   PROVIDER_FIELDS,
   cloudProviderLabel,
+  isKingdeeAppSecretConfig,
   providerFormValues,
   serializeProviderConfig,
   useCloudConfigs,
@@ -266,5 +267,65 @@ describe('configuration API payload', () => {
     expect(http.error).toHaveBeenCalledWith(
       expect.stringContaining('真实签名事件回调'),
     );
+  });
+});
+
+describe('Kingdee credential rotation', () => {
+  const kingdee: CloudConfig = {
+    pid: 'kingdee-secret-row',
+    configLevel: 'tenant',
+    serviceType: 'integration',
+    providerCode: 'amos-existing-provider',
+    config: JSON.stringify({ appSecret: '****old', timeout: 30 }),
+    enabled: true,
+    priority: 0,
+  };
+
+  it('requires a new masked-input value for the existing provider', () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    render(<ConfigEditorModal config={kingdee} currentLevel="tenant"
+      currentServiceType="integration" onClose={vi.fn()} onSave={onSave} />);
+    const secret = screen.getByTestId('cloud-config-field-appSecret');
+    expect(secret).toHaveAttribute('type', 'password');
+    expect(secret).toHaveValue('');
+    expect(screen.getByTestId('cloud-config-provider')).toHaveValue(kingdee.providerCode);
+    expect(screen.getByTestId('cloud-config-save-btn')).toBeDisabled();
+    fireEvent.change(secret, { target: { value: 'fixture-new-app-secret' } });
+    fireEvent.click(screen.getByTestId('cloud-config-save-btn'));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+      providerCode: kingdee.providerCode,
+      config: { appSecret: 'fixture-new-app-secret' },
+    }));
+  });
+
+  it.each([
+    { providerCode: 'procurement-contract', config: JSON.stringify({ credentialSeed: 'fixture' }) },
+    { providerCode: 'kingdee-password', config: JSON.stringify({ password: '****' }) },
+  ])('does not expose or update integration configuration $providerCode', async (values) => {
+    const config = { ...kingdee, ...values };
+    expect(isKingdeeAppSecretConfig(kingdee)).toBe(true);
+    expect(isKingdeeAppSecretConfig(config)).toBe(false);
+
+    const { result } = renderHook(() => useCloudConfigs({ initialLevel: 'tenant' }));
+    act(() => result.current.handleEdit(config));
+    await act(async () => {
+      await result.current.handleSave({ ...config, config: { appSecret: 'fixture-new-app-secret' } });
+    });
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it('updates the same tenant row and preserves unrelated configuration values', async () => {
+    http.get.mockResolvedValue({ code: '0', data: [kingdee] });
+    const { result } = renderHook(() => useCloudConfigs({ initialLevel: 'tenant' }));
+    act(() => result.current.handleEdit(kingdee));
+    await act(async () => {
+      await result.current.handleSave({ ...kingdee, config: { appSecret: 'fixture-new-app-secret' } });
+    });
+    expect(http.post).toHaveBeenCalledWith('/api/admin/cloud-config', expect.objectContaining({
+      pid: kingdee.pid,
+      providerCode: kingdee.providerCode,
+      configLevel: 'tenant',
+      config: JSON.stringify({ appSecret: 'fixture-new-app-secret', timeout: 30 }),
+    }));
   });
 });
