@@ -364,8 +364,8 @@ public class InstalledIntegrationService {
             var r = receipts.findSnapshot(principal.tenantId(),principal.installationPid(),source,eventId);
             if (r == null) throw denied();
             Resolved resolved = resolve(principal,source,eventId,r.durableEventId());
-            if (!r.bindingSha256().equals(resolved.bindingHash()) || !validRequestPid(r.requestPid())
-                    || (!completedKingdeeRead(resolved,r) && (!commandMatches(resolved,r) || !providerMatches(resolved,r))))
+            if (!validRequestPid(r.requestPid()) || (!completedKingdeeRead(resolved,r)
+                    && (!r.bindingSha256().equals(resolved.bindingHash()) || !commandMatches(resolved,r) || !providerMatches(resolved,r))))
                 throw denied();
             Map<String,Object> result = new LinkedHashMap<>(execute(resolved,resolved.registration().resultCommand(),Map.of("requestId",eventId),null,true));
             if (!r.requestPid().equals(result.get("recordPid"))) throw denied();
@@ -462,8 +462,8 @@ public class InstalledIntegrationService {
             if (replay) throw new ExternalEventIngressService.IdempotencyConflictException();
             throw denied();
         }
-        if (r == null || !r.bindingSha256().equals(resolved.bindingHash())
-                || (!completedKingdeeRead(resolved,r) && (!commandMatches(resolved,r) || !providerMatches(resolved,r)))
+        if (r == null || (!completedKingdeeRead(resolved,r)
+                && (!r.bindingSha256().equals(resolved.bindingHash()) || !commandMatches(resolved,r) || !providerMatches(resolved,r)))
                 || !r.durableEventId().equals(event.eventId())) throw denied();
     }
     private boolean completedKingdeeRead(Resolved resolved, InstalledIntegrationReceiptMapper.Receipt receipt) {

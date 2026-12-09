@@ -267,7 +267,7 @@ class InstalledIntegrationServiceTest {
             installed.remove("bindings");
             if (command.getCode().equals(accept)) {
                 var policy = params.putObject("kingdeeIngress");
-                policy.put("revision", 1);
+                policy.put("revision", 2);
                 policy.putObject("parameters").put("ownerUserPid", "buyer");
             }
             command.setExecutionConfig(json.writeValueAsString(config));
