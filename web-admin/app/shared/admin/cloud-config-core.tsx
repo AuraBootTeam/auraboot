@@ -491,6 +491,12 @@ export function cloudProviderLabel(code: string, locale: string): string {
   return PROVIDER_LABELS[code] || code;
 }
 
+export function isKingdeeAppSecretConfig(config: CloudConfig): boolean {
+  if (config.serviceType !== 'integration' || config.configLevel !== 'tenant') return false;
+  const appSecret = safeParseJSON(config.config).appSecret;
+  return typeof appSecret === 'string' && appSecret.trim().length > 0;
+}
+
 const KINGDEE_APP_SECRET: ProviderFieldDef = {
   key: 'appSecret',
   label: 'New AppSecret',
@@ -763,8 +769,8 @@ export function useCloudConfigs(options: { apiBase?: string; initialLevel?: Conf
         return false;
       }
       const rotatingKingdee = data.serviceType === 'integration';
-      if (rotatingKingdee && (!editingConfig || editingConfig.configLevel !== 'tenant' ||
-        data.configLevel !== 'tenant' || editingConfig.serviceType !== 'integration' ||
+      if (rotatingKingdee && (!editingConfig || !isKingdeeAppSecretConfig(editingConfig) ||
+        data.configLevel !== 'tenant' ||
         editingConfig.providerCode !== data.providerCode || (data.pid && data.pid !== editingConfig.pid) ||
         !data.config.appSecret?.trim())) {
         return false;

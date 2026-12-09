@@ -13,6 +13,7 @@ import {
   PROVIDERS_BY_TYPE,
   PROVIDER_FIELDS,
   cloudProviderLabel,
+  isKingdeeAppSecretConfig,
   providerFormValues,
   serializeProviderConfig,
   useCloudConfigs,
@@ -295,6 +296,22 @@ describe('Kingdee credential rotation', () => {
       providerCode: kingdee.providerCode,
       config: { appSecret: 'fixture-new-app-secret' },
     }));
+  });
+
+  it.each([
+    { providerCode: 'procurement-contract', config: JSON.stringify({ credentialSeed: 'fixture' }) },
+    { providerCode: 'kingdee-password', config: JSON.stringify({ password: '****' }) },
+  ])('does not expose or update integration configuration $providerCode', async (values) => {
+    const config = { ...kingdee, ...values };
+    expect(isKingdeeAppSecretConfig(kingdee)).toBe(true);
+    expect(isKingdeeAppSecretConfig(config)).toBe(false);
+
+    const { result } = renderHook(() => useCloudConfigs({ initialLevel: 'tenant' }));
+    act(() => result.current.handleEdit(config));
+    await act(async () => {
+      await result.current.handleSave({ ...config, config: { appSecret: 'fixture-new-app-secret' } });
+    });
+    expect(http.post).not.toHaveBeenCalled();
   });
 
   it('updates the same tenant row and preserves unrelated configuration values', async () => {

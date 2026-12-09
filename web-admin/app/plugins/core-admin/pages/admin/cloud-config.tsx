@@ -13,6 +13,7 @@ import { PlusIcon, CloudIcon } from '@heroicons/react/24/outline';
 import {
   SERVICE_TYPES,
   useCloudConfigs,
+  isKingdeeAppSecretConfig,
   ConfigCard,
   ConfigEditorModal,
   type ServiceType,
@@ -70,7 +71,9 @@ export default function CloudConfigPage() {
 
   const managingKingdee = activeTab === 'integration';
   const editorServiceTypes = PAGE_SERVICE_TYPES.filter((type) => managingKingdee || type.key !== 'integration');
-  const filteredConfigs = configs.filter((c) => c.serviceType === activeTab);
+  const filteredConfigs = configs.filter((c) =>
+    managingKingdee ? isKingdeeAppSecretConfig(c) : c.serviceType === activeTab,
+  );
 
   // -------------------------------------------------------------------------
   // Render
