@@ -183,7 +183,10 @@ public class OpenPlatformManagementService {
         installation.setInstalledByPid(MetaContext.getCurrentUserPid());
         installation.setInstalledAt(now);
         installation.setUpdatedAt(now);
-        installationMapper.insert(installation);
+        if (installationMapper.insertIfEnvironmentAvailable(installation) == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This application already has an installation for the selected environment");
+        }
         request.scopes().stream().sorted().forEach(scope ->
                 scopeMapper.grant(tenantId, installation.getId(), scope, MetaContext.getCurrentUserPid()));
         return toView(tenantId, installation);

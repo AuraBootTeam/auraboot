@@ -97,7 +97,7 @@ export const ToolbarBlockRenderer: React.FC<ToolbarBlockRendererProps> = ({ bloc
     [showSuccessToast, showErrorToast, showWarningToast, showInfoToast],
   );
 
-  const { handleAction, loading } = useActionHandler({
+  const { handleAction, loading, inlineError } = useActionHandler({
     runtime,
     navigate,
     tableName,
@@ -199,6 +199,7 @@ export const ToolbarBlockRenderer: React.FC<ToolbarBlockRendererProps> = ({ bloc
         })}
         </div>
       </div>
+      {inlineError && <div role="alert" className="text-status-red mt-2 text-sm">{inlineError}</div>}
     </>
   );
 };

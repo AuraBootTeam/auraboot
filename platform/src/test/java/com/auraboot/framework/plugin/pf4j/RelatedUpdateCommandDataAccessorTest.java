@@ -105,6 +105,30 @@ class RelatedUpdateCommandDataAccessorTest {
         command(()->{bridge.update("journal","request",changes());assertThat(MetaContext.getCommandPermitScopeFor("receipt")).isEqualTo("ALL");});
         verify(data).update("journal","request",changes());assertThat(MetaContext.hasCommandPermitScope()).isFalse();
     }
+    @Test void relatedCreateChecksCallerVisibilityWithoutInheritingTheWritePermit() {
+        when(reads.getById("receipt","root")).thenReturn(Map.of("pid","root","tenant_id",1L));
+        var bridge=new RelatedUpdateCommandDataAccessor(data,1L,"receipt:submit","receipt","root","actor",handler,reads,false,true);
+        org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+        when(handler.authorizeRelatedCreate(any())).thenAnswer(call-> {
+            var context=call.<CommandHandlerExtension.RelatedCreateAuthorizationContext>getArgument(0);
+            return context.root().records().canReadInCallerScope("application", (String) context.input().get("application"));
+        });
+        when(data.getByIdForProcessing("application","mine")).thenAnswer(call-> {
+            assertThat(MetaContext.hasCommandPermitScope()).isFalse();
+            return Map.of("pid","mine","tenant_id",1L);
+        });
+        when(data.getByIdForProcessing("application","other")).thenThrow(new AccessDeniedException("other buyer"));
+
+        command(()-> {
+            assertThatThrownBy(()->bridge.create("journal",Map.of("application","other")))
+                    .isInstanceOf(AccessDeniedException.class);
+            bridge.create("journal",Map.of("application","mine"));
+            assertThat(MetaContext.getCommandPermitTargetFor("receipt")).isEqualTo("root");
+        });
+        verify(data).create("journal",Map.of("application","mine"));
+        verify(data,never()).create("journal",Map.of("application","other"));
+    }
+
     @Test void absentOriginalAuthorityNeverLoadsPrivilegedRecords() {
         var bridge=accessor();MetaContext.setContext(1L,2L,"actor","Buyer");
         assertThatThrownBy(()->bridge.update("journal","request",changes())).isInstanceOf(AccessDeniedException.class);

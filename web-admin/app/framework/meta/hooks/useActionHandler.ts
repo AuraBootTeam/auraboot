@@ -478,6 +478,7 @@ export interface UseActionHandlerResult {
   handleAction: (button: ButtonConfig, record?: Record<string, any>) => Promise<void>;
   loading: boolean;
   error: string | null;
+  inlineError: string | null;
   setError: (error: string | null) => void;
   /**
    * The live async task driving the progress modal. Non-null from the moment an
@@ -539,6 +540,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
   const [loading, setLoading] = useState(false);
   const captureTriggerFocus = useActionTriggerFocus(loading);
   const [error, setError] = useState<string | null>(null);
+  const [inlineError, setInlineError] = useState<string | null>(null);
   // Live async task backing the progress modal (running → terminal). Kept after
   // terminal so the modal can show the final summary until the host dismisses.
   // Shared via context when a provider is present (so a command dispatched from
@@ -827,6 +829,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
       try {
         setLoading(true);
         setError(null);
+        setInlineError(null);
         if (
           normalizedButton.confirmVariant !== undefined &&
           normalizedButton.confirmVariant !== 'default' &&
@@ -1558,8 +1561,12 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
         );
         const errorObject = err instanceof Error ? err : new Error(errorMessage);
         console.error(`[useActionHandler] Action execution failed (${button.code}):`, err);
-        setError(errorMessage);
-        notifyToast(errorMessage, 'error');
+        if (normalizedButton.errorFeedback === 'inline') {
+          setInlineError(errorMessage);
+        } else {
+          setError(errorMessage);
+          notifyToast(errorMessage, 'error');
+        }
         if (onError) onError(errorObject);
       } finally {
         submissionFeedback.finalize();
@@ -1591,6 +1598,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
     handleAction,
     loading,
     error,
+    inlineError,
     setError,
     activeTask,
     clearActiveTask,
