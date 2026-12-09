@@ -67,6 +67,16 @@ class OpenApiPublicationErrorHandlerTest {
                 .andExpect(jsonPath("$.message").value("One or more scopes are not published by the Open API registry"));
     }
 
+    @Test void duplicateEnvironmentIsAnApplicationManagementConflict() throws Exception {
+        String reason = "This application already has an installation for the selected environment";
+        when(management.install(eq("application"), any())).thenThrow(new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, reason));
+        http.perform(post("/api/open-platform/applications/application/installations").contentType("application/json")
+                .content("{\"environment\":\"development\",\"scopes\":[\"example.read\"]}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("409"))
+                .andExpect(jsonPath("$.message").value(reason));
+    }
+
     @Test void applicationErrorsKeepTheirOwnMalformedAndPermissionContract() throws Exception {
         http.perform(post("/api/open-platform/applications/application/installations").contentType("application/json")
                 .content("{\"rateLimitPerMinute\":\"invalid\"}"))

@@ -96,7 +96,7 @@ export const FormButtonsBlockRenderer: React.FC<FormButtonsBlockRendererProps> =
   const tableName = (schema as any).modelCode || schema.id || '';
   const dataSourceManager = runtime.getDataSourceManager();
 
-  const { handleAction } = useActionHandler({
+  const { handleAction, inlineError } = useActionHandler({
     runtime,
     navigate,
     tableName,
@@ -203,6 +203,7 @@ export const FormButtonsBlockRenderer: React.FC<FormButtonsBlockRendererProps> =
       <div className="flex justify-end space-x-3">
         {buttons.map((button) => renderButton(button))}
       </div>
+      {inlineError && <div role="alert" className="text-status-red mt-2 text-sm">{inlineError}</div>}
     </div>
   );
 };

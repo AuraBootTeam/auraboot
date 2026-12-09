@@ -3,7 +3,9 @@ package com.auraboot.framework.openplatform.mapper;
 import com.auraboot.framework.openplatform.entity.ApplicationInstallation;
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
@@ -12,6 +14,18 @@ import java.util.List;
 @Mapper
 public interface ApplicationInstallationMapper extends BaseMapper<ApplicationInstallation> {
     record ActiveIdentity(Long installationId, String applicationPid) {}
+
+    @InterceptorIgnore(tenantLine = "true")
+    @Insert("""
+            INSERT INTO ab_application_installation
+                (pid, tenant_id, application_id, environment, rate_limit_per_minute, status,
+                 installed_by_pid, installed_at, updated_at)
+            VALUES (#{pid}, #{tenantId}, #{applicationId}, #{environment}, #{rateLimitPerMinute},
+                    #{status}, #{installedByPid}, #{installedAt}, #{updatedAt})
+            ON CONFLICT ON CONSTRAINT uq_application_installation DO NOTHING
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id", keyColumn = "id")
+    int insertIfEnvironmentAvailable(ApplicationInstallation installation);
 
     @InterceptorIgnore(tenantLine = "true")
     @Select("""

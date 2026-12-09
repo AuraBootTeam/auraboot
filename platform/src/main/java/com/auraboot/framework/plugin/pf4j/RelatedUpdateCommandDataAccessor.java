@@ -3,6 +3,8 @@ package com.auraboot.framework.plugin.pf4j;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.plugin.extension.CommandHandlerExtension;
+import com.auraboot.framework.plugin.extension.DataPage;
+import com.auraboot.framework.plugin.extension.DataPageQuery;
 import com.auraboot.framework.plugin.extension.RecordReadAccessor;
 import java.math.BigDecimal;
 import java.util.Collections;
@@ -25,6 +27,7 @@ public final class RelatedUpdateCommandDataAccessor extends DynamicDataAccessorI
     private final String command, rootModel, rootPid, actor;
     private final CommandHandlerExtension handler;
     private final RecordReadAccessor reads;
+    private final RecordReadAccessor createAuthorizationReads;
     private final boolean relatedDeletes;
     private final boolean relatedCreates;
     private final boolean rootUpdates;
@@ -54,6 +57,17 @@ public final class RelatedUpdateCommandDataAccessor extends DynamicDataAccessorI
         this.actor=Objects.requireNonNull(actor);
         this.handler=Objects.requireNonNull(handler);
         this.reads=Objects.requireNonNull(reads);
+        this.createAuthorizationReads=new RecordReadAccessor() {
+            @Override public Map<String,Object> getById(String model, String id) {
+                return reads.getById(model,id);
+            }
+            @Override public DataPage queryPage(String model, DataPageQuery query) {
+                return reads.queryPage(model,query);
+            }
+            @Override public boolean canReadInCallerScope(String model, String id) {
+                return CallerScopeRecordRead.canRead(data,model,id);
+            }
+        };
         this.relatedDeletes=relatedDeletes;
         this.relatedCreates=relatedCreates;
         this.rootUpdates=rootUpdates;
@@ -65,7 +79,7 @@ public final class RelatedUpdateCommandDataAccessor extends DynamicDataAccessorI
         if(!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("Related create requires the original transaction");
         var intended=Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(input)));
-        var context=new CommandHandlerExtension.TargetAuthorizationContext(command,rootModel,rootPid,"update",tenant,actor,root,reads);
+        var context=new CommandHandlerExtension.TargetAuthorizationContext(command,rootModel,rootPid,"update",tenant,actor,root,createAuthorizationReads);
         if(!handler.authorizeRelatedCreate(new CommandHandlerExtension.RelatedCreateAuthorizationContext(context,model,intended)))
             throw new AccessDeniedException("Related create is not authorized");
         return MetaContext.runWithCommandPermitPlan("ALL",null,model,null,()->

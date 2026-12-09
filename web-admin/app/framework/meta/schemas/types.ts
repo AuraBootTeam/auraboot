@@ -691,6 +691,8 @@ export interface ButtonConfig {
   confirm?: string | LocalizedText;
   /** Explicit confirmation style; omitted follows the button danger/variant intent. */
   confirmVariant?: 'default' | 'danger';
+  /** Display rejected actions inside the button block for corrections on the same page. */
+  errorFeedback?: 'inline';
 
   // Business shortcut properties (legacy — migrate to action: ActionDef)
   /** @deprecated Use `action: { type: "command", command }` instead. */

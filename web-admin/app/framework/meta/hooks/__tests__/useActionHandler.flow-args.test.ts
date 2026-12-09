@@ -137,6 +137,30 @@ describe('useActionHandler - action.type=flow handler preserves args', () => {
 });
 
 
+describe('inline rejection feedback', () => {
+  it('shows a failed preview in place and clears it after a successful retry', async () => {
+    const executeHandler = vi.fn()
+      .mockRejectedValueOnce(new Error('Allocated quantity is insufficient'))
+      .mockResolvedValueOnce(undefined);
+    const showToast = vi.fn();
+    const runtime = makeRuntime(executeHandler);
+    const { result } = renderHook(() => useActionHandler(baseOptions(runtime, { showToast })));
+    const button: ButtonConfig = {
+      code: 'preview',
+      errorFeedback: 'inline',
+      action: { type: 'flow', handler: 'previewPlan' },
+    };
+
+    await act(() => result.current.handleAction(button));
+    expect(result.current.inlineError).toContain('Allocated quantity is insufficient');
+    expect(showToast).not.toHaveBeenCalled();
+
+    await act(() => result.current.handleAction(button));
+    expect(result.current.inlineError).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+});
+
 describe('useActionHandler flow refresh scope', () => {
   it('does not reload the parent form when a runtime flow explicitly owns refresh', async () => {
     const runtime = makeRuntime(vi.fn());
