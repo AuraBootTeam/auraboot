@@ -141,31 +141,6 @@ class InstalledIntegrationCommandFingerprintTest {
                 commands(config("own") + " {}"), "own"));
     }
 
-    @Test void singleAccountReconstructsOnlyTheMatchingLegacyAuthority() throws Exception {
-        var old = commands(config("own", "other"));
-        var current = new LinkedHashMap<String, String>();
-        for (var entry : old.entrySet()) {
-            var root = (ObjectNode) json.readTree(entry.getValue());
-            var params = (ObjectNode) root.path("handlerParams");
-            var integration = (ObjectNode) params.path("installedIntegration");
-            integration.remove("bindings");
-            if ("accept".equals(entry.getKey())) {
-                params.putObject(InstalledIntegrationService.KINGDEE_INGRESS).put("revision", 1);
-            }
-            current.put(entry.getKey(), root.toString());
-        }
-        var binding = new com.auraboot.framework.plugin.extension.integration.InstalledIntegrationBinding(
-                1L, "application", "own", "source", "external", "durable", 1, Map.of("connectionPid", "own-connection"));
-        var predecessor = InstalledIntegrationCommandFingerprint.beforeKingdeeSingleAccount(json, current, binding);
-        assertEquals(InstalledIntegrationCommandFingerprint.scoped(json, old, "own"),
-                InstalledIntegrationCommandFingerprint.scoped(json, predecessor, "own"));
-        var changed = new com.auraboot.framework.plugin.extension.integration.InstalledIntegrationBinding(
-                1L, "application", "own", "source", "external", "durable", 1, Map.of("connectionPid", "new-connection"));
-        assertNotEquals(InstalledIntegrationCommandFingerprint.scoped(json, old, "own"),
-                InstalledIntegrationCommandFingerprint.scoped(json,
-                        InstalledIntegrationCommandFingerprint.beforeKingdeeSingleAccount(json, current, changed), "own"));
-    }
-
     @Test void lookupConfigurationRemainsPinnedAndHasNoInlineLegacyAncestry() throws Exception {
         var root = (ObjectNode) json.readTree(config("own"));
         var declaration = (ObjectNode) root.at("/handlerParams/installedIntegration");

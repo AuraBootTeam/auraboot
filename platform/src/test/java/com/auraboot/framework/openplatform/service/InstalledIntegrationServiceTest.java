@@ -281,8 +281,15 @@ class InstalledIntegrationServiceTest {
         verify(executor, never()).execute(eq(accept), any());
         verify(executor, never()).execute(eq(process), any());
 
+        assertEquals("request-pid", service.result(principal, source, "evt-1").get("recordPid"));
         clearInvocations(executor);
+        stubReceipt(original);
+        assertThrows(SecurityException.class, () -> service.result(principal, source, "evt-1"));
+        verifyNoInteractions(executor);
+
+        stubReceipt(receiptWith(original, "completed", "request-pid", original.bindingSha256(), original.commandSha256()));
         when(scopes.findScopes(42L, 9L)).thenReturn(Set.of());
+        assertThrows(SecurityException.class, () -> service.result(principal, source, "evt-1"));
         assertThrows(SecurityException.class, () -> service.executeSynchronously(principal, source, event()));
         verifyNoInteractions(executor);
     }

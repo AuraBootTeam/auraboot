@@ -51,7 +51,7 @@ public class InstalledIntegrationService {
     record Resolved(Registration registration, String artifact, InstalledIntegrationBinding binding,
                     Map<String,String> configs, Map<String,Object> handlers, String bindingHash, String commandHash,
                     String legacyCommandHash, Set<String> completedCommandHashes, Set<String> completedReadPredecessorHashes,
-                    Set<Registration> completedRegistrations, String conflictMessageKey) {}
+                    Set<Registration> completedRegistrations, String conflictMessageKey, boolean kingdeeSingleAccount) {}
     public record Acceptance(String recordPid, boolean duplicate) {}
 
     public boolean registered(String source) { return registry.registration(source).isPresent(); }
@@ -214,22 +214,12 @@ public class InstalledIntegrationService {
             }
         });
 
-        if (kingdee) {
-            var previous = InstalledIntegrationCommandFingerprint.beforeKingdeeSingleAccount(json, configs, binding);
-            previousReadHashes.add(scopedCommandHash(registration, previous, principal.installationPid()));
-            previousReadHashes.add(commandHash(registration, previous));
-            for (var declaration : previousRegistrations) {
-                previousReadHashes.add(scopedCommandHash(declaration, previous, principal.installationPid()));
-                previousReadHashes.add(commandHash(declaration, previous));
-            }
-        }
-
         return new Resolved(registration, entry.getValue(), binding, Map.copyOf(configs), Map.copyOf(approvedHandlers), hash(binding),
                 scopedCommandHash(registration,configs,principal.installationPid()), commandHash(registration,configs),
                 previousRegistrations.stream().flatMap(previous -> java.util.stream.Stream.of(
                         commandHash(previous,configs),scopedCommandHash(previous,configs,principal.installationPid())))
                         .collect(java.util.stream.Collectors.toUnmodifiableSet()),
-                Set.copyOf(previousReadHashes),Set.copyOf(previousRegistrations),common.path("conflictMessageKey").asText(null));
+                Set.copyOf(previousReadHashes),Set.copyOf(previousRegistrations),common.path("conflictMessageKey").asText(null),kingdee);
     }
 
     public Optional<ExternalEventIngressExtension.BusinessRequest> prepareBusinessRequest(String source,Map<String,Object> input) {
@@ -374,8 +364,9 @@ public class InstalledIntegrationService {
             var r = receipts.findSnapshot(principal.tenantId(),principal.installationPid(),source,eventId);
             if (r == null) throw denied();
             Resolved resolved = resolve(principal,source,eventId,r.durableEventId());
-            if (!r.bindingSha256().equals(resolved.bindingHash()) || !commandMatches(resolved,r)
-                    || !providerMatches(resolved,r) || !validRequestPid(r.requestPid())) throw denied();
+            if (!r.bindingSha256().equals(resolved.bindingHash()) || !validRequestPid(r.requestPid())
+                    || (!completedKingdeeRead(resolved,r) && (!commandMatches(resolved,r) || !providerMatches(resolved,r))))
+                throw denied();
             Map<String,Object> result = new LinkedHashMap<>(execute(resolved,resolved.registration().resultCommand(),Map.of("requestId",eventId),null,true));
             if (!r.requestPid().equals(result.get("recordPid"))) throw denied();
             var observation = receipts.delivery(r.tenantId(),r.durableEventId());
@@ -472,8 +463,12 @@ public class InstalledIntegrationService {
             throw denied();
         }
         if (r == null || !r.bindingSha256().equals(resolved.bindingHash())
-                || !commandMatches(resolved,r) || !providerMatches(resolved,r)
+                || (!completedKingdeeRead(resolved,r) && (!commandMatches(resolved,r) || !providerMatches(resolved,r)))
                 || !r.durableEventId().equals(event.eventId())) throw denied();
+    }
+    private boolean completedKingdeeRead(Resolved resolved, InstalledIntegrationReceiptMapper.Receipt receipt) {
+        // Completed events only read a PID-bound result or acknowledge a duplicate.
+        return resolved.kingdeeSingleAccount() && "completed".equals(receipt.state()) && validRequestPid(receipt.requestPid());
     }
     private boolean commandMatches(Resolved resolved, InstalledIntegrationReceiptMapper.Receipt receipt) {
         if(receipt.commandSha256().equals(resolved.commandHash())

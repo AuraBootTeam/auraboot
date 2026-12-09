@@ -34,8 +34,7 @@ public class ReliableIntegrationHealth implements HealthIndicator {
         long expiredLeases = outboxEventMapper.countExpiredLeases();
         long openDeadLetters = outboxEventMapper.countOpenDeadLetters();
         long oldestAge = outboxEventMapper.oldestUndeliveredAgeSeconds();
-        Health.Builder builder = expiredLeases > 0 || openDeadLetters > 0
-                || oldestAge > BACKLOG_ALERT_SECONDS ? Health.down() : Health.up();
+        Health.Builder builder = expiredLeases > 0 || oldestAge > BACKLOG_ALERT_SECONDS ? Health.down() : Health.up();
         return builder
                 .withDetail("ready", ready)
                 .withDetail("expiredLeases", expiredLeases)

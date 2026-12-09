@@ -43,23 +43,6 @@ final class InstalledIntegrationCommandFingerprint {
         return result;
     }
 
-    /** Rebuild only the old declaration with the same effective installation parameters. */
-    static Map<String, String> beforeKingdeeSingleAccount(ObjectMapper json, Map<String, String> configs,
-            com.auraboot.framework.plugin.extension.integration.InstalledIntegrationBinding binding) {
-        var previous = new LinkedHashMap<String, String>();
-        for (var entry : configs.entrySet()) {
-            var root = object(json, entry.getValue());
-            var params = (ObjectNode) root.path("handlerParams");
-            params.remove(InstalledIntegrationService.KINGDEE_INGRESS);
-            var integration = (ObjectNode) params.path("installedIntegration");
-            integration.set("bindings", json.valueToTree(List.of(Map.of(
-                    "installationPid", binding.installationPid(), "revision", binding.bindingRevision(),
-                    "parameters", binding.parameters()))));
-            previous.put(entry.getKey(), root.toString());
-        }
-        return previous;
-    }
-
     static List<Map<String,String>> beforeProcessReadAdditions(ObjectMapper json,Map<String,String> configs,
             String processCommand,java.util.Set<String> additions,Map<String,java.util.Set<String>> fieldAdditions,
             boolean scopedSecretReadAdded) {

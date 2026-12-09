@@ -29,6 +29,19 @@ class ReliableIntegrationHealthConditionalTest {
     }
 
     @Test
+    void openDeadLettersRemainVisibleWithoutMakingTheServiceUnhealthy() {
+        var mapper = Mockito.mock(OutboxEventMapper.class);
+        Mockito.when(mapper.countOpenDeadLetters()).thenReturn(1L);
+        var health = new ReliableIntegrationHealth(mapper);
+
+        assertThat(health.health().getStatus().getCode()).isEqualTo("UP");
+        assertThat(health.health().getDetails()).containsEntry("openDeadLetters", 1L);
+
+        Mockito.when(mapper.countExpiredLeases()).thenReturn(1L);
+        assertThat(health.health().getStatus().getCode()).isEqualTo("DOWN");
+    }
+
+    @Test
     void explicitTrueStillRegistersTheIndicator() {
         runner.withPropertyValues("management.health.reliableintegration.enabled=true").run(context -> {
             assertThat(context).hasNotFailed();
