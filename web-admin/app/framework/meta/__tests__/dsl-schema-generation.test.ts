@@ -16,7 +16,7 @@ describe('DSL Generated Schema', () => {
     expect(schema.$ref).toBe('#/definitions/DslSchema');
   });
 
-  it('includes card, workspace presentation and rule types in the 65-definition combined contract', () => {
+  it('includes card, workspace presentation and rule types in the 66-definition combined contract', () => {
     expect(Object.keys(defs).sort()).toEqual([
       'ActionDef',
       'AuthoritativeSourceConfig',
@@ -24,6 +24,7 @@ describe('DSL Generated Schema', () => {
       'BlockLayoutConfig',
       'BusinessActivityDataSource',
       'BusinessActivityDetailField',
+      'BusinessActivityRecordLink',
       'BusinessActivityRecordMapping',
       'BusinessActivitySnapshotField',
       'ButtonConfig',
