@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityTimeline } from '../ActivityTimeline';
 import { DataSourceManager } from '~/framework/meta/runtime/data-pipeline/DataSourceManager';
@@ -124,6 +125,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('ActivityTimeline named business-only source', () => {
+  it('shows order deletion and a later quantity change in their own event and material group', async () => {
+    const patch = { id: 'material-42', title: 'Patch antenna' };
+    const cabinet = { id: 'material-43', title: 'Cabinet antenna' };
+    fetchResultMock.mockResolvedValue(response([
+      { ...row('deleted'), anc_action_name: 'Order changed', anc_action_at: '2026-12-05T12:40:29Z',
+        differences: [
+          { group: cabinet, label: 'Material code', before: 'ANT-43', after: '—' },
+          { group: cabinet, label: 'Source status', before: 'Active', after: 'Deleted' },
+        ] },
+      { ...row('quantity'), anc_action_name: 'Order changed', anc_action_at: '2026-12-05T12:52:32Z',
+        differences: [{ group: patch, label: 'Order quantity', before: '25', after: '15' }] },
+    ]));
+    render(<ActivityTimeline {...props} businessRecordMapping={{ ...mapping, changes: 'differences' }} runtime={runtime()} />);
+    const newer = await screen.findByTestId('activity-timeline-item-business-quantity');
+    const older = screen.getByTestId('activity-timeline-item-business-deleted');
+    expect(newer.nextElementSibling).toBe(older);
+    expect(within(newer).getByRole('heading', { name: 'Patch antenna' })).toBeVisible();
+    expect(newer.querySelector('del')).toHaveTextContent('25');
+    expect(newer.querySelector('strong')).toHaveTextContent('15');
+    expect(older.querySelectorAll('h5')).toHaveLength(1);
+    expect(within(older).getByRole('heading', { name: 'Cabinet antenna' })).toBeVisible();
+    expect(older.querySelectorAll('strong')[1]).toHaveTextContent('Deleted');
+  });
+
   it('waits for the newer same-record DMS read when its initial request is superseded', async () => {
     let first!: (value: ReturnType<typeof response>) => void;
     let second!: (value: ReturnType<typeof response>) => void;
@@ -473,4 +498,30 @@ describe('ActivityTimeline named business-only source', () => {
       'Showing 2 of 3; limit 2',
     );
   });
+});
+
+it('keeps field differences together and links only the configured historical record', async () => {
+  fetchResultMock.mockResolvedValue(response([
+    { ...row('history-1'), changes: [{ label: 'Purchase quantity', before: '20', after: '25' }], submission: 'before/after' },
+    { ...row('history-2'), changes: [], submission: '' },
+  ]));
+  render(
+    <MemoryRouter>
+      <ActivityTimeline
+        {...props}
+        runtime={runtime()}
+        previewLimit={1}
+        businessRecordMapping={{ ...mapping, changes: 'changes', linkId: 'submission' }}
+        businessRecordLink={{ label: 'View submitted lines', to: '/p/c/submissions?version={id}', permissionCode: 'read' }}
+      />
+    </MemoryRouter>,
+  );
+  const changes = await screen.findByTestId('activity-timeline-changes');
+  expect(changes).toHaveTextContent('Purchase quantity: 20 → 25');
+  expect(changes.querySelector('del')).toHaveTextContent('20');
+  expect(changes.querySelector('strong')).toHaveTextContent('25');
+  expect(screen.getByRole('link', { name: 'View submitted lines' })).toHaveAttribute('href', '/p/c/submissions?version=before%2Fafter');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more history' }));
+  expect(screen.getAllByTestId(/^activity-timeline-item-business-/)).toHaveLength(2);
+  expect(screen.getAllByRole('link')).toHaveLength(1);
 });

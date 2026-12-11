@@ -507,6 +507,9 @@
         "businessRecordMapping": {
           "$ref": "#/definitions/BusinessActivityRecordMapping"
         },
+        "businessRecordLink": {
+          "$ref": "#/definitions/BusinessActivityRecordLink"
+        },
         "businessStateDictCode": {
           "type": "string"
         },
@@ -521,6 +524,9 @@
           "items": {
             "$ref": "#/definitions/BusinessActivitySnapshotField"
           }
+        },
+        "timelinePagination": {
+          "$ref": "#/definitions/PaginationConfig"
         },
         "compact": {
           "type": "boolean"
@@ -3142,8 +3148,34 @@
         },
         "toState": {
           "type": "string"
+        },
+        "changes": {
+          "type": "string"
+        },
+        "linkId": {
+          "type": "string"
         }
       },
+      "additionalProperties": false
+    },
+    "BusinessActivityRecordLink": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "to": {
+          "type": "string"
+        },
+        "permissionCode": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "to",
+        "permissionCode"
+      ],
       "additionalProperties": false
     },
     "BusinessActivityDetailField": {

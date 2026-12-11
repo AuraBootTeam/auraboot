@@ -19,6 +19,7 @@ import {
 import type {
   BusinessActivityDataSource,
   BusinessActivityRecordMapping,
+  BusinessActivityRecordLink,
   BusinessActivityDetailField,
   BusinessActivitySnapshotField,
 } from '~/framework/meta/schemas/types';
@@ -69,6 +70,7 @@ export interface ActivityTimelineProps {
   getDictItems?: BusinessActivityDictionaryReader;
   timezone?: string;
   businessRecordMapping?: BusinessActivityRecordMapping;
+  businessRecordLink?: BusinessActivityRecordLink;
   compact?: boolean;
   previewLimit?: number;
 }
@@ -127,6 +129,7 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = (props) => {
         source={typeof props.businessDataSource === 'string' ? props.businessDataSource : undefined}
         runtime={props.runtime}
         mapping={props.businessRecordMapping}
+        recordLink={props.businessRecordLink}
         stateDictCode={props.businessStateDictCode}
         detailFields={props.businessDetailFields}
         snapshotFields={props.businessSnapshotFields}

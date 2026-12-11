@@ -212,6 +212,9 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
       : getLocalizedText(rawHelpText, context.locale || 'zh-CN', t) || undefined;
 
   const componentLower = String(componentName).toLowerCase();
+  const isInline = Boolean(field.props?.inline);
+  const isInlineSwitch = isInline && (componentLower === 'switch' || componentLower === 'smartswitch');
+  const switchOffValue = field.props?.uncheckedValue ?? false;
 
   // GAP-258: UI output adapters for pickers whose native shape does not match
   // backend field types. Backend is the source of truth (dataType:string), so we
@@ -243,6 +246,7 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
   };
 
   const adaptedValue = useMemo(() => {
+    if (isInlineSwitch) return value ?? switchOffValue;
     if (componentLower === 'smartselect' || componentLower === 'select') {
       // An absent parent value clears a controlled picker; it must not restore
       // the smart control's previously selected internal value after reset.
@@ -300,7 +304,7 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
       return componentLower === 'daterange' ? parsed ?? {} : parsed;
     }
     return value;
-  }, [componentLower, expectsJsonObjectValue, isMemberPickerMultiple, isUploadComponent, field.props?.multiple, value]);
+  }, [componentLower, expectsJsonObjectValue, isInlineSwitch, isMemberPickerMultiple, isUploadComponent, field.props?.multiple, switchOffValue, value]);
 
   const adaptedOnChange = useMemo(() => {
     if (componentLower === 'cascadeselect') {
@@ -568,6 +572,12 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
   // 处理布局
   const colSpan = field.layout?.colSpan || 6;
   const isFullWidth = colSpan >= 12;
+  const inlineLayout = isInlineSwitch
+    ? 'flex min-h-9 items-center gap-3'
+    : isInline ? 'flex flex-col gap-1 sm:flex-row sm:items-start sm:gap-3' : '';
+  const labelLayout = isInlineSwitch
+    ? 'shrink-0 whitespace-nowrap'
+    : isInline ? 'shrink-0 whitespace-nowrap pt-2' : 'mb-1';
 
   // For readOnly picker components that don't have built-in readOnly rendering,
   // display the raw value as text instead of loading the interactive component.
@@ -591,16 +601,16 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
   return (
     <>
       <div
-        className={`controlled-field-renderer ${isFullWidth ? 'col-span-full' : ''} ${field.props?.inline ? 'flex flex-col gap-1 sm:flex-row sm:items-start sm:gap-3' : ''}`}
+        className={`controlled-field-renderer ${isFullWidth ? 'col-span-full' : ''} ${inlineLayout}`}
         data-testid={`field-${field.field}`}
       >
         {resolvedLabel && (
-          <label htmlFor={field.field} className={`text-text-2 block text-sm font-medium ${field.props?.inline ? 'shrink-0 whitespace-nowrap pt-2' : 'mb-1'}`}>
+          <label htmlFor={field.field} className={`text-text-2 block text-sm font-medium ${labelLayout}`}>
             {resolvedLabel}
             {isRequired && <span className="text-status-red ml-0.5">*</span>}
           </label>
         )}
-        <div className={field.props?.inline ? 'w-full min-w-0 sm:flex-1' : undefined}>
+        <div className={isInline && !isInlineSwitch ? 'w-full min-w-0 sm:flex-1' : undefined}>
           {shouldRenderAsText ? (
             <div className="text-text py-2 text-sm">
               {safeReadOnlyDisplay}

@@ -10,6 +10,7 @@ import {
   ActivityTimeline,
   resolveBusinessActivityDataSource,
 } from '~/framework/meta/rendering/blocks/ActivityTimeline';
+import { DataSourcePagination } from '~/framework/meta/rendering/blocks/useTableBlockPagination';
 import { RecordComments } from '~/framework/meta/rendering/blocks/RecordComments';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
 import type { BlockConfig, DataSourceConfig, FieldConfig } from '~/framework/meta/schemas/types';
@@ -365,6 +366,13 @@ export function DetailBlockRenderer({
   if (block.blockType === 'activity-timeline') {
     // Activity API uses record PID, not numeric ID
     const pid = recordData?.pid || recordPid;
+    const source = resolveBusinessActivityDataSource(
+      block.businessDataSource ??
+        block.dataSource ??
+        (block.subTable && 'dataSource' in block.subTable
+          ? block.subTable.dataSource
+          : undefined),
+    );
     return (
       <section>
         {block.title && (
@@ -378,13 +386,7 @@ export function DetailBlockRenderer({
           token={token}
           locale={locale}
           t={t}
-          businessDataSource={resolveBusinessActivityDataSource(
-            block.businessDataSource ??
-              block.dataSource ??
-              (block.subTable && 'dataSource' in block.subTable
-                ? block.subTable.dataSource
-                : undefined),
-          )}
+          businessDataSource={source}
           businessOnly={block.businessOnly}
           runtime={runtime}
           getDictItems={getDictItems}
@@ -395,7 +397,16 @@ export function DetailBlockRenderer({
           compact={block.compact ?? (block as any).extension?.density === 'compact'}
           previewLimit={block.previewLimit ?? (block as any).extension?.previewLimit}
           businessRecordMapping={block.businessRecordMapping}
+          businessRecordLink={
+            block.businessRecordLink?.permissionCode &&
+            canReadBlock(block.businessRecordLink.permissionCode)
+              ? block.businessRecordLink
+              : undefined
+          }
         />
+        {runtime && typeof source === 'string' && block.timelinePagination && (
+          <DataSourcePagination runtime={runtime} source={source} config={block.timelinePagination} />
+        )}
       </section>
     );
   }
