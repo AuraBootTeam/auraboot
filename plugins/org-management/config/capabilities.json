@@ -22,6 +22,7 @@
       "model.org_position.update",
       "model.org_position.delete",
       "model.org_employee.create",
+      "model.org_employee.import",
       "model.org_employee.update",
       "model.org_employee.delete"
     ],

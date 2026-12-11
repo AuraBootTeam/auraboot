@@ -62,5 +62,11 @@
     "resource": "/enterprise/members",
     "action": "manage",
     "resourceType": "menu"
+  },
+  {
+    "code": "model.org_employee.import",
+    "name:zh-CN": "导入员工档案",
+    "name:en": "Import Employees",
+    "resourceType": "operation"
   }
 ]

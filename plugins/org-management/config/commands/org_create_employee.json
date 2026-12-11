@@ -4,6 +4,7 @@
   "displayName:en": "Create Employee",
   "description": "Create a new employee record with auto-generated code",
   "type": "create",
+  "crudDefault": true,
   "modelCode": "org_employee",
   "inputFields": [
     "org_emp_name",

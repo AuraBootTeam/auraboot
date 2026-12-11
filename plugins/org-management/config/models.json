@@ -47,6 +47,10 @@
     "modelType": "entity",
     "modelCategory": "master",
     "extension": {
+      "importPolicy": {
+        "enabled": true,
+        "modes": ["insert"]
+      },
       "icon": "User",
       "category": "organization",
       "titleField": "org_emp_name",
