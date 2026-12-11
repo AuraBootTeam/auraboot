@@ -6,6 +6,13 @@
   "description": "Employee list with status tabs and CRUD",
   "kind": "list",
   "schemaVersion": 4,
+  "extension": {
+    "import": {
+      "enabled": true,
+      "permissionCode": "model.org_employee.import",
+      "modes": ["insert"]
+    }
+  },
   "layout": {
     "type": "grid",
     "cols": 12
