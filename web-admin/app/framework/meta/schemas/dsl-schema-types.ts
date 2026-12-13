@@ -46,7 +46,7 @@ export type {
   ThemeConfig,
 } from './types';
 
-import type { BusinessActivityRecordLink, CardImageViewport, LocalizedText, BusinessActivityDataSource, BusinessActivityRecordMapping, BusinessActivityDetailField, BusinessActivitySnapshotField, LayoutConfig, BlockLayoutConfig, FieldConfig, ButtonConfig, TableConfig, PaginationConfig, ColumnConfig, ListTabConfig, DetailTabConfig, SubTableConfig, MonthlyGridConfig, DefaultSortConfig, SummaryConfig, DataSourceConfig, HandlerConfig, EventConfig, ThemeConfig, PageDataSourceConfig, PageExtensionConfig as RuntimePageExtensionConfig } from './types';
+import type { BusinessActivityRecordLink, CardImageViewport, LocalizedText, BusinessActivityDataSource, BusinessActivityRecordMapping, BusinessActivityDetailField, BusinessActivitySnapshotField, LayoutConfig, BlockLayoutConfig, FieldConfig, ButtonConfig, TableConfig, PaginationConfig, ColumnConfig, ListTabConfig, DetailTabConfig, SubTableConfig, MonthlyGridConfig, DefaultSortConfig, SummaryConfig, DataSourceConfig, HandlerConfig, EventConfig, ThemeConfig, PageDataSourceConfig, PageExtensionConfig as RuntimePageExtensionConfig, BlockConfig as RuntimeBlockConfig } from './types';
 import type { AuthoritativeSourceConfig } from './source-state';
 
 /** Serializable open extension boundary; retain the runtime's legacy any compatibility. */
@@ -55,6 +55,7 @@ export interface PageExtensionConfig {
   workspaceShell?: RuntimePageExtensionConfig['workspaceShell'];
   detailHeaderLayout?: RuntimePageExtensionConfig['detailHeaderLayout'];
   detailBodyOrder?: RuntimePageExtensionConfig['detailBodyOrder'];
+  detailWorkspaceDensity?: RuntimePageExtensionConfig['detailWorkspaceDensity'];
   compactHeaderActions?: RuntimePageExtensionConfig['compactHeaderActions'];
 }
 
@@ -63,6 +64,7 @@ export interface PageExtensionConfig {
 // ---------------------------------------------------------------------------
 
 export interface StrictBlockConfig {
+  collectionDialog?: RuntimeBlockConfig['collectionDialog'];
   props?: Record<string, unknown> & { sourceState?: AuthoritativeSourceConfig };
   id: string;
   blockType: string;

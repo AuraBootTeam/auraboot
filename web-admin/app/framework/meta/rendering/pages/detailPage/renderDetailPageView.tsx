@@ -247,6 +247,8 @@ export function renderDetailPageView({
   }
 
   const workspace = schema.extension?.presentation === 'workspace';
+  const compactWorkspaceDetail = workspace && schema.extension?.detailWorkspaceDensity === 'compact';
+  const workspaceGridGap = compactWorkspaceDetail ? 'gap-3 sm:gap-4' : 'gap-5';
   const standardDetail = !presentation && !schema.extension?.presentation;
   const cardTabs = (schema.blocks || []).some(
     (block: BlockConfig) =>
@@ -371,7 +373,7 @@ export function renderDetailPageView({
         presentation
           ? 'bg-panel min-h-0 w-full min-w-0'
           : workspace
-            ? `${workspaceShell?.useThemeTokens ? 'bg-bg' : 'bg-[#F7F7F8]'} min-h-[calc(100vh-56px)] px-6 pt-7 pb-8 lg:px-8`
+            ? `${workspaceShell?.useThemeTokens ? 'bg-bg' : 'bg-[#F7F7F8]'} min-h-[calc(100vh-56px)] pb-8 lg:px-8 ${compactWorkspaceDetail ? 'px-4 pt-5 sm:px-6 sm:pt-7' : 'px-6 pt-7'}`
             : 'bg-subtle mx-auto min-h-[calc(100vh-56px)] w-full px-4 py-6 sm:px-6 lg:px-8'
       }
       style={
@@ -389,7 +391,9 @@ export function renderDetailPageView({
         {/* Page Header with title + toolbar buttons (hidden in print) */}
         <div
           className={
-            presentation ? 'print-hide border-border mb-4 border-b pb-4' : 'print-hide pb-6'
+            presentation
+              ? 'print-hide border-border mb-4 border-b pb-4'
+              : compactWorkspaceDetail ? 'print-hide pb-3.5 sm:pb-6' : 'print-hide pb-6'
           }
           data-print="hide"
         >
@@ -668,7 +672,7 @@ export function renderDetailPageView({
                   >
                     {workspace ? (
                       <div
-                        className={`grid min-w-0 grid-cols-1 items-start gap-5 ${(activeDetailTab.tab.blocks || []).some((block) => asideBlockIds.has(block.id) && (!block.permissionCode || hasPermission(block.permissionCode))) ? 'xl:grid-cols-[minmax(0,1fr)_290px]' : ''}`}
+                        className={`grid min-w-0 grid-cols-1 items-start ${workspaceGridGap} ${(activeDetailTab.tab.blocks || []).some((block) => asideBlockIds.has(block.id) && (!block.permissionCode || hasPermission(block.permissionCode))) ? 'xl:grid-cols-[minmax(0,1fr)_290px]' : ''}`}
                         data-testid="detail-workspace-layout"
                       >
                         <div className="min-w-0 space-y-4" data-testid="detail-workspace-main">
@@ -792,7 +796,7 @@ export function renderDetailPageView({
                   />
                 ))}
               <div
-                className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]"
+                className={`grid min-w-0 grid-cols-1 items-start ${workspaceGridGap} xl:grid-cols-[minmax(0,1fr)_300px]`}
                 data-testid="detail-workspace-layout"
               >
                 <div className="min-w-0 space-y-5" data-testid="detail-workspace-main">
@@ -811,7 +815,11 @@ export function renderDetailPageView({
               </div>
             </div>
           ) : (
-            <div className={presentation || standardDetail ? 'min-w-0 space-y-4' : 'space-y-4 p-5'}>
+            <div className={
+              compactWorkspaceDetail
+                ? 'min-w-0 space-y-3 sm:space-y-4 sm:p-5'
+                : presentation || standardDetail ? 'min-w-0 space-y-4' : 'space-y-4 p-5'
+            }>
               {workspace && schema.extension?.detailBodyOrder === 'schema' ? (
                 <>
                   {persistentHeaderBlocks.length > 0 && (
@@ -823,7 +831,7 @@ export function renderDetailPageView({
                       />
                     </div>
                   )}
-                  <div className="space-y-4" data-testid="detail-schema-body">
+                  <div className={compactWorkspaceDetail ? 'space-y-3 sm:space-y-4' : 'space-y-4'} data-testid="detail-schema-body">
                     {workspaceContentBlocks.map(renderWorkspaceBlock)}
                   </div>
                 </>

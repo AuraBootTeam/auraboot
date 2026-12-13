@@ -48,6 +48,7 @@ describe('readonly command prompt snapshot', () => {
     { width: Infinity },
     { showClose: 'yes' },
     { closeOnBackdrop: 'no' },
+    { showCancel: 'no' },
     { summary: { columns: 3, fields: [] } },
     { summary: { fields: [{ field: '__proto__' }] } },
   ])('rejects invalid runtime presentation %j', (config) => {

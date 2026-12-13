@@ -12,6 +12,7 @@ export interface ResolvedPromptPresentation {
   width?: number;
   showClose?: boolean;
   closeOnBackdrop?: boolean;
+  showCancel?: boolean;
   summary?: { columns: 1 | 2; items: ResolvedPromptSummaryItem[] };
 }
 function primitive(value: unknown): string {
@@ -77,6 +78,7 @@ export function snapshotPromptPresentation(
         !Number.isFinite(presentation.width) ||
         presentation.width <= 0)) ||
     (presentation.showClose !== undefined && typeof presentation.showClose !== 'boolean') ||
+    (presentation.showCancel !== undefined && typeof presentation.showCancel !== 'boolean') ||
     (presentation.closeOnBackdrop !== undefined &&
       typeof presentation.closeOnBackdrop !== 'boolean') ||
     (presentation.waitForResult !== undefined && typeof presentation.waitForResult !== 'boolean')
@@ -102,6 +104,7 @@ export function snapshotPromptPresentation(
         : { waitForResult: presentation.waitForResult }),
       ...(presentation.width === undefined ? {} : { width: presentation.width }),
       ...(presentation.showClose === undefined ? {} : { showClose: presentation.showClose }),
+      ...(presentation.showCancel === undefined ? {} : { showCancel: presentation.showCancel }),
       ...(presentation.closeOnBackdrop === undefined
         ? {}
         : { closeOnBackdrop: presentation.closeOnBackdrop }),

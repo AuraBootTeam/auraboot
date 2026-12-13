@@ -188,6 +188,24 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
   const actionInFlight = useRef(false);
   const actionBusy = Boolean(loading) || runningAction !== null;
   const captureTriggerFocus = useActionTriggerFocus(actionBusy);
+  const collectionOpener = useRef<HTMLElement | null>(null);
+  const collectionContent = useRef<HTMLDivElement | null>(null);
+  const rememberCollectionOpener = () => {
+    if (collectionOpener.current) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !collectionContent.current?.contains(active)) {
+      collectionOpener.current = active;
+    }
+  };
+  const restoreCollectionOpener = (event: Event) => {
+    // Changing modal mode while a child form is open remounts the content.
+    if (collectionContent.current?.isConnected || hasActiveFormDialog()) return;
+    const opener = collectionOpener.current;
+    collectionOpener.current = null;
+    if (!opener?.isConnected || opener.matches(':disabled') || document.activeElement !== document.body) return;
+    event.preventDefault();
+    opener.focus();
+  };
   const actionContext = (row: any) => ({ ...runtime.getContext(), record: row, row });
   const actionAllowed = (action: ButtonConfig, row: any) => hasButtonPermissions(action, hasPermission)
     && (!action.visibleWhen || runtime.getEvaluator().evaluateCondition(action.visibleWhen, actionContext(row)));
@@ -261,6 +279,63 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
     }
   }, [formField, formRows, dataSourceState, rawData, scopeId, stateManager, rowSelection, cfg.draftRows]);
 
+  const renderCollectionDialog = (collection: React.ReactNode, showFields = true) => {
+    if (!cfg.collectionDialog) return collection;
+    const dialog = cfg.collectionDialog;
+    const compactDialogOnMobile = dialog.compactOnMobile === true;
+    const dialogContext = runtime.getContext();
+    const dialogFields = (fields: FieldConfig[], stacked = false) => (
+      <div className={`grid ${stacked ? 'grid-cols-1 gap-3' : compactDialogOnMobile ? 'grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3' : 'grid-cols-1 gap-3 sm:grid-cols-3'}`}>
+        {fields.filter(field => !field.visibleWhen || runtime.getEvaluator().evaluateCondition(field.visibleWhen, dialogContext))
+          .map((field, index) => (
+          <div key={field.field} className={compactDialogOnMobile && !stacked && index === 0 ? 'col-span-2 min-w-0 sm:col-span-1' : 'min-w-0'}>
+            <FieldRenderer
+              runtime={runtime}
+              field={{ ...field, readOnly: true }}
+              value={field.valueWhen
+                ? runtime.getEvaluator().evaluate(field.valueWhen, runtime.getContext())
+                : stateManager.getFieldValue(scopeId, field.field)}
+            />
+          </div>
+        ))}
+      </div>
+    );
+    return (
+      <Dialog open modal={!formDialogOpen} onOpenChange={open => {
+        if (!open && !hasActiveFormDialog()) void runCardAction(dialog.dismissAction, runtime.getContext().form || {}, -1);
+      }}>
+        <DialogContent
+          ref={collectionContent}
+          onOpenAutoFocus={dialog.restoreTriggerFocus ? rememberCollectionOpener : undefined}
+          onCloseAutoFocus={dialog.restoreTriggerFocus ? restoreCollectionOpener : undefined}
+          onInteractOutside={event => { if (hasActiveFormDialog()) event.preventDefault(); }}
+          onEscapeKeyDown={event => { if (hasActiveFormDialog()) event.preventDefault(); }}
+          className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-[900px] flex-col gap-0 overflow-hidden p-0"
+          closeLabel={locale.startsWith('zh') ? '关闭' : 'Close'}
+          aria-describedby={undefined}
+        >
+          <div className={`border-border border-b ${compactDialogOnMobile ? 'px-4 py-3 sm:px-6 sm:py-5' : 'px-6 py-5'}`}>
+            <DialogTitle>{getLocalizedText(dialog.title, locale, t)}</DialogTitle>
+          </div>
+          <div className={`min-h-0 overflow-y-auto ${compactDialogOnMobile ? 'px-4 py-3 sm:px-6 sm:py-5' : 'px-6 py-5'}`}>
+            {showFields && dialog.headerFields?.length ? (
+              <div className={`bg-subtle mb-4 rounded-lg ${compactDialogOnMobile ? 'p-3 sm:p-4' : 'p-4'}`}>
+                {dialogFields(dialog.headerFields)}
+              </div>
+            ) : null}
+            {collection}
+            {showFields && dialog.footerFields?.length ? (
+              <div className="bg-subtle mt-4 rounded-lg p-4">{dialogFields(dialog.footerFields, true)}</div>
+            ) : null}
+          </div>
+          <div className="border-border flex justify-end border-t px-6 py-4">
+            <ToolbarBlockRenderer block={{ id: `${block.id}-dialog-actions`, blockType: 'toolbar', buttons: dialog.buttons }} runtime={runtime} />
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  };
+
   // ── Error state ────────────────────────────────────────────────────────────
   if (dataSourceState?.error || parentState?.error) {
     const sourceError = (dataSourceState?.error || parentState?.error) as Error & {status?:unknown;statusCode?:unknown;code?:unknown};
@@ -271,27 +346,29 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
         : sourceError instanceof Error
         ? sourceError.message
         : String(sourceError);
-    return (
+    return renderCollectionDialog(
       <div
         role="alert"
         data-testid="card-grid-error"
         className="rounded-control bg-status-red-bg text-status-red border border-status-red p-3 text-sm"
       >
         {message || t('common.loadError')}
-      </div>
+      </div>,
+      false,
     );
   }
 
   // ── Loading state ──────────────────────────────────────────────────────────
   if ((dataSourceState?.loading && !dataSourceState.data)
       || (parentConfig?.dataSource && (parentState?.data == null || parentState.loading && !parentState.data))) {
-    return (
+    return renderCollectionDialog(
       <div
         data-testid="card-grid-loading"
         className="rounded-control border-border bg-panel text-text-2 border p-3 text-sm"
       >
         {t('common.loading') !== 'common.loading' ? t('common.loading') : 'Loading...'}
-      </div>
+      </div>,
+      false,
     );
   }
 
@@ -303,14 +380,15 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
         : t('common.noData') !== 'common.noData'
           ? t('common.noData')
           : 'No data';
-    return (
+    return renderCollectionDialog(
       <div
         data-testid="card-grid-empty"
         className="rounded-control border-border bg-panel text-text-2 border p-3 text-sm"
       >
         <p className="text-text font-medium">{emptyMsg}</p>
         {cfg.empty?.description && <p className="mt-1">{getLocalizedText(cfg.empty.description, locale, t)}</p>}
-      </div>
+      </div>,
+      false,
     );
   }
 
@@ -416,7 +494,7 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
             key={rowKey}
             data-testid="card-grid-card"
             style={{ scrollMarginBlockStart: 'calc(var(--workspace-header-height, 3.5rem) + 1rem)' }}
-            className={`${lineItems ? 'border-border border-b last:border-b-0 p-4' : `rounded-card ${cfg.cardEmphasisWhen && runtime.getEvaluator().evaluateCondition(cfg.cardEmphasisWhen, rowContext) ? 'border-accent' : 'border-border'} bg-panel border ${dense ? 'p-3.5' : compact ? 'p-3 shadow-sm' : 'p-4 shadow-sm'}`} flex min-w-0 flex-col ${dense ? '[&_fieldset]:mb-0 [&_label]:text-xs [&_input]:text-xs' : ''}`}
+            className={`${lineItems ? `border-border border-b last:border-b-0 ${dense ? 'px-4 py-2.5' : 'p-4'}` : `rounded-card ${cfg.cardEmphasisWhen && runtime.getEvaluator().evaluateCondition(cfg.cardEmphasisWhen, rowContext) ? 'border-accent' : 'border-border'} bg-panel border ${dense ? 'p-3.5' : compact ? 'p-3 shadow-sm' : 'p-4 shadow-sm'}`} flex min-w-0 flex-col ${dense ? '[&_fieldset]:mb-0 [&_label]:text-xs [&_input]:text-xs' : ''}`}
           >
             {selectionRule && (
               <label className="mb-3 flex items-center gap-2 text-sm">
@@ -477,7 +555,7 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
 
             {/* Description */}
             {description && (
-              <p className={`text-text-3 ${lineItems ? 'mb-3 whitespace-pre-wrap text-xs leading-5' : 'mb-2 line-clamp-2 text-xs'}`}>{description}</p>
+              <p className={`text-text-3 ${lineItems ? `whitespace-pre-wrap text-xs leading-5 ${dense ? 'mb-1' : 'mb-3'}` : 'mb-2 line-clamp-2 text-xs'}`}>{description}</p>
             )}
 
             {/* Badge */}
@@ -646,15 +724,7 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
         ))}
       </div>
     );
-    if (!cfg.collectionDialog) return collection;
-    const dialog = cfg.collectionDialog;
-    const dialogFields = (fields: FieldConfig[], stacked = false) => <div className={`grid gap-3 ${stacked ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>{fields.map(field => <div key={field.field} className="min-w-0"><FieldRenderer runtime={runtime} field={{...field, readOnly: true}} value={field.valueWhen ? runtime.getEvaluator().evaluate(field.valueWhen, runtime.getContext()) : stateManager.getFieldValue(scopeId, field.field)} /></div>)}</div>;
-    return <Dialog open modal={!formDialogOpen} onOpenChange={open => { if (!open && !hasActiveFormDialog()) void runCardAction(dialog.dismissAction, runtime.getContext().form || {}, -1); }}><DialogContent onInteractOutside={event => { if (hasActiveFormDialog()) event.preventDefault(); }} onEscapeKeyDown={event => { if (hasActiveFormDialog()) event.preventDefault(); }} className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-[900px] flex-col gap-0 overflow-hidden p-0" closeLabel={locale.startsWith('zh') ? '关闭' : 'Close'} aria-describedby={undefined}>
-      <div className="border-border border-b px-6 py-5"><DialogTitle>{getLocalizedText(dialog.title, locale, t)}</DialogTitle></div>
-      <div className="min-h-0 overflow-y-auto px-6 py-5"><div className="bg-subtle mb-4 rounded-lg p-4">{dialogFields(dialog.headerFields || [])}</div>{collection}
-        {dialog.footerFields?.length ? <div className="bg-subtle mt-4 rounded-lg p-4">{dialogFields(dialog.footerFields,true)}</div> : null}</div>
-      <div className="border-border flex justify-end border-t px-6 py-4"><ToolbarBlockRenderer block={{id: `${block.id}-dialog-actions`, blockType: 'toolbar', buttons: dialog.buttons}} runtime={runtime} /></div>
-    </DialogContent></Dialog>;
+    return renderCollectionDialog(collection);
   }
   if (tableItems) return <div data-testid="card-grid-block" className="border-border bg-panel overflow-hidden rounded-lg border">
     {block.title ? <h2 className="border-border border-b px-4 py-3 text-sm font-semibold">{getLocalizedText(block.title,locale,t)}</h2> : null}
