@@ -5,7 +5,6 @@ import com.auraboot.framework.notification.service.impl.PluginNotificationDelive
 import com.auraboot.framework.notification.wechat.WechatSubscriptionReservationProperties;
 import com.auraboot.framework.plugin.extension.DataPage;
 import com.auraboot.framework.plugin.extension.NotificationDeliveryAccessor;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -26,7 +25,6 @@ public final class RegisteredSourceWorker {
     private final NotificationDeliveryAccessor delivery;
     private final TransactionTemplate transaction;
     private final Set<String> wechatSourceTypes;
-    private final Instant sourceNotBefore;
     private final com.auraboot.framework.notification.wechat.official.WechatOfficialDelivery official;
     @Autowired
     RegisteredSourceWorker(RegisteredSourcePlanResolver planner, ImportedNotificationMetadataReader reader,
@@ -48,7 +46,6 @@ public final class RegisteredSourceWorker {
             WechatSubscriptionReservationProperties reservations,
             com.auraboot.framework.notification.wechat.official.WechatOfficialDelivery official) {
         this.official = official;
-        this.sourceNotBefore = properties.getWorker().getSourceNotBefore();
         this.planner = planner;
         this.reader = reader;
         this.delivery = delivery;
@@ -95,7 +92,7 @@ public final class RegisteredSourceWorker {
         String bindingCode = binding.code();
         return scoped(tenant,() -> transaction.execute(status -> {
             if (created && !planner.matchesCreatedSource(binding, sourcePid)) return new ProcessResult(0, List.of());
-            var plans = planner.plan(binding, sourcePid, sourceNotBefore);
+            var plans = planner.plan(binding, sourcePid);
             for (var p : plans) {
                 var result = delivery.enqueue(new NotificationDeliveryAccessor.Request(tenant, p.reference(), NotificationDeliveryAccessor.Channel.IN_APP));
                 if (result.status() == NotificationDeliveryAccessor.Status.BLOCKED) throw new IllegalStateException("NOTIFICATION_SOURCE_DELIVERY_BLOCKED");

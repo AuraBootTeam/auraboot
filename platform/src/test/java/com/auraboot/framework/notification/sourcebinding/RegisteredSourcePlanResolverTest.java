@@ -541,28 +541,6 @@ class RegisteredSourcePlanResolverTest {
     }
 
     @Test
-    void workerSkipsSourcesBeforeCutoverAndProcessesSourcesAtTheBoundary() {
-        var delivery = mock(NotificationDeliveryAccessor.class);
-        var tx = mock(PlatformTransactionManager.class);
-        when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        var properties = new HostSourceBindingProperties();
-        properties.getWorker().setSourceNotBefore(Instant.parse("2026-10-13T01:00:01Z"));
-        var reservations = new com.auraboot.framework.notification.wechat.WechatSubscriptionReservationProperties();
-        var worker = new RegisteredSourceWorker(f.resolver, f, delivery, tx, properties, reservations);
-
-        assertThat(worker.process(1, "notice", "src")).isZero();
-        assertThat(worker.processCreated(f.binding, "src").processedPlans()).isZero();
-        verifyNoInteractions(delivery);
-
-        properties.getWorker().setSourceNotBefore(Instant.parse("2026-10-13T01:00:00Z"));
-        worker = new RegisteredSourceWorker(f.resolver, f, delivery, tx, properties, reservations);
-        when(delivery.enqueue(any())).thenReturn(new NotificationDeliveryAccessor.Result(
-                NotificationDeliveryAccessor.Status.QUEUED, null, "k"));
-        assertThat(worker.process(1, "notice", "src")).isEqualTo(2);
-        verify(delivery, org.mockito.Mockito.times(2)).enqueue(any());
-    }
-
-    @Test
     void workerExplicitWechatOptInQueuesBothChannelsForTheSameAuthorizedUsers() {
         var delivery = mock(NotificationDeliveryAccessor.class);
         var tx = mock(PlatformTransactionManager.class);
@@ -712,8 +690,9 @@ class RegisteredSourcePlanResolverTest {
         f.reapprove();
         assertThat(f.resolver.plan(f.binding, "src")).hasSize(2);
     }
-    @Test
-    void approvedOrderDisplayEnumIsExcludedFromReminderAuthorization() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"enum", "string"})
+    void approvedDisplayFieldIsExcludedFromReminderAuthorization(String type) {
         var graph = f.graphs.get("target");
         var fields = (com.fasterxml.jackson.databind.node.ArrayNode) graph.path("fields");
         var bindings = (com.fasterxml.jackson.databind.node.ArrayNode) graph.path("bindings");
@@ -723,7 +702,7 @@ class RegisteredSourcePlanResolverTest {
                 "computeDependencies", List.of("state"), "filterable", true));
         var system = SourceBindingCanonical.tree(Map.of("systemManaged", true));
         var display = (com.fasterxml.jackson.databind.node.ObjectNode) fields.get(0).deepCopy();
-        display.put("id", 999).put("pid", "display-field").put("code", "fulfillment_bucket").put("data_type", "enum");
+        display.put("id", 999).put("pid", "display-field").put("code", "fulfillment_bucket").put("data_type", type);
         display.set("feature", computed);
         display.set("extension", system);
         fields.add(display);
@@ -738,10 +717,10 @@ class RegisteredSourcePlanResolverTest {
         f.reapprove();
         assertThat(f.resolver.plan(f.binding, "src")).hasSize(2);
 
-        // Reapproval cannot promote a computed enum to a recipient or target predicate.
+        // Reapproval cannot promote a computed field to a recipient or target predicate.
         var state = (com.fasterxml.jackson.databind.node.ObjectNode) fields.get(1);
         assertThat(state.path("code").asText()).isEqualTo("state");
-        state.put("data_type", "enum");
+        state.put("data_type", type);
         state.set("feature", computed);
         state.set("extension", system);
         f.reapprove();

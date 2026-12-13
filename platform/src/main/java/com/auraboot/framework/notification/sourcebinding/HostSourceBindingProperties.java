@@ -1,6 +1,5 @@
 package com.auraboot.framework.notification.sourcebinding;
 
-import java.time.Instant;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
@@ -23,15 +22,6 @@ public class HostSourceBindingProperties {
         private boolean enabled;
         private boolean wechatSubscriptionEnabled;
         private Long pollIntervalMs;
-        private Instant sourceNotBefore;
-
-        public Instant getSourceNotBefore() {
-            return sourceNotBefore;
-        }
-
-        public void setSourceNotBefore(Instant sourceNotBefore) {
-            this.sourceNotBefore = sourceNotBefore;
-        }
         private Integer maxSourcesPerBinding;
         private Integer maxBindings;
 
