@@ -86,8 +86,14 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
     }
 
     List<Plan> plan(SourceBindingTypes.Binding b, String sourcePid) {
+        return plan(b, sourcePid, null);
+    }
+
+    List<Plan> plan(SourceBindingTypes.Binding b, String sourcePid, Instant sourceNotBefore) {
         validate(b);
         Map<String, Object> source = record(b, b.source().entity(), sourcePid);
+        Instant occurred = instant(source.get(b.source().occurredAtField()));
+        if (sourceNotBefore != null && occurred.isBefore(sourceNotBefore)) return List.of();
         String owner = string(source, b.source().ownerField());
         SourceBindingTypes.require(bindings(b.tenantId()).stream().filter(other -> other.source().entity().modelCode().equals(b.source().entity().modelCode()) && matches(source, other.source().entity().equals())).count() == 1);
         Map<String, Object> ownerRow = record(b, b.owner(), owner);
@@ -98,7 +104,6 @@ public final class RegisteredSourcePlanResolver implements NotificationDeliveryP
             SourceBindingTypes.require(owner.equals(string(row, b.source().targets().ownerField())));
             targets.add(row);
         }
-        Instant occurred = instant(source.get(b.source().occurredAtField()));
         JsonNode rule = reader.rule(b.tenantId(), b.ruleId());
         checkRule(b, rule);
         JsonNode template = reader.template(b.tenantId(), b.templateCode());

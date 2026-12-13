@@ -541,6 +541,28 @@ class RegisteredSourcePlanResolverTest {
     }
 
     @Test
+    void workerSkipsSourcesBeforeCutoverAndProcessesSourcesAtTheBoundary() {
+        var delivery = mock(NotificationDeliveryAccessor.class);
+        var tx = mock(PlatformTransactionManager.class);
+        when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        var properties = new HostSourceBindingProperties();
+        properties.getWorker().setSourceNotBefore(Instant.parse("2026-10-13T01:00:01Z"));
+        var reservations = new com.auraboot.framework.notification.wechat.WechatSubscriptionReservationProperties();
+        var worker = new RegisteredSourceWorker(f.resolver, f, delivery, tx, properties, reservations);
+
+        assertThat(worker.process(1, "notice", "src")).isZero();
+        assertThat(worker.processCreated(f.binding, "src").processedPlans()).isZero();
+        verifyNoInteractions(delivery);
+
+        properties.getWorker().setSourceNotBefore(Instant.parse("2026-10-13T01:00:00Z"));
+        worker = new RegisteredSourceWorker(f.resolver, f, delivery, tx, properties, reservations);
+        when(delivery.enqueue(any())).thenReturn(new NotificationDeliveryAccessor.Result(
+                NotificationDeliveryAccessor.Status.QUEUED, null, "k"));
+        assertThat(worker.process(1, "notice", "src")).isEqualTo(2);
+        verify(delivery, org.mockito.Mockito.times(2)).enqueue(any());
+    }
+
+    @Test
     void workerExplicitWechatOptInQueuesBothChannelsForTheSameAuthorizedUsers() {
         var delivery = mock(NotificationDeliveryAccessor.class);
         var tx = mock(PlatformTransactionManager.class);
