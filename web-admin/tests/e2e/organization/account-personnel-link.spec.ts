@@ -22,6 +22,63 @@ async function createDepartment(page: Page, name: string) {
   return result.recordId;
 }
 
+test('an employee form save with a system user updates the account detail @critical', async ({ page }) => {
+  const stamp = uniqueId('personnel-form');
+  const name = `采购人员 ${stamp}`;
+  const department = await createDepartment(page, `采购部 ${stamp}`);
+  const position = await executeCommandViaApi(page, 'org:create_position', {
+    org_pos_name: `采购岗 ${stamp}`,
+    org_pos_dept_id: department,
+  });
+  expect(position.code).toBe('0');
+  const accountResponse = await page.request.post('/api/admin/users', { data: {
+    email: `${stamp}@e2e.local`,
+    displayName: stamp,
+    initialPassword: 'MemberE2e!2026',
+    roleCodes: ['tenant_member'],
+    sendInviteEmail: false,
+  } });
+  const account = await accountResponse.json();
+  expect(String(account.code)).toBe('0');
+  const { userPid, memberPid } = account.data;
+  expect(userPid).toBeTruthy();
+  expect(memberPid).toBeTruthy();
+
+  // Deployed tenant forms that still expose System User use this same save command.
+  const payload = {
+    org_emp_name: name,
+    org_emp_user_id: userPid,
+    org_emp_dept_id: department,
+    org_emp_position_id: position.recordId,
+  };
+  const employee = await executeCommandViaApi(page, 'org:create_employee', payload);
+  expect(employee.code).toBe('0');
+  expect(employee.recordId).toBeTruthy();
+  const duplicate = await page.request.post('/api/meta/commands/execute/org:create_employee', {
+    data: { payload: { ...payload, org_emp_name: `重复关联 ${stamp}` } },
+  });
+  expect((await duplicate.json()).context?.messageKey).toBe('$i18n:org.employee.account_already_linked');
+
+  await page.goto(`/organization/members/${memberPid}`);
+  const card = page.locator('section').filter({ has: page.getByRole('heading', { name: '关联人员档案' }) });
+  await expect(card).toContainText(name);
+  await expect(card.getByRole('link', { name: '查看人员档案' })).toHaveAttribute(
+    'href', `/p/org_employee/view/${employee.recordId}`,
+  );
+  const record = await (await page.request.get(`/api/dynamic/org_employee/${employee.recordId}`)).json();
+  expect(record.data.org_emp_member_id).toBe(memberPid);
+  const cleared = await executeCommandViaApi(page, 'org:update_employee', {
+    org_emp_user_id: null,
+  }, employee.recordId, 'update', { expectedVersion: record.data.row_version });
+  expect(cleared.code).toBe('0');
+  await page.reload();
+  await expect(card.getByText('无人员档案')).toBeVisible();
+  const reused = await executeCommandViaApi(page, 'org:create_employee', {
+    ...payload, org_emp_name: `重新关联 ${stamp}`,
+  });
+  expect(reused.code).toBe('0');
+});
+
 test('creates a position without a level from Organization @smoke', async ({ page }, testInfo) => {
   const stamp = uniqueId('org-position');
   const department = `质量部 ${stamp}`;
