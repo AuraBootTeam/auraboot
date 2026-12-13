@@ -161,8 +161,10 @@ final class ImportedNotificationMetadataValidator {
         FieldDefinition canonical = FieldDefinition.builder().virtualType(bean.getVirtualType())
                 .computeExpression(bean.getComputeExpression()).computeDependencies(bean.getComputeDependencies()).build();
         SourceBindingTypes.require(bean.getRollUp() == null);
-        // An approved display enum remains part of the locked graph but cannot provide any binding facts.
-        if (systemManaged && canonical.isComputedReadonly() && DataType.ENUM.getCode().equals(field.path("data_type").asText())
+        // An approved display field remains part of the locked graph but cannot provide any binding facts.
+        if (systemManaged && canonical.isComputedReadonly()
+                && (DataType.ENUM.getCode().equals(field.path("data_type").asText())
+                    || DataType.STRING.getCode().equals(field.path("data_type").asText()))
                 && canonical.getComputeExpression() != null && !canonical.getComputeExpression().isBlank()
                 && canonical.getComputeDependencies() != null && !canonical.getComputeDependencies().isEmpty()) {
             return false;
