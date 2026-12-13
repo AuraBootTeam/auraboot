@@ -39,15 +39,6 @@ const DEPT_PAGE_KEY = 'org_department';
 const POS_PAGE_KEY = 'org-position';
 const EMP_PAGE_KEY = 'org-employee';
 
-async function getCurrentUserPid(page: import('@playwright/test').Page): Promise<string> {
-  const currentUserResp = await page.request.get('/api/auth/me');
-  expect(currentUserResp.ok()).toBe(true);
-  const currentUserBody = await currentUserResp.json();
-  const currentUserPid = currentUserBody?.data?.user?.pid;
-  expect(currentUserPid).toBeTruthy();
-  return String(currentUserPid);
-}
-
 async function createDepartmentForOrg(page: import('@playwright/test').Page, prefix: string): Promise<string> {
   const createResult = await executeCommandViaApi(page, 'org:create_department', {
     org_dept_name: `${prefix} ${uniqueId('D')}`,
@@ -581,13 +572,11 @@ test.describe('ORG-EMP-CRUD: Employee full lifecycle', () => {
     test.setTimeout(30000);
     const empName = `EnhEmp ${uniqueId('EE')}`;
     const empCode = `EEMP-${Date.now()}`;
-    const currentUserPid = await getCurrentUserPid(page);
     const deptId = await createDepartmentForOrg(page, 'EnhEmp Dept');
     const positionId = await createPositionForOrg(page, deptId, 'EnhEmp Position');
 
     // ── Step 1: Create via API ───────────────────────────────────────────
     const createResult = await executeCommandViaApi(page, 'org:create_employee', {
-      org_emp_user_id: currentUserPid,
       org_emp_name: empName,
       org_emp_code: empCode,
       org_emp_dept_id: deptId,

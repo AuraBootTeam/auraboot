@@ -21,6 +21,9 @@ import java.util.Map;
  */
 public interface OrgEmployeeService {
 
+    /** Synchronize an explicitly submitted account field within the employee save transaction. */
+    void synchronizeSavedAccount(String employeePid);
+
     /**
      * One-stop creation: creates user + member + employee with bidirectional linking.
      *

@@ -1,5 +1,19 @@
 [
   {
+    "commandCode": "org:create_employee",
+    "ruleType": "handler",
+    "handlerClass": "orgEmployeeAccountLinkHandler",
+    "sequence": 10,
+    "enabled": true
+  },
+  {
+    "commandCode": "org:update_employee",
+    "ruleType": "handler",
+    "handlerClass": "orgEmployeeAccountLinkHandler",
+    "sequence": 10,
+    "enabled": true
+  },
+  {
     "commandCode": "org:open_employee_account",
     "ruleType": "handler",
     "handlerClass": "orgEmployeeCommandHandler",

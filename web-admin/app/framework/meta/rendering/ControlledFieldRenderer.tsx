@@ -306,7 +306,12 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
     return value;
   }, [componentLower, expectsJsonObjectValue, isInlineSwitch, isMemberPickerMultiple, isUploadComponent, field.props?.multiple, switchOffValue, value]);
 
+  const fieldKind = String((field as any).dataType || field.type || '').toLowerCase();
   const adaptedOnChange = useMemo(() => {
+    if (fieldKind === 'reference' && ['userselect', 'user-select', 'smartuserselect'].includes(componentLower)) {
+      // The picker emits undefined on clear. A reference field must submit null to clear it.
+      return (next: unknown) => onChange(next ?? null);
+    }
     if (componentLower === 'cascadeselect') {
       return (next: unknown) => {
         onChange(next);
@@ -331,9 +336,8 @@ export const ControlledFieldRenderer: React.FC<ControlledFieldRendererProps> = (
       };
     }
     return onChange;
-  }, [componentLower, expectsJsonObjectValue, isMemberPickerMultiple, onChange]);
+  }, [componentLower, fieldKind, expectsJsonObjectValue, isMemberPickerMultiple, onChange]);
 
-  const fieldKind = String((field as any).dataType || field.type || '').toLowerCase();
   const refTarget = {
     ...(((field as any).props?.refTarget || {}) as Record<string, any>),
     ...(((field as any).refTarget || {}) as Record<string, any>),

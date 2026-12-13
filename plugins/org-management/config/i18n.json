@@ -1,5 +1,19 @@
 [
   {
+    "key": "org.employee.account_unavailable",
+    "zh-CN": "请选择当前企业中已激活的人员账号。",
+    "en-US": "Select an active human account in this organization.",
+    "source": "import",
+    "refType": "command"
+  },
+  {
+    "key": "org.employee.account_already_linked",
+    "zh-CN": "此账号已关联其他人员档案，请选择其他账号。",
+    "en-US": "This account is already linked to another personnel record. Select another account.",
+    "source": "import",
+    "refType": "command"
+  },
+  {
     "key": "model.org_department._meta.label",
     "zh-CN": "部门",
     "en-US": "Department",

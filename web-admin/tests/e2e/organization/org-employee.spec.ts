@@ -23,30 +23,11 @@ test.describe('Organization Employee', () => {
   // Test data is intentionally NOT cleaned up — serves as verification traces
 
   async function createEmployeePrerequisites(page: import('@playwright/test').Page): Promise<{
-    currentUserPid: string;
-    currentUserLabel: string;
     deptId: string;
     deptName: string;
     positionId: string;
     positionName: string;
   }> {
-    const currentUserResp = await page.request.get('/api/auth/me');
-    expect(currentUserResp.ok()).toBe(true);
-    const currentUserBody = await currentUserResp.json();
-    const currentUser = currentUserBody?.data?.user ?? {};
-    const currentUserPid = String(currentUser?.pid ?? '');
-    const currentUserLabel = String(
-      currentUser?.userName
-      ?? currentUser?.user_name
-      ?? currentUser?.username
-      ?? currentUser?.nickName
-      ?? currentUser?.nick_name
-      ?? currentUser?.email
-      ?? '',
-    );
-    expect(currentUserPid).toBeTruthy();
-    expect(currentUserLabel).toBeTruthy();
-
     const deptName = `E2E Dept ${uniqueId('D')}`;
 
     const deptResult = await executeCommandViaApi(page, 'org:create_department', {
@@ -65,8 +46,6 @@ test.describe('Organization Employee', () => {
     expect(positionResult.code).toBe(ErrorCodes.SUCCESS);
 
     return {
-      currentUserPid,
-      currentUserLabel,
       deptId: deptResult.recordId,
       deptName,
       positionId: positionResult.recordId,
@@ -79,64 +58,10 @@ test.describe('Organization Employee', () => {
     fieldName: string,
     optionText: string,
   ): Promise<void> {
-    const trigger = page.locator(
-      [
-        `[data-testid="user-select-trigger-${fieldName}"]`,
-        `[data-testid="select-trigger-${fieldName}"]`,
-        `[data-testid="form-field-${fieldName}"] [role="combobox"]`,
-        `[data-testid="form-field-${fieldName}"] button[role="combobox"]`,
-        `[data-field="${fieldName}"] [role="combobox"]`,
-        `[data-field="${fieldName}"] button[aria-haspopup]`,
-      ].join(', '),
-    ).first();
-    if (await trigger.isVisible({ timeout: 1500 }).catch(() => false)) {
-      await trigger.click();
-
-      const searchInput = page.locator(
-        [
-          `[data-testid="user-select-search-${fieldName}"]`,
-          '[role="listbox"] input',
-          '[cmdk-input]',
-          'input[placeholder*="搜索"]',
-          'input[placeholder*="Search"]',
-        ].join(', '),
-      ).first();
-      if (await searchInput.isVisible({ timeout: 1000 }).catch(() => false)) {
-        await searchInput.fill(optionText);
-      }
-
-      let option = page.locator(
-        [
-          `[data-testid^="user-select-option-${fieldName}-"]:has-text("${optionText}")`,
-          `[role="option"]:has-text("${optionText}")`,
-          `[cmdk-item]:has-text("${optionText}")`,
-          `[data-slot="select-item"]:has-text("${optionText}")`,
-          `.ant-select-item-option:has-text("${optionText}")`,
-        ].join(', '),
-      ).first();
-      if (!(await option.isVisible({ timeout: 2500 }).catch(() => false))) {
-        option = page.locator(
-          '[data-testid^="user-select-option-"]:visible, [role="option"]:visible, [cmdk-item]:visible, [data-slot="select-item"]:visible, .ant-select-item-option:visible',
-        ).first();
-      }
-      await expect(option).toBeVisible({ timeout: 5000 });
-      // Click the leaf option element (role=option / select-item). The previous
-      // `[role="listbox"] *:has-text` selector also matched the Radix viewport
-      // container (an ancestor of the option); `.first()` then resolved to that
-      // container, so the click never selected and the dropdown stayed open —
-      // blocking the next field's trigger with a stuck-open portal.
-      await option.click();
-      // Radix Select closes on select; wait for the portal to disappear so the
-      // next field's trigger is not intercepted by a lingering open dropdown.
-      await expect(option).toBeHidden({ timeout: 3000 }).catch(() => undefined);
-      return;
-    }
-
-    const nativeSelect = page.locator(
-      `[data-testid="form-field-${fieldName}"] select, select[name="${fieldName}"]`,
-    ).first();
-    await expect(nativeSelect).toBeVisible({ timeout: 5000 });
-    await nativeSelect.selectOption({ label: optionText });
+    const trigger = page.getByTestId(`select-trigger-${fieldName}`);
+    await trigger.fill(optionText);
+    await page.getByRole('listbox').getByRole('option', { name: optionText, exact: true }).click();
+    await expect(trigger).toHaveValue(optionText);
   }
 
   /**
@@ -168,81 +93,110 @@ test.describe('Organization Employee', () => {
 
     await navigateToDynamicPage(page, EMPLOYEE_PAGE_KEY);
 
-    const addBtn = page.locator('[data-testid^="toolbar-btn-"]').first();
-    await expect(addBtn).toBeVisible({ timeout: 5000 });
-    await expect
-      .poll(async () => {
-        await addBtn.click().catch(() => null);
-        return /\/new($|\?)/.test(page.url());
-      }, { timeout: 10000, intervals: [100, 250, 500, 1000] })
-      .toBe(true);
-
-    await expect(page).toHaveURL(/\/new/, { timeout: 10000 });
-    await waitForFormReady(page, 10000);
-
-    // Fill employee name
+    await page.getByTestId('toolbar-btn-create').click();
+    await expect(page).toHaveURL(/\/new(?:\?|$)/);
     const empName = `E2E Employee ${uniqueId('E')}`;
-    const nameInput = page.locator(
-      '[data-testid="form-field-org_emp_name"] input, ' +
-      'input[name*="emp_name"], ' +
-      'input[name*="name"]'
-    ).first();
-
-    const hasNameInput = await nameInput.isVisible({ timeout: 5000 }).catch(() => false);
-    if (hasNameInput) {
-      await nameInput.fill(empName);
-    } else {
-      const textbox = page.getByRole('textbox').first();
-      await textbox.waitFor({ state: 'visible', timeout: 5000 });
-      await textbox.fill(empName);
-    }
-
-    // Fill employee code if visible
-    const codeInput = page.locator(
-      '[data-testid="form-field-org_emp_code"] input, ' +
-      'input[name*="emp_code"], ' +
-      'input[name*="code"]'
-    ).first();
-    const hasCodeInput = await codeInput.isVisible({ timeout: 3000 }).catch(() => false);
-    const codeEditable = hasCodeInput
-      ? await codeInput.isEditable({ timeout: 1000 }).catch(() => false)
-      : false;
-    if (codeEditable) {
-      await codeInput.fill(`EMP-${Date.now()}`);
-    }
-
+    await page.locator('#org_emp_name').fill(empName);
     await selectFieldOption(page, 'org_emp_dept_id', deptName);
     await selectFieldOption(page, 'org_emp_position_id', positionName);
 
-    // Click save button
-    const saveBtn = page.locator(
-      '[data-testid="form-btn-submit"], [data-testid="form-btn-save"], button:has-text("保存"), button:has-text("Save"), button:has-text("提交"), button:has-text("Submit")'
-    ).first();
-    await expect(saveBtn).toBeVisible({ timeout: 5000 });
-    const cmdResponse = page.waitForResponse(
-      (r) => r.url().includes('/api/meta/commands/execute/') && r.request().method().toLowerCase() === 'post',
-      { timeout: 10000 }
-    ).catch(() => null);
+    const response = page.waitForResponse((result) =>
+      new URL(result.url()).pathname === '/api/meta/commands/execute/org:create_employee'
+      && result.request().method() === 'POST');
+    await page.getByTestId('form-btn-save').click();
+    const created = await response;
+    expect(created.request().postDataJSON().payload.org_emp_user_id).toBeUndefined();
+    expect(String((await created.json()).code)).toBe(ErrorCodes.SUCCESS);
+  });
 
-    await saveBtn.click();
+  test('employee form saves and clears the member link @critical', async ({ page }, testInfo) => {
+    test.setTimeout(60_000);
+    const { deptName, positionName, deptId, positionId } = await createEmployeePrerequisites(page);
+    const stamp = uniqueId('account');
+    const employeeName = `Personnel ${stamp}`;
+    const email = `${stamp}@e2e.local`;
+    const created = await page.request.post('/api/admin/users', {
+      data: { email, displayName: stamp, initialPassword: 'MemberE2e!2026', sendInviteEmail: false },
+    });
+    expect(created.ok()).toBe(true);
+    const account = await created.json();
+    expect(String(account.code)).toBe(ErrorCodes.SUCCESS);
+    const { userPid, memberPid } = account.data;
+    expect(userPid).toBeTruthy();
+    expect(memberPid).toBeTruthy();
 
-    const resp = await cmdResponse;
-    if (resp) {
-      const body = await resp.json();
+    await navigateToDynamicPage(page, EMPLOYEE_PAGE_KEY);
+    await page.getByTestId('toolbar-btn-create').click();
+    await expect(page).toHaveURL(/\/new(?:\?|$)/);
+    await page.locator('#org_emp_name').fill(employeeName);
+    await selectFieldOption(page, 'org_emp_dept_id', deptName);
+    await selectFieldOption(page, 'org_emp_position_id', positionName);
+    const picker = page.getByTestId('user-select-trigger-org_emp_user_id');
+    await picker.click();
+    await page.getByTestId('user-select-search-org_emp_user_id').fill(stamp);
+    await page.getByTestId(`user-select-option-org_emp_user_id-${userPid}`).click();
+
+    const save = page.getByTestId('form-btn-save');
+    const createResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/meta/commands/execute/org:create_employee'
+      && response.request().method() === 'POST');
+    await save.click();
+    const creation = await createResponse;
+    expect(creation.request().postDataJSON().payload.org_emp_user_id).toBe(userPid);
+    expect(String((await creation.json()).code)).toBe(ErrorCodes.SUCCESS);
+
+    const readEmployee = async () => {
+      const response = await page.request.get('/api/org/employees', { params: { keyword: employeeName } });
+      expect(response.ok()).toBe(true);
+      const body = await response.json();
       expect(String(body.code)).toBe(ErrorCodes.SUCCESS);
-    }
+      const record = body.data.records.find((entry: { name: string }) => entry.name === employeeName);
+      expect(record).toBeDefined();
+      return record;
+    };
+    const employee = await readEmployee();
+    expect(employee.memberPid).toBe(memberPid);
+    await page.goto(`/organization/members/${memberPid}`);
+    await expect(page.getByRole('heading', { name: employeeName, exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('linked-member.png') });
+
+    const otherEmployee = {
+      org_emp_name: `Other ${stamp}`,
+      org_emp_user_id: userPid,
+      org_emp_dept_id: deptId,
+      org_emp_position_id: positionId,
+    };
+    const duplicate = await page.request.post('/api/meta/commands/execute/org:create_employee', {
+      data: { payload: otherEmployee },
+    });
+    const rejection = await duplicate.json();
+    expect(String(rejection.code)).not.toBe(ErrorCodes.SUCCESS);
+    expect(rejection.context?.messageKey).toBe('$i18n:org.employee.account_already_linked');
+
+    await page.goto(`/p/org_employee/edit/${employee.pid}`);
+    await expect(picker).toContainText(stamp);
+    await picker.getByRole('button').last().click();
+    const updateResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/meta/commands/execute/org:update_employee'
+      && response.request().method() === 'POST');
+    await save.click();
+    const update = await updateResponse;
+    expect(update.request().postDataJSON().payload.org_emp_user_id).toBeNull();
+    expect(String((await update.json()).code)).toBe(ErrorCodes.SUCCESS);
+    expect((await readEmployee()).memberPid ?? null).toBeNull();
+    const reused = await executeCommandViaApi(page, 'org:create_employee', otherEmployee);
+    expect(reused.code).toBe(ErrorCodes.SUCCESS);
   });
 
   /**
    * ORG-012: Edit employee via UI
    */
   test('ORG-012: edit employee via UI @critical', async ({ page }) => {
-    const { currentUserPid, deptId, positionId } = await createEmployeePrerequisites(page);
+    const { deptId, positionId } = await createEmployeePrerequisites(page);
 
     // Create employee via API
     const empName = `EditEmp ${uniqueId('M')}`;
     const result = await executeCommandViaApi(page, 'org:create_employee', {
-      org_emp_user_id: currentUserPid,
       org_emp_name: empName,
       org_emp_code: `EEMP-${Date.now()}`,
       org_emp_dept_id: deptId,
@@ -340,12 +294,11 @@ test.describe('Organization Employee', () => {
    * ORG-013: Employee status transition via API and verify on UI
    */
   test('ORG-013: employee status transition @critical', async ({ page }) => {
-    const { currentUserPid, deptId, positionId } = await createEmployeePrerequisites(page);
+    const { deptId, positionId } = await createEmployeePrerequisites(page);
 
     // Create employee via API
     const empName = `StatusEmp ${uniqueId('S')}`;
     const result = await executeCommandViaApi(page, 'org:create_employee', {
-      org_emp_user_id: currentUserPid,
       org_emp_name: empName,
       org_emp_code: `SEMP-${Date.now()}`,
       org_emp_dept_id: deptId,

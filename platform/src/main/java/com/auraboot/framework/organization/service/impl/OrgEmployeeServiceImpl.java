@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
@@ -30,6 +31,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Employee CRUD service with bidirectional member-employee linking.
@@ -74,6 +76,66 @@ public class OrgEmployeeServiceImpl implements OrgEmployeeService {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void synchronizeSavedAccount(String employeePid) {
+        Long tenantId = MetaContext.getCurrentTenantId();
+        SavedAccountSelection employee = jdbcTemplate.queryForObject("""
+                SELECT id, org_emp_user_id, org_emp_member_id, org_emp_type
+                  FROM mt_org_employee
+                 WHERE tenant_id = ? AND pid = ? AND deleted_flag = FALSE
+                """, (row, index) -> new SavedAccountSelection(row.getLong("id"),
+                normalizeBlankToNull(row.getString(EMP_USER_ID)), row.getString(EMP_MEMBER_ID),
+                row.getString(EMP_TYPE)), tenantId, employeePid);
+
+        String memberPid = employee.userPid() == null ? null : claimAccount(tenantId, employee);
+        if (Objects.equals(employee.memberPid(), memberPid)) {
+            return;
+        }
+        if (employee.memberPid() != null) {
+            jdbcTemplate.update("""
+                    UPDATE ab_tenant_member SET employee_id = NULL, updated_at = CURRENT_TIMESTAMP
+                     WHERE tenant_id = ? AND pid = ? AND employee_id = ? AND deleted_flag = FALSE
+                    """, tenantId, employee.memberPid(), employee.id());
+        }
+        jdbcTemplate.update("""
+                UPDATE mt_org_employee SET org_emp_member_id = ?
+                 WHERE tenant_id = ? AND id = ? AND deleted_flag = FALSE
+                """, memberPid, tenantId, employee.id());
+    }
+
+    private String claimAccount(Long tenantId, SavedAccountSelection employee) {
+        User user = userService.findByPid(employee.userPid());
+        if (user == null || (user.getUserType() != null && !"human".equalsIgnoreCase(user.getUserType()))
+                || (employee.type() != null && !"human".equalsIgnoreCase(employee.type()))) {
+            throw BusinessException.i18n("org.employee.account_unavailable");
+        }
+        TenantMember member = tenantMemberService.findByTenantIdAndUserId(tenantId, user.getId());
+        if (member == null || !StatusConstants.ACTIVE.equals(member.getStatus())) {
+            throw BusinessException.i18n("org.employee.account_unavailable");
+        }
+        if (Objects.equals(member.getEmployeeId(), employee.id())) {
+            return member.getPid();
+        }
+        int updated = jdbcTemplate.update("""
+                UPDATE ab_tenant_member SET employee_id = ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE tenant_id = ? AND id = ? AND employee_id IS NULL
+                   AND deleted_flag = FALSE AND status = 'active'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM mt_org_employee
+                      WHERE tenant_id = ? AND id <> ? AND deleted_flag = FALSE
+                        AND (org_emp_user_id = ? OR org_emp_member_id = ?)
+                   )
+                """, employee.id(), tenantId, member.getId(),
+                tenantId, employee.id(), employee.userPid(), member.getPid());
+        if (updated != 1) {
+            throw BusinessException.i18n("org.employee.account_already_linked");
+        }
+        return member.getPid();
+    }
+
+    private record SavedAccountSelection(long id, String userPid, String memberPid, String type) {}
 
     @Override
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
