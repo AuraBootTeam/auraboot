@@ -745,6 +745,9 @@ function FormDialogHost() {
   const submitting = submissionState?.phase === 'submitting';
   const reviewRequired =
     submissionState?.phase === 'failed' || submissionState?.phase === 'accepted';
+  const summaryOnly = state.presentation?.summary && state.fields.length === 0 && !state.submission;
+  const showCancel = !summaryOnly || state.presentation?.showCancel !== false;
+
 
   return createPortal(
     <div
@@ -1562,20 +1565,22 @@ function FormDialogHost() {
         <div
           className={`flex shrink-0 justify-end gap-3 border-t border-gray-200 px-6 py-4 dark:border-gray-700 ${state.presentation ? 'aura-dialog-presentation__footer' : ''}`}
         >
-          <button
-            data-testid="form-dialog-cancel"
-            disabled={submitting || state.refreshing}
-            onClick={handleCancel}
-            className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 focus:outline-none dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
-          >
-            {reviewRequired
-              ? translatedOrFallback(t, 'common.close', locale.startsWith('zh') ? '关闭' : 'Close')
-              : translatedOrFallback(
-                  t,
-                  'common.cancel',
-                  locale.startsWith('zh') ? '取消' : 'Cancel',
-                )}
-          </button>
+          {showCancel && (
+            <button
+              data-testid="form-dialog-cancel"
+              disabled={submitting || state.refreshing}
+              onClick={handleCancel}
+              className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 focus:outline-none dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+            >
+              {reviewRequired
+                ? translatedOrFallback(t, 'common.close', locale.startsWith('zh') ? '关闭' : 'Close')
+                : translatedOrFallback(
+                    t,
+                    'common.cancel',
+                    locale.startsWith('zh') ? '取消' : 'Cancel',
+                  )}
+            </button>
+          )}
           {reviewRequired && state.submission?.refresh && (
             <button
               type="button"

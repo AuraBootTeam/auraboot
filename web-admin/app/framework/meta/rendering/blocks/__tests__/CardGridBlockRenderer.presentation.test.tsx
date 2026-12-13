@@ -13,10 +13,11 @@ vi.mock('~/contexts/AuthContext', () => ({useAuth: () => ({hasPermission: () => 
 vi.mock('~/contexts/ToastContext', () => ({useToastContext: () => ({showSuccessToast: vi.fn(),showErrorToast: vi.fn(),showWarningToast: vi.fn(),showInfoToast: vi.fn()})}));
 vi.mock('~/framework/meta/rendering/pages/hooks/useDictCache', () => ({useDictCache: () => ({loaded:true,getDictLabel: () => undefined})}));
 vi.mock('../../components/ComponentLoader', () => ({ComponentLoader: ({props}: any) => <Display {...props} />}));
-function setup(config: any = {}) {
+function setup(config: any = {}, empty = false) {
  const state = new ScopedStateManager({} as any);state.createScope('detail');
  const rows = [{pid:'batch-a',title:'Batch one',tracking:'Only first trace',address:'Old address',children:[{pid:'line-a',batch:'batch-a',name:'Resistor',quantity:'25',spec:'Complete original specification'}]}, {pid:'batch-b',title:'Batch two',tracking:'Only second trace',address:'New address',children:[{pid:'line-b',batch:'batch-b',name:'Resistor',quantity:'20',spec:'Second frozen specification'}]}];
- const data = {getData: () => rows,getState: () => ({data:rows}),subscribe: () => () => {}};
+ const sourceRows = empty ? [] : rows;
+ const data = {getData: () => sourceRows,getState: () => ({data:sourceRows}),subscribe: () => () => {}};
  const runtime = {getContext: () => ({...state.getScope('detail'),fn:businessFunctions,locale:'en',t:(s:string) => s}), getSchema: () => ({id:'orders'}),getScopeId: () => 'detail',getStateManager: () => state,getEvaluator: () => new ExpressionEvaluator(),getDataSourceManager: () => data,triggerFieldLinkage: vi.fn()} as any;
  const field = (name:string) => ({field:name,label:name,component:'SmartDisplay',readOnly:true,props:{appearance:'plain'}});
  const block = {id:'batches',blockType:'card-grid',dataSource:'batches',childrenField:'children',groupByField:'batch',groupTitleField:'title',titleField:'name',itemPresentation:'table',table:{columns:[{field:'name',label:'Material',presentation:{kind:'object',descriptionField:'spec'}},{field:'quantity',label:'Quantity',align:'right'}]},groupRows:{dataSource:'batches',field:'groups',identityField:'pid',titleField:'title',asideFields:[field('address')],asideDetailsFields:[field('tracking')],asideDetailsLabel:'Full tracking'},...config};
@@ -88,6 +89,44 @@ describe('Authored collection presentations', () => {
   fireEvent.click(screen.getByRole('button',{name:'Close'}));
   await waitFor(() => expect(handleAction).toHaveBeenCalledTimes(1));
   expect(handleAction.mock.calls[0][0].code).toBe('discard-preview');
+ });
+ it.each(['Escape', 'Close', 'Back to batches'])('returns focus to the collection opener via %s', async (method) => {
+  const launcher = render(<button>Open receipt batch</button>);
+  const opener = launcher.getByRole('button', { name: 'Open receipt batch' });
+  opener.focus();
+  const dismiss = { code: 'discard-preview', label: 'Back to batches', action: { type: 'flow', steps: [] } };
+  const { view } = setup({
+    collectionDialog: {
+      title: 'Batch contents',
+      restoreTriggerFocus: true,
+      buttons: [dismiss],
+      dismissAction: dismiss,
+    },
+  });
+  const dialog = screen.getByRole('dialog');
+  await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+  handleAction.mockImplementationOnce(async () => { view.unmount(); });
+  if (method === 'Escape') fireEvent.keyDown(dialog, { key: 'Escape' });
+  else fireEvent.click(screen.getByRole('button', { name: method, exact: true }));
+  await waitFor(() => expect(opener).toHaveFocus());
+ });
+ it('keeps an unavailable batch dismissible without rendering stale header data', async () => {
+  handleAction.mockClear();
+  const dismiss = { code: 'discard-preview', label: 'Back to batches', action: { type: 'flow', steps: [] } };
+  setup({
+    empty: { title: 'Batch unavailable' },
+    collectionDialog: {
+      title: 'Batch contents',
+      buttons: [dismiss],
+      dismissAction: dismiss,
+      headerFields: [{ field: 'old', label: 'Old receipt', component: 'SmartDisplay', valueWhen: 'previous receipt' }],
+    },
+  }, true);
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveTextContent('Batch unavailable');
+  expect(dialog).not.toHaveTextContent('Old receipt');
+  fireEvent.click(screen.getByRole('button', { name: 'Back to batches' }));
+  await waitFor(() => expect(handleAction).toHaveBeenCalledTimes(1));
  });
  it('rejects editable arrays for a read-only table presentation', () => {
   expect(() => setup({field:'draft'})).toThrow(/read-only|Nested child/);

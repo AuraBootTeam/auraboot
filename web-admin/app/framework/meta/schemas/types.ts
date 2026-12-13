@@ -50,6 +50,8 @@ export interface PageExtensionConfig {
   resultsSurface?: 'panel' | 'canvas';
   detailHeaderLayout?: LayoutConfig;
   detailBodyOrder?: 'schema';
+  /** Opt into tighter workspace detail spacing without changing the navigation shell. */
+  detailWorkspaceDensity?: 'compact';
   /** Overrides the utility action menu default for standalone detail pages. */
   compactHeaderActions?: boolean;
 }
@@ -189,7 +191,17 @@ export interface BlockConfig {
   childrenField?: string;
   /** Reuse the same bound rows as cards, document lines, or a read-only table. */
   itemPresentation?: 'cards' | 'rows' | 'table';
-  collectionDialog?: { title: string | LocalizedText; headerFields?: FieldConfig[]; footerFields?: FieldConfig[]; buttons: ButtonConfig[]; dismissAction: ButtonConfig };
+  collectionDialog?: {
+    title: string | LocalizedText;
+    headerFields?: FieldConfig[];
+    footerFields?: FieldConfig[];
+    buttons: ButtonConfig[];
+    dismissAction: ButtonConfig;
+    /** Restore focus to the focused opener after leaving this collection. */
+    restoreTriggerFocus?: boolean;
+    /** Compress the collection summary and frame at mobile widths. */
+    compactOnMobile?: boolean;
+  };
   primaryField?: string;
   primarySupportingField?: string;
   /** Separate an editing area from the preceding card facts. */
@@ -559,6 +571,8 @@ export interface CommandInputPresentation {
   showClose?: boolean;
   /** Omission preserves backdrop cancellation for existing prompts. */
   closeOnBackdrop?: boolean;
+  /** A summary-only dialog may omit the duplicate footer cancel action. */
+  showCancel?: boolean;
   summary?: {
     columns?: 1 | 2;
     fields: Array<{ field: string; label?: string | LocalizedText; dictCode?: string }>;

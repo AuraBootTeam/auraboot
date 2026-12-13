@@ -27,6 +27,35 @@ function Root({ children }: { children?: React.ReactNode }) {
   );
 }
 describe('shared FormDialog presentation', () => {
+  it.each([false, true])(
+    'honors the single-action footer only for a summary without input (editable: %s)',
+    async (editable) => {
+      render(<Root />);
+      let pending!: Promise<Record<string, unknown>>;
+      act(() => {
+        pending = promptInputForm(
+          editable ? [{ field: 'note', label: 'Reason' }] : [],
+          'Evidence',
+          undefined,
+          'Return',
+          { record: { receipt: 'R-01' } },
+          { locale: 'en' },
+          { showCancel: false, summary: { fields: [{ field: 'receipt' }] } },
+        );
+      });
+      await screen.findByRole('dialog', { name: 'Evidence' });
+      if (editable) {
+        expect(screen.getByTestId('form-dialog-cancel')).toBeVisible();
+        fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), {
+          target: { value: 'Keep this draft editable' },
+        });
+      } else {
+        expect(screen.queryByTestId('form-dialog-cancel')).not.toBeInTheDocument();
+      }
+      fireEvent.click(screen.getByTestId('form-dialog-submit'));
+      await expect(pending).resolves.toEqual(editable ? { note: 'Keep this draft editable' } : {});
+    },
+  );
   it('preserves business line breaks in the frozen summary without submitting its contents', async () => {
     render(<Root />);
     const comparison = '范围：锚地甲\n\n风速：严格 > 10 m/s\n有效期：本次批准后生效';

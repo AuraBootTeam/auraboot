@@ -101,6 +101,32 @@ describe('actual detail presentation body', () => {
     }
   });
 
+  it.each([undefined, 'compact'] as const)('applies workspace detail density %s independently of shell sizing', (detailWorkspaceDensity) => {
+    const view = args(null);
+    const tab = { key: 'receipt', label: 'Receipt', blocks: [] };
+    view.schema = { ...view.schema!, extension: { ...view.schema?.extension, detailWorkspaceDensity } };
+    view.tabs = [tab];
+    view.activeTab = 0;
+    view.activeDetailTab = { index: 0, tab };
+    render(<MemoryRouter>{renderDetailPageView(view)}</MemoryRouter>);
+    const main = screen.getByTestId('ab:detail:case:container');
+    expect(main).toHaveClass(detailWorkspaceDensity ? 'px-4' : 'px-6');
+    expect(main).toHaveStyle({ minHeight: 'calc(100vh - var(--workspace-header-height, 64px))' });
+    expect(screen.getByTestId('detail-workspace-layout')).toHaveClass(detailWorkspaceDensity ? 'gap-3' : 'gap-5');
+    expect(screen.getByRole('heading', { name: 'Actual event subject' }).closest('[data-print="hide"]'))
+      .toHaveClass(detailWorkspaceDensity ? 'pb-3.5' : 'pb-6');
+  });
+
+  it.each([undefined, 'compact'] as const)('aligns a schema-ordered workspace body with mobile density %s', (detailWorkspaceDensity) => {
+    const view = args(null);
+    view.schema = { ...view.schema!, extension: { ...view.schema?.extension, detailBodyOrder: 'schema', detailWorkspaceDensity } };
+    render(<MemoryRouter>{renderDetailPageView(view)}</MemoryRouter>);
+    const body = screen.getByTestId('detail-schema-body');
+    expect(body).toHaveClass(detailWorkspaceDensity ? 'space-y-3' : 'space-y-4');
+    expect(body.parentElement).toHaveClass(detailWorkspaceDensity ? 'sm:p-5' : 'p-5');
+    if (detailWorkspaceDensity) expect(body.parentElement).not.toHaveClass('p-5');
+  });
+
   it('keeps the normal detail heading and reads the same actual-height variable for its minimum height', () => {
     render(<MemoryRouter>{renderDetailPageView(args(null))}</MemoryRouter>);
     expect(screen.getByRole('heading', { name: 'Actual event subject' })).toBeInTheDocument();

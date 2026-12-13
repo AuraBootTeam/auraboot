@@ -397,6 +397,56 @@
     "BlockConfig": {
       "type": "object",
       "properties": {
+        "collectionDialog": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/definitions/LocalizedText"
+                }
+              ]
+            },
+            "headerFields": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/FieldConfig"
+              }
+            },
+            "footerFields": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/FieldConfig"
+              }
+            },
+            "buttons": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ButtonConfig"
+              }
+            },
+            "dismissAction": {
+              "$ref": "#/definitions/ButtonConfig"
+            },
+            "restoreTriggerFocus": {
+              "type": "boolean",
+              "description": "Restore focus to the focused opener after leaving this collection."
+            },
+            "compactOnMobile": {
+              "type": "boolean",
+              "description": "Compress the collection summary and frame at mobile widths."
+            }
+          },
+          "required": [
+            "title",
+            "buttons",
+            "dismissAction"
+          ],
+          "additionalProperties": false
+        },
         "props": {
           "type": "object",
           "properties": {
@@ -2193,6 +2243,10 @@
             "fields"
           ],
           "additionalProperties": false
+        },
+        "showCancel": {
+          "type": "boolean",
+          "description": "A summary-only dialog may omit the duplicate footer cancel action."
         }
       },
       "additionalProperties": false
@@ -4464,6 +4518,11 @@
         "detailBodyOrder": {
           "type": "string",
           "const": "schema"
+        },
+        "detailWorkspaceDensity": {
+          "type": "string",
+          "const": "compact",
+          "description": "Opt into tighter workspace detail spacing without changing the navigation shell."
         },
         "compactHeaderActions": {
           "type": "boolean",
