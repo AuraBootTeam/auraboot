@@ -146,10 +146,18 @@ public class WechatSubscriptionMessageSender {
         Map<String,Object> payload = new TreeMap<>(Map.of("touser", grant.openid(), "template_id", grant.templateId(),
                 "miniprogram_state", prepared.miniprogramState(), "data", data));
         if (grant.miniProgramPath() != null) payload.put("page", grant.miniProgramPath());
+        // WeChat rejects chunked subscription requests. Measure the exact UTF-8 bytes sent.
+        byte[] encoded;
+        try {
+            encoded = new ObjectMapper().writeValueAsBytes(payload);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalidPayload) {
+            return blocked(Reason.FIELDS_INVALID);
+        }
         try {
             // One HTTP invocation. Token refresh, retry and raw provider diagnostics are deliberately absent.
             return http.post().uri(base+"/cgi-bin/message/subscribe/send?access_token="
-                    +URLEncoder.encode(token,StandardCharsets.UTF_8)).contentType(MediaType.APPLICATION_JSON).body(payload)
+                    +URLEncoder.encode(token,StandardCharsets.UTF_8)).contentType(MediaType.APPLICATION_JSON)
+                    .contentLength(encoded.length).body(encoded)
                     .exchange((sent,response)->{
                         if (!response.getStatusCode().is2xxSuccessful()) return unknown();
                         byte[] body=response.getBody().readNBytes(65_537);

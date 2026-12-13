@@ -27,6 +27,8 @@ import static org.mockito.Mockito.*;
 /** Real loopback HTTP; synthetic explicitly claimed grant, no WeChat provider or human receiver. */
 class WechatSubscriptionMessageSenderTest {
     private HttpServer server;
+    private volatile String sendLength;
+    private volatile String transferEncoding;
     private ExecutorService serverThreads;
     private final List<String> requests=new CopyOnWriteArrayList<>();
     private final NotificationMapper recipients=mock(NotificationMapper.class);
@@ -50,7 +52,10 @@ class WechatSubscriptionMessageSenderTest {
             byte[] body=tokenResponse.getBytes(StandardCharsets.UTF_8);exchange.sendResponseHeaders(200,body.length);exchange.getResponseBody().write(body);exchange.close();
         });
         server.createContext("/cgi-bin/message/subscribe/send",exchange->{
-            requests.add(exchange.getRequestMethod()+" "+exchange.getRequestURI()+" "+new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
+            byte[] payload = exchange.getRequestBody().readAllBytes();
+            sendLength = exchange.getRequestHeaders().getFirst("Content-Length");
+            transferEncoding = exchange.getRequestHeaders().getFirst("Transfer-Encoding");
+            requests.add(exchange.getRequestMethod()+" "+exchange.getRequestURI()+" "+new String(payload,StandardCharsets.UTF_8));
             try {
                 if(sendDelay>0)Thread.sleep(sendDelay);
                 byte[] body=sendResponse.getBytes(StandardCharsets.UTF_8);exchange.sendResponseHeaders(sendStatus,body.length);exchange.getResponseBody().write(body);
@@ -208,7 +213,10 @@ class WechatSubscriptionMessageSenderTest {
                 "pages/notification-entry/index?kind=quote&id=quote-1");
         assertThat(sender().sendOnce(request()).status()).isEqualTo(Status.PROVIDER_ACCEPTED);
         var request = requests.getLast();
-        var body = new ObjectMapper().readTree(request.substring(request.indexOf('{')));
+        String payload = request.substring(request.indexOf('{'));
+        assertThat(sendLength).isEqualTo(String.valueOf(payload.getBytes(StandardCharsets.UTF_8).length));
+        assertThat(transferEncoding).isNull();
+        var body = new ObjectMapper().readTree(payload);
         assertThat(body.path("data").path("character_string19").path("value").asText()).isEqualTo("RFQ-26001");
         assertThat(body.path("data").path("time21").path("value").asText()).isEqualTo("2026-11-26 16:00");
     }
