@@ -9,9 +9,11 @@ import com.auraboot.framework.organization.dto.EmployeeAccountProvisionResponse;
 import com.auraboot.framework.organization.dto.LinkMemberRequest;
 import com.auraboot.framework.organization.dto.OrgEmployeeDTO;
 import com.auraboot.framework.organization.dto.TransferRequest;
+import com.auraboot.framework.organization.mapper.OrgEmployeeAccountMapper;
 import com.auraboot.framework.rbac.entity.Role;
 import com.auraboot.framework.rbac.service.RoleService;
 import com.auraboot.framework.tenant.dao.entity.TenantMember;
+import com.auraboot.framework.tenant.dao.mapper.TenantMemberMapper;
 import com.auraboot.framework.tenant.service.TenantMemberService;
 import com.auraboot.framework.user.dao.entity.User;
 import com.auraboot.framework.user.service.UserService;
@@ -22,9 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.jdbc.core.JdbcTemplate;
 
-import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +33,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -47,16 +46,16 @@ class OrgEmployeeServiceImplTest {
     @Mock private OrganizationServiceImpl organizationService;
     @Mock private RoleService roleService;
     @Mock private PasswordPolicyService passwordPolicyService;
-    @Mock private JdbcTemplate jdbcTemplate;
+    @Mock private OrgEmployeeAccountMapper employeeAccounts;
+    @Mock private TenantMemberMapper members;
 
     private OrgEmployeeServiceImpl service;
 
     @BeforeEach
-    void setUp() throws Exception {
+    void setUp() {
         service = new OrgEmployeeServiceImpl(
             dynamicDataService, userService, tenantMemberService, organizationService, roleService,
-            passwordPolicyService);
-        injectField(service, "jdbcTemplate", jdbcTemplate);
+            passwordPolicyService, employeeAccounts, members);
         MetaContext.setContext(1L, 5L, "user-pid", "alice");
     }
 
@@ -222,21 +221,6 @@ class OrgEmployeeServiceImplTest {
     @AfterEach
     void tearDown() {
         MetaContext.clear();
-    }
-
-    static void injectField(Object target, String name, Object value) throws Exception {
-        Class<?> c = target.getClass();
-        while (c != null) {
-            try {
-                Field f = c.getDeclaredField(name);
-                f.setAccessible(true);
-                f.set(target, value);
-                return;
-            } catch (NoSuchFieldException ignored) {
-                c = c.getSuperclass();
-            }
-        }
-        throw new NoSuchFieldException(name);
     }
 
     private CreateEmployeeRequest createRequest() {
@@ -432,25 +416,29 @@ class OrgEmployeeServiceImplTest {
     }
 
     @Test
-    @DisplayName("unlinkMember clears both sides via SQL")
+    @DisplayName("unlinkMember clears both sides through the account mappers")
     void unlinkMember() {
         Map<String, Object> emp = new HashMap<>();
+        emp.put("id", 200L);
         emp.put("org_emp_member_id", "mem-50");
         when(dynamicDataService.getById("org_employee", "emp-1")).thenReturn(emp);
+        when(employeeAccounts.updateLinkedMember(200L, null)).thenReturn(1);
 
         service.unlinkMember("emp-1");
-        verify(jdbcTemplate).update(contains("mt_org_employee"), eq("emp-1"));
-        verify(jdbcTemplate).update(contains("ab_tenant_member"), eq("mem-50"));
+        verify(employeeAccounts).updateLinkedMember(200L, null);
+        verify(members).clearEmployeeLink(1L, "mem-50", 200L);
     }
 
     @Test
     @DisplayName("unlinkMember skips member-side update when no member")
     void unlinkMemberNoMember() {
         Map<String, Object> emp = new HashMap<>();
+        emp.put("id", 200L);
         when(dynamicDataService.getById("org_employee", "emp-1")).thenReturn(emp);
+        when(employeeAccounts.updateLinkedMember(200L, null)).thenReturn(1);
         service.unlinkMember("emp-1");
-        verify(jdbcTemplate, times(1)).update(contains("mt_org_employee"), eq("emp-1"));
-        verify(jdbcTemplate, never()).update(contains("ab_tenant_member"), anyString());
+        verify(employeeAccounts).updateLinkedMember(200L, null);
+        verifyNoInteractions(members);
     }
 
     @Test

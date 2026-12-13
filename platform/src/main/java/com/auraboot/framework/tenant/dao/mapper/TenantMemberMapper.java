@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -14,6 +15,32 @@ import java.util.List;
  */
 @Mapper
 public interface TenantMemberMapper extends BaseMapper<TenantMember> {
+
+    // Membership is an auth-plane table, so its tenant scope is explicit.
+    @Update("""
+            UPDATE ab_tenant_member
+            SET employee_id = #{employeeId}, updated_at = CURRENT_TIMESTAMP
+            WHERE tenant_id = #{tenantId} AND id = #{memberId} AND employee_id IS NULL
+              AND deleted_flag = FALSE AND status = 'active'
+              AND NOT EXISTS (
+                  SELECT 1 FROM mt_org_employee employee
+                  WHERE employee.tenant_id = ab_tenant_member.tenant_id
+                    AND employee.id <> #{employeeId} AND employee.deleted_flag = FALSE
+                    AND (employee.org_emp_user_id = #{userPid} OR employee.org_emp_member_id = #{memberPid})
+              )
+            """)
+    int claimEmployeeLink(@Param("tenantId") Long tenantId, @Param("memberId") Long memberId,
+                          @Param("memberPid") String memberPid,
+                          @Param("userPid") String userPid, @Param("employeeId") Long employeeId);
+
+    @Update("""
+            UPDATE ab_tenant_member
+            SET employee_id = NULL, updated_at = CURRENT_TIMESTAMP
+            WHERE tenant_id = #{tenantId} AND pid = #{memberPid}
+              AND employee_id = #{employeeId} AND deleted_flag = FALSE
+            """)
+    int clearEmployeeLink(@Param("tenantId") Long tenantId, @Param("memberPid") String memberPid,
+                          @Param("employeeId") Long employeeId);
 
     /**
      * 根据租户ID查询成员列表

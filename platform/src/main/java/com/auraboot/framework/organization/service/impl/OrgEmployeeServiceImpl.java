@@ -11,17 +11,18 @@ import com.auraboot.framework.organization.dto.EmployeeAccountProvisionResponse;
 import com.auraboot.framework.organization.dto.LinkMemberRequest;
 import com.auraboot.framework.organization.dto.OrgEmployeeDTO;
 import com.auraboot.framework.organization.dto.TransferRequest;
+import com.auraboot.framework.organization.mapper.OrgEmployeeAccountMapper;
+import com.auraboot.framework.organization.mapper.OrgEmployeeAccountMapper.AccountSelection;
 import com.auraboot.framework.organization.service.OrgEmployeeService;
 import com.auraboot.framework.rbac.entity.Role;
 import com.auraboot.framework.rbac.service.RoleService;
 import com.auraboot.framework.tenant.dao.entity.TenantMember;
+import com.auraboot.framework.tenant.dao.mapper.TenantMemberMapper;
 import com.auraboot.framework.tenant.service.TenantMemberService;
 import com.auraboot.framework.user.dao.entity.User;
 import com.auraboot.framework.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,39 +75,30 @@ public class OrgEmployeeServiceImpl implements OrgEmployeeService {
     private final RoleService roleService;
     private final PasswordPolicyService passwordPolicyService;
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+    private final OrgEmployeeAccountMapper employeeAccounts;
+    private final TenantMemberMapper members;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void synchronizeSavedAccount(String employeePid) {
         Long tenantId = MetaContext.getCurrentTenantId();
-        SavedAccountSelection employee = jdbcTemplate.queryForObject("""
-                SELECT id, org_emp_user_id, org_emp_member_id, org_emp_type
-                  FROM mt_org_employee
-                 WHERE tenant_id = ? AND pid = ? AND deleted_flag = FALSE
-                """, (row, index) -> new SavedAccountSelection(row.getLong("id"),
-                normalizeBlankToNull(row.getString(EMP_USER_ID)), row.getString(EMP_MEMBER_ID),
-                row.getString(EMP_TYPE)), tenantId, employeePid);
-
-        String memberPid = employee.userPid() == null ? null : claimAccount(tenantId, employee);
+        AccountSelection employee = employeeAccounts.findAccountSelection(employeePid);
+        if (employee == null) {
+            throw new BusinessException(ResponseCode.NOT_FOUND);
+        }
+        String userPid = normalizeBlankToNull(employee.userPid());
+        String memberPid = userPid == null ? null : claimAccount(tenantId, employee, userPid);
         if (Objects.equals(employee.memberPid(), memberPid)) {
             return;
         }
         if (employee.memberPid() != null) {
-            jdbcTemplate.update("""
-                    UPDATE ab_tenant_member SET employee_id = NULL, updated_at = CURRENT_TIMESTAMP
-                     WHERE tenant_id = ? AND pid = ? AND employee_id = ? AND deleted_flag = FALSE
-                    """, tenantId, employee.memberPid(), employee.id());
+            members.clearEmployeeLink(tenantId, employee.memberPid(), employee.id());
         }
-        jdbcTemplate.update("""
-                UPDATE mt_org_employee SET org_emp_member_id = ?
-                 WHERE tenant_id = ? AND id = ? AND deleted_flag = FALSE
-                """, memberPid, tenantId, employee.id());
+        updateLinkedMember(employee.id(), memberPid);
     }
 
-    private String claimAccount(Long tenantId, SavedAccountSelection employee) {
-        User user = userService.findByPid(employee.userPid());
+    private String claimAccount(Long tenantId, AccountSelection employee, String userPid) {
+        User user = userService.findByPid(userPid);
         if (user == null || (user.getUserType() != null && !"human".equalsIgnoreCase(user.getUserType()))
                 || (employee.type() != null && !"human".equalsIgnoreCase(employee.type()))) {
             throw BusinessException.i18n("org.employee.account_unavailable");
@@ -118,24 +110,18 @@ public class OrgEmployeeServiceImpl implements OrgEmployeeService {
         if (Objects.equals(member.getEmployeeId(), employee.id())) {
             return member.getPid();
         }
-        int updated = jdbcTemplate.update("""
-                UPDATE ab_tenant_member SET employee_id = ?, updated_at = CURRENT_TIMESTAMP
-                 WHERE tenant_id = ? AND id = ? AND employee_id IS NULL
-                   AND deleted_flag = FALSE AND status = 'active'
-                   AND NOT EXISTS (
-                     SELECT 1 FROM mt_org_employee
-                      WHERE tenant_id = ? AND id <> ? AND deleted_flag = FALSE
-                        AND (org_emp_user_id = ? OR org_emp_member_id = ?)
-                   )
-                """, employee.id(), tenantId, member.getId(),
-                tenantId, employee.id(), employee.userPid(), member.getPid());
+        int updated = members.claimEmployeeLink(tenantId, member.getId(), member.getPid(), userPid, employee.id());
         if (updated != 1) {
             throw BusinessException.i18n("org.employee.account_already_linked");
         }
         return member.getPid();
     }
 
-    private record SavedAccountSelection(long id, String userPid, String memberPid, String type) {}
+    private void updateLinkedMember(Long employeeId, String memberPid) {
+        if (employeeAccounts.updateLinkedMember(employeeId, memberPid) != 1) {
+            throw new BusinessException(ResponseCode.NOT_FOUND);
+        }
+    }
 
     @Override
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
@@ -394,19 +380,10 @@ public class OrgEmployeeServiceImpl implements OrgEmployeeService {
 
         String memberPid = (String) employee.get(EMP_MEMBER_ID);
 
-        // Clear employee side — only clear member link, keep user link
-        // (org_emp_user_id has NOT NULL constraint per plugin definition)
-        // Use direct SQL because DynamicDataService.update() ignores null values
-        jdbcTemplate.update(
-                "UPDATE mt_org_employee SET org_emp_member_id = NULL, updated_at = NOW() WHERE pid = ?",
-                employeePid);
-
-        // Clear member side — use direct SQL to avoid tenant-scope issues
-        // (member may belong to a different tenant than current context)
+        Long employeeId = extractId(employee);
+        updateLinkedMember(employeeId, null);
         if (memberPid != null) {
-            jdbcTemplate.update(
-                    "UPDATE ab_tenant_member SET employee_id = NULL, updated_at = NOW() WHERE pid = ?",
-                    memberPid);
+            members.clearEmployeeLink(MetaContext.getCurrentTenantId(), memberPid, employeeId);
         }
 
         log.info("Unlinked member from employee: employeePid={}, memberPid={}", employeePid, memberPid);
