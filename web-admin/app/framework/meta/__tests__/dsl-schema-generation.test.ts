@@ -16,7 +16,7 @@ describe('DSL Generated Schema', () => {
     expect(schema.$ref).toBe('#/definitions/DslSchema');
   });
 
-  it('includes card, workspace presentation and rule types in the 66-definition combined contract', () => {
+  it('includes card, workspace presentation and rule types in the 67-definition combined contract', () => {
     expect(Object.keys(defs).sort()).toEqual([
       'ActionDef',
       'AuthoritativeSourceConfig',
@@ -35,6 +35,7 @@ describe('DSL Generated Schema', () => {
       'ColumnConfig',
       'CommandInputFieldConfig',
       'CommandInputPresentation',
+      'CommandInputPreview',
       'CrossFieldRule',
       'CrossRowValidationRule',
       'DataSourceConfig',
@@ -234,6 +235,12 @@ describe('DSL Generated Schema', () => {
           showClose: true,
           closeOnBackdrop: false,
           waitForResult: true,
+          preview: {
+            command: 'case:check_before_close',
+            label: 'Check',
+            title: 'Check result',
+            fields: [{ field: 'receivedAt', label: 'Received at', format: 'datetime' }],
+          },
           summary: {
             columns: 2,
             fields: [

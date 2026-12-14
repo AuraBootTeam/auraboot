@@ -44,7 +44,7 @@ import PagedChoiceField from './PagedChoiceField';
 import { ConfirmDateTimeField } from './ConfirmDateTimeField';
 import { UploadedFilesPromptField } from './UploadedFilesPromptField';
 import { uploadedFilesConfig, validUploadedFilePids } from './uploadedFiles';
-import type { UploadedFilesInputConfig } from '../../schemas/types';
+import type { CommandInputPreview, UploadedFilesInputConfig } from '../../schemas/types';
 import type { FileUploadState } from '~/ui/smart/display/FileAttachmentField';
 import UPLOAD_TEXT from '~/ui/smart/display/StagedFileAttachmentField.i18n.json';
 
@@ -108,6 +108,29 @@ interface FormFieldConfig {
   };
 }
 
+function previewFieldValue(
+  field: CommandInputPreview['fields'][number],
+  value: unknown,
+  locale: string,
+  timezone: string,
+  t: ReturnType<typeof useI18n>['t'],
+) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') return null;
+  const mapped = field.values && Object.hasOwn(field.values, String(value))
+    ? field.values[String(value)] : undefined;
+  if (mapped) return getLocalizedText(mapped, locale, t);
+  if (field.format === 'datetime' && typeof value === 'string') {
+    return formatInTimezone(value, 'YYYY-MM-DD HH:mm:ss', timezone);
+  }
+  if (field.format === 'duration' && typeof value === 'number') {
+    const format = new Intl.NumberFormat(locale, { style: 'unit', unit: 'minute', unitDisplay: 'short' });
+    const minutes = Math.floor(value / 60);
+    return minutes === 0 ? `< ${format.format(1)}` : format.format(minutes);
+  }
+  return typeof value === 'boolean' ? null : value;
+}
+
 function localDateTimeValue(value: unknown, timezone: string): string {
   return typeof value === 'string' && value
     ? formatInTimezone(value, 'YYYY-MM-DDTHH:mm', timezone)
@@ -123,6 +146,9 @@ interface FormDialogState {
   refreshing?: boolean;
   refreshError?: string;
   presentation?: ResolvedPromptPresentation;
+  preview?: CommandInputPreview & {
+    run: (draft: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  };
   title?: string | Record<string, string>;
   fields: FormFieldConfig[];
   fieldOptions: Record<string, FormOptionConfig[]>;
@@ -249,6 +275,18 @@ function FormDialogHost() {
   const inputSession = useRef(0);
   const uploadStatesRef = useRef<Record<string, FileUploadState>>({});
   const [uploadStates, setUploadStates] = useState<Record<string, FileUploadState>>({});
+  const [previewResult, setPreviewResult] = useState<
+    { status: 'pending' } | { status: 'ready'; data: Record<string, unknown> }
+      | { status: 'error'; message: string }
+  >();
+  const previewRevision = useRef(0);
+  const previewSummaryRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (previewResult?.status === 'ready' || previewResult?.status === 'error') {
+      previewSummaryRef.current?.focus({ preventScroll: true });
+      previewSummaryRef.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [previewResult]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dateTimeErrors, setDateTimeErrors] = useState<Record<string, string>>({});
   const [dateTimeDrafts, setDateTimeDrafts] = useState<Record<string, string>>({});
@@ -303,6 +341,7 @@ function FormDialogHost() {
         submission: detail.submission,
         submissionState: detail.submission?.getState(),
         presentation: detail.presentation,
+        preview: detail.preview,
         title: detail.title,
         fields: detail.fields || [],
         fieldOptions: detail.fieldOptions || {},
@@ -315,6 +354,8 @@ function FormDialogHost() {
       stateRef.current = next;
       setState(next);
       setFormData({ ...defaults });
+      previewRevision.current += 1;
+      setPreviewResult(undefined);
       uploadStatesRef.current = {};
       setUploadStates({});
       setErrors({});
@@ -624,13 +665,32 @@ function FormDialogHost() {
       }),
     );
     const current = stateRef.current;
+    if (current.preview && previewResult?.status !== 'ready') {
+      if (previewResult?.status === 'pending') return;
+      const revision = ++previewRevision.current;
+      const stillCurrent = () => previewRevision.current === revision
+        && stateRef.current.inputSession === current.inputSession && stateRef.current.open;
+      setPreviewResult({ status: 'pending' });
+      void current.preview.run(submitted).then(
+        (data) => {
+          if (stillCurrent()) setPreviewResult({ status: 'ready', data });
+        },
+        (error: unknown) => {
+          if (stillCurrent()) setPreviewResult({
+            status: 'error',
+            message: error instanceof Error ? error.message : '',
+          });
+        },
+      );
+      return;
+    }
     if (!current.submission) {
       stateRef.current = { ...current, open: false, onSubmit: undefined, onCancel: undefined };
       setState(stateRef.current);
     }
     // The original promise resolves once; only the native executor may acknowledge it.
     current.onSubmit?.(submitted);
-  }, [state.fields, state.onSubmit, formData, dateTimeErrors, locale, t]);
+  }, [state.fields, state.onSubmit, formData, dateTimeErrors, previewResult, locale, t]);
 
   const updateField = useCallback(
     (fieldName: string, value: any) => {
@@ -639,6 +699,10 @@ function FormDialogHost() {
         stateRef.current.refreshing
       )
         return;
+      if (stateRef.current.preview) {
+        previewRevision.current += 1;
+        setPreviewResult(undefined);
+      }
       const dependentFields = [
         ...new Set(
           state.fields
@@ -867,6 +931,50 @@ function FormDialogHost() {
                 </div>
               ))}
             </dl>
+          )}
+          {state.preview && previewResult && (
+            <div
+              ref={previewSummaryRef}
+              tabIndex={-1}
+              aria-live="polite"
+              data-testid="form-dialog-preview"
+              className="rounded-card border-border bg-subtle border p-4"
+            >
+              <p className="text-text text-sm font-semibold">
+                {getLocalizedText(state.preview.title, locale, t)}
+              </p>
+              {previewResult.status === 'pending' && (
+                <p className="text-text-2 mt-2 text-sm">
+                  {locale.startsWith('zh') ? '正在核对…' : 'Checking…'}
+                </p>
+              )}
+              {previewResult.status === 'error' && (
+                <div role="alert" className="mt-2 text-sm">
+                  <p className="text-status-red break-words">{previewResult.message ||
+                    (locale.startsWith('zh') ? '核对失败，请重试。' : 'The check failed. Try again.')}</p>
+                  {state.preview.failureHint && (
+                    <p className="text-text-2 mt-1">{getLocalizedText(state.preview.failureHint, locale, t)}</p>
+                  )}
+                </div>
+              )}
+              {previewResult.status === 'ready' && (
+                <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {state.preview.fields.map((item) => {
+                    const { field, label } = item;
+                    const value = previewFieldValue(item, previewResult.data[field], locale, timezone, t);
+                    if (value == null) return null;
+                    return (
+                      <div key={field} className="min-w-0">
+                        <dt className="text-text-3 text-xs">{getLocalizedText(label, locale, t)}</dt>
+                        <dd className="text-text mt-1 text-sm [overflow-wrap:anywhere]">
+                          {value}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              )}
+            </div>
           )}
           <fieldset
             disabled={submitting || state.refreshing}
@@ -1619,6 +1727,7 @@ function FormDialogHost() {
             onClick={handleSubmit}
             disabled={
               Boolean(state.submission && submissionState?.phase !== 'idle') ||
+              previewResult?.status === 'pending' ||
               state.refreshing ||
               state.fields.some((field) =>
                 editingDateTime[field.field] && matchesVisibility(field.visibleWhen, formData),
@@ -1636,8 +1745,10 @@ function FormDialogHost() {
               ? locale.startsWith('zh')
                 ? '提交中…'
                 : 'Submitting…'
-              : state.submitLabel
-                ? getLocalizedText(state.submitLabel, locale, t)
+              : state.preview && previewResult?.status !== 'ready'
+                ? getLocalizedText(state.preview.label, locale, t)
+                : state.submitLabel
+                  ? getLocalizedText(state.submitLabel, locale, t)
                 : translatedOrFallback(
                     t,
                     'common.confirm',
