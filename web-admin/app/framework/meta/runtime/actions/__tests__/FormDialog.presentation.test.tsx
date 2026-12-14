@@ -34,7 +34,7 @@ describe('shared FormDialog presentation', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
       .mockResolvedValueOnce({ code: '403', message: 'Reel expired' })
       .mockResolvedValueOnce({ code: '0', data: { commandCode: 'material:check',
-        phaseReached: 'completed', data: { lot: 'LOT-3', available: 0 } } });
+        phaseReached: 'completed', data: { lot: 'LOT-3', available: 0, remaining: 8220 } } });
     const submitted = vi.fn();
     let pending!: Promise<Record<string, unknown>>;
     act(() => {
@@ -49,7 +49,11 @@ describe('shared FormDialog presentation', () => {
           command: 'material:check',
           label: 'Check material',
           title: 'Current material',
-          fields: [{ field: 'lot', label: 'Lot' }, { field: 'available', label: 'Available' }],
+          fields: [
+            { field: 'lot', label: 'Lot' },
+            { field: 'available', label: 'Available' },
+            { field: 'remaining', label: 'Remaining time', format: 'duration' },
+          ],
         } },
         undefined,
         undefined,
@@ -76,6 +80,7 @@ describe('shared FormDialog presentation', () => {
     check();
     expect(await screen.findByText('LOT-3')).toBeVisible();
     expect(screen.getByText('0')).toBeVisible();
+    expect(screen.getByText('2 hr 17 min')).toBeVisible();
     expect(submitted).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm load' }));
     await pending;

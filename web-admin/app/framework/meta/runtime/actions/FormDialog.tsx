@@ -124,9 +124,13 @@ function previewFieldValue(
     return formatInTimezone(value, 'YYYY-MM-DD HH:mm:ss', timezone);
   }
   if (field.format === 'duration' && typeof value === 'number') {
-    const format = new Intl.NumberFormat(locale, { style: 'unit', unit: 'minute', unitDisplay: 'short' });
     const minutes = Math.floor(value / 60);
-    return minutes === 0 ? `< ${format.format(1)}` : format.format(minutes);
+    const minuteFormat = new Intl.NumberFormat(locale, { style: 'unit', unit: 'minute', unitDisplay: 'short' });
+    if (minutes < 1) return `< ${minuteFormat.format(1)}`;
+    if (minutes < 60) return minuteFormat.format(minutes);
+    const hourFormat = new Intl.NumberFormat(locale, { style: 'unit', unit: 'hour', unitDisplay: 'short' });
+    const hours = hourFormat.format(Math.floor(minutes / 60));
+    return minutes % 60 === 0 ? hours : `${hours} ${minuteFormat.format(minutes % 60)}`;
   }
   return typeof value === 'boolean' ? null : value;
 }
@@ -284,7 +288,7 @@ function FormDialogHost() {
   useEffect(() => {
     if (previewResult?.status === 'ready' || previewResult?.status === 'error') {
       previewSummaryRef.current?.focus({ preventScroll: true });
-      previewSummaryRef.current?.scrollIntoView?.({ block: 'nearest' });
+      previewSummaryRef.current?.scrollIntoView?.({ block: 'start' });
     }
   }, [previewResult]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -958,15 +962,15 @@ function FormDialogHost() {
                 </div>
               )}
               {previewResult.status === 'ready' && (
-                <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
                   {state.preview.fields.map((item) => {
                     const { field, label } = item;
                     const value = previewFieldValue(item, previewResult.data[field], locale, timezone, t);
                     if (value == null) return null;
                     return (
-                      <div key={field} className="min-w-0">
+                      <div key={field} className="group min-w-0 first:col-span-2">
                         <dt className="text-text-3 text-xs">{getLocalizedText(label, locale, t)}</dt>
-                        <dd className="text-text mt-1 text-sm [overflow-wrap:anywhere]">
+                        <dd className="text-text mt-0.5 text-sm [overflow-wrap:anywhere] group-first:font-semibold">
                           {value}
                         </dd>
                       </div>
