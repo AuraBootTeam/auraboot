@@ -5,6 +5,7 @@ import com.auraboot.framework.meta.service.MetaModelService;
 import com.auraboot.framework.meta.service.impl.CommandExecutorUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -44,6 +45,9 @@ public class RecordSnapshotReader {
             if (result != null && !result.isEmpty()) {
                 return result.get(0);
             }
+        } catch (DataAccessException failure) {
+            // A failed SQL statement can abort the command transaction.
+            throw failure;
         } catch (Exception e) {
             log.debug("Failed to read record snapshot: {}", e.getMessage());
         }
