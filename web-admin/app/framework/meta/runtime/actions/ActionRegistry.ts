@@ -920,11 +920,18 @@ export async function promptInputForm(
       continue;
     }
     if (field.dataSource?.pagination === true) {
-      if (
-        field.type !== 'multiselect' ||
-        field.dataSource.type !== 'api' ||
-        !field.dataSource.endpoint
-      ) {
+      if (field.type === 'select' && field.dataSource.type === 'command') {
+        const code = field.dataSource.commandCode;
+        if (typeof code !== 'string' || !/^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$/.test(code)) {
+          throw new Error('Paged command choices require a command code');
+        }
+        field.dataSource = {
+          ...field.dataSource,
+          endpoint: `/api/meta/commands/execute/${encodeURIComponent(code)}`,
+        };
+        continue;
+      }
+      if (field.type !== 'multiselect' || field.dataSource.type !== 'api' || !field.dataSource.endpoint) {
         throw new Error('Paged choices require an API multiselect endpoint');
       }
       field.dataSource = {

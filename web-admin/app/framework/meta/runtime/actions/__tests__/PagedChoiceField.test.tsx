@@ -15,6 +15,21 @@ const beta = { value: 'person-b', label: 'Beta member' };
 describe('bounded authorized choice field', () => {
   beforeEach(() => { vi.clearAllMocks(); state.user = { tenantId: 1, pid: 'publisher' }; });
 
+  it('loads an authenticated command page without requiring the total option set', async () => {
+    state.fetchResult.mockResolvedValue({
+      code: '0', data: { phaseReached: 'completed', data: response([alpha], 1011).data },
+    });
+    const change = vi.fn();
+    render(<PagedChoiceField command endpoint="/api/meta/commands/execute/roster%3Achoices" value={[]}
+      label="Incoming supervisor" onChange={change} multiple={false} />);
+    fireEvent.click(await screen.findByRole('radio', { name: alpha.label }));
+    expect(change).toHaveBeenCalledWith([alpha.value]);
+    expect(state.fetchResult).toHaveBeenCalledWith('/api/meta/commands/execute/roster%3Achoices', {
+      method: 'post', params: { operationType: 'EXECUTE', payload: { query: '', pageNum: 1, pageSize: 25 } },
+    });
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeEnabled();
+  });
+
   it('keeps independent single choices checked when two fields use the same authorized endpoint', async () => {
     state.fetchResult.mockResolvedValue(response([alpha, beta]));
     function Pair() {

@@ -101,7 +101,7 @@ interface FormFieldConfig {
   uploadedFiles?: UploadedFilesInputConfig;
   visibleWhen?: VisibilityRule;
   dataSource?: {
-    type: 'api' | 'static';
+    type: 'api' | 'static' | 'command';
     endpoint?: string;
     pagination?: boolean;
     data?: FormOptionConfig[];
@@ -580,7 +580,9 @@ function FormDialogHost() {
               : 'Complete the BOM column selection.');
         }
       }
-      if (['select', 'segmented'].includes(field.type || '') && value != null && value !== '') {
+      // Paged choices are selected from the server, and the mutation revalidates the selected id.
+      const pagedCommand = field.dataSource?.type === 'command' && field.dataSource.pagination;
+      if (!pagedCommand && ['select', 'segmented'].includes(field.type || '') && value != null && value !== '') {
         const options = visibleOptions(field, state.fieldOptions, formData);
         if (!options.some((option) => option.value === value && !option.disabled)) {
           const label = field.label ? getLocalizedText(field.label, locale, t) : field.field;
@@ -1038,6 +1040,18 @@ function FormDialogHost() {
                           )
                         )}
                       </fieldset>
+                    ) : fieldType === 'select' &&
+                      field.dataSource?.type === 'command' && field.dataSource.pagination && field.dataSource.endpoint ? (
+                      <div data-testid={`form-dialog-field-${field.field}`}>
+                        <PagedChoiceField
+                          command
+                          endpoint={field.dataSource.endpoint}
+                          multiple={false}
+                          label={label}
+                          value={typeof formData[field.field] === 'string' && formData[field.field] ? [formData[field.field]] : []}
+                          onChange={(values) => updateField(field.field, values[0] ?? '')}
+                        />
+                      </div>
                     ) : fieldType === 'select' ? (
                       <select
                         id={`form-dialog-${field.field}-${sourceIndex}`}
