@@ -33,7 +33,8 @@ describe('shared FormDialog presentation', () => {
     const fetcher = vi.fn()
       .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
       .mockResolvedValueOnce({ code: '403', message: 'Reel expired' })
-      .mockResolvedValueOnce({ code: '0', data: { lot: 'LOT-3', available: 0 } });
+      .mockResolvedValueOnce({ code: '0', data: { commandCode: 'material:check',
+        phaseReached: 'completed', data: { lot: 'LOT-3', available: 0 } } });
     const submitted = vi.fn();
     let pending!: Promise<Record<string, unknown>>;
     act(() => {

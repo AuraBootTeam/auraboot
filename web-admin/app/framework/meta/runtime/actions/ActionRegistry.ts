@@ -877,10 +877,13 @@ export async function promptInputForm(
     if (!ResultHelper.isSuccess(result)) {
       throw new Error(resolveCommandErrorMessage(result, preview.command, feedback.t, feedback.locale));
     }
-    if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data)) {
+    const response = result.data;
+    const data = response?.commandCode === preview.command ? response.data : response;
+    if (!data || typeof data !== 'object' || Array.isArray(data)
+        || !preview.fields.some(({ field }) => Object.hasOwn(data, field))) {
       throw new Error('Invalid command input preview result');
     }
-    return result.data as Record<string, unknown>;
+    return data as Record<string, unknown>;
   });
   const normalizedFields = fields.map((field) => normalizePromptInputField(field));
   const fieldOptions: Record<string, PromptFieldOption[]> = {};
