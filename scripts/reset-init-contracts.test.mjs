@@ -290,7 +290,9 @@ test('OSS golden stack stages manifest-declared backend jars from explicit roots
   assert.match(golden, /"\$DEV" gradle "\$runtime_name" --project "\$REPO_ROOT\/platform"/);
   assert.match(golden, /--project "\$backend_dir"/);
   assert.match(golden, /--wrapper "\$REPO_ROOT\/platform\/gradlew" -- clean jar/);
-  assert.match(golden, /platform-plugin-api\/build\/libs\/platform-plugin-api-1\.0\.0\.jar/);
+  assert.match(golden, /\$api_build\/publications\/mavenJava\/pom-default\.xml/);
+  assert.match(golden, /\$api_build\/libs\/platform-plugin-api-\$api_version\.jar/);
+  assert.doesNotMatch(golden, /libs\/platform-plugin-api-\d+\.\d+\.\d+\.jar/);
   assert.match(golden, /"-PplatformPluginApiJar=\$platform_plugin_api_jar"/);
   assert.match(golden, /"-PplatformRuntimeJar=\$platform_runtime_jar"/,
     'external hybrid plugins require the exact Core runtime artifact as well as the plugin API');
