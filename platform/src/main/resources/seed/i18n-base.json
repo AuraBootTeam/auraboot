@@ -6690,6 +6690,21 @@
     "en-US": "Permission items may be shared by other duties. Partial configuration does not grant the complete duty. Select to complete; review revocation effects before saving."
   },
   {
+    "key": "permission.capability.details.addedItems",
+    "zh-CN": "新增权限项",
+    "en-US": "Added permissions"
+  },
+  {
+    "key": "permission.capability.details.removedItems",
+    "zh-CN": "移除权限项",
+    "en-US": "Removed permissions"
+  },
+  {
+    "key": "permission.capability.details.unchangedItems",
+    "zh-CN": "保持不变",
+    "en-US": "Unchanged permissions"
+  },
+  {
     "key": "permission.capability.details.permissionDiff",
     "zh-CN": "新增 {added} 个权限项，移除 {removed} 个权限项；另有 {preserved} 个现有权限项保持不变。",
     "en-US": "Add {added} permission items, remove {removed}; {preserved} existing permission items remain unchanged."
