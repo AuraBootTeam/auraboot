@@ -27,9 +27,10 @@ freeze before
 CI=1 pnpm install --frozen-lockfile --ignore-scripts
 if [[ -n "${AURA_PRODUCT_PLATFORM_ARCHIVE:-}" ]]; then
   : "${AURA_CI_DATASET_INPUTS:?original previous-candidate dataset receipt required}"
+  PREVIOUS_SOURCE="$(node scripts/ci/previous-core-source.mjs "$AURA_PRODUCT_PLATFORM_ARCHIVE" "$AURA_CI_DATASET_INPUTS")"
   node scripts/application/platform-artifact-package.mjs consume \
     "$AURA_PRODUCT_PLATFORM_ARCHIVE" "$AURA_CI_DATASET_INPUTS" "$ARTIFACTS/previous" \
-    640057f2a3ee08c7cc581202781a3be49bb409ae > "$ARTIFACTS/previous-consumption.json"
+    "$PREVIOUS_SOURCE" > "$ARTIFACTS/previous-consumption.json"
 fi
 if [[ -n "$REUSE_COMMIT" ]]; then
   CANDIDATE_ARCHIVE="$(node -e "const r=require(process.argv[1]);const f=r.files.filter(x=>x.id==='oss-install-candidate');if(f.length!==1)throw Error('One frozen selected candidate required');process.stdout.write(f[0].file)" "$AURA_CI_DATASET_INPUTS")"
