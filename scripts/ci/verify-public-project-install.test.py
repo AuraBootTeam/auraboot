@@ -11,6 +11,14 @@ spec.loader.exec_module(installer)
 
 
 class ComposeStateTests(unittest.TestCase):
+    def test_wrapper_checks_the_same_archive_on_a_cold_download(self):
+        root = Path(__file__).resolve().parents[2]
+        path = root / 'platform/gradle/wrapper/gradle-wrapper.properties'
+        settings = dict(line.split('=', 1) for line in path.read_text().splitlines() if '=' in line)
+        self.assertEqual(settings['distributionSha256Sum'],
+                         '7988ed071b2a07900e2ec715fca15c6ab72bce6db433af301fa7fa7e9407bd24')
+        self.assertGreaterEqual(int(settings['networkTimeout']), 60000)
+
     def test_compose_array_keeps_service_and_health(self):
         rows = installer.compose_rows('[{"Service":"backend","Health":"healthy"},{"Service":"web-admin","Health":""}]')
         self.assertEqual([row['Service'] for row in rows], ['backend', 'web-admin'])
