@@ -216,11 +216,9 @@ See the [plugin development guide](https://docs.auraboot.com) for details.
 
 The AuraBoot 1.0 candidate uses the custom source-available [Community License 3.0](LICENSE.txt) for covered platform material. [Independent package licenses and prior Apache grants](LICENSE-SCOPE.md) remain unchanged. Separately proprietary code and services follow their own agreements. Contributions may be used in the community and commercial editions under the signed [Contributor License Agreement (CLA)](CLA.md); contributors retain their copyright.
 
-**On your first pull request**, the CLA Assistant bot will comment with a one-click sign-off instruction. You sign by replying:
+**CLA automation is paused.** For contributions that require a CLA, follow the written acceptance process in [section 8 of the CLA](CLA.md) via [our contact form](https://www.auraboot.com/contact). If you have already signed, ask the maintainer to confirm coverage. Keep signed documents and personal details out of public PRs.
 
-> I have read the CLA Document and I hereby sign the CLA
-
-The signature is recorded against your GitHub username and applies to all your future PRs.
+Maintainers must verify the applicable agreement or a documented exemption before merging. A passing build does not establish CLA coverage.
 
 **The CLA does not transfer your copyright** — you retain ownership of your work. You grant the project the rights needed to redistribute and sublicense it.
 
