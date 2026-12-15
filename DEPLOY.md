@@ -1,7 +1,7 @@
 ---
 type: product-doc
 status: active
-updated: 2026-10-04
+updated: 2026-12-15
 ---
 
 # AuraBoot — Deployment Guide
@@ -224,6 +224,29 @@ Generate a strong JWT secret:
 ```bash
 openssl rand -hex 32
 ```
+
+## Optional HTML report export
+
+The default backend can export Markdown without a browser. If HTML export
+returns HTTP 409 with `REPORT_RENDERER_NOT_CONFIGURED`, enable the renderer
+on the backend host or in the backend image. A browser on the operator's
+laptop does not enable server-side rendering.
+
+1. From the matching checkout with workspace dependencies installed, run
+   `cd web-admin && pnpm run build:report-renderer`. Copy the resulting
+   `build/report-renderer` directory to `/opt/report` in the backend runtime.
+2. In that directory, install the locked Node dependencies with
+   `npm ci --ignore-scripts`. Provide Chromium and the required fonts.
+   On a supported Linux host, run `npx playwright install chromium` as the
+   service user with browser system libraries installed. Verify that user
+   can execute `/opt/report/render-report` and launch the browser.
+3. Set `AURABOOT_REPORT_EXPORT_RENDERER_ENABLED=true` and
+   `AURABOOT_REPORT_EXPORT_RENDERER_COMMAND_0=/opt/report/render-report`
+   for the backend. Restart that backend and export a saved report with
+   real rows. Check HTML, PDF and Markdown against the preview.
+
+HTTP 502 indicates a failed render. Check backend logs and the service
+user's executable and browser access before retrying.
 
 ## Health Check URLs
 

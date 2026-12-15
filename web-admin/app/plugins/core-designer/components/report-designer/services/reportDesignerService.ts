@@ -3,6 +3,7 @@
  * API client for the canonical report-definition store
  */
 
+import { ReportRendererUnavailable } from './exportFailure';
 import type { ReportDsl } from '../types';
 
 const REPORT_DEFINITIONS_API = '/api/report-definitions';
@@ -143,6 +144,9 @@ export const reportDesignerService = {
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
+      if (response.status === 409 && error?.code === 'REPORT_RENDERER_NOT_CONFIGURED') {
+        throw new ReportRendererUnavailable('HTML renderer is not configured');
+      }
       throw new Error(error.message || `HTML export failed: ${response.status}`);
     }
     return response.blob();

@@ -8,6 +8,7 @@ import { useToastContext } from '~/contexts/ToastContext';
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import type { ReportDsl } from '../types';
+import { exportFailureText } from '../services/exportFailure';
 import { reportDesignerService } from '../services/reportDesignerService';
 import { useReportQuery } from '../services/useReportQuery';
 import { reportWithRouteParameters } from '../services/reportRouteParameters';
@@ -84,13 +85,7 @@ export const ReportPageContent: React.FC<ReportPageContentProps> = ({ pageKey, s
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
       } catch (err) {
-        console.error('PDF export failed:', err);
-        showErrorToast(
-          text({
-            zh: '导出未完成。请检查数据源和访问权限后重试。',
-            en: 'Export could not be completed. Check the data source and access permissions, then retry.',
-          }),
-        );
+        showErrorToast(text(exportFailureText(err)));
       } finally {
         setExporting(false);
       }

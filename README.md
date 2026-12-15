@@ -108,6 +108,18 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 > **Mainland-China users:** Gitee and Tencent TCR distribution are deferred; no working mainland mirror is promised. The source-build path below requires access to GitHub, container registries, Gradle and Maven dependencies. Check that connectivity first. For pull-only deployment, use a release tag whose images and first-boot procedure have been verified; see [DEPLOY.md](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
 
+### Reviewing 1.1 locally
+
+**v1.1.0-rc.1 is an unpublished candidate.** Check the SHA-256 supplied with the
+source archive before extracting it. From its root, start at the Python command
+in the Docker block below. Skip the Git checkout steps, which select public RC14.
+Use a fresh directory, isolated ports and empty volumes for each evaluation.
+For the separate Linux amd64 foundation archive, follow its bundled
+[installation guide](distribution/application/native-install.md). That archive
+does not include the project demo. Do not mix installers or data across versions.
+
+### Public evaluation
+
 For a reproducible first trial, use the exact source revision and scope in the
 [public beta candidate guide](https://auraboot.com/docs/release-notes/candidate)
 and [project-delivery tutorial](https://auraboot.com/docs/getting-started/project-delivery).
@@ -161,7 +173,7 @@ POSTGRES_PORT=15432 docker compose --profile full up --build -d
 
 #### Registry deployment prerequisites
 
-To **run** AuraBoot without building from source, the pull-only configuration uses `docker-compose.pull.yml` + `scripts/quickstart.sh`. Use it with a verified published release tag; the current 1.0 readiness checks do not establish registry publication or a complete fresh installation. Gitee/TCR mirrors remain deferred. See [DEPLOY.md → Pull-only deployment](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
+To **run** AuraBoot without building from source, the pull-only configuration uses `docker-compose.pull.yml` + `scripts/quickstart.sh`. Use it with a verified published release tag; local candidate checks do not establish registry publication or a complete fresh installation. Gitee/TCR mirrors remain deferred. See [DEPLOY.md → Pull-only deployment](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
 
 ### Manual Setup
 
@@ -349,7 +361,7 @@ To report a security vulnerability, please email [security@auraboot.com](mailto:
 
 ## License
 
-This branch prepares **AuraBoot 1.0 (v1.0.0)** under the custom,
+This branch prepares **AuraBoot 1.1 (v1.1.0-rc.1)** under the custom,
 source-available [Community License 3.0](LICENSE.txt). It is not an OSI
 open-source license. A review branch is not a published stable release.
 The published [RC11](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0-rc.11)
