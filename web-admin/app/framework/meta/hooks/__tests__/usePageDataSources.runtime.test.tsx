@@ -164,3 +164,41 @@ describe('page-owned named query with a schema runtime', () => {
     view.unmount();
   });
 });
+
+it('hydrates two opted-in projections once and reloads for a new target', async () => {
+  fetchResult.mockReset().mockImplementation(async (_url, { params }) => ({
+    code: '0',
+    data: {
+      phaseReached: 'completed',
+      data: {
+        items: [{ pid: params.targetRecordPid }],
+        summary: [{ count: 1 }],
+      },
+    },
+  }));
+  const config = (dataPath: string) => ({
+    type: 'api' as const,
+    method: 'post' as const,
+    shareReadBatch: true,
+    endpoint: '/api/meta/commands/execute/example:view',
+    adaptor: 'commandArray',
+    dataPath,
+    params: { operationType: 'EXECUTE', targetRecordPid: '${$page.recordPid}' },
+  });
+  const dataSources = { items: config('items'), overview: config('summary') };
+  const { result, rerender } = renderHook(
+    ({ id, ready }) => {
+      const context = createExpressionContext();
+      Object.assign(context, { $page: { recordPid: id }, record: { ready } });
+      return usePageDataSources({ context, dataSources });
+    },
+    { initialProps: { id: 'a', ready: false } },
+  );
+  await waitFor(() => expect(result.current.manager.getData('items')).toEqual([{ pid: 'a' }]));
+  rerender({ id: 'a', ready: true });
+  expect(fetchResult).toHaveBeenCalledTimes(1);
+  rerender({ id: 'b', ready: true });
+  await waitFor(() => expect(result.current.manager.getData('items')).toEqual([{ pid: 'b' }]));
+  expect(fetchResult).toHaveBeenCalledTimes(2);
+  expect(result.current.manager.getData('overview')).toEqual([{ count: 1 }]);
+});
