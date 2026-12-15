@@ -187,7 +187,7 @@ it('hydrates two opted-in projections once and reloads for a new target', async 
   });
   const dataSources = { items: config('items'), overview: config('summary') };
   const { result, rerender } = renderHook(
-    ({ id, ready }) => {
+    ({ id, ready }: { id: string; ready: boolean }) => {
       const context = createExpressionContext();
       Object.assign(context, { $page: { recordPid: id }, record: { ready } });
       return usePageDataSources({ context, dataSources });
