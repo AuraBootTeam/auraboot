@@ -1,6 +1,7 @@
+import { MemoryRouter } from 'react-router';
 import { permissionService } from '~/shared/services/permissionService';
 import { StrictMode } from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CapabilityRoleEditor from '../CapabilityRoleEditor';
 import {
@@ -8,6 +9,9 @@ import {
   AuthorizationConflict,
   type AuthorizationSnapshot,
 } from '../authorizationDraftService';
+vi.mock('../roleNavigationService', () => ({
+  roleNavigationService: { preview: vi.fn().mockResolvedValue({ menus: [] }) },
+}));
 vi.mock('~/contexts/I18nContext', () => ({
   useI18n: () => ({ locale: 'en-US', t: (k: string, _: unknown, f: string) => f ?? k }),
 }));
@@ -805,4 +809,56 @@ describe('mainline business-rule policy integration', () => {
     expect(permissionService.getPolicySnapshot).not.toHaveBeenCalled();
     expect(authorizationDraftService.save).not.toHaveBeenCalled();
   });
+});
+
+it('keeps same-name menu choices separate from permission counts in review', async () => {
+  const menus = ['Orders', 'Orders', 'Hidden'].map((name, i) => ({
+    pid: String(i),
+    name,
+    directory: false,
+    enabled: true,
+    businessAllowed: true,
+    source: 'default',
+  }));
+  const navigation = {
+    rolePid: 'role-1',
+    revision: 'a'.repeat(64),
+    mode: 'explicit',
+    menus,
+    selectedMenuPids: menus.slice(0, -1).map((m) => m.pid),
+  };
+  vi.mocked(authorizationDraftService.read).mockResolvedValue({
+    ...baseline(),
+    navigation: { ...navigation, selectedMenuPids: [] },
+  });
+  const preview = vi.mocked(authorizationDraftService.preview).getMockImplementation()!;
+  vi.mocked(authorizationDraftService.preview).mockImplementation(async (role, body) => ({
+    ...(await preview(role, body)),
+    navigation,
+    capabilities: {
+      grantedCodes: [],
+      revokedCodes: [],
+      preservedCodes: ['read', 'edit'],
+      relatedMenus: [],
+      resultingCapabilities: [],
+    },
+  }));
+  render(
+    <MemoryRouter>
+      <CapabilityRoleEditor rolePid="role-1" activeSection="menus" />
+    </MemoryRouter>,
+  );
+  for (const pid of navigation.selectedMenuPids)
+    fireEvent.click(await screen.findByTestId('role-menu-' + pid));
+  const dialog = await review();
+  expect(within(dialog).getAllByText('Orders')).toHaveLength(2);
+  expect(within(dialog).queryByText('Hidden')).toBeNull();
+  expect(within(dialog).getByText('2 selected')).toBeVisible();
+  expect(
+    within(dialog)
+      .getAllByRole('definition')
+      .map((node) => node.textContent),
+  ).toEqual(['0', '0', '2']);
+  fireEvent.click(screen.getByTestId('confirm-cancel'));
+  expect(authorizationDraftService.save).not.toHaveBeenCalled();
 });
