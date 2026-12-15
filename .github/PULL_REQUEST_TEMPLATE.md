@@ -44,7 +44,7 @@
 
 ## Checklist
 
-- [ ] Maintainer verified CLA coverage or an applicable exemption under CLA.md
+- [ ] Maintainer verified each contribution under [CLA policy](https://github.com/AuraBootTeam/auraboot/blob/main/CLA.md#who-needs-to-sign) (company-owned work, signed CLA or trivial fix)
 - [ ] Code follows the existing style (no unrelated formatting churn)
 - [ ] Documentation updated (`docs/`, `CHANGELOG.md`, USAGE-FAQ if a behavior changed)
 - [ ] No secrets or PII in the diff (gitleaks CI will block)

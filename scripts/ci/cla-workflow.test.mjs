@@ -41,3 +41,18 @@ test('the privileged job only runs a pinned bot and a static configuration check
   assert.equal(assistant.with['path-to-signatures'], 'signatures/v1/cla.json');
   assert.equal(assistant.with.allowlist, 'dependabot[bot],renovate[bot],github-actions[bot]');
 });
+
+test('review guidance routes mixed PRs to maintainers without automatic individual exemptions', () => {
+  const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+  const policy = read('CLA.md');
+  const guide = read('CONTRIBUTING.md');
+  const template = read('.github/PULL_REQUEST_TEMPLATE.md');
+  assert.match(policy, /^## Who needs to sign$/m);
+  assert.match(policy, /company owns the relevant rights and authorizes submission/);
+  assert.match(policy, /does not extend to external contributions or third-party material/);
+  assert.match(guide, /substantive external contributions, verify a signed CLA/);
+  for (const entry of [guide, template]) assert.match(entry, /CLA\.md#who-needs-to-sign/);
+  const prompt = assistant.with['custom-notsigned-prcomment'];
+  assert.match(prompt, /verify coverage privately/);
+  assert.doesNotMatch(prompt, /auto-approved/);
+});

@@ -214,11 +214,15 @@ See the [plugin development guide](https://docs.auraboot.com) for details.
 
 ## Contributor License Agreement
 
-The AuraBoot 1.0 candidate uses the custom source-available [Community License 3.0](LICENSE.txt) for covered platform material. [Independent package licenses and prior Apache grants](LICENSE-SCOPE.md) remain unchanged. Separately proprietary code and services follow their own agreements. Contributions may be used in the community and commercial editions under the signed [Contributor License Agreement (CLA)](CLA.md); contributors retain their copyright.
+The AuraBoot 1.0 candidate uses the custom source-available [Community License 3.0](LICENSE.txt) for covered platform material. [Independent package licenses and prior Apache grants](LICENSE-SCOPE.md) remain unchanged. Separately proprietary code and services follow their own agreements. See [who needs to sign](CLA.md#who-needs-to-sign) for the contribution rules.
 
 **CLA automation is paused.** For contributions that require a CLA, follow the written acceptance process in [section 8 of the CLA](CLA.md) via [our contact form](https://www.auraboot.com/contact). If you have already signed, ask the maintainer to confirm coverage. Keep signed documents and personal details out of public PRs.
 
-Maintainers must verify the applicable agreement or a documented exemption before merging. A passing build does not establish CLA coverage.
+Before merging, maintainers check each contribution against the latest diff.
+
+- For company-owned work, verify company ownership and authorization to submit on its behalf. Record the scope privately so later reviews can reuse that decision while it still applies. Employees need no separate signature for covered work.
+- For substantive external contributions, verify a signed CLA covering the work. In mixed PRs, review external portions separately. Check third-party permissions and notices independently.
+- If ownership, authority or coverage is unclear, hold the merge. Record only the review outcome in the PR. Do not post employee records or private agreements.
 
 **The CLA does not transfer your copyright** — you retain ownership of your work. You grant the project the rights needed to redistribute and sublicense it.
 

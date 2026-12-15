@@ -53,14 +53,14 @@ jobs:
           custom-notsigned-prcomment: |
             👋 Thank you for your contribution!
 
-            Before we can merge this pull request, we need you to sign our [Contributor License Agreement](https://github.com/AuraBootTeam/auraboot/blob/main/CLA.md).
+            If your contribution requires a signature, please sign the [Contributor License Agreement](https://github.com/AuraBootTeam/auraboot/blob/main/CLA.md). For company-owned work, trivial fixes or an existing written agreement, ask a maintainer to verify coverage privately.
 
             **Why?** AuraBoot is dual-licensed (community source-available + commercial). The CLA gives us the rights needed to distribute your contribution under both licenses. It does **not** transfer your copyright — you retain ownership of your work.
 
             **How to sign:** Reply to this PR with the following comment:
             > I have read the CLA Document and I hereby sign the CLA
 
-            Once signed, your future PRs are auto-approved by the bot. Trivial fixes (typos, formatting) are exempt — see the [CLA document](https://github.com/AuraBootTeam/auraboot/blob/main/CLA.md#trivial-contributions) for details.
+            Maintainers review coverage for each contribution before merge.
 
             Questions: https://www.auraboot.com/contact
           custom-allsigned-prcomment: |
