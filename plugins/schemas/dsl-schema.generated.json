@@ -584,6 +584,14 @@
         "previewLimit": {
           "type": "number"
         },
+        "surface": {
+          "type": "string",
+          "enum": [
+            "bare",
+            "card"
+          ],
+          "description": "Optional unified panel around tab navigation and its content."
+        },
         "tabs": {
           "anyOf": [
             {
@@ -706,320 +714,6 @@
         "blockType"
       ],
       "additionalProperties": false
-    },
-    "AuthoritativeSourceConfig": {
-      "type": "object",
-      "properties": {
-        "mode": {
-          "type": "string",
-          "const": "authoritative"
-        },
-        "identity": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "responsePath": {
-                "type": "string"
-              },
-              "contextPath": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "responsePath",
-              "contextPath"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "scopePaths": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Scope-only inputs, such as a requested range which is not echoed by the API."
-        },
-        "valuePath": {
-          "type": "string"
-        },
-        "valueLabels": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/definitions/SourceStateText"
-          }
-        },
-        "unitPath": {
-          "type": "string"
-        },
-        "precision": {
-          "type": "number"
-        },
-        "metadata": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/SourceStateField"
-          }
-        },
-        "states": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/SourceStateIndicator"
-          }
-        },
-        "series": {
-          "type": "object",
-          "properties": {
-            "pointsPath": {
-              "type": "string"
-            },
-            "timePath": {
-              "type": "string"
-            },
-            "valuePath": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "line",
-                "scatter"
-              ]
-            },
-            "identity": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "pointPath": {
-                    "type": "string"
-                  },
-                  "responsePath": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "pointPath",
-                  "responsePath"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "gapWhen": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "path": {
-                    "type": "string"
-                  },
-                  "values": {
-                    "type": "array",
-                    "items": {
-                      "type": [
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    }
-                  },
-                  "knownValues": {
-                    "type": "array",
-                    "items": {
-                      "type": [
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "description": "Unknown quality/state codes cannot silently become valid measurements."
-                  }
-                },
-                "required": [
-                  "path",
-                  "values",
-                  "knownValues"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "domain": {
-              "type": "array",
-              "items": {
-                "type": "number"
-              },
-              "minItems": 2,
-              "maxItems": 2
-            },
-            "color": {
-              "type": "string"
-            },
-            "height": {
-              "type": "number"
-            }
-          },
-          "required": [
-            "pointsPath",
-            "timePath",
-            "valuePath",
-            "kind"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "required": [
-        "mode",
-        "identity"
-      ],
-      "additionalProperties": false,
-      "description": "Opt-in view over one existing named DMS source. No second transport."
-    },
-    "SourceStateText": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "$ref": "#/definitions/LocalizedText"
-        }
-      ]
-    },
-    "SourceStateField": {
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string"
-        },
-        "label": {
-          "$ref": "#/definitions/SourceStateText"
-        },
-        "format": {
-          "type": "string",
-          "enum": [
-            "text",
-            "datetime"
-          ]
-        },
-        "valueLabels": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/definitions/SourceStateText"
-          }
-        },
-        "optional": {
-          "type": "boolean",
-          "description": "Explicitly allow an omitted/null field; it remains visibly unavailable."
-        }
-      },
-      "required": [
-        "path",
-        "label"
-      ],
-      "additionalProperties": false
-    },
-    "SourceStateIndicator": {
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string"
-        },
-        "label": {
-          "$ref": "#/definitions/SourceStateText"
-        },
-        "values": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "label": {
-                "$ref": "#/definitions/SourceStateText"
-              },
-              "tone": {
-                "$ref": "#/definitions/SourceStateTone"
-              },
-              "hideValue": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "label"
-            ],
-            "additionalProperties": false
-          }
-        }
-      },
-      "required": [
-        "path",
-        "label",
-        "values"
-      ],
-      "additionalProperties": false,
-      "description": "An explicit business-state codebook, never a raw-code display fallback."
-    },
-    "SourceStateTone": {
-      "type": "string",
-      "enum": [
-        "neutral",
-        "success",
-        "warning",
-        "danger"
-      ]
-    },
-    "BlockLayoutConfig": {
-      "type": "object",
-      "properties": {
-        "col": {
-          "type": "number"
-        },
-        "colSpan": {
-          "type": "number"
-        },
-        "rowSpan": {
-          "type": "number"
-        },
-        "order": {
-          "type": "number"
-        },
-        "row": {
-          "type": "number"
-        },
-        "columns": {
-          "type": "number"
-        },
-        "colGap": {
-          "type": "number"
-        },
-        "rowGap": {
-          "type": "number"
-        }
-      },
-      "additionalProperties": false
-    },
-    "CardImageViewport": {
-      "type": "object",
-      "properties": {
-        "width": {
-          "type": "number"
-        },
-        "height": {
-          "type": "number"
-        },
-        "viewBox": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          },
-          "minItems": 4,
-          "maxItems": 4
-        }
-      },
-      "required": [
-        "width",
-        "height",
-        "viewBox"
-      ],
-      "additionalProperties": false,
-      "description": "Visible artwork bounds in the original image's pixel coordinate system."
     },
     "FieldConfig": {
       "type": "object",
@@ -1209,6 +903,36 @@
       "required": [
         "field"
       ],
+      "additionalProperties": false
+    },
+    "BlockLayoutConfig": {
+      "type": "object",
+      "properties": {
+        "col": {
+          "type": "number"
+        },
+        "colSpan": {
+          "type": "number"
+        },
+        "rowSpan": {
+          "type": "number"
+        },
+        "order": {
+          "type": "number"
+        },
+        "row": {
+          "type": "number"
+        },
+        "columns": {
+          "type": "number"
+        },
+        "colGap": {
+          "type": "number"
+        },
+        "rowGap": {
+          "type": "number"
+        }
+      },
       "additionalProperties": false
     },
     "ValidationRule": {
@@ -1519,7 +1243,8 @@
           "enum": [
             "default",
             "primary",
-            "danger"
+            "danger",
+            "link"
           ]
         },
         "icon": {
@@ -2200,6 +1925,14 @@
           "type": "boolean",
           "description": "Omission preserves backdrop cancellation for existing prompts."
         },
+        "preview": {
+          "$ref": "#/definitions/CommandInputPreview",
+          "description": "An explicit check of the current draft before the user can submit it."
+        },
+        "showCancel": {
+          "type": "boolean",
+          "description": "A summary-only dialog may omit the duplicate footer cancel action."
+        },
         "summary": {
           "type": "object",
           "properties": {
@@ -2243,12 +1976,92 @@
             "fields"
           ],
           "additionalProperties": false
-        },
-        "showCancel": {
-          "type": "boolean",
-          "description": "A summary-only dialog may omit the duplicate footer cancel action."
         }
       },
+      "additionalProperties": false
+    },
+    "CommandInputPreview": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/LocalizedText"
+            }
+          ]
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/LocalizedText"
+            }
+          ]
+        },
+        "failureHint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/LocalizedText"
+            }
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/definitions/LocalizedText"
+                  }
+                ]
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "datetime",
+                  "duration"
+                ]
+              },
+              "values": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/definitions/LocalizedText"
+                }
+              }
+            },
+            "required": [
+              "field",
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "command",
+        "label",
+        "title",
+        "fields"
+      ],
       "additionalProperties": false
     },
     "FlowStep": {
@@ -2321,6 +2134,290 @@
         }
       },
       "additionalProperties": false
+    },
+    "AuthoritativeSourceConfig": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "const": "authoritative"
+        },
+        "identity": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "responsePath": {
+                "type": "string"
+              },
+              "contextPath": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "responsePath",
+              "contextPath"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "scopePaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Scope-only inputs, such as a requested range which is not echoed by the API."
+        },
+        "valuePath": {
+          "type": "string"
+        },
+        "valueLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SourceStateText"
+          }
+        },
+        "unitPath": {
+          "type": "string"
+        },
+        "precision": {
+          "type": "number"
+        },
+        "metadata": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SourceStateField"
+          }
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SourceStateIndicator"
+          }
+        },
+        "series": {
+          "type": "object",
+          "properties": {
+            "pointsPath": {
+              "type": "string"
+            },
+            "timePath": {
+              "type": "string"
+            },
+            "valuePath": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "line",
+                "scatter"
+              ]
+            },
+            "identity": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pointPath": {
+                    "type": "string"
+                  },
+                  "responsePath": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pointPath",
+                  "responsePath"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "gapWhen": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "knownValues": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "description": "Unknown quality/state codes cannot silently become valid measurements."
+                  }
+                },
+                "required": [
+                  "path",
+                  "values",
+                  "knownValues"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "domain": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "color": {
+              "type": "string"
+            },
+            "height": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "pointsPath",
+            "timePath",
+            "valuePath",
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "mode",
+        "identity"
+      ],
+      "additionalProperties": false,
+      "description": "Opt-in view over one existing named DMS source. No second transport."
+    },
+    "SourceStateText": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/definitions/LocalizedText"
+        }
+      ]
+    },
+    "SourceStateField": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "label": {
+          "$ref": "#/definitions/SourceStateText"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "text",
+            "datetime"
+          ]
+        },
+        "valueLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SourceStateText"
+          }
+        },
+        "optional": {
+          "type": "boolean",
+          "description": "Explicitly allow an omitted/null field; it remains visibly unavailable."
+        }
+      },
+      "required": [
+        "path",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "SourceStateIndicator": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "label": {
+          "$ref": "#/definitions/SourceStateText"
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "$ref": "#/definitions/SourceStateText"
+              },
+              "tone": {
+                "$ref": "#/definitions/SourceStateTone"
+              },
+              "hideValue": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "path",
+        "label",
+        "values"
+      ],
+      "additionalProperties": false,
+      "description": "An explicit business-state codebook, never a raw-code display fallback."
+    },
+    "SourceStateTone": {
+      "type": "string",
+      "enum": [
+        "neutral",
+        "success",
+        "warning",
+        "danger"
+      ]
+    },
+    "CardImageViewport": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "viewBox": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "viewBox"
+      ],
+      "additionalProperties": false,
+      "description": "Visible artwork bounds in the original image's pixel coordinate system."
     },
     "TableConfig": {
       "type": "object",
@@ -2750,6 +2847,18 @@
     "ColumnConfig": {
       "type": "object",
       "properties": {
+        "textPreviewLength": {
+          "type": "number",
+          "description": "Optional disclosure for long read-only text; the complete value remains available."
+        },
+        "verticalAlign": {
+          "type": "string",
+          "enum": [
+            "top",
+            "middle",
+            "bottom"
+          ]
+        },
         "emptyText": {
           "anyOf": [
             {
@@ -3012,6 +3121,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "descriptionField": {
+          "type": "string"
+        },
+        "descriptionPreviewLength": {
+          "type": "number"
         },
         "displayField": {
           "type": "string"
@@ -3395,6 +3510,64 @@
           "items": {
             "$ref": "#/definitions/FieldConfig"
           }
+        },
+        "asideFields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FieldConfig"
+          }
+        },
+        "asideDetailsFields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FieldConfig"
+          }
+        },
+        "asideDetailsLabel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/LocalizedText"
+            }
+          ]
+        },
+        "footerFields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FieldConfig"
+          }
+        },
+        "footerLayout": {
+          "type": "string",
+          "enum": [
+            "grid",
+            "inline"
+          ]
+        },
+        "detailsPlacement": {
+          "type": "string",
+          "enum": [
+            "before-items",
+            "after-items"
+          ]
+        },
+        "detailsFields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FieldConfig"
+          }
+        },
+        "detailsLabel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/LocalizedText"
+            }
+          ]
         },
         "fields": {
           "type": "array",

@@ -8,6 +8,14 @@ public interface IdentityDirectoryAccessor {
     /** Resolve all public user pids assigned to a tenant role id or role code. */
     List<String> userPidsForRole(Long tenantId, String roleIdOrCode);
 
+    /** Search enabled users holding an effective role in the current tenant. */
+    default RoleUserPage pageEnabledRoleUsers(Long tenantId, String roleCode, String excludedUserPid,
+                                             String query, List<String> selectedUserPids, int page, int size) {
+        throw new UnsupportedOperationException("Paged role directory is unavailable");
+    }
+
+    record RoleUserPage(List<UserIdentity> users, long total) {}
+
     /** Resolve stable role codes for current membership/role identifiers. */
     List<String> roleCodes(Long tenantId, Long memberId, List<Long> roleIds);
 

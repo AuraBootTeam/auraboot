@@ -3,14 +3,19 @@ package com.auraboot.framework.meta.service.impl.pipeline.phases;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.dto.*;
 import com.auraboot.framework.meta.entity.CommandDefinition;
+import com.auraboot.framework.meta.exception.MetaApiExceptionHandler;
 import com.auraboot.framework.meta.mapper.DynamicDataMapper;
 import com.auraboot.framework.meta.service.*;
 import com.auraboot.framework.meta.service.impl.*;
 import com.auraboot.framework.meta.service.impl.pipeline.*;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.util.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotSerializeTransactionException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.support.SQLErrorCodeSQLExceptionTranslator;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -67,5 +72,32 @@ class ComputedFieldsPhaseTest {
     @Test void vanishedComputedTargetDoesNotReportSuccess() {
         setup(false);
         assertThatThrownBy(() -> phase.execute(context("qty * price"))).hasMessageContaining("target is missing or changed");
+    }
+
+    @Test void trackingSnapshotPreservesTheDatabaseConflictBeforeThePluginHandler() {
+        when(metadata.getTableName("line")).thenReturn("mt_line");
+        var translated = new SQLErrorCodeSQLExceptionTranslator("PostgreSQL").translate(
+            "read snapshot", null, new SQLException("Concurrent snapshot read", "40001"));
+        assertThat(translated).isInstanceOf(CannotSerializeTransactionException.class);
+        var conflict = (CannotSerializeTransactionException) translated;
+        when(mapper.selectByQuery(anyString(), anyMap())).thenThrow(conflict);
+        var tracker = mock(ChangeTracker.class);
+        var trackingPhase = new ComputedFieldsPhase(metadata, new CommandSpelEvaluator(), mapper,
+            tracker, new RecordSnapshotReader(metadata, mapper),
+            new CommandFieldMapExecutor(mapper, metadata, null, null, null, mock(CommandModelMutationSupport.class)));
+        var command = new CommandDefinition();
+        command.setCode("app:save");
+        command.setModelCode("line");
+        var request = new CommandExecuteRequest();
+        request.setOperationType("UPDATE");
+        request.setTargetRecordId("01M9T0YYNDAZDX2PATVF0FJN0K");
+        var ctx = CommandPipelineContext.builder().command(command).request(request)
+            .tenantId(1L).userId(7L).build();
+
+        assertThatThrownBy(() -> trackingPhase.execute(ctx)).isSameAs(conflict);
+        verifyNoInteractions(tracker);
+        var response = new MetaApiExceptionHandler().handleSerializationConflict(conflict);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody().getCode()).isEqualTo("40900");
     }
 }

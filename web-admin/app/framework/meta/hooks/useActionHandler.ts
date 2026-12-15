@@ -981,6 +981,9 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
             }
             let collectedInputs: Record<string, any> | undefined;
             if (inputFields.length > 0) {
+              const inputPresentation =
+                (actionDef as any).inputFieldsPresentation ??
+                (normalizedButton as any).inputFieldsPresentation;
               try {
                 collectedInputs = await promptInputForm(
                   inputFields,
@@ -989,10 +992,10 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                   inputFieldsSubmitLabel,
                   actionRuntimeContext,
                   { t, locale },
-                  (actionDef as any).inputFieldsPresentation ??
-                    (normalizedButton as any).inputFieldsPresentation,
+                  inputPresentation,
                   actionSignal,
                   submissionFeedback,
+                  ...(inputPresentation?.preview ? [{ previewPayload: payload, previewToken: token }] : []),
                 );
               } catch (error) {
                 if (error instanceof ActionCancelledError) return;
