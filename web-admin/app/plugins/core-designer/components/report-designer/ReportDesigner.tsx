@@ -38,6 +38,7 @@ import { ReportCanvas } from './components/ReportCanvas';
 import { BlockPropertyPanel } from './components/BlockPropertyPanel';
 import { useReportQuery, type ReportQuery } from './services/useReportQuery';
 import { ReportQueryControls } from './components/ReportQueryControls';
+import { exportFailureText } from './services/exportFailure';
 import { reportDesignerService } from './services/reportDesignerService';
 import { createEmptyReport, type ReportDsl } from './types';
 import { useVersioning, VersionHistoryPanel } from '~/shared/versioning';
@@ -54,13 +55,8 @@ interface ReportDesignerProps {
 const ReportDesignerInner: React.FC<ReportDesignerProps> = ({ reportId, initialTitle, onSaveComplete }) => {
   const text = useSmartText();
   const { showErrorToast } = useToastContext();
-  const notifyExportFailure = useCallback(() => {
-    showErrorToast(
-      text({
-        zh: '导出未完成。请检查数据源和访问权限后重试。',
-        en: 'Export could not be completed. Check the data source and access permissions, then retry.',
-      }),
-    );
+  const notifyExportFailure = useCallback((error?: unknown) => {
+    showErrorToast(text(exportFailureText(error)));
   }, [text, showErrorToast]);
   const canManage = usePermission('report.definition.manage');
   const canExport = usePermission('report.export.execute');
@@ -345,9 +341,8 @@ const ReportDesignerInner: React.FC<ReportDesignerProps> = ({ reportId, initialT
         anchor.click();
         anchor.remove();
         URL.revokeObjectURL(url);
-      } catch {
-        // CATCH: download failure has no persistence side effect; show the existing localized error.
-        notifyExportFailure();
+      } catch (error) {
+        notifyExportFailure(error);
       }
     },
     [
