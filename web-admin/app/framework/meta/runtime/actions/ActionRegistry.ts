@@ -21,6 +21,7 @@ import { completedCommandOptions } from '../data-pipeline/completed-command-arra
 import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
 import { ExpressionParser } from '../expression/parser';
 import { createExpressionContext } from '../expression/context';
+import type { RecordListColumn } from './RecordListField';
 /**
  * ActionRegistry - 动作注册中心
  *
@@ -1049,6 +1050,23 @@ export async function promptInputForm(
     } else if (field.dataSource?.type === 'static') {
       fieldOptions[field.field] = field.dataSource.data || [];
     }
+  }
+
+  for (const field of normalizedFields) {
+    const optionsField = field.props?.optionsField;
+    if (field.type !== 'record-list' || optionsField === undefined) continue;
+    const columns: RecordListColumn[] = field.props.fields;
+    if (!Array.isArray(columns) || !columns.some(
+      (column) => column.field === optionsField && column.type === 'select',
+    )) {
+      throw new Error('Record-list options must target a select column');
+    }
+    field.props = {
+      ...field.props,
+      fields: columns.map((column) => column.field === optionsField
+        ? { ...column, options: fieldOptions[field.field] ?? [] }
+        : column),
+    };
   }
 
   if (snapshot.presentation?.summary) {
