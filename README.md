@@ -1,6 +1,6 @@
 <p align="center">
   <h1 align="center">AuraBoot</h1>
-  <p align="center"><strong>AI-native enterprise application runtime — model-driven, command-governed, plugin-delivered</strong></p>
+  <p align="center"><strong>Build business applications with shared data models, permissions and auditable commands</strong></p>
 </p>
 
 <p align="center">
@@ -27,7 +27,11 @@
 
 ## What is AuraBoot?
 
-AuraBoot is a runtime layer for **complex, long-lived enterprise applications**. It is not a CRUD builder, and it is not a packaged ERP — it sits underneath both.
+A project manager marks a milestone complete. Who can do that, what changes, and where can the team check the result? AuraBoot lets you define the operation once and use it from a page or an authorized agent. Plugins add the parts specific to each customer.
+
+[Try the project demo](#quick-start) · [Report a problem](https://github.com/AuraBootTeam/auraboot/issues/new/choose) · [Community License 3.0](LICENSE.txt) (source available)
+
+![Project progress and milestones in the RC14 project delivery example](https://auraboot.com/screenshots/showcase/auraboot-1.0/P14.png)
 
 You declare your business in six first-class concepts: **Model**, **Page**, **Command**, **Permission**, **Process**, **Plugin**. The platform turns those declarations into the database schema, the REST API, the rendered UI, the audit log, and — when the operation declares its risk and idempotency — a surface that AI agents can call safely.
 
@@ -60,8 +64,8 @@ Full positioning rationale: [auraboot.com/docs/positioning](https://auraboot.com
 
 ## Public Demo Path
 
-- **Website walkthrough:** [auraboot.com/demo](https://auraboot.com/demo) shows the core model -> page -> command loop.
-- **PCBA Pilot package:** the PCBA manufacturing package is available for scoped design-partner pilots. It is not GA and should not be described as a full ERP replacement.
+- **[Follow the project walkthrough](https://auraboot.com/showcase/project-progress)** with fictional customer data. No AI provider key is required.
+- **[RC14 downloads](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0-rc.14)** include a Linux amd64 Core foundation archive. For the project example, use the full source below. The archive does not include the full demo.
 - **Trust posture:** [auraboot.com/trust](https://auraboot.com/trust) documents published release licensing, trademark boundaries, security contact, and SOC 2 readiness position. AuraBoot does not claim SOC 2 Type I or Type II certification today.
 
 ## Key Features
@@ -107,10 +111,8 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 For a reproducible first trial, use the exact source revision and scope in the
 [public beta candidate guide](https://auraboot.com/docs/release-notes/candidate)
 and [project-delivery tutorial](https://auraboot.com/docs/getting-started/project-delivery).
-The current candidate is unpublished: historical beta assets, floating images and
-moving `main` are not interchangeable. The commands below are the general source
-workflow; pin the selected revision before preparing `.env` when qualifying a trial.
-No public candidate download or all-platform installation guarantee is implied.
+RC14 is a public **pre-release**. The steps below pin its source and build locally.
+Do not substitute a floating container image or the latest development branch.
 
 ### Docker (recommended)
 
@@ -119,17 +121,22 @@ Host prerequisites: Git, curl, Python 3.8+ and Docker Compose v2. The public ini
 ```bash
 git clone https://github.com/AuraBootTeam/auraboot.git
 cd auraboot
+git fetch origin 4ae67dc136e4e7092b0b95c90e0d99c9cad5c24a
+# Pin the source used for the RC14 walkthrough.
+git checkout --detach 4ae67dc136e4e7092b0b95c90e0d99c9cad5c24a
 # New empty local evaluation only; refuses existing configuration or data.
 python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation
 docker compose --profile full up --build -d
-./scripts/quickstart.sh                       # creates the admin, imports the plugins
+docker compose ps
+# Wait for backend to be healthy. Run once on this empty installation.
+bash scripts/project-delivery-demo.sh
 ```
 
 Source Compose runs the Core kernel. Agent-required plugins use the separately verified full application assembly; they are not imported into this Core first-use route.
 
 The `full` profile starts PostgreSQL + the Spring Boot backend + the Node BFF/SSR frontend. Wait for the backend to be healthy before initialization. Download/build time depends on your machine and network; the 120s health-check start period is not an installation-time guarantee.
 
-**`scripts/quickstart.sh` is not optional.** `docker compose up` starts the services and nothing else: it creates no admin user and imports no plugins. Without this step the login below fails with *"Invalid username or password"*, and even past it the platform has zero models and zero menus. It preserves an existing administrator password, but reimports configuration using `OVERWRITE`. Run it only on your own evaluation instance, not as a general upgrade or business-data repair command.
+**Initialize once.** The demo script invokes `scripts/quickstart.sh --project-delivery` for you. Compose alone creates no administrator or menus. Initialization preserves existing administrator passwords but uses `OVERWRITE` for configuration. Never use it to upgrade or repair an existing instance.
 
 > **Windows:** use Docker Desktop with its WSL2 backend and run the bash commands in WSL Ubuntu. Check `git`, `curl` and `python3` first; do not paste bash scripts into PowerShell/cmd. The current candidate qualification targets Linux amd64, so these Windows instructions are not an independently verified Windows installation claim. Native Windows-host deployment is not supported by the bash lifecycle tooling.
 
@@ -140,7 +147,11 @@ Then open [http://localhost:3000](http://localhost:3000) and log in:
 | **Email** | `admin@auraboot.com` |
 | **Password** | `Test2026x` (change immediately on first login) |
 
-You should land on the platform showcase for the core model → page → command loop. CRM, BPM, EDU, and other applications are installed and released independently through the application-composition contract.
+Open **Project delivery → Projects** and select **华辰制造 · 供应链协同平台**. Complete **核心功能联调** and check that the milestone count changes from **2/4 to 3/4**. Update progress from **68% to 72%** separately. Reload the project, check the history and open the PDF attachment.
+
+The example creates eight projects and 32 milestones. On later visits just sign in. For a platform-only setup, run `./scripts/quickstart.sh` instead of the demo script on a fresh installation.
+
+CRM, BPM, EDU, and other applications are installed and released independently through the application-composition contract.
 
 If local PostgreSQL is already using port 5432, keep your local service running and start AuraBoot with a different host port:
 
@@ -148,7 +159,7 @@ If local PostgreSQL is already using port 5432, keep your local service running 
 POSTGRES_PORT=15432 docker compose --profile full up --build -d
 ```
 
-#### Run from prebuilt images (no build, no clone)
+#### Registry deployment prerequisites
 
 To **run** AuraBoot without building from source, the pull-only configuration uses `docker-compose.pull.yml` + `scripts/quickstart.sh`. Use it with a verified published release tag; the current 1.0 readiness checks do not establish registry publication or a complete fresh installation. Gitee/TCR mirrors remain deferred. See [DEPLOY.md → Pull-only deployment](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
 
