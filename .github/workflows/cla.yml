@@ -4,35 +4,40 @@ on:
   issue_comment:
     types: [created]
   pull_request_target:
-    types: [opened, closed, synchronize]
+    types: [opened, reopened, closed, synchronize]
 
-# Required permissions for CLA Assistant Lite to read PRs and write the
-# signature record back to a separate repo (configured below).
-permissions:
-  actions: write
-  contents: read
-  pull-requests: write
-  statuses: write
+# Only this trusted workflow needs a pull_request_target policy. Never check
+# out a contributor branch or execute PR-supplied scripts with these tokens.
+permissions: {}
 
 jobs:
   cla:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request != null &&
+      (github.event.comment.body == 'recheck' ||
+      github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'))
     runs-on: ubuntu-latest
-    env:
-      CLA_SIGNATURES_TOKEN: ${{ secrets.CLA_SIGNATURES_TOKEN }}
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: write
+      statuses: write
     steps:
-      - name: CLA Assistant not configured
-        if: env.CLA_SIGNATURES_TOKEN == ''
+      - name: Require private signature storage
+        env:
+          CONFIGURED: ${{ secrets.CLA_SIGNATURES_TOKEN != '' }}
         run: |
-          echo "::warning::CLA_SIGNATURES_TOKEN is not configured; skipping CLA Assistant."
+          if [ "$CONFIGURED" != "true" ]; then
+            echo "::error::CLA_SIGNATURES_TOKEN is missing. No signatures were verified."
+            exit 1
+          fi
 
       - name: CLA Assistant
-        if: env.CLA_SIGNATURES_TOKEN != '' && (github.event_name == 'pull_request_target' || (github.event_name == 'issue_comment' && (github.event.comment.body == 'recheck' || github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA')))
-        uses: contributor-assistant/github-action@v2.6.1
+        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # PERSONAL_ACCESS_TOKEN must be configured in repo secrets — needs
-          # 'repo' scope on the signatures repo (see path-to-signatures below).
-          PERSONAL_ACCESS_TOKEN: ${{ env.CLA_SIGNATURES_TOKEN }}
+          PERSONAL_ACCESS_TOKEN: ${{ secrets.CLA_SIGNATURES_TOKEN }}
         with:
           path-to-signatures: 'signatures/v1/cla.json'
           path-to-document: 'https://github.com/AuraBootTeam/auraboot/blob/main/CLA.md'
