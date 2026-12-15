@@ -207,7 +207,9 @@ export function usePageDataSources(options: UsePageDataSourcesOptions): UsePageD
       .map(([id]) => id);
 
     if (reloadIds.length > 0) {
-      void manager.reload(reloadIds);
+      void Promise.all(
+        reloadIds.map((id) => manager.fetch(id, undefined, { contextRefresh: true })),
+      );
     }
   }, [contextSignature, manager, mergedDataSources]);
 

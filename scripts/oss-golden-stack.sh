@@ -258,7 +258,12 @@ stage_requested_backend_jars() {
   # platform SNAPSHOT and require the immutable API jar produced by this exact Core checkout.
   # Passing the property to every plugin build is harmless for in-repo plugins and keeps one
   # build path for both repository layouts.
-  local platform_plugin_api_jar="$REPO_ROOT/platform/platform-plugin-api/build/libs/platform-plugin-api-1.0.0.jar"
+  local api_build="$REPO_ROOT/platform/platform-plugin-api/build" api_version
+  # Read the publication produced above, never a stale jar left in build/libs.
+  api_version="$(sed -n 's|^  <version>\([A-Za-z0-9._+-]*\)</version>$|\1|p' \
+    "$api_build/publications/mavenJava/pom-default.xml")"
+  [[ "$api_version" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || die "invalid platform-plugin-api publication version"
+  local platform_plugin_api_jar="$api_build/libs/platform-plugin-api-$api_version.jar"
   [ -f "$platform_plugin_api_jar" ] \
     || die "platform-plugin-api jar missing after publication build: $platform_plugin_api_jar"
 
