@@ -858,3 +858,20 @@ test('a changed 1.0 license scope invalidates the current Web input identity', t
   assert.notEqual(changed.inputDigest, f.before.inputDigest);
   assert.ok(changed.inputs.files.some(entry => entry.path === 'LICENSE-SCOPE.md'));
 });
+
+test('native lifecycle derives exactly one versioned runtime from the package lock', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'aura-runtime-version-'));
+  t.after(() => rmSync(folder, {recursive:true, force:true}));
+  const driver = join(root, 'scripts/application/auraboot-core-env.sh');
+  const run = (version, artifacts) => {
+    writeFileSync(join(folder, 'application.lock'), JSON.stringify({application:{version}, artifacts}));
+    return spawnSync('bash', [driver, 'inspect-invalid-action', '--artifact-root=' + folder], {encoding:'utf8'});
+  };
+  for (const version of ['1.0.0', '1.1.0', '2.3.4']) {
+    const runtime = {type:'runtime', version, localPath:'runtime/AuraBoot-' + version + '-boot.jar'};
+    assert.match(run(version, [runtime]).stderr, /usage:/);
+    for (const invalid of [[], [runtime, runtime], [{...runtime, version:'0.0.0'}], [{...runtime, localPath:'../bad.jar'}]]) {
+      assert.match(run(version, invalid).stderr, /invalid locked Core runtime/);
+    }
+  }
+});
