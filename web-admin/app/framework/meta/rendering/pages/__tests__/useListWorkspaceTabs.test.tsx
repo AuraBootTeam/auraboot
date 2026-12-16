@@ -81,3 +81,22 @@ describe('API filter field wire contract', () => {
     expect(query).toEqual({ note: literal, created_at: '{bad-json' });
   });
 });
+
+it('loads all configured counts with one scoped request and rejects partial results', async () => {
+  const args = input();
+  args.schemaExtension.tabCountsView = 'tabCounts';
+  transport.mockReset().mockResolvedValueOnce({ code: '0', data: { counts: { all: 7, quoted: 0 } } });
+  const { result, rerender } = renderHook((props: any) => useListWorkspaceTabs(props), { initialProps: args });
+  await waitFor(() => expect(result.current.workspaceTabCounts).toEqual({ all: 7, quoted: 0 }));
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(transport.mock.calls[0][1].params).toEqual({
+    view: 'tabCounts', keyword: 'RFQ-1', created_at_start: '2026-11-01', created_at_end: '2026-11-14',
+  });
+  rerender({ ...args, chipFilters: [], allBlocks: structuredClone(args.allBlocks),
+    schema: structuredClone(args.schema), filterBlock: structuredClone(args.filterBlock) });
+  expect(transport).toHaveBeenCalledTimes(1);
+  transport.mockResolvedValueOnce({ code: '0', data: { counts: { all: 8 } } });
+  rerender({ ...args, data: [{}] });
+  await waitFor(() => expect(result.current.workspaceTabCountError).toBe(true));
+  expect(result.current.workspaceTabCounts).toEqual({});
+});

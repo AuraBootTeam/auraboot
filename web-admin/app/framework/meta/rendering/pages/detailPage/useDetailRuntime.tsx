@@ -66,6 +66,20 @@ export function useDetailRuntime({
     excludeDataSourceIds: permissionHiddenDataSourceIds,
   });
   useRuntimeStateSubscription(runtime);
+  const source = schema?.extension?.dataSource;
+  const detailBase = source?.type === 'api' && (source.method ?? 'get') === 'get' ? source.endpoint : undefined;
+  useEffect(() => {
+    if (!detailBase || !recordPid || !dataSourceManager) return;
+    let cancelled = false;
+    let release: (() => void) | undefined;
+    queueMicrotask(() => {
+      if (!cancelled) release = dataSourceManager.preloadDetailViews(detailBase, recordPid);
+    });
+    return () => {
+      cancelled = true;
+      release?.();
+    };
+  }, [dataSourceManager, detailBase, recordPid, token]);
   const refreshField = schema?.extension?.refreshAtField;
   const refreshAt = typeof refreshField === 'string' && typeof recordData?.[refreshField] === 'string'
     ? Date.parse(recordData[refreshField])

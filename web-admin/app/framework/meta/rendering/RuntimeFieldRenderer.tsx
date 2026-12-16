@@ -27,6 +27,8 @@ import { hasMissingFieldDependency } from '~/framework/meta/rendering/fieldDepen
 export interface RuntimeFieldRendererProps {
   field: FieldConfig;
   runtime: SchemaRuntime;
+  /** A controlled collection can share its render snapshot across sibling fields. */
+  renderContext?: ReturnType<SchemaRuntime['getContext']>;
   /** An explicitly supplied value is controlled, including read-only summaries. */
   value?: unknown;
   onChange?: (value: unknown) => void;
@@ -84,6 +86,21 @@ function shouldInferJsonEditor(component?: string): boolean {
   return !normalized || ['input', 'smartinput', 'textarea', 'smarttextarea'].includes(normalized);
 }
 
+function FieldReferenceDialog({ runtime, ...dialog }: {
+  runtime: SchemaRuntime;
+} & Omit<React.ComponentProps<typeof ReferenceCreateDialog>, 'executeCommand'>) {
+  const context = runtime.getContext();
+  const { executeCommand } = useActionHandler({
+    runtime,
+    navigate: (() => undefined) as any,
+    tableName: dialog.targetModel,
+    locale: context.locale || 'zh-CN',
+    t: context.t,
+    token: (context as any).token,
+  });
+  return <ReferenceCreateDialog {...dialog} executeCommand={executeCommand} />;
+}
+
 /**
  * Runtime 模式字段渲染器
  *
@@ -101,7 +118,7 @@ export const RuntimeFieldRenderer: React.FC<RuntimeFieldRendererProps> = (props)
   } = props;
   const controlled = Boolean(onChange) || Object.prototype.hasOwnProperty.call(props, 'value');
   // 从 runtime 获取 context
-  const context = runtime.getContext();
+  const context = props.renderContext ?? runtime.getContext();
   const locale = context.locale || 'zh-CN';
   const t = context.t;
 
@@ -214,15 +231,6 @@ export const RuntimeFieldRenderer: React.FC<RuntimeFieldRendererProps> = (props)
   useEffect(() => {
     if (!allowCreate) setCreateOpen(false);
   }, [allowCreate]);
-  const { executeCommand } = useActionHandler({
-    runtime,
-    navigate: (() => undefined) as any,
-    tableName: refTargetModel || field.field,
-    locale,
-    t,
-    token: (context as any).token,
-  });
-
   const handleCreated = (selected: { value: string; label: string }) => {
     if (!canApplyCreation()) return;
     // Pin before selecting so controlled selects never see a value without a matching option.
@@ -519,7 +527,8 @@ export const RuntimeFieldRenderer: React.FC<RuntimeFieldRendererProps> = (props)
         <ComponentLoader componentName={componentName} props={componentProps} />
       </div>
       {allowCreate && (
-        <ReferenceCreateDialog
+        <FieldReferenceDialog
+          runtime={runtime}
           open={createOpen}
           targetModel={refTargetModel}
           createPageKey={field.createPageKey}
@@ -529,7 +538,6 @@ export const RuntimeFieldRenderer: React.FC<RuntimeFieldRendererProps> = (props)
             field.createInitialValues,
             runtime.getContext(),
           )}
-          executeCommand={executeCommand}
           onCreated={handleCreated}
           onClose={() => {
             if (canApplyCreation()) setCreateOpen(false);

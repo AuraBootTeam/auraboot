@@ -65,7 +65,8 @@ function DECIMAL_BALANCE_SUMMARY(parents: unknown, identityField: string, demand
     if (demand.units < 0n) throw new Error('Expected nonnegative demand');
     demands.set(identity, demand);
   }
-  for (const row of boundedRecordRows(children)) {
+  // Each demand may have multiple offers. Match the decimal aggregation limit for this linear pass.
+  for (const row of boundedRecordRows(children, 10000)) {
     const identity = readOwnPath(row, parentField);
     if (!demands.has(identity)) continue;
     const quantity = exactDecimal(readOwnPath(row, quantityField));

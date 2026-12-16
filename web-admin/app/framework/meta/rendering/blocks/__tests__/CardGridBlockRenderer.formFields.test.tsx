@@ -227,7 +227,7 @@ describe('Card-grid draft form fields', () => {
   });
 });
 
-function setupJoinedGroups(duplicate = false, pendingParents = false, compact = false, formOnly = false, details = false, nested = false, paired = false) {
+function setupJoinedGroups(duplicate = false, pendingParents = false, compact = false, formOnly = false, details = false, nested = false, paired = false, firstOnly = false, large = false) {
   let parentsReady = !pendingParents;
   const state = new ScopedStateManager({} as any);state.createScope('joined', { form: pendingParents ? { demands: [] } : {} });
   const parents = [
@@ -240,6 +240,13 @@ function setupJoinedGroups(duplicate = false, pendingParents = false, compact = 
     { pid: 'offer-b', sourcePid: 's-a', supplierName: 'Beta', proposedQty: '40' },
     { pid: 'offer-c', sourcePid: 's-b', supplierName: 'Alpha', proposedQty: '80' },
   ];
+  if (large) {
+    for (let i = 0; i < 40; i++) {
+      const sourcePid = 'extra-' + i;
+      parents.push({ ...parents[0], sourcePid });
+      for (let j = 0; j < 5; j++) offers.push({ ...offers[0], sourcePid, pid: sourcePid + '-' + j });
+    }
+  }
   if(nested) for(const parent of parents)(parent as any).children=offers.filter(row=>row.sourcePid===parent.sourcePid);
   const listeners = new Set<() => void>();
   const reads: string[] = [];
@@ -260,7 +267,7 @@ function setupJoinedGroups(duplicate = false, pendingParents = false, compact = 
     id: 'joined',blockType: 'card-grid',dataSource: paired ? 'paired' : nested ? 'parents' : 'offers',
     ...(nested ? {childrenField:'children'} : {field:'allocations'}),
     ...(paired ? {sourceRowsPath:'offers',draftRows:{identityFields:['pid'],preserveFields:['proposedQty']}} : {}),titleField: 'supplierName',
-    groupByField: 'sourcePid',groupTitleField: 'sourceLabel',collapsibleGroups: true,groupsDefaultOpen: true,compact,groupDescriptionField: 'remainingQty',
+    groupByField: 'sourcePid',groupTitleField: 'sourceLabel',collapsibleGroups: true,groupsDefaultOpen: firstOnly ? 'first' : true,compact,groupDescriptionField: 'remainingQty',
     searchFields: ['supplierName'],searchPlaceholder: 'Search suppliers',
     groupRows: { ...(formOnly ? {} : {dataSource: paired ? 'paired' : 'parents'}),
       ...(paired ? {sourceRowsPath:'targets'} : {}),field: 'demands',identityField: 'sourcePid',titleField: 'sourceLabel',
@@ -280,6 +287,76 @@ function setupJoinedGroups(duplicate = false, pendingParents = false, compact = 
 }
 
 describe('Joined card groups keep source and offer drafts independent', () => {
+  it('retains material titles while deferring distant secondary summaries', () => {
+    const callbacks = new Map<Element, () => void>();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private notify: (entries: unknown[]) => void) {}
+      observe(element: Element) {
+        callbacks.set(element, () => this.notify([{ isIntersecting: true, boundingClientRect: { height: 300 } }]));
+      }
+      disconnect() {}
+    });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    try {
+      setupJoinedGroups(false, false, true, false, false, false, true, true, true);
+      expect(screen.getAllByTestId('card-group-title')).toHaveLength(43);
+      expect(screen.getAllByTestId('card-group-summary')).toHaveLength(1);
+      const last = screen.getAllByTestId('card-grid-group').at(-1)!;
+      const slot = [...callbacks.keys()].find(el => last.querySelector('summary')?.contains(el))!;
+      act(() => callbacks.get(slot)!());
+      expect(screen.getAllByTestId('card-group-summary')).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('windows large open groups without slicing or discarding form drafts', () => {
+    const observers = new Map<Element, (near: boolean) => void>();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private notify: (entries: unknown[]) => void) {}
+      observe(element: Element) {
+        observers.set(element, near => this.notify([{ isIntersecting: near, boundingClientRect: { height: 300 } }]));
+      }
+      disconnect() {}
+    });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    try {
+      const {state} = setupJoinedGroups(false, false, false, false, false, false, true, false, true);
+      expect(screen.getAllByTestId('card-grid-group')).toHaveLength(43);
+      const slots = Array.from(observers.values());
+      expect(screen.getAllByTestId('card-grid-card')).toHaveLength(2);
+      act(() => slots[0](false));
+      const showLast = slots.at(-1)!;
+      act(() => showLast(true));
+      const inputs = screen.getAllByRole('textbox', {name: 'Proposed quantity'});
+      expect(inputs).toHaveLength(5);
+      fireEvent.change(inputs[4], {target: {value: '17'}});
+      act(() => showLast(false));
+      expect(screen.queryAllByTestId('card-grid-card')).toHaveLength(0);
+      expect(state.getFieldValue('joined','allocations')).toHaveLength(203);
+      act(() => showLast(true));
+      expect(screen.getAllByRole('textbox', {name: 'Proposed quantity'})[4]).toHaveValue('17');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('mounts only open groups and restores edited values at the original source index', () => {
+    const {state} = setupJoinedGroups(false, false, false, false, false, false, true, true);
+    const groups = screen.getAllByTestId('card-grid-group') as HTMLDetailsElement[];
+    const second = groups[1];
+    const toggle = (open: boolean) => {
+      second.open = open;
+      fireEvent(second, new Event('toggle'));
+    };
+    expect(screen.getAllByLabelText('Proposed quantity')).toHaveLength(2);
+    toggle(true);
+    fireEvent.change(within(second).getByRole('textbox', { name: 'Proposed quantity' }), {target: {value: '71'}});
+    toggle(false);
+    expect(second.querySelector('[data-testid="card-grid-tracks"]')).toBeNull();
+    toggle(true);
+    expect(within(second).getByRole('textbox', { name: 'Proposed quantity' })).toHaveValue('71');
+    expect(state.getFieldValue('joined','allocations').map((r: any) => r.proposedQty)).toEqual(['60','40','71']);
+  });
   it('replaces paired material and offer membership together while preserving a surviving draft', () => {
     const {refreshPair,state}=setupJoinedGroups(false,false,false,false,false,false,true);
     const input=screen.getAllByRole('textbox',{name:'Proposed quantity'})[0];

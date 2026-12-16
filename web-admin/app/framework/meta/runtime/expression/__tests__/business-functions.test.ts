@@ -620,6 +620,16 @@ describe('Exact independent quantity balances', () => {
 });
 
 describe('Quantity summary DSL access', () => {
+ it('balances 200 lines with ten offers each and rejects oversized allocations', () => {
+  const parents = Array.from({ length: 200 }, (_, id) => ({ id, demand: '1000' }));
+  const children = parents.flatMap(({ id }) =>
+    Array.from({ length: 10 }, (_, i) => ({ parent: id, quantity: String([600, 400][i] ?? 0) })));
+  const summary = (rows: unknown[]) =>
+    fn.DECIMAL_BALANCE_SUMMARY(parents, 'id', 'demand', rows, 'parent', 'quantity');
+  expect(summary(children)).toEqual({ balanced: 200, total: 200 });
+  expect(() => summary(Array(10001).fill(children[0]))).toThrow('10000');
+ });
+
  it('exposes balanced and applicable counts through the real expression parser', () => {
   const parser = new ExpressionParser(createExpressionContext({form:{parents:[{id:'a',demand:'2.0'},{id:'b',demand:'0'}],children:[{parent:'a',quantity:'2'}]}} as any));
   expect(parser.evaluate("fn.DECIMAL_BALANCE_SUMMARY(form.parents, 'id', 'demand', form.children, 'parent', 'quantity').balanced")).toBe(1);

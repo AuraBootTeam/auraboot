@@ -278,6 +278,8 @@ export interface PaginationRequestConfig {
 }
 
 export interface DataSourceConfig {
+  /** Coalesce simultaneous GET views of an overview. Other pages use the regular endpoint. */
+  sharedView?: { view: string; pageSize?: number };
   id?: string;
   type?: 'api' | 'static' | 'namedQuery'; // 'namedQuery' delegates to nq:{queryCode} format
   /** Optional model scope for runtime reloads after same-model mutations. */

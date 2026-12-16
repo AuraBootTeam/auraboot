@@ -1770,6 +1770,11 @@ const TableBlockBodyRenderer: React.FC<TableBlockRendererProps> = ({ block, runt
                         >
                           {renderCellContent(column, row)}
                         </InlineEditCell>
+                      ) : column.multiline && column.renderType === 'text' && typeof row[column.field] === 'string'
+                        && row[column.field].split('\n', 7).length > 6 ? (
+                        <div className="max-h-32 overflow-y-auto" tabIndex={0}>
+                          {renderCellContent(column, row)}
+                        </div>
                       ) : (
                         renderCellContent(column, row)
                       )}

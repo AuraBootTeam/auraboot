@@ -268,7 +268,10 @@ export function useListQueryActions(
           cancelled = true;
         };
       }
-      runInitialLoad();
+      // Discard an initialization superseded by a synchronous remount.
+      let cancelled = false;
+      queueMicrotask(() => { if (!cancelled) runInitialLoad(); });
+      return () => { cancelled = true; };
     }
     // Intentionally only react to schema changes.
     // Pagination or filter updates are handled by explicit user actions.

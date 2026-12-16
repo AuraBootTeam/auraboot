@@ -1388,6 +1388,10 @@ describe('useListKeywordSearch submitted filter contract', () => {
       expect(load).toHaveBeenLastCalledWith({ page: 0, size: 20, filters: { s2p_se_status: 'draft' } });
       act(() => vi.advanceTimersByTime(300));
       expect(load).toHaveBeenCalledTimes(2);
+      act(() => result.current.debouncedSearch());
+      act(() => result.current.rememberSubmittedFilters(form));
+      act(() => vi.advanceTimersByTime(300));
+      expect(load).toHaveBeenCalledTimes(2);
       // Explicit filter-search commits the edited form.
       act(() => result.current.rememberSubmittedFilters(form));
       act(() => result.current.commitSearch());
