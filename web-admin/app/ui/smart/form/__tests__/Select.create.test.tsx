@@ -27,11 +27,45 @@ describe('SmartSelect create affordance', () => {
         onChange={onChange}
       />,
     );
-    // Open the Radix listbox
     fireEvent.click(screen.getByTestId('select-trigger-customer_id'));
     fireEvent.click(screen.getByTestId('select-create-new-customer_id'));
     expect(onCreateNew).toHaveBeenCalledTimes(1);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('pins create above the scrollable results and prioritizes records on ArrowDown', () => {
+    const onCreateNew = vi.fn();
+    const onChange = vi.fn();
+    render(
+      <Select
+        name="project_id"
+        options={[{ value: '1', label: 'Acme' }]}
+        canCreateNew
+        onCreateNew={onCreateNew}
+        onChange={onChange}
+      />,
+    );
+    const input = screen.getByRole('combobox');
+    fireEvent.click(input);
+    const create = screen.getByTestId('select-create-new-project_id');
+    const results = screen.getByText('Acme').closest('.overflow-y-auto');
+    expect(results).toBeInTheDocument();
+    expect(results).not.toContainElement(create);
+    expect(screen.getAllByRole('option')[0]).toBe(create);
+
+    fireEvent.change(input, { target: { value: 'ac' } });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('1');
+    expect(onCreateNew).not.toHaveBeenCalled();
+
+    fireEvent.click(input);
+    fireEvent.change(input, { target: { value: 'missing' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onCreateNew).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onCreateNew).toHaveBeenCalledTimes(1);
   });
 
   it('calls onCreateNew from the multi-select create action button', () => {
