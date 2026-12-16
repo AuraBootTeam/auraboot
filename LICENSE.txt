@@ -1,7 +1,7 @@
 AURABOOT COMMUNITY LICENSE — VERSION 3.0
 Prepared: 2026-11-19
-Covered distribution: AuraBoot 1.0 (v1.0.0), including the separately
-identified, unpublished 1.0 candidate carrying this file.
+Covered distribution: AuraBoot 1.1 distributions expressly carrying this
+License, including the v1.1.0-rc.1 public prerelease.
 Licensor: 杭州曜熠科技有限公司 (Hangzhou Yaoyi Technology Co., Ltd.).
 
 This is a custom source-available license, not Apache-2.0 and not an

@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-Source_available_1.0-blue.svg" alt="License"></a>
+  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-Source_available_1.1-blue.svg" alt="License"></a>
   <a href="#"><img src="https://img.shields.io/badge/Java-21-orange.svg" alt="Java 21"></a>
   <a href="#"><img src="https://img.shields.io/badge/Spring_Boot-4.1-green.svg" alt="Spring Boot 4.1"></a>
   <a href="#"><img src="https://img.shields.io/badge/React-19-blue.svg" alt="React 19"></a>
@@ -65,7 +65,7 @@ Full positioning rationale: [auraboot.com/docs/positioning](https://auraboot.com
 ## Public Demo Path
 
 - **[Follow the project walkthrough](https://auraboot.com/showcase/project-progress)** with fictional customer data. No AI provider key is required.
-- **[RC14 downloads](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0-rc.14)** include a Linux amd64 Core foundation archive. For the project example, use the full source below. The archive does not include the full demo.
+- **[1.1 RC1 downloads](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.1.0-rc.1)** include a Linux amd64 Core foundation archive. For the project example, use the full source below. The archive does not include the full demo.
 - **Trust posture:** [auraboot.com/trust](https://auraboot.com/trust) documents published release licensing, trademark boundaries, security contact, and SOC 2 readiness position. AuraBoot does not claim SOC 2 Type I or Type II certification today.
 
 ## Key Features
@@ -110,9 +110,9 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 ### Reviewing 1.1 locally
 
-**v1.1.0-rc.1 is an unpublished candidate.** Check the SHA-256 supplied with the
+**v1.1.0-rc.1 is a public prerelease.** Check the SHA-256 supplied with the
 source archive before extracting it. From its root, start at the Python command
-in the Docker block below. Skip the Git checkout steps, which select public RC14.
+in the Docker block below. Skip the Git checkout steps, which pin the same revision.
 Use a fresh directory, isolated ports and empty volumes for each evaluation.
 For the separate Linux amd64 foundation archive, follow its bundled
 [installation guide](distribution/application/native-install.md). That archive
@@ -123,7 +123,7 @@ does not include the project demo. Do not mix installers or data across versions
 For a reproducible first trial, use the exact source revision and scope in the
 [public beta candidate guide](https://auraboot.com/docs/release-notes/candidate)
 and [project-delivery tutorial](https://auraboot.com/docs/getting-started/project-delivery).
-RC14 is a public **pre-release**. The steps below pin its source and build locally.
+AuraBoot 1.1 RC1 is a public **pre-release**. The steps below pin its source and build locally.
 Do not substitute a floating container image or the latest development branch.
 
 ### Docker (recommended)
@@ -133,9 +133,9 @@ Host prerequisites: Git, curl, Python 3.8+ and Docker Compose v2. The public ini
 ```bash
 git clone https://github.com/AuraBootTeam/auraboot.git
 cd auraboot
-git fetch origin 4ae67dc136e4e7092b0b95c90e0d99c9cad5c24a
-# Pin the source used for the RC14 walkthrough.
-git checkout --detach 4ae67dc136e4e7092b0b95c90e0d99c9cad5c24a
+git fetch origin 8fea2fdf57757db9a6abaa49292fe64adcb9b9ab
+# Pin the source used for the 1.1 RC1 walkthrough.
+git checkout --detach 8fea2fdf57757db9a6abaa49292fe64adcb9b9ab
 # New empty local evaluation only; refuses existing configuration or data.
 python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation
 docker compose --profile full up --build -d
@@ -361,7 +361,7 @@ To report a security vulnerability, please email [security@auraboot.com](mailto:
 
 ## License
 
-This branch prepares **AuraBoot 1.1 (v1.1.0-rc.1)** under the custom,
+**AuraBoot 1.1 (v1.1.0-rc.1)** is available under the custom,
 source-available [Community License 3.0](LICENSE.txt). It is not an OSI
 open-source license. A review branch is not a published stable release.
 The published [RC11](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0-rc.11)

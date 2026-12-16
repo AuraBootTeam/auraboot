@@ -124,10 +124,13 @@ def main():
             raise ValueError(f"{name}: patent license citation correction missing")
     for name in ("LICENSE-FAQ.md", "LICENSE-FAQ-en.md"):
         faq = (core / name).read_text()
-        if not all(package in faq for package in required) or "source-available" not in faq or "RC11" not in faq:
-            raise ValueError(f"{name}: current 1.0 scope or independent license inventory missing")
+        if "AuraBoot 1.1" not in faq or not all(package in faq for package in required) or "source-available" not in faq or "RC11" not in faq:
+            raise ValueError(f"{name}: current 1.1 scope or independent license inventory missing")
+    for name in ("LICENSE.txt", "LICENSE-SCOPE.md", "NOTICE"):
+        if "AuraBoot 1.1" not in (core / name).read_text():
+            raise ValueError(f"{name}: expected AuraBoot 1.1 license scope")
     if "not OSI" not in (core / "LICENSE-SCOPE.md").read_text():
-        raise ValueError("1.0 platform scope must not be mislabeled as OSI open source")
+        raise ValueError("1.1 platform scope must not be mislabeled as OSI open source")
     args.out.mkdir(parents=True, exist_ok=False)
     results = []
     for package in packages:
