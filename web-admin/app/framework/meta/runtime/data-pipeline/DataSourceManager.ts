@@ -166,6 +166,7 @@ type DataSourceFetchPolicy = DataSourceConfig & {
 
 type DataSourceFetchOptions = {
   force?: boolean;
+  fromContextChange?: boolean;
 };
 
 function readNonNegativeNumber(value: unknown, fallback: number): number {
@@ -201,6 +202,8 @@ export class DataSourceManager {
   private dependencySubscriptions = new Map<string, () => void>();
   /** Request version counter per data source for dedup — stale responses are discarded */
   private fetchVersions = new Map<string, number>();
+  private initialViews = new Map<string, Promise<any>>();
+  private sharedViews = new Map<string, Promise<any>>();
   private inFlightFetches = new Map<string, Promise<any>>();
   private lastFetchStartedAt = new Map<string, number>();
   private rateLimitBackoffUntil = new Map<string, number>();
@@ -310,6 +313,8 @@ export class DataSourceManager {
         this.dataSourceStates.set(id, { ...state, data: null, error: null, loading: false });
       });
       this.apiReadScopes.clear();
+      this.sharedViews.clear();
+      this.initialViews.clear();
       this.inFlightFetches.clear();
       this.lastFetchStartedAt.clear();
     }
@@ -730,7 +735,7 @@ export class DataSourceManager {
 
         switch (config.type) {
           case 'api':
-            data = await this.fetchApiDataSource(config, apiRequest!);
+            data = await this.fetchApiDataSource(config, apiRequest!, force && !options?.fromContextChange);
             break;
           case 'namedQuery':
             data = await this.fetchNamedQueryDataSource(config, extraParams);
@@ -838,10 +843,68 @@ export class DataSourceManager {
     return { endpoint, params: normalizeApiParams(endpoint, params), requestedPage, scopeParams };
   }
 
+  // Speculate only on registered, automatic GET children of the same detail API.
+  // No form value or observable state is published until the normal scoped fetch.
+  preloadDetailViews(base: string, pid: string): () => void {
+    const owned = new Map<string, Promise<any>>();
+    const cleanup = () => {
+      for (const [key, promise] of owned) {
+        if (this.initialViews.get(key) === promise) this.initialViews.delete(key);
+      }
+    };
+    if (!/^[/]api[/][a-zA-Z0-9_/-]+$/.test(base) || !/^[a-zA-Z0-9_-]+$/.test(pid)) return cleanup;
+    const prefix = base + '/${form.pid}/';
+    for (const source of this.dataSources.values()) {
+      const { endpoint, sharedView, params, dependOn } = source;
+      if (source.type !== 'api' || source.method !== 'get' || !source.autoFetch ||
+          !sharedView?.view || sharedView.pageSize !== undefined || source.paginationRequest ||
+          dependOn?.length !== 1 || dependOn[0] !== 'form.pid' ||
+          !endpoint?.startsWith(prefix) || !/^[a-zA-Z0-9_-]+$/.test(endpoint.slice(prefix.length)) ||
+          !params || typeof params !== 'object' || Object.keys(params).length !== 1 ||
+          typeof params.view !== 'string') continue;
+      const url = endpoint.replace('${form.pid}', pid);
+      const query = { view: sharedView.view };
+      const key = stableStringify({ endpoint: url, params: query });
+      if (this.initialViews.has(key) || this.sharedViews.has(key)) continue;
+      const pending = fetchResult(url, { method: 'get', params: query }).then(unwrapApiResult);
+      this.initialViews.set(key, pending);
+      owned.set(key, pending);
+      const release = () => {
+        if (this.initialViews.get(key) === pending) this.initialViews.delete(key);
+      };
+      // The parent may be slower. Retain a successful result only until first use or route cleanup.
+      void pending.catch(release);
+    }
+    return cleanup;
+  }
+
   private async fetchApiDataSource(
     config: DataSourceConfig,
     request: { endpoint: string; params: Record<string, any> },
+    force = false,
   ): Promise<any> {
+    const shared = config.sharedView;
+    const { view, page, size, ...other } = request.params;
+    const firstPage = shared?.pageSize === undefined
+      ? page === undefined && size === undefined
+      : String(page) === '0' && String(size) === String(shared.pageSize);
+    if (shared?.view && typeof view === 'string' && firstPage && (config.method ?? 'get') === 'get') {
+      const params = { ...other, view: shared.view };
+      const key = stableStringify({ endpoint: request.endpoint, params });
+      let pending = this.sharedViews.get(key);
+      if (!pending) {
+        pending = (force ? undefined : this.initialViews.get(key)) ?? fetchResult(request.endpoint, { method: 'get', params }).then(unwrapApiResult);
+        this.initialViews.delete(key);
+        this.sharedViews.set(key, pending);
+        // Only sibling reads from this turn may join. A later forced reload must read fresh data.
+        queueMicrotask(() => {
+          if (this.sharedViews.get(key) === pending) this.sharedViews.delete(key);
+        });
+      }
+      const bundle = await pending;
+      if (!bundle || !Object.hasOwn(bundle, view)) throw new Error('Missing shared API view');
+      return this.adaptData(bundle[view], config);
+    }
     const result = await fetchResult(request.endpoint, {
       method: config.method,
       params: request.params,
@@ -1027,10 +1090,10 @@ export class DataSourceManager {
   /**
    * 重新加载数据源
    */
-  async reload(id: string | string[]): Promise<void> {
+  async reload(id: string | string[], options?: Pick<DataSourceFetchOptions, 'fromContextChange'>): Promise<void> {
     const ids = Array.from(new Set(Array.isArray(id) ? id : [id]));
 
-    await Promise.all(ids.map((dsId) => this.fetch(dsId, undefined, { force: true })));
+    await Promise.all(ids.map((dsId) => this.fetch(dsId, undefined, { ...options, force: true })));
   }
 
   async notifyStateChanged(key: string): Promise<void> {
@@ -1199,6 +1262,8 @@ export class DataSourceManager {
     this.contextSubscribers.clear();
     this.subscriptions.clear();
     this.fetchVersions.clear();
+    this.sharedViews.clear();
+    this.initialViews.clear();
     this.inFlightFetches.clear();
     this.lastFetchStartedAt.clear();
     this.rateLimitBackoffUntil.clear();

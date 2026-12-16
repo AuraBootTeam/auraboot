@@ -1,3 +1,6 @@
+import { StrictMode } from 'react';
+import { renderHook, waitFor } from '@testing-library/react';
+import { useDetailRecord } from '../detailPage/useDetailRecord';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchResult } from '~/shared/services/http-client';
 import {
@@ -204,4 +207,24 @@ describe('detail master display completeness', () => {
     expect(result?.recordData.scope_display).toBe('New scope');
     expect(transport).toHaveBeenCalledTimes(1);
   });
+});
+
+it('starts one master read per route under StrictMode and still refreshes on demand', async () => {
+  transport.mockReset().mockResolvedValue({ code: '0', data: { pid: 'first' } } as any);
+  const args = {
+    recordModelCode: 'orders', routeRecordPid: 'first', token: 'buyer', location: { search: '' },
+    schema: { extension: { skipFieldMeta: true, dataSource: { type: 'api', endpoint: '/orders' } } },
+    setRecordLoading: vi.fn(), setRecordError: vi.fn(), setRawData: vi.fn(), setRecordData: vi.fn(),
+    setRecordAccessDenied: vi.fn(), setRecordNotFound: vi.fn(),
+  };
+  const { result, rerender } = renderHook(
+    (props: typeof args) => useDetailRecord(props as any), { initialProps: args, wrapper: StrictMode });
+  await waitFor(() => expect(args.setRecordData).toHaveBeenCalledWith({ pid: 'first' }));
+  expect(transport).toHaveBeenCalledTimes(1);
+  await result.current.reloadRecordStrict();
+  expect(transport).toHaveBeenCalledTimes(2);
+  transport.mockResolvedValue({ code: '0', data: { pid: 'second' } } as any);
+  rerender({ ...args, routeRecordPid: 'second' });
+  await waitFor(() => expect(args.setRecordData).toHaveBeenCalledWith({ pid: 'second' }));
+  expect(transport.mock.calls.map(([url]) => url)).toEqual(['/orders/first', '/orders/first', '/orders/second']);
 });

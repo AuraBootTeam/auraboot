@@ -207,7 +207,8 @@ export function usePageDataSources(options: UsePageDataSourcesOptions): UsePageD
       .map(([id]) => id);
 
     if (reloadIds.length > 0) {
-      void manager.reload(reloadIds);
+      // Resolving the parent can consume the one-shot overview for this exact route.
+      void manager.reload(reloadIds, { fromContextChange: true });
     }
   }, [contextSignature, manager, mergedDataSources]);
 

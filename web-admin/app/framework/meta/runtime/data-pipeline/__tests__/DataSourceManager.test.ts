@@ -1599,3 +1599,82 @@ describe('dependOn gates re-fetches, not the initial fetch', () => {
     manager.clear();
   });
 });
+
+it('shares an overview only across matching first-page GETs in the same turn', async () => {
+  mockedFetchResult.mockReset();
+  const manager = new DataSourceManager(createExpressionContext());
+  const common = { type: 'api', method: 'get', endpoint: '/api/example', adaptor: 'raw', autoFetch: false } as const;
+  manager.register('facts', { ...common, params: { view: 'facts' }, sharedView: { view: 'overview' } });
+  manager.register('rows', { ...common, params: { view: 'rows', page: '0', size: '20' },
+    sharedView: { view: 'overview', pageSize: 20 } });
+  mockedFetchResult.mockResolvedValueOnce({ code: '0', data: { facts: [1], rows: { total: 21 } } } as any);
+  expect(await Promise.all([manager.fetch('facts'), manager.fetch('rows')])).toEqual([[1], { total: 21 }]);
+  expect(mockedFetchResult).toHaveBeenCalledTimes(1);
+  expect(mockedFetchResult.mock.calls[0][1]?.params).toEqual({ view: 'overview' });
+  mockedFetchResult.mockResolvedValueOnce({ code: '0', data: { records: [21] } } as any);
+  expect(await manager.fetch('rows', { page: 1 })).toEqual({ records: [21] });
+  expect(mockedFetchResult.mock.calls[1][1]?.params).toMatchObject({ view: 'rows', page: 1 });
+  mockedFetchResult.mockResolvedValueOnce({ code: '0', data: { facts: [2] } } as any);
+  expect(await manager.fetch('facts', undefined, { force: true })).toEqual([2]);
+});
+
+it('does not join shared reads across a synchronous scope change', async () => {
+  mockedFetchResult.mockReset();
+  const manager = new DataSourceManager(createExpressionContext());
+  manager.bindStateManager(new ScopedStateManager({} as any), 'old');
+  manager.register('facts', {
+    type: 'api', method: 'get', endpoint: '/api/example', adaptor: 'raw', autoFetch: false,
+    params: { view: 'facts' }, sharedView: { view: 'overview' },
+  });
+  mockedFetchResult.mockResolvedValueOnce({ code: '0', data: { facts: ['old'] } } as any);
+  const oldRead = manager.fetch('facts');
+  manager.bindStateManager(new ScopedStateManager({} as any), 'new');
+  mockedFetchResult.mockResolvedValueOnce({ code: '0', data: { facts: ['new'] } } as any);
+  await Promise.all([oldRead, manager.fetch('facts')]);
+  expect(mockedFetchResult).toHaveBeenCalledTimes(2);
+  expect(manager.getData('facts')).toEqual(['new']);
+  manager.clear();
+});
+
+describe('detail overview preload', () => {
+  const source = {
+    type: 'api', method: 'get', endpoint: '/api/tasks/${form.pid}/plan',
+    autoFetch: true, adaptor: 'raw', params: { view: 'facts' },
+    sharedView: { view: 'overview' }, dependOn: ['form.pid'],
+  } as const;
+  function setup() {
+    mockedFetchResult.mockReset();
+    const manager = new DataSourceManager(createExpressionContext({ form: {}, state: {} } as any));
+    manager.register('facts', { ...source, dependOn: ['form.pid'] });
+    return manager;
+  }
+
+  it('joins only after the parent resolves and consumes the result once', async () => {
+    const manager = setup();
+    mockedFetchResult.mockResolvedValueOnce({ code: '0', data: { facts: [1] } } as any);
+    manager.preloadDetailViews('/api/tasks', 'A');
+    await Promise.resolve();
+    expect(manager.getData('facts')).toBeNull();
+    manager.updateContext(createExpressionContext({ form: { pid: 'A' }, state: {} } as any));
+    await manager.reload(['facts'], { fromContextChange: true });
+    expect(manager.getData('facts')).toEqual([1]);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(1);
+    mockedFetchResult.mockResolvedValueOnce({ code: '0', data: { facts: [2] } } as any);
+    expect(await manager.fetch('facts', undefined, { force: true })).toEqual([2]);
+    manager.clear();
+  });
+
+  it('ignores unrelated paths, rejects invalid route fragments and drops cancelled reads', async () => {
+    const manager = setup();
+    manager.preloadDetailViews('/api/other', 'A');
+    manager.preloadDetailViews('/api/tasks', '../A');
+    expect(mockedFetchResult).not.toHaveBeenCalled();
+    mockedFetchResult.mockResolvedValueOnce({ code: '0', data: { facts: [1] } } as any);
+    const release = manager.preloadDetailViews('/api/tasks', 'A');
+    release();
+    mockedFetchResult.mockResolvedValueOnce({ code: '0', data: { facts: [2] } } as any);
+    manager.updateContext(createExpressionContext({ form: { pid: 'A' }, state: {} } as any));
+    expect(await manager.fetch('facts')).toEqual([2]);
+    manager.clear();
+  });
+});

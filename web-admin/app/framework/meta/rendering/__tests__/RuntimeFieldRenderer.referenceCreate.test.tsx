@@ -7,9 +7,10 @@ const permits = new Set<string>();
 vi.mock('~/contexts/AuthContext', () => ({
   usePermission: (code: string) => permits.has(code),
 }));
+const initialized = vi.hoisted(() => vi.fn());
 const executeCommand = vi.fn().mockResolvedValue({ data: { pid: '01JX', name: 'Acme' } });
 vi.mock('~/framework/meta/hooks/useActionHandler', () => ({
-  useActionHandler: () => ({ executeCommand }),
+  useActionHandler: () => { initialized(); return { executeCommand }; },
 }));
 // Capture the props handed to the loaded component (SmartSelect).
 const loaded: any = {};
@@ -301,4 +302,15 @@ describe('RuntimeFieldRenderer reference inline-create', () => {
 
     expect(dialogProps.createPageKey).toBe('customer_quick_create');
   });
+});
+
+it('reuses the controlled render snapshot without initializing reference commands for display cells', () => {
+  const { runtime } = makeRuntime();
+  const ctx = runtime.getContext();
+  runtime.getContext = vi.fn(runtime.getContext);
+  initialized.mockClear();
+  render(<RuntimeFieldRenderer runtime={runtime} renderContext={ctx}
+    field={{ field: 'available', component: 'SmartDisplay', readOnly: true }} value="600" />);
+  expect(runtime.getContext).not.toHaveBeenCalled();
+  expect(initialized).not.toHaveBeenCalled();
 });

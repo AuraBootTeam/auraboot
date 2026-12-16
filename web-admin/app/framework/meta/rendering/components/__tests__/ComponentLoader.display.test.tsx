@@ -1,3 +1,5 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ComponentLoader } from '../ComponentLoader';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -30,4 +32,12 @@ describe('registered display component module', () => {
     expect(screen.getByText('<img src=x onerror=bad>')).toBeVisible();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
+});
+
+it('renders core display cells on the first pass without a loading placeholder', () => {
+  const markup = renderToStaticMarkup(
+    <ComponentLoader componentName="SmartDisplay" props={{ value: 'Vendor A', appearance: 'plain' }} />,
+  );
+  expect(markup).toContain('Vendor A');
+  expect(markup).not.toContain('loading-spinner');
 });

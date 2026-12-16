@@ -61,15 +61,17 @@ export function useListKeywordSearch(
   initialFilters: Record<string, any>,
 ) {
   const appliedFiltersRef = useRef(structuredClone(initialFilters));
-  const rememberSubmittedFilters = useCallback((filters: Record<string, any>) => {
-    appliedFiltersRef.current = structuredClone(filters);
-  }, []);
   const getSubmittedFilters = useCallback(() => structuredClone(appliedFiltersRef.current), []);
   const search = () => {
     if (!enabled) return;
     load({ page: 0, size: pageSize, filters: structuredClone(appliedFiltersRef.current) });
   };
   const debouncedSearch = useDebouncedCallback(search, 300);
+  const rememberSubmittedFilters = useCallback((filters: Record<string, any>) => {
+    // This load already includes the live keyword, including after reset.
+    debouncedSearch.cancel();
+    appliedFiltersRef.current = structuredClone(filters);
+  }, [debouncedSearch]);
   const commitSearch = () => {
     debouncedSearch.cancel();
     search();

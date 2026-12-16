@@ -84,6 +84,130 @@ function imageViewport(config: unknown, url: string): CardImageViewport | undefi
   return value as CardImageViewport;
 }
 
+// A viewport observer's margin is clipped by the workspace scrollport.
+// Measure against the nearest scrolling ancestor, with 40 ms of lead at 60k px/s.
+function cardViewport(element: HTMLElement): IntersectionObserverInit {
+  let root = element.parentElement;
+  while (root && root !== document.scrollingElement) {
+    if (/^(auto|scroll)$/.test(getComputedStyle(root).overflowY) &&
+        root.scrollHeight > root.clientHeight) break;
+    root = root.parentElement;
+  }
+  return { root: root === document.scrollingElement ? null : root, rootMargin: '2400px 0px' };
+}
+
+// Keep every material title searchable. Mount the secondary read-only values
+// once when approached, reserving the height of the first summary meanwhile.
+function NearbySummary({ first, render }: { first: boolean; render: () => React.ReactNode }) {
+  const slot = useRef<HTMLDivElement>(null);
+  const [visited, setVisited] = useState(first);
+  useEffect(() => {
+    const element = slot.current!;
+    if (first) {
+      const grid = element.closest<HTMLElement>('[data-testid="card-grid-block"]');
+      const size = new ResizeObserver(([entry]) => {
+        if (entry.contentRect.height > 0) {
+          grid?.style.setProperty('--card-summary-height', Math.ceil(entry.contentRect.height) + 'px');
+        }
+      });
+      size.observe(element);
+      return () => size.disconnect();
+    }
+    if (visited) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setVisited(true);
+    }, cardViewport(element));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [first, visited]);
+  return <div ref={slot} style={{ minWidth: 0, alignSelf: 'start',
+    height: first || visited ? undefined : 'var(--card-summary-height, 3rem)' }}>
+    {(first || visited) && render()}
+  </div>;
+}
+
+// Large editable grids keep every native disclosure and its summary in the
+// document. Reserve space for distant cards so scrolling can skip whole groups.
+function WindowedCardBody({ count, eager, body }: {
+  count: number;
+  eager: boolean;
+  body: () => React.ReactNode;
+}) {
+  const slot = useRef<HTMLDivElement>(null);
+  const inRange = useRef(eager);
+  const [visible, setVisible] = useState(eager);
+  const estimate = `--card-body-height-${count}`;
+
+  useEffect(() => {
+    const element = slot.current!;
+    const observer = new IntersectionObserver(([entry]) => {
+      inRange.current = entry.isIntersecting && entry.boundingClientRect.height > 0;
+      // Never unmount an active editor just because the user scrolls away.
+      setVisible(inRange.current || element.contains(document.activeElement));
+    }, cardViewport(element));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const element = slot.current!;
+    const observer = new ResizeObserver(([entry]) => {
+      const height = Math.ceil(entry.contentRect.height);
+      if (height <= 0) return;
+      element.style.setProperty('--measured-card-height', `${height}px`);
+      // Seed unvisited groups of the same size from one measured sibling.
+      const grid = element.parentElement?.parentElement;
+      if (grid && !grid.style.getPropertyValue(estimate)) {
+        grid.style.setProperty(estimate, `${height}px`);
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [visible, estimate]);
+
+  return (
+    <div ref={slot}
+      style={{ height: visible ? undefined : `var(--measured-card-height, var(${estimate}, 24rem))` }}
+      onBlurCapture={event => {
+        if (!inRange.current && !event.currentTarget.contains(event.relatedTarget)) setVisible(false);
+      }}
+    >
+      {visible && body()}
+    </div>
+  );
+}
+
+// Native details hides its children but still mounts every field. Keep the
+// form array as the source of truth and build editable cards only while open.
+function CardDisclosure({ initiallyOpen, deferBody, windowSize, first, heading, body, ...props }:
+  React.ComponentPropsWithoutRef<'details'> & {
+    initiallyOpen: boolean;
+    deferBody: boolean;
+    windowSize?: number;
+    first: boolean;
+    heading: React.ReactNode;
+    body: () => React.ReactNode;
+  }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  if (windowSize !== undefined && typeof IntersectionObserver !== 'undefined' && typeof ResizeObserver !== 'undefined') {
+    return (
+      <details {...props} open={initiallyOpen}>
+        {heading}
+        <WindowedCardBody eager={first && initiallyOpen} count={windowSize} body={body} />
+      </details>
+    );
+  }
+  return (
+    <details {...props} open={open} onToggle={event => {
+      if (event.target === event.currentTarget) setOpen(event.currentTarget.open);
+    }}>
+      {heading}
+      {(!deferBody || open) && body()}
+    </details>
+  );
+}
+
 export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ block, runtime }) => {
   const context = runtime.getContext();
   const locale = context.locale || 'zh-CN';
@@ -245,7 +369,7 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
     if (!parentConfig?.dataSource || parentState?.data == null || parentState.loading || parentState.error) return;
     if (storedParents === undefined) {
       previousParents.current = rawParents;
-      stateManager.updateField(scopeId, parentConfig.field, normalizeRows(rawParents));
+      stateManager.updateField(scopeId, parentConfig.field, freshParents);
     } else if ((parentConfig.draftRows || parentsReadOnly) && previousParents.current !== rawParents) {
       if (!Array.isArray(storedParents)) throw new Error('Parent draft rows must be an array');
       previousParents.current = rawParents;
@@ -263,12 +387,12 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
     if (formField && formRows === undefined && dataSourceState?.data !== undefined
         && !dataSourceState.loading && !dataSourceState.error) {
       previousRows.current = rawData;
-      stateManager.updateField(scopeId, formField, rowSelection ? initializeSelectedRows(normalizeRows(rawData),rowSelection) : normalizeRows(rawData));
+      stateManager.updateField(scopeId, formField, initialRows);
     } else if (formField && cfg.draftRows && dataSourceState?.data !== undefined
         && !dataSourceState.loading && !dataSourceState.error && previousRows.current !== rawData) {
       if (!Array.isArray(formRows)) throw new Error('Card draft rows must be an array');
       previousRows.current = rawData;
-      stateManager.updateField(scopeId, formField, reconcileDraftRows(normalizeRows(rawData), formRows,
+      stateManager.updateField(scopeId, formField, pairedResponse && rawData != null ? rows : reconcileDraftRows(freshRows, formRows,
         cfg.draftRows, preserveDraft(cfg.draftRows.preserveWhen)));
     }
   }, [formField, formRows, dataSourceState, rawData, scopeId, stateManager, rowSelection, cfg.draftRows]);
@@ -328,23 +452,24 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
 
   const selectionHint = selectionRule && rowSelection.emptyText && !rows.some(row=>readOwnPath(row,selectionRule.selectedField)===true)
     ? <p role="status" className="text-text-2 col-span-full text-sm">{getLocalizedText(rowSelection.emptyText,locale,t)}</p> : null;
-  const renderRowField = (row: any, idx: number, field: FieldConfig, table = false) => {
+  const renderRowField = (row: any, idx: number, field: FieldConfig, table = false,
+    rowContext = { ...context, row }, visibilityChecked = false) => {
     const currentSelectionRow = selectionRule ? currentSelectionRows?.get(readOwnPath(row,selectionRule.identityField) as string) : undefined;
     const rowSelectable = !selectionRule || Boolean(currentSelectionRow && positiveRowValue(readOwnPath(currentSelectionRow,selectionRule.positiveField)));
-    const rowContext = { ...runtime.getContext(), row } as any;
-    if (field.visibleWhen && !runtime.getEvaluator().evaluateCondition(field.visibleWhen, rowContext)) return null;
+    if (!visibilityChecked && field.visibleWhen && !runtime.getEvaluator().evaluateCondition(field.visibleWhen, rowContext)) return null;
     const conditionalReadOnly = Boolean(field.readOnlyWhen && runtime.getEvaluator().evaluateCondition(field.readOnlyWhen, rowContext));
     const content = (
     <FieldRenderer
       key={field.field}
       runtime={runtime}
+      renderContext={context}
       field={{ ...field,
         props: { ...(dense || table ? { density: 'compact' } : {}), ...field.props, ...(table ? {label: '', 'aria-label': `${getLocalizedText(row[titleField],locale,t)} · ${getLocalizedText(field.label || field.field,locale,t)}`} : {}) },
         field: `${formField || block.id}.${idx}.${field.field}`,
         visibleWhen: undefined, readOnlyWhen: undefined,
         readOnly: !formField || !rowSelectable || field.field===selectionRule?.positiveField || Boolean(field.valueWhen) || conditionalReadOnly || field.readOnly,
       }}
-      value={field.valueWhen ? runtime.getEvaluator().evaluate(field.valueWhen, { ...runtime.getContext(), row } as any) : (currentSelectionRow && (field.readOnly || field.field===selectionRule?.positiveField) ? readOwnPath(currentSelectionRow,field.field) : row[field.field])}
+      value={field.valueWhen ? runtime.getEvaluator().evaluate(field.valueWhen, rowContext) : (currentSelectionRow && (field.readOnly || field.field===selectionRule?.positiveField) ? readOwnPath(currentSelectionRow,field.field) : row[field.field])}
       onChange={(value) => {
         if (!formField || !rowSelectable || field.field===selectionRule?.positiveField || conditionalReadOnly || field.readOnly || field.valueWhen) return;
         stateManager.updateField(scopeId, formField,
@@ -385,7 +510,7 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
         const imageUrl = imageField && row[imageField] ? String(row[imageField]) : undefined;
         const viewport = imageUrl ? imageViewport(cfg.imageViewports, imageUrl) : undefined;
         const category = categoryField ? getLocalizedText(row[categoryField], locale, t) : undefined;
-        const rowContext = { ...runtime.getContext(), row } as any;
+        const rowContext = { ...context, row };
         const rawBadge = cfg.badgeValueWhen
           ? runtime.getEvaluator().evaluate(cfg.badgeValueWhen, rowContext)
           : badgeField ? row[badgeField] : undefined;
@@ -424,7 +549,8 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
           nextColumn = (col + colSpan) % cols;
           return { ...field, id: field.field, layout: { ...field.layout, col, colSpan } };
         }) : [];
-        const renderField = (field: FieldConfig) => renderRowField(row, idx, field);
+        const renderField = (field: FieldConfig) => renderRowField(row, idx, field, false, rowContext,
+          field.field !== cfg.primaryField && field.field !== cfg.primarySupportingField);
         return (
           <div
             key={rowKey}
@@ -571,13 +697,13 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
     const parentFields = (group: Group, fields: FieldConfig[], summary: boolean, stacked = false, inline = false) => {
       if (!group.parent || !parentConfig) return null;
       const row = group.parent;
+      const ctx = { ...context, row };
       return <div style={{display: inline ? 'flex' : 'grid', flexWrap: inline ? 'wrap' : undefined, alignItems: inline ? 'center' : undefined, gridTemplateColumns: inline ? undefined : stacked ? '1fr' : compact && summary ? 'repeat(auto-fit, minmax(min(100%, 6rem), 1fr))' : 'repeat(auto-fit, minmax(min(100%, 12rem), 1fr))', gap: '0.75rem', pointerEvents: summary ? 'none' : undefined}} data-testid={summary ? 'card-group-summary' : 'card-group-fields'}>
         {fields.map(field => {
-          const ctx = { ...runtime.getContext(), row } as any;
           if (field.visibleWhen && !runtime.getEvaluator().evaluateCondition(field.visibleWhen, ctx)) return null;
           const readOnly = summary || field.readOnly || Boolean(field.valueWhen)
             || Boolean(field.readOnlyWhen && runtime.getEvaluator().evaluateCondition(field.readOnlyWhen, ctx));
-          return <div key={field.field} style={{minWidth: 0}}><FieldRenderer runtime={runtime}
+          return <div key={field.field} style={{minWidth: 0}}><FieldRenderer runtime={runtime} renderContext={context}
             field={{ ...field, field: `${parentConfig.field}.${group.parentIndex}.${field.field}`, visibleWhen: undefined, readOnlyWhen: undefined, readOnly }}
             value={field.valueWhen ? runtime.getEvaluator().evaluate(field.valueWhen, ctx) : row[field.field]}
             onChange={value => {
@@ -625,17 +751,25 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
       </>;
 
     };
+    // Window only large joined forms. Small grids and read-only content retain
+    // their existing semantics, including browser find-in-page.
+    const windowBodies = formField && parentConfig && groups.size >= 40 && rows.length >= 200;
     const orderedGroups = Array.from(groups.entries());
     if (cfg.groupOrder === 'reverse') orderedGroups.reverse();
+    const deferSummary = windowBodies && compact && parentConfig?.summaryFields?.length &&
+      typeof IntersectionObserver !== 'undefined' && typeof ResizeObserver !== 'undefined';
     const collection = (
       <div data-testid="card-grid-block" className={cfg.groupLayout === 'divided' ? 'border-border bg-panel overflow-hidden rounded-lg border' : 'space-y-4'}>
         {block.title ? <div className="border-border border-b px-4 py-4"><h2 className="text-text text-base font-semibold">{getLocalizedText(block.title,locale,t)}</h2></div> : null}
         {selectionHint}
         {orderedGroups.map(([key, group], index) => cfg.collapsibleGroups === true ? (
-          <details key={key} data-testid="card-grid-group" open={cfg.groupsDefaultOpen === 'first' ? index === 0 : cfg.groupsDefaultOpen !== false}
+          <CardDisclosure key={key} data-testid="card-grid-group" deferBody={Boolean(formField && parentConfig)}
+            first={index === 0}
+            windowSize={windowBodies ? group.entries.length : undefined}
+            initiallyOpen={cfg.groupsDefaultOpen === 'first' ? index === 0 : cfg.groupsDefaultOpen !== false}
             style={{ scrollMarginBlockStart: 'calc(var(--workspace-header-height, 3.5rem) + 1rem)' }}
-            className={`${cfg.groupLayout === 'divided' ? 'border-border border-b last:border-b-0' : 'rounded-lg border border-border'} ${compact ? 'group overflow-hidden' : 'p-3'} ${cfg.groupWarningField && (group.parent?.[cfg.groupWarningField] === true || group.entries.some(({ row }) => row[cfg.groupWarningField] === true)) ? 'bg-amber-50' : 'bg-surface'}`}>
-            <summary className={`cursor-pointer select-none text-sm font-semibold text-text ${compact ? 'list-none p-4' : ''}`}>
+            className={`${cfg.groupLayout === 'divided' ? 'border-border border-b last:border-b-0' : 'rounded-lg border border-border'} ${compact ? 'group overflow-hidden' : 'p-3'} ${cfg.groupWarningField && (group.parent?.[cfg.groupWarningField] === true || group.entries.some(({ row }) => row[cfg.groupWarningField] === true)) ? 'bg-amber-50' : 'bg-surface'}`}
+            heading={<summary className={`cursor-pointer select-none text-sm font-semibold text-text ${compact ? 'list-none p-4' : ''}`}>
               <div data-testid="card-group-heading" style={compact ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 24rem), 1fr))', gap: '1rem' } : undefined}>
                 <div className="min-w-0">
                   <span data-testid="card-group-title">{compact && <span aria-hidden="true" className="mr-2 inline-block transition-transform group-open:rotate-90">›</span>}{group.title}{cfg.groupBadgeField && <span className="bg-accent-weak text-accent ml-2 inline-flex rounded px-2 py-0.5 text-xs font-normal">{getLocalizedText(group.parent?.[cfg.groupBadgeField], locale, t)}</span>}</span>
@@ -643,11 +777,13 @@ export const CardGridBlockRenderer: React.FC<CardGridBlockRendererProps> = ({ bl
                     {getLocalizedText((group.parent || group.entries[0]?.row)?.[cfg.groupDescriptionField], locale, t)}
                   </span>}
                 </div>
-                {parentFields(group, parentConfig?.summaryFields || [], true)}
+                {deferSummary
+                  ? <NearbySummary first={index === 0} render={() => parentFields(group, parentConfig.summaryFields, true)} />
+                  : parentFields(group, parentConfig?.summaryFields || [], true)}
               </div>
-            </summary>
-            <div className={compact ? `border-t border-border ${tableItems || lineItems ? 'bg-panel' : 'bg-subtle p-4'}` : 'mt-3'}>{groupCards(key, group)}</div>
-          </details>
+            </summary>}
+            body={() => <div className={compact ? `border-t border-border ${tableItems || lineItems ? 'bg-panel' : 'bg-subtle p-4'}` : 'mt-3'}>{groupCards(key, group)}</div>}
+          />
         ) : (
           <section key={key} data-testid="card-grid-group" className={lineItems ? 'border-border bg-panel overflow-hidden rounded-lg border' : undefined}
             style={{ scrollMarginBlockStart: 'calc(var(--workspace-header-height, 3.5rem) + 1rem)' }}

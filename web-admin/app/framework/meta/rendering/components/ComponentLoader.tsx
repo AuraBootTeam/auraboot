@@ -9,6 +9,7 @@ import {
   initializeComponentRegistry,
 } from '~/framework/meta/registry/components';
 import { getRuntimeComponentEntry } from '~/framework/meta/rendering/components/runtime-component-loaders';
+import Display from '~/ui/smart/display/Display';
 import Input from '~/ui/smart/form/Input';
 import NumberInput from '~/ui/smart/form/NumberInput';
 import DatePicker from '~/ui/smart/datetime/DatePicker';
@@ -27,6 +28,10 @@ let registryInitialized = false;
 const NON_RUNTIME_COMPONENT_PROP_NAMES = new Set(['uiSchema']);
 
 const EAGER_CORE_COMPONENTS: Record<string, ComponentType<any>> = {
+  display: Display,
+  Display,
+  SmartDisplay: Display,
+  smartdisplay: Display,
   datepicker: DatePicker,
   smartdatepicker: DatePicker,
   DatePicker,
@@ -107,7 +112,18 @@ export interface ComponentLoaderProps {
 /**
  * ComponentLoader 组件
  */
-export const ComponentLoader: React.FC<ComponentLoaderProps> = ({
+export const ComponentLoader: React.FC<ComponentLoaderProps> = (request) => {
+  // Synchronously available controls need neither a loading placeholder nor
+  // an effect per instance when a collection enters the viewport.
+  const name = request.componentName;
+  if (Object.prototype.hasOwnProperty.call(EAGER_CORE_COMPONENTS, name)) {
+    const Control = EAGER_CORE_COMPONENTS[name];
+    return <Control {...sanitizeRuntimeComponentProps(request.props ?? {})} />;
+  }
+  return <DeferredComponent {...request} />;
+};
+
+const DeferredComponent: React.FC<ComponentLoaderProps> = ({
   componentName,
   props = {},
   fallback = null,

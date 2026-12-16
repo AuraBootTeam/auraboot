@@ -29,8 +29,8 @@ export function readOwnPath(value: unknown, path: string): unknown {
   return current;
 }
 
-export function boundedRecordRows(rows: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(rows) || rows.length > 1000) throw new Error('Expected at most 1000 rows');
+export function boundedRecordRows(rows: unknown, limit: 1000 | 10000 = 1000): Record<string, unknown>[] {
+  if (!Array.isArray(rows) || rows.length > limit) throw new Error(`Expected at most ${limit} rows`);
   const result: Record<string, unknown>[] = [];
   for (let index = 0; index < rows.length; index++) {
     const descriptor = Object.getOwnPropertyDescriptor(rows, String(index));
