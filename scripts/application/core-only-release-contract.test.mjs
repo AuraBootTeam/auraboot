@@ -796,11 +796,14 @@ test('platform consumer uses the original frozen dataset selection and never res
 });
 
 
-test('1.0 distribution retains byte-identical scope, historical and independent third-party licenses', t => {
+test('1.1 distribution retains byte-identical scope, historical and independent third-party licenses', t => {
   const destination = mkdtempSync(join(tmpdir(), 'aura-license-envelope-'));
   t.after(() => rmSync(destination, { recursive: true, force: true }));
   copyDistributionLicenses(root, destination);
   assert.ok(distributionLicenseFiles.length >= 14);
+  for (const name of ['LICENSE.txt', 'LICENSE-SCOPE.md', 'NOTICE']) {
+    assert.match(readFileSync(join(destination, name), 'utf8'), /AuraBoot 1\.1\b/);
+  }
   for (const name of distributionLicenseFiles) {
     assert.deepEqual(readFileSync(join(destination, name)), readFileSync(join(root, name)), name);
   }
@@ -854,7 +857,7 @@ test('frozen v1 Web receipts remain readable while new capture requires the 1.0 
   assert.throws(() => f.commit(), error => error.code === 'ENOENT' && error.path === join(f.repo, 'LICENSE-SCOPE.md'));
 });
 
-test('a changed 1.0 license scope invalidates the current Web input identity', t => {
+test('a changed 1.1 license scope invalidates the current Web input identity', t => {
   const f = webComponentFixture(t);
   f.put('LICENSE-SCOPE.md', 'Changed covered license scope\n');
   const changed = f.commit();
