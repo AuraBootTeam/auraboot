@@ -66,18 +66,9 @@ export function EditableSelect(props: Props) {
         .toLocaleLowerCase()
         .includes(needle),
   );
-  const choices = [
-    ...options.map((option) => ({
-      value: String(option.value),
-      label: option.label,
-      disabled: option.disabled,
-      create: false,
-    })),
-    ...(props.canCreateNew
-      ? [{ value: '', label: props.createLabel, disabled: false, create: true }]
-      : []),
-  ];
-  const activeChoice = choices[active];
+  // Keep the pinned action last in keyboard order so ArrowDown starts on a record.
+  const createIndex = options.length;
+  const choiceCount = options.length + (props.canCreateNew ? 1 : 0);
 
   useEffect(() => {
     if (props.disabled) {
@@ -107,18 +98,23 @@ export function EditableSelect(props: Props) {
     setActive(-1);
   }
   function choose(index: number) {
-    const option = choices[index];
-    if (!option || option.disabled || busy || props.error) return;
+    if (busy || props.error) return;
+    if (props.canCreateNew && index === createIndex) {
+      changeOpen(false);
+      props.onCreateNew?.();
+      return;
+    }
+    const option = options[index];
+    if (!option || option.disabled) return;
     changeOpen(false);
-    if (option.create) props.onCreateNew?.();
-    else props.onChange(option.value);
+    props.onChange(String(option.value));
   }
   function move(direction: number) {
     if (!expanded) changeOpen(true);
-    for (let step = 1; step <= choices.length; step++) {
+    for (let step = 1; step <= choiceCount; step++) {
       const start = expanded && active >= 0 ? active : direction > 0 ? -1 : 0;
-      const index = (start + direction * step + choices.length) % choices.length;
-      if (!choices[index].disabled) {
+      const index = (start + direction * step + choiceCount) % choiceCount;
+      if (!options[index]?.disabled) {
         setActive(index);
         break;
       }
@@ -140,7 +136,7 @@ export function EditableSelect(props: Props) {
             aria-expanded={expanded}
             aria-controls={expanded ? `${id}-list` : undefined}
             aria-activedescendant={
-              expanded && activeChoice && !busy && !props.error
+              expanded && active >= 0 && active < choiceCount && !busy && !props.error
                 ? `${id}-option-${active}`
                 : undefined
             }
@@ -241,7 +237,6 @@ export function EditableSelect(props: Props) {
           id={`${id}-list`}
           role="listbox"
           aria-label={props.label}
-          className="max-h-60 overflow-y-auto"
         >
           {busy || props.error ? (
             <div role="status" className="text-text-3 px-3 py-2 text-sm">
@@ -254,38 +249,59 @@ export function EditableSelect(props: Props) {
             </div>
           ) : (
             <>
-              {options.length === 0 && (
-                <div role="status" className="text-text-3 px-3 py-2 text-sm">
-                  {st({ 'zh-CN': '无匹配结果', en: 'No results' })}
+              {props.canCreateNew && (
+                <div className="border-border border-b">
+                  <div
+                    id={`${id}-option-${createIndex}`}
+                    role="option"
+                    aria-selected={false}
+                    data-testid={`select-create-new-${props.name}`}
+                    className={cn(
+                      'text-accent cursor-pointer rounded-sm px-3 py-2 text-sm font-medium',
+                      active === createIndex && 'bg-hover',
+                    )}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onPointerMove={() => setActive(createIndex)}
+                    onClick={() => choose(createIndex)}
+                  >
+                    {props.createLabel}
+                  </div>
                 </div>
               )}
-              {choices.map((option, index) => (
-                <div
-                  key={option.create ? 'create' : option.value}
-                  id={`${id}-option-${index}`}
-                  role="option"
-                  data-value={option.create ? undefined : option.value}
-                  aria-selected={!option.create && option.value === props.value}
-                  aria-disabled={option.disabled || undefined}
-                  data-testid={option.create ? `select-create-new-${props.name}` : undefined}
-                  className={cn(
-                    'relative cursor-pointer rounded-sm py-2 pr-8 pl-3 text-sm break-words',
-                    active === index && 'bg-hover',
-                    option.create && 'text-accent font-medium',
-                    option.disabled && 'cursor-not-allowed opacity-50',
-                  )}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onPointerMove={() => {
-                    if (!option.disabled) setActive(index);
-                  }}
-                  onClick={() => choose(index)}
-                >
-                  {option.label}
-                  {!option.create && option.value === props.value && (
-                    <Check aria-hidden="true" className="absolute top-2 right-2 h-4 w-4" />
-                  )}
-                </div>
-              ))}
+              <div
+                className={cn('overflow-y-auto', props.canCreateNew ? 'max-h-[13.5rem]' : 'max-h-60')}
+              >
+                {options.length === 0 && (
+                  <div role="status" className="text-text-3 px-3 py-2 text-sm">
+                    {st({ 'zh-CN': '无匹配结果', en: 'No results' })}
+                  </div>
+                )}
+                {options.map((option, index) => (
+                  <div
+                    key={option.value}
+                    id={`${id}-option-${index}`}
+                    role="option"
+                    data-value={option.value}
+                    aria-selected={String(option.value) === props.value}
+                    aria-disabled={option.disabled || undefined}
+                    className={cn(
+                      'relative cursor-pointer rounded-sm py-2 pr-8 pl-3 text-sm break-words',
+                      active === index && 'bg-hover',
+                      option.disabled && 'cursor-not-allowed opacity-50',
+                    )}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onPointerMove={() => {
+                      if (!option.disabled) setActive(index);
+                    }}
+                    onClick={() => choose(index)}
+                  >
+                    {option.label}
+                    {String(option.value) === props.value && (
+                      <Check aria-hidden="true" className="absolute top-2 right-2 h-4 w-4" />
+                    )}
+                  </div>
+                ))}
+              </div>
             </>
           )}
         </div>
