@@ -130,11 +130,11 @@ test('R06 three scoped named queries join at seller grain without fan-out', asyn
   await expect(calendar).not.toContainText('2025-11');
   await page.screenshot({ path: test.info().outputPath('reconciliation.png') });
   const panel = page.getByTestId('report-dataset');
-  await panel.getByRole('combobox').selectOption('R2');
-  await panel.getByRole('button').click();
+  await panel.getByRole('combobox', { name: /区域|Region/ }).selectOption('R2');
+  await panel.getByRole('button', { name: /预览数据|Preview data/ }).click();
   await expect(panel.locator('tfoot').locator('td').last()).toHaveText('15');
   await panel.locator('input[type=date]').first().fill('2026-12-01');
-  await panel.getByRole('button').click();
+  await panel.getByRole('button', { name: /预览数据|Preview data/ }).click();
   await expect(panel.getByRole('alert')).toBeVisible();
   await expect(panel.locator('tfoot')).toHaveCount(0);
 });
@@ -863,3 +863,170 @@ test('R07 self scope cannot use another owner’s prior year even for matching s
     await seller.context.close();
   }
 });
+
+async function exportFixture(request: APIRequestContext, size: number, limit = size) {
+  const code = id();
+  const record = await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_amount: 1,
+    e2et_order_type: 'normal',
+    e2et_order_status: 'draft',
+    e2et_order_urgent: false,
+  });
+  await post(request, '/api/meta/named-queries', {
+    code,
+    title: code,
+    status: 'published',
+    resourceCode: 'e2et_order',
+    actionCode: 'read',
+    policy: { exportMaxRows: limit, timeoutMs: 120000 },
+    fromSql:
+      'SELECT pid, i AS seq, e2et_order_amount AS amount FROM mt_e2et_order CROSS JOIN generate_series(1,' +
+      size +
+      ") AS series(i) WHERE e2et_order_title = '" +
+      code +
+      "'",
+    fields: [
+      {
+        fieldCode: 'seq',
+        columnExpr: 'seq',
+        dataType: 'number',
+        operators: ['eq'],
+        sortable: true,
+      },
+      { fieldCode: 'amount', columnExpr: 'amount', dataType: 'number', operators: ['eq'] },
+    ],
+  });
+  const d = block({ kind: 'namedQuery', queryCode: code, args: [] }, 'seq', 'amount');
+  d.datasets[0].fields[0].type = 'integer';
+  d.execution = load('reconciliation.cellgrid').execution;
+  const { pid } = await save(request, id(), d);
+  const endpoint = '/api/report-definitions/' + pid + '/datasets/' + d.datasets[0].id + '/exports';
+  const { jobId } = await post(request, endpoint, {});
+  expect(jobId).toMatch(/^[0-9a-f]{32}$/);
+  return { jobId, record, endpoint, pid, code };
+}
+
+async function jobStatus(request: APIRequestContext, url: string) {
+  const response = await request.get(url);
+  expect(response.status()).toBe(200);
+  return (await response.json()).data;
+}
+
+if (process.env.REPORT_EXPORT_TEST === '1') {
+  test('R06 streaming export checks all million rows, checkpoints and authorization before delivery', async ({
+    request,
+  }) => {
+    test.setTimeout(320000);
+    const started = Date.now();
+    const jobId = process.env.REPORT_RESUME_ID || (await exportFixture(request, 1000000)).jobId;
+    const url = '/api/report-detail-exports/' + jobId;
+    if (!process.env.REPORT_RESUME_ID) {
+      await expect
+        .poll(
+          async () => {
+            const status = await jobStatus(request, url);
+            if (status.state === 'FAILED') throw new Error('Initial export failed');
+            return status.parts;
+          },
+          { intervals: [100, 150, 200], timeout: 90000 },
+        )
+        .toBeGreaterThan(0);
+      await post(request, url + '/pause', {});
+      await expect.poll(async () => (await jobStatus(request, url)).state).toBe('PAUSED');
+    }
+    const paused = await jobStatus(request, url);
+    expect(['PAUSED', 'INTERRUPTED']).toContain(paused.state);
+    expect(paused.rows).toBeGreaterThan(0);
+    expect(paused.rows).toBeLessThan(1000000);
+    expect((await request.get(url + '/download')).ok()).toBe(false);
+    await post(request, url + '/resume', {});
+    await expect
+      .poll(
+        async () => {
+          const state = (await jobStatus(request, url)).state;
+          if (state === 'FAILED') throw new Error('Resume failed');
+          return state;
+        },
+        { timeout: 160000 },
+      )
+      .toBe('READY');
+    const status = await jobStatus(request, url);
+    expect(status.rows).toBe(1000000);
+    expect(status.reused).toBe(paused.parts);
+    expect(status.parts).toBe(100);
+    const ready = Date.now();
+    const download = await request.get(url + '/download', { timeout: 135000 });
+    expect(download.status()).toBe(200);
+    const bytes = await download.body();
+    const rows = JSON.parse(bytes.toString('utf-8'));
+    expect(rows).toHaveLength(1000000);
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].seq !== i + 1 || rows[i].amount !== 1)
+        throw new Error('incorrect export row ' + i);
+    }
+    const stats = {
+      rows: rows.length,
+      bytes: bytes.length,
+      parts: status.parts,
+      reused: status.reused,
+      readyMs: ready - started,
+      deliveryAndCheckMs: Date.now() - ready,
+    };
+    console.log('REPORT_CAPACITY', JSON.stringify(stats));
+    await test
+      .info()
+      .attach('capacity', { body: JSON.stringify(stats), contentType: 'application/json' });
+    expect((await request.delete(url)).ok()).toBe(true);
+    expect((await request.get(url)).status()).toBe(404);
+  });
+  test('R06 export source overflow never produces a downloadable prefix', async ({ request }) => {
+    const { jobId } = await exportFixture(request, 10001, 10000);
+    const url = '/api/report-detail-exports/' + jobId;
+    await expect.poll(async () => (await jobStatus(request, url)).state).toBe('FAILED');
+    expect((await request.get(url + '/download')).ok()).toBe(false);
+    expect((await request.delete(url)).ok()).toBe(true);
+  });
+}
+
+// Handoff for an external process-restart drill on the dedicated sandbox.
+if (process.env.REPORT_RESTART_DRILL === '1')
+  test('R06 submit a durable export for the restart drill', async ({ request }) => {
+    const { jobId } = await exportFixture(request, 1000000);
+    console.log('REPORT_RESTART_JOB', jobId);
+  });
+
+if (process.env.REPORT_EXPORT_TEST === '1')
+  test('R06 designer export survives refresh and invalidates on source drift', async ({
+    page,
+    request,
+  }) => {
+    const { pid, jobId, code } = await exportFixture(request, 100);
+    const url = '/api/report-detail-exports/' + jobId;
+    await expect.poll(async () => (await jobStatus(request, url)).state).toBe('READY');
+    await page.goto('/report-designer/' + pid);
+    const panel = page.getByTestId('detail-export');
+    await panel.getByRole('button', { name: /导出 JSON|Export JSON/ }).click();
+    await expect(panel.getByRole('status')).toContainText('100');
+    await page.reload();
+    await expect(panel.getByRole('status')).toContainText('100');
+    const downloading = page.waitForEvent('download');
+    await panel.getByRole('link').click();
+    const download = await downloading;
+    const path = await download.path();
+    expect(JSON.parse(readFileSync(path!, 'utf8'))).toHaveLength(100);
+    await panel.screenshot({ path: test.info().outputPath('detail-ready.png') });
+    await panel.getByRole('button', { name: /删除任务|Delete job/ }).click();
+    await expect(panel.getByRole('button', { name: /导出 JSON|Export JSON/ })).toBeVisible();
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_amount: 2,
+      e2et_order_type: 'normal',
+      e2et_order_status: 'draft',
+      e2et_order_urgent: false,
+    });
+    const response = await request.get(url + '/download');
+    expect(response.status()).toBe(400);
+    expect((await response.json()).data).toBeFalsy();
+    expect((await request.delete(url)).ok()).toBe(true);
+  });

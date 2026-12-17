@@ -122,21 +122,7 @@ public class DatasetReader {
         check(
                 catalog.getResourceCode() != null && !catalog.getResourceCode().isBlank(),
                 "RESOURCE_REQUIRED");
-        Map<String, Object> args = new LinkedHashMap<>();
-        for (var a : source.path("args")) {
-            var value = resolve(a.path("value"), params);
-            String key = a.path("name").asText();
-            check(
-                    value != null
-                            && !Set.of("tenantId", "currentUserId", "currentUserPid").contains(key),
-                    "QUERY_ARGUMENT");
-            if (value instanceof Map<?, ?> range) {
-                for (String end : List.of("start", "end"))
-                    check(
-                            args.putIfAbsent(key + "_" + end, range.get(end)) == null,
-                            "QUERY_ARGUMENT");
-            } else check(args.putIfAbsent(key, value) == null, "QUERY_ARGUMENT");
-        }
+        var args = arguments(source, params);
         var request = new NamedQueryTestRequest();
         request.setExpectedDefinitionFingerprint(def.fingerprint());
         request.setPublishedOutputFields(Set.copyOf(fields));
@@ -179,6 +165,25 @@ public class DatasetReader {
                         Math.min(push ? GROUP_CAP : ROW_CAP, budget),
                         projected);
         return new Read(push ? "SOURCE_GROUP" : "NAMED_PAGE", count, def.fingerprint());
+    }
+
+    static Map<String, Object> arguments(JsonNode source, Map<String, Object> params) {
+        Map<String, Object> args = new LinkedHashMap<>();
+        for (var a : source.path("args")) {
+            var value = resolve(a.path("value"), params);
+            String key = a.path("name").asText();
+            check(
+                    value != null
+                            && !Set.of("tenantId", "currentUserId", "currentUserPid").contains(key),
+                    "QUERY_ARGUMENT");
+            if (value instanceof Map<?, ?> range) {
+                for (String end : List.of("start", "end"))
+                    check(
+                            args.putIfAbsent(key + "_" + end, range.get(end)) == null,
+                            "QUERY_ARGUMENT");
+            } else check(args.putIfAbsent(key, value) == null, "QUERY_ARGUMENT");
+        }
+        return args;
     }
 
     static long pages(

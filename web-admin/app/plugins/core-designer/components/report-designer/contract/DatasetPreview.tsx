@@ -1,3 +1,4 @@
+import { DetailExport } from './DetailExport';
 import { MatrixPreview, type Instance } from './MatrixPreview';
 import { CalendarPreview, type CalendarGrid } from './CalendarPreview';
 import { useState } from 'react';
@@ -183,6 +184,7 @@ export function DatasetPreview({ pid, doc }: { pid: string; doc: ReportDocument 
           )}
         </>
       )}
+      <DetailExport pid={pid} doc={doc} params={params} />
     </section>
   );
 }

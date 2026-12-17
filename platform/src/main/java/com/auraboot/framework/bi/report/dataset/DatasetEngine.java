@@ -43,24 +43,9 @@ public class DatasetEngine {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public Preview preview(String pid, Map<String, JsonNode> supplied) {
-        var report = storage.findByPid(pid);
-        Long tenant = MetaContext.getCurrentTenantId();
-        if (tenant == null || report == null || !tenant.equals(report.getTenantId()))
-            throw new BusinessException(ResponseCode.NOT_FOUND, "Report not found");
-        JsonNode doc;
-        try {
-            doc = json.readTree(report.getDsl());
-        } catch (JsonProcessingException ex) {
-            throw new BusinessException(ResponseCode.BadParam, "REPORT_JSON", ex);
-        }
-        ReportCompilation.Bound binding;
-        try {
-            binding =
-                    ReportCompilation.bindDocument(
-                            report.getCode(), doc, k -> storage.findByCode(tenant, k));
-        } catch (ReportCompiler.Failure ex) {
-            throw new BusinessException(ResponseCode.BadParam, ex.error.code());
-        }
+        var definition = definition(pid);
+        var binding = definition.binding();
+        var doc = definition.doc();
         var plan = binding.plan();
         var params = parameters(doc.path("parameters"), supplied);
         int budget =
@@ -124,11 +109,35 @@ public class DatasetEngine {
         var grid = calendar.finish();
         return new Preview(
                 binding.digest(),
-                report.getVersion(),
+                definition.revision(),
                 sources,
                 result.totals(),
                 result.groups().stream().map(g -> new Row(g.key(), g.values())).toList(),
                 grid,
                 instances.finish(result, grid));
+    }
+
+    record Definition(JsonNode doc, ReportCompilation.Bound binding, int revision) {}
+
+    Definition definition(String pid) {
+        var report = storage.findByPid(pid);
+        Long tenant = MetaContext.getCurrentTenantId();
+        if (tenant == null || report == null || !tenant.equals(report.getTenantId()))
+            throw new BusinessException(ResponseCode.NOT_FOUND, "Report not found");
+        JsonNode doc;
+        try {
+            doc = json.readTree(report.getDsl());
+        } catch (JsonProcessingException ex) {
+            throw new BusinessException(ResponseCode.BadParam, "REPORT_JSON", ex);
+        }
+        ReportCompilation.Bound binding;
+        try {
+            binding =
+                    ReportCompilation.bindDocument(
+                            report.getCode(), doc, k -> storage.findByCode(tenant, k));
+        } catch (ReportCompiler.Failure ex) {
+            throw new BusinessException(ResponseCode.BadParam, ex.error.code());
+        }
+        return new Definition(doc, binding, report.getVersion());
     }
 }
