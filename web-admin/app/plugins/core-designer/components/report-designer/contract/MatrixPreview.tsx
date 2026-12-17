@@ -1,3 +1,4 @@
+import { columnName } from './grid/coordinates';
 import { useSmartText } from '~/utils/i18n';
 import type { ReportDocument } from './report';
 import { formatDecimal } from './CalendarPreview';
@@ -7,6 +8,8 @@ export function MatrixPreview({ doc, instances }: { doc: ReportDocument; instanc
   const t = useSmartText();
   if (doc.layout.kind !== 'cellGrid') return null;
   const cells = doc.layout.cells;
+  const templateRows = new Map(doc.layout.rows.map((r, i) => [r.id, i + 1]));
+  const templateColumns = new Map(doc.layout.columns.map((c, i) => [c.id, columnName(i)]));
   const measures = cells.filter(
     (c) => c.content.kind === 'measure' || c.content.kind === 'formula',
   );
@@ -22,12 +25,21 @@ export function MatrixPreview({ doc, instances }: { doc: ReportDocument; instanc
     const cell = byId.get(instance.id);
     if (!cell) continue;
     const column = key(cell.column, instance.column);
-    const row = JSON.stringify(instance.row);
+    const row = key(cell.row, instance.row);
     cols.set(
       column,
-      instance.column.join(' / ') || headers.get(cell.column) || t({ zh: '数值', en: 'Value' }),
+      instance.column.join(' / ') || headers.get(cell.column) || templateColumns.get(cell.column)!,
     );
-    rows.set(row, instance.row.join(' / ') || t({ zh: '范围合计', en: 'Grand total' }));
+    rows.set(
+      row,
+      instance.row.join(' / ') ||
+        (doc.layout.rows.length > 1
+          ? t({
+              zh: '第 ' + templateRows.get(cell.row) + ' 行',
+              en: 'Row ' + templateRows.get(cell.row),
+            })
+          : t({ zh: '范围合计', en: 'Grand total' })),
+    );
     values.set(
       JSON.stringify([row, column]),
       formatDecimal(instance.value, cell.format, doc.policy.rounding),
@@ -37,7 +49,9 @@ export function MatrixPreview({ doc, instances }: { doc: ReportDocument; instanc
   const ordered = Array.from(cols.keys()).sort(
     (a, b) => columnOrder.indexOf(JSON.parse(a)[0]) - columnOrder.indexOf(JSON.parse(b)[0]),
   );
-  const rowKeys = Array.from(rows.keys()).sort((a, b) => Number(a === '[]') - Number(b === '[]'));
+  const rowKeys = Array.from(rows.keys()).sort(
+    (a, b) => templateRows.get(JSON.parse(a)[0])! - templateRows.get(JSON.parse(b)[0])!,
+  );
   if (!rows.size || ordered.length * rows.size > 10000) return null;
   return (
     <div className="max-h-80 overflow-auto" data-testid="instance-matrix">
@@ -57,7 +71,11 @@ export function MatrixPreview({ doc, instances }: { doc: ReportDocument; instanc
           {rowKeys.map((r) => (
             <tr
               key={r}
-              className={r === '[]' ? 'bg-teal-50 font-semibold text-teal-900' : 'border-t'}
+              className={
+                JSON.parse(r)[1].length === 0
+                  ? 'bg-teal-50 font-semibold text-teal-900'
+                  : 'border-t'
+              }
             >
               <th className="p-2 text-left">{rows.get(r)}</th>
               {ordered.map((c) => (

@@ -17,6 +17,13 @@ import java.util.Map;
 public class ReportDatasetController {
     private final DatasetEngine engine;
 
+    @PostMapping("/api/report-definitions/calculate")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ApiResponse<DatasetEngine.Calculation> calculate(
+            @RequestBody DatasetEngine.Trial draft) {
+        return ApiResponse.success(engine.calculate(draft));
+    }
+
     @PostMapping("/api/report-definitions/{pid}/datasets/preview")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<DatasetEngine.Preview> preview(

@@ -1,0 +1,138 @@
+package com.auraboot.framework.bi.report.layout;
+
+import static com.auraboot.framework.bi.report.layout.PaperLayout.*;
+import static com.auraboot.framework.bi.report.layout.PrintMetrics.PT;
+
+import org.apache.pdfbox.pdmodel.*;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
+
+import java.awt.Color;
+import java.io.*;
+import java.util.*;
+
+/** Draw only measured boxes. The renderer never repaginates. */
+public final class GridPdf {
+    private final Plan plan;
+    private final PDType0Font normal, bold;
+
+    private GridPdf(PDDocument doc, Plan plan) throws IOException {
+        this.plan = plan;
+        normal = font(doc, "Regular");
+        bold = font(doc, "Bold");
+    }
+
+    private static PDType0Font font(PDDocument doc, String weight) throws IOException {
+        try (var in = GridPdf.class.getResourceAsStream(PrintMetrics.FONT + weight + ".ttf")) {
+            if (in == null) throw new IOException("Report font missing");
+            return PDType0Font.load(doc, in, true);
+        }
+    }
+
+    private static float pt(double mm) {
+        return (float) (mm * PT);
+    }
+
+    private void text(
+            PDPageContentStream stream,
+            String text,
+            double left,
+            double top,
+            double width,
+            double size,
+            boolean strong,
+            String align,
+            String color)
+            throws IOException {
+        var font = strong ? bold : normal;
+        double step = Math.max(4.5, size * 1.3 / PT);
+        stream.setNonStrokingColor(Color.decode(color));
+        for (String part : text.split("\n", -1)) {
+            double length = font.getStringWidth(part) * size / 1000 / PT;
+            require(length <= width + 0.2, "TEXT_OVERFLOW");
+            double pad =
+                    switch (align) {
+                        case "right" -> width - length;
+                        case "center" -> (width - length) / 2;
+                        default -> 0;
+                    };
+            if (!part.isEmpty()) {
+                stream.beginText();
+                stream.setFont(font, (float) size);
+                stream.newLineAtOffset(pt(left + pad), pt(plan.height() - top - size / PT));
+                stream.showText(part);
+                stream.endText();
+            }
+            top += step;
+        }
+    }
+
+    private void band(PDPageContentStream stream, List<Label> labels, double y, double width)
+            throws IOException {
+        for (var item : labels)
+            text(stream, item.text(), plan.left(), y + 1, width, 9, false, item.align(), "#374151");
+    }
+
+    private void draw(PDDocument doc, Page page) throws IOException {
+        var sheet = new PDPage(new PDRectangle(pt(plan.width()), pt(plan.height())));
+        doc.addPage(sheet);
+        var xs = new double[page.widths().size() + 1];
+        for (int i = 1; i < xs.length; i++) xs[i] = xs[i - 1] + page.widths().get(i - 1);
+        var ys = new double[page.lines().size() + 1];
+        for (int i = 1; i < ys.length; i++) ys[i] = ys[i - 1] + page.lines().get(i - 1).height();
+        double width = xs[xs.length - 1];
+        try (var stream = new PDPageContentStream(doc, sheet)) {
+            band(stream, page.header(), plan.top(), width);
+            band(stream, page.footer(), plan.height() - plan.bottom() - plan.footerHeight(), width);
+            double y = plan.top() + plan.headerHeight();
+            stream.setLineWidth(.35f);
+            stream.setStrokingColor(new Color(166, 181, 200));
+            for (int i = 0; i < page.lines().size(); i++) {
+                for (var b : page.lines().get(i).boxes()) {
+                    var ink = b.ink();
+                    double x = plan.left() + xs[b.x()], w = xs[b.x() + b.colspan()] - xs[b.x()];
+                    double h = ys[i + b.rowspan()] - ys[i];
+                    stream.setNonStrokingColor(Color.decode(ink.fill()));
+                    stream.addRect(pt(x), pt(plan.height() - y - ys[i] - h), pt(w), pt(h));
+                    stream.fillAndStroke();
+                    text(
+                            stream,
+                            ink.text(),
+                            x + .9,
+                            y + ys[i] + (h - ink.height()) / 2 + 1,
+                            w - 1.8,
+                            ink.size(),
+                            ink.bold(),
+                            ink.align(),
+                            ink.color());
+                }
+            }
+            if (page.subtotal() != null)
+                text(
+                        stream,
+                        "承前 "
+                                + page.brought()
+                                + "    本页 "
+                                + page.subtotal()
+                                + "    累计 "
+                                + page.cumulative(),
+                        plan.left(),
+                        y + ys[ys.length - 1] + 2,
+                        width,
+                        9,
+                        true,
+                        "right",
+                        "#203D68");
+        }
+    }
+
+    public static byte[] render(Plan plan) throws IOException {
+        try (var doc = new PDDocument();
+                var bytes = new ByteArrayOutputStream()) {
+            var renderer = new GridPdf(doc, plan);
+            for (var page : plan.pages()) renderer.draw(doc, page);
+            doc.save(bytes);
+            return bytes.toByteArray();
+        }
+    }
+}

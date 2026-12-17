@@ -133,6 +133,21 @@ final class DatasetReducer {
                 default -> {}
             }
         }
+        if (join.isEmpty()) {
+            // A stand-alone repeating master has no detail joins to supply its group keys.
+            Map<String, String> anchors = new HashMap<>();
+            for (var step : plan.steps())
+                if (step.op() == ReportCompiler.Op.CELL) {
+                    var n = step.spec();
+                    if ("bandMember".equals(n.at("/content/kind").asText()))
+                        anchors.put(n.path("id").asText(), n.at("/content/field").asText());
+                }
+            for (var step : plan.steps())
+                if (step.op() == ReportCompiler.Op.BAND) {
+                    var band = step.spec();
+                    if (!band.has("relation")) join.add(anchors.get(band.path("anchor").asText()));
+                }
+        }
         keys = List.copyOf(join);
         metrics.forEach(
                 (id, ms) -> {

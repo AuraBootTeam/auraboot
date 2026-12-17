@@ -86,3 +86,46 @@ describe('atomic spreadsheet commands', () => {
     });
   });
 });
+
+import { localTrial } from './localTrial';
+describe('live formula feedback', () => {
+  it('uses 38 digit decimal arithmetic, lazy branches, explicit division policy and first failing cell', () => {
+    const source = change(doc, (d) =>
+      paste(d, start, '1.005\t=ROUND(A1,2)\t=IF(A1=0,1/0,B1)\t=1/0\t=D1+3'),
+    );
+    const trial = (d: CellGridReport) => {
+      const idx = new Coordinates(d.layout);
+      const state = localTrial(d, idx);
+      return (c: number) => state.values.get(idx.get({ r: 0, c })!.id);
+    };
+    expect(trial(source)(2)).toEqual({ kind: 'number', value: '1.01' });
+    expect(
+      trial(
+        change(source, (d) => {
+          d.policy.rounding = 'halfEven';
+        }),
+      )(2),
+    ).toEqual({ kind: 'number', value: '1' });
+    expect(trial(source)(3)).toEqual({ kind: 'number', value: null });
+    expect(
+      trial(
+        change(source, (d) => {
+          d.policy.divisionByZero = 'error';
+        }),
+      )(4),
+    ).toMatchObject({ kind: 'error', code: 'DIV_ZERO', origin: source.layout.cells[3].id });
+  });
+  it('stops at unchanged values and recalculates inserted range members', () => {
+    const source = change(doc, (d) => paste(d, start, '5\t10\t=SUM(A1:B1)\t=C1*0\t=D1+1'));
+    const before = localTrial(source, new Coordinates(source.layout));
+    const next = change(source, (d) => {
+      track(d.layout, 'columns', 1);
+      paste(d, { r: 0, c: 1 }, '6');
+    });
+    const idx = new Coordinates(next.layout);
+    const trial = localTrial(next, idx, before);
+    expect(trial.values).toEqual(localTrial(next, idx).values);
+    expect(trial.values.get(idx.get({ r: 0, c: 3 })!.id)).toEqual({ kind: 'number', value: '21' });
+    expect(trial.reused).toBe(1);
+  });
+});

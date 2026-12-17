@@ -51,6 +51,7 @@ export function ContractPanel({
   const [code, setCode] = useState(initial.code || '');
   const [doc, setDoc] = useState(initial.dsl);
   const [plan, setPlan] = useState<Preview>();
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState('');
@@ -79,10 +80,7 @@ export function ContractPanel({
         body: JSON.stringify(input),
       });
       const candidate = 'dsl' in input ? input.dsl : input;
-      if (
-        file &&
-        (!result.diagnostic || (result.sourceId && result.diagnostic.code !== 'SCHEMA'))
-      ) {
+      if (file && !result.diagnostic) {
         setDoc(candidate);
         remount((g) => g + 1);
         setSaved(false);
@@ -219,7 +217,7 @@ export function ContractPanel({
                 type="file"
                 aria-label={text({ zh: '模板文件', en: 'Template file' })}
                 accept=".json"
-                disabled={busy || !code}
+                disabled={busy || editing || !code}
                 className="sr-only"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -231,7 +229,11 @@ export function ContractPanel({
             <button
               className={secondary}
               disabled={
-                busy || !doc || !code || (layout?.kind === 'cellGrid' && !layout.cells.length)
+                busy ||
+                editing ||
+                !doc ||
+                !code ||
+                (layout?.kind === 'cellGrid' && !layout.cells.length)
               }
               onClick={() => void compile()}
             >
@@ -239,7 +241,7 @@ export function ContractPanel({
             </button>
             <button
               className={primary}
-              disabled={busy || !plan || !!plan.diagnostic || saved}
+              disabled={busy || editing || !plan || !!plan.diagnostic || saved}
               onClick={() => void save()}
             >
               {text({ zh: '保存报表', en: 'Save report' })}
@@ -307,8 +309,10 @@ export function ContractPanel({
             key={generation}
             doc={doc as CellGridReport}
             busy={busy}
+            onDraft={setEditing}
             onEdit={edit}
             focusId={selected}
+            code={code}
           />
         )}
         {manage && saved && initial.pid && doc && !busy && (

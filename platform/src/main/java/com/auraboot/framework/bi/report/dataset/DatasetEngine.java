@@ -28,6 +28,7 @@ public class DatasetEngine {
     private final DatasetReader reader;
     private final ReportBatchCatalog batches;
     private final ObjectMapper json;
+    private final ChildTable children;
 
     public record Source(String id, String strategy, long rows, String resource) {}
 
@@ -44,7 +45,43 @@ public class DatasetEngine {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public Preview preview(String pid, Map<String, JsonNode> supplied) {
-        var definition = definition(pid);
+        return execute(definition(pid), supplied, null);
+    }
+
+    public record Trial(
+            String code,
+            JsonNode dsl,
+            Map<String, JsonNode> parameters,
+            String previous,
+            String trace) {}
+
+    public record Calculation(Preview preview, FormulaRun.Stats calculation) {}
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public Calculation calculate(Trial trial) {
+        check(
+                trial.code() != null && trial.code().matches("[A-Za-z][A-Za-z0-9_]{0,63}"),
+                "REPORT_CODE");
+        var tenant = MetaContext.getCurrentTenantId();
+        var doc = trial.dsl();
+        check(doc != null && "cellGrid".equals(doc.at("/layout/kind").asText()), "GRID_REQUIRED");
+        var run = FormulaRun.open(trial.code(), trial.previous(), trial.trace());
+        try {
+            var binding =
+                    ReportCompilation.bindDocument(
+                            trial.code(), doc, k -> storage.findByCode(tenant, k));
+            var result =
+                    execute(
+                            new Definition(doc, binding, 0),
+                            trial.parameters() == null ? Map.of() : trial.parameters(),
+                            run);
+            return new Calculation(result, run.finish());
+        } catch (ReportCompiler.Failure e) {
+            throw new BusinessException(ResponseCode.BadParam, e.error.code());
+        }
+    }
+
+    private Preview execute(Definition definition, Map<String, JsonNode> supplied, FormulaRun run) {
         var binding = definition.binding();
         var doc = definition.doc();
         var plan = binding.plan();
@@ -119,7 +156,7 @@ public class DatasetEngine {
                 result.totals(),
                 result.groups().stream().map(g -> new Row(g.key(), g.values())).toList(),
                 grid,
-                instances.finish(result, grid));
+                instances.finish(result, grid, run, run == null ? null : children));
     }
 
     record Definition(JsonNode doc, ReportCompilation.Bound binding, int revision) {}

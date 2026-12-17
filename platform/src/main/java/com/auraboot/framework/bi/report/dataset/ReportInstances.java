@@ -15,8 +15,8 @@ import java.util.*;
  * Compute logical instances in IR order. Coordinate modes affect editing only. At execution,
  * projection matches all common dimension keys.
  */
-final class ReportInstances {
-    record Cell(String id, List<Object> row, List<Object> column, String value) {}
+public final class ReportInstances {
+    public record Cell(String id, List<Object> row, List<Object> column, String value) {}
 
     private record Shape(List<String> down, List<String> across) {
         List<String> fields() {
@@ -26,6 +26,7 @@ final class ReportInstances {
         }
     }
 
+    private final Map<String, JsonNode> datasets = new HashMap<>();
     private final Map<String, JsonNode> cells = new LinkedHashMap<>();
     private final Map<String, JsonNode> bands = new LinkedHashMap<>(),
             axes = new LinkedHashMap<>(),
@@ -40,6 +41,8 @@ final class ReportInstances {
     private final GridIndex grid;
     private final JsonNode policy;
     private final int cap;
+    private final Map<String, List<LocalDate>> domains = new HashMap<>();
+    private final Map<String, String> orders = new HashMap<>();
     private long work = 4000000;
     private final Map<String, Object> params;
 
@@ -50,22 +53,59 @@ final class ReportInstances {
         master = root.at("/layout/dataset").asText();
         policy = root.path("policy");
         rows = names(root.at("/layout/rows"), "id");
-        cap = Math.min(120000, root.at("/execution/maxStored").asInt(120000));
+        cap =
+                Math.min(
+                        Math.min(120000, root.at("/execution/maxStored").asInt(120000)),
+                        (int) Math.min(120000L, root.at("/execution/maxLogical").asLong(120000)));
         for (var step : plan.steps()) {
             var n = step.spec();
             var id = n.path("id").asText();
             switch (step.op()) {
-                case CELL, WINDOW -> cells.put(id, n);
+                case READ -> datasets.put(id, n);
+                case CELL, WINDOW, CHILD -> cells.put(id, n);
                 case BAND -> bands.put(id, n);
                 case AXIS -> axes.put(id, n);
                 case GROUP -> relations.put(id, n);
                 default -> {}
             }
         }
+        for (var c : cells.values()) {
+            var content = c.path("content");
+            if ("dimension".equals(content.path("kind").asText())) {
+                String field = content.path("field").asText();
+                String order = content.path("order").asText("source");
+                if (!"source".equals(order)) {
+                    String existing = orders.putIfAbsent(field, order);
+                    check(existing == null || existing.equals(order), "ORDER_CONFLICT");
+                }
+            }
+        }
+        for (var axis : axes.values()) {
+            if (!"calendar".equals(axis.path("domain").asText())) continue;
+            var parameter = params.get(axis.path("period").asText());
+            check(parameter instanceof Map, "WINDOW_PERIOD");
+            var bounds = (Map<?, ?>) parameter;
+            var start = YearMonth.from((LocalDate) bounds.get("start"));
+            var end = YearMonth.from((LocalDate) bounds.get("end"));
+            List<LocalDate> months = new ArrayList<>();
+            for (var m = start; !m.isAfter(end); m = m.plusMonths(1)) {
+                check(
+                        months.size() < Math.min(4096, root.at("/execution/maxWindow").asInt(4096)),
+                        "WINDOW_LIMIT");
+                months.add(m.atDay(1));
+            }
+            if ("desc".equals(axis.path("direction").asText())) Collections.reverse(months);
+            domains.put(axis.path("field").asText(), months);
+        }
         grid = new GridIndex(root.path("layout"), cells.values());
     }
 
     void add(String dataset, Map<String, Object> row) {
+        if (master.equals(dataset) && !domains.isEmpty()) {
+            row = new HashMap<>(row);
+            for (String field : domains.keySet())
+                if (row.get(field) instanceof LocalDate day) row.put(field, day.withDayOfMonth(1));
+        }
         if (!cells.isEmpty()) facts.computeIfAbsent(dataset, x -> new ArrayList<>()).add(row);
     }
 
@@ -119,7 +159,35 @@ final class ReportInstances {
         spend(data.size());
         var out = new LinkedHashSet<List<Object>>();
         for (var row : data) out.add(DatasetReducer.key(row, fields));
-        return out;
+        if (fields.stream().noneMatch(orders::containsKey)) return out;
+        // Sort siblings within each parent, preserving source order at other levels.
+        List<Map<List<Object>, Integer>> positions = new ArrayList<>();
+        for (int i = 1; i <= fields.size(); i++) {
+            var index = new HashMap<List<Object>, Integer>();
+            for (var tuple : out) index.putIfAbsent(tuple.subList(0, i), index.size());
+            positions.add(index);
+        }
+        var sorted = new ArrayList<>(out);
+        sorted.sort(
+                (a, b) -> {
+                    for (int i = 0; i < fields.size(); i++) {
+                        if (a.get(i).equals(b.get(i))) continue;
+                        String order = orders.get(fields.get(i));
+                        if (order == null)
+                            return Integer.compare(
+                                    positions.get(i).get(a.subList(0, i + 1)),
+                                    positions.get(i).get(b.subList(0, i + 1)));
+                        int cmp = compare(a.get(i), b.get(i));
+                        if (cmp != 0) return "desc".equals(order) ? -cmp : cmp;
+                    }
+                    return 0;
+                });
+        return new LinkedHashSet<>(sorted);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int compare(Object a, Object b) {
+        return ((Comparable<Object>) a).compareTo(b);
     }
 
     private final Map<String, Map<List<Object>, Map<String, BigDecimal>>> subtotals =
@@ -182,6 +250,14 @@ final class ReportInstances {
     }
 
     List<Cell> finish(DatasetReducer.Result result, ReportCalendar.Grid calendar) {
+        return finish(result, calendar, null, null);
+    }
+
+    List<Cell> finish(
+            DatasetReducer.Result result,
+            ReportCalendar.Grid calendar,
+            FormulaRun run,
+            ChildTable children) {
         if (cells.isEmpty()) return List.of();
         Map<List<Object>, Map<String, BigDecimal>> detail = new HashMap<>();
         result.groups().forEach(g -> detail.put(g.key(), g.values()));
@@ -192,7 +268,15 @@ final class ReportInstances {
             var cell = entry.getValue();
             var n = cell.path("content");
             var kind = n.path("kind").asText();
-            if ("subreport".equals(kind)) continue;
+            ChildTable.Projection child = null;
+            if ("subreport".equals(kind)) {
+                if (children == null) continue;
+                var rel = relations.get(n.path("relation").asText());
+                String source = rel.path("dataset").asText();
+                var lines = facts.getOrDefault(source, List.of());
+                spend(lines.size());
+                child = children.bind(n, rel, datasets.get(source), lines, params);
+            }
             var shape = shape(id);
             var fields = shape.fields();
             var data = facts.getOrDefault(master, List.of());
@@ -218,14 +302,11 @@ final class ReportInstances {
             }
             var down = domain(data, shape.down);
             var across = domain(data, shape.across);
-            if (!calendar.months().isEmpty()
-                    && !shape.across.isEmpty()
-                    && axes.values().stream()
-                            .anyMatch(
-                                    a -> shape.across.equals(List.of(a.path("field").asText())))) {
+            if (shape.across.size() == 1 && domains.containsKey(shape.across.getFirst())) {
                 across = new LinkedHashSet<>();
-                for (var month : calendar.months()) {
-                    var day = YearMonth.parse(month).atDay(1);
+                for (var month : domains.get(shape.across.getFirst())) {
+                    var day = month;
+                    if ("year".equals(n.path("level").asText())) day = day.withMonth(1);
                     if ("quarter".equals(n.path("level").asText()))
                         day = day.withMonth(1 + 3 * ((day.getMonthValue() - 1) / 3));
                     across.add(List.of(day));
@@ -233,6 +314,10 @@ final class ReportInstances {
             }
             check((long) down.size() * across.size() + output.size() <= cap, "INSTANCE_LIMIT");
             var expression = n.has("expr") ? new ReportFormula(n.path("expr"), policy) : null;
+            String signature =
+                    expression == null || run == null
+                            ? null
+                            : FormulaRun.signature(n.path("expr"), policy, fields);
             Map<List<Object>, BigDecimal> values = new LinkedHashMap<>();
             for (var row : down)
                 for (var col : across) {
@@ -242,6 +327,7 @@ final class ReportInstances {
                     for (int i = 0; i < fields.size(); i++) context.put(fields.get(i), key.get(i));
                     Object value =
                             switch (kind) {
+                                case "subreport" -> child.render(context);
                                 case "text" -> n.path("text").asText();
                                 case "parameter" -> params.get(n.path("param").asText());
                                 case "number" -> new BigDecimal(n.path("value").asText());
@@ -270,17 +356,26 @@ final class ReportInstances {
                                     yield typed(list.get(i), "decimal");
                                 }
                                 case "formula" ->
-                                        expression.evaluate(
-                                                new ReportFormula.Scope() {
-                                                    public BigDecimal measure(String metric) {
-                                                        return null;
-                                                    }
+                                        run != null
+                                                ? run.evaluate(
+                                                        id,
+                                                        row,
+                                                        col,
+                                                        signature,
+                                                        expression,
+                                                        selection -> project(selection, context))
+                                                : expression.evaluate(
+                                                        new ReportFormula.Scope() {
+                                                            public BigDecimal measure(
+                                                                    String metric) {
+                                                                return null;
+                                                            }
 
-                                                    public List<BigDecimal> resolve(
-                                                            JsonNode selection) {
-                                                        return project(selection, context);
-                                                    }
-                                                });
+                                                            public List<BigDecimal> resolve(
+                                                                    JsonNode selection) {
+                                                                return project(selection, context);
+                                                            }
+                                                        });
                                 default -> throw new IllegalArgumentException("CELL_KIND");
                             };
                     BigDecimal number =

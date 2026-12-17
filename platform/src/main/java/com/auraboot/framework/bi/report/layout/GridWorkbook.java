@@ -1,0 +1,150 @@
+package com.auraboot.framework.bi.report.layout;
+
+import static com.auraboot.framework.bi.report.layout.PaperLayout.*;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.xssf.usermodel.*;
+
+import java.awt.Color;
+import java.io.*;
+import java.math.BigDecimal;
+import java.util.*;
+
+public final class GridWorkbook {
+    private GridWorkbook() {}
+
+    private record Style(
+            String align, String format, boolean bold, double size, String fill, String color) {}
+
+    private static XSSFCellStyle style(XSSFWorkbook book, Style key) {
+        require(book.getNumCellStyles() < 4096, "STYLE_LIMIT");
+        var style = book.createCellStyle();
+        var font = book.createFont();
+        font.setFontName("Noto Sans SC");
+        font.setFontHeight(key.size);
+        font.setBold(key.bold);
+        font.setColor(new XSSFColor(Color.decode(key.color), null));
+        style.setFont(font);
+        style.setFillForegroundColor(new XSSFColor(Color.decode(key.fill), null));
+        style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        style.setAlignment(HorizontalAlignment.valueOf(key.align.toUpperCase(Locale.ROOT)));
+        style.setVerticalAlignment(VerticalAlignment.CENTER);
+        style.setWrapText(true);
+        style.setBorderBottom(BorderStyle.THIN);
+        if (!key.format.isBlank())
+            style.setDataFormat(book.createDataFormat().getFormat(key.format));
+        return style;
+    }
+
+    private static void labels(HeaderFooter band, List<Label> labels) {
+        for (var l : labels) {
+            var text = l.text().replace("&", "&&");
+            switch (l.align()) {
+                case "center" -> band.setCenter(text);
+                case "right" -> band.setRight(text);
+                default -> band.setLeft(text);
+            }
+        }
+    }
+
+    private static short size(Plan p) {
+        int mm = (int) Math.round(Math.min(p.width(), p.height()));
+        return switch (mm) {
+            case 297 -> PrintSetup.A3_PAPERSIZE;
+            case 148 -> PrintSetup.A5_PAPERSIZE;
+            case 216 ->
+                    Math.max(p.width(), p.height()) > 300
+                            ? PrintSetup.LEGAL_PAPERSIZE
+                            : PrintSetup.LETTER_PAPERSIZE;
+            default -> PrintSetup.A4_PAPERSIZE;
+        };
+    }
+
+    public static byte[] render(Plan plan) throws IOException {
+        try (var book = new XSSFWorkbook();
+                var bytes = new ByteArrayOutputStream()) {
+            Map<Style, XSSFCellStyle> styles = new HashMap<>();
+            for (var page : plan.pages()) {
+                var sheet = book.createSheet("Page " + page.number());
+                sheet.setFitToPage(true);
+                var setup = sheet.getPrintSetup();
+                setup.setPaperSize(size(plan));
+                setup.setLandscape(plan.width() > plan.height());
+                setup.setFitWidth((short) 1);
+                setup.setFitHeight((short) 1);
+                sheet.setMargin(PageMargin.LEFT, plan.left() / 25.4);
+                sheet.setMargin(PageMargin.RIGHT, plan.right() / 25.4);
+                sheet.setMargin(PageMargin.TOP, (plan.top() + plan.headerHeight()) / 25.4);
+                sheet.setMargin(PageMargin.BOTTOM, (plan.bottom() + plan.footerHeight()) / 25.4);
+                sheet.setMargin(PageMargin.HEADER, plan.top() / 25.4);
+                sheet.setMargin(PageMargin.FOOTER, plan.bottom() / 25.4);
+                labels(sheet.getHeader(), page.header());
+                labels(sheet.getFooter(), page.footer());
+                if (plan.repeat() > 0) {
+                    sheet.setRepeatingRows(new CellRangeAddress(0, plan.repeat() - 1, -1, -1));
+                    sheet.createFreezePane(0, plan.repeat());
+                }
+                for (int i = 0; i < page.widths().size(); i++)
+                    sheet.setColumnWidth(
+                            i,
+                            (int)
+                                    Math.min(
+                                            255 * 256,
+                                            Math.ceil(page.widths().get(i) * 96 / 25.4 / 7 * 256)));
+                int i = 0;
+                for (var line : page.lines()) {
+                    var row = sheet.createRow(i);
+                    row.setHeightInPoints((float) (line.height() * PrintMetrics.PT));
+                    for (var box : line.boxes()) {
+                        var cell = row.createCell(box.x());
+                        var ink = box.ink();
+                        var key =
+                                new Style(
+                                        ink.align(),
+                                        ink.format(),
+                                        ink.bold(),
+                                        ink.size(),
+                                        ink.fill(),
+                                        ink.color());
+                        cell.setCellStyle(styles.computeIfAbsent(key, k -> style(book, k)));
+                        if (ink.numeric()) {
+                            var exact = new BigDecimal(box.raw());
+                            if (exact.precision() <= 15
+                                    && Double.isFinite(exact.doubleValue())
+                                    && BigDecimal.valueOf(exact.doubleValue()).compareTo(exact)
+                                            == 0) cell.setCellValue(exact.doubleValue());
+                            else cell.setCellValue(box.raw());
+                        } else if (box.raw() != null) cell.setCellValue(ink.text());
+                        if (box.colspan() > 1 || box.rowspan() > 1)
+                            sheet.addMergedRegionUnsafe(
+                                    new CellRangeAddress(
+                                            i,
+                                            i + box.rowspan() - 1,
+                                            box.x(),
+                                            box.x() + box.colspan() - 1));
+                    }
+                    i++;
+                }
+                if (page.subtotal() != null) {
+                    var row = sheet.createRow(i++);
+                    row.createCell(0)
+                            .setCellValue(
+                                    "承前 "
+                                            + page.brought()
+                                            + "    本页 "
+                                            + page.subtotal()
+                                            + "    累计 "
+                                            + page.cumulative());
+                    if (page.widths().size() > 1)
+                        sheet.addMergedRegionUnsafe(
+                                new CellRangeAddress(i - 1, i - 1, 0, page.widths().size() - 1));
+                }
+                book.setPrintArea(
+                        page.number() - 1, 0, page.widths().size() - 1, 0, Math.max(0, i - 1));
+            }
+            book.write(bytes);
+            return bytes.toByteArray();
+        }
+    }
+}

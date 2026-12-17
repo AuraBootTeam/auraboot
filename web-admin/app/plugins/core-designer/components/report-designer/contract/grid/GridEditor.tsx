@@ -1,3 +1,6 @@
+import { localTrial, type Snapshot } from './localTrial';
+import { formatDecimal } from '../CalendarPreview';
+import { TrialPanel } from './TrialPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Download, GripVertical, Redo2, Undo2, X } from 'lucide-react';
 import type { CellGridReport, Cell } from '../report';
@@ -21,12 +24,14 @@ import { buttonClass, inputClass, useLabel } from './GridSetup';
 type Props = {
   doc: CellGridReport;
   busy: boolean;
+  onDraft: (editing: boolean) => void;
   onEdit: (d: CellGridReport) => void;
   focusId: string;
+  code: string;
 };
 const origin = { r: 0, c: 0 };
 
-export function GridEditor({ doc, busy, onEdit, focusId }: Props) {
+export function GridEditor({ doc, busy, onDraft, onEdit, focusId, code }: Props) {
   const t = useLabel();
   const grid = doc.layout;
   const idx = useMemo(() => new Coordinates(grid), [grid]);
@@ -35,6 +40,12 @@ export function GridEditor({ doc, busy, onEdit, focusId }: Props) {
   const [s, select] = useState(selection(origin));
   const p = s.start;
   const cell = idx.get(p);
+  const previous = useRef<Snapshot | undefined>(undefined);
+  const local = useMemo(() => localTrial(doc, idx, previous.current), [doc, idx]);
+  useEffect(() => {
+    previous.current = local;
+  }, [local]);
+  const output = cell && local.values.get(cell.id);
   const range = rectangle(p, s.end);
   const [zoom, setZoom] = useState(100);
   const [draft, setDraft] = useState<string>();
@@ -120,6 +131,7 @@ export function GridEditor({ doc, busy, onEdit, focusId }: Props) {
     }
   }
   const editing = draft !== undefined;
+  useEffect(() => onDraft(editing), [onDraft, editing]);
   const value = draft ?? caption(cell);
   const refs = useMemo(() => {
     if (!value.startsWith('=')) return [];
@@ -206,6 +218,12 @@ export function GridEditor({ doc, busy, onEdit, focusId }: Props) {
     SCALE: t('保留位数须为 0 到 12', 'Scale must be 0 to 12'),
     NUMBER: t('数值格式或精度无效', 'Invalid number or precision'),
     LIMIT: t('超出计算限制', 'Calculation limit exceeded'),
+    PERIOD: t(
+      '请选择有效期间和未绑定的日期字段。',
+      'Choose valid dates and an unbound date field.',
+    ),
+    WINDOW: t('请选择同一分组的月度数值。', 'Select a monthly input from this group.'),
+    NULL_KEY: t('分组键不能为空。', 'Group keys cannot be null.'),
     BAND: t('不能移除重复带边界', 'Cannot remove a repeat band boundary'),
   };
   return (
@@ -352,6 +370,31 @@ export function GridEditor({ doc, busy, onEdit, focusId }: Props) {
           <X size={16} />
         </button>
       </div>
+      {cell?.content.kind === 'formula' && !editing && output && (
+        <div
+          className="flex items-center gap-3 border-b bg-blue-50 px-4 py-2 text-sm"
+          data-testid="quick-calc"
+        >
+          <span>{t('即时试算', 'Quick check')}</span>
+          {output.kind === 'number' ? (
+            <strong className="break-all tabular-nums">
+              {formatDecimal(output.value, cell.format, doc.policy.rounding)}
+            </strong>
+          ) : output.kind === 'source' ? (
+            <span>{t('依赖数据源，请运行增量试算', 'Run a trial to evaluate data bindings.')}</span>
+          ) : (
+            <span className="text-red-700">
+              {output.code === 'DIV_ZERO'
+                ? t('分母为零', 'Zero denominator')
+                : t('计算错误', 'Calculation error')}{' '}
+              · {address(idx.point(output.origin))}
+            </span>
+          )}
+          <span className="ml-auto text-xs">
+            {t('计算', 'Evaluated')} {local.evaluated} · {t('复用', 'Reused')} {local.reused}
+          </span>
+        </div>
+      )}
       {prefix && (
         <div className="flex gap-2 px-3">
           {functions
@@ -539,7 +582,14 @@ export function GridEditor({ doc, busy, onEdit, focusId }: Props) {
                           }}
                         >
                           <div className={style?.wrap ? 'break-words' : 'truncate'}>
-                            {caption(item)}
+                            {item?.content.kind === 'formula' &&
+                            local.values.get(item.id)?.kind === 'number'
+                              ? formatDecimal(
+                                  (local.values.get(item.id) as { value: string | null }).value,
+                                  item.format,
+                                  doc.policy.rounding,
+                                )
+                              : caption(item)}
                             {arrow}
                           </div>
                         </td>
@@ -555,6 +605,15 @@ export function GridEditor({ doc, busy, onEdit, focusId }: Props) {
           <GridProperties doc={doc} p={p} idx={idx} run={run} />
         </fieldset>
       </div>
+      <TrialPanel
+        run={run}
+        doc={doc}
+        code={code}
+        cell={cell}
+        idx={idx}
+        disabled={editing}
+        select={(q) => choose(q)}
+      />
     </fieldset>
   );
 }

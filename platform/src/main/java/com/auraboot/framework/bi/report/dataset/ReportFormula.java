@@ -14,6 +14,8 @@ final class ReportFormula {
         BigDecimal measure(String id);
 
         List<BigDecimal> resolve(JsonNode selection);
+
+        default void trace(String pointer, String operator, Object value) {}
     }
 
     private record Node(boolean predicate, Function<Scope, Object> run) {
@@ -26,6 +28,16 @@ final class ReportFormula {
     private final boolean strict;
     private final Node root;
     private int size;
+    private final List<JsonNode> selections = new ArrayList<>();
+    private final Map<JsonNode, Integer> indices = new IdentityHashMap<>();
+
+    int index(JsonNode ref) {
+        return indices.get(ref);
+    }
+
+    JsonNode selection(int index) {
+        return selections.get(index);
+    }
 
     ReportFormula(JsonNode expression, JsonNode policy) {
         math =
@@ -35,7 +47,7 @@ final class ReportFormula {
                                 ? RoundingMode.HALF_EVEN
                                 : RoundingMode.HALF_UP);
         strict = "error".equals(policy.path("divisionByZero").asText());
-        root = compile(expression, 0);
+        root = compile(expression, 0, "");
         check(!root.predicate, "RESULT_TYPE");
     }
 
@@ -43,7 +55,25 @@ final class ReportFormula {
         return root.number(scope);
     }
 
-    private Node compile(JsonNode expr, int depth) {
+    private Node compile(JsonNode expr, int depth, String pointer) {
+        String kind = expr.path("kind").asText();
+        if ("cell".equals(kind) || "reduce".equals(kind)) {
+            var selection = "cell".equals(kind) ? expr : expr.path("over");
+            indices.put(selection, selections.size());
+            selections.add(selection);
+        }
+        var node = instruction(expr, depth, pointer);
+        String op = expr.path("op").asText(kind);
+        return new Node(
+                node.predicate,
+                s -> {
+                    Object value = node.run.apply(s);
+                    s.trace(pointer, op, value);
+                    return value;
+                });
+    }
+
+    private Node instruction(JsonNode expr, int depth, String pointer) {
         check(depth <= 64 && ++size <= 2048, "FORMULA_LIMIT");
         String op = expr.path("op").asText();
         return switch (expr.path("kind").asText()) {
@@ -65,16 +95,16 @@ final class ReportFormula {
                             });
             case "reduce" -> new Node(false, s -> reduce(s.resolve(expr.path("over")), op));
             case "if" -> {
-                var test = compile(expr.path("condition"), depth + 1);
-                var yes = compile(expr.path("then"), depth + 1);
-                var no = compile(expr.path("else"), depth + 1);
+                var test = compile(expr.path("condition"), depth + 1, pointer + "/condition");
+                var yes = compile(expr.path("then"), depth + 1, pointer + "/then");
+                var no = compile(expr.path("else"), depth + 1, pointer + "/else");
                 check(test.predicate && yes.predicate == no.predicate, "IF_TYPE");
                 yield new Node(
                         yes.predicate,
                         s -> (Boolean.TRUE.equals(test.run.apply(s)) ? yes : no).run.apply(s));
             }
             case "abs", "round" -> {
-                var n = compile(expr.path("value"), depth + 1);
+                var n = compile(expr.path("value"), depth + 1, pointer + "/value");
                 check(!n.predicate, "NUMERIC_REQUIRED");
                 int scale = expr.path("scale").asInt();
                 check(Math.abs((long) scale) <= 38, "DECIMAL_LIMIT");
@@ -89,8 +119,8 @@ final class ReportFormula {
                         });
             }
             case "binary" -> {
-                var a = compile(expr.path("left"), depth + 1);
-                var b = compile(expr.path("right"), depth + 1);
+                var a = compile(expr.path("left"), depth + 1, pointer + "/left");
+                var b = compile(expr.path("right"), depth + 1, pointer + "/right");
                 check(!a.predicate && !b.predicate, "NUMERIC_REQUIRED");
                 boolean comparison = Set.of("eq", "ne", "lt", "le", "gt", "ge").contains(op);
                 check(

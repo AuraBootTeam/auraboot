@@ -528,7 +528,7 @@ const ReportDesignerInner: React.FC<ReportDesignerProps> = ({ reportId, initialT
       {canManage && !reportId && (
         <button type="button" className="self-start px-4 py-2 text-sm font-medium text-blue-700 hover:underline"
           onClick={() => setDefinition({})}>
-          {text({ zh: '导入报表模板 · 2.1', en: 'Import report template · 2.1' })}
+          {text({ zh: '新建自由报表 / 导入报表模板 · 2.1', en: 'New CellGrid / Import report template · 2.1' })}
         </button>
       )}
       <ReportTemplateActions disabled={!canManage || isSaving || isLoading} />

@@ -23,19 +23,24 @@ const save = (request: APIRequestContext, code: string, dsl: unknown) =>
   post(request, '/api/report-definitions', { code, title: code, dsl });
 const preview = (pid: string) => '/api/report-definitions/' + pid + '/datasets/preview';
 
-async function seed(request: APIRequestContext, visibleOwner: APIRequestContext = request) {
+async function seed(
+  request: APIRequestContext,
+  visibleOwner: APIRequestContext = request,
+  useBusinessKeys = false,
+) {
   const key = id(),
     child = id();
   const doc = load('reconciliation.cellgrid');
   for (const source of ['sales', 'orders', 'receipts'] as const) {
     const ds = doc.datasets.find((d: { id: string }) => d.id === source);
+    const business = useBusinessKeys && source !== 'sales';
     ds.source.queryCode = key + source;
     for (const [region, seller, ref, value] of facts[source]) {
       await post(
         String(ref).startsWith('2025-') ? request : visibleOwner,
         '/api/dynamic/e2et_order/create',
         {
-          e2et_order_title: key + source,
+          e2et_order_title: key + source + (business ? ref : ''),
           e2et_order_remark: region,
           e2et_order_desc: seller,
           e2et_order_amount: value,
@@ -49,7 +54,7 @@ async function seed(request: APIRequestContext, visibleOwner: APIRequestContext 
     const columns = [
       'e2et_order_remark',
       'e2et_order_desc',
-      source === 'sales' ? 'e2et_order_date' : 'pid',
+      source === 'sales' ? 'e2et_order_date' : business ? 'business_key' : 'pid',
       'e2et_order_amount',
     ];
     await post(request, '/api/meta/named-queries', {
@@ -60,11 +65,22 @@ async function seed(request: APIRequestContext, visibleOwner: APIRequestContext 
       actionCode: 'read',
       fromSql:
         'SELECT pid, ' +
-        columns.filter((c) => c !== 'pid').join(',') +
-        " FROM mt_e2et_order WHERE e2et_order_title = '" +
+        columns
+          .filter((c) => c !== 'pid')
+          .map((c) =>
+            c === 'business_key'
+              ? 'substring(e2et_order_title, ' +
+                (key.length + source.length + 1) +
+                ') AS business_key'
+              : c,
+          )
+          .join(',') +
+        (business
+          ? " FROM mt_e2et_order WHERE e2et_order_title LIKE '"
+          : " FROM mt_e2et_order WHERE e2et_order_title = '") +
         key +
         source +
-        "'" +
+        (business ? "%'" : "'") +
         (source === 'sales'
           ? ''
           : ' AND e2et_order_date BETWEEN #{params.period_start} AND #{params.period_end}'),
@@ -1209,3 +1225,117 @@ if (process.env.REPORT_VOLUME_TEST === '1')
     for (const job of jobs)
       expect((await request.delete('/api/report-detail-exports/' + job.jobId)).ok()).toBe(true);
   });
+
+test('C05 C06 R08 R16 authorized child and reconciliation paper layout', async ({
+  request,
+  page,
+}) => {
+  const { doc } = await seed(request, request, true);
+  const code = id();
+  const api = '/api/report-definitions/paper';
+  const trial = { code, dsl: doc, parameters: {} };
+  const options = { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' };
+  const plan = await post(request, api, { trial, options });
+  expect(plan.pages).toHaveLength(2);
+  const [first, last] = plan.pages;
+  expect(first.widths).toHaveLength(15);
+  expect(first.lines).toHaveLength(13);
+  expect(last.lines).toHaveLength(7);
+  expect(first.lines[0].boxes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ x: 0, colspan: 3 }),
+      expect.objectContaining({ x: 4, colspan: 2 }),
+    ]),
+  );
+  expect(first.lines[6].boxes.at(-1)).toMatchObject({ x: 14, id: 'balance', raw: '75' });
+  const child = first.lines[6].boxes.find((b: { id: string }) => b.id === 'orderDetail');
+  expect(child.raw).toContain('125');
+  expect(child.raw).toContain('200');
+  expect(child.raw).toContain('325');
+  expect(first).toMatchObject({ subtotal: '313', cumulative: '313' });
+  expect(last).toMatchObject({ brought: '313', subtotal: '15', cumulative: '328' });
+  const slides = await post(request, api, {
+    trial,
+    options: { ...options, sliceMm: 120, repeatColumns: 3 },
+  });
+  expect(slides.pages).toHaveLength(8);
+  expect(slides.pages.at(-1).cumulative).toBe('328');
+  const stale = await request.post(api + '/pdf', { data: { trial, options, digest: 'stale' } });
+  expect(stale.ok()).toBeFalsy();
+  for (const format of ['pdf', 'xlsx']) {
+    const result = await request.post(api + '/' + format, {
+      data: { trial, options, digest: plan.digest },
+    });
+    if (!result.ok()) throw Error((await result.text()).slice(0, 320));
+    const bytes = await result.body();
+    expect(bytes.subarray(0, 2).toString()).toBe(format === 'pdf' ? '%P' : 'PK');
+  }
+  const { pid } = await save(request, code, doc);
+  await page.goto('/report-designer/' + pid);
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').click({ timeout: 45000 });
+  await panel
+    .getByRole('combobox', { name: /页内合计|Page subtotal/ })
+    .selectOption({ label: 'M6' });
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  const sheet = panel.getByTestId('paper-sheet');
+  await expect(sheet).toContainText('313');
+  await expect(sheet.locator('[data-physical="O7"]')).toHaveText('75');
+  await sheet.locator('[data-physical="O7"]').click();
+  await expect(panel.getByRole('button', { name: /定位模板格|Locate template/ })).toContainText(
+    'O7 ← M6',
+  );
+  await sheet.screenshot({ path: test.info().outputPath('RPT-R08-H-success.png') });
+  await panel.getByRole('button', { name: /下一页|Next page/ }).click();
+  await expect(sheet).toContainText('328');
+  await expect(sheet).not.toContainText('S01');
+  await sheet.screenshot({ path: test.info().outputPath('RPT-C06-H-success.png') });
+  await panel.getByRole('checkbox', { name: /连续|Continuous/ }).check();
+  await expect(sheet).toHaveCount(2);
+  for (const format of ['pdf', 'xlsx']) {
+    const delivery = page.waitForEvent('download');
+    await panel
+      .getByRole('button', {
+        name: format === 'pdf' ? /下载 PDF|Download PDF/ : /下载 Excel|Download Excel/,
+      })
+      .click();
+    const file = await delivery;
+    expect(file.suggestedFilename()).toBe(doc.title + '.' + format);
+    const path = test.info().outputPath('reconciliation.' + format);
+    await file.saveAs(path);
+    const bytes = readFileSync(path);
+    if (format === 'xlsx') {
+      const XLSX = await import('xlsx');
+      const book = XLSX.read(bytes, { type: 'buffer' });
+      expect(book.SheetNames).toHaveLength(2);
+      expect(book.Sheets[book.SheetNames[0]].O7).toMatchObject({ v: 75, t: 'n' });
+      expect(book.Sheets[book.SheetNames[0]]['!merges']).toContainEqual({
+        s: { r: 0, c: 4 },
+        e: { r: 0, c: 5 },
+      });
+    } else {
+      const { execFileSync } = await import('node:child_process');
+      const text = execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
+      const pages = text.split('\f').filter((x) => x.trim());
+      expect(pages).toHaveLength(2);
+      expect(pages[0]).toMatch(/S01/);
+      expect(pages[0]).toContain('313');
+      expect(pages[1]).toContain('328');
+      expect(pages[1]).not.toContain('S01');
+    }
+  }
+  const printing = page.waitForResponse(
+    (r) => r.url().endsWith('/paper/pdf') && r.request().method() === 'POST',
+  );
+  await panel.getByRole('button', { name: /^打印$|^Print$/ }).click();
+  expect((await printing).ok()).toBeTruthy();
+  await expect(
+    page.locator('iframe[title="打印文档"],iframe[title="Print document"]'),
+  ).toHaveAttribute('src', /^blob:/);
+  await panel.getByLabel(/分片宽|Slice width/).fill('90');
+  await panel.getByLabel(/重复列数|Repeat columns/).fill('3');
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await panel.screenshot({ path: test.info().outputPath('RPT-R16-N-boundary.png') });
+});

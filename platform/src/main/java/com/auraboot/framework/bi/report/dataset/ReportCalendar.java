@@ -26,8 +26,17 @@ public final class ReportCalendar {
     private final List<String> keys;
     private final int limit;
     private String date, period, value;
+    private final List<ReportCalendar> additional = new ArrayList<>();
 
     ReportCalendar(ReportCompiler.Plan plan, Map<String, Object> params, DatasetReducer reducer) {
+        this(plan, params, reducer, null);
+    }
+
+    private ReportCalendar(
+            ReportCompiler.Plan plan,
+            Map<String, Object> params,
+            DatasetReducer reducer,
+            String filter) {
         var root = plan.steps().getLast().spec();
         master = root.at("/layout/dataset").asText();
         keys = reducer.subtotalKeys(master);
@@ -53,6 +62,14 @@ public final class ReportCalendar {
             }
         }
         if (windows.isEmpty()) return;
+        if (filter == null) {
+            var inputs =
+                    windows.stream().map(w -> w.at("/content/input").asText()).distinct().toList();
+            check(inputs.size() <= 16, "WINDOW_INPUT_LIMIT");
+            for (var other : inputs.subList(1, inputs.size()))
+                additional.add(new ReportCalendar(plan, params, reducer, other));
+            windows.removeIf(w -> !inputs.getFirst().equals(w.at("/content/input").asText()));
+        } else windows.removeIf(w -> !filter.equals(w.at("/content/input").asText()));
         var first = windows.getFirst().path("content");
         var axis = axes.get(first.path("axis").asText());
         check(axis != null && "calendar".equals(axis.path("domain").asText()), "WINDOW_AXIS");
@@ -100,6 +117,12 @@ public final class ReportCalendar {
                 }
             }
         }
+        for (var other : additional) {
+            check(
+                    Objects.equals(date, other.date) && Objects.equals(period, other.period),
+                    "WINDOW_AXIS");
+            lookback.addAll(other.lookback);
+        }
     }
 
     private List<YearMonth> positions(JsonNode n) {
@@ -125,6 +148,7 @@ public final class ReportCalendar {
 
     void accept(String id, Map<String, Object> row, boolean historical) {
         if (!applies(id)) return;
+        for (var other : additional) other.accept(id, row, historical);
         var key = DatasetReducer.key(row, keys);
         check(row.get(date) instanceof LocalDate, "WINDOW_DATE");
         var month = YearMonth.from((LocalDate) row.get(date));
@@ -132,8 +156,8 @@ public final class ReportCalendar {
         if (!historical && !months.contains(month)) return;
         var series = rows.computeIfAbsent(key, k -> new HashMap<>());
         check((long) rows.size() * months.size() <= limit, "WINDOW_LIMIT");
-        check(!series.containsKey(month), "WINDOW_GRAIN");
-        series.put(month, (BigDecimal) typed(row.get(value), "decimal"));
+        var amount = (BigDecimal) typed(row.get(value), "decimal");
+        if (amount != null) series.merge(month, amount, (a, b) -> a.add(b, math));
     }
 
     private BigDecimal evaluate(List<Object> key, YearMonth month, JsonNode n) {
@@ -212,6 +236,12 @@ public final class ReportCalendar {
 
     Grid finish() {
         var output = new ArrayList<Series>();
+        Map<List<Object>, Map<String, List<String>>> otherWindows = new HashMap<>();
+        for (var other : additional)
+            for (var series : other.finish().rows())
+                otherWindows
+                        .computeIfAbsent(series.key(), k -> new LinkedHashMap<>())
+                        .putAll(series.windows());
         rows.forEach(
                 (key, series) -> {
                     var values = months.stream().map(m -> decimal(series.get(m))).toList();
@@ -224,6 +254,7 @@ public final class ReportCalendar {
                                         .map(m -> decimal(evaluate(key, m, n)))
                                         .toList());
                     }
+                    calculated.putAll(otherWindows.getOrDefault(key, Map.of()));
                     output.add(new Series(key, values, calculated));
                 });
         return new Grid(months.stream().map(YearMonth::toString).toList(), output);

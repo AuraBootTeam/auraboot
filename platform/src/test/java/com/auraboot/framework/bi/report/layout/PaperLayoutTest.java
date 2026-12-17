@@ -1,0 +1,136 @@
+package com.auraboot.framework.bi.report.layout;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.auraboot.framework.bi.report.dataset.ReportInstances.Cell;
+import com.auraboot.framework.exception.BusinessException;
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.util.*;
+
+class PaperLayoutTest {
+    private final JsonNode doc;
+    private final List<Cell> cells = new ArrayList<>();
+    private final PaperLayout.Options amount = new PaperLayout.Options(1, 0, 0, "balance");
+
+    PaperLayoutTest() throws Exception {
+        try (var in = getClass().getResourceAsStream("/report/v2.1/reconciliation.cellgrid.json")) {
+            doc = new ObjectMapper().readTree(in);
+        }
+        for (var t : doc.at("/layout/cells")) {
+            if ("text".equals(t.at("/content/kind").asText())
+                    && !t.path("row").asText().endsWith("Total"))
+                add(t.path("id").asText(), List.of(), t.at("/content/text").asText());
+        }
+        for (int i : List.of(7, 10, 9, 10, 11)) {
+            var date = LocalDate.of(2026, i, 1);
+            cells.add(
+                    new Cell(
+                            cells.stream().filter(c -> c.id().equals("quarter")).count() < 2
+                                    ? "quarter"
+                                    : "month",
+                            List.of(),
+                            List.of(date),
+                            date.toString()));
+        }
+        for (String region : List.of("R1", "R2")) {
+            add("areaKey", List.of(region), region);
+            add("subtotal", List.of(region), "区域小计");
+        }
+        for (int i = 1; i <= 4; i++) {
+            String seller = "S0" + i;
+            String region = i == 4 ? "R2" : "R1";
+            List<Object> key = List.of(region, seller);
+            add("agentKey", key, seller);
+            add("balance", key, List.of("75", "40", "198", "15").get(i - 1));
+            add("personTotal", key, "人员对账");
+            add("orderDetail", key, i == 1 ? "O1 · 125\nO2 · 200\n订单 Σ 325" : "订单");
+            for (int j = 0; j < new int[] {2, 1, 0, 1}[i - 1]; j++)
+                add("paymentKey", List.of(region, seller, j), "P" + j);
+        }
+    }
+
+    private void add(String id, List<Object> key, String text) {
+        cells.add(new Cell(id, key, List.of(), text));
+    }
+
+    @Test
+    void repositionsColumnsAndPreservesContribution() {
+        var plan = PaperLayout.render(doc, cells, "hash", amount);
+        assertEquals(273.0 / 282, plan.scale(), 0.00001);
+        assertEquals(2, plan.pages().size());
+        var page = plan.pages().getFirst();
+        assertEquals(15, page.widths().size());
+        assertEquals(13, page.lines().size());
+        assertEquals(7, plan.pages().getLast().lines().size());
+        var title = page.lines().getFirst().boxes();
+        assertEquals(3, title.getFirst().colspan());
+        assertEquals(4, title.getLast().x());
+        assertEquals(2, title.getLast().colspan());
+        assertEquals(14, page.lines().get(6).boxes().getLast().x());
+        assertEquals("75", page.lines().get(6).boxes().getLast().raw());
+        assertEquals("313", page.subtotal());
+        assertEquals("313", plan.pages().getLast().brought());
+        assertEquals("15", plan.pages().getLast().subtotal());
+        assertEquals("328", plan.pages().getLast().cumulative());
+    }
+
+    @Test
+    void capsHorizontalSlicesWithoutSplittingHeader() {
+        var plan =
+                PaperLayout.render(
+                        doc, cells, "hash", new PaperLayout.Options(1, 120, 3, "balance"));
+        assertEquals(8, plan.pages().size());
+        assertEquals("328", plan.pages().getLast().cumulative());
+        for (var p : plan.pages()) {
+            assertTrue(p.widths().stream().mapToDouble(x -> x).sum() <= 120);
+            assertEquals("title", p.lines().getFirst().boxes().getFirst().id());
+        }
+        assertThrows(
+                BusinessException.class,
+                () ->
+                        PaperLayout.render(
+                                doc, cells, "", new PaperLayout.Options(1, 90, 3, "balance")));
+        assertThrows(
+                BusinessException.class,
+                () -> PaperLayout.render(doc, cells, "", new PaperLayout.Options(2, 120, 3, null)));
+    }
+
+    @Test
+    void rejectsOverflowAndKeepsTotalsWithLastDetail() {
+        ((ObjectNode) doc.at("/page")).put("maxDataRows", 1);
+        assertThrows(BusinessException.class, () -> PaperLayout.render(doc, cells, "", amount));
+        ((ObjectNode) doc.at("/page")).put("maxDataRows", 11);
+        assertEquals(2, PaperLayout.render(doc, cells, "", amount).pages().size());
+        ((ObjectNode) doc.at("/layout/rows/2")).put("heightMm", 450);
+        assertThrows(BusinessException.class, () -> PaperLayout.render(doc, cells, "", amount));
+    }
+
+    @Test
+    void roundTripMeasuredPagesThroughBothRenderers() throws Exception {
+        var plan = PaperLayout.render(doc, cells, "hash", amount);
+        try (var pdf = org.apache.pdfbox.pdmodel.PDDocument.load(GridPdf.render(plan))) {
+            assertEquals(2, pdf.getNumberOfPages());
+            var reader = new org.apache.pdfbox.text.PDFTextStripper();
+            reader.setEndPage(1);
+            assertTrue(reader.getText(pdf).contains("313"));
+            reader.setStartPage(2);
+            reader.setEndPage(2);
+            assertTrue(reader.getText(pdf).contains("328"));
+        }
+        try (var book =
+                new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                        new java.io.ByteArrayInputStream(GridWorkbook.render(plan)))) {
+            assertEquals(2, book.getNumberOfSheets());
+            var first = book.getSheetAt(0);
+            assertEquals(75d, first.getRow(6).getCell(14).getNumericCellValue());
+            assertTrue(
+                    first.getMergedRegions().stream()
+                            .anyMatch(r -> "E1:F1".equals(r.formatAsString())));
+        }
+    }
+}
