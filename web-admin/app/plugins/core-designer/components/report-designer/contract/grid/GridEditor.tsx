@@ -265,8 +265,8 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
   }, [focusId, idx, grid]);
   const errors: Record<string, string> = {
     REGION: t(
-      '区域边界无效。请避开重复表头、重复带和其他区域，父格与合并格不得跨区。分栏仅限一行。',
-      'Invalid region. Avoid headers, bands, overlap and crossing parents or merges. Split a single row only.',
+      '区域边界无效。请避开重复表头、重复带和其他区域，父格与合并格不得跨区。多行分栏需独占所在行，最多 32 行。',
+      'Invalid region. Avoid headers, bands, overlap and crossing parents or merges. Multi-row lanes need exclusive rows (up to 32).',
     ),
     AXIS: t('行列扩展路径不能重复使用同一字段', 'Choose different expansion fields'),
     BOUNDS: t('操作超出表格范围', 'Outside the grid'),

@@ -4,6 +4,7 @@ import static com.auraboot.framework.bi.report.dataset.DatasetValues.*;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.bi.report.compiler.ReportCompiler;
+import com.auraboot.framework.bi.report.layout.PaperLayout;
 import com.auraboot.framework.bi.service.ReportStorageService;
 import com.auraboot.framework.permission.constants.MetaPermission;
 import com.auraboot.framework.permission.service.UserPermissionService;
@@ -58,8 +59,9 @@ class ChildTable {
             JsonNode table,
             JsonNode data,
             JsonNode content,
-            Map<String, Object> parameters) {
-        String render(Map<String, Object> context) {
+            Map<String, Object> parameters,
+            ReportCompiler.Plan plan) {
+        Map<String, Object> arguments(Map<String, Object> context) {
             var args = new HashMap<>(parameters);
             for (var binding : content.path("bindings")) {
                 if (binding.has("field")) {
@@ -68,7 +70,11 @@ class ChildTable {
                     args.put(binding.path("parameter").asText(), v);
                 }
             }
-            var conditions = filters(data, args);
+            return args;
+        }
+
+        String render(Map<String, Object> context) {
+            var conditions = filters(data, arguments(context));
             var lines = new ArrayList<String>();
             var totals = new LinkedHashMap<String, BigDecimal>();
             var fields = new LinkedHashMap<String, String>();
@@ -125,22 +131,33 @@ class ChildTable {
             JsonNode parentData,
             List<Map<String, Object>> rows,
             Map<String, Object> params) {
+        boolean grid = child.at("/layout/kind").asText().equals("cellGrid");
         var table = child.at("/layout/blocks/0");
         check(
-                child.at("/layout/blocks").size() == 1
-                        && "table".equals(table.path("kind").asText())
-                        && child.path("datasets").size() == 1,
+                grid
+                        || child.at("/layout/blocks").size() == 1
+                                && "table".equals(table.path("kind").asText())
+                                && child.path("datasets").size() == 1,
                 "CHILD_TABLE");
         var data = child.at("/datasets/0");
-        check(
-                data.path("source").equals(parentData.path("source"))
-                        && data.path("grain").equals(parentData.path("grain")),
-                "CHILD_SOURCE");
-        var fields = new HashMap<String, String>();
-        for (var f : parentData.path("fields"))
-            fields.put(f.path("id").asText(), f.path("type").asText());
-        for (var f : data.path("fields"))
-            check(f.path("type").asText().equals(fields.get(f.path("id").asText())), "CHILD_FIELD");
+        if (grid)
+            check(
+                    child.at("/layout/dataset").equals(data.path("id"))
+                            && !child.at("/layout").has("imprint"),
+                    "CHILD_MASTER");
+        for (var dataset : child.path("datasets")) {
+            check(
+                    dataset.path("source").equals(parentData.path("source"))
+                            && dataset.path("grain").equals(parentData.path("grain")),
+                    "CHILD_SOURCE");
+            var fields = new HashMap<String, String>();
+            for (var f : parentData.path("fields"))
+                fields.put(f.path("id").asText(), f.path("type").asText());
+            for (var f : dataset.path("fields"))
+                check(
+                        f.path("type").asText().equals(fields.get(f.path("id").asText())),
+                        "CHILD_FIELD");
+        }
         var args = new HashMap<String, Object>();
         var correlated = new HashMap<String, String>();
         for (var b : content.path("bindings")) {
@@ -172,6 +189,67 @@ class ChildTable {
             partitions
                     .computeIfAbsent(DatasetReducer.key(row, detail), k -> new ArrayList<>())
                     .add(row);
-        return new Projection(keys, partitions, child, table, data, content, args);
+        return new Projection(
+                keys,
+                partitions,
+                child,
+                table,
+                data,
+                content,
+                args,
+                grid ? ReportCompiler.compile(child) : null);
+    }
+
+    static final class Budget {
+        int remaining = 100000;
+        int renders = 512;
+
+        void debit(int count) {
+            remaining -= count;
+            check(remaining >= 0, "CHILD_WORK");
+        }
+    }
+
+    PaperLayout.Plan nested(Projection p, Map<String, Object> context, int depth, Budget budget) {
+        check(depth < 4 && --budget.renders >= 0, "CHILD_LIMIT");
+        var doc = p.child();
+        var supplied = new HashMap<String, JsonNode>();
+        p.arguments(context)
+                .forEach(
+                        (name, value) -> {
+                            if (value != null) supplied.put(name, json.valueToTree(value));
+                        });
+        var args = DatasetValues.parameters(doc.path("parameters"), supplied);
+        var rows = p.partitions.getOrDefault(DatasetReducer.key(context, p.keys), List.of());
+        budget.debit(rows.size());
+        var primary = filters(p.data, args);
+        var filtered =
+                rows.stream()
+                        .filter(row -> primary.stream().allMatch(f -> f.accepts(row)))
+                        .toList();
+        var reducer = new DatasetReducer(p.plan, Math.min(5000, DatasetReader.GROUP_CAP));
+        var calendar = new ReportCalendar(p.plan, args, reducer);
+        var instances = new ReportInstances(p.plan, reducer, args);
+        for (var ds : doc.path("datasets")) {
+            String id = ds.path("id").asText();
+            var grain = names(ds.path("grain"), null);
+            var predicates = filters(ds, args);
+            budget.debit(filtered.size());
+            for (var row : filtered) {
+                if (!predicates.stream().allMatch(f -> f.accepts(row))) continue;
+                reducer.accept(id, grain, row);
+                calendar.accept(id, row, false);
+                instances.add(id, row);
+            }
+        }
+        var cells =
+                instances.finish(
+                        reducer.finish(), calendar.finish(), null, this, depth + 1, budget);
+        budget.debit(cells.size());
+        var page = PaperLayout.render(doc, cells, p.plan.digest(), null);
+        check(page.pages().size() == 1, "CHILD_PAGINATION");
+        var inner = page.pages().getFirst();
+        budget.debit(Math.multiplyExact(inner.widths().size(), inner.lines().size()));
+        return page;
     }
 }

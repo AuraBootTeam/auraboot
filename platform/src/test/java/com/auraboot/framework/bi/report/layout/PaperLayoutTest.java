@@ -133,4 +133,45 @@ class PaperLayoutTest {
                             .anyMatch(r -> "E1:F1".equals(r.formatAsString())));
         }
     }
+
+    @Test
+    void rejectsBrokenBackgroundBeforeRendering() {
+        ((ObjectNode) doc.path("layout")).putObject("imprint").put("png", "bad-png");
+        assertThrows(BusinessException.class, () -> PaperLayout.render(doc, cells, "hash", amount));
+    }
+
+    @Test
+    void imprintUsesFinalCoordinatesAndRejectsOverlapAndMissingInstances() {
+        var plan = PaperLayout.render(doc, cells, "hash", amount);
+        var page = plan.pages().getFirst();
+        var ids =
+                page.lines().stream()
+                        .flatMap(line -> line.boxes().stream())
+                        .map(PaperLayout.Box::id)
+                        .toList();
+        var unique =
+                ids.stream().filter(id -> Collections.frequency(ids, id) == 1).limit(2).toList();
+        assertEquals(2, unique.size());
+        var form = ((ObjectNode) doc.path("layout")).putObject("imprint").put("dx", 12);
+        var fields = form.putArray("fields");
+        for (int i = 0; i < 2; i++)
+            fields.addObject()
+                    .put("cell", unique.get(i))
+                    .put("x", 500 * i)
+                    .put("y", 100)
+                    .put("width", 500)
+                    .put("height", 500);
+        var sheet = List.of(page);
+        assertEquals(51.2, Imprint.resolve(doc, 210, 297, sheet).fields().get(1).x());
+        ((ObjectNode) fields.get(1)).put("x", 499);
+        assertThrows(BusinessException.class, () -> Imprint.resolve(doc, 210, 297, sheet));
+        ((ObjectNode) fields.get(1)).put("x", 500);
+        form.put("dx", -1);
+        assertThrows(BusinessException.class, () -> Imprint.resolve(doc, 210, 297, sheet));
+        form.put("dx", 12);
+        assertThrows(
+                BusinessException.class, () -> Imprint.resolve(doc, 210, 297, List.of(page, page)));
+        ((ObjectNode) fields.get(1)).put("cell", "missing");
+        assertThrows(BusinessException.class, () -> Imprint.resolve(doc, 210, 297, sheet));
+    }
 }

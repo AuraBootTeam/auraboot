@@ -79,4 +79,49 @@ class RegionLayoutTest {
                 .put("rowSpan", 1);
         assertThrows(ReportCompiler.Failure.class, () -> new GridRegions(grid));
     }
+
+    @Test
+    void balancesFourTwoLineRecordsAcrossThreeColumns() {
+        var lanes = new RecordLanes(0, 0, 1, 4, 3, 2, false);
+        var lines = new ArrayList<PaperLayout.Line>();
+        for (int i = 0; i < 4; i++) {
+            var boxes = new ArrayList<PaperLayout.Box>();
+            for (int x = 0; x < (i < 2 ? 3 : 1); x++)
+                boxes.add(
+                        new PaperLayout.Box(
+                                "r" + (i / 2 * 3 + x + 1),
+                                List.of(),
+                                List.of(),
+                                x,
+                                1,
+                                1,
+                                "",
+                                null));
+            lines.add(new PaperLayout.Line(i, i, i + 1, boxes));
+        }
+        var locked = new boolean[5];
+        lanes.reserve(lines, locked);
+        assertArrayEquals(new boolean[] {false, true, false, true, false}, locked);
+        lanes.balance(lines, 0, 4);
+        for (int i = 0; i < 4; i++) {
+            assertEquals(
+                    i < 2 ? List.of("r1", "r3", "r4") : List.of("r2"),
+                    lines.get(i).boxes().stream().map(PaperLayout.Box::id).toList());
+            assertEquals(3 + i % 2, lines.get(i).height());
+        }
+    }
+
+    @Test
+    void downFlowUsesEverySlotExactlyOnceEvenWithFewerRecordsThanLanes() {
+        for (int lanes = 2; lanes <= 8; lanes++)
+            for (int n = 1; n <= 65; n++) {
+                var lengths = new int[lanes];
+                for (int k = 0; k < n; k++) {
+                    var slot = RecordLanes.down(k, n, lanes);
+                    assertEquals(lengths[slot.lane()]++, slot.line());
+                }
+                for (int l = 0; l < lanes; l++)
+                    assertEquals(n / lanes + (l < n % lanes ? 1 : 0), lengths[l]);
+            }
+    }
 }

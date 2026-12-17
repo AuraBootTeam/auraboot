@@ -4,6 +4,7 @@ import static com.auraboot.framework.bi.report.dataset.DatasetValues.*;
 
 import com.auraboot.framework.bi.report.compiler.GridIndex;
 import com.auraboot.framework.bi.report.compiler.ReportCompiler;
+import com.auraboot.framework.bi.report.layout.PaperLayout;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
@@ -16,7 +17,16 @@ import java.util.*;
  * projection matches all common dimension keys.
  */
 public final class ReportInstances {
-    public record Cell(String id, List<Object> row, List<Object> column, String value) {}
+    public record Cell(
+            String id,
+            List<Object> row,
+            List<Object> column,
+            String value,
+            PaperLayout.Plan child) {
+        public Cell(String id, List<Object> row, List<Object> column, String value) {
+            this(id, row, column, value, null);
+        }
+    }
 
     private record Shape(List<String> down, List<String> across) {
         List<String> fields() {
@@ -258,6 +268,16 @@ public final class ReportInstances {
             ReportCalendar.Grid calendar,
             FormulaRun run,
             ChildTable children) {
+        return finish(result, calendar, run, children, 0, new ChildTable.Budget());
+    }
+
+    List<Cell> finish(
+            DatasetReducer.Result result,
+            ReportCalendar.Grid calendar,
+            FormulaRun run,
+            ChildTable children,
+            int depth,
+            ChildTable.Budget budget) {
         if (cells.isEmpty()) return List.of();
         Map<List<Object>, Map<String, BigDecimal>> detail = new HashMap<>();
         result.groups().forEach(g -> detail.put(g.key(), g.values()));
@@ -325,6 +345,19 @@ public final class ReportInstances {
                     key.addAll(col);
                     var context = new LinkedHashMap<String, Object>();
                     for (int i = 0; i < fields.size(); i++) context.put(fields.get(i), key.get(i));
+                    if (child != null && child.plan() != null) {
+                        var plan = children.nested(child, context, depth, budget);
+                        var raw = new StringJoiner("\n");
+                        for (var line : plan.pages().getFirst().lines()) {
+                            var parts = new StringJoiner(" · ");
+                            for (var box : line.boxes()) parts.add(Objects.toString(box.raw(), ""));
+                            raw.add(parts.toString());
+                        }
+                        check(raw.length() <= 32767, "CHILD_TEXT_LIMIT");
+                        output.add(new Cell(id, row, col, raw.toString(), plan));
+                        values.put(key, null);
+                        continue;
+                    }
                     Object value =
                             switch (kind) {
                                 case "subreport" -> child.render(context);

@@ -102,6 +102,12 @@ final class GridBindings {
         }
         validateBands();
         new GridRegions(grid);
+        Set<String> placed = new HashSet<>();
+        for (var f : grid.at("/imprint/fields"))
+            require(
+                    cells.containsKey(str(f, "cell")) && placed.add(str(f, "cell")),
+                    "IMPRINT_CELL",
+                    "/layout/imprint/fields");
         i = 0;
         for (var a : axes.values()) {
             String ptr = "/layout/analytics/axes/" + i++;

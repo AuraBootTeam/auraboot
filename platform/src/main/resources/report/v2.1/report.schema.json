@@ -2446,6 +2446,76 @@
       ],
       "additionalProperties": false
     },
+    "Imprint": {
+      "type": "object",
+      "properties": {
+        "png": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 524288
+        },
+        "printImage": {
+          "type": "boolean"
+        },
+        "dx": {
+          "type": "integer",
+          "minimum": -200,
+          "maximum": 200
+        },
+        "dy": {
+          "type": "integer",
+          "minimum": -200,
+          "maximum": 200
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "properties": {
+              "cell": {
+                "$ref": "#/$defs/SymbolId"
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20000
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20000
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 40,
+                "maximum": 20000
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 40,
+                "maximum": 20000
+              }
+            },
+            "required": [
+              "cell",
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "printImage",
+        "dx",
+        "dy",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
     "GridLayout": {
       "type": "object",
       "properties": {
@@ -2544,6 +2614,9 @@
             "columns"
           ],
           "additionalProperties": false
+        },
+        "imprint": {
+          "$ref": "#/$defs/Imprint"
         },
         "regions": {
           "type": "array",

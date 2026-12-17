@@ -3366,3 +3366,124 @@ test('CX02 configure a versioned child in nested master groups and render correl
     .first()
     .screenshot({ path: test.info().outputPath('child.png') });
 });
+
+test('CP03 nested CellGrid keeps correlated rows, typed amounts and formulas through PDF and Excel', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1640, height: 1280 });
+  const { doc, key } = await seed(request, request, true);
+  const child = load('orderList.block'),
+    code = id();
+  child.datasets[0].source.queryCode = key + 'orders';
+  child.measures[0].format = { kind: 'number', scale: 0 };
+  const none = { mode: 'none' };
+  const cell = (
+    id: string,
+    row: string,
+    column: string,
+    content: object,
+    style: string,
+    left?: string,
+  ) => ({
+    id,
+    row,
+    column,
+    content,
+    style,
+    scope: { left: left ? { mode: 'explicit', cell: left } : none, top: none },
+  });
+  const ref = (cell: string) => ({
+    kind: 'cell',
+    cell,
+    columnMode: 'relative',
+    rowMode: 'relative',
+  });
+  child.layout = {
+    kind: 'cellGrid',
+    dataset: 'orders',
+    rows: ['head', 'ordersLine', 'summary'].map((id) => ({ id, heightMm: 8 })),
+    columns: ['order', 'amountCol', 'doubleCol'].map((id) => ({ id, widthMm: 22 })),
+    freeze: { rows: 1, columns: 0 },
+    repeatHeaderRows: 1,
+    merges: [],
+    cells: [
+      cell('orderLabel', 'head', 'order', { kind: 'text', text: '订单号' }, 'header'),
+      cell('amountLabel', 'head', 'amountCol', { kind: 'text', text: '金额' }, 'header'),
+      cell('doubleLabel', 'head', 'doubleCol', { kind: 'text', text: '两倍金额' }, 'header'),
+      cell(
+        'ref',
+        'ordersLine',
+        'order',
+        { kind: 'dimension', field: 'orderId', expand: 'down', order: 'asc' },
+        'note',
+      ),
+      cell(
+        'value',
+        'ordersLine',
+        'amountCol',
+        { kind: 'measure', measure: 'amount' },
+        'money',
+        'ref',
+      ),
+      cell(
+        'computed',
+        'ordersLine',
+        'doubleCol',
+        {
+          kind: 'formula',
+          expr: { kind: 'binary', op: 'add', left: ref('value'), right: ref('value') },
+        },
+        'money',
+        'ref',
+      ),
+      cell('totalLabel', 'summary', 'order', { kind: 'text', text: '订单小计' }, 'total'),
+      cell('sum', 'summary', 'amountCol', { kind: 'measure', measure: 'amount' }, 'total'),
+    ],
+  };
+  await save(request, code, child);
+  doc.layout.cells.find((c: { id: string }) => c.id === 'orderDetail').content.reportCode = code;
+  doc.layout.merges.push({ anchor: 'orderDetail', rowSpan: 1, columnSpan: 4 });
+  const { pid } = await save(request, id(), doc);
+  await page.goto('/report-designer/' + pid);
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').click({ timeout: 35000 });
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  const nested = panel.getByTestId('nested-grid').first();
+  await expect(nested).toContainText('订单小计', { timeout: 12000 });
+  for (const value of ['125', '250', '200', '400', '325'])
+    await expect(nested).toContainText(value);
+  await panel
+    .getByTestId('paper-sheet')
+    .first()
+    .screenshot({ path: test.info().outputPath('nested.png') });
+  for (const format of ['pdf', 'xlsx']) {
+    const download = page.waitForEvent('download');
+    await panel
+      .getByRole('button', {
+        name: format === 'pdf' ? /下载 PDF|Download PDF/ : /下载 Excel|Download Excel/,
+      })
+      .click();
+    const f = test.info().outputPath('nested.' + format);
+    await (await download).saveAs(f);
+    if (format === 'pdf') {
+      const { execFileSync } = await import('node:child_process');
+      expect(execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' })).toMatch(
+        /125.*250/,
+      );
+    } else {
+      const XLSX = await import('xlsx');
+      const book = XLSX.read(readFileSync(f), { type: 'buffer' });
+      const names = book.SheetNames.filter((n) => n.startsWith('Detail '));
+      expect(names).toHaveLength(4);
+      const first = book.Sheets[names[0]];
+      expect([first.B2.v, first.C2.v, first.B3.v, first.C3.v, first.B4.v]).toEqual([
+        125, 250, 200, 400, 325,
+      ]);
+    }
+  }
+  await sealBlock(page);
+  await expect(page.getByTestId('sealed-preview').getByTestId('nested-grid').first()).toContainText(
+    '325',
+  );
+});

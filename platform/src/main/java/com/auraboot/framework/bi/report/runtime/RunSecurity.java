@@ -215,6 +215,26 @@ select jsonb_build_array(
             if (cell.at("/content/kind").asText().equals("subreport"))
                 codes.computeIfAbsent("child", k -> new ArrayList<>())
                         .add(cell.at("/content/reportCode").asText());
+        var refs = codes.get("child");
+        if (refs != null) {
+            var seen = new HashSet<String>();
+            for (int i = 0; i < refs.size(); i++) {
+                String code = refs.get(i);
+                if (!seen.add(code)) continue;
+                require(seen.size() <= 128, 422, "CHILD_LIMIT");
+                var docs =
+                        db.queryForList(
+                                "select dsl::text from ab_report where tenant_id=? and code=? and"
+                                        + " not deleted_flag",
+                                String.class,
+                                actor().tenantId(),
+                                code);
+                require(docs.size() == 1, 409, "CHILD_REVISION");
+                for (var nested : parse(docs.getFirst(), JsonNode.class).at("/layout/cells"))
+                    if (nested.at("/content/kind").asText().equals("subreport"))
+                        refs.add(nested.at("/content/reportCode").asText());
+            }
+        }
         return codes;
     }
 

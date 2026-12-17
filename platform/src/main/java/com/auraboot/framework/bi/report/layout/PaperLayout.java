@@ -19,7 +19,20 @@ public final class PaperLayout {
             int colspan,
             int rowspan,
             String raw,
-            PrintMetrics.Ink ink) {}
+            PrintMetrics.Ink ink,
+            Plan child) {
+        public Box(
+                String id,
+                List<Object> row,
+                List<Object> column,
+                int x,
+                int colspan,
+                int rowspan,
+                String raw,
+                PrintMetrics.Ink ink) {
+            this(id, row, column, x, colspan, rowspan, raw, ink, null);
+        }
+    }
 
     public record Line(int index, int track, double height, List<Box> boxes, String png) {
         public Line(int index, int track, double height, List<Box> boxes) {
@@ -55,7 +68,8 @@ public final class PaperLayout {
             double scale,
             int repeat,
             String digest,
-            List<Page> pages) {}
+            List<Page> pages,
+            Imprint imprint) {}
 
     public record Options(int version, double sliceMm, int repeatColumns, String contribution) {}
 
@@ -119,7 +133,7 @@ public final class PaperLayout {
         page = doc.path("page");
         var grid = doc.path("layout");
         date = LocalDate.now(ZoneId.of(doc.at("/policy/timeZone").asText())).toString();
-        tracks = new GridTracks(grid, instances);
+        tracks = new GridTracks(grid, instances, true);
         repeat = grid.path("repeatHeaderRows").asInt();
         limit = page.path("maxDataRows").asInt(0);
         require(repeat <= tracks.rows.size(), "REPEAT_HEADER");
@@ -185,10 +199,20 @@ public final class PaperLayout {
                     if (j > x) unsafe[j] = true;
                 }
                 var ink = metrics.ink(p, offsets[end] - offsets[x], scale, i < repeat, row.total());
-                if (p.height() == 1) h = Math.max(h, ink.height());
+                double measured = ink.height();
+                if (p.value().child() != null) {
+                    var child = p.value().child();
+                    var nested = child.pages().getFirst();
+                    double natural =
+                            nested.widths().stream().mapToDouble(Double::doubleValue).sum();
+                    double zoom = Math.min(1, (offsets[end] - offsets[x]) / natural);
+                    require(zoom >= 0.25, "CHILD_WIDTH");
+                    measured = nested.lines().stream().mapToDouble(Line::height).sum() * zoom;
+                }
+                if (p.height() == 1) h = Math.max(h, measured);
                 else {
                     int last = i + p.height() - 1;
-                    pending[last] = Math.max(pending[last], heights[i] + ink.height());
+                    pending[last] = Math.max(pending[last], heights[i] + measured);
                     for (int k = i + 1; k <= last; k++) locked[k] = true;
                 }
                 var v = p.value();
@@ -212,7 +236,8 @@ public final class PaperLayout {
                                 p.width(),
                                 p.height(),
                                 v.value(),
-                                ink));
+                                ink,
+                                v.child()));
             }
             h = Math.max(h, pending[i] - heights[i]);
             heights[i + 1] = heights[i] + h;
@@ -221,6 +246,18 @@ public final class PaperLayout {
         require(
                 options.contribution == null || found || lines.size() == repeat,
                 "PAGE_CONTRIBUTION");
+        for (var block : tracks.blocks) block.reserve(lines, locked);
+        if (!tracks.blocks.isEmpty()) {
+            // The blank designer canvas after a record area must not create header-only sheets.
+            int used = tracks.blocks.stream().mapToInt(RecordLanes::bottom).max().orElse(repeat);
+            for (int i = used; i < lines.size(); i++) {
+                if (forced[i] || forced[i + 1] || locked[i] || !lines.get(i).boxes().isEmpty())
+                    used = i + 1;
+            }
+            lines.subList(used, lines.size()).clear();
+            for (int i = 0; i < lines.size(); i++)
+                heights[i + 1] = heights[i] + lines.get(i).height();
+        }
         int frozen = options.repeatColumns;
         require(frozen < offsets.length, "REPEAT_COLUMN");
         while (unsafe[frozen]) frozen++;
@@ -313,6 +350,7 @@ public final class PaperLayout {
         BigDecimal running = BigDecimal.ZERO;
         int slots = 0;
         for (var segment : segments) {
+            for (var block : tracks.blocks) block.balance(lines, segment.first, segment.end);
             var brought = running;
             var total = BigDecimal.ZERO;
             if (options.contribution != null) {
@@ -344,7 +382,7 @@ public final class PaperLayout {
                         cells.add(
                                 new Box(
                                         b.id, b.row, b.column, pos, b.colspan, b.rowspan, b.raw,
-                                        b.ink));
+                                        b.ink, b.child));
                     }
                     part.add(new Line(line.index, line.track, line.height, cells));
                 }
@@ -365,7 +403,18 @@ public final class PaperLayout {
             }
         }
         return new Plan(
-                width, height, left, right, top, bottom, header, footer, scale, repeat, digest,
-                pages);
+                width,
+                height,
+                left,
+                right,
+                top,
+                bottom,
+                header,
+                footer,
+                scale,
+                repeat,
+                digest,
+                pages,
+                Imprint.resolve(doc, width, height, pages));
     }
 }

@@ -147,8 +147,8 @@ function Child({ doc, p, run }: { doc: CellGridReport; p: Point; run: Props['run
       </button>
       <p className="w-full text-slate-600">
         {t(
-          '选择空格或已有子报表格。子报表须是同来源、同粒度的单表 Block。分组键必须映射到子表等值筛选参数。',
-          'Select an empty or child cell. Use a single Block table with the same source and grain. Map every group key to an equality filter.',
+          '选择空格或已有子报表格。子报表须是同来源、同粒度的单表 Block 或单页 CellGrid。分组键必须映射到子表等值筛选参数。',
+          'Select an empty or child cell. Use a single Block table or one-page CellGrid with the same source and grain. Map every group key to an equality filter.',
         )}
       </p>
     </div>
@@ -293,8 +293,8 @@ export function SheetTools({ doc, idx, areas, run, brush, startBrush, chooseArea
               </button>
               <span>
                 {t(
-                  '各区独立展开，分栏请选择单行明细。',
-                  'Each selection expands independently. Split a single detail row into lanes.',
+                  '逐页均衡分栏。多行记录请独占所在行，动态行按相同分组键排列。',
+                  'Balance lanes per page. Multi-row records require exclusive rows and matching group keys.',
                 )}
               </span>
               {zones.map((z, i) => {

@@ -72,8 +72,14 @@ public final class GridWorkbook {
         try (var book = new XSSFWorkbook();
                 var bytes = new ByteArrayOutputStream()) {
             Map<Style, XSSFCellStyle> styles = new HashMap<>();
-            for (var page : plan.pages()) {
-                var sheet = book.createSheet("Page " + page.number());
+            var pages = new ArrayList<>(plan.pages());
+            for (int pageIndex = 0; pageIndex < pages.size(); pageIndex++) {
+                var page = pages.get(pageIndex);
+                var sheet =
+                        book.createSheet(
+                                pageIndex < plan.pages().size()
+                                        ? "Page " + page.number()
+                                        : "Detail " + (pageIndex + 1));
                 sheet.setFitToPage(true);
                 var setup = sheet.getPrintSetup();
                 setup.setPaperSize(size(plan));
@@ -106,6 +112,10 @@ public final class GridWorkbook {
                     var row = sheet.createRow(i);
                     row.setHeightInPoints((float) (line.height() * PrintMetrics.PT));
                     for (var box : line.boxes()) {
+                        if (box.child() != null) {
+                            require(pages.size() < 1000, "CHILD_SHEETS");
+                            pages.add(box.child().pages().getFirst());
+                        }
                         var cell = row.createCell(box.x());
                         var ink = box.ink();
                         var key =
@@ -151,8 +161,7 @@ public final class GridWorkbook {
                         sheet.addMergedRegionUnsafe(
                                 new CellRangeAddress(i - 1, i - 1, 0, page.widths().size() - 1));
                 }
-                book.setPrintArea(
-                        page.number() - 1, 0, page.widths().size() - 1, 0, Math.max(0, i - 1));
+                book.setPrintArea(pageIndex, 0, page.widths().size() - 1, 0, Math.max(0, i - 1));
             }
             book.write(bytes);
             return bytes.toByteArray();

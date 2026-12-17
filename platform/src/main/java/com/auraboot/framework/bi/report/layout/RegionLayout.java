@@ -28,7 +28,8 @@ final class RegionLayout {
         return offsets;
     }
 
-    static List<List<Positioned>> compose(GridTracks out, JsonNode layout, List<Cell> instances) {
+    static List<List<Positioned>> compose(
+            GridTracks out, JsonNode layout, List<Cell> instances, boolean paged) {
         var regions = new GridRegions(layout);
         int h = layout.path("rows").size(), w = layout.path("columns").size();
         int[] heights = new int[h], widths = new int[w];
@@ -68,9 +69,16 @@ final class RegionLayout {
                             grid.columns.size(),
                             k -> grid.columns.get(k).source(),
                             local.path("columns").size());
+            int records = 1;
+            for (int r = 0; r < rs.length - 1; r++) records = Math.max(records, rs[r + 1] - rs[r]);
             for (int r = 0; r < rs.length - 1; r++) {
                 int y = frame.top() + r;
-                heights[y] = Math.max(heights[y], Math.ceilDiv(rs[r + 1] - rs[r], frame.lanes()));
+                heights[y] =
+                        Math.max(
+                                heights[y],
+                                Math.ceilDiv(
+                                        frame.lanes() > 1 ? records : rs[r + 1] - rs[r],
+                                        frame.lanes()));
             }
             for (int c = 0; c < cs.length - 1; c++) {
                 int x = frame.left() + c;
@@ -134,31 +142,80 @@ final class RegionLayout {
         root.grid.groupEnds.forEach((key, end) -> out.groupEnds.put(key, rootMap[end]));
         for (var part : parts) {
             var g = part.grid;
-            int length = Math.ceilDiv(g.rows.size(), part.lanes);
+            if (part.lanes > 1) {
+                int depth = part.rowStarts.length - 1;
+                int records = 1, base = 0;
+                for (int r = 0; r < depth; r++)
+                    if (part.rowStarts[r + 1] - part.rowStarts[r] > records) {
+                        records = part.rowStarts[r + 1] - part.rowStarts[r];
+                        base = part.rowStarts[r];
+                    }
+                int length = Math.ceilDiv(records, part.lanes);
+                for (int c = 0; c < part.colStarts.length - 2; c++)
+                    require(
+                            widths[part.left + c] == part.colStarts[c + 1] - part.colStarts[c],
+                            "LANE_COLUMNS");
+                int start = y[part.top];
+                out.blocks.add(
+                        new RecordLanes(
+                                start,
+                                x[part.left],
+                                g.columns.size(),
+                                records,
+                                part.lanes,
+                                depth,
+                                part.across));
+                for (int r = 0; r < depth; r++) {
+                    int first = part.rowStarts[r], size = part.rowStarts[r + 1] - first;
+                    require(
+                            size == records || size == 1 && g.rows.get(first).key().isEmpty(),
+                            "LANE_KEYS");
+                    if (depth > 1)
+                        for (int group = 0; group < length; group++)
+                            out.rows.set(
+                                    start + group * depth + r,
+                                    new Row(part.top + r, List.of(), List.of(), false));
+                    for (int k = 0; k < records; k++) {
+                        int index = first + (size == 1 ? 0 : k);
+                        if (size > 1)
+                            require(
+                                    g.rows.get(index).key().equals(g.rows.get(base + k).key()),
+                                    "LANE_KEYS");
+                        var slot =
+                                part.across || paged
+                                        ? new RecordLanes.Slot(k % part.lanes, k / part.lanes)
+                                        : RecordLanes.down(k, records, part.lanes);
+                        int lane = slot.lane(), line = slot.line();
+                        for (var box : g.resolve(index, true)) {
+                            require(box.height() == 1, "LANE_MERGE");
+                            result.get(start + line * depth + r)
+                                    .add(
+                                            new Positioned(
+                                                    box.template(),
+                                                    box.value(),
+                                                    x[part.left]
+                                                            + lane * g.columns.size()
+                                                            + box.column(),
+                                                    box.width(),
+                                                    1));
+                        }
+                    }
+                }
+                continue;
+            }
+
             for (int k = 0; k < g.rows.size(); k++) {
-                int lane = part.across ? k % part.lanes : k / length;
                 int row =
                         part == root
                                 ? rootMap[k]
-                                : part.lanes > 1
-                                        ? y[part.top] + (part.across ? k / part.lanes : k % length)
-                                        : y[part.top + g.rows.get(k).source()]
-                                                + k
-                                                - part.rowStarts[g.rows.get(k).source()];
-                for (var box : g.resolve(k, part.lanes > 1)) {
+                                : y[part.top + g.rows.get(k).source()]
+                                        + k
+                                        - part.rowStarts[g.rows.get(k).source()];
+                for (var box : g.resolve(k)) {
                     int c = g.columns.get(box.column()).source();
                     int last = g.columns.get(box.column() + box.width() - 1).source();
                     int a = x[part.left + c] + box.column() - part.colStarts[c];
                     int b = last == c ? a + box.width() : x[part.left + last + 1];
-                    if (lane > 0) {
-                        int origin =
-                                x[part.left + part.colStarts.length - 2]
-                                        + g.columns.size()
-                                        - part.colStarts[part.colStarts.length - 2]
-                                        + (lane - 1) * g.columns.size();
-                        a = origin + box.column();
-                        b = a + box.width();
-                    }
                     int span = box.height();
                     if (span > 1) {
                         require(part.lanes == 1, "LANE_MERGE");

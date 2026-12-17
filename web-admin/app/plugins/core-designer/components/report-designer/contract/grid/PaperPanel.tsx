@@ -1,3 +1,4 @@
+import { ImprintEditor } from './ImprintEditor';
 import { RuntimePanel } from './RuntimePanel';
 import { useEffect, useRef, useState } from 'react';
 import { Printer, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -10,6 +11,7 @@ import { buttonClass, inputClass, useLabel } from './GridSetup';
 
 type Label = { text: string; align: 'center' | 'left' | 'right' };
 type Box = {
+  child?: Plan;
   id: string;
   row: unknown[];
   column: unknown[];
@@ -42,6 +44,18 @@ type Segment = {
   reason: string;
 };
 export type Plan = {
+  imprint?: {
+    png?: string;
+    printImage: boolean;
+    fields: {
+      cell: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      ink: Box['ink'];
+    }[];
+  };
   width: number;
   height: number;
   left: number;
@@ -58,6 +72,56 @@ export type Plan = {
 const api = '/api/report-definitions/paper';
 const mm = (v: number) => v + 'mm';
 
+function Nested({ plan, space }: { plan: Plan; space: number }) {
+  const page = plan.pages[0],
+    width = page.widths.reduce((a, b) => a + b, 0);
+  return (
+    <span
+      data-testid="nested-grid"
+      style={{
+        display: 'grid',
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        width: mm(width),
+        transformOrigin: 'top left',
+        transform: 'scale(' + Math.min(1, space / width) + ')',
+        gridTemplateColumns: page.widths.map(mm).join(' '),
+        gridTemplateRows: page.lines.map((l) => mm(l.height)).join(' '),
+      }}
+    >
+      {page.lines.flatMap((line, y) =>
+        line.boxes.map((b) => (
+          <span
+            key={y + ':' + b.x}
+            className="relative content-center whitespace-pre"
+            style={{
+              gridColumn: b.x + 1 + ' / span ' + b.colspan,
+              gridRow: y + 1 + ' / span ' + b.rowspan,
+              boxShadow: 'inset 0 0 0 .15mm #b2bdcb',
+              backgroundColor: b.ink.fill,
+              color: b.ink.color,
+              fontWeight: b.ink.bold ? 700 : 400,
+              fontSize: b.ink.size + 'pt',
+              textAlign: b.ink.align,
+              padding: '0 .9mm',
+              lineHeight: 'max(4.5mm,1.3em)',
+            }}
+          >
+            {b.child ? (
+              <Nested
+                plan={b.child}
+                space={page.widths.slice(b.x, b.x + b.colspan).reduce((a, b) => a + b, 0)}
+              />
+            ) : (
+              b.ink.text
+            )}
+          </span>
+        )),
+      )}
+    </span>
+  );
+}
 export function Sheet({
   plan,
   page,
@@ -68,6 +132,43 @@ export function Sheet({
   inspect?: (box: Box, line: number) => void;
 }) {
   const t = useLabel();
+  if (plan.imprint)
+    return (
+      <article
+        className="relative shrink-0 bg-white shadow-md"
+        data-testid="paper-sheet"
+        style={{ width: mm(plan.width), height: mm(plan.height) }}
+      >
+        {plan.imprint.png && plan.imprint.printImage && (
+          <img
+            alt=""
+            className="absolute inset-0 h-full w-full"
+            src={'data:image/png;base64,' + plan.imprint.png}
+          />
+        )}
+        {plan.imprint.fields.map((f) => (
+          <span
+            data-stamp={f.cell}
+            key={f.cell}
+            className="absolute content-center whitespace-pre"
+            style={{
+              left: mm(f.x),
+              top: mm(f.y),
+              width: mm(f.width),
+              height: mm(f.height),
+              color: f.ink.color,
+              fontWeight: f.ink.bold ? 700 : 400,
+              fontSize: f.ink.size + 'pt',
+              textAlign: f.ink.align,
+              lineHeight: 'max(4.5mm,1.3em)',
+              padding: '0 .9mm',
+            }}
+          >
+            {f.ink.text}
+          </span>
+        ))}
+      </article>
+    );
   const sum = page.widths.reduce((a, b) => a + b, 0);
   const band = (items: Label[], height: number) => (
     <div style={{ height: mm(height), width: mm(sum), position: 'relative', fontSize: '9pt' }}>
@@ -148,7 +249,14 @@ export function Sheet({
                   padding: '0 .9mm',
                 }}
               >
-                {ink.text}
+                {b.child ? (
+                  <Nested
+                    plan={b.child}
+                    space={page.widths.slice(b.x, b.x + b.colspan).reduce((a, b) => a + b, 0)}
+                  />
+                ) : (
+                  ink.text
+                )}
               </button>
             );
           }),
@@ -239,6 +347,15 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
       if (token !== serial.current) return;
       const reason = e instanceof Error ? e.name + ' ' + e.message : '';
       const hints: Record<string, string> = {
+        LANE_KEYS: t('分栏各行的记录键须一致', 'Match record keys across rows'),
+        CHILD_PAGINATION: t('请将子表调整为单页', 'Fit child to one page'),
+        CHILD_WIDTH: t('请加宽子表区域', 'Widen the child area'),
+        IMPRINT_SINGLE_PAGE: t('套打仅支持单页', 'Use a single page for imprint'),
+        IMPRINT_INSTANCE: t('请选择仅出现一次的普通单元格', 'Choose a single non-nested cell'),
+        IMPRINT_HEIGHT: t('请增大套打字段高度', 'Increase field height'),
+        IMPRINT_OVERLAP: t('套打字段重叠', 'Fields overlap'),
+        IMPRINT_BOUNDS: t('校准后字段超出纸张', 'Calibrated field outside paper'),
+        IMPRINT_EMPTY: t('请添加套打字段', 'Add a field'),
         MERGE_TOO_WIDE: t(
           '合并区域或重复列过宽，请增加纸张可用宽度。',
           'Increase the available width for merged and repeated columns.',
@@ -368,6 +485,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
           {t('分页与打印', 'Pagination and printing')}
         </summary>
         <fieldset disabled={busy || disabled} className="mt-3 space-y-3">
+          <ImprintEditor {...{ doc, idx, run }} />
           <div className="flex flex-wrap items-end gap-3">
             <label className="grid gap-1 text-xs">
               {t('纸型', 'Paper')}

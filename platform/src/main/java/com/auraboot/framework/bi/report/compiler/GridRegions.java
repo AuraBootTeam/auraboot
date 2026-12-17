@@ -15,6 +15,10 @@ public final class GridRegions {
             return top <= b && bottom >= a && left <= y && right >= x;
         }
 
+        boolean ownsRows() {
+            return lanes > 1 && top != bottom;
+        }
+
         boolean contains(int r, int c) {
             return intersects(r, r, c, c);
         }
@@ -54,11 +58,17 @@ public final class GridRegions {
                             && f.left >= 0
                             && f.bottom >= f.top
                             && f.right >= f.left
-                            && (f.lanes == 1 || f.top == f.bottom),
+                            && (f.lanes == 1 || f.bottom - f.top < 32),
                     "REGION_BOUNDS",
                     p);
             for (var prior : frames)
-                require(!prior.intersects(f.top, f.bottom, f.left, f.right), "REGION_OVERLAP", p);
+                require(
+                        !prior.intersects(f.top, f.bottom, f.left, f.right)
+                                && (prior.bottom < f.top
+                                        || prior.top > f.bottom
+                                        || (!prior.ownsRows() && !f.ownsRows())),
+                        "REGION_OVERLAP",
+                        p);
             for (var b : grid.at("/analytics/bands"))
                 require(
                         rows.getOrDefault(b.path("firstRow").asText(), -1) > f.bottom
@@ -78,6 +88,8 @@ public final class GridRegions {
                     right = c + (m == null ? 1 : m.path("columnSpan").asInt()) - 1;
             for (int i = 0; i < frames.size(); i++) {
                 var f = frames.get(i);
+                if (f.lanes > 1 && f.top != f.bottom && r <= f.bottom && bottom >= f.top)
+                    require(f.contains(r, c) && bottom == r, "LANE_ROW", "/layout/regions/" + i);
                 if (!f.intersects(r, bottom, c, right)) continue;
                 require(
                         f.contains(r, c) && f.contains(bottom, right),

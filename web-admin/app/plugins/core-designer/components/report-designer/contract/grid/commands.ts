@@ -124,6 +124,7 @@ export function validateGrid(grid: GridLayout) {
   const idx = new Coordinates(grid);
   mergeSlots(grid, idx);
   validateFrames(grid, idx);
+  for (const field of grid.imprint?.fields ?? []) idx.point(field.cell);
   const active = new Set<string>(),
     done = new Set<string>();
   let budget = 250000;

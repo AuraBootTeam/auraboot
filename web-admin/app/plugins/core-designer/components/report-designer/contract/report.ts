@@ -594,6 +594,20 @@ export type GridRegion = {
   flow: 'down' | 'across';
 };
 
+export type Imprint = {
+  png?: string;
+  printImage: boolean;
+  dx: number;
+  dy: number;
+  fields: Array<{
+    cell: SymbolId;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }>;
+};
+
 export type GridLayout = {
   kind: 'cellGrid';
   dataset: SymbolId;
@@ -613,6 +627,7 @@ export type GridLayout = {
     rows: number;
     columns: number;
   };
+  imprint?: Imprint;
   regions?: Array<GridRegion>;
   analytics?: GridAnalytics;
 };

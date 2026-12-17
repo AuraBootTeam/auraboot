@@ -241,7 +241,8 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 plan.scale(),
                 plan.repeat(),
                 v.digest(),
-                List.of(plan.pages().get(page - 1)));
+                List.of(plan.pages().get(page - 1)),
+                plan.imprint());
     }
 
     @Transactional

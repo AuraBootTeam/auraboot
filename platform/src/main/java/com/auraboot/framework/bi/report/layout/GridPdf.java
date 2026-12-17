@@ -82,34 +82,38 @@ public final class GridPdf {
         for (int i = 1; i < ys.length; i++) ys[i] = ys[i - 1] + page.lines().get(i - 1).height();
         double width = xs[xs.length - 1];
         try (var stream = new PDPageContentStream(doc, sheet)) {
-            band(stream, page.header(), plan.top(), width);
-            band(stream, page.footer(), plan.height() - plan.bottom() - plan.footerHeight(), width);
-            double y = plan.top() + plan.headerHeight();
-            stream.setLineWidth(.35f);
-            stream.setStrokingColor(new Color(166, 181, 200));
-            for (int i = 0; i < page.lines().size(); i++) {
-                var line = page.lines().get(i);
-                if (line.png() != null)
-                    picture(doc, stream, line.png(), y + ys[i], width, line.height());
-                for (var b : line.boxes()) {
-                    var ink = b.ink();
-                    double x = plan.left() + xs[b.x()], w = xs[b.x() + b.colspan()] - xs[b.x()];
-                    double h = ys[i + b.rowspan()] - ys[i];
-                    stream.setNonStrokingColor(Color.decode(ink.fill()));
-                    stream.addRect(pt(x), pt(plan.height() - y - ys[i] - h), pt(w), pt(h));
-                    stream.fillAndStroke();
+            if (plan.imprint() != null) {
+                var form = plan.imprint();
+                if (form.printImage() && form.png() != null) {
+                    var image =
+                            org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
+                                    .createFromByteArray(
+                                            doc,
+                                            Base64.getDecoder().decode(form.png()),
+                                            "stationery");
+                    stream.drawImage(image, 0, 0, pt(plan.width()), pt(plan.height()));
+                }
+                for (var field : form.fields()) {
+                    var ink = field.ink();
                     text(
                             stream,
                             ink.text(),
-                            x + .9,
-                            y + ys[i] + (h - ink.height()) / 2 + 1,
-                            w - 1.8,
+                            field.x() + .9,
+                            field.y() + (field.height() - ink.height()) / 2 + 1,
+                            field.width() - 1.8,
                             ink.size(),
                             ink.bold(),
                             ink.align(),
                             ink.color());
                 }
+                return;
             }
+            band(stream, page.header(), plan.top(), width);
+            band(stream, page.footer(), plan.height() - plan.bottom() - plan.footerHeight(), width);
+            double y = plan.top() + plan.headerHeight();
+            stream.setLineWidth(.35f);
+            stream.setStrokingColor(new Color(166, 181, 200));
+            cells(doc, stream, page, plan.left(), y);
             if (page.overlay() != null)
                 picture(
                         doc,
@@ -134,6 +138,60 @@ public final class GridPdf {
                         true,
                         "right",
                         "#203D68");
+        }
+    }
+
+    private void cells(PDDocument doc, PDPageContentStream stream, Page page, double left, double y)
+            throws IOException {
+        var xs = new double[page.widths().size() + 1];
+        for (int i = 1; i < xs.length; i++) xs[i] = xs[i - 1] + page.widths().get(i - 1);
+        var ys = new double[page.lines().size() + 1];
+        for (int i = 1; i < ys.length; i++) ys[i] = ys[i - 1] + page.lines().get(i - 1).height();
+        double width = xs[xs.length - 1];
+        for (int i = 0; i < page.lines().size(); i++) {
+            var line = page.lines().get(i);
+            if (line.png() != null)
+                picture(doc, stream, line.png(), y + ys[i], width, line.height());
+            for (var b : line.boxes()) {
+                var ink = b.ink();
+                double x = left + xs[b.x()], w = xs[b.x() + b.colspan()] - xs[b.x()];
+                double h = ys[i + b.rowspan()] - ys[i];
+                stream.setNonStrokingColor(Color.decode(ink.fill()));
+                stream.addRect(pt(x), pt(plan.height() - y - ys[i] - h), pt(w), pt(h));
+                stream.fillAndStroke();
+                if (b.child() != null) {
+                    var inner = b.child().pages().getFirst();
+                    double scale =
+                            Math.min(
+                                    1,
+                                    w
+                                            / inner.widths().stream()
+                                                    .mapToDouble(Double::doubleValue)
+                                                    .sum());
+                    stream.saveGraphicsState();
+                    stream.transform(
+                            new org.apache.pdfbox.util.Matrix(
+                                    (float) scale,
+                                    0,
+                                    0,
+                                    (float) scale,
+                                    pt(x),
+                                    pt(plan.height() * (1 - scale) - y - ys[i])));
+                    cells(doc, stream, inner, 0, 0);
+                    stream.restoreGraphicsState();
+                    continue;
+                }
+                text(
+                        stream,
+                        ink.text(),
+                        x + .9,
+                        y + ys[i] + (h - ink.height()) / 2 + 1,
+                        w - 1.8,
+                        ink.size(),
+                        ink.bold(),
+                        ink.align(),
+                        ink.color());
+            }
         }
     }
 

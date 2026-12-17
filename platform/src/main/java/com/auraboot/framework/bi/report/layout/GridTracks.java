@@ -29,6 +29,7 @@ final class GridTracks {
 
     private record Shape(int y, int x) {}
 
+    final List<RecordLanes> blocks = new ArrayList<>();
     final List<Row> rows = new ArrayList<>();
     final List<Column> columns = new ArrayList<>();
     final List<JsonNode> tracks = new ArrayList<>();
@@ -48,8 +49,12 @@ final class GridTracks {
     private List<List<Positioned>> composite;
 
     GridTracks(JsonNode grid, List<Cell> instances) {
+        this(grid, instances, false);
+    }
+
+    GridTracks(JsonNode grid, List<Cell> instances, boolean paged) {
         if (!grid.path("regions").isEmpty()) {
-            composite = RegionLayout.compose(this, grid, instances);
+            composite = RegionLayout.compose(this, grid, instances, paged);
             return;
         }
         for (var row : grid.path("rows")) {

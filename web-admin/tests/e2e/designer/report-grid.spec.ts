@@ -670,3 +670,180 @@ test('CX01 independent sales lanes, multi-range forms, brush and drag fill survi
     }
   }
 });
+
+test('CP01 calibrate a printable form and switch between proof and preprinted stock', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1580, height: 1280 });
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '销售结算单');
+  await enter(page, 'B1', '125');
+  await enter(page, 'C1', '=B1+200');
+  const panel = page.getByTestId('paper-panel');
+  const form = panel.getByTestId('imprint');
+  const open = async () => {
+    await panel.locator('summary').first().click();
+    await form.getByRole('button', { name: /套打与校准|Form printing/ }).click();
+  };
+  await open();
+  await action(page, /启用套打|Enable form printing/).click();
+  const data = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 1188;
+    c.height = 840;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#edf4fa';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = '#155e75';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(36, 32, 1116, 760);
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillStyle = '#155e75';
+    ctx.fillText('财务专用联', 870, 85);
+    ctx.font = '20px sans-serif';
+    ctx.fillText('金额（元）', 70, 178);
+    ctx.strokeRect(188, 140, 310, 56);
+    return c.toDataURL().split(',')[1];
+  });
+  await form.locator('input[type=file]').setInputFiles({
+    name: 'receipt.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(data, 'base64'),
+  });
+  await form.getByLabel(/PDF 印底图|Include background/).check();
+  const place = async (a: string) => {
+    await form.getByLabel(/套打来源格|Form cell/).selectOption({ label: a });
+    await action(page, /放置字段|Place field/).click();
+  };
+  await action(page, /放置字段|Place field/).click();
+  await place('C1');
+  const field = form.locator('[data-imprint="C1"]');
+  const before = (await field.boundingBox())!;
+  await field.hover();
+  await page.mouse.down();
+  await page.mouse.move(before.x + 165, before.y + 42, { steps: 8 });
+  await page.mouse.up();
+  expect((await field.boundingBox())!.x).toBeGreaterThan(before.x + 60);
+  const set = async (label: RegExp, v: string) => {
+    const input = form.getByLabel(label);
+    await input.fill(v);
+    await input.press('Tab');
+  };
+  await set(/左距|Left$/, '48');
+  await set(/顶距|Top$/, '36');
+  await set(/水平校准|Horizontal offset/, '1.2');
+  await set(/垂直校准|Vertical offset/, '-0.5');
+  await form.screenshot({ path: test.info().outputPath('calibrate.png') });
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  await open();
+  await expect(form.getByLabel(/水平校准|Horizontal offset/)).toHaveValue('1.2');
+  for (const proof of [true, false]) {
+    if (!proof) await form.getByLabel(/PDF 印底图|Include background/).uncheck();
+    await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+    const sheet = panel.getByTestId('paper-sheet');
+    await expect(sheet).toContainText('325');
+    await expect(sheet.locator('img')).toHaveCount(proof ? 1 : 0);
+    await expect(sheet.locator('[data-stamp]')).toHaveCount(2);
+    const loc = sheet.locator('[data-stamp]').filter({ hasText: '325' });
+    expect(await loc.evaluate((el) => (el as HTMLElement).style.left)).toBe('49.2mm');
+    expect(await loc.evaluate((el) => (el as HTMLElement).style.top)).toBe('35.5mm');
+    const name = proof ? 'proof' : 'stock';
+    await sheet.screenshot({ path: test.info().outputPath(name + '.png') });
+    const download = page.waitForEvent('download');
+    await action(page, /下载 PDF|Download PDF/).click();
+    const f = test.info().outputPath(name + '.pdf');
+    await (await download).saveAs(f);
+    const { execFileSync } = await import('node:child_process');
+    const text = execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' });
+    expect(text).toContain('325');
+    expect(text).not.toContain('125');
+    expect(execFileSync('pdfimages', ['-list', f], { encoding: 'utf8' }).includes('1188')).toBe(
+      proof,
+    );
+  }
+});
+
+test('CP02 multi-row record lanes rebalance at physical page boundaries', async ({
+  page,
+  request,
+}) => {
+  const code = 'lanes' + randomUUID().replaceAll('-', '').slice(0, 10);
+  for (let i = 1; i <= 7; i++) {
+    const r = await request.post('/api/dynamic/e2et_order/create', {
+      data: {
+        e2et_order_title: code,
+        e2et_order_remark: 'Store' + i,
+        e2et_order_amount: i * 100,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+        e2et_order_urgent: false,
+      },
+    });
+    expect(r.ok()).toBeTruthy();
+  }
+  await modelGrid(page, code);
+  const grid = page.getByTestId('grid-editor'),
+    panel = page.getByTestId('paper-panel');
+  await enter(page, 'A1', '分店业绩');
+  await enter(page, 'B1', '收入');
+  await enter(page, 'A3', '经办人');
+  await enter(page, 'B3', '签名留存');
+  await grid.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'A2'));
+  await grid.locator('[data-binding="field:e2et_order_amount"]').dragTo(slot(page, 'B2'));
+  await grid.getByLabel(/数据展示|Display/).selectOption('sum');
+  await slot(page, 'A2').click();
+  await slot(page, 'B3').click({ modifiers: ['Shift'] });
+  await action(page, /独立区域与分栏|Regions and lanes/).click();
+  await grid.getByLabel(/栏数|Lanes/).selectOption('2');
+  await action(page, /应用独立区域|Apply regions/).click();
+  await expect(grid.getByTestId('sheet-tools')).toContainText('A2–B3');
+  await slot(page, 'A1').click();
+  await action(page, /打印排版|Print layout/).click();
+  await action(page, /重复表头至第|Repeat through row/).click();
+  await panel.locator('summary').first().click();
+  await panel.getByLabel(/每页数据行|Rows per page/).fill('5');
+  await panel.getByLabel(/每页数据行|Rows per page/).press('Tab');
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  await panel.getByLabel(/连续|Continuous/).check();
+  const sheets = panel.getByTestId('paper-sheet');
+  await expect(sheets).toHaveCount(2);
+  const first = sheets.first(),
+    second = sheets.nth(1);
+  await expect(first).toContainText('Store');
+  await expect(second).toContainText('Store');
+  for (const [i, s] of [first, second].entries()) {
+    await expect(s.getByText('签名留存', { exact: true })).toHaveCount(i === 0 ? 4 : 3);
+    await s.screenshot({ path: test.info().outputPath('cards' + i + '.png') });
+  }
+  const pdf = page.waitForEvent('download');
+  await panel.getByRole('button', { name: /下载 PDF|Download PDF/ }).click();
+  const output = test.info().outputPath('cards.pdf');
+  await (await pdf).saveAs(output);
+  const { execFileSync } = await import('node:child_process');
+  expect(execFileSync('pdfinfo', [output], { encoding: 'utf8' })).toMatch(/^Pages:\s+2$/m);
+  const download = page.waitForEvent('download');
+  await action(page, /下载 Excel|Download Excel/).click();
+  const f = test.info().outputPath('cards.xlsx');
+  await (await download).saveAs(f);
+  const XLSX = await import('xlsx');
+  const book = XLSX.read(readFileSync(f), { type: 'buffer' });
+  expect(book.SheetNames).toHaveLength(2);
+  const rows = book.SheetNames.map((name) =>
+    ['A2', 'A4', 'C2', 'C4'].map((k) => book.Sheets[name][k]?.v),
+  );
+  const all = rows.flat().filter(Boolean);
+  expect([...all].sort()).toEqual(Array.from({ length: 7 }, (_, i) => 'Store' + (i + 1)));
+  for (const name of book.SheetNames) {
+    const sheet = book.Sheets[name];
+    for (const key of ['A2', 'A4', 'C2', 'C4'])
+      if (sheet[key])
+        expect(sheet[key[0] === 'A' ? 'B' + key[1] : 'D' + key[1]].v).toBe(
+          Number(sheet[key].v.slice(-1)) * 100,
+        );
+  }
+});
