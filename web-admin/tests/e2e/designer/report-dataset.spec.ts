@@ -1346,7 +1346,9 @@ test('C05 C06 R08 R16 authorized child and reconciliation paper layout', async (
   await sheet.first().screenshot({ path: test.info().outputPath('RPT-R16-H-success.png') });
   await panel.getByLabel(/分片宽|Slice width/).fill('90');
   await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
-  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByRole('alert')).toContainText(
+    /合并区域或重复列过宽|merged and repeated columns/,
+  );
   await expect(sheet).toHaveCount(0);
   await panel.screenshot({ path: test.info().outputPath('RPT-R16-N-boundary.png') });
 });

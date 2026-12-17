@@ -183,7 +183,7 @@ export function TrialPanel({
     } catch (e) {
       if (token !== serial.current) return;
       previous.current = undefined;
-      const msg = e instanceof Error ? e.message : '';
+      const msg = e instanceof Error ? e.name + ' ' + e.message : '';
       setError(
         msg.includes('DIV_ZERO')
           ? t(

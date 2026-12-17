@@ -12,6 +12,7 @@ interface ApiResponse<T> {
   code: number | string;
   message: string;
   desc?: string;
+  context?: { messageKey?: string };
   data: T;
 }
 
@@ -25,6 +26,14 @@ interface ReportDefinitionRecord {
   dsl?: ReportDsl;
 }
 
+// Keep internal diagnostics separate from user-visible server messages.
+function reportError(response: Partial<ApiResponse<unknown>>, fallback: string) {
+  const error = new Error(response.desc || response.message || fallback);
+  const key = response.context?.messageKey;
+  if (typeof key === 'string' && /^[A-Z_]{2,64}$/.test(key)) error.name = key;
+  return error;
+}
+
 export async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...options,
@@ -36,13 +45,13 @@ export async function request<T>(url: string, options?: RequestInit): Promise<T>
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(error.desc || error.message || `Request failed: ${response.status}`);
+    throw reportError(error, `Request failed: ${response.status}`);
   }
 
   const result: ApiResponse<T> = await response.json();
   const code = typeof result.code === 'string' ? parseInt(result.code, 10) : result.code;
   if (code !== 0 && code !== 200) {
-    throw new Error(result.desc || result.message || 'Request failed');
+    throw reportError(result, 'Request failed');
   }
 
   return result.data;

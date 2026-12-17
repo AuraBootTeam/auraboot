@@ -206,7 +206,7 @@ export function PaperPanel({ doc, code, params, run, select, idx, disabled }: Pr
       }
     } catch (e) {
       if (token !== serial.current) return;
-      const reason = e instanceof Error ? e.message : '';
+      const reason = e instanceof Error ? e.name + ' ' + e.message : '';
       const hints: Record<string, string> = {
         MERGE_TOO_WIDE: t(
           '合并区域或重复列过宽，请增加纸张可用宽度。',
