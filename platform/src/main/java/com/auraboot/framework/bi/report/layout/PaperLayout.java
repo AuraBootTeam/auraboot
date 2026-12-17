@@ -110,7 +110,7 @@ public final class PaperLayout {
                         && setting.sliceMm >= 0
                         && Double.isFinite(setting.sliceMm),
                 "PAGE_POLICY");
-        return new PaperLayout(doc, instances, setting).plan(digest);
+        return new PaperLayout(doc, instances, setting).plan(digest, instances);
     }
 
     static double[] dimensions(JsonNode paper) {
@@ -134,7 +134,7 @@ public final class PaperLayout {
         var grid = doc.path("layout");
         date = LocalDate.now(ZoneId.of(doc.at("/policy/timeZone").asText())).toString();
         tracks = new GridTracks(grid, instances, true);
-        repeat = grid.path("repeatHeaderRows").asInt();
+        repeat = ConditionalFormat.compact(tracks, grid, grid.path("repeatHeaderRows").asInt());
         limit = page.path("maxDataRows").asInt(0);
         require(repeat <= tracks.rows.size(), "REPEAT_HEADER");
         var paper = page.path("paper");
@@ -163,7 +163,7 @@ public final class PaperLayout {
         heights = new double[tracks.rows.size() + 1];
         locked = new boolean[heights.length];
         forced = new boolean[heights.length];
-        measure();
+        measure(instances);
         body =
                 height
                         - top
@@ -178,8 +178,8 @@ public final class PaperLayout {
             require(!forced[i] || !locked[i], "BREAK_CONFLICT");
     }
 
-    private void measure() {
-        var metrics = new PrintMetrics(doc);
+    private void measure(List<Cell> instances) {
+        var metrics = new PrintMetrics(doc, instances);
         int[] cover = new int[offsets.length];
         boolean[] unsafe = new boolean[offsets.length];
         boolean found = false;
@@ -343,7 +343,7 @@ public final class PaperLayout {
         return labels;
     }
 
-    private Plan plan(String digest) {
+    private Plan plan(String digest, List<Cell> instances) {
         var segments = paginate();
         int count = segments.size() * slices.size();
         List<Page> pages = new ArrayList<>();
@@ -415,6 +415,6 @@ public final class PaperLayout {
                 repeat,
                 digest,
                 pages,
-                Imprint.resolve(doc, width, height, pages));
+                Imprint.resolve(doc, width, height, pages, instances));
     }
 }

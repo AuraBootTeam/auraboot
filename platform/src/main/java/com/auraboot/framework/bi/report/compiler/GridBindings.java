@@ -189,6 +189,37 @@ final class GridBindings {
     }
 
     private void validateCell(JsonNode c, String p) {
+        int ruleIndex = 0;
+        for (var rule : c.path("rules")) {
+            String path = p + "/rules/" + ruleIndex++;
+            require(
+                    rule.has("style") || rule.has("hide") || rule.has("visual"),
+                    "RULE_EFFECT",
+                    path);
+            require(
+                    rule.has("minimum") == rule.has("maximum")
+                            && (!rule.has("minimum")
+                                    || new java.math.BigDecimal(str(rule, "minimum"))
+                                                    .compareTo(
+                                                            new java.math.BigDecimal(
+                                                                    str(rule, "maximum")))
+                                            < 0),
+                    "RULE_DOMAIN",
+                    path);
+            if (rule.has("expr")) {
+                visit(
+                        rule.path("expr"),
+                        ref -> {
+                            if (ref.has("cell"))
+                                require(
+                                        cells.containsKey(str(ref, "cell")),
+                                        "RULE_REFERENCE",
+                                        path);
+                        });
+                com.auraboot.framework.bi.report.dataset.ReportFormula.validateCondition(
+                        rule.path("expr"));
+            }
+        }
         var n = c.path("content");
         int y = row(c), x = col(c);
         require(x >= 0 && y >= 0 && occupied.add(y + "/" + x), "SLOT", p);

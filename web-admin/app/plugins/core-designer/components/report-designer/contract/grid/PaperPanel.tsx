@@ -20,6 +20,7 @@ type Box = {
   rowspan: number;
   raw: string | null;
   ink: {
+    marks?: { start: number; end: number; bar?: string; icon?: string; tint?: string };
     text: string;
     size: number;
     bold: boolean;
@@ -28,6 +29,53 @@ type Box = {
     color: string;
   };
 };
+function Decorated({ ink }: { ink: Box['ink'] }) {
+  const m = ink.marks;
+  if (!m) return <>{ink.text}</>;
+  return (
+    <>
+      {m.bar && (
+        <span
+          aria-hidden="true"
+          data-bar={m.end - m.start}
+          className="absolute"
+          style={{
+            bottom: '.35mm',
+            left: m.start * 100 + '%',
+            width: (m.end - m.start) * 100 + '%',
+            height: '1.2mm',
+            background: m.bar,
+          }}
+        />
+      )}
+      {m.icon && (
+        <span
+          aria-hidden="true"
+          data-icon={m.icon}
+          className="absolute"
+          style={{
+            left: '.85mm',
+            top: '50%',
+            transform: 'translateY(-50%)',
+            width: '2.8mm',
+            height: '2.8mm',
+            background: m.tint,
+            borderRadius: m.icon === 'light' ? '50%' : 0,
+            clipPath:
+              m.icon === 'up'
+                ? 'polygon(50% 0,100% 100%,0 100%)'
+                : m.icon === 'down'
+                  ? 'polygon(0 0,100% 0,50% 100%)'
+                  : m.icon === 'flat'
+                    ? 'polygon(0 0,100% 50%,0 100%)'
+                    : undefined,
+          }}
+        />
+      )}
+      {ink.text}
+    </>
+  );
+}
 type Line = { png?: string; index: number; track: number; height: number; boxes: Box[] };
 type Segment = {
   overlay?: string;
@@ -104,7 +152,7 @@ function Nested({ plan, space }: { plan: Plan; space: number }) {
               fontWeight: b.ink.bold ? 700 : 400,
               fontSize: b.ink.size + 'pt',
               textAlign: b.ink.align,
-              padding: '0 .9mm',
+              padding: b.ink.marks?.icon ? '0 .9mm 0 4.9mm' : '0 .9mm',
               lineHeight: 'max(4.5mm,1.3em)',
             }}
           >
@@ -114,7 +162,7 @@ function Nested({ plan, space }: { plan: Plan; space: number }) {
                 space={page.widths.slice(b.x, b.x + b.colspan).reduce((a, b) => a + b, 0)}
               />
             ) : (
-              b.ink.text
+              <Decorated ink={b.ink} />
             )}
           </span>
         )),
@@ -246,7 +294,7 @@ export function Sheet({
                   fontSize: ink.size + 'pt',
                   lineHeight: 'max(4.5mm,1.3em)',
                   textAlign: ink.align,
-                  padding: '0 .9mm',
+                  padding: ink.marks?.icon ? '0 .9mm 0 4.9mm' : '0 .9mm',
                 }}
               >
                 {b.child ? (
@@ -255,7 +303,7 @@ export function Sheet({
                     space={page.widths.slice(b.x, b.x + b.colspan).reduce((a, b) => a + b, 0)}
                   />
                 ) : (
-                  ink.text
+                  <Decorated ink={ink} />
                 )}
               </button>
             );
@@ -347,6 +395,10 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
       if (token !== serial.current) return;
       const reason = e instanceof Error ? e.name + ' ' + e.message : '';
       const hints: Record<string, string> = {
+        RULE_LANE: t('不能拆散多栏记录，请调整显隐范围', 'Visibility would split a record lane'),
+        RULE_EMPTY_GRID: t('规则隐藏了所有行或列', 'All rows or columns hidden'),
+        RULE_DOMAIN: t('条件格式范围无效', 'Invalid rule domain'),
+        RULE_EFFECT: t('请选择条件效果', 'Choose a rule effect'),
         LANE_KEYS: t('分栏各行的记录键须一致', 'Match record keys across rows'),
         CHILD_PAGINATION: t('请将子表调整为单页', 'Fit child to one page'),
         CHILD_WIDTH: t('请加宽子表区域', 'Widen the child area'),

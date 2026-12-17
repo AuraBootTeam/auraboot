@@ -1,9 +1,10 @@
+import { mapRefs } from './language';
 import type { Cell, CellGridReport, Style } from '../report';
 import { Coordinates, GridError, address, rectangle, type Point } from './coordinates';
 import { write, mergeSlots, points, uid, type Selection } from './commands';
 import { inside } from './regions';
 
-export type Brush = Pick<Cell, 'style' | 'format' | 'rules'>;
+export type Brush = Pick<Cell, 'style' | 'format' | 'rules'> & { origin?: Point };
 export function paint(
   doc: CellGridReport,
   areas: Selection[],
@@ -41,7 +42,19 @@ export function paint(
         delete cell.rules;
         if (brush.style) cell.style = brush.style;
         if (brush.format) cell.format = brush.format;
-        if (brush.rules) cell.rules = brush.rules;
+        if (brush.rules) {
+          const from = brush.origin;
+          cell.rules = brush.rules.map((rule) =>
+            from && rule.expr
+              ? {
+                  ...rule,
+                  expr: mapRefs(rule.expr, (ref) =>
+                    idx.shift(ref, { r: q.r - from.r, c: q.c - from.c }),
+                  ),
+                }
+              : { ...rule },
+          );
+        }
         continue;
       }
       const key = cell.style ?? '';

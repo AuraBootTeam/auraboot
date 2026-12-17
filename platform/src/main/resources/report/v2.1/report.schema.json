@@ -2366,7 +2366,7 @@
         "rules": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/Threshold"
+            "$ref": "#/$defs/CellRule"
           },
           "minItems": 1,
           "maxItems": 16
@@ -3455,6 +3455,135 @@
             "param"
           ],
           "additionalProperties": false
+        }
+      ]
+    },
+    "CellRule": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "enum": [
+            "lt",
+            "le",
+            "eq",
+            "ne",
+            "gt",
+            "ge",
+            "always",
+            "formula"
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/DecimalText"
+        },
+        "style": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "expr": {
+          "$ref": "#/$defs/CellExpr"
+        },
+        "stop": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "hide": {
+          "enum": [
+            "row",
+            "column"
+          ]
+        },
+        "visual": {
+          "enum": [
+            "bar",
+            "scale",
+            "icons"
+          ]
+        },
+        "low": {
+          "$ref": "#/$defs/Color"
+        },
+        "mid": {
+          "$ref": "#/$defs/Color"
+        },
+        "high": {
+          "$ref": "#/$defs/Color"
+        },
+        "minimum": {
+          "$ref": "#/$defs/DecimalText"
+        },
+        "maximum": {
+          "$ref": "#/$defs/DecimalText"
+        },
+        "icons": {
+          "enum": [
+            "arrows",
+            "lights"
+          ]
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "formula"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expr"
+            ],
+            "properties": {
+              "expr": {}
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "expr"
+              ],
+              "properties": {
+                "expr": {}
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "formula",
+                  "always"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "value"
+              ],
+              "properties": {
+                "value": {}
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {}
+            }
+          }
         }
       ]
     }

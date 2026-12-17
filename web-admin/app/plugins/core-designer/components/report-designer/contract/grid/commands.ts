@@ -148,6 +148,12 @@ export function validateGrid(grid: GridLayout) {
       if (!ok) throw new GridError('PARENT', 0, address(p));
       visit(idx.get(q)!);
     }
+    for (const rule of cell.rules ?? [])
+      if (rule.expr)
+        for (const id of dependencies(rule.expr, idx)) {
+          if (--budget < 0) throw new GridError('LIMIT');
+          idx.point(id);
+        }
     const content = cell.content;
     if (content.kind === 'formula' || content.kind === 'window') {
       const refs = content.kind === 'window' ? [content.input] : dependencies(content.expr, idx);
@@ -276,6 +282,12 @@ export function fill(grid: GridLayout, s: Selection, source: Selection = selecti
   const next = new Coordinates(grid);
   for (const { target, p, template, from } of targets) {
     const delta = { r: p.r - from.r, c: p.c - from.c };
+    if (template.rules)
+      target.rules = template.rules.map((rule) =>
+        rule.expr
+          ? { ...rule, expr: mapRefs(rule.expr, (ref) => next.shift(ref, delta)) }
+          : { ...rule },
+      );
     if (template.content.kind === 'formula') {
       target.content = {
         kind: 'formula',

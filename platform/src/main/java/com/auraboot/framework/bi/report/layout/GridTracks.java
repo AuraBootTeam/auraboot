@@ -46,7 +46,7 @@ final class GridTracks {
     private final List<List<List<Object>>> down = new ArrayList<>();
     private int group, work = 4_000_000;
 
-    private List<List<Positioned>> composite;
+    List<List<Positioned>> composite;
 
     GridTracks(JsonNode grid, List<Cell> instances) {
         this(grid, instances, false);

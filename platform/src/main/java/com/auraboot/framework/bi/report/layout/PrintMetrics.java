@@ -20,13 +20,15 @@ final class PrintMetrics {
     static final String FONT = "/fonts/report/NotoSansSC-";
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
     static final Map<Boolean, Font> FONTS = Map.of(true, load("Bold"), false, load("Regular"));
-    private final Map<String, JsonNode> styles = new HashMap<>(), metrics = new HashMap<>();
+    private final ConditionalFormat conditions;
+    private final Map<String, JsonNode> metrics = new HashMap<>();
     private final RoundingMode rounding;
     private final Locale locale;
     private int remaining = 8_000_000;
 
-    PrintMetrics(JsonNode doc) {
-        for (var style : doc.path("styles")) styles.put(style.path("id").asText(), style);
+    PrintMetrics(JsonNode doc) {this(doc,List.of());}
+    PrintMetrics(JsonNode doc,List<com.auraboot.framework.bi.report.dataset.ReportInstances.Cell> instances) {
+        conditions=new ConditionalFormat(doc,instances);
         for (var metric : doc.path("measures"))
             metrics.put(metric.path("id").asText(), metric.path("format"));
         rounding =
@@ -67,7 +69,7 @@ final class PrintMetrics {
             String fill,
             boolean numeric,
             String format,
-            double height) {}
+            double height,ConditionalFormat.Marks marks) {}
 
     Ink ink(
             GridTracks.Positioned placed,
@@ -87,14 +89,11 @@ final class PrintMetrics {
                 c.has("format")
                         ? c.path("format")
                         : metrics.getOrDefault(content.path("measure").asText(), c.path("format"));
-        String text = Objects.toString(raw, ""), style = c.path("style").asText(), pattern = "";
+        var effect=conditions.apply(c,placed.value());
+        var marks=effect.marks();
+        String text = Objects.toString(raw, ""), style = effect.style(), pattern = "";
         if (numeric) {
             BigDecimal number = new BigDecimal(raw);
-            for (var rule : c.path("rules"))
-                if (matches(number, rule)) {
-                    style = rule.path("style").asText();
-                    break;
-                }
             if (fmt.has("scale") || "percent".equals(fmt.path("kind").asText())) {
                 int decimals = fmt.path("scale").asInt(2);
                 boolean percent = "percent".equals(fmt.path("kind").asText());
@@ -116,13 +115,13 @@ final class PrintMetrics {
                         default -> date.toString().substring(0, 7);
                     };
         }
-        var s = styles.getOrDefault(style, c.path("unused"));
+        var s = effect.properties();
         boolean heading = style.isBlank() && header;
         boolean subtotal = style.isBlank() && total && !"subreport".equals(kind);
         boolean bold = s.path("bold").asBoolean(heading || subtotal);
         String align = s.path("align").asText(heading ? "center" : numeric ? "right" : "left");
         double size = s.path("fontPt").asDouble(9) * scale;
-        double available = (width - 1.8) * PT;
+        double available = (width - 1.8 - (marks!=null && marks.icon()!=null?4:0)) * PT;
         require(available > 0 && size >= 4, "TRACK_TOO_NARROW");
         boolean atomic = numeric || "axisMember".equals(kind);
         var font = FONTS.get(bold).deriveFont((float) size);
@@ -137,7 +136,7 @@ final class PrintMetrics {
             }
         } else text = wrap(text, font, available);
         int lines = 1 + (int) text.chars().filter(ch -> ch == '\n').count();
-        double height = 2 + lines * Math.max(4.5, size * 1.3 / PT);
+        double height = 2 + (marks!=null&&marks.bar()!=null?1.5:0) + lines * Math.max(4.5, size * 1.3 / PT);
         return new Ink(
                 text,
                 style,
@@ -148,7 +147,7 @@ final class PrintMetrics {
                 s.path("fill").asText(heading ? "#244466" : subtotal ? "#E2EFF8" : "#FFFFFF"),
                 numeric,
                 pattern,
-                height);
+                height,marks);
     }
 
     private String wrap(String raw, Font font, double width) {

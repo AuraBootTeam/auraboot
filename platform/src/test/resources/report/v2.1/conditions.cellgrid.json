@@ -1,0 +1,1994 @@
+{
+  "page": {
+    "fit": "width",
+    "paper": {
+      "kind": "standard",
+      "size": "A4"
+    },
+    "marginMm": {
+      "top": 14,
+      "left": 12,
+      "right": 12,
+      "bottom": 14
+    },
+    "keepGroup": true,
+    "keepTotal": true,
+    "maxDataRows": 0,
+    "orientation": "landscape"
+  },
+  "bands": {
+    "footer": {
+      "items": [
+        {
+          "kind": "token",
+          "align": "right",
+          "token": "pageNumber"
+        }
+      ],
+      "heightMm": 8
+    }
+  },
+  "title": "区域经营分析",
+  "layout": {
+    "kind": "cellGrid",
+    "rows": [
+      {
+        "id": "r1",
+        "heightMm": 17
+      },
+      {
+        "id": "r2",
+        "heightMm": 12
+      },
+      {
+        "id": "r3",
+        "heightMm": 12
+      },
+      {
+        "id": "r4",
+        "heightMm": 12
+      },
+      {
+        "id": "r5",
+        "heightMm": 12
+      },
+      {
+        "id": "r6",
+        "heightMm": 12
+      },
+      {
+        "id": "r7",
+        "heightMm": 12
+      },
+      {
+        "id": "r8",
+        "heightMm": 12
+      },
+      {
+        "id": "r9",
+        "heightMm": 12
+      }
+    ],
+    "cells": [
+      {
+        "id": "heading",
+        "row": "r1",
+        "column": "c1",
+        "content": {
+          "kind": "text",
+          "text": "区域经营分析   /   季度目标追踪"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "title"
+      },
+      {
+        "id": "h0",
+        "row": "r2",
+        "column": "c1",
+        "content": {
+          "kind": "text",
+          "text": "区域"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "h1",
+        "row": "r2",
+        "column": "c2",
+        "content": {
+          "kind": "text",
+          "text": "销售额（万元）"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "h2",
+        "row": "r2",
+        "column": "c3",
+        "content": {
+          "kind": "text",
+          "text": "目标（万元）"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "h3",
+        "row": "r2",
+        "column": "c4",
+        "content": {
+          "kind": "text",
+          "text": "与目标差额"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "h4",
+        "row": "r2",
+        "column": "c5",
+        "content": {
+          "kind": "text",
+          "text": "目标达成率"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "h5",
+        "row": "r2",
+        "column": "c6",
+        "content": {
+          "kind": "text",
+          "text": "销售贡献率"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "area3",
+        "row": "r3",
+        "column": "c1",
+        "content": {
+          "kind": "text",
+          "text": "华东"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "area",
+        "rules": [
+          {
+            "op": "formula",
+            "expr": {
+              "kind": "binary",
+              "op": "ge",
+              "left": {
+                "kind": "cell",
+                "cell": "actual3",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              },
+              "right": {
+                "kind": "cell",
+                "cell": "target3",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              }
+            },
+            "style": "good",
+            "stop": true
+          },
+          {
+            "op": "always",
+            "style": "risk"
+          }
+        ]
+      },
+      {
+        "id": "actual3",
+        "row": "r3",
+        "column": "c2",
+        "content": {
+          "kind": "number",
+          "value": "466"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "0",
+            "maximum": "500"
+          }
+        ]
+      },
+      {
+        "id": "target3",
+        "row": "r3",
+        "column": "c3",
+        "content": {
+          "kind": "number",
+          "value": "400"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        }
+      },
+      {
+        "id": "delta3",
+        "row": "r3",
+        "column": "c4",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "sub",
+            "left": {
+              "kind": "cell",
+              "cell": "actual3",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target3",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "-120",
+            "maximum": "120"
+          },
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "-30",
+            "maximum": "30"
+          }
+        ]
+      },
+      {
+        "id": "ratio3",
+        "row": "r3",
+        "column": "c5",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual3",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target3",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "scale",
+            "minimum": "0.7",
+            "maximum": "1.2"
+          }
+        ]
+      },
+      {
+        "id": "share3",
+        "row": "r3",
+        "column": "c6",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual3",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "reduce",
+              "op": "sum",
+              "over": {
+                "kind": "range",
+                "start": {
+                  "kind": "cell",
+                  "cell": "actual3",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                },
+                "end": {
+                  "kind": "cell",
+                  "cell": "actual9",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                }
+              }
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "0.05",
+            "maximum": "0.2",
+            "icons": "lights"
+          }
+        ]
+      },
+      {
+        "id": "area4",
+        "row": "r4",
+        "column": "c1",
+        "content": {
+          "kind": "text",
+          "text": "华南"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "area",
+        "rules": [
+          {
+            "op": "formula",
+            "expr": {
+              "kind": "binary",
+              "op": "ge",
+              "left": {
+                "kind": "cell",
+                "cell": "actual4",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              },
+              "right": {
+                "kind": "cell",
+                "cell": "target4",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              }
+            },
+            "style": "good",
+            "stop": true
+          },
+          {
+            "op": "always",
+            "style": "risk"
+          }
+        ]
+      },
+      {
+        "id": "actual4",
+        "row": "r4",
+        "column": "c2",
+        "content": {
+          "kind": "number",
+          "value": "325"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "0",
+            "maximum": "500"
+          }
+        ]
+      },
+      {
+        "id": "target4",
+        "row": "r4",
+        "column": "c3",
+        "content": {
+          "kind": "number",
+          "value": "350"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        }
+      },
+      {
+        "id": "delta4",
+        "row": "r4",
+        "column": "c4",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "sub",
+            "left": {
+              "kind": "cell",
+              "cell": "actual4",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target4",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "-120",
+            "maximum": "120"
+          },
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "-30",
+            "maximum": "30"
+          }
+        ]
+      },
+      {
+        "id": "ratio4",
+        "row": "r4",
+        "column": "c5",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual4",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target4",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "scale",
+            "minimum": "0.7",
+            "maximum": "1.2"
+          }
+        ]
+      },
+      {
+        "id": "share4",
+        "row": "r4",
+        "column": "c6",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual4",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "reduce",
+              "op": "sum",
+              "over": {
+                "kind": "range",
+                "start": {
+                  "kind": "cell",
+                  "cell": "actual3",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                },
+                "end": {
+                  "kind": "cell",
+                  "cell": "actual9",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                }
+              }
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "0.05",
+            "maximum": "0.2",
+            "icons": "lights"
+          }
+        ]
+      },
+      {
+        "id": "area5",
+        "row": "r5",
+        "column": "c1",
+        "content": {
+          "kind": "text",
+          "text": "华北"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "area",
+        "rules": [
+          {
+            "op": "formula",
+            "expr": {
+              "kind": "binary",
+              "op": "ge",
+              "left": {
+                "kind": "cell",
+                "cell": "actual5",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              },
+              "right": {
+                "kind": "cell",
+                "cell": "target5",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              }
+            },
+            "style": "good",
+            "stop": true
+          },
+          {
+            "op": "always",
+            "style": "risk"
+          }
+        ]
+      },
+      {
+        "id": "actual5",
+        "row": "r5",
+        "column": "c2",
+        "content": {
+          "kind": "number",
+          "value": "285"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "0",
+            "maximum": "500"
+          }
+        ]
+      },
+      {
+        "id": "target5",
+        "row": "r5",
+        "column": "c3",
+        "content": {
+          "kind": "number",
+          "value": "400"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        }
+      },
+      {
+        "id": "delta5",
+        "row": "r5",
+        "column": "c4",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "sub",
+            "left": {
+              "kind": "cell",
+              "cell": "actual5",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target5",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "-120",
+            "maximum": "120"
+          },
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "-30",
+            "maximum": "30"
+          }
+        ]
+      },
+      {
+        "id": "ratio5",
+        "row": "r5",
+        "column": "c5",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual5",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target5",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "scale",
+            "minimum": "0.7",
+            "maximum": "1.2"
+          }
+        ]
+      },
+      {
+        "id": "share5",
+        "row": "r5",
+        "column": "c6",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual5",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "reduce",
+              "op": "sum",
+              "over": {
+                "kind": "range",
+                "start": {
+                  "kind": "cell",
+                  "cell": "actual3",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                },
+                "end": {
+                  "kind": "cell",
+                  "cell": "actual9",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                }
+              }
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "0.05",
+            "maximum": "0.2",
+            "icons": "lights"
+          }
+        ]
+      },
+      {
+        "id": "area6",
+        "row": "r6",
+        "column": "c1",
+        "content": {
+          "kind": "text",
+          "text": "华中"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "area",
+        "rules": [
+          {
+            "op": "formula",
+            "expr": {
+              "kind": "binary",
+              "op": "ge",
+              "left": {
+                "kind": "cell",
+                "cell": "actual6",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              },
+              "right": {
+                "kind": "cell",
+                "cell": "target6",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              }
+            },
+            "style": "good",
+            "stop": true
+          },
+          {
+            "op": "always",
+            "style": "risk"
+          }
+        ]
+      },
+      {
+        "id": "actual6",
+        "row": "r6",
+        "column": "c2",
+        "content": {
+          "kind": "number",
+          "value": "315"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "0",
+            "maximum": "500"
+          }
+        ]
+      },
+      {
+        "id": "target6",
+        "row": "r6",
+        "column": "c3",
+        "content": {
+          "kind": "number",
+          "value": "300"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        }
+      },
+      {
+        "id": "delta6",
+        "row": "r6",
+        "column": "c4",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "sub",
+            "left": {
+              "kind": "cell",
+              "cell": "actual6",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target6",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "-120",
+            "maximum": "120"
+          },
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "-30",
+            "maximum": "30"
+          }
+        ]
+      },
+      {
+        "id": "ratio6",
+        "row": "r6",
+        "column": "c5",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual6",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target6",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "scale",
+            "minimum": "0.7",
+            "maximum": "1.2"
+          }
+        ]
+      },
+      {
+        "id": "share6",
+        "row": "r6",
+        "column": "c6",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual6",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "reduce",
+              "op": "sum",
+              "over": {
+                "kind": "range",
+                "start": {
+                  "kind": "cell",
+                  "cell": "actual3",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                },
+                "end": {
+                  "kind": "cell",
+                  "cell": "actual9",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                }
+              }
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "0.05",
+            "maximum": "0.2",
+            "icons": "lights"
+          }
+        ]
+      },
+      {
+        "id": "area7",
+        "row": "r7",
+        "column": "c1",
+        "content": {
+          "kind": "text",
+          "text": "西南"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "area",
+        "rules": [
+          {
+            "op": "formula",
+            "expr": {
+              "kind": "binary",
+              "op": "ge",
+              "left": {
+                "kind": "cell",
+                "cell": "actual7",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              },
+              "right": {
+                "kind": "cell",
+                "cell": "target7",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              }
+            },
+            "style": "good",
+            "stop": true
+          },
+          {
+            "op": "always",
+            "style": "risk"
+          }
+        ]
+      },
+      {
+        "id": "actual7",
+        "row": "r7",
+        "column": "c2",
+        "content": {
+          "kind": "number",
+          "value": "214"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "0",
+            "maximum": "500"
+          }
+        ]
+      },
+      {
+        "id": "target7",
+        "row": "r7",
+        "column": "c3",
+        "content": {
+          "kind": "number",
+          "value": "250"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        }
+      },
+      {
+        "id": "delta7",
+        "row": "r7",
+        "column": "c4",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "sub",
+            "left": {
+              "kind": "cell",
+              "cell": "actual7",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target7",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "-120",
+            "maximum": "120"
+          },
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "-30",
+            "maximum": "30"
+          }
+        ]
+      },
+      {
+        "id": "ratio7",
+        "row": "r7",
+        "column": "c5",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual7",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target7",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "scale",
+            "minimum": "0.7",
+            "maximum": "1.2"
+          }
+        ]
+      },
+      {
+        "id": "share7",
+        "row": "r7",
+        "column": "c6",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual7",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "reduce",
+              "op": "sum",
+              "over": {
+                "kind": "range",
+                "start": {
+                  "kind": "cell",
+                  "cell": "actual3",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                },
+                "end": {
+                  "kind": "cell",
+                  "cell": "actual9",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                }
+              }
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "0.05",
+            "maximum": "0.2",
+            "icons": "lights"
+          }
+        ]
+      },
+      {
+        "id": "area8",
+        "row": "r8",
+        "column": "c1",
+        "content": {
+          "kind": "text",
+          "text": "西北"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "area",
+        "rules": [
+          {
+            "op": "formula",
+            "expr": {
+              "kind": "binary",
+              "op": "ge",
+              "left": {
+                "kind": "cell",
+                "cell": "actual8",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              },
+              "right": {
+                "kind": "cell",
+                "cell": "target8",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              }
+            },
+            "style": "good",
+            "stop": true
+          },
+          {
+            "op": "always",
+            "style": "risk"
+          }
+        ]
+      },
+      {
+        "id": "actual8",
+        "row": "r8",
+        "column": "c2",
+        "content": {
+          "kind": "number",
+          "value": "180"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "0",
+            "maximum": "500"
+          }
+        ]
+      },
+      {
+        "id": "target8",
+        "row": "r8",
+        "column": "c3",
+        "content": {
+          "kind": "number",
+          "value": "180"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        }
+      },
+      {
+        "id": "delta8",
+        "row": "r8",
+        "column": "c4",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "sub",
+            "left": {
+              "kind": "cell",
+              "cell": "actual8",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target8",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "-120",
+            "maximum": "120"
+          },
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "-30",
+            "maximum": "30"
+          }
+        ]
+      },
+      {
+        "id": "ratio8",
+        "row": "r8",
+        "column": "c5",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual8",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target8",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "scale",
+            "minimum": "0.7",
+            "maximum": "1.2"
+          }
+        ]
+      },
+      {
+        "id": "share8",
+        "row": "r8",
+        "column": "c6",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual8",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "reduce",
+              "op": "sum",
+              "over": {
+                "kind": "range",
+                "start": {
+                  "kind": "cell",
+                  "cell": "actual3",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                },
+                "end": {
+                  "kind": "cell",
+                  "cell": "actual9",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                }
+              }
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "0.05",
+            "maximum": "0.2",
+            "icons": "lights"
+          }
+        ]
+      },
+      {
+        "id": "area9",
+        "row": "r9",
+        "column": "c1",
+        "content": {
+          "kind": "text",
+          "text": "东北"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "style": "area",
+        "rules": [
+          {
+            "op": "formula",
+            "expr": {
+              "kind": "binary",
+              "op": "ge",
+              "left": {
+                "kind": "cell",
+                "cell": "actual9",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              },
+              "right": {
+                "kind": "cell",
+                "cell": "target9",
+                "columnMode": "relative",
+                "rowMode": "relative"
+              }
+            },
+            "style": "good",
+            "stop": true
+          },
+          {
+            "op": "always",
+            "style": "risk"
+          }
+        ]
+      },
+      {
+        "id": "actual9",
+        "row": "r9",
+        "column": "c2",
+        "content": {
+          "kind": "number",
+          "value": "152"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "0",
+            "maximum": "500"
+          }
+        ]
+      },
+      {
+        "id": "target9",
+        "row": "r9",
+        "column": "c3",
+        "content": {
+          "kind": "number",
+          "value": "200"
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        }
+      },
+      {
+        "id": "delta9",
+        "row": "r9",
+        "column": "c4",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "sub",
+            "left": {
+              "kind": "cell",
+              "cell": "actual9",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target9",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "bar",
+            "minimum": "-120",
+            "maximum": "120"
+          },
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "-30",
+            "maximum": "30"
+          }
+        ]
+      },
+      {
+        "id": "ratio9",
+        "row": "r9",
+        "column": "c5",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual9",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "target9",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "scale",
+            "minimum": "0.7",
+            "maximum": "1.2"
+          }
+        ]
+      },
+      {
+        "id": "share9",
+        "row": "r9",
+        "column": "c6",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "actual9",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "reduce",
+              "op": "sum",
+              "over": {
+                "kind": "range",
+                "start": {
+                  "kind": "cell",
+                  "cell": "actual3",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                },
+                "end": {
+                  "kind": "cell",
+                  "cell": "actual9",
+                  "columnMode": "absolute",
+                  "rowMode": "absolute"
+                }
+              }
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "auto"
+          },
+          "top": {
+            "mode": "auto"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 1
+        },
+        "rules": [
+          {
+            "op": "always",
+            "visual": "icons",
+            "minimum": "0.05",
+            "maximum": "0.2",
+            "icons": "lights"
+          }
+        ]
+      }
+    ],
+    "freeze": {
+      "rows": 0,
+      "columns": 0
+    },
+    "merges": [
+      {
+        "anchor": "heading",
+        "rowSpan": 1,
+        "columnSpan": 6
+      }
+    ],
+    "columns": [
+      {
+        "id": "c1",
+        "widthMm": 40
+      },
+      {
+        "id": "c2",
+        "widthMm": 45
+      },
+      {
+        "id": "c3",
+        "widthMm": 36
+      },
+      {
+        "id": "c4",
+        "widthMm": 45
+      },
+      {
+        "id": "c5",
+        "widthMm": 48
+      },
+      {
+        "id": "c6",
+        "widthMm": 42
+      }
+    ],
+    "dataset": "main",
+    "repeatHeaderRows": 2
+  },
+  "policy": {
+    "locale": "zh-CN",
+    "formats": [
+      "pdf",
+      "html",
+      "xlsx",
+      "json"
+    ],
+    "currency": "CNY",
+    "rounding": "halfUp",
+    "snapshot": "required",
+    "timeZone": "Asia/Shanghai",
+    "divisionByZero": "null"
+  },
+  "styles": [
+    {
+      "id": "title",
+      "bold": true,
+      "fill": "#203D68",
+      "align": "center",
+      "color": "#FFFFFF",
+      "fontPt": 16
+    },
+    {
+      "id": "header",
+      "bold": true,
+      "fill": "#EAF1FF",
+      "align": "center",
+      "color": "#274B7C",
+      "border": "all",
+      "fontPt": 10
+    },
+    {
+      "id": "total",
+      "bold": true,
+      "fill": "#DBEAFE",
+      "color": "#16419A",
+      "border": "top"
+    },
+    {
+      "id": "risk",
+      "color": "#9F312A",
+      "fill": "#FCE0DC",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "good",
+      "color": "#086551",
+      "fill": "#CCF3E5",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "area",
+      "color": "#203D68",
+      "fill": "#F0F5FA",
+      "bold": true,
+      "align": "center"
+    }
+  ],
+  "$schema": "auraboot://schemas/report/v2.1",
+  "version": "2.1.0",
+  "datasets": [
+    {
+      "id": "main",
+      "grain": [
+        "e2et_order_remark"
+      ],
+      "fields": [
+        {
+          "id": "e2et_order_title",
+          "type": "string",
+          "label": "订单标题",
+          "nullable": true
+        },
+        {
+          "id": "e2et_order_remark",
+          "type": "string",
+          "label": "备注",
+          "nullable": false
+        },
+        {
+          "id": "e2et_order_amount",
+          "type": "decimal",
+          "label": "订单总额",
+          "nullable": true
+        }
+      ],
+      "source": {
+        "kind": "model",
+        "modelCode": "e2et_order"
+      },
+      "filters": [
+        {
+          "field": "e2et_order_title",
+          "value": {
+            "kind": "literal",
+            "value": "conditional_sample"
+          },
+          "missing": "reject",
+          "operator": "eq"
+        }
+      ],
+      "orderBy": []
+    }
+  ],
+  "measures": [],
+  "parameters": []
+}

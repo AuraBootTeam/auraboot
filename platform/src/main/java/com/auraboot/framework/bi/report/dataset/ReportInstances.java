@@ -22,7 +22,17 @@ public final class ReportInstances {
             List<Object> row,
             List<Object> column,
             String value,
-            PaperLayout.Plan child) {
+            PaperLayout.Plan child,
+            int conditions) {
+        public Cell(
+                String id,
+                List<Object> row,
+                List<Object> column,
+                String value,
+                PaperLayout.Plan child) {
+            this(id, row, column, value, child, 0);
+        }
+
         public Cell(String id, List<Object> row, List<Object> column, String value) {
             this(id, row, column, value, null);
         }
@@ -425,6 +435,54 @@ public final class ReportInstances {
                 }
             computed.put(id, values);
         }
+        evaluateConditions();
         return output;
+    }
+
+    // Formatting is evaluated after all values, so a predicate may read itself or a later cell.
+    private void evaluateConditions() {
+        var predicates = new HashMap<String, Map<Integer, ReportFormula>>();
+        for (var entry : cells.entrySet()) {
+            int i = 0;
+            for (var rule : entry.getValue().path("rules")) {
+                if (rule.has("expr") && !rule.path("disabled").asBoolean())
+                    predicates
+                            .computeIfAbsent(entry.getKey(), k -> new HashMap<>())
+                            .put(i, new ReportFormula(rule.path("expr"), policy, true));
+                i++;
+            }
+        }
+        if (predicates.isEmpty()) return;
+        for (int i = 0; i < output.size(); i++) {
+            var v = output.get(i);
+            var tests = predicates.get(v.id());
+            if (tests == null) continue;
+            var key = new ArrayList<Object>(v.row());
+            key.addAll(v.column());
+            var fields = shape(v.id()).fields();
+            var context = new HashMap<String, Object>();
+            for (int j = 0; j < fields.size(); j++) context.put(fields.get(j), key.get(j));
+            var scope =
+                    new ReportFormula.Scope() {
+                        public BigDecimal measure(String metric) {
+                            return null;
+                        }
+
+                        public List<BigDecimal> resolve(JsonNode selection) {
+                            return project(selection, context);
+                        }
+                    };
+            int mask = 0;
+            var rules = cells.get(v.id()).path("rules");
+            for (int j = 0; j < rules.size(); j++) {
+                var rule = rules.get(j);
+                if (rule.path("disabled").asBoolean()) continue;
+                if (tests.containsKey(j) && tests.get(j).test(scope)) mask |= 1 << j;
+                if (rule.path("stop").asBoolean()
+                        && com.auraboot.framework.bi.report.layout.ConditionalFormat.matches(
+                                rule, v.value(), mask, j)) break;
+            }
+            output.set(i, new Cell(v.id(), v.row(), v.column(), v.value(), v.child(), mask));
+        }
     }
 }

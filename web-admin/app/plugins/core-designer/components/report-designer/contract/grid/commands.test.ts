@@ -4,7 +4,7 @@ import { candidates } from './professional';
 import { describe, it, expect } from 'vitest';
 import { rectangle, Coordinates } from './coordinates';
 import { blank, change, clear, fill, merge, paste, selection, track, write } from './commands';
-import { formulaText } from './language';
+import { formulaText, parseFormula } from './language';
 import type { CellGridReport } from '../report';
 
 const start = { r: 0, c: 0 };
@@ -175,5 +175,39 @@ describe('disjoint sheet editing', () => {
       defineRegion(d.layout, rectangle(start, start), 1, 'down', 'first');
     });
     expect(candidates(saved.layout, new Coordinates(saved.layout), end, 'left')).toEqual([]);
+  });
+});
+
+describe('post-calculation formatting', () => {
+  it('allows self predicates, rejects numeric conditions and guards deleted dependencies', () => {
+    const source = change(doc, (d) => paste(d, start, '4\t2'));
+    const idx = new Coordinates(source.layout);
+    expect(() => parseFormula('=A1+1', idx, true)).toThrow();
+    expect(() => parseFormula('=A1>B1', idx)).toThrow();
+    const expr = parseFormula('=A1>B1', idx, true).expr;
+    const ruled = change(source, (d) => {
+      d.layout.cells[0].rules = [{ op: 'formula', expr, visual: 'icons' }];
+    });
+    expect(() => change(ruled, (d) => clear(d.layout, selection({ r: 0, c: 1 })))).toThrow();
+    expect(ruled.layout.cells[0].rules?.[0].expr).toEqual(expr);
+  });
+  it('shifts relative rule references through fill and brush without aliasing', () => {
+    const source = change(doc, (d) => paste(d, start, '4\t2\n5\t3'));
+    const idx = new Coordinates(source.layout);
+    const expr = parseFormula('=A1>$B$1', idx, true).expr;
+    const ruled = change(source, (d) => {
+      d.layout.cells[0].rules = [{ op: 'formula', expr, visual: 'scale' }];
+    });
+    const target = { r: 1, c: 0 };
+    for (const next of [
+      change(ruled, (d) => fill(d.layout, { start, end: target })),
+      change(ruled, (d) =>
+        paint(d, [selection(target)], {}, { origin: start, rules: ruled.layout.cells[0].rules }),
+      ),
+    ]) {
+      const grid = new Coordinates(next.layout);
+      expect(formulaText(grid.get(target)!.rules![0].expr!, grid)).toBe('=A2>$B$1');
+      expect(formulaText(grid.get(start)!.rules![0].expr!, grid)).toBe('=A1>$B$1');
+    }
   });
 });

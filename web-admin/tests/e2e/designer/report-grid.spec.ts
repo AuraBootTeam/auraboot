@@ -847,3 +847,162 @@ test('CP02 multi-row record lanes rebalance at physical page boundaries', async 
         );
   }
 });
+
+for (const hide of [false, true])
+  test(
+    hide
+      ? 'CF02 formula hides individual expanded rows and columns before pagination'
+      : 'CF01 conditional bars, scale, icons and priority survive sealing and exports',
+    async ({ page, request }) => {
+      await modelGrid(page, await seedModel(request));
+      const grid = page.getByTestId('grid-editor'),
+        editor = grid.getByTestId('rule-panel');
+      await enter(page, 'A1', '区域');
+      await enter(page, 'B1', '业绩');
+      await enter(page, 'C1', 'Internal');
+      await enter(page, 'D1', 'Target');
+      await enter(page, 'D2', '300');
+      await grid.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'A2'));
+      await grid.locator('[data-binding="field:e2et_order_amount"]').dragTo(slot(page, 'B2'));
+      await grid.getByLabel(/数据展示|Display/).selectOption('sum');
+      async function add(at: string, effect: string) {
+        await slot(page, at).click();
+        if (!(await editor.evaluate((el) => el.hasAttribute('open'))))
+          await editor.locator('summary').click();
+        await editor.getByRole('button', { name: /添加条件|Add rule/ }).click();
+        const rule = editor.getByTestId('condition-rule').last();
+        await rule.getByLabel(/可视效果|Visual effect/).selectOption(effect);
+        return rule;
+      }
+      if (hide) {
+        const col = await add('C1', '');
+        await col.getByLabel(/行列显隐|Visibility/).selectOption('column');
+        const row = await add('B2', '');
+        await row.getByLabel(/行列显隐|Visibility/).selectOption('row');
+        await row.getByLabel(/比较方式|Comparison/).selectOption('formula');
+        const expr = row.getByLabel(/条件公式|Condition formula/);
+        await expr.fill('=B2<D2');
+        await expr.press('Enter');
+        await expect(row.getByRole('alert')).toHaveCount(0);
+      } else {
+        await add('B2', 'bar');
+        await add('B2', 'icons');
+        await add('B2', 'scale');
+        const rule = await add('B2', '');
+        await rule.getByLabel(/命中样式|Matching style/).selectOption('total');
+        await rule.getByLabel(/比较方式|Comparison/).selectOption('gt');
+        await rule.getByLabel(/阈值|Threshold/).fill('300');
+        await rule.getByLabel(/阈值|Threshold/).press('Tab');
+        await rule.getByRole('button', { name: /上移规则|Move rule up/ }).click();
+      }
+      await editor.screenshot({ path: test.info().outputPath('rules.png') });
+      await action(page, /重新编译|Recompile/).click();
+      await expect(page.getByTestId('report-plan')).toBeVisible();
+      await action(page, /保存报表|Save report/).click();
+      await page.waitForURL(/report-designer\/[^/]+$/);
+      await page.reload();
+      const panel = page.getByTestId('paper-panel');
+      await panel.locator('summary').first().click({ timeout: 35000 });
+      await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+      const sheet = panel.getByTestId('paper-sheet').first();
+      await expect(sheet).toContainText('325', { timeout: 12000 });
+      if (hide) {
+        await expect(sheet).not.toContainText('Internal');
+        await expect(sheet).not.toContainText('West');
+        await expect(sheet).toContainText('Target');
+      } else {
+        await expect(sheet.locator('[data-bar]')).toHaveCount(2);
+        await expect(sheet.locator('[data-icon="up"]')).toHaveCount(1);
+        await expect(sheet.locator('[data-icon="down"]')).toHaveCount(1);
+        await expect(sheet.getByRole('button').filter({ hasText: '325' })).toHaveCSS(
+          'background-color',
+          'rgb(219, 234, 254)',
+        );
+        await expect(sheet.getByRole('button').filter({ hasText: '285' })).toHaveCSS(
+          'background-color',
+          'rgb(252, 224, 220)',
+        );
+      }
+      await sheet.screenshot({ path: test.info().outputPath('sheet.png') });
+      const { execFileSync } = await import('node:child_process');
+      for (const format of ['pdf', 'xlsx']) {
+        const download = page.waitForEvent('download');
+        await panel
+          .getByRole('button', {
+            name: format === 'pdf' ? /下载 PDF|Download PDF/ : /下载 Excel|Download Excel/,
+          })
+          .click();
+        const f = test.info().outputPath('rules.' + format);
+        await (await download).saveAs(f);
+        if (format === 'pdf') {
+          const text = execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' });
+          expect(text).toContain('325');
+          expect(text.includes('West')).toBe(!hide);
+          expect(text.includes('Internal')).toBe(!hide);
+        } else {
+          const x = await import('xlsx');
+          const ws = x.read(readFileSync(f), { type: 'buffer', cellStyles: true }).Sheets['Page 1'];
+          if (hide) {
+            expect(ws.B2.v).toBe(325);
+            expect(ws.C1.v).toBe('Target');
+            expect(ws.B3?.v).toBeUndefined();
+          } else {
+            expect([ws.B2.v, ws.B3.v].sort()).toEqual([285, 325]);
+            const drawing = execFileSync('unzip', ['-p', f, 'xl/drawings/drawing1.xml'], {
+              encoding: 'utf8',
+            });
+            expect(drawing).toContain('upArrow');
+            expect(drawing).toContain('downArrow');
+            expect(drawing).toContain('rect');
+            expect([ws.B2.s.fgColor.rgb, ws.B3.s.fgColor.rgb].sort()).toEqual(['DBEAFE', 'FCE0DC']);
+          }
+        }
+      }
+      const run = page.getByTestId('report-runtime');
+      await run.locator('summary').click();
+      await run.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+      const snapshot = run.getByTestId('sealed-preview');
+      await expect(snapshot).toContainText('325', { timeout: 15000 });
+      if (hide) await expect(snapshot).not.toContainText('West');
+      else await expect(snapshot.locator('[data-bar]')).toHaveCount(2);
+    },
+  );
+
+test('CF03 imported regional report recalculates colors, signs and shares after changing sales', async ({
+  page,
+}) => {
+  const dsl = JSON.parse(
+    readFileSync('../platform/src/test/resources/report/v2.1/conditions.cellgrid.json', 'utf8'),
+  );
+  await page.goto('/report-designer');
+  await action(page, /导入报表模板|Import report template/).click({ timeout: 45000 });
+  await page
+    .getByLabel(/报表编码|Report code/)
+    .fill('cf' + randomUUID().replaceAll('-', '').slice(0, 12));
+  await page.getByLabel(/模板文件|Template file/).setInputFiles({
+    name: 'conditions.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'auraboot.report-template', version: 2, dsl })),
+  });
+  await expect(page.getByTestId('report-plan')).toBeVisible({ timeout: 20000 });
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').first().click();
+  const preview = async () => panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  await preview();
+  const sheet = panel.getByTestId('paper-sheet').first();
+  await expect(sheet.locator('[data-icon]')).toHaveCount(14);
+  await expect(sheet.locator('[data-bar]')).toHaveCount(14);
+  await expect(sheet).toContainText('116.5%');
+  await expect(sheet).toContainText('24.1%');
+  await expect(sheet.locator('[data-icon="up"]')).toHaveCount(2);
+  const east = sheet.getByRole('button').filter({ hasText: '华东' });
+  await expect(east).toHaveCSS('background-color', 'rgb(204, 243, 229)');
+  await sheet.screenshot({ path: test.info().outputPath('before.png') });
+  await enter(page, 'B3', '200');
+  await preview();
+  await expect(sheet).toContainText('50.0%');
+  await expect(sheet).toContainText('12.0%');
+  await expect(sheet.locator('[data-icon="up"]')).toHaveCount(1);
+  await expect(east).toHaveCSS('background-color', 'rgb(252, 224, 220)');
+  await sheet.screenshot({ path: test.info().outputPath('after.png') });
+});

@@ -575,7 +575,7 @@ export type Cell = {
   style?: SymbolId;
   format?: Format;
   drill?: Drill;
-  rules?: Array<Threshold>;
+  rules?: Array<CellRule>;
 };
 
 export type Merge = {
@@ -812,3 +812,20 @@ export type SubreportBinding =
       parameter: SymbolId;
       param: SymbolId;
     };
+
+export type CellRule = {
+  op: 'lt' | 'le' | 'eq' | 'ne' | 'gt' | 'ge' | 'always' | 'formula';
+  value?: DecimalText;
+  style?: SymbolId;
+  expr?: CellExpr;
+  stop?: boolean;
+  disabled?: boolean;
+  hide?: 'row' | 'column';
+  visual?: 'bar' | 'scale' | 'icons';
+  low?: Color;
+  mid?: Color;
+  high?: Color;
+  minimum?: DecimalText;
+  maximum?: DecimalText;
+  icons?: 'arrows' | 'lights';
+};

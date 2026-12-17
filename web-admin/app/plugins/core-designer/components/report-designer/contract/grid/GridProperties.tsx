@@ -1,3 +1,4 @@
+import { RulePanel } from './RulePanel';
 import { paint } from './sheet';
 import { candidates, link } from './professional';
 import { StructurePanel } from './StructurePanel';
@@ -276,6 +277,7 @@ export function GridProperties({ doc, p, idx, run, areas }: Props) {
               </button>
             ))}
           </div>
+          <RulePanel key={cell.id} cell={cell} styles={doc.styles} idx={idx} update={update} />
           {['number', 'measure', 'formula', 'window', 'detailAggregate'].includes(
             cell.content.kind,
           ) && (
@@ -303,86 +305,6 @@ export function GridProperties({ doc, p, idx, run, areas }: Props) {
                   <option value="currency">{t('金额', 'Currency')}</option>
                 </select>
               </label>
-              <details>
-                <summary className="cursor-pointer">
-                  {t('条件格式', 'Conditional formatting')}
-                </summary>
-                {cell.rules?.map((rule, i) => (
-                  <div key={i} className="mt-2 grid gap-1">
-                    <select
-                      aria-label={t('比较方式', 'Comparison')}
-                      className={inputClass}
-                      value={rule.op}
-                      onChange={(e) =>
-                        update((c) => {
-                          c.rules![i].op = e.target.value as typeof rule.op;
-                        })
-                      }
-                    >
-                      {Object.entries({ lt: '<', le: '≤', eq: '=', ne: '≠', gt: '>', ge: '≥' }).map(
-                        ([op, label]) => (
-                          <option value={op} key={op}>
-                            {label}
-                          </option>
-                        ),
-                      )}
-                    </select>
-                    <input
-                      type="number"
-                      step="any"
-                      aria-label={t('阈值', 'Threshold')}
-                      key={rule.value}
-                      className={inputClass}
-                      defaultValue={rule.value}
-                      onBlur={(e) => {
-                        const value = e.target.value;
-                        if (value.length <= 48 && /^-?(0|[1-9][0-9]*)([.][0-9]+)?$/.test(value))
-                          update((c) => {
-                            c.rules![i].value = value;
-                          });
-                        else e.target.value = rule.value;
-                      }}
-                    />
-                    <select
-                      aria-label={t('命中样式', 'Matching style')}
-                      className={inputClass}
-                      value={rule.style}
-                      onChange={(e) =>
-                        update((c) => {
-                          c.rules![i].style = e.target.value;
-                        })
-                      }
-                    >
-                      {styles}
-                    </select>
-                    <button
-                      className={buttonClass}
-                      onClick={() =>
-                        update((c) => {
-                          c.rules!.splice(i, 1);
-                          if (!c.rules!.length) delete c.rules;
-                        })
-                      }
-                    >
-                      {t('删除条件', 'Remove rule')}
-                    </button>
-                  </div>
-                ))}
-                <button
-                  className={buttonClass}
-                  disabled={!doc.styles.length}
-                  onClick={() =>
-                    update((c) => {
-                      c.rules = [
-                        ...(c.rules ?? []),
-                        { op: 'lt', value: '0', style: doc.styles[0].id },
-                      ];
-                    })
-                  }
-                >
-                  {t('添加条件', 'Add rule')}
-                </button>
-              </details>
               {cell.format && (
                 <label className="grid gap-1">
                   {t('小数位', 'Decimals')}

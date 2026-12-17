@@ -9,7 +9,7 @@ import java.util.*;
 import java.util.function.Function;
 
 /** Typed, closed DSL expressions. No expression text is sent to an interpreter or database. */
-final class ReportFormula {
+public final class ReportFormula {
     interface Scope {
         BigDecimal measure(String id);
 
@@ -40,6 +40,18 @@ final class ReportFormula {
     }
 
     ReportFormula(JsonNode expression, JsonNode policy) {
+        this(expression, policy, false);
+    }
+
+    public static void validateCondition(JsonNode expr) {
+        new ReportFormula(expr, expr, true);
+    }
+
+    boolean test(Scope scope) {
+        return Boolean.TRUE.equals(root.run.apply(scope));
+    }
+
+    ReportFormula(JsonNode expression, JsonNode policy, boolean condition) {
         math =
                 new MathContext(
                         38,
@@ -48,7 +60,7 @@ final class ReportFormula {
                                 : RoundingMode.HALF_UP);
         strict = "error".equals(policy.path("divisionByZero").asText());
         root = compile(expression, 0, "");
-        check(!root.predicate, "RESULT_TYPE");
+        check(root.predicate == condition, condition ? "CONDITION_TYPE" : "RESULT_TYPE");
     }
 
     BigDecimal evaluate(Scope scope) {

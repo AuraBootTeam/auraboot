@@ -159,6 +159,46 @@ public final class GridPdf {
                 stream.setNonStrokingColor(Color.decode(ink.fill()));
                 stream.addRect(pt(x), pt(plan.height() - y - ys[i] - h), pt(w), pt(h));
                 stream.fillAndStroke();
+                var marks = ink.marks();
+                if (marks != null) {
+                    if (marks.bar() != null && marks.end() > marks.start()) {
+                        stream.setNonStrokingColor(Color.decode(marks.bar()));
+                        stream.addRect(
+                                pt(x + .5 + (w - 1) * marks.start()),
+                                pt(plan.height() - y - ys[i] - h + .35),
+                                pt((w - 1) * (marks.end() - marks.start())),
+                                pt(1.2));
+                        stream.fill();
+                    }
+                    if (marks.icon() != null) {
+                        stream.setNonStrokingColor(Color.decode(marks.tint()));
+                        double cx = x + 2.25, cy = plan.height() - y - ys[i] - h / 2;
+                        if ("light".equals(marks.icon())) {
+                            for (int j = 0; j < 24; j++) {
+                                double angle = j * Math.PI / 12;
+                                float u = pt(cx + 1.4 * Math.cos(angle)),
+                                        v = pt(cy + 1.4 * Math.sin(angle));
+                                if (j == 0) stream.moveTo(u, v);
+                                else stream.lineTo(u, v);
+                            }
+                        } else {
+                            int sign = "down".equals(marks.icon()) ? -1 : 1;
+                            boolean flat = "flat".equals(marks.icon());
+                            for (int j = 0; j < 3; j++) {
+                                double a = j == 0 ? 1.5 : -1.5,
+                                        wing = j == 0 ? 0 : j == 1 ? -1.4 : 1.4;
+                                float u = pt(cx + (flat ? a : wing)),
+                                        v = pt(cy + (flat ? wing : a * sign));
+                                if (j == 0) stream.moveTo(u, v);
+                                else stream.lineTo(u, v);
+                            }
+                        }
+                        stream.closePath();
+                        stream.fill();
+                        x += 4;
+                        w -= 4;
+                    }
+                }
                 if (b.child() != null) {
                     var inner = b.child().pages().getFirst();
                     double scale =

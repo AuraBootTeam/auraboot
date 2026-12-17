@@ -463,7 +463,9 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
           brush={!!brush}
           startBrush={() => {
             setBrush(
-              brush ? undefined : { style: cell?.style, format: cell?.format, rules: cell?.rules },
+              brush
+                ? undefined
+                : { origin: p, style: cell?.style, format: cell?.format, rules: cell?.rules },
             );
             setPick(undefined);
             table.current?.focus();
@@ -800,6 +802,12 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
                                       : undefined,
                           }}
                         >
+                          {!!item?.rules?.length && (
+                            <span
+                              title={t('条件格式', 'Conditional formatting')}
+                              className="absolute top-0 left-0 h-0 w-0 border-t-[7px] border-r-[7px] border-t-teal-600 border-r-transparent"
+                            />
+                          )}
                           <div className={style?.wrap ? 'break-words' : 'truncate'}>
                             {item?.content.kind === 'formula' &&
                             local.values.get(item.id)?.kind === 'number'

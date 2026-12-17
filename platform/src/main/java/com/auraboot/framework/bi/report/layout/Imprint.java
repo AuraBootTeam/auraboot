@@ -2,6 +2,7 @@ package com.auraboot.framework.bi.report.layout;
 
 import static com.auraboot.framework.bi.report.layout.PaperLayout.require;
 
+import com.auraboot.framework.bi.report.dataset.ReportInstances.Cell;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.io.*;
@@ -16,6 +17,15 @@ public record Imprint(String png, boolean printImage, List<Field> fields) {
 
     static Imprint resolve(
             JsonNode doc, double width, double height, List<PaperLayout.Page> pages) {
+        return resolve(doc, width, height, pages, List.of());
+    }
+
+    static Imprint resolve(
+            JsonNode doc,
+            double width,
+            double height,
+            List<PaperLayout.Page> pages,
+            List<Cell> instances) {
         var form = doc.at("/layout/imprint");
         if (form.isMissingNode()) return null;
         String png = form.path("png").asText(null);
@@ -26,7 +36,7 @@ public record Imprint(String png, boolean printImage, List<Field> fields) {
         var ids = new HashSet<String>();
         var templates = new HashMap<String, JsonNode>();
         for (var t : doc.at("/layout/cells")) templates.put(t.path("id").asText(), t);
-        var metrics = new PrintMetrics(doc);
+        var metrics = new PrintMetrics(doc, instances);
         for (var n : form.path("fields")) {
             String id = n.path("cell").asText();
             require(ids.add(id) && templates.containsKey(id), "IMPRINT_CELL");
@@ -52,8 +62,14 @@ public record Imprint(String png, boolean printImage, List<Field> fields) {
             require(matches.size() == 1 && matches.getFirst().child() == null, "IMPRINT_INSTANCE");
             var box = matches.getFirst();
             var value =
-                    new com.auraboot.framework.bi.report.dataset.ReportInstances.Cell(
-                            id, box.row(), box.column(), box.raw());
+                    instances.stream()
+                            .filter(
+                                    v ->
+                                            v.id().equals(id)
+                                                    && v.row().equals(box.row())
+                                                    && v.column().equals(box.column()))
+                            .findFirst()
+                            .orElseGet(() -> new Cell(id, box.row(), box.column(), box.raw()));
             var ink =
                     metrics.ink(
                             new GridTracks.Positioned(templates.get(id), value, 0, 1, 1),

@@ -54,12 +54,13 @@ export type Reference = { at: number; length: number; id: string };
 export function parseFormula(
   source: string,
   symbols: Coordinates,
+  condition?: boolean,
 ): { expr: CellExpr; references: Reference[] };
 export function parseFormula(
   source: string,
   symbols: string[],
 ): { expr: MetricExpr; references: Reference[] };
-export function parseFormula(source: string, symbols: Coordinates | string[]) {
+export function parseFormula(source: string, symbols: Coordinates | string[], condition = false) {
   const tokens = tokenize(source);
   const references: Reference[] = [];
   let pos = 0,
@@ -172,7 +173,7 @@ export function parseFormula(source: string, symbols: Coordinates | string[]) {
   take('=');
   const result = expression(0);
   if (peek().value) throw new GridError('SYNTAX', peek().at, peek().value);
-  if (result.test) throw new GridError('TYPE', tokens[1].at);
+  if (result.test !== condition) throw new GridError('TYPE', tokens[1].at);
   return { expr: result.expr, references };
 }
 

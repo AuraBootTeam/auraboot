@@ -14,6 +14,67 @@ import java.util.*;
 public final class GridWorkbook {
     private GridWorkbook() {}
 
+    private static void shape(
+            XSSFSheet sheet,
+            int col,
+            int row,
+            double x,
+            double y,
+            double width,
+            double height,
+            String color,
+            int type) {
+        if (width <= 0) return;
+        var anchor =
+                new XSSFClientAnchor(
+                        (int) (x * 36000),
+                        (int) (y * 36000),
+                        (int) ((x + width) * 36000),
+                        (int) ((y + height) * 36000),
+                        col,
+                        row,
+                        col,
+                        row);
+        var shape = sheet.createDrawingPatriarch().createSimpleShape(anchor);
+        shape.setShapeType(type);
+        shape.setNoFill(false);
+        var rgb = Color.decode(color);
+        shape.setFillColor(rgb.getRed(), rgb.getGreen(), rgb.getBlue());
+        shape.setLineStyle(-1);
+    }
+
+    private static void marks(XSSFSheet sheet, int row, Box box, double w, double h) {
+        var m = box.ink().marks();
+        if (m == null) return;
+        if (m.bar() != null)
+            shape(
+                    sheet,
+                    box.x(),
+                    row,
+                    .5 + (w - 1) * m.start(),
+                    h - 1.55,
+                    (w - 1) * (m.end() - m.start()),
+                    1.2,
+                    m.bar(),
+                    ShapeTypes.RECT);
+        if (m.icon() != null)
+            shape(
+                    sheet,
+                    box.x(),
+                    row,
+                    .6,
+                    h / 2 - 1.4,
+                    2.8,
+                    2.8,
+                    m.tint(),
+                    switch (m.icon()) {
+                        case "up" -> ShapeTypes.UP_ARROW;
+                        case "down" -> ShapeTypes.DOWN_ARROW;
+                        case "flat" -> ShapeTypes.RIGHT_ARROW;
+                        default -> ShapeTypes.ELLIPSE;
+                    });
+    }
+
     private record Style(
             String align, String format, boolean bold, double size, String fill, String color) {}
 
@@ -118,6 +179,14 @@ public final class GridWorkbook {
                         }
                         var cell = row.createCell(box.x());
                         var ink = box.ink();
+                        if (ink.marks() != null) {
+                            double width = 0, height = 0;
+                            for (int j = 0; j < box.colspan(); j++)
+                                width += page.widths().get(box.x() + j);
+                            for (int j = 0; j < box.rowspan(); j++)
+                                height += page.lines().get(i + j).height();
+                            marks(sheet, i, box, width, height);
+                        }
                         var key =
                                 new Style(
                                         ink.align(),
