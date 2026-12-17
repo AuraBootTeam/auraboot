@@ -1,3 +1,5 @@
+import { ProfessionalPanel } from './ProfessionalPanel';
+import { link, cycleReference, candidates, type Side } from './professional';
 import { DataModel, DetailBinding } from '../DataModel';
 import { localTrial, type Snapshot } from './localTrial';
 import { formatDecimal } from '../CalendarPreview';
@@ -66,7 +68,26 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
     r: Math.min(d.layout.rows.length - 1, p.r),
     c: Math.min(d.layout.columns.length - 1, p.c),
   });
+  const [pick, setPick] = useState<Side>();
+  const targets = pick ? new Set(candidates(grid, idx, p, pick).map((c) => c.id)) : undefined;
+  function insert(text: string, back = 0) {
+    const formula = value.startsWith('=') ? value : '=';
+    const at = formula === '=' ? 1 : (input.current?.selectionStart ?? formula.length);
+    const end = formula === '=' ? 1 : (input.current?.selectionEnd ?? at);
+    const cursor = at + text.length - back;
+    focusBar(formula.slice(0, at) + text + formula.slice(end));
+    requestAnimationFrame(() => input.current?.setSelectionRange(cursor, cursor));
+  }
+  function lock() {
+    if (!value.startsWith('=')) return;
+    const result = cycleReference(value, input.current?.selectionStart ?? value.length);
+    if (result) {
+      focusBar(result.text);
+      requestAnimationFrame(() => input.current?.setSelectionRange(result.at, result.at));
+    }
+  }
   function reset() {
+    setPick(undefined);
     setDraft(undefined);
     setError(undefined);
   }
@@ -93,6 +114,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
     }
   }
   function undo(forward = false) {
+    setPick(undefined);
     const target = (forward ? future : past).at(-1);
     if (!target || busy) return;
     history(forward ? [...past, doc] : past.slice(0, -1));
@@ -159,10 +181,20 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
   }
   function choose(q: Point, extend = false) {
     if (!idx.contains(q)) return;
-    if (editing && value.startsWith('=') && !extend) {
+    if (pick && !editing) {
+      const id = idx.get(q)?.id;
+      if (!id || !targets?.has(id)) {
+        setError(new GridError('PARENT'));
+        return;
+      }
+      run((d) => link(d.layout, p, pick, { mode: 'explicit', cell: id }));
+      return;
+    }
+    if (editing && value.startsWith('=')) {
       const at = input.current?.selectionStart ?? value.length;
       const end = input.current?.selectionEnd ?? at;
-      const next = value.slice(0, at) + address(q);
+      const before = value.slice(0, at);
+      const next = before + (extend && /[A-Za-z]\$?\d+$/.test(before) ? ':' : '') + address(q);
       focusBar(next + value.slice(end));
       requestAnimationFrame(() => input.current?.setSelectionRange(next.length, next.length));
       return;
@@ -208,6 +240,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
     if (focusId && grid.cells.some((c) => c.id === focusId)) select(selection(idx.point(focusId)));
   }, [focusId, idx, grid]);
   const errors: Record<string, string> = {
+    AXIS: t('行列扩展路径不能重复使用同一字段', 'Choose different expansion fields'),
     BOUNDS: t('操作超出表格范围', 'Outside the grid'),
     EMPTY: t('请先填写引用的单元格', 'Fill the referenced cell first'),
     REF: t('操作会删除现有引用', 'Would remove an existing reference'),
@@ -347,6 +380,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
           placeholder={t('输入值或以 = 开始公式', 'Enter a value or start a formula with =')}
           value={value}
           onChange={(e) => {
+            setPick(undefined);
             setDraft(e.target.value);
             setError(undefined);
           }}
@@ -358,6 +392,11 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || composing.current) return;
+            if (e.key === 'F4') {
+              e.preventDefault();
+              lock();
+              return;
+            }
             if (e.key === 'Enter') {
               e.preventDefault();
               if (commit()) table.current?.focus();
@@ -385,6 +424,9 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
           <X size={16} />
         </button>
       </div>
+      <ProfessionalPanel
+        {...{ doc, idx, p, run, choose, pick, setPick, editing, value, insert, lock }}
+      />
       {cell?.content.kind === 'formula' && !editing && output && (
         <div
           className="flex items-center gap-3 border-b bg-blue-50 px-4 py-2 text-sm"
@@ -447,6 +489,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
                 className="flex items-center rounded border border-blue-100 bg-blue-50 px-2 py-1 text-xs text-blue-900 hover:border-blue-600"
               >
                 <GripVertical size={12} />
+                {b.content.kind === 'measure' && <span className="text-xs text-blue-600">∑</span>}
                 {b.label}
               </button>
             ))}
@@ -561,7 +604,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
                           onPointerDown={(e) => {
                             if (e.button !== 0 || busy) return;
                             e.preventDefault();
-                            drag.current = !editing;
+                            drag.current = !editing && !pick;
                             choose(q, e.shiftKey);
                           }}
                           onPointerEnter={(e) => {
@@ -587,13 +630,23 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
                             fontSize: style?.fontPt ? style.fontPt + 'pt' : undefined,
                             textAlign: style?.align,
                             borderColor: style?.border === 'all' ? '#64748b' : undefined,
-                            boxShadow: current
-                              ? 'inset 0 0 0 2px #2563eb'
-                              : ref
-                                ? 'inset 0 0 0 2px #059669'
-                                : marked
-                                  ? 'inset 0 0 0 1px #93c5fd'
-                                  : undefined,
+                            borderBottom: grid.rows[q.r].breakAfter
+                              ? '2px dashed #e87936'
+                              : q.r + 1 === grid.repeatHeaderRows
+                                ? '2px solid #94a3b8'
+                                : undefined,
+                            boxShadow:
+                              item && targets?.has(item.id)
+                                ? pick === 'left'
+                                  ? 'inset 0 0 0 3px #0d9488'
+                                  : 'inset 0 0 0 3px #7c3aed'
+                                : current
+                                  ? 'inset 0 0 0 2px #2563eb'
+                                  : ref
+                                    ? 'inset 0 0 0 2px #059669'
+                                    : marked
+                                      ? 'inset 0 0 0 1px #93c5fd'
+                                      : undefined,
                           }}
                         >
                           <div className={style?.wrap ? 'break-words' : 'truncate'}>

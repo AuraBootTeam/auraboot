@@ -1,3 +1,4 @@
+import { candidates, link } from './professional';
 import { StructurePanel } from './StructurePanel';
 import type { Cell, CellGridReport, Content, Parent, Measure } from '../report';
 import { address, Coordinates, type Point } from './coordinates';
@@ -202,21 +203,7 @@ export function GridProperties({ doc, p, idx, run }: Props) {
           )}
           {(['left', 'top'] as const).map((side) => {
             const parent = cell.scope[side];
-            const choices = grid.cells
-              .filter((c) => {
-                const q = idx.point(c.id),
-                  n = c.content;
-                return side === 'left'
-                  ? p.r === q.r && q.c < p.c && n.kind === 'dimension' && n.expand === 'down'
-                  : p.c === q.c &&
-                      q.r < p.r &&
-                      (n.kind === 'axisMember' || (n.kind === 'dimension' && n.expand === 'right'));
-              })
-              .sort((a, b) =>
-                side === 'left'
-                  ? idx.point(b.id).c - idx.point(a.id).c
-                  : idx.point(b.id).r - idx.point(a.id).r,
-              );
+            const choices = candidates(grid, idx, p, side);
             const nearest = choices[0];
             return (
               <label className="grid gap-1" key={side}>
@@ -230,9 +217,7 @@ export function GridProperties({ doc, p, idx, run }: Props) {
                       v === 'none' || v === 'auto'
                         ? { mode: v }
                         : { mode: 'explicit', cell: v.slice(3) };
-                    update((c) => {
-                      c.scope[side] = next;
-                    });
+                    run((d) => link(d.layout, p, side, next));
                   }}
                 >
                   <option value="auto">
