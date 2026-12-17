@@ -46,6 +46,7 @@ final class DatasetReducer {
     static final class Bucket {
         final List<JsonNode> measures;
         final Map<String, State> states = new LinkedHashMap<>();
+        final Map<String, SharedRow.Part> parts = new HashMap<>();
         long rows;
         Map<String, BigDecimal> exact;
 
@@ -64,6 +65,13 @@ final class DatasetReducer {
                             case "countRows" -> 1;
                             default -> row.get(m.path("field").asText());
                         };
+                if (row instanceof SharedRow shared && "sum".equals(operation(m))) {
+                    var part = shared.parts.get(m.path("field").asText());
+                    if (part != null) {
+                        parts.computeIfAbsent(id, k -> new SharedRow.Part(part.op)).merge(part);
+                        continue;
+                    }
+                }
                 states.get(id).add(value, operation(m));
             }
         }
@@ -79,7 +87,11 @@ final class DatasetReducer {
             var out = new LinkedHashMap<String, BigDecimal>();
             for (var m : measures) {
                 String id = m.path("id").asText();
-                out.put(id, states.get(id).result(operation(m)));
+                out.put(
+                        id,
+                        parts.containsKey(id)
+                                ? parts.get(id).value()
+                                : states.get(id).result(operation(m)));
             }
             return out;
         }

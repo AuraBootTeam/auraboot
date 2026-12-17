@@ -37,7 +37,7 @@ class SharedDatasetsTest {
 
     @Test
     void computesQualityBeforeJoining() {
-        assertEquals(new Quality("sales", 3, 1, 1, 1, 1), check(false, false));
+        assertEquals(new Quality("sales", 3, 1, 1, 1, 1, "1:N"), check(false, false));
         assertTrue(issues.isEmpty());
     }
 
@@ -118,5 +118,25 @@ class SharedDatasetsTest {
                                     () -> validate(new Recipe(doc, List.of())))
                             .getMessage());
         }
+    }
+
+    @Test
+    void ordersReversedEdgesAndRejectsCyclesOrTwoParents() throws Exception {
+        var doc =
+                json.readTree(
+                        """
+                        {"datasets":[{"id":"a"},{"id":"b"},{"id":"c"}]}
+                        """);
+        var b = new Join("b", keys, false, false, true, "a");
+        var c = new Join("c", keys, false, false, true, "b");
+        assertEquals(List.of(b, c), order(new Recipe(doc, List.of(c, b))));
+        assertThrows(RunProtocol.Problem.class, () -> order(new Recipe(doc, List.of(b, b))));
+        assertThrows(
+                RunProtocol.Problem.class,
+                () ->
+                        order(
+                                new Recipe(
+                                        doc,
+                                        List.of(c, new Join("b", keys, false, false, true, "c")))));
     }
 }

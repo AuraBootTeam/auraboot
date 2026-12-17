@@ -4,7 +4,7 @@ import { buttonClass as btn, inputClass as input, useLabel } from './grid/GridSe
 import { RuntimePanel } from './grid/RuntimePanel';
 import { Sheet, type Plan } from './grid/PaperPanel';
 import { ParameterFields, type Params } from './grid/TrialPanel';
-import { makeBlock, series } from './blockCommands';
+import { makeBlock, series, tableColumn } from './blockCommands';
 import { uid } from './grid/commands';
 import type { Block, BlockReport, Measure } from './report';
 
@@ -372,11 +372,7 @@ function Inspector({
             set({
               ...b,
               columns: a.map(
-                (field) =>
-                  b.columns.find((c) => c.field === field) ?? {
-                    field,
-                    label: ds!.fields.find((f) => f.id === field)!.label,
-                  },
+                (field) => b.columns.find((c) => c.field === field) ?? tableColumn(ds!, field),
               ),
             }),
         )}

@@ -61,7 +61,7 @@ public class DatasetReader {
         var proof = batch == null ? null : catalogBatches.proof();
         Consumer<Map<String, Object>> projected =
                 raw -> {
-                    Map<String, Object> row = new LinkedHashMap<>();
+                    Map<String, Object> row = SharedRow.projection(raw);
                     for (var f : ds.path("fields")) {
                         String id = f.path("id").asText();
                         check(raw.containsKey(id), "FIELD_UNAVAILABLE");
@@ -327,7 +327,8 @@ public class DatasetReader {
         var rows = aggregates.execute(q).getRows();
         check(rows.size() < GROUP_CAP && rows.size() <= budget, "INCOMPLETE_AGGREGATE");
         for (var raw : rows) {
-            Map<String, Object> row = new LinkedHashMap<>();
+            var row = new SharedRow();
+            row.requiresExactLevel = needsLevels;
             for (var key : grain) {
                 check(raw.containsKey(key), "SEMANTIC_DIMENSION");
                 row.put(key, typed(raw.get(key), types.get(key)));

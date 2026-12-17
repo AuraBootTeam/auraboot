@@ -1,5 +1,9 @@
+import { ModelCanvas, Calculations } from './ModelCanvas';
 import { useEffect, useState } from 'react';
 import {
+  allowed,
+  parentOf,
+  type Point,
   api,
   attach,
   current,
@@ -112,8 +116,46 @@ export function DatasetStudio() {
       list(await request<Revision[]>(api));
     });
   }
+  const [drop, setDrop] = useState<{ code: string; p: Point }>();
+  const [live, diagnose] = useState('');
+  const pending = t('正在检查关联质量…', 'Checking relationships…');
+  const incomplete = t(
+    '请补全同类型关联键和明细汇总',
+    'Complete matching keys and detail measures',
+  );
+  const invalid = t(
+    '检查失败，核对粒度、字段及指标后重试',
+    'Check grain, fields and measures before retrying',
+  );
+  useEffect(() => {
+    diagnose('');
+    if (!recipe || source || busy || result) return;
+    if (!ready(recipe)) {
+      diagnose(incomplete);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      diagnose(pending);
+      void inspect(recipe).then(
+        (value) => {
+          if (active) preview(value);
+        },
+        () => {
+          if (active) diagnose(invalid);
+        },
+      );
+    }, 550);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [recipe, source, busy, result, pending, incomplete, invalid]);
   const add: Add = (ds, metrics) => {
-    change(attach(recipe, ds, metrics, title.trim()));
+    const next = attach(recipe, ds, metrics, title.trim());
+    if (source === 'model' && drop) next.positions = { ...recipe?.positions, [ds.id]: drop.p };
+    change(next);
+    setDrop(undefined);
     open(undefined);
   };
   const canSave = labelId.test(code) && !!title.trim() && !!recipe && !source;
@@ -265,14 +307,36 @@ export function DatasetStudio() {
                     disabled={
                       !title.trim() || !labelId.test(code) || (doc?.datasets.length ?? 0) >= 8
                     }
-                    onClick={() => open(k)}
+                    onClick={() => {
+                      setDrop(undefined);
+                      open(k);
+                    }}
                   >
                     {modes[k]}
                   </button>
                 ))}
               </div>
+              <ModelCanvas
+                recipe={recipe}
+                result={result}
+                change={change}
+                enabled={
+                  !!title.trim() && labelId.test(code) && !source && (doc?.datasets.length ?? 0) < 8
+                }
+                pick={(code, p) => {
+                  setDrop({ code, p });
+                  open('model');
+                }}
+              />
+              {live && (
+                <p aria-live="polite" className="text-xs text-blue-700">
+                  {live}
+                </p>
+              )}
               {source === 'model' ? (
                 <ModelSetup
+                  key={drop?.code}
+                  initialModel={drop?.code}
                   datasetIds={doc?.datasets.map((x) => x.id) ?? []}
                   create={(grid) => add({ ...grid.datasets[0], id: grid.title }, [])}
                   cancel={() => open(undefined)}
@@ -291,7 +355,11 @@ export function DatasetStudio() {
             </section>
             {recipe &&
               recipe.document.datasets.map((ds, i) => (
-                <article key={ds.id} className="space-y-3 rounded-xl border bg-white p-4">
+                <article
+                  id={'mapping-' + ds.id}
+                  key={ds.id}
+                  className="space-y-3 rounded-xl border bg-white p-4"
+                >
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="rounded bg-blue-50 px-2 py-1 text-blue-800">
                       {i ? t('明细', 'Detail') : t('主表', 'Master')}
@@ -304,7 +372,8 @@ export function DatasetStudio() {
                           ? ds.source.queryCode
                           : ds.source.kind}
                     </span>
-                    {!i && recipe.document.datasets.length > 1 ? null : (
+                    {(!i && recipe.document.datasets.length > 1) ||
+                    recipe.joins.some((j) => j.parent === ds.id) ? null : (
                       <button
                         className={btn}
                         onClick={() =>
@@ -312,6 +381,21 @@ export function DatasetStudio() {
                             !i
                               ? undefined
                               : {
+                                  ...recipe,
+                                  positions: Object.fromEntries(
+                                    Object.entries(recipe.positions ?? {}).filter(
+                                      ([id]) => id !== ds.id,
+                                    ),
+                                  ),
+                                  distincts: recipe.distincts?.filter((x) => x.dataset !== ds.id),
+                                  ratios: recipe.ratios?.filter(
+                                    (x) =>
+                                      !recipe.document.measures.some(
+                                        (m) =>
+                                          m.dataset === ds.id &&
+                                          [x.numerator, x.denominator].includes(m.id),
+                                      ),
+                                  ),
                                   document: {
                                     ...recipe.document,
                                     datasets: recipe.document.datasets.filter((x) => x !== ds),
@@ -333,6 +417,40 @@ export function DatasetStudio() {
                       <span className="rounded border px-2 py-1 text-xs" key={f.id}>
                         {ds.grain.includes(f.id) ? '◆ ' : ''}
                         {f.label} · {f.type}
+                        {!ds.grain.includes(f.id) && ds.source.kind === 'model' && (
+                          <label className="ml-2 text-slate-600">
+                            <input
+                              type="checkbox"
+                              checked={!f.nullable}
+                              disabled={recipe.joins.some((j) =>
+                                j.keys.some(
+                                  (k) =>
+                                    (j.dataset === ds.id && k.detail === f.id) ||
+                                    (parentOf(recipe, j).id === ds.id && k.master === f.id),
+                                ),
+                              )}
+                              onChange={() =>
+                                change({
+                                  ...recipe,
+                                  document: {
+                                    ...recipe.document,
+                                    datasets: recipe.document.datasets.map((d) =>
+                                      d === ds
+                                        ? {
+                                            ...d,
+                                            fields: d.fields.map((x) =>
+                                              x === f ? { ...x, nullable: !x.nullable } : x,
+                                            ),
+                                          }
+                                        : d,
+                                    ),
+                                  },
+                                })
+                              }
+                            />{' '}
+                            {t('非空', 'Required')}
+                          </label>
+                        )}
                       </span>
                     ))}
                   </div>
@@ -369,6 +487,7 @@ export function DatasetStudio() {
                     ))}
                 </article>
               ))}
+            {recipe && <Calculations recipe={recipe} change={change} />}
             {result && <Results result={result} />}
           </section>
           <aside className="space-y-3 rounded-xl border bg-white p-3">
@@ -455,7 +574,7 @@ function JoinPanel({
           ? 'sum'
           : 'countRows',
   );
-  const master = recipe.document.datasets[0];
+  const master = parentOf(recipe, join);
   const update = (patch: Partial<Join>) =>
     change({ ...recipe, joins: recipe.joins.map((j) => (j === join ? { ...j, ...patch } : j)) });
   const outputs = recipe.document.measures.filter((m) => m.dataset === ds.id);
@@ -464,6 +583,28 @@ function JoinPanel({
     outputs.find((m) => m.id === target) ?? (target === undefined ? outputs[0] : undefined);
   return (
     <div className="space-y-2 border-t pt-3">
+      <label>
+        {t('上游模型', 'Parent source')}{' '}
+        <select
+          className={input}
+          value={master.id}
+          onChange={(e) => {
+            const parent = recipe.document.datasets.find((d) => d.id === e.target.value)!;
+            update({
+              parent: parent.id,
+              keys: parent.grain.map((id) => ({ master: id, detail: '' })),
+            });
+          }}
+        >
+          {recipe.document.datasets
+            .filter((d) => allowed(recipe, d.id, ds.id))
+            .map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.id}
+              </option>
+            ))}
+        </select>
+      </label>
       {join.keys.map((k, i) => (
         <div key={i} className="flex flex-wrap items-center gap-2">
           <select
@@ -519,13 +660,16 @@ function JoinPanel({
       ))}
       <button
         className={btn}
-        disabled={join.keys.length >= master.grain.length}
+        disabled={join.keys.length >= master.fields.filter((f) => !f.nullable).length}
         onClick={() =>
           update({
             keys: [
               ...join.keys,
               {
-                master: master.grain.find((id) => !join.keys.some((k) => k.master === id))!,
+                master: master.fields
+                  .filter((f) => !f.nullable)
+                  .map((f) => f.id)
+                  .find((id) => !join.keys.some((k) => k.master === id))!,
                 detail: '',
               },
             ],
@@ -662,10 +806,36 @@ function Results({ result: r }: { result: Inspection }) {
             .join(' · ')}
         </p>
       )}
+      <div data-testid="execution-plan" className="space-y-2">
+        <h3 className="font-semibold">{t('执行计划', 'Execution plan')}</h3>
+        {r.plan?.map((step, i) => (
+          <div
+            key={step.dataset}
+            className="flex flex-wrap items-center gap-3 rounded-lg border border-blue-100 p-3"
+          >
+            <span className="rounded bg-blue-50 px-2 text-blue-800">
+              {i + 1} ·{' '}
+              {i ? t('哈希匹配与归组', 'Hash match and group') : t('主表扫描', 'Root scan')}
+            </span>
+            <strong>
+              {step.parent && step.parent + ' → '}
+              {step.dataset}
+            </strong>
+            <span>{step.keys.map((k) => k.master + ' = ' + k.detail).join(' + ')}</span>
+            <span className="ml-auto">
+              {step.input} {t('行', 'rows')} → {step.linked} {t('归属', 'linked')} → {step.groups}{' '}
+              {t('组', 'groups')}
+            </span>
+            <small className="w-full text-slate-600">
+              {step.outputs.map((id) => r.fields.find((f) => f.id === id)?.label ?? id).join(' · ')}
+            </small>
+          </div>
+        ))}
+      </div>
       {r.quality.map((q) => (
         <div key={q.dataset} className="rounded bg-slate-50 p-3">
-          {q.dataset} · {t('明细', 'Details')} {q.rows}　{t('匹配', 'Matched')} {q.matched}　
-          {t('缺失', 'Missing')} {q.missing}　{t('孤立', 'Orphans')} {q.orphans}　
+          {q.dataset} · {q.cardinality} · {t('明细', 'Details')} {q.rows}　{t('匹配', 'Matched')}{' '}
+          {q.matched}　{t('缺失', 'Missing')} {q.missing}　{t('孤立', 'Orphans')} {q.orphans}　
           {t('重复键', 'Duplicates')} {q.duplicateKeys}
         </div>
       ))}

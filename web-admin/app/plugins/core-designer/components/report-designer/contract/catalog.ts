@@ -3,8 +3,16 @@ import { newBlockReport } from './blockCommands';
 import { request } from '../services/reportDesignerService';
 import type { BlockReport, Dataset, Measure, Field, ReportDocument } from './report';
 export const api = '/api/report-datasets';
-export type Recipe = { document: BlockReport; joins: Join[] };
+export type Recipe = {
+  document: BlockReport;
+  joins: Join[];
+  positions?: Record<string, Point>;
+  ratios?: { id: string; label: string; numerator: string; denominator: string }[];
+  distincts?: { id: string; label: string; dataset: string; field: string }[];
+};
+export type Point = { x: number; y: number };
 export type Join = {
+  parent?: string;
   dataset: string;
   keys: { master: string; detail: string }[];
   unique: boolean;
@@ -24,7 +32,17 @@ export type Inspection = {
   fields: Field[];
   grain: string[];
   count: number;
+  plan?: {
+    parent?: string;
+    dataset: string;
+    input: number;
+    linked: number;
+    groups: number;
+    outputs: string[];
+    keys: Join['keys'];
+  }[];
   quality: {
+    cardinality?: string;
     dataset: string;
     rows: number;
     matched: number;
@@ -70,10 +88,12 @@ export function attach(
   const doc = recipe.document;
   const master = doc.datasets[0];
   return {
+    ...recipe,
     document: { ...doc, datasets: [...doc.datasets, ds], measures: [...doc.measures, ...metrics] },
     joins: [
       ...recipe.joins,
       {
+        parent: master.id,
         dataset: ds.id,
         unique: false,
         rejectOrphans: true,
@@ -84,27 +104,38 @@ export function attach(
   };
 }
 export function ready(recipe: Recipe) {
-  return recipe.joins.every((j) => {
-    const ds = recipe.document.datasets.find((d) => d.id === j.dataset)!;
-    return (
-      j.keys.length > 0 &&
-      j.keys.every(
-        (k) =>
-          k.master &&
-          k.detail &&
-          ds.fields.some(
-            (f) =>
-              !f.nullable &&
-              f.id === k.detail &&
-              f.type === recipe.document.datasets[0].fields.find((x) => x.id === k.master)?.type,
-          ),
-      ) &&
-      ['master', 'detail'].every(
-        (k) => new Set(j.keys.map((pair) => pair[k as 'master' | 'detail'])).size === j.keys.length,
-      ) &&
-      recipe.document.measures.some((m) => m.dataset === ds.id)
-    );
-  });
+  return (
+    recipe.joins.length === recipe.document.datasets.length - 1 &&
+    recipe.joins.every((j) => {
+      const ds = recipe.document.datasets.find((d) => d.id === j.dataset)!;
+      const source = parentOf(recipe, j);
+      return (
+        ds &&
+        source &&
+        allowed(recipe, source.id, ds.id) &&
+        j.keys.length > 0 &&
+        j.keys.every(
+          (k) =>
+            k.master &&
+            k.detail &&
+            ds.fields.some(
+              (f) =>
+                !f.nullable &&
+                source.fields.some((x) => x.id === k.master && !x.nullable) &&
+                f.id === k.detail &&
+                f.type === source.fields.find((x) => x.id === k.master)?.type,
+            ),
+        ) &&
+        ['master', 'detail'].every(
+          (k) =>
+            new Set(j.keys.map((pair) => pair[k as 'master' | 'detail'])).size === j.keys.length,
+        ) &&
+        (recipe.document.measures.some((m) => m.dataset === ds.id) ||
+          recipe.joins.some((e) => e.parent === ds.id) ||
+          recipe.distincts?.some((d) => d.dataset === ds.id) === true)
+      );
+    })
+  );
 }
 export function shared(v: Revision, result: Inspection, id = 'main'): Dataset {
   return {
@@ -148,4 +179,68 @@ export function compatible(ds: Dataset, next: Inspection) {
       ),
     )
   );
+}
+
+export function parentOf(r: Recipe, j: Join) {
+  return r.document.datasets.find((d) => d.id === (j.parent ?? r.document.datasets[0].id))!;
+}
+export function allowed(r: Recipe, parent: string, child: string) {
+  const root = r.document.datasets[0].id;
+  if (child === root || !r.document.datasets.some((d) => d.id === parent)) return false;
+  const seen = new Set([child]);
+  while (parent !== root) {
+    if (seen.has(parent)) return false;
+    seen.add(parent);
+    parent = r.joins.find((j) => j.dataset === parent)?.parent ?? root;
+  }
+  return true;
+}
+export function connect(r: Recipe, parent: string, child: string, master: string, detail: string) {
+  const from = r.document.datasets
+    .find((d) => d.id === parent)
+    ?.fields.find((f) => f.id === master);
+  const to = r.document.datasets.find((d) => d.id === child)?.fields.find((f) => f.id === detail);
+  if (
+    !allowed(r, parent, child) ||
+    !from ||
+    !to ||
+    from.nullable ||
+    to.nullable ||
+    from.type !== to.type
+  )
+    return;
+  return {
+    ...r,
+    joins: r.joins.map((j) =>
+      j.dataset === child
+        ? {
+            ...j,
+            parent,
+            keys: [
+              ...(parentOf(r, j).id === parent
+                ? j.keys.filter((k) => k.detail && k.master !== master && k.detail !== detail)
+                : []),
+              { master, detail },
+            ],
+          }
+        : j,
+    ),
+  };
+}
+export function arrange(r: Recipe) {
+  const lanes = new Map<number, number>();
+  const positions: Record<string, Point> = {};
+  for (const d of r.document.datasets) {
+    let depth = 0,
+      edge = r.joins.find((j) => j.dataset === d.id);
+    while (edge && depth < 8) {
+      depth++;
+      const p = parentOf(r, edge);
+      edge = r.joins.find((j) => j.dataset === p.id);
+    }
+    const y = lanes.get(depth) ?? 24;
+    positions[d.id] = { x: 20 + depth * 270, y };
+    lanes.set(depth, y + 226);
+  }
+  return positions;
 }

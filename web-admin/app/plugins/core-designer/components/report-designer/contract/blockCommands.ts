@@ -1,5 +1,5 @@
 import { uid } from './grid/commands';
-import type { Block, BlockReport, CellGridReport, Dataset, Series } from './report';
+import type { Block, BlockReport, CellGridReport, Dataset, Series, Column } from './report';
 export function series(measure: string, i: number): Series {
   return {
     measure,
@@ -7,6 +7,14 @@ export function series(measure: string, i: number): Series {
     axis: 'left',
     color: ['#2563EB', '#0D9488', '#D97706', '#9333EA'][i % 4],
   };
+}
+// Keep the raw value for calculations. Constrain only the printed representation.
+export function tableColumn(ds: Dataset, field: string): Column {
+  const f = ds.fields.find((x) => x.id === field)!;
+  const column = { field, label: f.label };
+  return ds.source.kind === 'shared' && f.type === 'decimal'
+    ? { ...column, format: { kind: 'number', scale: 2 } }
+    : column;
 }
 export function makeBlock(
   doc: BlockReport,
@@ -35,7 +43,7 @@ export function makeBlock(
       return {
         ...table,
         kind,
-        columns: ds.fields.slice(0, 8).map(({ id: field, label }) => ({ field, label })),
+        columns: ds.fields.slice(0, 8).map((f) => tableColumn(ds, f.id)),
         totals: measures.slice(0, 3),
       };
     case 'chart':

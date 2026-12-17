@@ -2387,3 +2387,138 @@ test('DS03 independent dataset revisions enforce author permissions, quality gat
   const rows = (await (await request.get(catalogApi + '?code=' + code)).json()).data;
   expect(rows).toHaveLength(1);
 });
+
+test('DS04 drag models, connect two hops, inspect cardinality and recompute ratios in both report modes', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1640, height: 1350 });
+  const code = id();
+  for (const customer of ['A', 'B'])
+    await post(request, '/api/dynamic/e2et_customer/create', {
+      e2et_cust_code: code + customer,
+      e2et_cust_name: code,
+      e2et_cust_region: 'north',
+    });
+  for (const [index, customer] of ['A', 'A', 'B'].entries()) {
+    for (const paid of [false, true])
+      await post(request, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: code + (paid ? 'paid' : 'sale'),
+        e2et_order_remark: paid ? code + index : code + customer,
+        e2et_order_desc: code + index,
+        e2et_order_amount: (paid ? [1, 5, 44] : [10, 20, 70])[index],
+        e2et_order_type: 'normal',
+        e2et_order_status: 'draft',
+        e2et_order_urgent: false,
+      });
+  }
+  await studio(page, code);
+  const board = page.getByTestId('model-board');
+  await page.getByLabel(/搜索模型|Find models/).fill('e2et_customer');
+  await page
+    .getByTestId('palette-e2et_customer')
+    .dragTo(board, { targetPosition: { x: 110, y: 80 } });
+  await expect(page.getByLabel(/业务模型|Business model/)).toHaveValue('e2et_customer');
+  await page.getByLabel(/数据集编码|Dataset code/).fill('buyers');
+  for (const name of ['e2et_cust_code', 'e2et_cust_name']) {
+    const box = page.locator('input[type=checkbox][value="' + name + '"]');
+    await box.check();
+    if (name === 'e2et_cust_code') await box.locator('../..').getByRole('checkbox').last().check();
+  }
+  await page.getByLabel(/筛选字段|Filter field/).selectOption('e2et_cust_name');
+  await page.getByLabel(/等于|Equals/).fill(code);
+  await command(page, /添加数据集|Add dataset/).click();
+  const first = page.getByTestId('node-buyers');
+  const before = await first.boundingBox();
+  await first
+    .getByRole('button')
+    .first()
+    .dragTo(board, { targetPosition: { x: 125, y: 165 } });
+  expect((await first.boundingBox())!.y).toBeGreaterThan(before!.y + 35);
+  const fields = ['e2et_order_title', 'e2et_order_remark', 'e2et_order_amount'];
+  await project(
+    page,
+    'orders',
+    'e2et_order',
+    [...fields, 'e2et_order_desc'],
+    ['e2et_order_remark', 'e2et_order_desc'],
+    'e2et_order_title',
+    code + 'sale',
+  );
+  await page
+    .getByTestId('port-buyers-e2et_cust_code')
+    .dragTo(page.getByTestId('port-orders-e2et_order_remark'));
+  await command(page, /设置汇总|Set aggregate/).click();
+  await project(
+    page,
+    'paid',
+    'e2et_order',
+    fields,
+    ['e2et_order_remark'],
+    'e2et_order_title',
+    code + 'paid',
+  );
+  await page
+    .getByTestId('port-orders-e2et_order_desc')
+    .dragTo(page.getByTestId('port-paid-e2et_order_remark'));
+  await command(page, /设置汇总|Set aggregate/)
+    .last()
+    .click();
+  await command(page, /自动布局|Arrange/).click();
+  await expect(page.getByTestId('execution-plan')).toContainText('orders → paid', {
+    timeout: 15000,
+  });
+  await expect(board).toContainText('1:N');
+  await expect(board).toContainText('1:1');
+  await page.getByTestId('port-paid-e2et_order_remark').click();
+  await page.getByTestId('port-orders-e2et_order_desc').click();
+  await expect(page.getByTestId('model-canvas')).toContainText(/无法连接|Choose matching/);
+  await command(page, /自动布局|Arrange/).click();
+  await page.getByLabel(/指标名称|Measure name/).fill('PaidShare');
+  await page.getByLabel(/分子|Numerator/).selectOption({ index: 2 });
+  await page.getByLabel(/分母|Denominator/).selectOption({ index: 1 });
+  await command(page, /添加计算|Add calculation/).click();
+  await page.getByLabel(/计算方式|Calculation/).selectOption('distinct');
+  await page.getByLabel(/指标名称|Measure name/).fill('Titles');
+  await page.getByLabel(/去重字段|Distinct field/).selectOption('orders.e2et_order_title');
+  await command(page, /添加计算|Add calculation/).click();
+  const result = await quality(page);
+  expect(result.count).toBe(2);
+  expect(result.plan.map((s: { dataset: string }) => s.dataset)).toEqual([
+    'buyers',
+    'orders',
+    'paid',
+  ]);
+  const ratio = result.fields.find((f: { label: string }) => f.label === 'PaidShare').id;
+  expect(
+    result.sample.find((r: Record<string, string>) => r.e2et_cust_code === code + 'A')[ratio],
+  ).toBeCloseTo(0.2);
+  await page.getByTestId('model-canvas').screenshot({ path: test.info().outputPath('canvas.png') });
+  await page.getByTestId('quality').screenshot({ path: test.info().outputPath('plan.png') });
+  await publishData(page, 1);
+  const saved = (await (await request.get(catalogApi + '/' + code + '/1')).json()).data;
+  expect(saved.positions.paid.x).toBeGreaterThan(saved.positions.orders.x);
+  const cycle = {
+    ...saved,
+    joins: saved.joins.map((j: { dataset: string }) =>
+      j.dataset === 'orders' ? { ...j, parent: 'paid' } : j,
+    ),
+  };
+  expect((await request.post(catalogApi + '/preflight', { data: cycle })).status()).toBe(422);
+  for (const grid of [false, true]) {
+    const pid = await consumeData(page, request, code, grid, 1);
+    await expect(page.getByTestId('sealed-preview')).toContainText('0.63');
+    await page
+      .getByTestId('sealed-preview')
+      .screenshot({ path: test.info().outputPath(grid ? 'canvas-grid.png' : 'canvas-block.png') });
+    const doc = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+    const totals = (await post(request, preview(pid), {})).totals;
+    for (const [label, value] of [
+      ['PaidShare', 0.5],
+      ['Titles', 1],
+    ] as const) {
+      const key = doc.measures.find((m: { label: string }) => m.label === label).id;
+      expect(totals[key]).toBe(value);
+    }
+  }
+});

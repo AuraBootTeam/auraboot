@@ -3,6 +3,7 @@ package com.auraboot.framework.bi.report.runtime;
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.dataset.SharedRow;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 
@@ -12,7 +13,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 
@@ -30,9 +30,48 @@ public class SharedDatasets {
             List<Key> keys,
             boolean unique,
             boolean rejectOrphans,
-            boolean fillZero) {}
+            boolean fillZero,
+            String parent) {
+        public Join(
+                String dataset,
+                List<Key> keys,
+                boolean unique,
+                boolean rejectOrphans,
+                boolean fillZero) {
+            this(dataset, keys, unique, rejectOrphans, fillZero, null);
+        }
+    }
 
-    public record Recipe(JsonNode document, List<Join> joins) {}
+    public record Point(int x, int y) {}
+
+    public record Ratio(String id, String label, String numerator, String denominator) {}
+
+    public record Distinct(String id, String label, String dataset, String field) {}
+
+    public record Step(
+            String parent,
+            String dataset,
+            int input,
+            int linked,
+            int groups,
+            List<Key> keys,
+            List<String> outputs) {}
+
+    public record Recipe(
+            JsonNode document,
+            List<Join> joins,
+            Map<String, Point> positions,
+            List<Ratio> ratios,
+            List<Distinct> distincts) {
+        public Recipe(JsonNode doc, List<Join> joins) {
+            this(doc, joins, null, null, null);
+        }
+
+        public Recipe {
+            if (ratios == null) ratios = List.of();
+            if (distincts == null) distincts = List.of();
+        }
+    }
 
     public record Change(
             String code, int expected, String action, Integer restore, Recipe recipe) {}
@@ -47,7 +86,13 @@ public class SharedDatasets {
             Instant created) {}
 
     public record Quality(
-            String dataset, int rows, int matched, int missing, int orphans, int duplicateKeys) {}
+            String dataset,
+            int rows,
+            int matched,
+            int missing,
+            int orphans,
+            int duplicateKeys,
+            String cardinality) {}
 
     public record Check(
             List<JsonNode> fields,
@@ -55,7 +100,8 @@ public class SharedDatasets {
             int count,
             List<Quality> quality,
             List<String> issues,
-            List<Map<String, Object>> sample) {}
+            List<Map<String, Object>> sample,
+            List<Step> plan) {}
 
     private record Result(Check check, List<Map<String, Object>> rows) {}
 
@@ -248,6 +294,21 @@ public class SharedDatasets {
                         && doc.path("title").asText().length() <= 128,
                 422,
                 "DATASET_SHAPE");
+        order(recipe);
+        require(recipe.ratios.size() + recipe.distincts.size() <= 32, 422, "CALC_LIMIT");
+        if (recipe.positions != null)
+            require(
+                    recipe.positions.size() <= 8
+                            && recipe.positions.values().stream()
+                                    .allMatch(
+                                            p ->
+                                                    p != null
+                                                            && p.x >= 0
+                                                            && p.y >= 0
+                                                            && p.x <= 5000
+                                                            && p.y <= 5000),
+                    422,
+                    "POSITION");
         for (var j : recipe.joins()) {
             require(
                     j != null
@@ -313,9 +374,9 @@ public class SharedDatasets {
         for (var k : j.keys())
             require(field(root, k.master()).equals(field(ds, k.detail())), 422, "JOIN_TYPE");
         var keys = new HashSet<List<Object>>();
-        for (var row : master)
-            if (!keys.add(tuple(row, left)) && !issues.contains("MASTER_DUPLICATE"))
-                issues.add("MASTER_DUPLICATE");
+        for (var row : master) keys.add(tuple(row, left));
+        boolean many = keys.size() != master.size();
+        if (many) issues.add("MASTER_DUPLICATE");
         var seen = new HashSet<List<Object>>();
         int orphans = 0, duplicates = 0;
         for (var row : detail) {
@@ -327,7 +388,60 @@ public class SharedDatasets {
         if (j.unique() && duplicates > 0) issues.add(j.dataset() + "/CARDINALITY");
         if (j.rejectOrphans() && orphans > 0) issues.add(j.dataset() + "/ORPHAN_DETAIL");
         return new Quality(
-                j.dataset(), detail.size(), matched, keys.size() - matched, orphans, duplicates);
+                j.dataset(),
+                detail.size(),
+                matched,
+                keys.size() - matched,
+                orphans,
+                duplicates,
+                master.isEmpty() || detail.isEmpty()
+                        ? "?"
+                        : (many ? "N" : "1") + ":" + (duplicates > 0 ? "N" : "1"));
+    }
+
+    static List<Join> order(Recipe recipe) {
+        var sets = recipe.document.path("datasets");
+        String root = sets.get(0).path("id").asText();
+        var ids = new HashSet<String>();
+        sets.forEach(d -> ids.add(d.path("id").asText()));
+        var done = new HashSet<String>();
+        done.add(root);
+        var ordered = new ArrayList<Join>();
+        var pending = new ArrayList<>(recipe.joins);
+        while (!pending.isEmpty()) {
+            int before = pending.size();
+            var it = pending.iterator();
+            while (it.hasNext()) {
+                var edge = it.next();
+                require(edge != null && ids.contains(edge.dataset), 422, "JOIN_SOURCE");
+                if (edge.parent != null && !done.contains(edge.parent)) continue;
+                require(done.add(edge.dataset), 422, "JOIN_PARENT");
+                ordered.add(edge);
+                it.remove();
+            }
+            require(before != pending.size(), 422, "JOIN_CYCLE");
+        }
+        require(done.size() == sets.size(), 422, "JOIN_SOURCE");
+        return ordered;
+    }
+
+    static void output(List<JsonNode> fields, Set<String> names, String id, String label) {
+        require(
+                id != null
+                        && id.matches("[A-Za-z][A-Za-z0-9_]{0,63}")
+                        && names.add(id)
+                        && label != null
+                        && !label.isBlank()
+                        && label.length() <= 128,
+                422,
+                "OUTPUT_COLLISION");
+        fields.add(
+                JsonNodeFactory.instance
+                        .objectNode()
+                        .put("id", id)
+                        .put("label", label)
+                        .put("nullable", true)
+                        .put("type", "decimal"));
     }
 
     private Result evaluate(Recipe recipe) {
@@ -338,7 +452,28 @@ public class SharedDatasets {
         var sets = doc.path("datasets");
         var root = sets.get(0);
         var rows = new ArrayList<Map<String, Object>>();
-        for (var r : facts.rows(root.path("id").asText())) rows.add(new LinkedHashMap<>(r));
+        String main = root.path("id").asText();
+        var owners = new HashMap<String, List<Integer>>();
+        var roots = new ArrayList<Integer>();
+        for (var r : facts.rows(main)) {
+            var row = new SharedRow();
+            row.putAll(r);
+            roots.add(rows.size());
+            rows.add(row);
+        }
+        owners.put(main, roots);
+        var sources = new HashMap<String, JsonNode>();
+        sets.forEach(ds -> sources.put(ds.path("id").asText(), ds));
+        var plan = new ArrayList<Step>();
+        plan.add(
+                new Step(
+                        null,
+                        main,
+                        rows.size(),
+                        rows.size(),
+                        rows.size(),
+                        List.of(),
+                        ids(root.path("grain"))));
         var issues = new ArrayList<String>();
         var quality = new ArrayList<Quality>();
         var fields = new ArrayList<JsonNode>();
@@ -359,32 +494,136 @@ public class SharedDatasets {
                             .put("nullable", true)
                             .put("type", "decimal"));
         }
+        for (var d : recipe.distincts) {
+            require(
+                    d != null
+                            && sources.containsKey(d.dataset)
+                            && idsAsNodes(sources.get(d.dataset).path("fields")).stream()
+                                    .anyMatch(f -> f.path("id").asText().equals(d.field)),
+                    422,
+                    "DISTINCT_FIELD");
+            output(fields, names, d.id, d.label);
+        }
+        var additive = new HashSet<String>();
+        for (var f : root.path("fields"))
+            if (Set.of("decimal", "integer").contains(f.path("type").asText()))
+                additive.add(f.path("id").asText());
+        for (var m : doc.path("measures"))
+            if (m.has("metricCode")
+                    || "countRows".equals(m.path("kind").asText())
+                    || "sum".equals(m.path("op").asText())) additive.add(m.path("id").asText());
+        for (var r : recipe.ratios) {
+            require(
+                    r != null
+                            && additive.contains(r.numerator)
+                            && additive.contains(r.denominator)
+                            && names.contains(r.numerator)
+                            && names.contains(r.denominator),
+                    422,
+                    "RATIO_OPERAND");
+            output(fields, names, r.id, r.label);
+        }
         require(
                 fields.size() <= 128 && (long) rows.size() * fields.size() <= 1000000,
                 413,
                 "OUTPUT_BUDGET");
-        for (int i = 1; i < sets.size(); i++) {
-            var ds = sets.get(i);
-            var j = recipe.joins().get(i - 1);
-            String id = ds.path("id").asText();
-            require(id.equals(j.dataset()), 422, "JOIN_SOURCE");
-            quality.add(inspect(j, rows, facts.rows(id), root, ds, issues));
-            var left = j.keys().stream().map(Key::master).toList();
-            var grouped = facts.groups(id, j.keys().stream().map(Key::detail).toList());
-            var metrics = new ArrayList<String>();
-            for (var m : doc.path("measures"))
-                if (id.equals(m.path("dataset").asText())) metrics.add(m.path("id").asText());
-            require(!metrics.isEmpty(), 422, "DETAIL_MEASURE");
-            for (var row : rows) {
-                var group = grouped.get(tuple(row, left));
-                for (var metric : metrics)
-                    row.put(
-                            metric,
-                            group == null
-                                    ? (j.fillZero() ? BigDecimal.ZERO : null)
-                                    : group.get(metric));
-            }
+        for (var source : sources.keySet()) {
+            var data = facts.rows(source);
+            // A scalar-only semantic ratio cannot be re-aggregated without its components.
+            require(
+                    data.size() <= 1
+                            || !(data.getFirst() instanceof SharedRow row
+                                    && row.requiresExactLevel()),
+                    422,
+                    "METRIC_GRAIN");
         }
+        for (var d : recipe.distincts)
+            if (main.equals(d.dataset)) {
+                for (var row : rows) {
+                    var part = new SharedRow.Part("distinct");
+                    part.add(row.get(d.field));
+                    ((SharedRow) row).bind(d.id, part, false);
+                }
+            }
+        long budget = 2500000;
+        for (var j : order(recipe)) {
+            String id = j.dataset, parent = j.parent == null ? main : j.parent;
+            var left = j.keys.stream().map(Key::master).toList();
+            var right = j.keys.stream().map(Key::detail).toList();
+            var parents = facts.rows(parent);
+            var children = facts.rows(id);
+            var ops = new LinkedHashMap<String, String>();
+            var inputs = new HashMap<String, String>();
+            for (var m : doc.path("measures"))
+                if (id.equals(m.path("dataset").asText())) {
+                    String key = m.path("id").asText();
+                    ops.put(key, m.path("op").asText(m.path("kind").asText()));
+                    inputs.put(key, m.path("field").asText(key));
+                }
+            for (var d : recipe.distincts)
+                if (id.equals(d.dataset)) {
+                    ops.put(d.id, "distinct");
+                    inputs.put(d.id, d.field);
+                }
+            require(
+                    !ops.isEmpty() || recipe.joins.stream().anyMatch(e -> id.equals(e.parent)),
+                    422,
+                    "DETAIL_MEASURE");
+            budget -=
+                    (long) (parents.size() + children.size()) * left.size()
+                            + (long) children.size() * ops.size();
+            require(budget >= 0, 413, "OUTPUT_BUDGET");
+            quality.add(
+                    inspect(j, parents, children, sources.get(parent), sources.get(id), issues));
+            var index = new HashMap<List<Object>, Integer>();
+            for (int i = 0; i < parents.size(); i++)
+                index.put(tuple(parents.get(i), left), owners.get(parent).get(i));
+            var links = new ArrayList<Integer>();
+            owners.put(id, links);
+            var groups = new HashMap<Integer, Map<String, SharedRow.Part>>();
+            int linked = 0;
+            for (var row : children) {
+                int owner = index.getOrDefault(tuple(row, right), -1);
+                links.add(owner);
+                if (owner < 0) continue;
+                linked++;
+                var parts = groups.computeIfAbsent(owner, k -> new HashMap<>());
+                for (var entry : ops.entrySet()) {
+                    var key = entry.getKey();
+                    var op = entry.getValue();
+
+                    var part = parts.computeIfAbsent(key, k -> new SharedRow.Part(op));
+                    Object v = row.get(inputs.get(key));
+                    part.add(op.equals("countRows") || op.equals("count") && v != null ? 1 : v);
+                }
+            }
+            for (int i = 0; i < rows.size(); i++) {
+                var parts = groups.get(i);
+                for (var entry : ops.entrySet()) {
+                    var key = entry.getKey();
+                    var row = (SharedRow) rows.get(i);
+                    if (parts == null && !j.fillZero) row.put(key, null);
+                    else
+                        row.bind(
+                                key,
+                                parts == null
+                                        ? new SharedRow.Part(entry.getValue())
+                                        : parts.get(key),
+                                j.fillZero);
+                }
+            }
+            plan.add(
+                    new Step(
+                            parent,
+                            id,
+                            children.size(),
+                            linked,
+                            groups.size(),
+                            j.keys,
+                            List.copyOf(ops.keySet())));
+        }
+        for (var row : rows)
+            for (var r : recipe.ratios) ((SharedRow) row).ratio(r.id, r.numerator, r.denominator);
         return new Result(
                 new Check(
                         fields,
@@ -392,7 +631,8 @@ public class SharedDatasets {
                         rows.size(),
                         quality,
                         issues,
-                        rows.stream().limit(20).toList()),
+                        rows.stream().limit(20).toList(),
+                        plan),
                 rows);
     }
 

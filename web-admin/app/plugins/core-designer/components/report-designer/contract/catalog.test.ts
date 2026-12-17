@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020';
 import { it, expect, describe } from 'vitest';
 import {
+  arrange,
+  connect,
+  allowed,
   compatible,
   shared,
   attach,
@@ -91,6 +94,13 @@ describe('Shared report datasets', () => {
       expect(validate(doc), JSON.stringify(validate.errors)).toBe(true);
       expect(doc.datasets[0].source).toEqual({ kind: 'shared', code: 'month', version: 4 });
       expect(doc.layout.kind).toBe(grid ? 'cellGrid' : 'block');
+      if (doc.layout.kind === 'block') {
+        const table = doc.layout.blocks.find((b) => b.kind === 'table');
+        expect(table?.columns.find((c) => c.field === 'sales')?.format).toEqual({
+          kind: 'number',
+          scale: 2,
+        });
+      }
       expect(JSON.stringify(doc)).not.toContain('"sales":40');
       expect(
         validate({
@@ -109,4 +119,34 @@ it('upgrades by identity and blocks incompatible grain, type and quality', () =>
   expect(compatible(ds, { ...output, grain: ['other'] })).toBe(false);
   expect(compatible(ds, { ...output, fields: output.fields.slice(0, 1) })).toBe(false);
   expect(compatible(ds, { ...output, issues: ['MASTER_DUPLICATE'] })).toBe(false);
+});
+
+describe('Graph mapping', () => {
+  const orders = attach(base, detail, [sum], 'R');
+  const linked = connect(orders, 'customers', 'orders', 'code', 'owner')!;
+  const lines = attach(
+    linked,
+    { ...detail, id: 'lines' },
+    [{ ...sum, id: 'paid', dataset: 'lines' }],
+    'R',
+  );
+  const nested = connect(lines, 'orders', 'lines', 'line', 'line')!;
+  it('matches the parent field, even when the root has no such column', () => {
+    expect(ready(nested)).toBe(true);
+    expect(nested.joins[1].parent).toBe('orders');
+    expect(arrange(nested).lines.x).toBeGreaterThan(arrange(nested).orders.x);
+    expect(lines.joins[1].parent).toBe('customers');
+  });
+  it('rejects cycles, nullable fields, type mismatches and root inputs', () => {
+    expect(allowed(nested, 'lines', 'orders')).toBe(false);
+    expect(connect(nested, 'orders', 'lines', 'value', 'value')).toBeUndefined();
+    expect(connect(nested, 'orders', 'lines', 'owner', 'line')).toBeUndefined();
+    expect(connect(nested, 'orders', 'customers', 'owner', 'code')).toBeUndefined();
+  });
+  it('extends and replaces compound keys without duplicating pairs', () => {
+    const twice = connect(nested, 'orders', 'lines', 'owner', 'owner')!;
+    expect(twice.joins[1].keys).toHaveLength(2);
+    expect(connect(twice, 'orders', 'lines', 'owner', 'owner')!.joins[1].keys).toHaveLength(2);
+    expect(connect(twice, 'customers', 'lines', 'code', 'owner')!.joins[1].keys).toHaveLength(1);
+  });
 });

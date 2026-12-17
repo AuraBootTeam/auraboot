@@ -50,17 +50,19 @@ export function GridSetup({ create }: { create: (doc: ReportDocument) => void })
 }
 
 export function ModelSetup({
+  initialModel,
   datasetIds,
   create,
   cancel,
 }: {
   create: (doc: CellGridReport) => void;
   datasetIds?: string[];
+  initialModel?: string;
   cancel: () => void;
 }) {
   const t = useLabel();
   const { models, isLoading } = useMetaModels();
-  const [model, setModel] = useState('');
+  const [model, setModel] = useState(initialModel ?? '');
   const [title, setTitle] = useState('');
   return (
     <div className="space-y-4">
