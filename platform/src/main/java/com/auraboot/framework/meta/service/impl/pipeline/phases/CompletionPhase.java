@@ -198,6 +198,8 @@ public class CompletionPhase implements CommandPhase {
                     resolveOperationType(ctx),
                     ctx.getTenantId(), recordId, ctx.getCommand().getModelCode(), ctx.getPayload(),
                     ctx.getUserId(), actorName, extraMeta);
+        } catch (org.springframework.dao.CannotSerializeTransactionException conflict) {
+            throw conflict;
         } catch (Exception e) {
             log.warn("Failed to publish domain event for command {}: {}", ctx.getCommand().getCode(), e.getMessage());
         }
