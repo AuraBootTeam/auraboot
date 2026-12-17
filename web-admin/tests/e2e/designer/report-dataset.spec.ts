@@ -1,3 +1,7 @@
+import type { Browser, Page } from '@playwright/test';
+import { grantRolePermissionByCode } from '../../helpers/designer-role-fixtures';
+import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
+import { openAsRole, fetchRoleSnapshot } from '../rbac/rbac-helpers';
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -133,6 +137,7 @@ function block(source: object, dimension: string, amount: string) {
 }
 
 test('R06 physical model and governed semantic metric give the same total', async ({
+  browser,
   request,
   page,
 }) => {
@@ -228,6 +233,17 @@ metrics:
   await page.getByRole('button', { name: /预览数据|Preview data/ }).click();
   await expect(page.getByTestId('report-dataset')).toContainText('610');
   await page.screenshot({ path: test.info().outputPath('metric.png') });
+  const metricUser = await actor(page, browser, ['meta.semantic.use']);
+  try {
+    expect(metricUser.permissions).not.toContain('model.e2et_order.read');
+    const permitted = await post(metricUser.page.request, preview(semantic.pid), {});
+    expect(permitted.totals.amount).toBe(610);
+    const denied = await metricUser.page.request.post(preview(model.pid), { data: {} });
+    expect(denied.status()).toBe(403);
+    expect((await denied.json()).data).toBeFalsy();
+  } finally {
+    await metricUser.context.close();
+  }
   m.version = '0.2';
   const drift = await save(request, id(), governed);
   const rejected = await request.post(preview(drift.pid), { data: {} });
@@ -293,6 +309,7 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1') {
   test('R06 concurrent payment commit cannot split a report snapshot', async ({
     request,
     page,
+    browser,
   }) => {
     const { Client } = await import('pg');
     const { PG_CONN } = await import('../../helpers/environments');
@@ -300,42 +317,49 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1') {
     expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
     const { doc, key } = await seed(request);
     const { pid } = await save(request, id(), doc);
-    const writer = new Client(PG_CONN);
-    await writer.connect();
+    const manager = await actor(page, browser, ['model.e2et_order.read', 'e2et.order.read']);
     try {
-      await writer.query('BEGIN');
-      await writer.query("SET LOCAL idle_in_transaction_session_timeout='15s'");
-      await writer.query('LOCK TABLE mt_e2et_order IN ACCESS EXCLUSIVE MODE NOWAIT');
-      const update = await writer.query(
-        "UPDATE mt_e2et_order SET e2et_order_amount=110 WHERE e2et_order_title=$1 AND e2et_order_desc='S01' AND e2et_order_amount=100",
-        [key + 'receipts'],
-      );
-      expect(update.rowCount).toBe(1);
-      const inFlight = post(request, preview(pid), {});
+      const writer = new Client(PG_CONN);
+      await writer.connect();
       try {
-        await expect
-          .poll(
-            async () =>
-              (
-                await writer.query(
-                  "SELECT EXISTS (SELECT FROM pg_locks WHERE relation='mt_e2et_order'::regclass AND NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting",
-                )
-              ).rows[0].waiting,
-            { timeout: 9000 },
-          )
-          .toBe(true);
-        await writer.query('COMMIT');
+        await writer.query('BEGIN');
+        await writer.query("SET LOCAL idle_in_transaction_session_timeout='15s'");
+        await writer.query('LOCK TABLE mt_e2et_order IN ACCESS EXCLUSIVE MODE NOWAIT');
+        const update = await writer.query(
+          "UPDATE mt_e2et_order SET e2et_order_amount=110 WHERE e2et_order_title=$1 AND e2et_order_desc='S01' AND e2et_order_amount=100",
+          [key + 'receipts'],
+        );
+        expect(update.rowCount).toBe(1);
+        const inFlight = post(manager.page.request, preview(pid), {});
+        try {
+          await expect
+            .poll(
+              async () =>
+                (
+                  await writer.query(
+                    "SELECT EXISTS (SELECT FROM pg_locks WHERE relation='mt_e2et_order'::regclass AND NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting",
+                  )
+                ).rows[0].waiting,
+              { timeout: 9000 },
+            )
+            .toBe(true);
+          await writer.query('COMMIT');
+        } finally {
+          await writer.query('ROLLBACK');
+        }
+        expect((await inFlight).totals['cell/balance']).toBe(328);
       } finally {
-        await writer.query('ROLLBACK');
+        await writer.end();
       }
-      expect((await inFlight).totals['cell/balance']).toBe(328);
+      await manager.page.goto('/report-designer/' + pid);
+      await manager.page.getByRole('button', { name: /预览数据|Preview data/ }).click();
+      await expect(manager.page.getByTestId('report-dataset').locator('tfoot')).toContainText(
+        '318',
+      );
+      await manager.page.screenshot({ path: test.info().outputPath('refreshed.png') });
     } finally {
-      await writer.end();
+      await manager.context.close();
     }
-    await page.goto('/report-designer/' + pid);
-    await page.getByRole('button', { name: /预览数据|Preview data/ }).click();
-    await expect(page.getByTestId('report-dataset').locator('tfoot')).toContainText('318');
-    await page.screenshot({ path: test.info().outputPath('refreshed.png') });
   });
 }
 
@@ -491,3 +515,225 @@ metrics:
     expect(result.groups).toEqual(expect.arrayContaining(expected.groups));
   }
 });
+async function actor(admin: Page, browser: Browser, grants: string[], scope = 'all') {
+  const code = id();
+  const role = await post(admin.request, '/api/roles', {
+    code,
+    name: 'Dataset ' + code,
+    type: 'custom',
+    status: 'active',
+    scopeType: 'tenant',
+    defaultDataScopeType: scope,
+  });
+  for (const permission of ['report.definition.view', 'report.definition.manage', ...grants]) {
+    await grantRolePermissionByCode(admin, code, permission);
+  }
+  const scopeResponse = await admin.request.put(
+    '/api/permissions/matrix/' + role.pid + '/default-scope',
+    { data: { scopeType: scope } },
+  );
+  expect(String((await scopeResponse.json()).code)).toBe('0');
+  const user = await provisionOwnedTenantUser(admin, code, [code]);
+  const session = await openAsRole(browser, user.email, user.password, 'zh-CN');
+  const snapshot = await fetchRoleSnapshot(session.page);
+  expect(snapshot.roleCodes).toContain(code);
+  expect(snapshot.permissionCodes).toEqual(expect.arrayContaining(grants));
+  return { ...session, permissions: snapshot.permissionCodes };
+}
+
+test('R06 manager reconciles authorized records and self scope excludes another owner', async ({
+  browser,
+  request,
+  page,
+}) => {
+  const { doc } = await seed(request);
+  const { pid } = await save(request, id(), doc);
+  const manager = await actor(page, browser, ['model.e2et_order.read', 'e2et.order.read']);
+  try {
+    const result = await post(manager.page.request, preview(pid), {});
+    expect(result.totals['cell/balance']).toBe(328);
+    expect(result.groups.find((g: { key: string[] }) => g.key[1] === 'S01').values.amount).toBe(
+      325,
+    );
+    await manager.page.goto('/report-designer/' + pid);
+    await manager.page.getByRole('button', { name: /预览数据|Preview data/ }).click();
+    await expect(manager.page.getByTestId('report-dataset').locator('tfoot td').last()).toHaveText(
+      '328',
+    );
+  } finally {
+    await manager.context.close();
+  }
+  const seller = await actor(page, browser, ['model.e2et_order.read', 'e2et.order.read'], 'self');
+  try {
+    const result = await post(seller.page.request, preview(pid), {});
+    expect(result.groups).toEqual([]);
+    expect(result.totals.amount).toBe(0);
+  } finally {
+    await seller.context.close();
+  }
+});
+
+if (process.env.REPORT_MULTITENANT_TEST === '1')
+  test('R06 identical report codes in distinct tenants do not share definitions or data', async ({
+    browser,
+    request,
+    page,
+  }) => {
+    const code = id();
+    const doc = block(
+      { kind: 'model', modelCode: 'e2et_order' },
+      'e2et_order_remark',
+      'e2et_order_amount',
+    );
+    const first = await save(request, code, doc);
+    const account = await provisionOwnedTenantUser(page, id());
+    const session = await openAsRole(browser, account.email, account.password, 'zh-CN');
+    try {
+      const other = session.page.request;
+      const space = await post(other, '/api/tenant-selection/process', {
+        action: 'create',
+        clientRequestId: randomUUID(),
+        tenantName: id(),
+        displayName: 'Reports',
+      });
+      expect(space.status).toBe('success');
+      await other.post('/_action/switch-space', { form: { tenantId: String(space.tenantId) } });
+      const second = await save(other, code, doc);
+      expect(second.pid).not.toBe(first.pid);
+      for (const [client, pid] of [
+        [other, first.pid],
+        [request, second.pid],
+      ] as const) {
+        const inaccessible = await client.post(preview(pid), { data: {} });
+        expect(inaccessible.status()).toBe(404);
+        expect((await inaccessible.json()).data).toBeFalsy();
+      }
+    } finally {
+      await session.context.close();
+    }
+  });
+
+test('R06 semantic totals recompute AVG, distinct and ratio across unequal groups', async ({
+  request,
+}) => {
+  const code = id();
+  for (const [region, seller, value] of [
+    ['R1', 'A', 20],
+    ['R1', 'B', 40],
+    ['R2', 'A', 120],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: seller,
+      e2et_order_amount: value,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  const yaml = `version: "0.1"
+semantic_model:
+  code: ${code}
+  label: { en-US: Exact totals }
+  model_ref: e2et_order
+  primary_entity: order_id
+entities:
+  - { name: order_id, type: primary, field_ref: id }
+dimensions:
+  - { code: region, field_ref: e2et_order_remark, type: categorical }
+  - { code: fixture, field_ref: e2et_order_title, type: categorical }
+measures:
+  - { code: mean_value, agg: AVG, expr: e2et_order_amount }
+  - { code: salespeople, agg: COUNT_DISTINCT, expr: e2et_order_desc }
+  - { code: revenue, agg: SUM, expr: e2et_order_amount }
+metrics:
+  - code: average_order
+    label: { en-US: Average }
+    type: simple
+    type_params: { measure: mean_value }
+  - code: people
+    label: { en-US: Sellers }
+    type: simple
+    type_params: { measure: salespeople }
+  - code: per_seller
+    label: { en-US: Sales per seller }
+    type: ratio
+    type_params: { numerator: revenue, denominator: salespeople }
+`;
+  await post(request, '/api/semantic/publish', { yaml, pluginCode: 'test-fixtures' });
+  const doc = block({ kind: 'semantic', modelCode: code, version: '0.1' }, 'region', 'amount');
+  const ds = doc.datasets[0];
+  ds.fields.push({ id: 'fixture', label: 'Fixture', nullable: false, type: 'string' });
+  ds.grain.push('fixture');
+  ds.filters = [
+    {
+      field: 'fixture',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+  ];
+  doc.measures = ['average_order', 'people', 'per_seller'].map((metricCode, i) => ({
+    kind: 'metric',
+    id: ['amount', 'sellers', 'perSeller'][i],
+    label: metricCode,
+    metricCode,
+    version: '0.1',
+    dataset: ds.id,
+    format: doc.measures[0].format,
+  }));
+  const { pid } = await save(request, id(), doc);
+  const result = await post(request, preview(pid), {});
+  expect(result.totals).toEqual({ amount: 60, sellers: 2, perSeller: 90 });
+});
+
+// Only enable on the dedicated, serial report sandbox. No pre-existing rule is modified.
+if (process.env.REPORT_SNAPSHOT_TEST === '1')
+  test('R06 a protected amount blocks source grouping and clears totals', async ({
+    page,
+    browser,
+    request,
+  }) => {
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const { doc } = await seed(request);
+    const { pid } = await save(request, id(), doc);
+    const manager = await actor(page, browser, ['model.e2et_order.read', 'e2et.order.read']);
+    const path = '/api/field-mask/config';
+    const modelCode = 'e2et_order',
+      fieldCode = 'e2et_order_amount';
+    async function existing() {
+      const response = await request.get(path + '?modelCode=' + modelCode);
+      expect(response.ok()).toBe(true);
+      const { data } = await response.json();
+      return data.filter((r: { fieldCode: string }) => r.fieldCode === fieldCode);
+    }
+    try {
+      expect((await post(manager.page.request, preview(pid), {})).totals.amount).toBe(1008);
+      expect(await existing()).toEqual([]);
+      const mask = await post(request, path, {
+        modelCode,
+        fieldCode,
+        maskType: 'FULL',
+        enabled: true,
+        applyToList: true,
+        applyToDetail: true,
+        applyToExport: true,
+        replacementChar: '*',
+      });
+      try {
+        const refused = await manager.page.request.post(preview(pid), { data: {} });
+        expect(refused.status()).toBe(403);
+        expect((await refused.json()).data).toBeFalsy();
+      } finally {
+        const removed = await request.delete(path + '/' + mask.id);
+        expect(removed.ok()).toBe(true);
+        expect(await existing()).toEqual([]);
+      }
+      expect((await post(manager.page.request, preview(pid), {})).totals.amount).toBe(1008);
+    } finally {
+      await manager.context.close();
+    }
+  });

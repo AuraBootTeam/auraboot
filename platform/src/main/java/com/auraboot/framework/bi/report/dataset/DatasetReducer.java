@@ -47,6 +47,7 @@ final class DatasetReducer {
         final List<JsonNode> measures;
         final Map<String, State> states = new LinkedHashMap<>();
         long rows;
+        Map<String, BigDecimal> exact;
 
         Bucket(List<JsonNode> measures) {
             this.measures = measures;
@@ -74,6 +75,7 @@ final class DatasetReducer {
         }
 
         Map<String, BigDecimal> finish() {
+            if (exact != null) return new LinkedHashMap<>(exact);
             var out = new LinkedHashMap<String, BigDecimal>();
             for (var m : measures) {
                 String id = m.path("id").asText();
@@ -133,6 +135,24 @@ final class DatasetReducer {
 
     boolean detail(String id) {
         return relations.containsKey(id);
+    }
+
+    // Resolve each level against the same governed source. Ratios, distinct counts and
+    // averages cannot be combined from scalar leaf values.
+    List<String> subtotalKeys(String id) {
+        if (id.equals(master)) return keys;
+        if (!detail(id)) return List.of();
+        return names(relations.get(id).path("keys"), "detail");
+    }
+
+    void exact(
+            String id,
+            Map<String, BigDecimal> total,
+            Map<List<Object>, Map<String, BigDecimal>> groups) {
+        var buckets = index.get(id);
+        check(buckets.keySet().equals(groups.keySet()), "METRIC_GROUP_MISMATCH");
+        totals.get(id).exact = total;
+        groups.forEach((key, values) -> buckets.get(key).exact = values);
     }
 
     static List<Object> key(Map<String, Object> row, List<String> fields) {

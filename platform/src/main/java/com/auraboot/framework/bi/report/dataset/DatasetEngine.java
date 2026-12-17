@@ -87,7 +87,7 @@ public class DatasetEngine {
                             ds,
                             reducer.measures(id),
                             params,
-                            reducer.detail(id),
+                            reducer,
                             (int) Math.min(budget, cells / width),
                             row -> reducer.accept(id, grain, row));
             budget -= Math.toIntExact(proof.scanned());

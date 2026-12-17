@@ -18,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
@@ -43,9 +44,10 @@ public class DatasetReader {
             JsonNode ds,
             List<JsonNode> measures,
             Map<String, Object> params,
-            boolean detail,
+            DatasetReducer reducer,
             int budget,
             Consumer<Map<String, Object>> sink) {
+        boolean detail = reducer.detail(ds.path("id").asText());
         var source = ds.path("source");
         var grain = names(ds.path("grain"), null);
         var fields = names(ds.path("fields"), "id");
@@ -64,7 +66,8 @@ public class DatasetReader {
                     if (conditions.stream().allMatch(c -> c.accepts(row))) sink.accept(row);
                 };
         String kind = source.path("kind").asText();
-        if ("semantic".equals(kind)) return semantic(ds, measures, grain, conditions, budget, sink);
+        if ("semantic".equals(kind))
+            return semantic(ds, measures, grain, conditions, budget, sink, reducer);
         check(measures.stream().noneMatch(m -> m.has("metricCode")), "NO_DETAIL_FALLBACK");
         if ("model".equals(kind)) {
             String model = source.path("modelCode").asText();
@@ -218,7 +221,8 @@ public class DatasetReader {
             List<String> grain,
             List<Predicate> filters,
             int budget,
-            Consumer<Map<String, Object>> sink) {
+            Consumer<Map<String, Object>> sink,
+            DatasetReducer reducer) {
         var source = ds.path("source");
         var types = new HashMap<String, String>();
         ds.path("fields").forEach(f -> types.put(f.path("id").asText(), f.path("type").asText()));
@@ -242,23 +246,23 @@ public class DatasetReader {
         var active = semanticMetrics.listActiveByModel(tenant, model.getPid());
         check(!measures.isEmpty(), "METRIC_REQUIRED");
         var definition = yaml.parse(model.getYamlSource());
+        boolean needsLevels = false;
         var additive = new HashSet<String>();
         for (var m : definition.getMeasures()) {
-            if ("sum".equalsIgnoreCase(m.getAgg())) additive.add(m.getCode());
+            if ("sum".equalsIgnoreCase(m.getAgg()) || "count".equalsIgnoreCase(m.getAgg()))
+                additive.add(m.getCode());
         }
         var requested = new ArrayList<MetricConfig>();
         for (var measure : measures) {
             String key = measure.path("metricCode").asText();
             String version = measure.path("version").asText();
-            boolean current =
+            var published =
                     active.stream()
-                            .anyMatch(
-                                    m ->
-                                            key.equals(m.getCode())
-                                                    && version.equals(m.getVersion())
-                                                    && "simple"
-                                                            .equalsIgnoreCase(m.getMetricType()));
-            check(measure.has("metricCode") && current, "METRIC_REVISION");
+                            .filter(m -> key.equals(m.getCode()) && version.equals(m.getVersion()))
+                            .toList();
+            check(measure.has("metricCode") && published.size() == 1, "METRIC_REVISION");
+            String kind = published.getFirst().getMetricType();
+            check("simple".equalsIgnoreCase(kind) || "ratio".equalsIgnoreCase(kind), "METRIC_KIND");
             boolean sum =
                     definition.getMetrics().stream()
                             .anyMatch(
@@ -267,11 +271,11 @@ public class DatasetReader {
                                                     && m.getTypeParams() != null
                                                     && additive.contains(
                                                             m.getTypeParams().get("measure")));
-            check(sum, "NON_ADDITIVE_METRIC");
+            needsLevels |= !sum || !"simple".equalsIgnoreCase(kind);
             var metric = new MetricConfig();
             metric.setField(key);
             metric.setAlias(key);
-            metric.setAggregation("sum");
+
             requested.add(metric);
         }
         q.setMetrics(requested);
@@ -300,13 +304,47 @@ public class DatasetReader {
                 check(raw.containsKey(key), "SEMANTIC_DIMENSION");
                 row.put(key, typed(raw.get(key), types.get(key)));
             }
-            for (var m : measures) {
-                String key = m.path("metricCode").asText();
-                check(raw.get(key) != null, "METRIC_MISSING");
-                row.put(m.path("id").asText(), typed(raw.get(key), "decimal"));
-            }
+            row.putAll(metricValues(raw, measures));
             sink.accept(row);
         }
-        return new Read("SEMANTIC_GROUP", rows.size(), model.getYamlSha());
+        int scanned = rows.size();
+        if (needsLevels) {
+            String id = ds.path("id").asText();
+            var keys = reducer.subtotalKeys(id);
+            Map<List<Object>, Map<String, BigDecimal>> levels = new LinkedHashMap<>();
+            if (!keys.isEmpty()) {
+                check(grain.containsAll(keys), "METRIC_GRAIN");
+                q.setDimensions(keys);
+                var subtotals = aggregates.execute(q).getRows();
+                scanned += subtotals.size();
+                check(subtotals.size() < GROUP_CAP && scanned <= budget, "INCOMPLETE_AGGREGATE");
+                for (var row : subtotals) {
+                    var tuple =
+                            keys.stream().map(key -> typed(row.get(key), types.get(key))).toList();
+                    check(
+                            !tuple.contains(null)
+                                    && levels.putIfAbsent(tuple, metricValues(row, measures))
+                                            == null,
+                            "METRIC_GROUP");
+                }
+            }
+            q.setDimensions(List.of());
+            var grand = aggregates.execute(q).getRows();
+            scanned += grand.size();
+            check(grand.size() == 1 && scanned <= budget, "INCOMPLETE_AGGREGATE");
+            reducer.exact(id, metricValues(grand.getFirst(), measures), levels);
+        }
+        return new Read("SEMANTIC_GROUP", scanned, model.getYamlSha());
+    }
+
+    private static Map<String, BigDecimal> metricValues(
+            Map<String, Object> raw, List<JsonNode> measures) {
+        var result = new LinkedHashMap<String, BigDecimal>();
+        for (var m : measures) {
+            String key = m.path("metricCode").asText();
+            check(raw.containsKey(key), "METRIC_MISSING");
+            result.put(m.path("id").asText(), (BigDecimal) typed(raw.get(key), "decimal"));
+        }
+        return result;
     }
 }

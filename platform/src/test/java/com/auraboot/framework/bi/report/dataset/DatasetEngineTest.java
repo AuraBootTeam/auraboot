@@ -205,4 +205,33 @@ class DatasetEngineTest {
                                         "actual",
                                         22)));
     }
+
+    @Test
+    void exactLevelsReplaceLeafSumsWithoutChangingDetailMeasures() throws Exception {
+        var r = reducer();
+        r.accept("sales", GRAIN, SALE);
+        r.accept(
+                "sales",
+                GRAIN,
+                Map.of("regionId", "R1", "sellerId", "S01", "month", "Oct", "actual", 75));
+        r.exact(
+                "sales",
+                Map.of("actual", BigDecimal.valueOf(100)),
+                Map.of(List.of("R1", "S01"), Map.of("actual", BigDecimal.valueOf(100))));
+        var result = r.finish();
+        assertEquals(BigDecimal.valueOf(100), result.totals().get("actual"));
+        assertEquals(BigDecimal.valueOf(100), result.groups().getFirst().values().get("actual"));
+        assertEquals(BigDecimal.ZERO, result.groups().getFirst().values().get("paid"));
+    }
+
+    @Test
+    void incompleteExactLevelsCannotPublishTotals() throws Exception {
+        var r = reducer();
+        r.accept("sales", GRAIN, SALE);
+        var error =
+                assertThrows(
+                        BusinessException.class,
+                        () -> r.exact("sales", Map.of("actual", BigDecimal.ONE), Map.of()));
+        assertTrue(error.getMessage().contains("METRIC_GROUP_MISMATCH"));
+    }
 }
