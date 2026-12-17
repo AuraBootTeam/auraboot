@@ -156,7 +156,7 @@ select jsonb_build_array(
                         ? List.of((String) release.get("body"))
                         : db.queryForList(
                                 "select dsl::text from ab_report where tenant_id=? and pid=? and"
-                                    + " version=? and not deleted_flag",
+                                        + " version=? and not deleted_flag",
                                 String.class,
                                 a.tenantId(),
                                 cmd.pid(),
@@ -185,6 +185,21 @@ select jsonb_build_array(
             var src = ds.path("source");
             String kind = src.path("kind").asText();
             switch (kind) {
+                case "shared" -> {
+                    var v = SharedDatasets.resolve(db, this, src);
+                    references(v.recipe().document())
+                            .forEach(
+                                    (key, values) ->
+                                            codes.computeIfAbsent(key, k -> new ArrayList<>())
+                                                    .addAll(values));
+                    codes.computeIfAbsent("shared", k -> new ArrayList<>())
+                            .add(
+                                    env(actor())
+                                            + "/"
+                                            + src.path("code").asText()
+                                            + "/"
+                                            + src.path("version").asInt());
+                }
                 case "namedQuery", "dataset" ->
                         codes.computeIfAbsent("query", k -> new ArrayList<>())
                                 .add(
@@ -205,6 +220,21 @@ select jsonb_build_array(
 
     String sourceStamp(long tenant, Map<String, List<String>> codes) {
         require(codes != null, 410, "SOURCE_BINDING");
-        return hash(db.queryForObject(SOURCES, String.class, tenant, encode(codes)));
+        String state = db.queryForObject(SOURCES, String.class, tenant, encode(codes));
+        for (String ref : codes.getOrDefault("shared", List.of())) {
+            String[] parts = ref.split("/");
+            state +=
+                    ref
+                            + db.queryForObject(
+                                    "select count(*) from ab_report_dataset_revision where"
+                                        + " tenant_id=? and env_id=? and code=? and revision>? and"
+                                        + " action='WITHDRAW'",
+                                    Long.class,
+                                    tenant,
+                                    Long.parseLong(parts[0]),
+                                    parts[1],
+                                    Integer.parseInt(parts[2]));
+        }
+        return hash(state);
     }
 }

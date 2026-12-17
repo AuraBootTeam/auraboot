@@ -1,0 +1,112 @@
+import { readFileSync } from 'node:fs';
+import Ajv from 'ajv/dist/2020';
+import { it, expect, describe } from 'vitest';
+import {
+  compatible,
+  shared,
+  attach,
+  current,
+  ready,
+  reportFrom,
+  type Inspection,
+  type Revision,
+} from './catalog';
+import type { Dataset, Measure } from './report';
+const validate = new Ajv({ strict: true }).compile(
+  JSON.parse(readFileSync('../platform/src/main/resources/report/v2.1/report.schema.json', 'utf8')),
+);
+const master: Dataset = {
+  id: 'customers',
+  source: { kind: 'model', modelCode: 'crm_customer' },
+  grain: ['code'],
+  fields: [{ id: 'code', label: 'Customer', type: 'string', nullable: false }],
+  filters: [],
+  orderBy: [],
+};
+const detail: Dataset = {
+  id: 'orders',
+  source: { kind: 'model', modelCode: 'order' },
+  grain: ['owner', 'line'],
+  fields: [
+    { id: 'owner', label: 'Customer', type: 'string', nullable: false },
+    { id: 'line', label: 'Line', type: 'integer', nullable: false },
+    { id: 'value', label: 'Amount', type: 'decimal', nullable: true },
+  ],
+  filters: [],
+  orderBy: [],
+};
+const sum: Measure = {
+  id: 'sales',
+  kind: 'aggregate',
+  dataset: 'orders',
+  field: 'value',
+  op: 'sum',
+  format: { kind: 'number' },
+  label: 'Sales',
+};
+const base = attach(undefined, master, [], 'Reconciliation');
+const release: Revision = {
+  title: 'Monthly',
+  code: 'month',
+  revision: 4,
+  action: 'PUBLISH',
+  author: 1,
+  created: '2026-12-17',
+};
+const output: Inspection = {
+  count: 1,
+  fields: [...master.fields, { id: 'sales', label: 'Sales', type: 'decimal', nullable: true }],
+  grain: master.grain,
+  quality: [],
+  issues: [],
+  sample: [{ code: 'A', sales: 40 }],
+};
+describe('Shared report datasets', () => {
+  it('requires compatible explicit keys and a detail metric', () => {
+    const recipe = attach(base, detail, [sum], 'Reconciliation');
+    expect(base.document.datasets).toHaveLength(1);
+    expect(ready(recipe)).toBe(false);
+    recipe.joins[0].keys[0].detail = 'line';
+    expect(ready(recipe)).toBe(false);
+    recipe.joins[0].keys[0].detail = 'owner';
+    expect(ready(recipe)).toBe(true);
+    recipe.document.measures = [];
+    expect(ready(recipe)).toBe(false);
+  });
+  it('rejects reused keys even when types match', () => {
+    const recipe = attach(base, detail, [sum], 'Reconciliation');
+    recipe.joins[0].keys = Array.from({ length: 2 }, () => ({ master: 'code', detail: 'owner' }));
+    expect(ready(recipe)).toBe(false);
+  });
+  it('keeps drafts separate and stops at withdrawal', () => {
+    const draft = { ...release, revision: 5, action: 'DRAFT' as const };
+    expect(current([draft, release])).toEqual(release);
+    expect(current([draft, { ...release, action: 'WITHDRAW' }, release])).toBeUndefined();
+    const restored = { ...release, revision: 7, action: 'ROLLBACK' as const, restoredFrom: 4 };
+    expect(current([restored, release])).toBe(restored);
+  });
+  for (const grid of [true, false])
+    it('generates a pinned ' + (grid ? 'grid' : 'block') + ' without preview data', () => {
+      const doc = reportFrom(release, output, grid);
+      expect(validate(doc), JSON.stringify(validate.errors)).toBe(true);
+      expect(doc.datasets[0].source).toEqual({ kind: 'shared', code: 'month', version: 4 });
+      expect(doc.layout.kind).toBe(grid ? 'cellGrid' : 'block');
+      expect(JSON.stringify(doc)).not.toContain('"sales":40');
+      expect(
+        validate({
+          ...doc,
+          datasets: [{ ...doc.datasets[0], source: { kind: 'shared', code: 'month', version: 0 } }],
+        }),
+      ).toBe(false);
+    });
+});
+
+it('upgrades by identity and blocks incompatible grain, type and quality', () => {
+  const ds = shared(release, output);
+  expect(
+    compatible(ds, { ...output, fields: output.fields.map((f) => ({ ...f, label: 'Renamed' })) }),
+  ).toBe(true);
+  expect(compatible(ds, { ...output, grain: ['other'] })).toBe(false);
+  expect(compatible(ds, { ...output, fields: output.fields.slice(0, 1) })).toBe(false);
+  expect(compatible(ds, { ...output, issues: ['MASTER_DUPLICATE'] })).toBe(false);
+});

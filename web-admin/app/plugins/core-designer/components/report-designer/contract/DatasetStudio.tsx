@@ -1,0 +1,1054 @@
+import { useEffect, useState } from 'react';
+import {
+  api,
+  attach,
+  current,
+  inspect,
+  post,
+  ready,
+  type Inspection,
+  type Revision,
+  type Recipe,
+  type CatalogSource,
+  type Join,
+} from './catalog';
+import { request } from '../services/reportDesignerService';
+import { inputClass as input, buttonClass as btn, useLabel, ModelSetup } from './grid/GridSetup';
+import { uid } from './grid/commands';
+import type { Dataset, Measure, Field } from './report';
+import { numeric } from './modeling';
+const primary =
+  'rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-40';
+type Kind = 'model' | 'queries' | 'semantic';
+type Add = (ds: Dataset, metrics: Measure[]) => void;
+const labelId = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+export function DatasetStudio() {
+  const t = useLabel();
+  const [items, list] = useState<Revision[]>([]);
+  const [versions, history] = useState<Revision[]>([]);
+  const [code, identify] = useState('');
+  const [title, name] = useState('');
+  const [recipe, define] = useState<Recipe>();
+  const [source, open] = useState<Kind>();
+  const [result, preview] = useState<Inspection>();
+  const [error, fail] = useState('');
+  const [busy, lock] = useState(false);
+  const [dirty, mark] = useState(false);
+  const [selected, select] = useState<number>();
+  const latest = versions[0]?.revision ?? 0;
+  const active = current(versions);
+  const doc = recipe?.document;
+  const actions = {
+    DRAFT: t('草稿', 'Draft'),
+    PUBLISH: t('发布', 'Publish'),
+    ROLLBACK: t('回滚', 'Rollback'),
+    WITHDRAW: t('撤回', 'Withdraw'),
+  };
+  const modes = {
+    model: t('业务模型', 'Business model'),
+    queries: t('命名查询', 'Named query'),
+    semantic: t('语义指标', 'Semantic metric'),
+  };
+  function change(next?: Recipe) {
+    define(next);
+    preview(undefined);
+    mark(true);
+    fail('');
+  }
+  async function run(fn: () => Promise<void>) {
+    lock(true);
+    fail('');
+    try {
+      await fn();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '';
+      const known = msg.match(
+        /REVISION_CONFLICT|DATASET_SOURCE_DRIFT|DUPLICATE_GRAIN|NULL_FIELD|JOIN_TYPE|QUALITY_FAILED|CARDINALITY|QUERY_NOT_PUBLISHED|MODEL_REVISION|METRIC_REVISION|DATASET_SHAPE|FIELD_UNAVAILABLE|UNSTABLE_PAGE|SNAPSHOT_DOMAIN|METRIC_GRAIN|DATASET_TYPE|GROUP_LIMIT|REPORT_CODE|NULL_KEY|PARAMETER_REQUIRED/,
+      );
+      fail(
+        known?.[0] === 'REVISION_CONFLICT'
+          ? t('已有新版本，请重新打开再编辑。', 'Revision conflict. Reopen before editing.')
+          : t(
+              '操作未完成，请核对权限、字段类型、粒度键和数据质量。',
+              'Check access, field types, grain and data quality.',
+            ) + (known ? ' · ' + known[0] : ''),
+      );
+    } finally {
+      lock(false);
+    }
+  }
+  async function load(id: string, rev?: number) {
+    const entries = await request<Revision[]>(api + '?code=' + encodeURIComponent(id));
+    const v = rev ?? entries[0].revision;
+    const next = await request<Recipe>(api + '/' + id + '/' + v);
+    identify(id);
+    history(entries);
+    select(v);
+    name(next.document.title);
+    define(next);
+    preview(undefined);
+    open(undefined);
+    mark(false);
+  }
+  const loadError = t('读取目录失败', 'Catalog unavailable');
+  useEffect(() => {
+    let live = true;
+    request<Revision[]>(api)
+      .then((data) => {
+        if (live) list(data);
+      })
+      .catch(() => {
+        if (live) fail(loadError);
+      });
+    return () => {
+      live = false;
+    };
+  }, [loadError]);
+  const leave = () => !dirty || window.confirm(t('放弃未保存的修改？', 'Discard changes?'));
+  function save(action: Revision['action'], restore?: number) {
+    void run(async () => {
+      const rev = await post<number>('', { code, expected: latest, action, recipe, restore });
+      await load(code, rev);
+      list(await request<Revision[]>(api));
+    });
+  }
+  const add: Add = (ds, metrics) => {
+    change(attach(recipe, ds, metrics, title.trim()));
+    open(undefined);
+  };
+  const canSave = labelId.test(code) && !!title.trim() && !!recipe && !source;
+  return (
+    <main
+      className="min-h-screen flex-1 overflow-auto bg-slate-100 p-6 text-sm text-slate-800"
+      data-testid="dataset-studio"
+    >
+      <fieldset disabled={busy} className="mx-auto max-w-screen-2xl space-y-4">
+        <header className="flex flex-wrap items-center gap-3">
+          <a
+            className="text-blue-700"
+            href="/report-designer"
+            onClick={(e) => {
+              if (!leave()) e.preventDefault();
+            }}
+          >
+            ← {t('报表目录', 'Report library')}
+          </a>
+          <h1 className="mr-auto text-xl font-semibold">{t('数据集设计器', 'Dataset designer')}</h1>
+          <span role="status">
+            {busy
+              ? t('处理中…', 'Working…')
+              : dirty
+                ? t('未保存', 'Unsaved')
+                : active
+                  ? t('已发布', 'Published') + ' v' + active.revision
+                  : t('未发布', 'Not published')}
+          </span>
+          <button className={btn} disabled={!canSave || !dirty} onClick={() => save('DRAFT')}>
+            {t('保存草稿', 'Save draft')}
+          </button>
+          <button
+            className={btn}
+            disabled={!canSave || !recipe || !ready(recipe)}
+            onClick={() =>
+              run(async () => {
+                preview(undefined);
+                preview(await inspect(recipe!));
+              })
+            }
+          >
+            {t('质量预检', 'Preflight')}
+          </button>
+          <button
+            className={primary}
+            disabled={
+              !canSave ||
+              !result ||
+              !!result.issues.length ||
+              (!dirty && selected === active?.revision)
+            }
+            onClick={() => save('PUBLISH')}
+          >
+            {t('发布数据集', 'Publish dataset')}
+          </button>
+        </header>
+        {error && (
+          <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-red-800">
+            {error}
+          </div>
+        )}
+        <div className="grid items-start gap-4 lg:grid-cols-[220px_minmax(0,1fr)_210px]">
+          <aside className="max-h-[75vh] space-y-2 overflow-auto rounded-xl border bg-white p-3">
+            <button
+              className={btn + ' w-full'}
+              onClick={() => {
+                if (!leave()) return;
+                history([]);
+                identify('');
+                name('');
+                change();
+                mark(false);
+                select(undefined);
+                open(undefined);
+              }}
+            >
+              ＋ {t('新建数据集', 'New dataset')}
+            </button>
+            {items.map((x) => (
+              <button
+                className="block w-full rounded-md p-2 text-left break-words hover:bg-slate-50 aria-pressed:bg-blue-50"
+                key={x.code}
+                aria-pressed={code === x.code}
+                onClick={() => {
+                  if (leave()) void run(() => load(x.code));
+                }}
+              >
+                <strong>{x.title}</strong>
+                <span className="block text-xs text-slate-500">
+                  {x.code} · v{x.revision} {actions[x.action]}
+                </span>
+              </button>
+            ))}
+          </aside>
+          <section className="min-w-0 space-y-3">
+            <section className="space-y-4 rounded-xl border bg-white p-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1">
+                  {t('共享编码', 'Shared code')}
+                  <input
+                    className={input}
+                    disabled={!!latest}
+                    maxLength={64}
+                    value={code}
+                    onChange={(e) => {
+                      identify(e.target.value);
+                      mark(true);
+                    }}
+                  />
+                </label>
+                <label className="grid gap-1">
+                  {t('数据集名称', 'Dataset name')}
+                  <input
+                    className={input}
+                    maxLength={128}
+                    value={title}
+                    onChange={(e) => {
+                      name(e.target.value);
+                      change(
+                        recipe && {
+                          ...recipe,
+                          document: { ...recipe.document, title: e.target.value.trim() },
+                        },
+                      );
+                    }}
+                  />
+                </label>
+              </div>
+              {code && !labelId.test(code) && (
+                <p role="alert">
+                  {t(
+                    '编码用字母开头，仅含字母、数字和下划线',
+                    'Use a letter followed by letters, digits or underscores',
+                  )}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="mr-auto">
+                  {recipe
+                    ? t('关联明细来源', 'Join detail source')
+                    : t('选择主数据源', 'Choose master source')}
+                </strong>
+                {(Object.keys(modes) as Kind[]).map((k) => (
+                  <button
+                    key={k}
+                    className={btn + ' aria-pressed:bg-blue-100'}
+                    aria-pressed={source === k}
+                    disabled={
+                      !title.trim() || !labelId.test(code) || (doc?.datasets.length ?? 0) >= 8
+                    }
+                    onClick={() => open(k)}
+                  >
+                    {modes[k]}
+                  </button>
+                ))}
+              </div>
+              {source === 'model' ? (
+                <ModelSetup
+                  datasetIds={doc?.datasets.map((x) => x.id) ?? []}
+                  create={(grid) => add({ ...grid.datasets[0], id: grid.title }, [])}
+                  cancel={() => open(undefined)}
+                />
+              ) : (
+                source && (
+                  <CatalogPanel
+                    key={source}
+                    mode={source}
+                    used={doc?.datasets.map((d) => d.id) ?? []}
+                    add={add}
+                    close={() => open(undefined)}
+                  />
+                )
+              )}
+            </section>
+            {recipe &&
+              recipe.document.datasets.map((ds, i) => (
+                <article key={ds.id} className="space-y-3 rounded-xl border bg-white p-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="rounded bg-blue-50 px-2 py-1 text-blue-800">
+                      {i ? t('明细', 'Detail') : t('主表', 'Master')}
+                    </span>
+                    <strong>{ds.id}</strong>
+                    <span className="mr-auto text-slate-500">
+                      {'modelCode' in ds.source
+                        ? ds.source.modelCode
+                        : ds.source.kind === 'namedQuery'
+                          ? ds.source.queryCode
+                          : ds.source.kind}
+                    </span>
+                    {!i && recipe.document.datasets.length > 1 ? null : (
+                      <button
+                        className={btn}
+                        onClick={() =>
+                          change(
+                            !i
+                              ? undefined
+                              : {
+                                  document: {
+                                    ...recipe.document,
+                                    datasets: recipe.document.datasets.filter((x) => x !== ds),
+                                    measures: recipe.document.measures.filter(
+                                      (x) => x.dataset !== ds.id,
+                                    ),
+                                  },
+                                  joins: recipe.joins.filter((j) => j.dataset !== ds.id),
+                                },
+                          )
+                        }
+                      >
+                        {t('移除来源', 'Remove source')}
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {ds.fields.map((f) => (
+                      <span className="rounded border px-2 py-1 text-xs" key={f.id}>
+                        {ds.grain.includes(f.id) ? '◆ ' : ''}
+                        {f.label} · {f.type}
+                      </span>
+                    ))}
+                  </div>
+                  <SourceSettings
+                    ds={ds}
+                    update={(next) =>
+                      change({
+                        ...recipe,
+                        document: {
+                          ...recipe.document,
+                          datasets: recipe.document.datasets.map((x) => (x === ds ? next : x)),
+                        },
+                      })
+                    }
+                  />
+                  {ds.filters.map((f, index) => (
+                    <p className="text-xs text-slate-600" key={index}>
+                      {f.field} {f.operator}{' '}
+                      {f.value.kind === 'literal' ? String(f.value.value) : f.value.param}
+                    </p>
+                  ))}
+                  {i > 0 && <JoinPanel key={ds.id} recipe={recipe} ds={ds} change={change} />}
+                  {recipe.document.measures
+                    .filter((m) => m.dataset === ds.id)
+                    .map((m) => (
+                      <p key={m.id}>
+                        {m.label} ·{' '}
+                        {m.kind === 'metric'
+                          ? m.metricCode + ' v' + m.version
+                          : m.kind === 'aggregate'
+                            ? m.op.toUpperCase() + '(' + m.field + ')'
+                            : 'COUNT(*)'}
+                      </p>
+                    ))}
+                </article>
+              ))}
+            {result && <Results result={result} />}
+          </section>
+          <aside className="space-y-3 rounded-xl border bg-white p-3">
+            <strong>{t('版本记录', 'Versions')}</strong>
+            {active && (
+              <button
+                className={btn + ' w-full'}
+                disabled={dirty}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      t(
+                        '撤回会停止所有旧版本的新读取，确认撤回？',
+                        'Stop reads of all prior versions?',
+                      ),
+                    )
+                  )
+                    save('WITHDRAW');
+                }}
+              >
+                {t('撤回发布', 'Withdraw')}
+              </button>
+            )}
+            {versions.map((v) => (
+              <div className="space-y-1 border-t pt-2" key={v.revision}>
+                <button
+                  className="w-full text-left aria-pressed:text-blue-700"
+                  aria-pressed={selected === v.revision}
+                  onClick={() => {
+                    if (leave()) void run(() => load(code, v.revision));
+                  }}
+                >
+                  v{v.revision} · {actions[v.action]} {v.restoredFrom ? '← v' + v.restoredFrom : ''}
+                </button>
+                <p className="text-xs text-slate-500">
+                  {new Date(v.created).toLocaleString()} · {v.author}
+                </p>
+                {['ROLLBACK', 'PUBLISH'].includes(v.action) && active?.revision !== v.revision && (
+                  <button
+                    disabled={dirty}
+                    className={btn}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          t('重新校验后发布为新版本？', 'Revalidate and publish a new revision?'),
+                        )
+                      )
+                        save('ROLLBACK', v.revision);
+                    }}
+                  >
+                    {t('恢复为新版本', 'Restore')} v{v.revision}
+                  </button>
+                )}
+              </div>
+            ))}
+          </aside>
+        </div>
+      </fieldset>
+    </main>
+  );
+}
+
+function JoinPanel({
+  recipe,
+  ds,
+  change,
+}: {
+  recipe: Recipe;
+  ds: Dataset;
+  change: (r: Recipe) => void;
+}) {
+  const t = useLabel();
+  const join = recipe.joins.find((j) => j.dataset === ds.id)!;
+  const first = recipe.document.measures.find((m) => m.dataset === ds.id);
+  const [field, select] = useState(
+    first?.kind === 'aggregate' ? first.field : (ds.fields.find(numeric)?.id ?? ''),
+  );
+  const [op, operation] = useState<'sum' | 'avg' | 'min' | 'max' | 'countRows'>(
+    first?.kind === 'aggregate' && first.op !== 'count'
+      ? first.op
+      : first?.kind === 'countRows'
+        ? 'countRows'
+        : field
+          ? 'sum'
+          : 'countRows',
+  );
+  const master = recipe.document.datasets[0];
+  const update = (patch: Partial<Join>) =>
+    change({ ...recipe, joins: recipe.joins.map((j) => (j === join ? { ...j, ...patch } : j)) });
+  const outputs = recipe.document.measures.filter((m) => m.dataset === ds.id);
+  const [target, pickOutput] = useState<string>();
+  const output =
+    outputs.find((m) => m.id === target) ?? (target === undefined ? outputs[0] : undefined);
+  return (
+    <div className="space-y-2 border-t pt-3">
+      {join.keys.map((k, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-2">
+          <select
+            className={input}
+            aria-label={t('主表键', 'Master key')}
+            value={k.master}
+            onChange={(e) =>
+              update({
+                keys: join.keys.map((x, n) =>
+                  i === n ? { master: e.target.value, detail: '' } : x,
+                ),
+              })
+            }
+          >
+            {master.fields
+              .filter((f) => !f.nullable)
+              .map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+          </select>
+          →{' '}
+          <select
+            aria-label={t('明细键', 'Detail key')}
+            className={input}
+            value={k.detail}
+            onChange={(e) =>
+              update({
+                keys: join.keys.map((x, n) => (i === n ? { ...x, detail: e.target.value } : x)),
+              })
+            }
+          >
+            <option value="">{t('选择同类型键', 'Match key type')}</option>
+            {ds.fields
+              .filter(
+                (f) => !f.nullable && f.type === master.fields.find((m) => m.id === k.master)?.type,
+              )
+              .map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+          </select>
+          <button
+            className={btn}
+            disabled={join.keys.length === 1}
+            onClick={() => update({ keys: join.keys.filter((_, n) => i !== n) })}
+          >
+            −
+          </button>
+        </div>
+      ))}
+      <button
+        className={btn}
+        disabled={join.keys.length >= master.grain.length}
+        onClick={() =>
+          update({
+            keys: [
+              ...join.keys,
+              {
+                master: master.grain.find((id) => !join.keys.some((k) => k.master === id))!,
+                detail: '',
+              },
+            ],
+          })
+        }
+      >
+        {t('增加关联键', 'Add key')}
+      </button>
+      <div className="flex flex-wrap gap-4">
+        {(['unique', 'rejectOrphans', 'fillZero'] as const).map((key, i) => (
+          <label key={key}>
+            <input
+              type="checkbox"
+              checked={join[key]}
+              onChange={(e) => update({ [key]: e.target.checked })}
+            />{' '}
+            {t(
+              ['要求一对一', '拒绝孤立明细', '缺失补零'][i],
+              ['One to one', 'Reject orphans', 'Zero fill'][i],
+            )}
+          </label>
+        ))}
+      </div>
+      {ds.source.kind !== 'semantic' && (
+        <div className="flex flex-wrap gap-2">
+          {outputs.length > 0 && (
+            <select
+              aria-label={t('输出指标', 'Output measure')}
+              value={output?.id ?? ''}
+              className={input}
+              onChange={(e) => {
+                pickOutput(e.target.value);
+                const m = outputs.find((x) => x.id === e.target.value);
+                if (m?.kind === 'aggregate') {
+                  operation(m.op === 'count' ? 'countRows' : m.op);
+                  select(m.field);
+                } else if (m?.kind === 'countRows') operation('countRows');
+              }}
+            >
+              <option value="">{t('新增汇总', 'New aggregate')}</option>
+              {outputs.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            className={input}
+            aria-label={t('汇总方式', 'Aggregation')}
+            value={op}
+            onChange={(e) => operation(e.target.value as typeof op)}
+          >
+            {['sum', 'avg', 'min', 'max', 'countRows'].map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+          {op !== 'countRows' && (
+            <select
+              className={input}
+              aria-label={t('汇总字段', 'Aggregate field')}
+              value={field}
+              onChange={(e) => select(e.target.value)}
+            >
+              {ds.fields.filter(numeric).map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            className={btn}
+            disabled={!field && op !== 'countRows'}
+            onClick={() => {
+              const base = {
+                id: output?.id ?? uid(),
+                dataset: ds.id,
+                label:
+                  ds.id +
+                  ' · ' +
+                  (op === 'countRows'
+                    ? t('记录数', 'Rows')
+                    : ds.fields.find((f) => f.id === field)?.label) +
+                  ' ' +
+                  op,
+                format: { kind: 'number' as const, scale: 2 },
+              };
+              const metric: Measure =
+                op === 'countRows'
+                  ? { ...base, kind: op }
+                  : { ...base, kind: 'aggregate', op, field };
+              pickOutput(metric.id);
+              change({
+                ...recipe,
+                document: {
+                  ...recipe.document,
+                  measures: [...recipe.document.measures.filter((m) => m.id !== metric.id), metric],
+                },
+              });
+            }}
+          >
+            {t('设置汇总', 'Set aggregate')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+function Results({ result: r }: { result: Inspection }) {
+  const t = useLabel();
+  return (
+    <section data-testid="quality" className="space-y-3 rounded-xl border bg-white p-4">
+      <strong>
+        {r.issues.length ? t('未通过', 'Failed') : t('预检通过', 'Passed')} · {r.count}{' '}
+        {t('行', 'rows')}
+      </strong>
+      {r.issues.length > 0 && (
+        <p role="alert" className="text-red-700">
+          {r.issues
+            .map((issue) =>
+              issue === 'MASTER_DUPLICATE'
+                ? t('主表关联键重复，请补齐关联字段。', 'Duplicate master key. Add key fields.')
+                : issue.endsWith('/CARDINALITY')
+                  ? issue.split('/')[0] +
+                    t(
+                      ' 存在重复明细键，请核对一对一关系。',
+                      ' has duplicate detail keys. Check cardinality.',
+                    )
+                  : issue.split('/')[0] + t(' 存在未匹配主表的明细。', ' has orphan details.'),
+            )
+            .join(' · ')}
+        </p>
+      )}
+      {r.quality.map((q) => (
+        <div key={q.dataset} className="rounded bg-slate-50 p-3">
+          {q.dataset} · {t('明细', 'Details')} {q.rows}　{t('匹配', 'Matched')} {q.matched}　
+          {t('缺失', 'Missing')} {q.missing}　{t('孤立', 'Orphans')} {q.orphans}　
+          {t('重复键', 'Duplicates')} {q.duplicateKeys}
+        </div>
+      ))}
+      <div className="overflow-auto">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr>
+              {r.fields.map((f) => (
+                <th className="bg-blue-50 p-2" key={f.id}>
+                  {f.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {r.sample.map((row, i) => (
+              <tr key={i}>
+                {r.fields.map((f) => (
+                  <td className="border-b p-2" key={f.id}>
+                    {String(row[f.id] ?? '—')}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function CatalogPanel({
+  mode,
+  used,
+  add,
+  close,
+}: {
+  mode: 'queries' | 'semantic';
+  used: string[];
+  add: Add;
+  close: () => void;
+}) {
+  const t = useLabel();
+  const semantic = mode === 'semantic';
+  const [options, set] = useState<CatalogSource[]>();
+  const [error, fail] = useState(false);
+  const [source, select] = useState<CatalogSource>();
+  const [busy, lock] = useState(false);
+  const [id, identify] = useState(used.length ? 'details' : 'main');
+  const [fields, pick] = useState<Field[]>([]);
+  const [metrics, choose] = useState<string[]>([]);
+  const [filter, target] = useState('');
+  const [value, fill] = useState('');
+  useEffect(() => {
+    let live = true;
+    request<CatalogSource[]>(api + '/' + mode)
+      .then((v) => {
+        if (live) set(v);
+      })
+      .catch(() => {
+        if (live) fail(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [mode]);
+  const grain = fields.filter((f) => !f.nullable).map((f) => f.id);
+  return (
+    <fieldset className="space-y-3" disabled={busy}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="grid gap-1">
+          {t('数据集编码', 'Dataset code')}
+          <input className={input} value={id} onChange={(e) => identify(e.target.value)} />
+        </label>
+        <label className="grid gap-1">
+          {semantic ? t('语义模型', 'Semantic model') : t('已发布查询', 'Published query')}
+          <select
+            className={input}
+            value={source?.code ?? ''}
+            onChange={async (e) => {
+              const code = e.target.value;
+              pick([]);
+              choose([]);
+              target('');
+              fill('');
+              select(undefined);
+              fail(false);
+              if (!code) return;
+              lock(true);
+              try {
+                select(
+                  semantic
+                    ? options?.find((o) => o.code === code)
+                    : await request<CatalogSource>(api + '/queries/' + encodeURIComponent(code)),
+                );
+              } catch {
+                fail(true);
+              } finally {
+                lock(false);
+              }
+            }}
+          >
+            <option value="">
+              {!options || busy
+                ? t('读取中…', 'Loading…')
+                : options.length
+                  ? t('选择来源', 'Choose source')
+                  : t('没有可用来源', 'No sources')}
+            </option>
+            {options?.map((o) => (
+              <option key={o.code} value={o.code}>
+                {o.title} · {o.code} v{o.version}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {error && <p role="alert">{t('读取失败，请核对来源权限。', 'Check source permissions.')}</p>}
+      {source && (
+        <>
+          <div className="max-h-64 divide-y overflow-auto">
+            {source.fields
+              .filter((f) => labelId.test(f.id))
+              .map((c) => {
+                const f = fields.find((x) => x.id === c.id);
+                const update = (patch: Partial<Field>) =>
+                  pick(fields.map((x) => (x === f ? { ...x, ...patch } : x)));
+                return (
+                  <div className="flex flex-wrap items-center gap-3 py-1" key={c.id}>
+                    <label className="mr-auto">
+                      <input
+                        type="checkbox"
+                        value={c.id}
+                        checked={!!f}
+                        onChange={(e) => {
+                          if (filter === c.id) target('');
+                          pick(
+                            e.target.checked
+                              ? [
+                                  ...fields,
+                                  {
+                                    id: c.id,
+                                    label: c.id,
+                                    nullable: !semantic,
+                                    type: /date|time/i.test(c.type)
+                                      ? 'date'
+                                      : /decimal|number|int|long/i.test(c.type)
+                                        ? 'decimal'
+                                        : 'string',
+                                  },
+                                ]
+                              : fields.filter((x) => x.id !== c.id),
+                          );
+                        }}
+                      />{' '}
+                      {c.id}
+                    </label>
+                    {f && (
+                      <>
+                        <select
+                          aria-label={c.id + t('类型', ' type')}
+                          className={input}
+                          value={f.type}
+                          onChange={(e) => update({ type: e.target.value as Field['type'] })}
+                        >
+                          {['string', 'decimal', 'integer', 'date', 'boolean'].map((x) => (
+                            <option key={x}>{x}</option>
+                          ))}
+                        </select>
+                        <label>
+                          <input
+                            type="checkbox"
+                            disabled={semantic || !c.sortable}
+                            checked={!f.nullable}
+                            onChange={(e) => update({ nullable: !e.target.checked })}
+                          />{' '}
+                          {c.id} · {t('粒度键', 'Key')}
+                        </label>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+          </div>
+          {source.metrics.map((m) => (
+            <label key={m.code} className="mr-4">
+              <input
+                type="checkbox"
+                checked={metrics.includes(m.code)}
+                onChange={(e) =>
+                  choose(
+                    e.target.checked ? [...metrics, m.code] : metrics.filter((x) => x !== m.code),
+                  )
+                }
+              />{' '}
+              {m.code} v{m.version}
+            </label>
+          ))}
+          <div className="flex gap-3">
+            <select
+              className={input}
+              aria-label={t('限定字段', 'Restrict field')}
+              value={filter}
+              onChange={(e) => target(e.target.value)}
+            >
+              <option value="">{t('不限', 'No filter')}</option>
+              {fields
+                .filter((f) => f.type === 'string')
+                .map((f) => (
+                  <option key={f.id}>{f.id}</option>
+                ))}
+            </select>
+            {filter && (
+              <input
+                aria-label={t('匹配值', 'Match value')}
+                className={input}
+                value={value}
+                onChange={(e) => fill(e.target.value)}
+              />
+            )}
+          </div>
+          <button
+            className={btn}
+            disabled={
+              !labelId.test(id) ||
+              used.includes(id) ||
+              !grain.length ||
+              (!!filter && !value) ||
+              (semantic && !metrics.length)
+            }
+            onClick={() =>
+              add(
+                {
+                  id,
+                  fields,
+                  grain,
+                  orderBy: [],
+                  filters: filter
+                    ? [
+                        {
+                          field: filter,
+                          operator: 'eq',
+                          missing: 'reject',
+                          value: { kind: 'literal', value },
+                        },
+                      ]
+                    : [],
+                  source: semantic
+                    ? { kind: 'semantic', modelCode: source.code, version: source.version }
+                    : { kind: 'namedQuery', queryCode: source.code, args: [] },
+                },
+                source.metrics
+                  .filter((m) => metrics.includes(m.code))
+                  .map((m) => ({
+                    id: uid(),
+                    kind: 'metric',
+                    dataset: id,
+                    metricCode: m.code,
+                    version: m.version,
+                    label: m.code,
+                    format: { kind: 'number', scale: 2 },
+                  })),
+              )
+            }
+          >
+            {t('添加来源', 'Add source')}
+          </button>
+        </>
+      )}
+      <button className={btn} onClick={close}>
+        {t('取消', 'Cancel')}
+      </button>
+    </fieldset>
+  );
+}
+
+function SourceSettings({ ds, update }: { ds: Dataset; update: (d: Dataset) => void }) {
+  const t = useLabel();
+  const [key, identify] = useState('');
+  const [value, fill] = useState('');
+  const source = ds.source;
+  return (
+    <details className="rounded border border-slate-200 p-2">
+      <summary className="cursor-pointer">
+        {t('字段标题与来源参数', 'Field labels and source arguments')}
+      </summary>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {ds.fields.map((f) => (
+          <label key={f.id} className="grid gap-1 break-all">
+            {f.id}
+            <input
+              className={input}
+              value={f.label}
+              maxLength={64}
+              onChange={(e) =>
+                update({
+                  ...ds,
+                  fields: ds.fields.map((x) => (x === f ? { ...x, label: e.target.value } : x)),
+                })
+              }
+            />
+          </label>
+        ))}
+        {ds.filters.map(
+          (f, i) =>
+            f.value.kind === 'literal' && (
+              <label key={i} className="grid gap-1">
+                {t('筛选值', 'Filter value')} · {f.field}
+                <input
+                  className={input}
+                  value={String(f.value.value)}
+                  onChange={(e) =>
+                    update({
+                      ...ds,
+                      filters: ds.filters.map((x) =>
+                        x === f ? { ...x, value: { kind: 'literal', value: e.target.value } } : x,
+                      ),
+                    })
+                  }
+                />
+              </label>
+            ),
+        )}
+      </div>
+      {source.kind === 'namedQuery' && (
+        <div className="mt-2 space-y-2">
+          <p>
+            {t(
+              '仅保存非敏感查询常量。身份与租户由平台注入。',
+              'Use non-sensitive constants. The platform supplies identity and tenant.',
+            )}
+          </p>
+          {source.args.map((a) => (
+            <div key={a.name}>
+              {a.name} = {a.value.kind === 'literal' ? String(a.value.value) : a.value.param}{' '}
+              <button
+                className={btn}
+                onClick={() =>
+                  update({ ...ds, source: { ...source, args: source.args.filter((x) => x !== a) } })
+                }
+              >
+                {t('移除参数', 'Remove argument')}
+              </button>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <input
+              className={input}
+              aria-label={t('参数名', 'Argument name')}
+              value={key}
+              onChange={(e) => identify(e.target.value)}
+            />
+            <input
+              className={input}
+              aria-label={t('常量', 'Constant')}
+              value={value}
+              onChange={(e) => fill(e.target.value)}
+            />
+            <button
+              className={btn}
+              disabled={
+                !labelId.test(key) ||
+                !value ||
+                ['tenantId', 'currentUserId', 'currentUserPid'].includes(key) ||
+                source.args.some((a) => a.name === key)
+              }
+              onClick={() => {
+                update({
+                  ...ds,
+                  source: {
+                    ...source,
+                    args: [...source.args, { name: key, value: { kind: 'literal', value } }],
+                  },
+                });
+                identify('');
+                fill('');
+              }}
+            >
+              {t('添加参数', 'Add argument')}
+            </button>
+          </div>
+        </div>
+      )}
+    </details>
+  );
+}

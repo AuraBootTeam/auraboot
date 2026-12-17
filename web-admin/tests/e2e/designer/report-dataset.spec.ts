@@ -2066,3 +2066,324 @@ test('B02 publish nine blocks, read sealed chart and verify PDF and workbook', a
     }
   }
 });
+
+const catalogApi = '/api/report-datasets';
+const command = (page: Page, name: RegExp) => page.getByRole('button', { name });
+async function studio(page: Page, code: string) {
+  await page.goto('/report-designer');
+  await page.getByRole('link', { name: /数据集设计器|Dataset designer/ }).click({ timeout: 45000 });
+  await page.getByLabel(/共享编码|Shared code/).fill(code);
+  await page.getByLabel(/数据集名称|Dataset name/).fill('销售核对 ' + code);
+}
+async function project(
+  page: Page,
+  id: string,
+  model: string,
+  fields: string[],
+  grain: string[],
+  filter: string,
+  code: string,
+) {
+  await command(page, /业务模型|Business model/).click();
+  await page.getByLabel(/数据集编码|Dataset code/).fill(id);
+  await page.getByLabel(/业务模型|Business model/).selectOption(model, { timeout: 20000 });
+  for (const name of fields) {
+    const input = page.locator('input[type=checkbox][value="' + name + '"]');
+    await input.check();
+    if (grain.includes(name)) await input.locator('../..').getByRole('checkbox').last().check();
+  }
+  await page.getByLabel(/筛选字段|Filter field/).selectOption(filter);
+  await page.getByLabel(/等于|Equals/).fill(code);
+  await command(page, /添加数据集|Add dataset/).click();
+}
+async function quality(page: Page) {
+  const pending = page.waitForResponse(
+    (r) => r.url().endsWith(catalogApi + '/preflight') && r.request().method() === 'POST',
+  );
+  await command(page, /质量预检|Preflight/).click();
+  const res = await pending;
+  expect(res.ok(), (await res.text()).slice(0, 270)).toBeTruthy();
+  const body = await res.json();
+  expect(body.data, body.message).toBeTruthy();
+  return body.data;
+}
+async function publishData(page: Page, rev: number) {
+  await command(page, /发布数据集|Publish dataset/).click();
+  await expect(page.getByRole('status').filter({ hasText: 'v' + rev })).toBeVisible({
+    timeout: 12000,
+  });
+}
+async function consumeData(
+  page: Page,
+  request: APIRequestContext,
+  code: string,
+  grid: boolean,
+  rev: number,
+) {
+  await page.goto('/report-designer');
+  await command(page, /导入报表模板|Import report template/).click({ timeout: 30000 });
+  await page.getByLabel(/报表编码|Report code/).fill(id());
+  await command(page, /引用共享数据集|Use shared dataset/).click();
+  await page.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
+  await command(page, grid ? /生成自由表格|Create CellGrid/ : /生成区块报表|Create Block/).click();
+  await command(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await command(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 15000 });
+  const pid = page.url().split('/').pop()!;
+  const saved = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+  expect(saved.datasets[0].source).toEqual({ kind: 'shared', code, version: rev });
+  await page.reload();
+  await sealBlock(page);
+  return pid;
+}
+test('DS01 independent designer joins customers to orders, rejects duplicates and pins both report modes', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1560, height: 1390 });
+  const code = id();
+  await post(request, '/api/dynamic/e2et_customer/create', {
+    e2et_cust_code: code,
+    e2et_cust_name: 'Customer ' + code,
+    e2et_cust_region: 'north',
+  });
+  for (const amount of [11, 29])
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: code,
+      e2et_order_amount: amount,
+      e2et_order_type: 'normal',
+      e2et_order_status: 'draft',
+      e2et_order_urgent: false,
+    });
+  await studio(page, code);
+  await project(
+    page,
+    'customers',
+    'e2et_customer',
+    ['e2et_cust_code', 'e2et_cust_name'],
+    ['e2et_cust_code'],
+    'e2et_cust_code',
+    code,
+  );
+  await project(
+    page,
+    'orders',
+    'e2et_order',
+    ['e2et_order_title', 'e2et_order_remark', 'e2et_order_amount'],
+    ['e2et_order_remark', 'e2et_order_amount'],
+    'e2et_order_title',
+    code,
+  );
+  await page.getByLabel(/明细键|Detail key/).selectOption('e2et_order_remark');
+  await command(page, /设置汇总|Set aggregate/).click();
+  const unique = page.getByLabel(/要求一对一|One to one/);
+  await unique.check();
+  expect((await quality(page)).issues).toContain('orders/CARDINALITY');
+  await expect(command(page, /发布数据集|Publish dataset/)).toBeDisabled();
+  await unique.uncheck();
+  await command(page, /保存草稿|Save draft/).click();
+  await expect(page.getByText(/v1 · 草稿|v1 · Draft/)).toBeVisible();
+  const data = await quality(page);
+  expect(data.quality[0]).toMatchObject({ rows: 2, matched: 1, duplicateKeys: 1, orphans: 0 });
+  expect(data.sample[0][data.fields.at(-1).id]).toBe(40);
+  await expect(page.getByTestId('quality')).toContainText('40');
+  await page.getByTestId('quality').screenshot({ path: test.info().outputPath('quality.png') });
+  await page.screenshot({ path: test.info().outputPath('dataset-join.png'), fullPage: true });
+  await publishData(page, 2);
+  const v2 = (await (await request.get(catalogApi + '/' + code + '/2')).json()).data;
+  expect(
+    (
+      await request.post(catalogApi, { data: { code, expected: 1, recipe: v2, action: 'DRAFT' } })
+    ).status(),
+  ).toBe(409);
+  const invalid = structuredClone(v2);
+  invalid.joins[0].unique = true;
+  expect(
+    (
+      await request.post(catalogApi, {
+        data: { code, expected: 2, action: 'PUBLISH', recipe: invalid },
+      })
+    ).status(),
+  ).toBe(422);
+  expect((await request.get(catalogApi + '/' + code + '/1/check')).status()).toBe(409);
+  const pid = await consumeData(page, request, code, false, 2);
+  await expect(page.getByTestId('sealed-preview')).toContainText('40');
+  await consumeData(page, request, code, true, 2);
+  await expect(page.getByTestId('sealed-preview')).toContainText('40');
+  await page.goto('/report-designer?workspace=datasets');
+  await command(page, new RegExp(code)).first().click();
+  await page.getByLabel(/数据集名称|Dataset name/).fill('新口径');
+  await page.getByLabel(/汇总方式|Aggregation/).selectOption('avg');
+  await command(page, /设置汇总|Set aggregate/).click();
+  const avg = await quality(page);
+  expect(avg.sample[0][avg.fields.at(-1).id]).toBe(20);
+  await publishData(page, 3);
+  const pinned = await post(request, preview(pid), {});
+  expect(Object.values(pinned.totals)).toContain(40);
+  const editor = await page.context().newPage();
+  try {
+    await editor.goto('/report-designer/' + pid);
+    const model = editor.getByTestId('data-model');
+    await model.locator('summary').click({ timeout: 25000 });
+    await command(editor, /检查新版本|Check version/).click();
+    await command(editor, /升级到 v3|Upgrade to v3/).click();
+    await expect(model).toContainText(code + ' v3');
+    await command(editor, /^撤销$|^Undo$/).click();
+    await expect(model).toContainText(code + ' v2');
+    await command(editor, /^重做$|^Redo$/).click();
+    await command(editor, /重新编译|Recompile/).click();
+    await expect(editor.getByTestId('report-plan')).toBeVisible();
+    const saved = editor.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith('/report-definitions/' + pid),
+    );
+    await command(editor, /保存报表|Save report/).click();
+    expect((await saved).ok()).toBeTruthy();
+    expect(Object.values((await post(request, preview(pid), {})).totals)).toContain(20);
+  } finally {
+    await editor.close();
+  }
+
+  page.on('dialog', (d) => d.accept());
+  await command(page, /恢复为新版本 v2|Restore v2/).click();
+  await expect(page.getByRole('status').filter({ hasText: 'v4' })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('dataset-history.png'), fullPage: true });
+  await command(page, /撤回发布|Withdraw/).click();
+  await expect(page.getByText(/v5 · 撤回|v5 · Withdraw/)).toBeVisible();
+  expect((await request.post(preview(pid), { data: {} })).status()).toBe(410);
+});
+
+for (const semantic of [false, true])
+  test(
+    'DS02 ' +
+      (semantic ? 'semantic metric' : 'named query') +
+      ' catalog projection and shared report',
+    async ({ page, request }) => {
+      const code = id();
+      await post(request, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: code,
+        e2et_order_remark: 'East',
+        e2et_order_amount: 731,
+        e2et_order_type: 'normal',
+        e2et_order_status: 'draft',
+        e2et_order_urgent: false,
+      });
+      if (semantic) {
+        const yaml = `version: "0.1"
+semantic_model:
+  code: ${code}
+  label: { en-US: Dataset reconciliation }
+  model_ref: e2et_order
+  primary_entity: order_id
+entities:
+  - name: order_id
+    type: primary
+    field_ref: id
+dimensions:
+  - code: region
+    field_ref: e2et_order_remark
+    type: categorical
+  - code: fixture
+    field_ref: e2et_order_title
+    type: categorical
+measures:
+  - code: amount
+    agg: SUM
+    expr: e2et_order_amount
+metrics:
+  - code: turnover
+    label: { en-US: Revenue }
+    type: simple
+    type_params:
+      measure: amount
+`;
+        await post(request, '/api/semantic/publish', { yaml, pluginCode: 'test-fixtures' });
+      } else await budgetQuery(request, code);
+      await studio(page, code);
+      await command(page, semantic ? /语义指标|Semantic metric/ : /命名查询|Named query/).click();
+      await page
+        .getByLabel(semantic ? /语义模型|Semantic model/ : /已发布查询|Published query/)
+        .selectOption(code, { timeout: 15000 });
+      for (const f of semantic ? ['region', 'fixture'] : ['regionId', 'actual']) {
+        await page.locator('input[type=checkbox][value="' + f + '"]').check();
+      }
+      if (semantic) {
+        await page.getByLabel(/turnover v/).check();
+        await page.getByLabel(/限定字段|Restrict field/).selectOption('fixture');
+        await page.getByLabel(/匹配值|Match value/).fill(code);
+      } else await page.getByLabel(/regionId · (粒度键|Key)/).check();
+      await page.screenshot({
+        path: test.info().outputPath(semantic ? 'semantic.png' : 'query.png'),
+        fullPage: true,
+      });
+      await command(page, /添加来源|Add source/).click();
+      const result = await quality(page);
+      expect(result.count).toBe(1);
+      expect(Object.values(result.sample[0])).toContain(731);
+      await publishData(page, 1);
+      await consumeData(page, request, code, false, 1);
+      await expect(page.getByTestId('sealed-preview')).toContainText('731');
+    },
+  );
+
+test('DS03 independent dataset revisions enforce author permissions, quality gate and concurrent writes', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const code = id();
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_remark: 'East',
+    e2et_order_amount: 727,
+    e2et_order_type: 'normal',
+    e2et_order_status: 'draft',
+    e2et_order_urgent: false,
+  });
+  const document = block(
+    { kind: 'model', modelCode: 'e2et_order' },
+    'e2et_order_remark',
+    'e2et_order_amount',
+  );
+  const ds = document.datasets[0];
+  ds.fields.push({ id: 'e2et_order_title', label: 'Key', type: 'string', nullable: false });
+  ds.filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+  ];
+  const recipe = { document, joins: [] };
+  const data = { code, expected: 0, action: 'PUBLISH', recipe };
+  const writes = await Promise.all([
+    request.post(catalogApi, { data }),
+    request.post(catalogApi, { data }),
+  ]);
+  expect(writes.map((r) => r.status()).sort()).toEqual([200, 409]);
+  const denied = await actor(page, browser, [], 'all', false);
+  try {
+    for (const suffix of ['', '/published', '/' + code + '/1', '/' + code + '/1/check'])
+      expect((await denied.page.request.get(catalogApi + suffix)).status()).toBe(403);
+    expect(
+      (
+        await denied.page.request.post(catalogApi, {
+          data: { ...data, expected: 1, action: 'WITHDRAW' },
+        })
+      ).status(),
+    ).toBe(403);
+  } finally {
+    await denied.context.close();
+  }
+  const restricted = await actor(page, browser, []);
+  try {
+    const res = await restricted.page.request.get(catalogApi + '/' + code + '/1/check');
+    expect(res.status()).toBe(403);
+  } finally {
+    await restricted.context.close();
+  }
+  const rows = (await (await request.get(catalogApi + '?code=' + code)).json()).data;
+  expect(rows).toHaveLength(1);
+});

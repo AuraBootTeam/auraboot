@@ -16456,6 +16456,29 @@ CREATE TABLE public.ab_report_attempt (
 
 
 --
+-- Name: ab_report_dataset_revision; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_dataset_revision (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    code character varying(64) NOT NULL,
+    revision integer NOT NULL,
+    action character varying(12) NOT NULL,
+    title character varying(128) NOT NULL,
+    definition jsonb NOT NULL,
+    author bigint NOT NULL,
+    restored_from integer,
+    source_stamp character varying(64),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ab_report_dataset_revision_action_check CHECK (((action)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISH'::character varying, 'ROLLBACK'::character varying, 'WITHDRAW'::character varying])::text[]))),
+    CONSTRAINT ab_report_dataset_revision_check CHECK ((((action)::text = 'ROLLBACK'::text) = (restored_from IS NOT NULL))),
+    CONSTRAINT ab_report_dataset_revision_check1 CHECK (((restored_from IS NULL) OR ((restored_from >= 1) AND (restored_from <= (revision - 1))))),
+    CONSTRAINT ab_report_dataset_revision_revision_check CHECK ((revision > 0))
+);
+
+
+--
 -- Name: ab_report_job; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -24682,6 +24705,14 @@ ALTER TABLE ONLY public.ab_record_share
 
 ALTER TABLE ONLY public.ab_report_attempt
     ADD CONSTRAINT ab_report_attempt_pkey PRIMARY KEY (tenant_id, job_id, fence);
+
+
+--
+-- Name: ab_report_dataset_revision ab_report_dataset_revision_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_dataset_revision
+    ADD CONSTRAINT ab_report_dataset_revision_pkey PRIMARY KEY (tenant_id, env_id, code, revision);
 
 
 --

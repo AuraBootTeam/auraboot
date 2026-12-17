@@ -26,6 +26,9 @@ import java.util.function.IntFunction;
 @Service
 @RequiredArgsConstructor
 public class DatasetReader {
+    private final org.springframework.beans.factory.ObjectProvider<
+                    com.auraboot.framework.bi.report.runtime.SharedDatasets>
+            shared;
     private final NamedQueryService named;
     private final ReportBatchCatalog catalogBatches;
     private final MetaModelService models;
@@ -73,6 +76,15 @@ public class DatasetReader {
         if ("semantic".equals(kind))
             return semantic(ds, measures, grain, conditions, budget, sink, reducer);
         check(measures.stream().noneMatch(m -> m.has("metricCode")), "NO_DETAIL_FALLBACK");
+        if ("shared".equals(kind)) {
+            check(batch == null, "SNAPSHOT_DOMAIN");
+            var rows = shared.getObject().read(ds, budget);
+            rows.forEach(projected);
+            return new Read(
+                    "SHARED",
+                    rows.size(),
+                    source.path("code").asText() + "@" + source.path("version").asInt());
+        }
         if ("model".equals(kind)) {
             String model = source.path("modelCode").asText();
             if (!permissions.canAction(MetaContext.getCurrentMemberId(), model, "read"))

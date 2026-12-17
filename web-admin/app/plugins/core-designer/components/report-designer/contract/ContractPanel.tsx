@@ -1,3 +1,5 @@
+import { SharedPicker } from './SharedPicker';
+import { reportFrom } from './catalog';
 import { BlockEditor } from './BlockEditor';
 import { PublicationPanel } from './PublicationPanel';
 import { GridEditor } from './grid/GridEditor';
@@ -312,7 +314,12 @@ export function ContractPanel({
             <p className="mt-2 font-mono text-xs break-all">{plan.digest}</p>
           </section>
         )}
-        {manage && !doc && !busy && <GridSetup create={edit} />}
+        {manage && !doc && !busy && (
+          <>
+            <GridSetup create={edit} />
+            <SharedPicker choose={(v, r, g) => edit(reportFrom(v, r, g))} />
+          </>
+        )}
         {manage && doc?.layout.kind === 'block' && (
           <BlockEditor
             key={generation}

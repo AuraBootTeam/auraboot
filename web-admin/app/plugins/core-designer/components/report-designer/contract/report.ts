@@ -173,6 +173,11 @@ export type Source =
       kind: 'dataset';
       code: SymbolId;
       version: string;
+    }
+  | {
+      kind: 'shared';
+      code: SymbolId;
+      version: number;
     };
 
 export type Field = {

@@ -765,6 +765,28 @@
             "version"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "shared"
+            },
+            "code": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "kind",
+            "code",
+            "version"
+          ],
+          "additionalProperties": false
         }
       ]
     },

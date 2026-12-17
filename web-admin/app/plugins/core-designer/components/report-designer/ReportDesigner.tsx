@@ -1,3 +1,4 @@
+import { DatasetStudio } from './contract/DatasetStudio';
 import { useEffect, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
 import { request } from './services/reportDesignerService';
@@ -96,6 +97,13 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
       live = false;
     };
   }, [id, manage, read]);
+  if (
+    manage &&
+    !id &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('workspace') === 'datasets'
+  )
+    return <DatasetStudio />;
   if (definition)
     return (
       <ContractPanel
@@ -159,6 +167,14 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
     <main className={wrap}>
       <div className="mx-auto max-w-5xl space-y-6">
         <header className="flex flex-wrap items-center gap-4">
+          {manage && (
+            <a
+              className="rounded-md border bg-white px-3 py-2 text-sm text-blue-800"
+              href="/report-designer?workspace=datasets"
+            >
+              {t('数据集设计器', 'Dataset designer')}
+            </a>
+          )}
           <h1 className="mr-auto text-2xl font-semibold">{t('报表目录', 'Report library')}</h1>
           <input
             type="search"

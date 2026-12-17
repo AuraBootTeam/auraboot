@@ -1,3 +1,5 @@
+import { SharedPicker, UpgradeBinding } from './SharedPicker';
+import { shared } from './catalog';
 import { address, type Point } from './grid/coordinates';
 import { useState } from 'react';
 import { inputClass as input, buttonClass as btn, useLabel, ModelSetup } from './grid/GridSetup';
@@ -52,6 +54,29 @@ export function DataModel({
       </summary>
       {open && (
         <div className="space-y-3 px-4 pb-4">
+          {ds.source.kind === 'shared' && (
+            <UpgradeBinding
+              key={ds.id + ds.source.code + ds.source.version}
+              dataset={ds}
+              apply={(next) => apply({ datasets: doc.datasets.map((d) => (d === ds ? next : d)) })}
+            />
+          )}
+          {doc.datasets.length < 32 && (
+            <SharedPicker
+              append
+              choose={(v, result) => {
+                const next = shared(
+                  v,
+                  result,
+                  doc.datasets.some((d) => d.id === v.code) ? uid() : v.code,
+                );
+                apply({ datasets: [...doc.datasets, next] });
+                edit('');
+                select(next.id);
+                set('metric');
+              }}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <label>
               {t('当前数据集', 'Current dataset')}　
