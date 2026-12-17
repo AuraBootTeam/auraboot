@@ -122,7 +122,7 @@ FROM ${RUNTIME_JRE_IMAGE}
 WORKDIR /app
 
 # Install wget for health checks
-RUN apk add --no-cache wget zlib=1.4-r0 openssl=3.5.10-r0 libssl3=3.5.10-r0 libcrypto3=3.5.10-r0 gnutls=3.8.14-r0 busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 libfontenc=1.1.10-r0 sqlite-libs=3.54.1-r0 libexpat=2.11.0-r0 && apk info -v zlib openssl libssl3 libcrypto3 gnutls busybox busybox-binsh ssl_client libfontenc sqlite-libs libexpat
+RUN apk add --no-cache wget zlib=1.4-r0 openssl=3.5.10-r0 libssl3=3.5.10-r0 libcrypto3=3.5.10-r0 gnutls=3.8.14-r0 busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 ssl_client=1.37.0-r34 libfontenc=1.1.10-r0 sqlite-libs=3.54.1-r1 libexpat=2.11.0-r0 && apk info -v zlib openssl libssl3 libcrypto3 gnutls busybox busybox-binsh ssl_client libfontenc sqlite-libs libexpat
 
 # Create non-root user
 RUN addgroup -g 1000 appuser && \

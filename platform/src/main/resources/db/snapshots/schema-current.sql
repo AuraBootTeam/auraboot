@@ -30720,6 +30720,13 @@ CREATE INDEX idx_permission_code ON public.ab_permission USING btree (code) WHER
 
 
 --
+-- Name: idx_permission_domain_tenant_code; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_permission_domain_tenant_code ON public.ab_permission USING btree (tenant_id, lower(code)) WHERE (((deleted_flag = false) OR (deleted_flag IS NULL)) AND jsonb_exists(extension, 'domainModels'::text));
+
+
+--
 -- Name: idx_permission_parent; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -32572,6 +32579,13 @@ CREATE UNIQUE INDEX ux_meta_model_current ON public.ab_meta_model USING btree (t
 --
 
 CREATE UNIQUE INDEX ux_role_managed_field_owner ON public.ab_role USING btree (tenant_id, pid);
+
+
+--
+-- Name: stats_permission_domain_presence; Type: STATISTICS; Schema: public; Owner: -
+--
+
+CREATE STATISTICS public.stats_permission_domain_presence ON jsonb_exists(extension, 'domainModels'::text) FROM public.ab_permission;
 
 
 --
