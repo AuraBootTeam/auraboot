@@ -19,8 +19,7 @@ final class PrintMetrics {
     static final double PT = 72.0 / 25.4;
     static final String FONT = "/fonts/report/NotoSansSC-";
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
-    private static final Map<Boolean, Font> FONTS =
-            Map.of(true, load("Bold"), false, load("Regular"));
+    static final Map<Boolean, Font> FONTS = Map.of(true, load("Bold"), false, load("Regular"));
     private final Map<String, JsonNode> styles = new HashMap<>(), metrics = new HashMap<>();
     private final RoundingMode rounding;
     private final Locale locale;

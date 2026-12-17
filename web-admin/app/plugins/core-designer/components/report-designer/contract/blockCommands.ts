@@ -1,0 +1,115 @@
+import { uid } from './grid/commands';
+import type { Block, BlockReport, CellGridReport, Dataset, Series } from './report';
+export function series(measure: string, i: number): Series {
+  return {
+    measure,
+    mark: 'bar',
+    axis: 'left',
+    color: ['#2563EB', '#0D9488', '#D97706', '#9333EA'][i % 4],
+  };
+}
+export function makeBlock(
+  doc: BlockReport,
+  kind: Block['kind'],
+  ds: Dataset = doc.datasets[0],
+): Block {
+  const id = uid();
+  const dataset = ds.id;
+  const measures = doc.measures.filter((m) => m.dataset === dataset).map((m) => m.id);
+  const category = ds.grain[0] ?? ds.fields[0].id;
+  const table = { id, dataset, repeatHeader: true, grandTotal: true };
+  switch (kind) {
+    case 'pageBreak':
+      return { id, kind };
+    case 'richText':
+      return { id, kind, runs: [{ text: doc.title }] };
+    case 'cards':
+      return {
+        id,
+        kind,
+        dataset,
+        columns: Math.min(3, measures.length) || 1,
+        measures: measures.slice(0, 3),
+      };
+    case 'table':
+      return {
+        ...table,
+        kind,
+        columns: ds.fields.slice(0, 8).map(({ id: field, label }) => ({ field, label })),
+        totals: measures.slice(0, 3),
+      };
+    case 'chart':
+      return {
+        id,
+        kind,
+        dataset,
+        category,
+        shape: 'cartesian',
+        series: measures.slice(0, 1).map(series),
+        heightMm: 60,
+        legend: true,
+      };
+    case 'crossTab':
+      return {
+        ...table,
+        kind,
+        rows: [category],
+        columns: [ds.fields.find((f) => f.id !== category)?.id ?? category],
+        measures: measures.slice(0, 1),
+        rowTotals: true,
+        columnTotals: true,
+      };
+    case 'groupedTable':
+      return {
+        ...table,
+        kind,
+        groups: [{ field: category, subtotal: true }],
+        measures: measures.slice(0, 3),
+      };
+    case 'watermark':
+      return { id, kind, text: doc.title, opacity: 0.08, degrees: -30, repeat: true };
+    case 'barcode':
+      return {
+        id,
+        kind,
+        symbology: 'code128',
+        value: { kind: 'literal', value: 'REPORT' },
+        widthMm: 55,
+        heightMm: 14,
+        showText: true,
+      };
+  }
+}
+export function newBlockReport(grid: CellGridReport): BlockReport {
+  const doc: BlockReport = { ...grid, measures: [], layout: { kind: 'block', blocks: [] } };
+  const ds = grid.datasets[0];
+  for (const f of ds.fields)
+    if (['decimal', 'integer'].includes(f.type))
+      doc.measures.push({
+        id: uid(),
+        label: f.label,
+        dataset: ds.id,
+        kind: 'aggregate',
+        field: f.id,
+        op: 'sum',
+        format: { kind: 'number', scale: 2, grouping: true },
+      });
+  if (doc.measures.length < 256)
+    doc.measures.push({
+      id: uid(),
+      label: grid.policy.locale.startsWith('zh') ? '记录数' : 'Rows',
+      dataset: ds.id,
+      kind: 'countRows',
+      format: { kind: 'number', scale: 0 },
+    });
+  doc.layout.blocks.push(
+    {
+      ...makeBlock(doc, 'richText'),
+      kind: 'richText',
+      style: 'title',
+      runs: [{ text: doc.title }],
+    },
+    makeBlock(doc, 'table'),
+  );
+  return doc;
+}

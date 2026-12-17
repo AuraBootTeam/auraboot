@@ -82,6 +82,28 @@ public class DatasetEngine {
     }
 
     private Preview execute(Definition definition, Map<String, JsonNode> supplied, FormulaRun run) {
+        return execute(definition, supplied, run, null);
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public BlockFacts blocks(Trial trial) {
+        check("block".equals(trial.dsl().at("/layout/kind").asText()), "BLOCK_REQUIRED");
+        var tenant = MetaContext.getCurrentTenantId();
+        var binding =
+                ReportCompilation.bindDocument(
+                        trial.code(), trial.dsl(), code -> storage.findByCode(tenant, code));
+        Map<String, JsonNode> args = trial.parameters() == null ? Map.of() : trial.parameters();
+        var facts =
+                new BlockFacts(binding.plan(), parameters(trial.dsl().path("parameters"), args));
+        facts.attach(execute(new Definition(trial.dsl(), binding, 0), args, null, facts));
+        return facts;
+    }
+
+    private Preview execute(
+            Definition definition,
+            Map<String, JsonNode> supplied,
+            FormulaRun run,
+            BlockFacts facts) {
         var binding = definition.binding();
         var doc = definition.doc();
         var plan = binding.plan();
@@ -121,7 +143,8 @@ public class DatasetEngine {
                             row -> {
                                 reducer.accept(id, grain, row);
                                 calendar.accept(id, row, false);
-                                instances.add(id, row);
+                                if (facts != null) facts.add(id, row);
+                                else instances.add(id, row);
                             });
             budget -= Math.toIntExact(proof.scanned());
             cells -= proof.scanned() * width;

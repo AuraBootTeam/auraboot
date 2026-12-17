@@ -105,7 +105,7 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
                         db.queryForObject(
                                 "select exists(select 1 from ab_report where tenant_id=? and pid=?"
                                         + " and version=? and dsl->>'version'='2.1.0' and"
-                                        + " dsl->'layout'->>'kind'='cellGrid')",
+                                        + " dsl->'layout'->>'kind' in ('cellGrid','block'))",
                                 Boolean.class,
                                 actor().tenantId(),
                                 cmd.pid(),

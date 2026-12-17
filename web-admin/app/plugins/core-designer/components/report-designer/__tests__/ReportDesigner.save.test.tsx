@@ -21,6 +21,9 @@ vi.mock('../contract/grid/GridSetup', () => ({
 vi.mock('../contract/DatasetPreview', () => ({ DatasetPreview: () => null }));
 const doc = {
   title: 'Brief',
+  page: { orientation: 'portrait' },
+  parameters: [],
+  measures: [],
   version: '2.1.0',
   layout: { kind: 'block', blocks: [] },
   datasets: [],

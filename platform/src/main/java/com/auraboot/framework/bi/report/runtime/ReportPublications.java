@@ -202,7 +202,8 @@ and
         if (publish || rollback) {
             require(
                     "2.1.0".equals(doc.path("version").asText())
-                            && "cellGrid".equals(doc.at("/layout/kind").asText()),
+                            && Set.of("block", "cellGrid")
+                                    .contains(doc.at("/layout/kind").asText()),
                     422,
                     "UNSUPPORTED_LAYOUT");
             var bound =

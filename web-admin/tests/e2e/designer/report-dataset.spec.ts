@@ -1,8 +1,7 @@
-import type { Browser, Page } from '@playwright/test';
 import { grantRolePermissionByCode } from '../../helpers/designer-role-fixtures';
 import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
 import { openAsRole, fetchRoleSnapshot } from '../rbac/rbac-helpers';
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 const facts = JSON.parse(readFileSync('tests/e2e/designer/reconciliation-facts.json', 'utf8'));
@@ -1385,11 +1384,7 @@ test('C05 C06 R08 R16 authorized child and reconciliation paper layout', async (
   await expect(sheet.last()).toContainText('328');
 });
 
-test('R15 grow the monthly seller matrix and compare every instance with a clean run', async ({
-  page,
-  request,
-}) => {
-  const code = id();
+async function monthlyOrders(request: APIRequestContext, code: string) {
   const add = async (line: string) => {
     const [region, , seller, , date, actual] = line.split(',');
     return post(request, '/api/dynamic/e2et_order/create', {
@@ -1411,6 +1406,14 @@ test('R15 grow the monthly seller matrix and compare every instance with a clean
     .split(/\r?\n/)
     .slice(1);
   for (const row of rows) await add(row);
+  return add;
+}
+test('R15 grow the monthly seller matrix and compare every instance with a clean run', async ({
+  page,
+  request,
+}) => {
+  const code = id();
+  const add = await monthlyOrders(request, code);
   const doc = await budgetQuery(request, code);
   const { pid } = await save(request, id(), doc);
   await page.goto('/report-designer/' + pid);
@@ -1928,5 +1931,138 @@ test('R09 publish, run as reader, roll back and withdraw a sealed report', async
     expect((await client.get(download)).status()).toBe(403);
   } finally {
     await reader.context.close();
+  }
+});
+
+async function sealBlock(page: Page) {
+  const panel = page.getByTestId('report-runtime');
+  await panel.locator('summary').click({ timeout: 45000 });
+  const response = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+  );
+  await panel.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  const res = await response;
+  expect(res.ok(), (await res.text()).slice(0, 280)).toBeTruthy();
+  await expect(panel.getByTestId('sealed-preview')).toBeVisible({ timeout: 20000 });
+  return (await res.json()).data;
+}
+test('B01 blank block model, drag, reorder, undo, compile, save and seal', async ({
+  page,
+  request,
+}) => {
+  const code = id();
+  for (const [region, amount] of [
+    ['East', 325],
+    ['West', 285],
+  ])
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  const action = (page: Page, name: RegExp) => page.getByRole('button', { name });
+
+  await page.goto('/report-designer');
+  await action(page, /导入报表模板|Import report template/).click({ timeout: 45000 });
+  await page.getByLabel(/报表编码|Report code/).fill(code);
+  await action(page, /新建区块报表|New block report/).click();
+  await page.getByLabel(/报表标题|Report title/).fill('区域销售核算');
+  await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
+  for (const field of ['title', 'remark', 'amount']) {
+    const check = page.locator('input[type=checkbox][value="e2et_order_' + field + '"]');
+    await check.check();
+    if (field === 'remark') await check.locator('../..').getByRole('checkbox').last().check();
+  }
+  await page.getByLabel(/筛选字段|Filter field/).selectOption('e2et_order_title');
+  await page.getByLabel(/等于|Equals/).fill(code);
+  await action(page, /开始设计|Start designing/).click();
+  const editor = page.getByTestId('block-editor');
+  await editor.getByTestId('add-cards').dragTo(editor.getByTestId('canvas-table'));
+  await editor.getByTestId('add-groupedTable').click();
+  await editor.getByLabel(/区块标题|Block title/).fill('区域小计');
+  await editor.getByTestId('canvas-groupedTable').dragTo(editor.getByTestId('canvas-table'));
+  await action(page, /撤销|Undo/).click();
+  await expect(editor.locator('[data-testid^=canvas-]').last()).toHaveAttribute(
+    'data-testid',
+    'canvas-groupedTable',
+  );
+  await action(page, /重做|Redo/).click();
+  await expect(editor.locator('[data-testid^=canvas-]').last()).toHaveAttribute(
+    'data-testid',
+    'canvas-table',
+  );
+  await editor.screenshot({ path: test.info().outputPath('block-editor.png') });
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 12000 });
+  await page.reload();
+  await expect(editor).toContainText('区域小计', { timeout: 20000 });
+  await sealBlock(page);
+  const preview = page.getByTestId('sealed-preview');
+  for (const v of ['610', 'East', 'West', '区域小计']) await expect(preview).toContainText(v);
+});
+test('B02 publish nine blocks, read sealed chart and verify PDF and workbook', async ({
+  page,
+  request,
+}) => {
+  const code = id();
+  await monthlyOrders(request, code);
+  const master = await budgetQuery(request, code);
+  const doc = load('operations.block');
+  doc.datasets[0].source = master.datasets[0].source;
+  const { pid } = await save(request, id(), doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  const run = await sealBlock(page);
+  expect(run.pages).toBeGreaterThan(1);
+  const shown = page.getByTestId('sealed-preview');
+  await expect(shown).toContainText('3,512');
+  await expect
+    .poll(() =>
+      shown
+        .getByTestId('block-art')
+        .first()
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  await shown
+    .getByTestId('paper-sheet')
+    .screenshot({ path: test.info().outputPath('block-reader.png') });
+  for (const format of ['pdf', 'xlsx']) {
+    const res = await request.post('/api/report-runs/' + run.runId + '/exports?format=' + format, {
+      headers: { 'Idempotency-Key': id() },
+    });
+    const job = (await res.json()).data.jobId;
+    await expect
+      .poll(async () => (await (await request.get('/api/report-jobs/' + job)).json()).data.state, {
+        timeout: 30000,
+      })
+      .toBe('SUCCEEDED');
+    const bytes = await (await request.get('/api/report-artifacts/' + job + '/content')).body();
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(test.info().outputPath('operations.' + format), bytes);
+    if (format === 'pdf') {
+      const { execFileSync } = await import('node:child_process');
+      const text = execFileSync('pdftotext', ['-layout', '-', '-'], {
+        input: bytes,
+        encoding: 'utf8',
+      });
+      expect(text).toContain('3,512');
+      expect(text.split('\f').length - 1).toBe(run.pages);
+    } else {
+      const XLSX = await import('xlsx');
+      const book = XLSX.read(bytes, { type: 'buffer' });
+      expect(book.SheetNames.length).toBe(run.pages);
+      expect(Object.values(book.Sheets[book.SheetNames[0]]).some((c) => c.v === 3512)).toBeTruthy();
+    }
   }
 });

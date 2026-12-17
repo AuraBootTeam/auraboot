@@ -21,7 +21,11 @@ public final class PaperLayout {
             String raw,
             PrintMetrics.Ink ink) {}
 
-    public record Line(int index, int track, double height, List<Box> boxes) {}
+    public record Line(int index, int track, double height, List<Box> boxes, String png) {
+        public Line(int index, int track, double height, List<Box> boxes) {
+            this(index, track, height, boxes, null);
+        }
+    }
 
     public record Label(String text, String align) {}
 
@@ -36,7 +40,8 @@ public final class PaperLayout {
             String brought,
             String subtotal,
             String cumulative,
-            String reason) {}
+            String reason,
+            String overlay) {}
 
     public record Plan(
             double width,
@@ -94,6 +99,20 @@ public final class PaperLayout {
         return new PaperLayout(doc, instances, setting).plan(digest);
     }
 
+    static double[] dimensions(JsonNode paper) {
+        return switch (paper.path("size").asText()) {
+            case "A3" -> new double[] {297, 420};
+            case "A4" -> new double[] {210, 297};
+            case "A5" -> new double[] {148, 210};
+            case "letter" -> new double[] {215.9, 279.4};
+            case "legal" -> new double[] {215.9, 355.6};
+            default ->
+                    new double[] {
+                        paper.path("widthMm").asDouble(), paper.path("heightMm").asDouble()
+                    };
+        };
+    }
+
     private PaperLayout(JsonNode doc, List<Cell> instances, Options settings) {
         this.doc = doc;
         options = settings;
@@ -105,18 +124,7 @@ public final class PaperLayout {
         limit = page.path("maxDataRows").asInt(0);
         require(repeat <= tracks.rows.size(), "REPEAT_HEADER");
         var paper = page.path("paper");
-        double[] size =
-                switch (paper.path("size").asText()) {
-                    case "A3" -> new double[] {297, 420};
-                    case "A4" -> new double[] {210, 297};
-                    case "A5" -> new double[] {148, 210};
-                    case "letter" -> new double[] {215.9, 279.4};
-                    case "legal" -> new double[] {215.9, 355.6};
-                    default ->
-                            new double[] {
-                                paper.path("widthMm").asDouble(), paper.path("heightMm").asDouble()
-                            };
-                };
+        double[] size = dimensions(paper);
         boolean landscape = "landscape".equals(page.path("orientation").asText());
         width = landscape ? Math.max(size[0], size[1]) : Math.min(size[0], size[1]);
         height = landscape ? Math.min(size[0], size[1]) : Math.max(size[0], size[1]);
@@ -278,6 +286,10 @@ public final class PaperLayout {
     }
 
     private List<Label> labels(String name, int n, int count) {
+        return labels(doc, date, name, n, count);
+    }
+
+    static List<Label> labels(JsonNode doc, String date, String name, int n, int count) {
         var labels = new ArrayList<Label>();
         for (var item : doc.path("bands").path(name).path("items")) {
             require(!"image".equals(item.path("kind").asText()), "IMAGE_REQUIRED");
@@ -348,7 +360,8 @@ public final class PaperLayout {
                                 options.contribution == null ? null : brought.toPlainString(),
                                 options.contribution == null ? null : total.toPlainString(),
                                 options.contribution == null ? null : running.toPlainString(),
-                                segment.reason));
+                                segment.reason,
+                                null));
             }
         }
         return new Plan(

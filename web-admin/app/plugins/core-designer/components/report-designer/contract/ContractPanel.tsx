@@ -1,13 +1,13 @@
+import { BlockEditor } from './BlockEditor';
 import { PublicationPanel } from './PublicationPanel';
 import { GridEditor } from './grid/GridEditor';
 import { GridSetup } from './grid/GridSetup';
-import type { CellGridReport } from './report';
 import React, { useEffect, useState } from 'react';
 import { DatasetPreview } from './DatasetPreview';
 import { usePermission } from '~/contexts/AuthContext';
 import { useSmartText } from '~/utils/i18n';
 import { request, reportDesignerService } from '../services/reportDesignerService';
-import type { ReportDocument, ReportTemplate } from './report';
+import type { BlockReport, CellGridReport, ReportDocument, ReportTemplate } from './report';
 
 export type Definition = { version?: number; pid?: string; code?: string; dsl?: ReportDocument };
 type Preview = {
@@ -59,7 +59,7 @@ export function ContractPanel({
   const [revision, setRevision] = useState(initial.version);
   const [saved, setSaved] = useState(Boolean(initial.pid));
   const [generation, remount] = useState(0);
-  function edit(next: CellGridReport) {
+  function edit(next: ReportDocument) {
     setDoc(next);
     setSaved(false);
     setPlan(undefined);
@@ -142,11 +142,7 @@ export function ContractPanel({
 
   return (
     <main className="flex-1 overflow-auto bg-slate-50 p-6 text-sm text-slate-800">
-      <div
-        className={
-          'mx-auto space-y-5 ' + (layout?.kind === 'cellGrid' ? 'max-w-screen-2xl' : 'max-w-5xl')
-        }
-      >
+      <div className={'mx-auto space-y-5 ' + (layout ? 'max-w-screen-2xl' : 'max-w-5xl')}>
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-medium text-blue-700">Report DSL · 2.1.0</p>
@@ -193,7 +189,7 @@ export function ContractPanel({
             </button>
           )}
         </header>
-        {manage && saved && initial.pid && revision && doc?.layout.kind === 'cellGrid' && (
+        {manage && saved && initial.pid && revision && doc && (
           <PublicationPanel key={initial.pid + revision} pid={initial.pid} revision={revision} />
         )}
         {published && templates && manage && (
@@ -317,6 +313,14 @@ export function ContractPanel({
           </section>
         )}
         {manage && !doc && !busy && <GridSetup create={edit} />}
+        {manage && doc?.layout.kind === 'block' && (
+          <BlockEditor
+            key={generation}
+            doc={doc as BlockReport}
+            onEdit={edit}
+            stored={initial.pid && revision && saved ? { pid: initial.pid, revision } : undefined}
+          />
+        )}
         {manage && doc?.layout.kind === 'cellGrid' && (
           <GridEditor
             stored={initial.pid && revision && saved ? { pid: initial.pid, revision } : undefined}

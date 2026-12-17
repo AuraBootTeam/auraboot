@@ -26,8 +26,9 @@ type Box = {
     color: string;
   };
 };
-type Line = { index: number; track: number; height: number; boxes: Box[] };
+type Line = { png?: string; index: number; track: number; height: number; boxes: Box[] };
 type Segment = {
+  overlay?: string;
   number: number;
   segment: number;
   slice: number;
@@ -87,6 +88,21 @@ export function Sheet({
         padding: mm(plan.top) + ' ' + mm(plan.right) + ' ' + mm(plan.bottom) + ' ' + mm(plan.left),
       }}
     >
+      {page.overlay && (
+        <img
+          alt=""
+          className="pointer-events-none absolute z-10"
+          src={'data:image/png;base64,' + page.overlay}
+          style={{
+            top: mm(plan.top + plan.headerHeight),
+            left: mm(plan.left),
+            width: mm(sum),
+            height: mm(
+              plan.height - plan.top - plan.bottom - plan.headerHeight - plan.footerHeight,
+            ),
+          }}
+        />
+      )}
       {band(page.header, plan.headerHeight)}
       <div
         style={{
@@ -96,6 +112,18 @@ export function Sheet({
           gridTemplateRows: page.lines.map((l) => mm(l.height)).join(' '),
         }}
       >
+        {page.lines.map((line, y) =>
+          line.png ? (
+            <img
+              alt={t('报表图形', 'Report graphic')}
+              data-testid="block-art"
+              key={'art' + y}
+              className="h-full w-full"
+              src={'data:image/png;base64,' + line.png}
+              style={{ gridColumn: '1 / -1', gridRow: y + 1 }}
+            />
+          ) : null,
+        )}
         {page.lines.flatMap((line, y) =>
           line.boxes.map((b) => {
             const ink = b.ink;

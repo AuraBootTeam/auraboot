@@ -88,7 +88,10 @@ public final class GridPdf {
             stream.setLineWidth(.35f);
             stream.setStrokingColor(new Color(166, 181, 200));
             for (int i = 0; i < page.lines().size(); i++) {
-                for (var b : page.lines().get(i).boxes()) {
+                var line = page.lines().get(i);
+                if (line.png() != null)
+                    picture(doc, stream, line.png(), y + ys[i], width, line.height());
+                for (var b : line.boxes()) {
                     var ink = b.ink();
                     double x = plan.left() + xs[b.x()], w = xs[b.x() + b.colspan()] - xs[b.x()];
                     double h = ys[i + b.rowspan()] - ys[i];
@@ -107,6 +110,14 @@ public final class GridPdf {
                             ink.color());
                 }
             }
+            if (page.overlay() != null)
+                picture(
+                        doc,
+                        stream,
+                        page.overlay(),
+                        y,
+                        width,
+                        plan.height() - y - plan.bottom() - plan.footerHeight());
             if (page.subtotal() != null)
                 text(
                         stream,
@@ -124,6 +135,21 @@ public final class GridPdf {
                         "right",
                         "#203D68");
         }
+    }
+
+    private void picture(
+            PDDocument doc,
+            PDPageContentStream stream,
+            String png,
+            double y,
+            double width,
+            double height)
+            throws IOException {
+        var image =
+                org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject.createFromByteArray(
+                        doc, java.util.Base64.getDecoder().decode(png), "block");
+        stream.drawImage(
+                image, pt(plan.left()), pt(plan.height() - y - height), pt(width), pt(height));
     }
 
     public static byte[] render(Plan plan) throws IOException {

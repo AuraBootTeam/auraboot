@@ -1,7 +1,8 @@
+import { newBlockReport } from '../blockCommands';
 import { useState } from 'react';
 import { useSmartText } from '~/utils/i18n';
 import { useMetaModels, useModelFields } from '~/shared/designer/datasource/useMetaModels';
-import type { CellGridReport, Field } from '../report';
+import type { ReportDocument, CellGridReport, Field } from '../report';
 import { blank } from './commands';
 
 export const inputClass =
@@ -21,18 +22,30 @@ function infer(type: string): Field['type'] {
   return 'string';
 }
 
-export function GridSetup({ create }: { create: (doc: CellGridReport) => void }) {
+export function GridSetup({ create }: { create: (doc: ReportDocument) => void }) {
   const t = useLabel();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'grid' | 'block'>();
   return open ? (
     <section className="rounded-xl border bg-white p-5">
-      <h2 className="mb-3 font-semibold">{t('新建自由报表', 'New free-form report')}</h2>
-      <ModelSetup create={create} cancel={() => setOpen(false)} />
+      <h2 className="mb-3 font-semibold">
+        {open === 'block'
+          ? t('区块数据源', 'Block data source')
+          : t('新建自由报表', 'New free-form report')}
+      </h2>
+      <ModelSetup
+        create={(d) => create(open === 'block' ? newBlockReport(d) : d)}
+        cancel={() => setOpen(undefined)}
+      />
     </section>
   ) : (
-    <button type="button" className={buttonClass} onClick={() => setOpen(true)}>
-      {t('新建空白表格', 'New blank grid')}
-    </button>
+    <div className="flex gap-2">
+      <button type="button" className={buttonClass} onClick={() => setOpen('block')}>
+        {t('新建区块报表', 'New block report')}
+      </button>
+      <button type="button" className={buttonClass} onClick={() => setOpen('grid')}>
+        {t('新建空白表格', 'New blank grid')}
+      </button>
+    </div>
   );
 }
 

@@ -331,25 +331,43 @@ returning run_id,format,fence,subscription_id is not null
                                             ReportPublications.resolve(db, c, l.subscription())
                                                     .get("body"),
                             JsonNode.class);
-            var calc =
-                    engine.calculate(
-                                    new DatasetEngine.Trial(
-                                            entity.getCode(), doc, c.parameters(), null, null))
-                            .preview();
-            stage(l, "LAYOUT");
-            var opts = c.options() == null ? new PaperLayout.Options(1, 0, 0, null) : c.options();
-            var plan =
-                    PaperLayout.render(
-                            doc,
-                            calc.instances(),
-                            hash(
-                                    security.encode(
-                                            List.of(
-                                                    calc.digest(),
-                                                    calc.sources(),
-                                                    calc.instances(),
-                                                    opts))),
-                            opts);
+            var trial = new DatasetEngine.Trial(entity.getCode(), doc, c.parameters(), null, null);
+            PaperLayout.Plan plan;
+            if ("block".equals(doc.at("/layout/kind").asText())) {
+                var facts = engine.blocks(trial);
+                stage(l, "LAYOUT");
+                plan =
+                        com.auraboot.framework.bi.report.layout.BlockLayout.render(
+                                doc,
+                                facts,
+                                hash(
+                                        security.encode(
+                                                List.of(
+                                                        facts.preview().digest(),
+                                                        facts.preview().sources(),
+                                                        c))));
+            } else {
+                var calc =
+                        engine.calculate(
+                                        new DatasetEngine.Trial(
+                                                entity.getCode(), doc, c.parameters(), null, null))
+                                .preview();
+                stage(l, "LAYOUT");
+                var opts =
+                        c.options() == null ? new PaperLayout.Options(1, 0, 0, null) : c.options();
+                plan =
+                        PaperLayout.render(
+                                doc,
+                                calc.instances(),
+                                hash(
+                                        security.encode(
+                                                List.of(
+                                                        calc.digest(),
+                                                        calc.sources(),
+                                                        calc.instances(),
+                                                        opts))),
+                                opts);
+            }
             var allowed = new ArrayList<String>();
             doc.at("/policy/formats").forEach(f -> allowed.add(f.asText()));
             var data = security.encode(new Seal(plan, allowed));

@@ -61,6 +61,13 @@ public final class GridWorkbook {
         };
     }
 
+    private static void picture(
+            XSSFWorkbook book, XSSFSheet sheet, String png, int first, int after, int columns) {
+        int image = book.addPicture(Base64.getDecoder().decode(png), Workbook.PICTURE_TYPE_PNG);
+        sheet.createDrawingPatriarch()
+                .createPicture(new XSSFClientAnchor(0, 0, 0, 0, 0, first, columns, after), image);
+    }
+
     public static byte[] render(Plan plan) throws IOException {
         try (var book = new XSSFWorkbook();
                 var bytes = new ByteArrayOutputStream()) {
@@ -94,6 +101,8 @@ public final class GridWorkbook {
                                             Math.ceil(page.widths().get(i) * 96 / 25.4 / 7 * 256)));
                 int i = 0;
                 for (var line : page.lines()) {
+                    if (line.png() != null)
+                        picture(book, sheet, line.png(), i, i + 1, page.widths().size());
                     var row = sheet.createRow(i);
                     row.setHeightInPoints((float) (line.height() * PrintMetrics.PT));
                     for (var box : line.boxes()) {
@@ -126,6 +135,8 @@ public final class GridWorkbook {
                     }
                     i++;
                 }
+                if (page.overlay() != null)
+                    picture(book, sheet, page.overlay(), 0, i, page.widths().size());
                 if (page.subtotal() != null) {
                     var row = sheet.createRow(i++);
                     row.createCell(0)
