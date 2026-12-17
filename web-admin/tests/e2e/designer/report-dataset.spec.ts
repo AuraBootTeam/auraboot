@@ -2522,3 +2522,163 @@ test('DS04 drag models, connect two hops, inspect cardinality and recompute rati
     }
   }
 });
+
+test('DP01 prepare two model projections, inspect fused steps and publish a pivot round trip to both modes', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1640, height: 1290 });
+  const code = id();
+  for (const [batch, region, sku, amount] of [
+    ['a', 'north', 'web', 11],
+    ['a', 'NORTH', 'web', 12],
+    ['a', 'south', 'shop', 5],
+    ['b', 'north', 'shop', 17],
+    ['b', 'south', 'web', 7],
+    ['b', 'south', 'shop', 1],
+  ] as const)
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code + batch,
+      e2et_order_remark: region,
+      e2et_order_desc: sku,
+      e2et_order_amount: amount,
+      e2et_order_type: 'normal',
+      e2et_order_status: 'draft',
+      e2et_order_urgent: false,
+    });
+  await studio(page, code);
+  const region = 'e2et_order_remark',
+    sku = 'e2et_order_desc',
+    amount = 'e2et_order_amount',
+    title = 'e2et_order_title';
+  for (const batch of ['a', 'b'])
+    await project(
+      page,
+      'orders' + batch,
+      'e2et_order',
+      [title, region, sku, amount],
+      [amount],
+      title,
+      code + batch,
+    );
+  const panel = page.getByTestId('preparation'),
+    form = panel.getByTestId('step-form');
+  const add = async (kind: string) => panel.getByTestId('add-' + kind).click();
+  const apply = async () => form.getByRole('button', { name: /应用步骤|Apply step/ }).click();
+  const col = async (key: string) =>
+    form.locator('input[type=checkbox][value="' + key + '"]').check();
+  const output = async (key: string) => {
+    await form.getByLabel(/输出编码|Output code/).fill(key);
+    await form.getByLabel(/显示名称|Display name/).fill(key);
+  };
+  await add('append');
+  await form.getByLabel(/追加来源|Append source/).selectOption('ordersb');
+  await apply();
+  await add('clean');
+  await form.getByLabel(/处理方式|Operation/).selectOption('upper');
+  await form.getByLabel(/处理字段|Input field/).selectOption(region);
+  await apply();
+  await add('calculate');
+  await output('net');
+  const expr = form.getByLabel(/计算表达式|Expression/);
+  await expr.fill('=@missing*2');
+  await expect(form.getByRole('button', { name: /应用步骤|Apply step/ })).toBeDisabled();
+  await expr.fill('=ROUND(@e2et_order_amount*2,2)');
+  await expect(form).toContainText(/依赖字段|Dependencies/);
+  await form.screenshot({ path: test.info().outputPath('prep-expression.png') });
+  await apply();
+  await add('filter');
+  await form.getByLabel(/处理方式|Operation/).selectOption('gt');
+  await form.getByLabel(/处理字段|Input field/).selectOption('net');
+  await form.getByLabel(/处理值|Value/).fill('2');
+  await apply();
+  await add('dedupe');
+  await col(amount);
+  await apply();
+  await panel.getByTestId('stage-5').dragTo(panel.getByTestId('stage-4'));
+  await expect(panel.getByTestId('stage-4')).toContainText(/去重|Deduplicate/);
+  await panel.getByRole('button', { name: /下移|Down/ }).click();
+  await add('group');
+  await col(region);
+  await col(sku);
+  await form.getByLabel(/值字段|Value field/).selectOption('net');
+  await output('sales');
+  await apply();
+  await add('pivot');
+  await col(region);
+  await form.getByLabel(/类别字段|Category field/).selectOption(sku);
+  await form.getByLabel(/值字段|Value field/).selectOption('sales');
+  await form.getByLabel(/类别值|Category value/).fill('web');
+  await form.getByLabel(/列编码|Column code/).fill('online');
+  await form.getByRole('button', { name: /新增透视列|Add pivot column/ }).click();
+  await form
+    .getByLabel(/类别值|Category value/)
+    .last()
+    .fill('shop');
+  await form
+    .getByLabel(/列编码|Column code/)
+    .last()
+    .fill('store');
+  await apply();
+  await panel.getByRole('button', { name: /编辑步骤|Edit step/ }).click();
+  await form
+    .getByLabel(/类别值|Category value/)
+    .last()
+    .fill('missing');
+  await apply();
+  await expect(panel.getByRole('alert')).toContainText(/透视类别|pivot categories/, {
+    timeout: 15000,
+  });
+  await expect(command(page, /发布数据集|Publish dataset/)).toBeDisabled();
+  await panel.getByTestId('stage-6').click();
+  await expect(panel.getByTestId('stage-preview')).toContainText('46');
+  await panel.getByTestId('stage-7').click();
+  await panel.getByRole('button', { name: /编辑步骤|Edit step/ }).click();
+  await form
+    .getByLabel(/类别值|Category value/)
+    .last()
+    .fill('shop');
+  await apply();
+  await add('unpivot');
+  await col('online');
+  await col('store');
+  await output('turnover');
+  await apply();
+  const result = await quality(page);
+  expect(result.stages.map((s: { output: number }) => s.output)).toEqual([
+    3, 6, 6, 6, 5, 5, 4, 2, 4,
+  ]);
+  expect(result.stages.map((s: { pass: number }) => s.pass)).toEqual([0, 1, 2, 2, 2, 2, 3, 4, 5]);
+  expect(result.grain).toEqual([region, 'category']);
+  expect(
+    result.sample.find(
+      (r: Record<string, string>) => r[region] === 'NORTH' && r.category === 'online',
+    ).turnover,
+  ).toBe(46);
+  await panel.getByTestId('stage-7').click();
+  await expect(panel.getByTestId('stage-preview')).toContainText('46');
+  await panel.screenshot({ path: test.info().outputPath('prep-pivot.png') });
+  await panel.getByTestId('stage-8').click();
+  await expect(panel.getByTestId('stage-preview')).toContainText('online');
+  await panel.screenshot({ path: test.info().outputPath('prep-flow.png') });
+  await publishData(page, 1);
+  const saved = (await (await request.get(catalogApi + '/' + code + '/1')).json()).data;
+  expect(saved.steps[2].expr.kind).toBe('round');
+  const bad = structuredClone(saved);
+  bad.steps[6].columns[1].value = 'missing';
+  const rejected = await request.post(catalogApi, {
+    data: { code, expected: 1, action: 'PUBLISH', recipe: bad },
+  });
+  expect(rejected.status()).toBe(422);
+  expect(await rejected.text()).toContain('PREP_7_CATEGORY');
+  for (const grid of [false, true]) {
+    const pid = await consumeData(page, request, code, grid, 1);
+    const doc = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+    const key = doc.measures.find((m: { label: string }) => m.label === 'turnover').id;
+    expect((await post(request, preview(pid), {})).totals[key]).toBe(104);
+    await expect(page.getByTestId('sealed-preview')).toContainText(grid ? '80.00' : '46.00');
+    await page
+      .getByTestId('sealed-preview')
+      .screenshot({ path: test.info().outputPath(grid ? 'prep-grid.png' : 'prep-block.png') });
+  }
+});

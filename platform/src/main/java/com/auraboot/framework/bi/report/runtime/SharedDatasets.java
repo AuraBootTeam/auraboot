@@ -3,6 +3,7 @@ package com.auraboot.framework.bi.report.runtime;
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.dataset.Preparation;
 import com.auraboot.framework.bi.report.dataset.SharedRow;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -62,12 +63,14 @@ public class SharedDatasets {
             List<Join> joins,
             Map<String, Point> positions,
             List<Ratio> ratios,
-            List<Distinct> distincts) {
+            List<Distinct> distincts,
+            List<JsonNode> steps) {
         public Recipe(JsonNode doc, List<Join> joins) {
-            this(doc, joins, null, null, null);
+            this(doc, joins, null, null, null, null);
         }
 
         public Recipe {
+            if (steps == null) steps = List.of();
             if (ratios == null) ratios = List.of();
             if (distincts == null) distincts = List.of();
         }
@@ -101,7 +104,8 @@ public class SharedDatasets {
             List<Quality> quality,
             List<String> issues,
             List<Map<String, Object>> sample,
-            List<Step> plan) {}
+            List<Step> plan,
+            List<Preparation.Stage> stages) {}
 
     private record Result(Check check, List<Map<String, Object>> rows) {}
 
@@ -203,8 +207,8 @@ public class SharedDatasets {
     }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
-    public Check preflight(Recipe recipe) {
-        return evaluate(recipe).check();
+    public Check preflight(Recipe recipe, Integer through) {
+        return evaluate(recipe, true, through).check();
     }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 40)
@@ -295,6 +299,21 @@ public class SharedDatasets {
                 422,
                 "DATASET_SHAPE");
         order(recipe);
+        Preparation.validateSteps(recipe.steps);
+        var append = appended(recipe);
+        for (var id : append) {
+            require(
+                    recipe.joins.stream().anyMatch(j -> id.equals(j.dataset))
+                            && recipe.joins.stream().noneMatch(j -> id.equals(j.parent)),
+                    422,
+                    "PREP_SOURCE");
+            for (var m : doc.path("measures"))
+                require(!id.equals(m.path("dataset").asText()), 422, "PREP_MEASURE");
+            require(
+                    recipe.distincts.stream().noneMatch(d -> d == null || id.equals(d.dataset)),
+                    422,
+                    "PREP_MEASURE");
+        }
         require(recipe.ratios.size() + recipe.distincts.size() <= 32, 422, "CALC_LIMIT");
         if (recipe.positions != null)
             require(
@@ -399,6 +418,14 @@ public class SharedDatasets {
                         : (many ? "N" : "1") + ":" + (duplicates > 0 ? "N" : "1"));
     }
 
+    static Set<String> appended(Recipe r) {
+        var ids = new HashSet<String>();
+        for (var step : r.steps)
+            if ("append".equals(step.path("kind").asText()))
+                require(ids.add(step.path("dataset").asText()), 422, "PREP_SOURCE");
+        return ids;
+    }
+
     static List<Join> order(Recipe recipe) {
         var sets = recipe.document.path("datasets");
         String root = sets.get(0).path("id").asText();
@@ -445,6 +472,10 @@ public class SharedDatasets {
     }
 
     private Result evaluate(Recipe recipe) {
+        return evaluate(recipe, false, null);
+    }
+
+    private Result evaluate(Recipe recipe, boolean preview, Integer through) {
         validate(recipe);
         var doc = recipe.document();
         var facts =
@@ -546,7 +577,16 @@ public class SharedDatasets {
                 }
             }
         long budget = 2500000;
+        var extra = new HashMap<String, Preparation.Table>();
+        for (String id : appended(recipe)) {
+            var ds = sources.get(id);
+            extra.put(
+                    id,
+                    new Preparation.Table(
+                            idsAsNodes(ds.path("fields")), ids(ds.path("grain")), facts.rows(id)));
+        }
         for (var j : order(recipe)) {
+            if (extra.containsKey(j.dataset)) continue;
             String id = j.dataset, parent = j.parent == null ? main : j.parent;
             var left = j.keys.stream().map(Key::master).toList();
             var right = j.keys.stream().map(Key::detail).toList();
@@ -624,16 +664,32 @@ public class SharedDatasets {
         }
         for (var row : rows)
             for (var r : recipe.ratios) ((SharedRow) row).ratio(r.id, r.numerator, r.denominator);
+        var prepared =
+                through != null
+                        ? Preparation.prefix(
+                                new Preparation.Table(fields, ids(root.path("grain")), rows),
+                                extra,
+                                recipe.steps,
+                                doc.path("policy"),
+                                through)
+                        : Preparation.run(
+                                new Preparation.Table(fields, ids(root.path("grain")), rows),
+                                extra,
+                                recipe.steps,
+                                doc.path("policy"),
+                                preview);
+        var out = prepared.table();
         return new Result(
                 new Check(
-                        fields,
-                        ids(root.path("grain")),
-                        rows.size(),
+                        out.fields(),
+                        out.grain(),
+                        out.rows().size(),
                         quality,
                         issues,
-                        rows.stream().limit(20).toList(),
-                        plan),
-                rows);
+                        out.rows().stream().limit(20).toList(),
+                        plan,
+                        prepared.stages()),
+                out.rows());
     }
 
     public List<Map<String, Object>> read(JsonNode dataset, int budget) {

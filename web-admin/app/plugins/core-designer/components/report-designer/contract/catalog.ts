@@ -1,3 +1,4 @@
+import { appended, type Transform, type Stage } from './preparation';
 import { blank, uid, write } from './grid/commands';
 import { newBlockReport } from './blockCommands';
 import { request } from '../services/reportDesignerService';
@@ -6,6 +7,7 @@ export const api = '/api/report-datasets';
 export type Recipe = {
   document: BlockReport;
   joins: Join[];
+  steps?: Transform[];
   positions?: Record<string, Point>;
   ratios?: { id: string; label: string; numerator: string; denominator: string }[];
   distincts?: { id: string; label: string; dataset: string; field: string }[];
@@ -29,6 +31,7 @@ export type Revision = {
   created: string;
 };
 export type Inspection = {
+  stages?: Stage[];
   fields: Field[];
   grain: string[];
   count: number;
@@ -62,7 +65,8 @@ export type CatalogSource = {
 };
 export const post = <T>(suffix: string, value: unknown) =>
   request<T>(api + suffix, { method: 'POST', body: JSON.stringify(value) });
-export const inspect = (recipe: Recipe) => post<Inspection>('/preflight', recipe);
+export const inspect = (recipe: Recipe, through?: number) =>
+  post<Inspection>('/preflight' + (through === undefined ? '' : '?through=' + through), recipe);
 export function current(history: Revision[]) {
   const entry = history.find((v) => v.action !== 'DRAFT');
   return entry?.action === 'WITHDRAW' ? undefined : entry;
@@ -108,6 +112,7 @@ export function ready(recipe: Recipe) {
     recipe.joins.length === recipe.document.datasets.length - 1 &&
     recipe.joins.every((j) => {
       const ds = recipe.document.datasets.find((d) => d.id === j.dataset)!;
+      if (appended(recipe, j.dataset)) return true;
       const source = parentOf(recipe, j);
       return (
         ds &&
@@ -186,7 +191,13 @@ export function parentOf(r: Recipe, j: Join) {
 }
 export function allowed(r: Recipe, parent: string, child: string) {
   const root = r.document.datasets[0].id;
-  if (child === root || !r.document.datasets.some((d) => d.id === parent)) return false;
+  if (
+    appended(r, parent) ||
+    appended(r, child) ||
+    child === root ||
+    !r.document.datasets.some((d) => d.id === parent)
+  )
+    return false;
   const seen = new Set([child]);
   while (parent !== root) {
     if (seen.has(parent)) return false;

@@ -176,12 +176,15 @@ export function parseFormula(source: string, symbols: Coordinates | string[]) {
   return { expr: result.expr, references };
 }
 
-export function formulaText(expr: Expr, grid: Coordinates) {
+export function formulaText(expr: MetricExpr): string;
+export function formulaText(expr: Expr, grid: Coordinates): string;
+export function formulaText(expr: Expr, grid?: Coordinates) {
   function show(n: Expr, min = 0): string {
     switch (n.kind) {
       case 'number':
         return n.value;
       case 'cell':
+        if (!grid) throw new GridError('METRIC_ONLY');
         return grid.display(n);
       case 'measure':
         return '@' + n.measure;
@@ -197,6 +200,7 @@ export function formulaText(expr: Expr, grid: Coordinates) {
       case 'round':
         return 'ROUND(' + show(n.value) + ',' + n.scale + ')';
       case 'reduce': {
+        if (!grid) throw new GridError('METRIC_ONLY');
         const over = n.over;
         const range =
           over.kind === 'cell'

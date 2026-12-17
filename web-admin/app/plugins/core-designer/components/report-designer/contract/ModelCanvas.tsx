@@ -1,3 +1,4 @@
+import { appended } from './preparation';
 import { useRef, useState } from 'react';
 import { useMetaModels } from '~/shared/designer/datasource/useMetaModels';
 import { buttonClass as btn, inputClass as input, useLabel } from './grid/GridSetup';
@@ -211,6 +212,7 @@ export function ModelCanvas({ recipe: r, change, result, pick, enabled }: Props)
                     a = points[p],
                     b = points[j.dataset];
                   const q = result?.quality.find((x) => x.dataset === j.dataset);
+                  const union = appended(r, j.dataset);
                   const good = j.keys.every((k) => k.detail);
                   const bad =
                     q &&
@@ -264,7 +266,7 @@ export function ModelCanvas({ recipe: r, change, result, pick, enabled }: Props)
                         fill="#1e3a8a"
                         textAnchor="middle"
                       >
-                        {q?.cardinality ?? (good ? '…' : '?')}
+                        {union ? '∪' : (q?.cardinality ?? (good ? '…' : '?'))}
                       </text>
                     </g>
                   );
@@ -310,8 +312,8 @@ export function ModelCanvas({ recipe: r, change, result, pick, enabled }: Props)
                         data-testid={'port-' + d.id + '-' + f.id}
                         className="flex h-6 w-full items-center gap-1 px-2 py-1 text-xs hover:bg-blue-50 disabled:text-slate-400 aria-pressed:bg-blue-100"
                         aria-pressed={start?.id === d.id && start.key === f.id}
-                        disabled={f.nullable}
-                        draggable={!f.nullable}
+                        disabled={f.nullable || appended(r, d.id)}
+                        draggable={!f.nullable && !appended(r, d.id)}
                         title={f.id + ' · ' + f.type}
                         onDragStart={(e) => begin(e, { kind: 'field', id: d.id, key: f.id })}
                         onDragEnd={() => (drag.current = undefined)}

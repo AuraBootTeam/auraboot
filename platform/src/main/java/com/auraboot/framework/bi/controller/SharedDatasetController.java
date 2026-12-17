@@ -80,8 +80,9 @@ public class SharedDatasetController {
 
     @PostMapping("/preflight")
     @RequirePermission(REPORT_DEFINITION_MANAGE)
-    public ApiResponse<Check> preview(@RequestBody Recipe input) {
-        return ApiResponse.success(catalog.preflight(input));
+    public ApiResponse<Check> preview(
+            @RequestBody Recipe input, @RequestParam(required = false) Integer through) {
+        return ApiResponse.success(catalog.preflight(input, through));
     }
 
     @PostMapping

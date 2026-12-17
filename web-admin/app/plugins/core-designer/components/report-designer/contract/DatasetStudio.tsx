@@ -1,3 +1,5 @@
+import { PreparationPanel } from './PreparationPanel';
+import { appended } from './preparation';
 import { ModelCanvas, Calculations } from './ModelCanvas';
 import { useEffect, useState } from 'react';
 import {
@@ -66,6 +68,10 @@ export function DatasetStudio() {
       await fn();
     } catch (e) {
       const msg = e instanceof Error ? e.message : '';
+      if (prepError(msg)) {
+        fail(prepError(msg));
+        return;
+      }
       const known = msg.match(
         /REVISION_CONFLICT|DATASET_SOURCE_DRIFT|DUPLICATE_GRAIN|NULL_FIELD|JOIN_TYPE|QUALITY_FAILED|CARDINALITY|QUERY_NOT_PUBLISHED|MODEL_REVISION|METRIC_REVISION|DATASET_SHAPE|FIELD_UNAVAILABLE|UNSTABLE_PAGE|SNAPSHOT_DOMAIN|METRIC_GRAIN|DATASET_TYPE|GROUP_LIMIT|REPORT_CODE|NULL_KEY|PARAMETER_REQUIRED/,
       );
@@ -108,7 +114,8 @@ export function DatasetStudio() {
       live = false;
     };
   }, [loadError]);
-  const leave = () => !dirty || window.confirm(t('放弃未保存的修改？', 'Discard changes?'));
+  const leave = () =>
+    (!dirty && !stepEditing) || window.confirm(t('放弃未保存的修改？', 'Discard changes?'));
   function save(action: Revision['action'], restore?: number) {
     void run(async () => {
       const rev = await post<number>('', { code, expected: latest, action, recipe, restore });
@@ -116,8 +123,30 @@ export function DatasetStudio() {
       list(await request<Revision[]>(api));
     });
   }
+  const [stepEditing, setStepEditing] = useState(false);
   const [drop, setDrop] = useState<{ code: string; p: Point }>();
   const [live, diagnose] = useState('');
+  const prepError = (e: string) => {
+    const code = e.match(/PREP_(\d+)_([A-Z_]+)/);
+    if (!code) return '';
+    const hints: Record<string, string> = {
+      GRAIN: t(
+        '输出粒度重复或为空，请去重或分组',
+        'Duplicate or null grain. Deduplicate or group.',
+      ),
+      MAPPING: t('请逐列映射同类型字段', 'Map fields with matching types'),
+      CATEGORY: t('透视类别不完整或重复', 'Missing or duplicate pivot categories'),
+      STATE: t('无法合并不同聚合状态，请先处理原始列', 'Incompatible measures. Use raw inputs.'),
+      NULL_KEY: t('分组键含空值，请填补或过滤', 'Fill or filter null group keys'),
+      LIMIT: t('超过加工预算，请先筛选或减少列', 'Filter rows or reduce columns first'),
+    };
+    return (
+      t('加工步骤 ', 'Step ') +
+      code[1] +
+      ' · ' +
+      (hints[code[2]] ?? t('请检查字段、类型与表达式', 'Check fields, types and expressions'))
+    );
+  };
   const pending = t('正在检查关联质量…', 'Checking relationships…');
   const incomplete = t(
     '请补全同类型关联键和明细汇总',
@@ -141,8 +170,11 @@ export function DatasetStudio() {
         (value) => {
           if (active) preview(value);
         },
-        () => {
-          if (active) diagnose(invalid);
+        (e) => {
+          if (active)
+            diagnose(
+              (e instanceof Error ? e.message : '').match(/PREP_\d+_[A-Z_]+/)?.[0] ?? invalid,
+            );
         },
       );
     }, 550);
@@ -158,7 +190,7 @@ export function DatasetStudio() {
     setDrop(undefined);
     open(undefined);
   };
-  const canSave = labelId.test(code) && !!title.trim() && !!recipe && !source;
+  const canSave = labelId.test(code) && !!title.trim() && !!recipe && !source && !stepEditing;
   return (
     <main
       className="min-h-screen flex-1 overflow-auto bg-slate-100 p-6 text-sm text-slate-800"
@@ -328,7 +360,7 @@ export function DatasetStudio() {
                   open('model');
                 }}
               />
-              {live && (
+              {live && !prepError(live) && (
                 <p aria-live="polite" className="text-xs text-blue-700">
                   {live}
                 </p>
@@ -373,6 +405,7 @@ export function DatasetStudio() {
                           : ds.source.kind}
                     </span>
                     {(!i && recipe.document.datasets.length > 1) ||
+                    appended(recipe, ds.id) ||
                     recipe.joins.some((j) => j.parent === ds.id) ? null : (
                       <button
                         className={btn}
@@ -472,7 +505,10 @@ export function DatasetStudio() {
                       {f.value.kind === 'literal' ? String(f.value.value) : f.value.param}
                     </p>
                   ))}
-                  {i > 0 && <JoinPanel key={ds.id} recipe={recipe} ds={ds} change={change} />}
+                  {appended(recipe, ds.id) && <span>{t('用于上下追加', 'Used for append')}</span>}
+                  {i > 0 && !appended(recipe, ds.id) && (
+                    <JoinPanel key={ds.id} recipe={recipe} ds={ds} change={change} />
+                  )}
                   {recipe.document.measures
                     .filter((m) => m.dataset === ds.id)
                     .map((m) => (
@@ -488,6 +524,16 @@ export function DatasetStudio() {
                 </article>
               ))}
             {recipe && <Calculations recipe={recipe} change={change} />}
+            {recipe && (
+              <PreparationPanel
+                key={code + '-' + selected}
+                onEditing={setStepEditing}
+                diagnostic={prepError(live)}
+                recipe={recipe}
+                change={change}
+                result={result}
+              />
+            )}
             {result && <Results result={result} />}
           </section>
           <aside className="space-y-3 rounded-xl border bg-white p-3">
@@ -827,7 +873,11 @@ function Results({ result: r }: { result: Inspection }) {
               {t('组', 'groups')}
             </span>
             <small className="w-full text-slate-600">
-              {step.outputs.map((id) => r.fields.find((f) => f.id === id)?.label ?? id).join(' · ')}
+              {step.outputs
+                .map(
+                  (id) => (r.stages?.[0]?.fields ?? r.fields).find((f) => f.id === id)?.label ?? id,
+                )
+                .join(' · ')}
             </small>
           </div>
         ))}
