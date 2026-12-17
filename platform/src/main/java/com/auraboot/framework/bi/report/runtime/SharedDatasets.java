@@ -24,6 +24,7 @@ public class SharedDatasets {
     private final JdbcTemplate db;
     private final RunSecurity security;
     private final DatasetEngine engine;
+    private final DistributedPreparation distributed;
 
     public record Key(String master, String detail) {}
 
@@ -65,9 +66,10 @@ public class SharedDatasets {
             Map<String, Point> positions,
             List<Ratio> ratios,
             List<Distinct> distincts,
-            List<JsonNode> steps) {
+            List<JsonNode> steps,
+            boolean distributed) {
         public Recipe(JsonNode doc, List<Join> joins) {
-            this(doc, joins, null, null, null, null);
+            this(doc, joins, null, null, null, null, false);
         }
 
         public Recipe {
@@ -107,7 +109,8 @@ public class SharedDatasets {
             List<Map<String, Object>> sample,
             List<Step> plan,
             List<Preparation.Stage> stages,
-            ScaledGroup.Cost cost) {}
+            ScaledGroup.Cost cost,
+            DistributedPreparation.Stats exchange) {}
 
     private record Result(Check check, List<Map<String, Object>> rows) {}
 
@@ -482,7 +485,8 @@ public class SharedDatasets {
         var doc = recipe.document();
         if (recipe.steps.stream().anyMatch(s -> s.path("scaled").asBoolean())) {
             require(
-                    recipe.steps.size() == 1
+                    !recipe.distributed
+                            && recipe.steps.size() == 1
                             && "group".equals(recipe.steps.getFirst().path("kind").asText())
                             && recipe.joins.isEmpty()
                             && recipe.ratios.isEmpty()
@@ -513,7 +517,8 @@ public class SharedDatasets {
                             out.rows().stream().limit(20).toList(),
                             plan,
                             scaled.result().stages(),
-                            scaled.cost()),
+                            scaled.cost(),
+                            null),
                     out.rows());
         }
         var facts =
@@ -702,20 +707,33 @@ public class SharedDatasets {
         }
         for (var row : rows)
             for (var r : recipe.ratios) ((SharedRow) row).ratio(r.id, r.numerator, r.denominator);
+        var exchange =
+                recipe.distributed
+                        ? distributed.execute(
+                                recipe,
+                                new Preparation.Table(fields, ids(root.path("grain")), rows),
+                                extra,
+                                through,
+                                preview)
+                        : null;
         var prepared =
-                through != null
-                        ? Preparation.prefix(
-                                new Preparation.Table(fields, ids(root.path("grain")), rows),
-                                extra,
-                                recipe.steps,
-                                doc.path("policy"),
-                                through)
-                        : Preparation.run(
-                                new Preparation.Table(fields, ids(root.path("grain")), rows),
-                                extra,
-                                recipe.steps,
-                                doc.path("policy"),
-                                preview);
+                exchange != null
+                        ? exchange.result()
+                        : through != null
+                                ? Preparation.prefix(
+                                        new Preparation.Table(
+                                                fields, ids(root.path("grain")), rows),
+                                        extra,
+                                        recipe.steps,
+                                        doc.path("policy"),
+                                        through)
+                                : Preparation.run(
+                                        new Preparation.Table(
+                                                fields, ids(root.path("grain")), rows),
+                                        extra,
+                                        recipe.steps,
+                                        doc.path("policy"),
+                                        preview);
         var out = prepared.table();
         return new Result(
                 new Check(
@@ -727,7 +745,8 @@ public class SharedDatasets {
                         out.rows().stream().limit(20).toList(),
                         plan,
                         prepared.stages(),
-                        null),
+                        null,
+                        exchange == null ? null : exchange.stats()),
                 out.rows());
     }
 

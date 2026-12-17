@@ -7,6 +7,7 @@ import { numeric } from './modeling';
 export const kinds = [
   'clean',
   'filter',
+  'sort',
   'dedupe',
   'calculate',
   'append',
@@ -18,6 +19,7 @@ export type Kind = (typeof kinds)[number];
 export type Metric = { field: string; op: string; id: string; label: string };
 export type Transform =
   | { kind: 'clean' | 'filter'; field: string; op: string; value: string; find: string }
+  | { kind: 'sort'; field: string; direction: 'asc' | 'desc' }
   | { kind: 'dedupe'; keys: string[] }
   | { kind: 'calculate'; id: string; label: string; expr: MetricExpr }
   | { kind: 'append'; dataset: string; mapping: Record<string, string> }

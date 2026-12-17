@@ -2833,3 +2833,208 @@ test('DP03 partial aggregates match row execution, enforce grain and feed both s
     expect(await res.text()).toContain(reason);
   }
 });
+
+test('DP04 materialized partitions refresh after an authorized insert and feed both layouts', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(180000);
+  const code = id();
+  const create = (n: number) =>
+    post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_amount: n,
+      e2et_order_type: 'normal',
+      e2et_order_status: 'draft',
+      e2et_order_urgent: false,
+    });
+  await create(1);
+  const seq = '(i + (e2et_order_amount-1)*1536)';
+  await post(request, '/api/meta/named-queries', {
+    code,
+    title: code,
+    status: 'published',
+    resourceCode: 'e2et_order',
+    actionCode: 'read',
+    fromSql:
+      'SELECT pid,' +
+      seq +
+      ' AS seq, (i % 4) AS bucket,' +
+      seq +
+      " AS amount FROM mt_e2et_order CROSS JOIN generate_series(1,1536) AS series(i) WHERE e2et_order_title = '" +
+      code +
+      "' AND (e2et_order_amount=1 OR i=1)",
+    fields: ['seq', 'bucket', 'amount'].map((fieldCode) => ({
+      fieldCode,
+      columnExpr: fieldCode,
+      dataType: 'number',
+      operators: ['eq'],
+      sortable: true,
+    })),
+  });
+  await page.setViewportSize({ width: 1640, height: 1260 });
+  await studio(page, code);
+  await command(page, /命名查询|Named query/).click();
+  await page.getByLabel(/已发布查询|Published query/).selectOption(code, { timeout: 15000 });
+  for (const f of ['seq', 'bucket', 'amount']) {
+    await page.locator('input[type=checkbox][value="' + f + '"]').check();
+    if (f !== 'amount')
+      await page.getByLabel(new RegExp(f + '(类型| type)')).selectOption('integer');
+  }
+  await page.getByLabel(/seq · (粒度键|Key)/).check();
+  await command(page, /添加来源|Add source/).click();
+  const panel = page.getByTestId('preparation'),
+    form = panel.getByTestId('step-form');
+  const apply = () => form.getByRole('button', { name: /应用步骤|Apply step/ }).click();
+  await panel.getByTestId('exchange-toggle').check();
+  for (const [op, value] of [
+    ['gt', '10'],
+    ['lt', '2000'],
+  ]) {
+    await panel.getByTestId('add-filter').click();
+    await form.getByLabel(/处理方式|Operation/).selectOption(op);
+    await form.getByLabel(/处理字段|Input field/).selectOption('seq');
+    await form.getByLabel(/处理值|Value/).fill(value);
+    await apply();
+  }
+  await panel.getByTestId('add-sort').click();
+  await form.getByLabel(/排序字段|Sort field/).selectOption('seq');
+  await form.getByLabel(/排序方向|Direction/).selectOption('desc');
+  await apply();
+  await panel.getByTestId('add-dedupe').click();
+  await form.locator('input[value="bucket"]').check();
+  await apply();
+  const first = await quality(page, 30000);
+  expect(first.exchange).toMatchObject({
+    partitions: 3,
+    reused: 0,
+    sqlOperators: 4,
+    sqlStatements: 2,
+    materialized: false,
+  });
+  expect(first.stages.map((s: { output: number }) => s.output)).toEqual([
+    1536, 1526, 1526, 1526, 4,
+  ]);
+  expect(first.sample.map((r: { seq: number }) => r.seq)).toEqual([1536, 1535, 1534, 1533]);
+  await publishData(page, 1);
+  const read = async () =>
+    (await (await request.get(catalogApi + '/' + code + '/1/check', { timeout: 30000 })).json())
+      .data;
+  const second = await read();
+  expect(second.exchange).toMatchObject({ reused: 3, materialized: true });
+  await create(2);
+  const changed = await quality(page, 30000);
+  expect(changed.exchange).toMatchObject({ partitions: 4, reused: 3, materialized: false });
+  expect(changed.sample[0].seq).toBe(1537);
+  await expect(panel.getByTestId('exchange-plan')).toContainText('3/4');
+  await panel.screenshot({ path: test.info().outputPath('exchange.png') });
+  for (const grid of [false, true]) {
+    const pid = await consumeData(page, request, code, grid, 1);
+    const saved = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+    const measure = saved.measures.find((m: { label: string }) => m.label === 'amount');
+    expect((await post(request, preview(pid), {})).totals[measure.id]).toBe(6142);
+    await expect(page.getByTestId('sealed-preview')).toContainText(/1,?537/);
+  }
+});
+
+test('DP05 join 960 orders to 1920 details before partition calculations and global pivot', async ({
+  request,
+}) => {
+  const code = id();
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_amount: 1,
+    e2et_order_type: 'normal',
+    e2et_order_status: 'draft',
+    e2et_order_urgent: false,
+  });
+  const source = async (detail: boolean) => {
+    const queryCode = id();
+    const cols = detail ? ['seq', 'parentkey', 'amount'] : ['seq', 'regionkey', 'bucket', 'amount'];
+    const expr = detail ? '((i+1)/2) AS parentkey' : '((i/2)%2) AS regionkey, (i%2) AS bucket';
+    await post(request, '/api/meta/named-queries', {
+      code: queryCode,
+      title: queryCode,
+      status: 'published',
+      resourceCode: 'e2et_order',
+      actionCode: 'read',
+      fromSql:
+        'SELECT pid,i AS seq,' +
+        expr +
+        ',e2et_order_amount AS amount FROM mt_e2et_order CROSS JOIN generate_series(1,' +
+        (detail ? 1920 : 960) +
+        ") AS series(i) WHERE e2et_order_title = '" +
+        code +
+        "'",
+      fields: cols.map((fieldCode) => ({
+        fieldCode,
+        columnExpr: fieldCode,
+        dataType: 'number',
+        operators: ['eq'],
+        sortable: true,
+      })),
+    });
+    const doc = block({ kind: 'namedQuery', queryCode, args: [] }, 'seq', 'amount');
+    doc.datasets[0].fields = cols.map((id) => ({
+      id,
+      label: id,
+      type: id === 'amount' ? 'decimal' : 'integer',
+      nullable: false,
+    }));
+    return doc;
+  };
+  const document = await source(false);
+  const child = (await source(true)).datasets[0];
+  child.id = 'lines';
+  document.datasets.push(child);
+  document.measures.push({ ...document.measures[0], dataset: 'lines', id: 'paid', label: 'Paid' });
+  const recipe = {
+    document,
+    joins: [
+      {
+        dataset: 'lines',
+        keys: [{ master: 'seq', detail: 'parentkey' }],
+        unique: false,
+        rejectOrphans: true,
+        fillZero: false,
+      },
+    ],
+    steps: [
+      {
+        kind: 'calculate',
+        id: 'net',
+        label: 'Net',
+        expr: {
+          kind: 'binary',
+          op: 'add',
+          left: { kind: 'measure', measure: 'amount' },
+          right: { kind: 'measure', measure: 'paid' },
+        },
+      },
+      {
+        kind: 'pivot',
+        keys: ['regionkey'],
+        axis: 'bucket',
+        field: 'net',
+        op: 'sum',
+        columns: [
+          { id: 'even', value: '0' },
+          { id: 'odd', value: '1' },
+        ],
+      },
+      { kind: 'sort', field: 'regionkey', direction: 'asc' },
+    ],
+  };
+  const local = await post(request, catalogApi + '/preflight', recipe);
+  const distributed = await post(request, catalogApi + '/preflight', {
+    ...recipe,
+    distributed: true,
+  });
+  expect(distributed.quality[0]).toMatchObject({ matched: 960, orphans: 0 });
+  expect(distributed.exchange.partitions).toBe(2);
+  expect(distributed.sample).toEqual(local.sample);
+  expect(distributed.sample).toEqual([
+    { regionkey: 0, even: 720, odd: 720 },
+    { regionkey: 1, even: 720, odd: 720 },
+  ]);
+});

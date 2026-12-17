@@ -8,6 +8,7 @@ export type Recipe = {
   document: BlockReport;
   joins: Join[];
   steps?: Transform[];
+  distributed?: boolean;
   positions?: Record<string, Point>;
   ratios?: { id: string; label: string; numerator: string; denominator: string }[];
   distincts?: { id: string; label: string; dataset: string; field: string }[];
@@ -40,6 +41,15 @@ export type Inspection = {
     spillBytes: number;
   };
   stages?: Stage[];
+  exchange?: {
+    partitions: number;
+    reused: number;
+    sqlOperators: number;
+    sqlStatements: number;
+    workers: number;
+    retries: number;
+    materialized: boolean;
+  };
   fields: Field[];
   grain: string[];
   count: number;

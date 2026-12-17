@@ -70,3 +70,14 @@ describe('preparation', () => {
     expect(validName('01-revenue')).toBe(false);
   });
 });
+
+it('preserves field bindings and grain across a distributed sort and deduplication', () => {
+  const steps: Transform[] = [
+    { kind: 'sort', field: 'amount', direction: 'desc' },
+    { kind: 'dedupe', keys: ['sku'] },
+  ];
+  const distributed = { ...recipe, steps, distributed: true };
+  expect(projection(distributed, 2)).toEqual(projection(recipe, 0));
+  expect(move(steps, 1, 0)[1]).toEqual(steps[0]);
+  expect(ready(distributed)).toBe(true);
+});

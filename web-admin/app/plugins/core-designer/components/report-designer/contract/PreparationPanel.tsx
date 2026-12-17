@@ -23,6 +23,7 @@ function useNames() {
     source: t('画布结果', 'Canvas output'),
     clean: t('清洗', 'Clean'),
     filter: t('筛选', 'Filter'),
+    sort: t('排序', 'Sort'),
     dedupe: t('去重', 'Deduplicate'),
     calculate: t('计算字段', 'Calculate'),
     append: t('合并追加', 'Append'),
@@ -107,6 +108,16 @@ export function PreparationPanel({ recipe, result, change, diagnostic, onEditing
         <h2 className="mr-auto font-semibold">
           {t('数据加工流水线', 'Data preparation')} · {steps.length}/32
         </h2>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            data-testid="exchange-toggle"
+            type="checkbox"
+            checked={!!recipe.distributed}
+            disabled={steps.some((s) => s.kind === 'group' && s.scaled)}
+            onChange={(e) => change({ ...recipe, distributed: e.target.checked })}
+          />
+          {t('分布式加工', 'Distributed preparation')}
+        </label>
         {stages?.length ? (
           <span
             data-testid="prep-plan"
@@ -117,6 +128,40 @@ export function PreparationPanel({ recipe, result, change, diagnostic, onEditing
           </span>
         ) : null}
       </header>
+      {recipe.distributed && (
+        <div
+          className="rounded border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs leading-6 text-indigo-950"
+          data-testid="exchange-plan"
+        >
+          {t(
+            '每次重新授权读取，按内容复用一小时内的加密检查点。',
+            'Reauthorize on every read. Reuse encrypted checkpoints by content for one hour.',
+          )}
+          {result?.exchange && (
+            <div className="flex flex-wrap gap-x-5">
+              <strong>
+                {result.exchange.materialized
+                  ? t('命中物化结果', 'Materialized result reused')
+                  : t('已刷新', 'Refreshed')}
+              </strong>
+              <span>
+                {t('分区复用', 'Partitions reused')} {result.exchange.reused}/
+                {result.exchange.partitions}
+              </span>
+              <span>
+                SQL {result.exchange.sqlOperators} {t('算子', 'operators')} →{' '}
+                {result.exchange.sqlStatements} {t('模板', 'templates')}
+              </span>
+              <span>
+                {t('参与节点', 'Contributing nodes')} {result.exchange.workers}
+              </span>
+              <span>
+                {t('重试', 'Retries')} {result.exchange.retries}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
       {result?.cost && (
         <div
           data-testid="scale-cost"
@@ -327,6 +372,8 @@ function initial(kind: Kind): Transform {
         label: 'amount',
         dropNull: false,
       };
+    case 'sort':
+      return { kind, field: '', direction: 'asc' };
     case 'dedupe':
       return { kind, keys: [] };
   }
@@ -482,6 +529,8 @@ function StepForm({
   const unique = (ids: string[]) => ids.length === new Set(ids).size;
   const valid = () => {
     switch (s.kind) {
+      case 'sort':
+        return exists(s.field);
       case 'clean':
       case 'filter':
         return exists(s.field) && (s.op !== 'replace' || !!s.find);
@@ -545,6 +594,18 @@ function StepForm({
       <strong>
         {at + 1} · {names[kind]}
       </strong>
+      {s.kind === 'sort' && (
+        <div className={row}>
+          {field(t('排序字段', 'Sort field'), s.field, (field) => set({ ...s, field }))}
+          {options(
+            t('排序方向', 'Direction'),
+            s.direction,
+            { asc: t('升序', 'Ascending'), desc: t('降序', 'Descending') },
+            (d) => set({ ...s, direction: d === 'desc' ? 'desc' : 'asc' }),
+          )}
+          <small>{t('空值排在最后，同值保留原顺序', 'Nulls last, stable ties')}</small>
+        </div>
+      )}
       {(s.kind === 'clean' || s.kind === 'filter') && (
         <div className={row}>
           {options(t('处理方式', 'Operation'), s.op, s.kind === 'clean' ? clean : filter, (op) =>
@@ -670,6 +731,7 @@ function StepForm({
             <label className="block rounded bg-sky-50 p-2">
               <input
                 type="checkbox"
+                disabled={recipe.distributed}
                 checked={!!s.scaled}
                 onChange={(e) => set({ ...s, scaled: e.target.checked })}
               />{' '}

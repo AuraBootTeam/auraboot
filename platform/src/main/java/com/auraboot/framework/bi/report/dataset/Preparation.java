@@ -40,6 +40,19 @@ public final class Preparation {
     private int current;
     private long remaining = 12000000;
     private Table table;
+    private PreparationSql sql;
+
+    static Result work(
+            Table main,
+            Map<String, Table> extra,
+            List<JsonNode> steps,
+            JsonNode policy,
+            boolean finish,
+            PreparationSql sql) {
+        var p = new Preparation(main, extra, policy, true);
+        p.sql = sql;
+        return p.execute(steps, finish);
+    }
 
     private Preparation(Table main, Map<String, Table> sources, JsonNode policy, boolean preview) {
         this.table = main;
@@ -98,7 +111,8 @@ public final class Preparation {
                     checkSyntax(s.path("expr"), 0);
                 }
                 case "append" -> require(s.path("mapping").isObject(), 422, "PREP_MAPPING");
-                case "clean", "filter" -> require(s.path("field").isTextual(), 422, "PREP_FIELD");
+                case "sort", "clean", "filter" ->
+                        require(s.path("field").isTextual(), 422, "PREP_FIELD");
                 default -> throw new Problem(422, "PREP_OPERATOR");
             }
         }
@@ -234,7 +248,41 @@ public final class Preparation {
                 var step = steps.get(index);
                 String kind = text(step, "kind");
                 int input = table.rows.size();
+                if (sql != null) {
+                    var batches = sql.run(table, steps.subList(index, steps.size()));
+                    for (var batch : batches) {
+                        budget(
+                                batch.size(),
+                                table.fields.size(),
+                                (long) input * table.fields.size());
+                        table = new Table(table.fields, table.grain, batch);
+                        stage(
+                                ++index,
+                                text(steps.get(index - 1), "kind"),
+                                input,
+                                batch.size(),
+                                table.fields,
+                                table.grain,
+                                sample());
+                        input = batch.size();
+                    }
+                    if (!batches.isEmpty()) continue;
+                }
                 switch (kind) {
+                    case "sort" -> {
+                        String name = text(step, "field"), direction = text(step, "direction");
+                        String type = text(field(table.fields, name), "type");
+                        require(Set.of("asc", "desc").contains(direction), 422, "DIRECTION");
+                        budget(input, table.fields.size(), (long) input * table.fields.size());
+                        var sorted = new ArrayList<>(table.rows);
+                        Comparator<Object> cmp = (a, b) -> PreparationSql.compare(a, b, type);
+                        sorted.sort(
+                                Comparator.comparing(
+                                        r -> r.get(name),
+                                        Comparator.nullsLast(
+                                                direction.equals("asc") ? cmp : cmp.reversed())));
+                        table = new Table(table.fields, table.grain, sorted);
+                    }
                     case "group", "pivot" -> aggregate(step, kind.equals("pivot"));
                     case "unpivot" -> unpivot(step);
                     case "append" -> append(step);
@@ -245,6 +293,10 @@ public final class Preparation {
                         while (index < steps.size()
                                 && Set.of("clean", "filter", "calculate", "dedupe")
                                         .contains(text(steps.get(index), "kind"))) {
+                            if (sql != null
+                                    && index > start
+                                    && Set.of("filter", "dedupe")
+                                            .contains(text(steps.get(index), "kind"))) break;
                             current = index + 1;
                             var edit = compile(steps.get(index), fields);
                             edits.add(edit);
