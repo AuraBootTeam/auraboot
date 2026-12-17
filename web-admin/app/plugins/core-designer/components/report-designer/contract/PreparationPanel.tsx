@@ -117,6 +117,23 @@ export function PreparationPanel({ recipe, result, change, diagnostic, onEditing
           </span>
         ) : null}
       </header>
+      {result?.cost && (
+        <div
+          data-testid="scale-cost"
+          className="rounded border border-sky-200 bg-sky-50 p-3 text-xs leading-6 text-sky-950"
+        >
+          <strong>{t('SQL 分批汇总', 'SQL partial aggregation')}</strong> ·{' '}
+          {t('输入上限', 'Row limit')} {result.cost.inputBudget} ·{' '}
+          {t('按每列 16 字节估算', 'At 16 bytes per field')}{' '}
+          {(result.cost.projectedBytes / 1048576).toFixed(1)} MiB
+          <div>
+            {t('实际扫描', 'Scanned')} {result.cost.inputRows} → {t('部分结果', 'Partials')}{' '}
+            {result.cost.partialRows} → {t('输出组', 'Groups')} {result.count} ·{' '}
+            {t('加密溢写', 'Encrypted spills')} {result.cost.spillRuns} ·{' '}
+            {(result.cost.spillBytes / 1048576).toFixed(2)} MiB
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {kinds.map((kind) => (
           <button
@@ -646,6 +663,25 @@ function StepForm({
         multi(t('分组键', 'Group keys'), s.keys, (keys) => set({ ...s, keys }))}
       {s.kind === 'group' && (
         <>
+          {(s.scaled ||
+            (at === 0 &&
+              recipe.document.datasets.length === 1 &&
+              recipe.document.datasets[0].source.kind === 'namedQuery')) && (
+            <label className="block rounded bg-sky-50 p-2">
+              <input
+                type="checkbox"
+                checked={!!s.scaled}
+                onChange={(e) => set({ ...s, scaled: e.target.checked })}
+              />{' '}
+              {t('SQL 分批汇总', 'SQL partial aggregation')}
+              <span className="block text-xs text-slate-600">
+                {t(
+                  '仅一个汇总步骤。查询选三列，整数粒度键、整数组键和小数值。支持求和、计数、平均、最大和最小。',
+                  'One group step only. Select an integer grain, an integer group and a decimal value. Supports sum, count, average, max and min.',
+                )}
+              </span>
+            </label>
+          )}
           {s.metrics.map((m, i) => {
             const update = (patch: Partial<Metric>) =>
               set({ ...s, metrics: s.metrics.map((x, j) => (i === j ? { ...x, ...patch } : x)) });

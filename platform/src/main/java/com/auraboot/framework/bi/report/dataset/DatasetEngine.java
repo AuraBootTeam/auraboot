@@ -30,6 +30,15 @@ public class DatasetEngine {
     private final ObjectMapper json;
     private final ChildTable children;
 
+    public ScaledGroup.Output grouped(
+            JsonNode doc, JsonNode step, boolean preview, Integer through) {
+        var tenant = MetaContext.getCurrentTenantId();
+        ReportCompilation.bindDocument(
+                "datasetPreview", doc, code -> storage.findByCode(tenant, code));
+        parameters(doc.path("parameters"), Map.of());
+        return reader.grouped(doc, step, preview, through);
+    }
+
     public record Source(String id, String strategy, long rows, String resource) {}
 
     public record Row(List<Object> key, Map<String, BigDecimal> values) {}

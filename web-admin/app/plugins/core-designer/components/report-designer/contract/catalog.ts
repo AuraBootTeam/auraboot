@@ -31,6 +31,14 @@ export type Revision = {
   created: string;
 };
 export type Inspection = {
+  cost?: {
+    inputBudget: number;
+    projectedBytes: number;
+    inputRows: number;
+    partialRows: number;
+    spillRuns: number;
+    spillBytes: number;
+  };
   stages?: Stage[];
   fields: Field[];
   grain: string[];

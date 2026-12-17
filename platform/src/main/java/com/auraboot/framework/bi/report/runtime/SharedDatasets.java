@@ -4,6 +4,7 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.bi.report.dataset.Preparation;
+import com.auraboot.framework.bi.report.dataset.ScaledGroup;
 import com.auraboot.framework.bi.report.dataset.SharedRow;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -105,7 +106,8 @@ public class SharedDatasets {
             List<String> issues,
             List<Map<String, Object>> sample,
             List<Step> plan,
-            List<Preparation.Stage> stages) {}
+            List<Preparation.Stage> stages,
+            ScaledGroup.Cost cost) {}
 
     private record Result(Check check, List<Map<String, Object>> rows) {}
 
@@ -478,6 +480,42 @@ public class SharedDatasets {
     private Result evaluate(Recipe recipe, boolean preview, Integer through) {
         validate(recipe);
         var doc = recipe.document();
+        if (recipe.steps.stream().anyMatch(s -> s.path("scaled").asBoolean())) {
+            require(
+                    recipe.steps.size() == 1
+                            && "group".equals(recipe.steps.getFirst().path("kind").asText())
+                            && recipe.joins.isEmpty()
+                            && recipe.ratios.isEmpty()
+                            && recipe.distincts.isEmpty()
+                            && (through == null || through == 0 || through == 1),
+                    422,
+                    "PREP_SCALE_SHAPE");
+            var scaled = engine.grouped(doc, recipe.steps.getFirst(), preview, through);
+            var out = scaled.result().table();
+            int n = scaled.cost().inputRows();
+            var plan =
+                    List.of(
+                            new Step(
+                                    null,
+                                    doc.at("/datasets/0/id").asText(),
+                                    n,
+                                    n,
+                                    out.rows().size(),
+                                    List.of(),
+                                    out.grain()));
+            return new Result(
+                    new Check(
+                            out.fields(),
+                            out.grain(),
+                            Integer.valueOf(0).equals(through) ? n : out.rows().size(),
+                            List.of(),
+                            List.of(),
+                            out.rows().stream().limit(20).toList(),
+                            plan,
+                            scaled.result().stages(),
+                            scaled.cost()),
+                    out.rows());
+        }
         var facts =
                 engine.blocks(new DatasetEngine.Trial("datasetPreview", doc, Map.of(), null, null));
         var sets = doc.path("datasets");
@@ -688,7 +726,8 @@ public class SharedDatasets {
                         issues,
                         out.rows().stream().limit(20).toList(),
                         plan,
-                        prepared.stages()),
+                        prepared.stages(),
+                        null),
                 out.rows());
     }
 

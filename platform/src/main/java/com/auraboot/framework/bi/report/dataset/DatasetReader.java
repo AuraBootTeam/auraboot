@@ -30,6 +30,11 @@ public class DatasetReader {
                     com.auraboot.framework.bi.report.runtime.SharedDatasets>
             shared;
     private final NamedQueryService named;
+
+    ScaledGroup.Output grouped(JsonNode doc, JsonNode step, boolean preview, Integer through) {
+        return ScaledGroup.execute(named, doc, step, preview, through);
+    }
+
     private final ReportBatchCatalog catalogBatches;
     private final MetaModelService models;
     private final DynamicDataService dynamic;

@@ -2096,9 +2096,10 @@ async function project(
   await page.getByLabel(/等于|Equals/).fill(code);
   await command(page, /添加数据集|Add dataset/).click();
 }
-async function quality(page: Page) {
+async function quality(page: Page, timeout?: number) {
   const pending = page.waitForResponse(
     (r) => r.url().endsWith(catalogApi + '/preflight') && r.request().method() === 'POST',
+    { timeout },
   );
   await command(page, /质量预检|Preflight/).click();
   const res = await pending;
@@ -2680,5 +2681,155 @@ test('DP01 prepare two model projections, inspect fused steps and publish a pivo
     await page
       .getByTestId('sealed-preview')
       .screenshot({ path: test.info().outputPath(grid ? 'prep-grid.png' : 'prep-block.png') });
+  }
+});
+
+test('DP02 million-row SQL partials spill and preserve the published result', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(180000);
+  const code = id();
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_amount: 1,
+    e2et_order_type: 'normal',
+    e2et_order_status: 'draft',
+    e2et_order_urgent: false,
+  });
+  await post(request, '/api/meta/named-queries', {
+    code,
+    title: code,
+    status: 'published',
+    resourceCode: 'e2et_order',
+    actionCode: 'read',
+    policy: { exportMaxRows: 1000000, timeoutMs: 120000 },
+    fromSql:
+      "SELECT pid,i AS seq, (i % 1250) AS bucket,e2et_order_amount AS amount FROM mt_e2et_order CROSS JOIN generate_series(1,1000000) AS series(i) WHERE e2et_order_title = '" +
+      code +
+      "'",
+    fields: ['seq', 'bucket', 'amount'].map((fieldCode) => ({
+      fieldCode,
+      columnExpr: fieldCode,
+      dataType: 'number',
+      operators: ['eq'],
+      sortable: true,
+    })),
+  });
+  await page.setViewportSize({ width: 1640, height: 1290 });
+  await studio(page, code);
+  await command(page, /命名查询|Named query/).click();
+  await page.getByLabel(/已发布查询|Published query/).selectOption(code, { timeout: 15000 });
+  for (const f of ['seq', 'bucket', 'amount']) {
+    await page.locator('input[type=checkbox][value="' + f + '"]').check();
+    if (f !== 'amount')
+      await page.getByLabel(new RegExp(f + '(类型| type)')).selectOption('integer');
+  }
+  await page.getByLabel(/seq · (粒度键|Key)/).check();
+  await command(page, /添加来源|Add source/).click();
+  const panel = page.getByTestId('preparation'),
+    form = panel.getByTestId('step-form');
+  await panel.getByTestId('add-group').click();
+  await form.locator('input[value="bucket"]').check();
+  await form.getByLabel(/值字段|Value field/).selectOption('amount');
+  await form.getByLabel(/输出编码|Output code/).fill('sales');
+  await form.getByLabel(/显示名称|Display name/).fill('Sales');
+  await form.getByLabel(/SQL /).check();
+  await form.getByRole('button', { name: /应用步骤|Apply step/ }).click();
+  const started = Date.now();
+  const result = await quality(page, 35000);
+  console.log('DP02', Date.now() - started, JSON.stringify(result.cost));
+  expect(result.count).toBe(1250);
+  expect(result.cost.inputRows).toBe(1000000);
+  expect(result.cost.partialRows).toBeLessThan(310000);
+  expect(result.cost.spillBytes).toBeGreaterThan(0);
+  expect(result.stages[0].sample[9]).toMatchObject({ seq: 10, bucket: 10, amount: 1 });
+  expect(result.sample[0]).toEqual({ bucket: 1, sales: 800 });
+  await expect(panel.getByTestId('scale-cost')).toContainText('1000000');
+  await panel.screenshot({ path: test.info().outputPath('scale.png') });
+  await publishData(page, 1);
+  const pinned = await (
+    await request.get(catalogApi + '/' + code + '/1/check', { timeout: 35000 })
+  ).json();
+  expect(pinned.data.count).toBe(1250);
+  expect(pinned.data.sample).toEqual(result.sample);
+});
+
+test('DP03 partial aggregates match row execution, enforce grain and feed both sealed layouts', async ({
+  page,
+  request,
+}) => {
+  const code = id();
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_amount: 1,
+    e2et_order_type: 'normal',
+    e2et_order_status: 'draft',
+    e2et_order_urgent: false,
+  });
+  const source = async (seq: string, limit: number) => {
+    const queryCode = id();
+    await post(request, '/api/meta/named-queries', {
+      code: queryCode,
+      title: queryCode,
+      status: 'published',
+      resourceCode: 'e2et_order',
+      actionCode: 'read',
+      policy: { exportMaxRows: limit, timeoutMs: 120000 },
+      fromSql:
+        'SELECT pid,' +
+        seq +
+        " AS seq, CASE WHEN i<=5000 THEN 1 ELSE 2 END AS bucket,i AS amount FROM mt_e2et_order CROSS JOIN generate_series(1,5001) AS series(i) WHERE e2et_order_title = '" +
+        code +
+        "'",
+      fields: ['seq', 'bucket', 'amount'].map((fieldCode) => ({
+        fieldCode,
+        columnExpr: fieldCode,
+        dataType: 'number',
+        operators: ['eq'],
+        sortable: true,
+      })),
+    });
+    return { kind: 'namedQuery', queryCode, args: [] };
+  };
+  const doc = block(await source('i', 5001), 'seq', 'amount');
+  const ds = doc.datasets[0];
+  ds.fields[0].type = 'integer';
+  ds.fields.push({ id: 'bucket', label: 'Bucket', type: 'integer', nullable: true });
+  const metric = { id: 'sales', label: 'Sales', op: 'sum', field: 'amount' };
+  const step = { kind: 'group', keys: ['bucket'], metrics: [metric], scaled: true };
+  const recipe = { document: doc, joins: [], steps: [step] };
+  for (const op of ['sum', 'count', 'min', 'max', 'avg']) {
+    metric.op = op;
+    step.scaled = false;
+    const base = await post(request, catalogApi + '/preflight', recipe);
+    step.scaled = true;
+    const actual = await post(request, catalogApi + '/preflight', recipe);
+    expect(actual.sample).toEqual(base.sample);
+    if (op === 'avg')
+      expect(actual.sample).toEqual([
+        { bucket: 1, sales: 2500.5 },
+        { bucket: 2, sales: 5001 },
+      ]);
+  }
+  metric.op = 'sum';
+  ds.source = await source('i', 5001);
+  await post(request, catalogApi, { code, expected: 0, action: 'PUBLISH', recipe });
+  for (const grid of [false, true]) {
+    const pid = await consumeData(page, request, code, grid, 1);
+    const saved = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+    const measure = saved.measures.find((m: { label: string }) => m.label === 'Sales');
+    expect((await post(request, preview(pid), {})).totals[measure.id]).toBe(12507501);
+    await expect(page.getByTestId('sealed-preview')).toContainText(/5,?001\.00/);
+    await expect(page.getByTestId('sealed-preview')).toContainText(/12,?502,?500\.00/);
+  }
+  for (const [bad, status, reason] of [
+    [await source('i / 2', 5001), 422, 'PREP_1_INVALID_INPUT'],
+    [await source('i', 5000), 413, 'PREP_1_INPUT_LIMIT'],
+  ] as const) {
+    ds.source = bad;
+    const res = await request.post(catalogApi + '/preflight', { data: recipe });
+    expect(res.status()).toBe(status);
+    expect(await res.text()).toContain(reason);
   }
 });

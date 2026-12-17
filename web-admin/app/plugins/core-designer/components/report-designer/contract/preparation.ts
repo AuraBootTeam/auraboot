@@ -21,7 +21,7 @@ export type Transform =
   | { kind: 'dedupe'; keys: string[] }
   | { kind: 'calculate'; id: string; label: string; expr: MetricExpr }
   | { kind: 'append'; dataset: string; mapping: Record<string, string> }
-  | { kind: 'group'; keys: string[]; metrics: Metric[] }
+  | { kind: 'group'; scaled?: boolean; keys: string[]; metrics: Metric[] }
   | {
       kind: 'pivot';
       keys: string[];

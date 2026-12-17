@@ -1220,11 +1220,20 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
             sql.append(" LIMIT ").append(limit + 1);
             fieldProtection.validateMachineSql(protection, sql.toString());
             String scoped = fieldProtection.rewrite(protection, sql.toString());
+            if (stream.partials() != null) {
+                if (!stream.grain().equals(List.of(stream.partials().grain())))
+                    throw new MetaServiceException("Report grain mismatch");
+                scoped = stream.partials().wrap(scoped, exportFieldCodes);
+            }
             long start = System.nanoTime();
             int count = 0;
             try (var cursor = dynamicDataMapper.streamAuthorizedReport(scoped, params)) {
                 for (var row : cursor) {
-                    if (++count > limit) throw new MetaServiceException("Report export exceeds the source limit");
+                    count += stream.partials() == null ? 1 : ((Number) row.get("nrows")).intValue();
+                    if (count > limit) {
+                        if (stream.partials() != null) throw new NamedQueryPartials.SourceLimit();
+                        throw new MetaServiceException("Report export exceeds the source limit");
+                    }
                     if (java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) > exportPolicy.getEffectiveTimeoutMs())
                         throw new MetaServiceException("Report source timeout");
                     stream.sink().accept(row);
