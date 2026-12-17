@@ -1,0 +1,783 @@
+// Generated from report.schema.json by check.cjs --write. Validate runtime data separately.
+
+export type SymbolId = string;
+
+export type DecimalText = string;
+
+export type Scalar = string | number | boolean;
+
+export type Color = string;
+
+export type OutputFormat = 'pdf' | 'xlsx' | 'html' | 'markdown' | 'json';
+
+export type Format = {
+  kind: 'number' | 'currency' | 'percent' | 'text' | 'date';
+  scale?: number;
+  grouping?: boolean;
+  unit?: string;
+};
+
+export type Style = {
+  id: SymbolId;
+  bold?: boolean;
+  fontPt?: number;
+  color?: Color;
+  fill?: Color;
+  align?: 'left' | 'center' | 'right';
+  wrap?: boolean;
+  border?: 'none' | 'all' | 'bottom' | 'top';
+};
+
+export type Margin = {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+};
+
+export type Paper =
+  | {
+      kind: 'standard';
+      size: 'A3' | 'A4' | 'A5' | 'letter' | 'legal';
+    }
+  | {
+      kind: 'custom';
+      widthMm: number;
+      heightMm: number;
+    };
+
+export type Page = {
+  paper: Paper;
+  orientation: 'portrait' | 'landscape';
+  marginMm: Margin;
+  fit: 'width' | 'actual';
+  maxDataRows: number;
+  keepGroup: boolean;
+  keepTotal: boolean;
+};
+
+export type BandItem =
+  | {
+      kind: 'text';
+      text: string;
+      align: 'left' | 'center' | 'right';
+    }
+  | {
+      kind: 'token';
+      token: 'title' | 'pageNumber' | 'pageCount' | 'runDate';
+      align: 'left' | 'center' | 'right';
+    }
+  | {
+      kind: 'image';
+      assetCode: SymbolId;
+      align: 'left' | 'center' | 'right';
+    };
+
+export type Band = {
+  heightMm: number;
+  items: Array<BandItem>;
+};
+
+export type Bands = {
+  header?: Band;
+  footer?: Band;
+};
+
+export type Option = {
+  label: string;
+  value: string;
+};
+
+export type Parameter =
+  | {
+      id: SymbolId;
+      label: string;
+      required: boolean;
+      input: 'user' | 'route';
+      kind: 'text';
+      default?: string;
+    }
+  | {
+      id: SymbolId;
+      label: string;
+      required: boolean;
+      input: 'user' | 'route';
+      kind: 'number';
+      default?: DecimalText;
+    }
+  | {
+      id: SymbolId;
+      label: string;
+      required: boolean;
+      input: 'user' | 'route';
+      kind: 'date';
+      default?: string;
+    }
+  | {
+      id: SymbolId;
+      label: string;
+      required: boolean;
+      input: 'user' | 'route';
+      kind: 'dateRange';
+      default?: {
+        start: string;
+        end: string;
+      };
+    }
+  | {
+      id: SymbolId;
+      label: string;
+      required: boolean;
+      input: 'user' | 'route';
+      kind: 'select';
+      options: Array<Option>;
+      default?: string;
+    };
+
+export type Argument =
+  | {
+      kind: 'param';
+      param: SymbolId;
+    }
+  | {
+      kind: 'literal';
+      value: Scalar;
+    };
+
+export type NamedArgument = {
+  name: SymbolId;
+  value: Argument;
+};
+
+export type Source =
+  | {
+      kind: 'model';
+      modelCode: SymbolId;
+    }
+  | {
+      kind: 'namedQuery';
+      queryCode: SymbolId;
+      args: Array<NamedArgument>;
+    }
+  | {
+      kind: 'semantic';
+      modelCode: SymbolId;
+      version: string;
+    }
+  | {
+      kind: 'aggregate';
+      queryRef: SymbolId;
+      version: string;
+    }
+  | {
+      kind: 'dataset';
+      code: SymbolId;
+      version: string;
+    };
+
+export type Field = {
+  id: SymbolId;
+  label: string;
+  type: 'string' | 'date' | 'decimal' | 'integer' | 'boolean';
+  nullable: boolean;
+  displayField?: SymbolId;
+};
+
+export type Filter = {
+  field: SymbolId;
+  operator: 'eq' | 'ne' | 'gt' | 'ge' | 'lt' | 'le' | 'between';
+  value: Argument;
+  missing: 'omit' | 'reject';
+};
+
+export type Sort = {
+  field: SymbolId;
+  direction: 'asc' | 'desc';
+};
+
+export type Dataset = {
+  id: SymbolId;
+  source: Source;
+  fields: Array<Field>;
+  grain: Array<SymbolId>;
+  filters: Array<Filter>;
+  orderBy: Array<Sort>;
+};
+
+export type MetricRef = {
+  kind: 'measure';
+  measure: SymbolId;
+};
+
+export type MetricExpr =
+  | MetricRef
+  | {
+      kind: 'number';
+      value: DecimalText;
+    }
+  | {
+      kind: 'binary';
+      op:
+        | 'add'
+        | 'sub'
+        | 'mul'
+        | 'div'
+        | 'eq'
+        | 'ne'
+        | 'lt'
+        | 'le'
+        | 'gt'
+        | 'ge';
+      left: MetricExpr;
+      right: MetricExpr;
+    }
+  | {
+      kind: 'if';
+      condition: MetricExpr;
+      then: MetricExpr;
+      else: MetricExpr;
+    }
+  | {
+      kind: 'round';
+      value: MetricExpr;
+      scale: number;
+    }
+  | {
+      kind: 'abs';
+      value: MetricExpr;
+    };
+
+export type CellRef = {
+  kind: 'cell';
+  cell: SymbolId;
+  columnMode: 'absolute' | 'relative';
+  rowMode: 'absolute' | 'relative';
+};
+
+export type CellSet =
+  | CellRef
+  | {
+      kind: 'range';
+      start: CellRef;
+      end: CellRef;
+    };
+
+export type CellExpr =
+  | CellRef
+  | {
+      kind: 'number';
+      value: DecimalText;
+    }
+  | {
+      kind: 'binary';
+      op:
+        | 'add'
+        | 'sub'
+        | 'mul'
+        | 'div'
+        | 'eq'
+        | 'ne'
+        | 'lt'
+        | 'le'
+        | 'gt'
+        | 'ge';
+      left: CellExpr;
+      right: CellExpr;
+    }
+  | {
+      kind: 'if';
+      condition: CellExpr;
+      then: CellExpr;
+      else: CellExpr;
+    }
+  | {
+      kind: 'round';
+      value: CellExpr;
+      scale: number;
+    }
+  | {
+      kind: 'abs';
+      value: CellExpr;
+    }
+  | {
+      kind: 'reduce';
+      op: 'sum' | 'avg' | 'min' | 'max' | 'count';
+      over: CellSet;
+    };
+
+export type Measure =
+  | {
+      id: SymbolId;
+      label: string;
+      dataset: SymbolId;
+      format: Format;
+      kind: 'aggregate';
+      op: 'sum' | 'avg' | 'min' | 'max' | 'count';
+      field: SymbolId;
+      rules?: Array<Threshold>;
+    }
+  | {
+      id: SymbolId;
+      label: string;
+      dataset: SymbolId;
+      format: Format;
+      kind: 'countRows';
+      rules?: Array<Threshold>;
+    }
+  | {
+      id: SymbolId;
+      label: string;
+      dataset: SymbolId;
+      format: Format;
+      kind: 'metric';
+      metricCode: SymbolId;
+      version: string;
+      rules?: Array<Threshold>;
+    }
+  | {
+      id: SymbolId;
+      label: string;
+      dataset: SymbolId;
+      format: Format;
+      kind: 'derived';
+      expr: MetricExpr;
+      rules?: Array<Threshold>;
+    };
+
+export type Drill = {
+  target: 'report' | 'model';
+  code: SymbolId;
+  mapping: Array<{
+    field: SymbolId;
+    parameter: SymbolId;
+  }>;
+};
+
+export type Column = {
+  field: SymbolId;
+  label: string;
+  widthMm?: number;
+  format?: Format;
+  style?: SymbolId;
+};
+
+export type Series = {
+  measure: SymbolId;
+  mark: 'bar' | 'line' | 'area' | 'slice';
+  axis: 'left' | 'right';
+  color: Color;
+};
+
+export type RichTextBlock = {
+  kind: 'richText';
+  id: SymbolId;
+  title?: string;
+  style?: SymbolId;
+  breakBefore?: boolean;
+  keepTogether?: boolean;
+  runs: Array<{
+    text: string;
+    style?: SymbolId;
+  }>;
+};
+
+export type CardsBlock = {
+  kind: 'cards';
+  id: SymbolId;
+  title?: string;
+  style?: SymbolId;
+  breakBefore?: boolean;
+  keepTogether?: boolean;
+  dataset: SymbolId;
+  drill?: Drill;
+  measures: Array<SymbolId>;
+  columns: number;
+};
+
+export type ChartBlock = {
+  kind: 'chart';
+  id: SymbolId;
+  title?: string;
+  style?: SymbolId;
+  breakBefore?: boolean;
+  keepTogether?: boolean;
+  dataset: SymbolId;
+  drill?: Drill;
+  category: SymbolId;
+  shape: 'cartesian' | 'horizontalBar' | 'pie' | 'donut';
+  series: Array<Series>;
+  heightMm: number;
+  legend: boolean;
+};
+
+export type TableBlock = {
+  kind: 'table';
+  id: SymbolId;
+  title?: string;
+  style?: SymbolId;
+  breakBefore?: boolean;
+  keepTogether?: boolean;
+  dataset: SymbolId;
+  drill?: Drill;
+  repeatHeader: boolean;
+  grandTotal: boolean;
+  columns: Array<Column>;
+  totals: Array<SymbolId>;
+};
+
+export type GroupBlock = {
+  kind: 'groupedTable';
+  id: SymbolId;
+  title?: string;
+  style?: SymbolId;
+  breakBefore?: boolean;
+  keepTogether?: boolean;
+  dataset: SymbolId;
+  drill?: Drill;
+  repeatHeader: boolean;
+  grandTotal: boolean;
+  groups: Array<{
+    field: SymbolId;
+    subtotal: boolean;
+    breakAfter?: boolean;
+  }>;
+  measures: Array<SymbolId>;
+};
+
+export type PivotBlock = {
+  kind: 'crossTab';
+  id: SymbolId;
+  title?: string;
+  style?: SymbolId;
+  breakBefore?: boolean;
+  keepTogether?: boolean;
+  dataset: SymbolId;
+  drill?: Drill;
+  repeatHeader: boolean;
+  grandTotal: boolean;
+  rows: Array<SymbolId>;
+  columns: Array<SymbolId>;
+  measures: Array<SymbolId>;
+  rowTotals: boolean;
+  columnTotals: boolean;
+};
+
+export type BarcodeBlock = {
+  kind: 'barcode';
+  id: SymbolId;
+  title?: string;
+  style?: SymbolId;
+  breakBefore?: boolean;
+  keepTogether?: boolean;
+  symbology: 'code128' | 'code39' | 'ean13' | 'ean8' | 'upc' | 'itf14' | 'qr';
+  value: Argument;
+  widthMm: number;
+  heightMm: number;
+  showText: boolean;
+};
+
+export type WatermarkBlock = {
+  kind: 'watermark';
+  id: SymbolId;
+  title?: string;
+  style?: SymbolId;
+  breakBefore?: boolean;
+  keepTogether?: boolean;
+  text: string;
+  opacity: number;
+  degrees: number;
+  repeat: boolean;
+};
+
+export type BreakBlock = {
+  kind: 'pageBreak';
+  id: SymbolId;
+};
+
+export type Block =
+  | RichTextBlock
+  | CardsBlock
+  | ChartBlock
+  | TableBlock
+  | GroupBlock
+  | PivotBlock
+  | BarcodeBlock
+  | WatermarkBlock
+  | BreakBlock;
+
+export type BlockLayout = {
+  kind: 'block';
+  blocks: Array<Block>;
+};
+
+export type Parent =
+  | {
+      mode: 'none';
+    }
+  | {
+      mode: 'auto';
+    }
+  | {
+      mode: 'explicit';
+      cell: SymbolId;
+    };
+
+export type Scope = {
+  left: Parent;
+  top: Parent;
+};
+
+export type Content =
+  | {
+      kind: 'text';
+      text: string;
+    }
+  | {
+      kind: 'number';
+      value: DecimalText;
+    }
+  | {
+      kind: 'parameter';
+      param: SymbolId;
+    }
+  | {
+      kind: 'dimension';
+      field: SymbolId;
+      expand: 'down' | 'right';
+      order: 'source' | 'asc' | 'desc';
+    }
+  | {
+      kind: 'measure';
+      measure: SymbolId;
+    }
+  | {
+      kind: 'formula';
+      expr: CellExpr;
+    }
+  | BandMember
+  | AxisMember
+  | DetailField
+  | DetailAggregate
+  | WindowValue
+  | SubreportValue;
+
+export type Cell = {
+  id: SymbolId;
+  row: SymbolId;
+  column: SymbolId;
+  content: Content;
+  scope: Scope;
+  style?: SymbolId;
+  format?: Format;
+  drill?: Drill;
+  rules?: Array<Threshold>;
+};
+
+export type Merge = {
+  anchor: SymbolId;
+  rowSpan: number;
+  columnSpan: number;
+};
+
+export type GridLayout = {
+  kind: 'cellGrid';
+  dataset: SymbolId;
+  rows: Array<{
+    id: SymbolId;
+    heightMm: number;
+    breakAfter?: boolean;
+  }>;
+  columns: Array<{
+    id: SymbolId;
+    widthMm: number;
+  }>;
+  cells: Array<Cell>;
+  merges: Array<Merge>;
+  repeatHeaderRows: number;
+  freeze: {
+    rows: number;
+    columns: number;
+  };
+  analytics?: GridAnalytics;
+};
+
+export type Policy = {
+  locale: string;
+  timeZone: string;
+  currency: string;
+  rounding: 'halfUp' | 'halfEven';
+  divisionByZero: 'null' | 'error';
+  snapshot: 'required' | 'bestEffort';
+  formats: Array<OutputFormat>;
+};
+
+export type BlockReport = {
+  $schema: 'auraboot://schemas/report/v2.1';
+  version: '2.1.0';
+  title: string;
+  description?: string;
+  policy: Policy;
+  page: Page;
+  bands: Bands;
+  parameters: Array<Parameter>;
+  datasets: Array<Dataset>;
+  measures: Array<Measure>;
+  styles: Array<Style>;
+  layout: BlockLayout;
+  execution?: ExecutionPolicy;
+};
+
+export type CellGridReport = {
+  $schema: 'auraboot://schemas/report/v2.1';
+  version: '2.1.0';
+  title: string;
+  description?: string;
+  policy: Policy;
+  page: Page;
+  bands: Bands;
+  parameters: Array<Parameter>;
+  datasets: Array<Dataset>;
+  measures: Array<Measure>;
+  styles: Array<Style>;
+  layout: GridLayout;
+  execution?: ExecutionPolicy;
+};
+
+export type ReportDocument = BlockReport | CellGridReport;
+
+export type Threshold = {
+  op: 'lt' | 'le' | 'eq' | 'ne' | 'gt' | 'ge';
+  value: DecimalText;
+  style: SymbolId;
+};
+
+export type ReportTemplate = {
+  format: 'auraboot.report-template';
+  version: 2;
+  dsl: ReportDocument;
+};
+
+export type ExecutionPolicy = {
+  storage: 'sparse' | 'auto';
+  refresh: 'full' | 'incrementalPreferred';
+  maxLogical: number;
+  maxStored: number;
+  maxWindow: number;
+  maxExport: number;
+};
+
+export type RepeatBand = {
+  id: SymbolId;
+  firstRow: SymbolId;
+  lastRow: SymbolId;
+  anchor: SymbolId;
+  parentBand?: SymbolId;
+  relation?: SymbolId;
+  empty: 'omit' | 'placeholder';
+  keepTogether: boolean;
+};
+
+export type JoinKey = {
+  master: SymbolId;
+  detail: SymbolId;
+};
+
+export type DetailRelation = {
+  id: SymbolId;
+  dataset: SymbolId;
+  keys: Array<JoinKey>;
+  cardinality: 'oneToOne' | 'oneToMany';
+  orphans: 'reject' | 'ignore';
+  empty: 'null' | 'zero';
+};
+
+export type MonthAxis = {
+  id: SymbolId;
+  field: SymbolId;
+  period: SymbolId;
+  levels: Array<'year' | 'quarter' | 'month'>;
+  domain: 'calendar' | 'observed';
+  direction: 'asc' | 'desc';
+};
+
+export type GridAnalytics = {
+  bands: Array<RepeatBand>;
+  relations: Array<DetailRelation>;
+  axes: Array<MonthAxis>;
+};
+
+export type WindowOperation =
+  | {
+      op: 'nth';
+      index: number;
+    }
+  | {
+      op: 'lag';
+      offset: number;
+      skipNulls: boolean;
+    }
+  | {
+      op: 'growth';
+      months: number;
+      missing: 'null';
+    }
+  | {
+      op: 'runningSum';
+      frame: 'unboundedToCurrent';
+    }
+  | {
+      op: 'rank';
+      ties: 'competition' | 'dense';
+      direction: 'asc' | 'desc';
+    };
+
+export type WindowValue = {
+  kind: 'window';
+  input: SymbolId;
+  axis: SymbolId;
+  partitionBy: Array<SymbolId>;
+  orderBy: SymbolId;
+  at: 'current' | 'lastPeriod';
+  operation: WindowOperation;
+};
+
+export type SubreportValue = {
+  kind: 'subreport';
+  reportCode: SymbolId;
+  revision: number;
+  relation: SymbolId;
+  bindings: Array<SubreportBinding>;
+};
+
+export type BandMember = {
+  kind: 'bandMember';
+  field: SymbolId;
+};
+
+export type AxisMember = {
+  kind: 'axisMember';
+  axis: SymbolId;
+  level: 'year' | 'quarter' | 'month';
+};
+
+export type DetailField = {
+  kind: 'detailField';
+  relation: SymbolId;
+  field: SymbolId;
+};
+
+export type DetailAggregate = {
+  kind: 'detailAggregate';
+  relation: SymbolId;
+  measure: SymbolId;
+};
+
+export type SubreportBinding =
+  | {
+      parameter: SymbolId;
+      field: SymbolId;
+    }
+  | {
+      parameter: SymbolId;
+      param: SymbolId;
+    };

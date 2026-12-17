@@ -1,0 +1,203 @@
+import { test, expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+test.use({ locale: 'zh-CN' });
+test.setTimeout(100000);
+const fixture = (name: string) =>
+  JSON.parse(
+    readFileSync(resolve('../platform/src/test/resources/report/v2.1', name + '.json'), 'utf8'),
+  );
+const key = () => 'r' + randomUUID().replaceAll('-', '').slice(0, 12);
+
+async function upload(page: Page, input: unknown) {
+  await page.getByLabel(/模板文件|Template file/).setInputFiles({
+    name: 'template.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(input)),
+  });
+}
+async function start(page: Page, code: string) {
+  await page.goto('/report-designer');
+  await page
+    .getByRole('button', { name: /导入报表模板|Import report template/ })
+    .click({ timeout: 45000 });
+  await page.getByLabel(/报表编码|Report code/).fill(code);
+}
+async function create(
+  page: Page,
+  doc: ReturnType<typeof fixture>,
+  code: string,
+  steps: number,
+  edges: number,
+) {
+  await start(page, code);
+  await upload(page, { format: 'auraboot.report-template', version: 2, dsl: doc });
+  const plan = page.getByTestId('report-plan');
+  await expect(plan).toContainText(new RegExp(steps + ' .*' + edges + ' '));
+  const digest = await plan.locator('p').innerText();
+  await page.getByRole('button', { name: /保存报表|Save report/ }).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: doc.title, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /重新编译|Recompile/ }).click();
+  await expect(plan).toContainText(digest);
+  const pid = page.url().split('/').pop();
+  const response = await page.request.get('/api/report-definitions/' + pid);
+  expect((await response.json()).data).toMatchObject({ code, version: 1, dsl: doc });
+  await page.screenshot({ path: test.info().outputPath(code + '.png') });
+  return '/api/report-definitions/' + pid;
+}
+
+test('R01 and R03 author imports Block, saves, reopens and cannot downgrade', async ({ page }) => {
+  const doc = fixture('operations.block');
+  const url = await create(page, doc, key(), 17, 49);
+  for (const bad of [
+    { ...doc, version: '2.0.0' },
+    { ...doc, extra: true },
+    { version: '1.0.0', body: [] },
+  ]) {
+    const res = await page.request.put(url, { data: { title: 'invalid', dsl: bad } });
+    expect([400, 422]).toContain(res.status());
+    expect((await (await page.request.get(url)).json()).data).toMatchObject({
+      version: 1,
+      dsl: doc,
+    });
+  }
+});
+test('R01 and R03 CellGrid rejects invalid left parent and locates the cell', async ({ page }) => {
+  const doc = fixture('budget.cellgrid');
+  await create(page, doc, key(), 30, 81);
+  doc.layout.cells.find((c: { id: string }) => c.id === 'person').scope.left.cell = 'person';
+  await upload(page, doc);
+  await expect(page.getByRole('alert').filter({ hasText: 'LEFT_PARENT' })).toContainText('person');
+  await expect(page.getByRole('button', { name: 'person', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByRole('button', { name: /保存报表|Save report/ })).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('parent.png') });
+});
+test('R03 compiles child and reconciliation and rejects revision drift and recursion', async ({
+  page,
+}) => {
+  const child = key(),
+    root = key();
+  await create(page, fixture('orderList.block'), child, 4, 6);
+  const doc = fixture('reconciliation.cellgrid');
+  const ref = doc.layout.cells.find((c: { id: string }) => c.id === 'orderDetail').content;
+  ref.reportCode = child;
+  await create(page, doc, root, 46, 179);
+  ref.revision = 2;
+  await upload(page, doc);
+  await expect(page.getByRole('alert').filter({ hasText: 'CHILD_REVISION' })).toContainText(
+    'orderDetail',
+  );
+  ref.revision = 1;
+  ref.reportCode = root;
+  await upload(page, doc);
+  await expect(page.getByRole('alert').filter({ hasText: 'CHILD_CYCLE' })).toContainText(
+    'orderDetail',
+  );
+});
+
+test('R03 server rejects all frozen invalid documents and exposes only plan summaries', async ({
+  request,
+}) => {
+  const cell = (d: any, id: string) => d.layout.cells.find((c: { id: string }) => c.id === id);
+  const a = (d: any) => d.layout.analytics;
+  const cases: [string, (d: any) => unknown][] = [
+    ['INCOMPLETE_JOIN', (d) => a(d).relations[0].keys.shift()],
+    ['BAND_JOIN', (d) => a(d).relations[1].keys.shift()],
+    ['MEASURE_LEVEL', (d) => (cell(d, 'salesValue').scope.top.cell = 'quarter')],
+    ['AXIS_CHAIN', (d) => (cell(d, 'month').scope.top = { mode: 'none' })],
+    ['BAND_MERGE', (d) => (d.layout.merges[0].rowSpan = 3)],
+    ['MERGE_COLLISION', (d) => (d.layout.merges[0].columnSpan = 4)],
+    ['SCHEMA', (d) => (d.execution.maxLogical = 0)],
+    ['SCHEMA', (d) => (d.execution.storage = 'heap')],
+    ['SCHEMA', (d) => (d.layout.unknown = 1)],
+    ['SCHEMA', (d) => (a(d).bands[0].rows = [1, 2])],
+    ['SCHEMA', (d) => delete cell(d, 'mom').content.operation.months],
+    ['SCHEMA', (d) => (cell(d, 'priorVisible').content.operation.offset = 0)],
+    ['SCHEMA', (d) => (cell(d, 'position').content.operation.months = 1)],
+    ['SCHEMA', (d) => delete cell(d, 'orderDetail').content.revision],
+    ['SCHEMA', (d) => (a(d).relations[0].sql = 'raw')],
+    ['SCHEMA', (d) => a(d).axes[0].levels.push('month')],
+    ['LIMITS', (d) => (d.execution.maxStored = 200000000)],
+    ['JOIN_TYPE', (d) => (a(d).relations[0].keys[0].detail = 'amount')],
+    ['JOIN_DUPLICATE', (d) => (a(d).relations[0].keys[1].master = 'regionId')],
+    ['CARDINALITY', (d) => (a(d).relations[0].cardinality = 'oneToOne')],
+    ['BAND_PARENT', (d) => (a(d).bands[1].lastRow = 'areaTotal')],
+    ['BAND_ANCHOR', (d) => (a(d).bands[0].anchor = 'lost')],
+    ['BAND_PARENT', (d) => (a(d).bands[2].parentBand = 'area')],
+    ['BAND_RELATION', (d) => (a(d).bands[2].relation = 'lost')],
+    ['LEVEL_ORDER', (d) => a(d).axes[0].levels.reverse()],
+    ['AXIS_BINDING', (d) => (a(d).axes[0].period = 'region')],
+    ['WINDOW_INPUT', (d) => (cell(d, 'first').content.input = 'balance')],
+    ['WINDOW_GRAIN', (d) => cell(d, 'mom').content.partitionBy.pop()],
+    ['WINDOW_ORDER', (d) => (cell(d, 'position').content.orderBy = 'month')],
+    ['WINDOW_POSITION', (d) => (cell(d, 'position').content.at = 'current')],
+    ['DETAIL_SCOPE', (d) => (cell(d, 'paidLine').content.relation = 'orders')],
+    ['DETAIL_MEASURE', (d) => (cell(d, 'ordersSum').content.measure = 'paid')],
+    ['SUBREPORT_BINDING', (d) => cell(d, 'orderDetail').content.bindings.pop()],
+    ['CYCLE', (d) => (cell(d, 'balance').content.expr.left.cell = 'balance')],
+    ['MISSING_CELL', (d) => (cell(d, 'balance').content.expr.right.cell = 'gone')],
+  ];
+
+  const valid = fixture('reconciliation.cellgrid');
+  for (const [code, edit] of cases) {
+    const d = structuredClone(valid);
+    edit(d);
+    const response = await request.post('/api/report-definitions/compile?code=root', { data: d });
+    expect(response.status(), code).toBe(200);
+    const body = (await response.json()).data;
+    const expected: Record<string, string> = {
+      MISSING_CELL: 'MISSING_REF',
+      DETAIL_MEASURE: 'MEASURE_SOURCE',
+    };
+    expect.soft(body.diagnostic?.code, code).toBe(expected[code] || code);
+    expect(body).not.toHaveProperty('spec');
+    expect(body).not.toHaveProperty('datasets');
+  }
+});
+
+test('R02 legacy definition remains readable and professional templates follow the distribution', async ({
+  page,
+  request,
+}) => {
+  const code = key();
+  const dsl = {
+    $schema: 'auraboot://schemas/report/v1',
+    version: '1.0.0',
+    title: code,
+    page: {
+      size: 'A4',
+      orientation: 'portrait',
+      margin: { top: 10, left: 10, right: 10, bottom: 10 },
+    },
+    dataSources: {},
+    body: [],
+  };
+  const saved = await request.post('/api/report-definitions', { data: { code, title: code, dsl } });
+  expect(saved.status()).toBe(200);
+  const { pid } = (await saved.json()).data;
+  await page.goto('/report-designer/' + pid);
+  await expect(page.getByRole('button', { name: /保存|Save/ }).first()).toBeVisible();
+  expect((await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl).toEqual(
+    dsl,
+  );
+  const caps = await request.get('/api/report-definitions/capabilities');
+  expect(caps.status()).toBe(200);
+  const enterprise = process.env.REPORT_TEST_EDITION === 'enterprise';
+  expect((await caps.json()).data).toEqual(
+    enterprise ? { jasper: ['csv', 'html', 'pdf', 'xlsx'] } : {},
+  );
+  await start(page, key());
+  const action = page.getByRole('button', { name: /专业模板|Professional templates/ });
+  if (enterprise) {
+    await action.click();
+    await expect(page.getByTestId('professional-templates')).toBeVisible();
+  } else await expect(action).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('distribution.png') });
+});

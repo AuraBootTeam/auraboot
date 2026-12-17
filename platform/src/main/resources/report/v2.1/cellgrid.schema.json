@@ -1,0 +1,5 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "auraboot://schemas/report/v2.1/cellgrid",
+  "$ref": "auraboot://schemas/report/v2.1#/$defs/CellGridReport"
+}

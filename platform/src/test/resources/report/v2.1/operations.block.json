@@ -1,0 +1,586 @@
+{
+  "$schema": "auraboot://schemas/report/v2.1",
+  "version": "2.1.0",
+  "title": "区域经营分析报告",
+  "description": "按确认月份统计销售、预算与毛利。金额单位为万元。",
+  "policy": {
+    "locale": "zh-CN",
+    "timeZone": "Asia/Shanghai",
+    "currency": "CNY",
+    "rounding": "halfUp",
+    "divisionByZero": "null",
+    "snapshot": "required",
+    "formats": [
+      "pdf",
+      "xlsx",
+      "html",
+      "json"
+    ]
+  },
+  "page": {
+    "paper": {
+      "kind": "standard",
+      "size": "A4"
+    },
+    "orientation": "landscape",
+    "marginMm": {
+      "top": 14,
+      "bottom": 14,
+      "left": 12,
+      "right": 12
+    },
+    "fit": "width",
+    "maxDataRows": 12,
+    "keepGroup": true,
+    "keepTotal": true
+  },
+  "bands": {
+    "header": {
+      "heightMm": 9,
+      "items": [
+        {
+          "kind": "token",
+          "token": "title",
+          "align": "left"
+        },
+        {
+          "kind": "token",
+          "token": "runDate",
+          "align": "right"
+        }
+      ]
+    },
+    "footer": {
+      "heightMm": 8,
+      "items": [
+        {
+          "kind": "text",
+          "text": "销售管理部 · 内部资料",
+          "align": "left"
+        },
+        {
+          "kind": "token",
+          "token": "pageNumber",
+          "align": "center"
+        },
+        {
+          "kind": "token",
+          "token": "pageCount",
+          "align": "right"
+        }
+      ]
+    }
+  },
+  "parameters": [
+    {
+      "id": "period",
+      "kind": "dateRange",
+      "label": "确认月份",
+      "required": true,
+      "input": "user",
+      "default": {
+        "start": "2026-09-01",
+        "end": "2026-11-30"
+      }
+    },
+    {
+      "id": "region",
+      "kind": "select",
+      "label": "区域",
+      "required": false,
+      "input": "user",
+      "options": [
+        {
+          "value": "R1",
+          "label": "华东"
+        },
+        {
+          "value": "R2",
+          "label": "华南"
+        },
+        {
+          "value": "R3",
+          "label": "华北"
+        },
+        {
+          "value": "R4",
+          "label": "西南"
+        },
+        {
+          "value": "R5",
+          "label": "华中"
+        },
+        {
+          "value": "R6",
+          "label": "东北"
+        },
+        {
+          "value": "R7",
+          "label": "西北"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "id": "sales",
+      "source": {
+        "kind": "namedQuery",
+        "queryCode": "monthlySellerBudget",
+        "args": [
+          {
+            "name": "status",
+            "value": {
+              "kind": "literal",
+              "value": "confirmed"
+            }
+          }
+        ]
+      },
+      "grain": [
+        "regionId",
+        "sellerId",
+        "month"
+      ],
+      "fields": [
+        {
+          "id": "regionId",
+          "label": "区域编码",
+          "type": "string",
+          "nullable": false,
+          "displayField": "regionName"
+        },
+        {
+          "id": "regionName",
+          "label": "区域",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "sellerId",
+          "label": "销售员编码",
+          "type": "string",
+          "nullable": false,
+          "displayField": "sellerName"
+        },
+        {
+          "id": "sellerName",
+          "label": "销售员",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "month",
+          "label": "月份",
+          "type": "date",
+          "nullable": false
+        },
+        {
+          "id": "actual",
+          "label": "销售额",
+          "type": "decimal",
+          "nullable": false
+        },
+        {
+          "id": "budget",
+          "label": "预算",
+          "type": "decimal",
+          "nullable": false
+        },
+        {
+          "id": "cost",
+          "label": "成本",
+          "type": "decimal",
+          "nullable": false
+        },
+        {
+          "id": "orders",
+          "label": "订单数",
+          "type": "integer",
+          "nullable": false
+        }
+      ],
+      "filters": [
+        {
+          "field": "month",
+          "operator": "between",
+          "value": {
+            "kind": "param",
+            "param": "period"
+          },
+          "missing": "reject"
+        },
+        {
+          "field": "regionId",
+          "operator": "eq",
+          "value": {
+            "kind": "param",
+            "param": "region"
+          },
+          "missing": "omit"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": "regionId",
+          "direction": "asc"
+        },
+        {
+          "field": "sellerId",
+          "direction": "asc"
+        },
+        {
+          "field": "month",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "measures": [
+    {
+      "id": "actual",
+      "label": "销售额",
+      "dataset": "sales",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      },
+      "kind": "aggregate",
+      "op": "sum",
+      "field": "actual"
+    },
+    {
+      "id": "budget",
+      "label": "预算",
+      "dataset": "sales",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      },
+      "kind": "aggregate",
+      "op": "sum",
+      "field": "budget"
+    },
+    {
+      "id": "cost",
+      "label": "成本",
+      "dataset": "sales",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      },
+      "kind": "aggregate",
+      "op": "sum",
+      "field": "cost"
+    },
+    {
+      "id": "orders",
+      "label": "订单数",
+      "dataset": "sales",
+      "format": {
+        "kind": "number",
+        "scale": 0,
+        "grouping": true
+      },
+      "kind": "aggregate",
+      "op": "sum",
+      "field": "orders"
+    },
+    {
+      "id": "margin",
+      "label": "毛利",
+      "dataset": "sales",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      },
+      "kind": "derived",
+      "expr": {
+        "kind": "binary",
+        "op": "sub",
+        "left": {
+          "kind": "measure",
+          "measure": "actual"
+        },
+        "right": {
+          "kind": "measure",
+          "measure": "cost"
+        }
+      }
+    },
+    {
+      "id": "rate",
+      "label": "预算达成率",
+      "dataset": "sales",
+      "format": {
+        "kind": "percent",
+        "scale": 1,
+        "grouping": true
+      },
+      "kind": "derived",
+      "expr": {
+        "kind": "binary",
+        "op": "div",
+        "left": {
+          "kind": "measure",
+          "measure": "actual"
+        },
+        "right": {
+          "kind": "measure",
+          "measure": "budget"
+        }
+      },
+      "rules": [
+        {
+          "op": "lt",
+          "value": "1",
+          "style": "belowBudget"
+        }
+      ]
+    }
+  ],
+  "styles": [
+    {
+      "id": "title",
+      "bold": true,
+      "fontPt": 16,
+      "fill": "#203D68",
+      "color": "#FFFFFF",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "header",
+      "bold": true,
+      "fontPt": 10,
+      "fill": "#EAF1FF",
+      "color": "#274B7C",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "total",
+      "bold": true,
+      "fontPt": 10,
+      "fill": "#DBEAFE",
+      "color": "#16419A",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "money",
+      "align": "right",
+      "border": "all"
+    },
+    {
+      "id": "note",
+      "color": "#52657A",
+      "wrap": true
+    },
+    {
+      "id": "belowBudget",
+      "color": "#B73C1C",
+      "fill": "#FFF3EA",
+      "bold": true
+    }
+  ],
+  "layout": {
+    "kind": "block",
+    "blocks": [
+      {
+        "kind": "richText",
+        "id": "intro",
+        "runs": [
+          {
+            "text": "销售与预算执行分析",
+            "style": "title"
+          },
+          {
+            "text": "按确认月份统计。比率由汇总后的销售额与预算计算。",
+            "style": "note"
+          }
+        ]
+      },
+      {
+        "kind": "cards",
+        "id": "overview",
+        "dataset": "sales",
+        "columns": 4,
+        "measures": [
+          "actual",
+          "budget",
+          "rate",
+          "margin"
+        ],
+        "keepTogether": true
+      },
+      {
+        "kind": "chart",
+        "id": "comparison",
+        "title": "区域销售与达成率",
+        "dataset": "sales",
+        "category": "regionId",
+        "shape": "cartesian",
+        "series": [
+          {
+            "measure": "actual",
+            "mark": "bar",
+            "color": "#2964EA",
+            "axis": "left"
+          },
+          {
+            "measure": "budget",
+            "mark": "bar",
+            "color": "#12AC98",
+            "axis": "left"
+          },
+          {
+            "measure": "rate",
+            "mark": "line",
+            "color": "#D07828",
+            "axis": "right"
+          }
+        ],
+        "legend": true,
+        "heightMm": 68,
+        "keepTogether": true
+      },
+      {
+        "kind": "crossTab",
+        "id": "monthly",
+        "title": "区域月度销售与达成率",
+        "dataset": "sales",
+        "repeatHeader": true,
+        "grandTotal": true,
+        "rows": [
+          "regionId"
+        ],
+        "columns": [
+          "month"
+        ],
+        "measures": [
+          "actual",
+          "rate"
+        ],
+        "rowTotals": true,
+        "columnTotals": true
+      },
+      {
+        "kind": "pageBreak",
+        "id": "newPage"
+      },
+      {
+        "kind": "groupedTable",
+        "id": "team",
+        "title": "团队经营明细",
+        "dataset": "sales",
+        "repeatHeader": true,
+        "grandTotal": true,
+        "groups": [
+          {
+            "field": "regionId",
+            "subtotal": true
+          },
+          {
+            "field": "sellerId",
+            "subtotal": false
+          }
+        ],
+        "measures": [
+          "orders",
+          "actual",
+          "budget",
+          "cost",
+          "margin",
+          "rate"
+        ]
+      },
+      {
+        "kind": "table",
+        "id": "facts",
+        "title": "逐人逐月明细",
+        "dataset": "sales",
+        "repeatHeader": true,
+        "grandTotal": true,
+        "breakBefore": true,
+        "columns": [
+          {
+            "field": "regionId",
+            "label": "区域"
+          },
+          {
+            "field": "sellerId",
+            "label": "销售员"
+          },
+          {
+            "field": "month",
+            "label": "月份"
+          },
+          {
+            "field": "actual",
+            "label": "销售额"
+          },
+          {
+            "field": "budget",
+            "label": "预算"
+          },
+          {
+            "field": "orders",
+            "label": "订单数"
+          }
+        ],
+        "totals": [
+          "actual",
+          "budget",
+          "orders"
+        ],
+        "drill": {
+          "target": "report",
+          "code": "confirmedOrderDetail",
+          "mapping": [
+            {
+              "field": "regionId",
+              "parameter": "region"
+            },
+            {
+              "field": "sellerId",
+              "parameter": "seller"
+            },
+            {
+              "field": "month",
+              "parameter": "month"
+            }
+          ]
+        }
+      },
+      {
+        "kind": "barcode",
+        "id": "tracking",
+        "symbology": "code128",
+        "value": {
+          "kind": "literal",
+          "value": "SALES-BUDGET"
+        },
+        "widthMm": 55,
+        "heightMm": 12,
+        "showText": true
+      },
+      {
+        "kind": "watermark",
+        "id": "internal",
+        "text": "内部资料",
+        "opacity": 0.08,
+        "degrees": -28,
+        "repeat": true
+      }
+    ]
+  }
+}

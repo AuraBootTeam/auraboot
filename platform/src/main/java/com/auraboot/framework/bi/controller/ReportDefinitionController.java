@@ -1,6 +1,7 @@
 package com.auraboot.framework.bi.controller;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.bi.report.compiler.ReportCompilation;
 import com.auraboot.framework.bi.dao.entity.ReportEntity;
 import com.auraboot.framework.bi.dto.ReportDefinitionCreateRequest;
 import com.auraboot.framework.bi.dto.ReportDefinitionResponse;
@@ -52,6 +53,15 @@ public class ReportDefinitionController {
     private final ObjectMapper objectMapper;
     private final VersionHistoryService versionHistoryService;
     private final com.auraboot.framework.behavior.service.AnalyticsArtifactService analyticsArtifacts;
+
+    @PostMapping("/compile")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    @Operation(summary = "Compile a report or template into a design-time summary")
+    public ApiResponse<ReportCompilation.Preview> compile(
+            @org.springframework.web.bind.annotation.RequestParam String code, @RequestBody JsonNode document) {
+        return ApiResponse.success(ReportCompilation.preview(code, document,
+                ref -> reportStorageService.findByCode(MetaContext.getCurrentTenantId(), ref)));
+    }
 
     @PostMapping
     @Transactional

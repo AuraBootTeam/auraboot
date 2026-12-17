@@ -1,3 +1,4 @@
+import { ContractPanel, type Definition } from './contract/ContractPanel';
 import { ReportBandBlock } from './blocks/ReportBandBlock';
 import { DesignerWorkspace } from '~/shared/designer/DesignerWorkspace';
 import { useSmartText } from '~/utils/i18n';
@@ -76,7 +77,8 @@ const ReportDesignerInner: React.FC<ReportDesignerProps> = ({ reportId, initialT
 
   const [loadedTarget, setLoadedTarget] = React.useState<string | null>(null);
   const loadRevisionRef = useRef(0);
-  const targetReady = loadedTarget === (reportId || '');
+  const [definition, setDefinition] = React.useState<Definition>();
+  const targetReady = !definition && loadedTarget === (reportId || '');
 
   const viewing = previewMode || !canManage;
 
@@ -92,6 +94,12 @@ const ReportDesignerInner: React.FC<ReportDesignerProps> = ({ reportId, initialT
       try {
         const result = await reportDesignerService.loadByPid(pid);
         if (revision !== loadRevisionRef.current) return;
+        if (String(result.dsl.version) === '2.1.0') {
+          setDefinition({ pid, code: result.code, dsl: result.dsl as unknown as Definition['dsl'] });
+          setLoading(false);
+          return;
+        }
+        setDefinition(undefined);
         loadDocument(result.dsl);
         setPageId(result.pid);
         setLoadedTarget(pid);
@@ -109,6 +117,7 @@ const ReportDesignerInner: React.FC<ReportDesignerProps> = ({ reportId, initialT
     (title: string) => {
       ++loadRevisionRef.current;
       setLoadFailed(false);
+      setDefinition(undefined);
       loadDocument(createEmptyReport(title));
       setLoadedTarget('');
       setLoading(false);
@@ -409,6 +418,10 @@ const ReportDesignerInner: React.FC<ReportDesignerProps> = ({ reportId, initialT
     />
   );
 
+  if (definition && definition.pid === reportId)
+    return <ContractPanel key={reportId} initial={definition} manage={canManage}
+      onSave={onSaveComplete} onExit={() => setDefinition(undefined)} />;
+
   if (loadFailed)
     return (
       <div role="alert" className="p-8 text-red-600">
@@ -512,6 +525,12 @@ const ReportDesignerInner: React.FC<ReportDesignerProps> = ({ reportId, initialT
         onToggleVersionHistory={versioning.togglePanel}
         versionCount={versioning.versions.length}
       />
+      {canManage && !reportId && (
+        <button type="button" className="self-start px-4 py-2 text-sm font-medium text-blue-700 hover:underline"
+          onClick={() => setDefinition({})}>
+          {text({ zh: '导入报表模板 · 2.1', en: 'Import report template · 2.1' })}
+        </button>
+      )}
       <ReportTemplateActions disabled={!canManage || isSaving || isLoading} />
       <DesignerWorkspace
         compactWidth={900}

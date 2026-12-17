@@ -1,6 +1,7 @@
 package com.auraboot.framework.bi.service;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.bi.report.compiler.ReportCompilation;
 import com.auraboot.framework.bi.dao.entity.ReportEntity;
 import com.auraboot.framework.bi.dao.mapper.ReportMapper;
 import com.auraboot.framework.common.util.UniqueIdGenerator;
@@ -57,6 +58,7 @@ public class ReportStorageService {
         Instant now = Instant.now();
         report.setCreatedAt(now);
         report.setUpdatedAt(now);
+        ReportCompilation.validateWrite(report, null, code -> findByCode(report.getTenantId(), code));
         reportMapper.insert(report);
         recordReportAudit(report, "CREATE");
         return report;
@@ -105,6 +107,8 @@ public class ReportStorageService {
         if (existing == null) {
             return false;
         }
+        report.setCode(existing.getCode());
+        ReportCompilation.validateWrite(report, existing, code -> findByCode(existing.getTenantId(), code));
         existing.setTitle(report.getTitle());
         existing.setProfile(report.getProfile());
         existing.setStatus(report.getStatus());
@@ -138,6 +142,8 @@ public class ReportStorageService {
             return create(report);
         }
         // UPDATE branch: code/tenant/id are immutable; patch the mutable fields + bump version.
+        report.setCode(existing.getCode());
+        ReportCompilation.validateWrite(report, existing, code -> findByCode(existing.getTenantId(), code));
         existing.setTitle(report.getTitle());
         existing.setProfile(report.getProfile());
         if (report.getStatus() != null) {
