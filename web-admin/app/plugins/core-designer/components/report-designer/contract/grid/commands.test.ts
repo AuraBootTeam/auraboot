@@ -1,5 +1,8 @@
+import { paint, extendArea } from './sheet';
+import { defineRegion } from './regions';
+import { candidates } from './professional';
 import { describe, it, expect } from 'vitest';
-import { Coordinates } from './coordinates';
+import { rectangle, Coordinates } from './coordinates';
 import { blank, change, clear, fill, merge, paste, selection, track, write } from './commands';
 import { formulaText } from './language';
 import type { CellGridReport } from '../report';
@@ -127,5 +130,50 @@ describe('live formula feedback', () => {
     expect(trial.values).toEqual(localTrial(next, idx).values);
     expect(trial.values.get(idx.get({ r: 0, c: 3 })!.id)).toEqual({ kind: 'number', value: '21' });
     expect(trial.reused).toBe(1);
+  });
+});
+
+describe('disjoint sheet editing', () => {
+  it('styles a union once without changing original content or sharing the source style', () => {
+    const initial = change(doc, (d) => paste(d, start, '1\t2\t3'));
+    const next = change(initial, (d) =>
+      paint(d, [{ start, end }, selection(start)], { bold: true, fill: '#003399' }),
+    );
+    expect(new Set(next.layout.cells.map((c) => c.style)).size).toBe(1);
+    expect(next.styles).toHaveLength(initial.styles.length + 1);
+    expect(initial.layout.cells[0].style).toBeUndefined();
+    const copied = change(next, (d) =>
+      paint(d, [selection({ r: 2, c: 2 })], {}, next.layout.cells[0]),
+    );
+    expect(copied.layout.cells.at(-1)?.style).toBe(next.layout.cells[0].style);
+    expect(copied.layout.cells.at(-1)?.content.kind).toBe('text');
+  });
+  it('fills repeated mixed references up and right', () => {
+    const base = change(doc, (d) => paste(d, start, '10\t=$A1+1\t=$A1+2\n20\t=$A2+1\t=$A2+2'));
+    const area = { start: { r: 1, c: 1 }, end: { r: 1, c: 2 } };
+    const next = change(base, (d) => fill(d.layout, extendArea(area, { r: 1, c: 5 }), area));
+    expect(at(next, 1, 4)).toBe('=$A2+2');
+    const source = { start: { r: 1, c: 3 }, end: { r: 1, c: 5 } };
+    const up = change(next, (d) => fill(d.layout, extendArea(source, { r: 0, c: 4 }), source));
+    expect(at(up, 0, 5)).toBe('=$A1+1');
+  });
+  it('ties region edges to track identity and rolls back boundary deletion, overlaps and crossing merges', () => {
+    const saved = change(doc, (d) => {
+      paste(d, start, 'A');
+      defineRegion(d.layout, rectangle(start, { r: 0, c: 1 }), 2, 'across', 'orders');
+    });
+    expect(() => change(saved, (d) => track(d.layout, 'columns', 0, true))).toThrow('REGION');
+    expect(() =>
+      change(saved, (d) => defineRegion(d.layout, rectangle(start, end), 1, 'down', 'other')),
+    ).toThrow('REGION');
+    expect(() => change(saved, (d) => merge(d.layout, { start, end }))).toThrow('REGION');
+    expect(saved.layout.regions).toHaveLength(1);
+  });
+  it('does not inherit a dimension across regions', () => {
+    const saved = change(doc, (d) => {
+      write(d.layout, start, { kind: 'dimension', field: 'amount', expand: 'down', order: 'asc' });
+      defineRegion(d.layout, rectangle(start, start), 1, 'down', 'first');
+    });
+    expect(candidates(saved.layout, new Coordinates(saved.layout), end, 'left')).toEqual([]);
   });
 });

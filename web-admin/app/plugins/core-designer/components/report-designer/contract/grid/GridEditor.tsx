@@ -1,3 +1,6 @@
+import { SheetTools } from './SheetTools';
+import { frames, inside } from './regions';
+import { paint, extendArea, type Brush } from './sheet';
 import { ProfessionalPanel } from './ProfessionalPanel';
 import { link, cycleReference, candidates, type Side } from './professional';
 import { DataModel, DetailBinding } from '../DataModel';
@@ -18,6 +21,7 @@ import {
   selection,
   track,
   write,
+  type Selection,
   type Edit,
 } from './commands';
 import { formulaText, functions, parseFormula } from './language';
@@ -42,6 +46,17 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
   const merges = useMemo(() => new Map(grid.merges.map((m) => [m.anchor, m])), [grid]);
   const slots = useMemo(() => mergeSlots(grid, idx), [grid, idx]);
   const [s, select] = useState(selection(origin));
+  const [extra, append] = useState<Selection[]>([]);
+  const [brush, setBrush] = useState<Brush>();
+  const [preview, show] = useState<Selection>();
+  const filling = useRef(false);
+  const areas = [...extra, s];
+  const rectangles = areas.map((a) => rectangle(a.start, a.end));
+  const zones = useMemo(() => frames(grid), [grid]);
+  function single(a: Selection) {
+    append([]);
+    select(a);
+  }
   const p = s.start;
   const cell = idx.get(p);
   const previous = useRef<Snapshot | undefined>(undefined);
@@ -99,7 +114,8 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
         history([...past.slice(-79), doc]);
         redoStack([]);
         onEdit(next);
-        if (!new Coordinates(next.layout).contains(p)) select(selection(nextPosition(next)));
+        if (next.layout.rows !== grid.rows || next.layout.columns !== grid.columns)
+          single(selection(nextPosition(next)));
       }
       reset();
       return true;
@@ -119,7 +135,8 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
     if (!target || busy) return;
     history(forward ? [...past, doc] : past.slice(0, -1));
     redoStack(forward ? future.slice(0, -1) : [...future, doc]);
-    select(selection(nextPosition(target)));
+    single(selection(nextPosition(target)));
+    setBrush(undefined);
     reset();
     onEdit(target);
   }
@@ -179,7 +196,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
       input.current?.setSelectionRange(text.length, text.length);
     });
   }
-  function choose(q: Point, extend = false) {
+  function choose(q: Point, extend = false, additive = false) {
     if (!idx.contains(q)) return;
     if (pick && !editing) {
       const id = idx.get(q)?.id;
@@ -200,6 +217,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
       return;
     }
     if (!commit()) return;
+    if (!extend) append(additive ? areas : []);
     select(extend ? { start: p, end: q } : selection(q));
     setError(undefined);
     requestAnimationFrame(() =>
@@ -214,7 +232,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
         write(d.layout, q, item.content);
       })
     )
-      select(selection(q));
+      single(selection(q));
   }
   function download() {
     const url = URL.createObjectURL(
@@ -232,14 +250,24 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
   useEffect(() => {
     const stop = () => {
       drag.current = false;
+      filling.current = false;
+      show(undefined);
     };
     window.addEventListener('pointerup', stop);
-    return () => window.removeEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    return () => {
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
   }, []);
   useEffect(() => {
-    if (focusId && grid.cells.some((c) => c.id === focusId)) select(selection(idx.point(focusId)));
+    if (focusId && grid.cells.some((c) => c.id === focusId)) single(selection(idx.point(focusId)));
   }, [focusId, idx, grid]);
   const errors: Record<string, string> = {
+    REGION: t(
+      '区域边界无效。请避开重复表头、重复带和其他区域，父格与合并格不得跨区。分栏仅限一行。',
+      'Invalid region. Avoid headers, bands, overlap and crossing parents or merges. Split a single row only.',
+    ),
     AXIS: t('行列扩展路径不能重复使用同一字段', 'Choose different expansion fields'),
     BOUNDS: t('操作超出表格范围', 'Outside the grid'),
     EMPTY: t('请先填写引用的单元格', 'Fill the referenced cell first'),
@@ -342,7 +370,11 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
         <button
           disabled={editing}
           className={buttonClass}
-          onClick={() => run((d) => clear(d.layout, s))}
+          onClick={() =>
+            run((d) => {
+              for (const a of areas) clear(d.layout, a);
+            })
+          }
         >
           {t('清空', 'Clear')}
         </button>
@@ -368,10 +400,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
         </button>
       </div>
       <div className="flex items-center gap-2 border-b px-3 py-2">
-        <span className="w-16 font-mono font-semibold text-blue-700">
-          {address(p)}
-          {address(p) !== address(s.end) && ':' + address(s.end)}
-        </span>
+        <span className="w-16 font-mono font-semibold text-blue-700">{address(p)}</span>
         <span className="font-serif text-base text-slate-500 italic">fx</span>
         <input
           ref={input}
@@ -424,6 +453,23 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
           <X size={16} />
         </button>
       </div>
+      <fieldset disabled={editing}>
+        <SheetTools
+          idx={idx}
+          doc={doc}
+          areas={areas}
+          run={run}
+          chooseArea={single}
+          brush={!!brush}
+          startBrush={() => {
+            setBrush(
+              brush ? undefined : { style: cell?.style, format: cell?.format, rules: cell?.rules },
+            );
+            setPick(undefined);
+            table.current?.focus();
+          }}
+        />
+      </fieldset>
       <ProfessionalPanel
         {...{ doc, idx, p, run, choose, pick, setPick, editing, value, insert, lock }}
       />
@@ -502,6 +548,31 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
               aria-label={t('自由表格', 'Free-form grid')}
               className="w-max table-fixed border-separate border-spacing-0 outline-none select-none"
               style={{ zoom: zoom / 100 }}
+              onCopy={(e) => {
+                if (editing || busy) return;
+                e.preventDefault();
+                if (
+                  areas.reduce(
+                    (n, a) =>
+                      n + (Math.abs(a.start.r - a.end.r) + 1) * (Math.abs(a.start.c - a.end.c) + 1),
+                    0,
+                  ) > 100000
+                ) {
+                  setError(new GridError('LIMIT'));
+                  return;
+                }
+                const lines: string[] = [];
+                for (const a of rectangles)
+                  for (let r = a.top; r <= a.bottom; r++) {
+                    const line: string[] = [];
+                    for (let c = a.left; c <= a.right; c++) {
+                      const item = idx.get({ r, c });
+                      line.push(caption(item).replace(/[\t\r\n]/g, ' '));
+                    }
+                    lines.push(line.join('\t'));
+                  }
+                e.clipboardData.setData('text/plain', lines.join('\n'));
+              }}
               onPaste={(e) => {
                 e.preventDefault();
                 if (!editing && !busy)
@@ -510,16 +581,60 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
               onKeyDown={(e) => {
                 if (busy || e.nativeEvent.isComposing) return;
                 const key = e.key;
+                if (key === 'Escape') {
+                  reset();
+                  single(selection(p));
+                  setBrush(undefined);
+                  show(undefined);
+                  filling.current = false;
+                  return;
+                }
                 if (e.ctrlKey || e.metaKey) {
-                  if (key.toLowerCase() === 'z') {
-                    e.preventDefault();
-                    undo(e.shiftKey);
+                  const k = key.toLowerCase();
+                  if (!['z', 'y', 'a', 'b', 'd', 'r'].includes(k)) return;
+                  e.preventDefault();
+                  if (k === 'z' || k === 'y') undo(k === 'y' || e.shiftKey);
+                  if (k === 'a')
+                    single({
+                      start: origin,
+                      end: { r: grid.rows.length - 1, c: grid.columns.length - 1 },
+                    });
+                  if (k === 'b')
+                    run((d) => paint(d, areas, { bold: !styleMap.get(cell?.style ?? '')?.bold }));
+                  if (k === 'r' || k === 'd')
+                    run((d) => {
+                      for (const a of areas) {
+                        const b = rectangle(a.start, a.end);
+                        fill(d.layout, a, {
+                          start: { r: b.top, c: b.left },
+                          end: { r: k === 'r' ? b.bottom : b.top, c: k === 'r' ? b.left : b.right },
+                        });
+                      }
+                    });
+                  return;
+                }
+                if (key === 'Tab') {
+                  e.preventDefault();
+                  const delta = e.shiftKey ? -1 : 1;
+                  let n = p.r * grid.columns.length + p.c + delta;
+                  while (n >= 0 && n < grid.rows.length * grid.columns.length) {
+                    const q = {
+                      r: Math.floor(n / grid.columns.length),
+                      c: n % grid.columns.length,
+                    };
+                    if (!slots.has(address(q)) || idx.get(q)) {
+                      choose(q);
+                      return;
+                    }
+                    n += delta;
                   }
                   return;
                 }
                 if (key === 'Delete' || key === 'Backspace') {
                   e.preventDefault();
-                  run((d) => clear(d.layout, s));
+                  run((d) => {
+                    for (const a of areas) clear(d.layout, a);
+                  });
                   return;
                 }
                 if (key === 'Enter' || key === 'F2') {
@@ -556,6 +671,13 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
                   {grid.columns.map((col, c) => (
                     <th
                       key={col.id}
+                      onClick={(e) => {
+                        if (!editing) {
+                          append(e.ctrlKey || e.metaKey ? areas : []);
+                          select({ start: { r: 0, c }, end: { r: grid.rows.length - 1, c } });
+                          table.current?.focus();
+                        }
+                      }}
                       className="sticky top-0 z-10 border-r border-b bg-slate-100 text-xs font-medium"
                       style={{ width: col.widthMm + 'mm', height: 26 }}
                     >
@@ -567,7 +689,16 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
               <tbody>
                 {grid.rows.map((row, r) => (
                   <tr key={row.id} style={{ height: row.heightMm + 'mm' }}>
-                    <th className="sticky left-0 z-10 w-10 border-r border-b bg-slate-100 text-xs font-medium">
+                    <th
+                      onClick={(e) => {
+                        if (!editing) {
+                          append(e.ctrlKey || e.metaKey ? areas : []);
+                          select({ start: { r, c: 0 }, end: { r, c: grid.columns.length - 1 } });
+                          table.current?.focus();
+                        }
+                      }}
+                      className="sticky left-0 z-10 w-10 border-r border-b bg-slate-100 text-xs font-medium"
+                    >
                       {r + 1}
                     </th>
                     {grid.columns.map((col, c) => {
@@ -578,8 +709,9 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
                       const span = item && merges.get(item.id);
                       const style = item?.style ? styleMap.get(item.style) : undefined;
                       const current = p.r === r && p.c === c;
-                      const marked =
-                        r >= range.top && r <= range.bottom && c >= range.left && c <= range.right;
+                      const marked = rectangles.some((a) => inside(a, q));
+                      const zone = zones.find((z) => inside(z, q));
+                      const extending = preview && inside(rectangle(preview.start, preview.end), q);
                       const ref = item && refs.includes(item.id);
                       const arrow =
                         item?.content.kind === 'dimension'
@@ -605,10 +737,22 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
                             if (e.button !== 0 || busy) return;
                             e.preventDefault();
                             drag.current = !editing && !pick;
-                            choose(q, e.shiftKey);
+                            choose(q, e.shiftKey, e.ctrlKey || e.metaKey);
                           }}
                           onPointerEnter={(e) => {
+                            if (filling.current && e.buttons === 1) {
+                              show(extendArea(s, q));
+                              return;
+                            }
                             if (drag.current && e.buttons === 1) select({ start: p, end: q });
+                          }}
+                          onPointerUp={() => {
+                            if (filling.current) {
+                              const area = extendArea(s, q);
+                              if (area !== s && run((d) => fill(d.layout, area, s))) single(area);
+                            } else if (brush && drag.current) {
+                              if (run((d) => paint(d, areas, {}, brush))) setBrush(undefined);
+                            }
                           }}
                           onDoubleClick={() => {
                             input.current?.focus();
@@ -624,7 +768,14 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
                           style={{
                             width: width + 'mm',
                             maxWidth: width + 'mm',
-                            background: style?.fill ?? (marked ? '#eff6ff' : undefined),
+                            position: 'relative',
+                            cursor: brush ? 'crosshair' : undefined,
+                            background: extending
+                              ? '#dbeafe'
+                              : (style?.fill ??
+                                (marked ? '#eff6ff' : zone ? '#effcf9' : undefined)),
+                            outline: zone ? '1px dashed #0d9488' : undefined,
+                            outlineOffset: -1,
                             color: style?.color,
                             fontWeight: style?.bold ? 700 : 400,
                             fontSize: style?.fontPt ? style.fontPt + 'pt' : undefined,
@@ -660,6 +811,26 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
                               : caption(item)}
                             {arrow}
                           </div>
+                          {r === range.bottom &&
+                            c === range.right &&
+                            !editing &&
+                            !brush &&
+                            !pick &&
+                            !extra.length &&
+                            !span && (
+                              <span
+                                data-testid="fill-handle"
+                                title={t('拖动填充', 'Drag fill')}
+                                className="absolute right-0 bottom-0 z-10 h-2.5 w-2.5 cursor-crosshair border border-white bg-blue-700"
+                                onPointerDown={(e) => {
+                                  if (e.button !== 0 || busy) return;
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  filling.current = true;
+                                  drag.current = false;
+                                }}
+                              />
+                            )}
                         </td>
                       );
                     })}
@@ -670,7 +841,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
           </div>
         </div>
         <fieldset disabled={editing} className="border-l bg-slate-50">
-          <GridProperties doc={doc} p={p} idx={idx} run={run} />
+          <GridProperties areas={areas} doc={doc} p={p} idx={idx} run={run} />
         </fieldset>
       </div>
       <TrialPanel

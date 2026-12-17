@@ -101,6 +101,7 @@ final class GridBindings {
             }
         }
         validateBands();
+        new GridRegions(grid);
         i = 0;
         for (var a : axes.values()) {
             String ptr = "/layout/analytics/axes/" + i++;

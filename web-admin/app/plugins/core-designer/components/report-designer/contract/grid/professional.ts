@@ -1,3 +1,4 @@
+import { frames, inside } from './regions';
 import type { Cell, CellGridReport, Content, GridLayout, Parent, Scope } from '../report';
 import { Coordinates, GridError, address, type Point } from './coordinates';
 import { blank, uid, write } from './commands';
@@ -5,9 +6,12 @@ import { parseFormula } from './language';
 
 export type Side = keyof Scope;
 export function candidates(grid: GridLayout, idx: Coordinates, p: Point, side: Side) {
+  const regions = frames(grid);
+  const owner = regions.find((z) => inside(z, p));
   return grid.cells
     .filter(({ id, content: n }) => {
       const q = idx.point(id);
+      if (owner !== regions.find((z) => inside(z, q))) return false;
       return side === 'left'
         ? p.r === q.r && q.c < p.c && n.kind === 'dimension' && n.expand === 'down'
         : p.c === q.c &&

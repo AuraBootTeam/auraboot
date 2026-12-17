@@ -584,6 +584,16 @@ export type Merge = {
   columnSpan: number;
 };
 
+export type GridRegion = {
+  id: SymbolId;
+  firstRow: SymbolId;
+  lastRow: SymbolId;
+  firstColumn: SymbolId;
+  lastColumn: SymbolId;
+  lanes: number;
+  flow: 'down' | 'across';
+};
+
 export type GridLayout = {
   kind: 'cellGrid';
   dataset: SymbolId;
@@ -603,6 +613,7 @@ export type GridLayout = {
     rows: number;
     columns: number;
   };
+  regions?: Array<GridRegion>;
   analytics?: GridAnalytics;
 };
 

@@ -18,7 +18,13 @@ const snap = async (page: Page, id: string) => {
     .screenshot({ path: test.info().outputPath('RPT-' + id + '.png') });
 };
 
-async function modelGrid(page: Page, code: string, calendar = false, block = false) {
+async function modelGrid(
+  page: Page,
+  code: string,
+  calendar = false,
+  block = false,
+  summary = false,
+) {
   await page.goto('/report-designer');
   await action(page, /导入报表模板|Import report template/).click({ timeout: 45000 });
   await page.getByLabel(/报表编码|Report code/).fill(code);
@@ -28,7 +34,13 @@ async function modelGrid(page: Page, code: string, calendar = false, block = fal
   ).click();
   await page.getByLabel(/报表标题|Report title/).fill('区域销售核算');
   await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
-  for (const field of ['title', 'remark', 'amount', ...(calendar ? ['date'] : [])]) {
+  for (const field of [
+    'title',
+    'remark',
+    'amount',
+    ...(summary ? ['desc'] : []),
+    ...(calendar ? ['date'] : []),
+  ]) {
     const check = page.locator('input[type=checkbox][value="e2et_order_' + field + '"]');
     await check.check();
     if (field === 'remark' || field === 'date')
@@ -339,6 +351,7 @@ async function seedModel(request: import('@playwright/test').APIRequestContext) 
       data: {
         e2et_order_title: code,
         e2et_order_remark: region,
+        e2et_order_desc: '合计',
         e2et_order_amount: amount,
         e2et_order_urgent: false,
         e2et_order_status: 'draft',
@@ -537,4 +550,123 @@ test('M03 CellGrid aggregates two matching details and zero-fills an unmatched g
   for (const label of ['East', '123', 'West'])
     await expect(run.getByTestId('sealed-preview')).toContainText(label, { timeout: 15000 });
   await matrix.screenshot({ path: test.info().outputPath('joined-data.png') });
+});
+
+test('CX01 independent sales lanes, multi-range forms, brush and drag fill survive export', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1580, height: 1280 });
+  const code = await seedModel(request);
+  await modelGrid(page, code, false, false, true);
+  const editor = page.getByTestId('grid-editor'),
+    tools = editor.getByTestId('sheet-tools');
+  const click = (a: string) => slot(page, a).click();
+  const extend = (a: string) => slot(page, a).click({ modifiers: ['Shift'] });
+  const add = (a: string) => slot(page, a).click({ modifiers: ['Control'] });
+  const button = (name: RegExp) => tools.getByRole('button', { name });
+  await enter(page, 'A1', '销售结算单');
+  await enter(page, 'D1', '财务复核');
+  await click('A1');
+  await extend('C1');
+  await add('D1');
+  await extend('E2');
+  await expect(editor.locator('td[aria-selected=true]')).toHaveCount(7);
+  await button(/^套表$|Form layout/).click();
+  await button(/生成套表栏位|Create form fields/).click();
+  await expect(slot(page, 'A1')).toHaveAttribute('colspan', '3');
+  await expect(slot(page, 'D1')).toHaveAttribute('rowspan', '2');
+  await click('A1');
+  await add('D1');
+  await page.keyboard.press('Control+b');
+  for (const a of ['A1', 'D1']) await expect(slot(page, a)).toHaveCSS('font-weight', '700');
+  await enter(page, 'A2', '区域');
+  await enter(page, 'B2', '销售额');
+  await click('A1');
+  await button(/格式刷|Format painter/).click();
+  await click('A2');
+  await expect(slot(page, 'A2')).toHaveCSS('font-weight', '700');
+  await expect(slot(page, 'A2')).toHaveText('区域');
+  await click('A1');
+  await add('D1');
+  await editor.getByRole('combobox', { name: /^样式$|^Style$/ }).selectOption('title');
+  await enter(page, 'A5', '基数');
+  await enter(page, 'B5', '调整后');
+  await click('A2');
+  await extend('B2');
+  await add('A5');
+  await extend('B5');
+  await editor.getByRole('combobox', { name: /^样式$|^Style$/ }).selectOption('header');
+  await enter(page, 'A6', '10');
+  await enter(page, 'A7', '20');
+  await enter(page, 'B6', '=A6+1');
+  await click('B6');
+  await editor.getByTestId('fill-handle').dragTo(slot(page, 'B7'));
+  await expect(slot(page, 'B7')).toHaveText('21');
+  await click('B7');
+  await expect(editor.getByLabel(/公式栏|Formula bar/)).toHaveValue('=A7+1');
+  await page.keyboard.press('Control+z');
+  await expect(slot(page, 'B7')).toHaveText('');
+  await page.keyboard.press('Control+y');
+  await expect(slot(page, 'B7')).toHaveText('21');
+  for (const [pos, field] of [
+    ['A3', 'remark'],
+    ['B3', 'amount'],
+    ['D3', 'desc'],
+    ['E3', 'amount'],
+  ]) {
+    await editor.locator('[data-binding="field:e2et_order_' + field + '"]').dragTo(slot(page, pos));
+    if (field === 'amount') await editor.getByLabel(/数据展示|Display/).selectOption('sum');
+  }
+  await button(/独立区域与分栏|Regions and lanes/).click();
+  await click('A3');
+  await extend('B3');
+  await tools.getByLabel(/栏数|Lanes/).selectOption('2');
+  await button(/应用独立区域|Apply regions/).click();
+  await click('D3');
+  await extend('E3');
+  await tools.getByLabel(/栏数|Lanes/).selectOption('1');
+  await button(/应用独立区域|Apply regions/).click();
+  await expect(tools).toContainText('D3–E3');
+  await click('D3');
+  await extend('E3');
+  await editor.getByRole('combobox', { name: /^样式$|^Style$/ }).selectOption('total');
+  await snap(page, 'CX01-canvas');
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const pid = page.url().split('/').pop();
+  await page.reload();
+  await expect(slot(page, 'B7')).toHaveText('21', { timeout: 20000 });
+  const stored = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+  expect(stored.layout.regions.map((r: { lanes: number }) => r.lanes)).toEqual([2, 1]);
+  const panel = editor.getByTestId('paper-panel');
+  await panel.locator('summary').click();
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  const sheet = panel.getByTestId('paper-sheet').first();
+  for (const v of ['East', 'West', '325', '285', '610', '21']) await expect(sheet).toContainText(v);
+  await sheet.screenshot({ path: test.info().outputPath('lanes.png') });
+  for (const format of ['pdf', 'xlsx']) {
+    const downloaded = page.waitForEvent('download');
+    await panel
+      .getByRole('button', {
+        name: format === 'pdf' ? /下载 PDF|Download PDF/ : /下载 Excel|Download Excel/,
+      })
+      .click();
+    const file = test.info().outputPath('lanes.' + format);
+    await (await downloaded).saveAs(file);
+    if (format === 'pdf') {
+      const { execFileSync } = await import('node:child_process');
+      const text = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
+      expect(text).toMatch(/East.*West.*610|West.*East.*610/);
+    } else {
+      const XLSX = await import('xlsx');
+      const book = XLSX.read(readFileSync(file), { type: 'buffer' });
+      const ws = book.Sheets[book.SheetNames[0]];
+      expect([ws.A3.v, ws.C3.v].sort()).toEqual(['East', 'West']);
+      expect([ws.B3.v, ws.D3.v].sort()).toEqual([285, 325]);
+      expect(ws.G3.v).toBe(610);
+    }
+  }
 });

@@ -3298,3 +3298,71 @@ test('CGP02 ledger and budget templates preserve bindings, guard zero and repeat
   await expect(sheets.last()).toContainText('90.0%');
   await sheets.last().screenshot({ path: test.info().outputPath('budget.png') });
 });
+
+test('CX02 configure a versioned child in nested master groups and render correlated orders', async ({
+  request,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1680, height: 1260 });
+  const { doc } = await seed(request, request, true);
+  const target = doc.layout.cells.find((c: { id: string }) => c.id === 'orderDetail');
+  const expected = target.content;
+  doc.layout.cells = doc.layout.cells.filter((c: { id: string }) => c.id !== 'orderDetail');
+  const { pid } = await save(request, id(), doc);
+  await page.goto('/report-designer/' + pid);
+  const row = doc.layout.rows.findIndex((r: { id: string }) => r.id === target.row) + 1;
+  const grid = page.getByTestId('grid-editor');
+  await grid.locator('[data-slot="C' + row + '"]').click({ timeout: 30000 });
+  await command(page, /嵌套子报表|Nested report/).click();
+  const child = grid.getByTestId('child-editor');
+  await child.getByLabel(/子报表编码|Child report code/).fill(expected.reportCode);
+  await child.getByLabel(/关联数据集|Related dataset/).selectOption('orders');
+  for (const entry of expected.bindings) {
+    const field = entry.field
+      ? doc.datasets
+          .find((d: { id: string }) => d.id === doc.layout.dataset)
+          .fields.find((f: { id: string }) => f.id === entry.field)
+      : doc.parameters.find((p: { id: string }) => p.id === entry.param);
+    await child.getByLabel('子参数 ' + field.label, { exact: true }).fill(entry.parameter);
+  }
+  await child.screenshot({ path: test.info().outputPath('bindings.png') });
+  await child.getByRole('button', { name: /绑定子报表|Bind subreport/ }).click();
+  await expect(grid.locator('[data-slot="C' + row + '"]')).toHaveText(/子报表|Subreport/);
+  await command(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().includes('/api/report-definitions/' + pid) &&
+      ['PUT', 'PATCH', 'POST'].includes(r.request().method()),
+  );
+  await command(page, /保存报表|Save report/).click();
+  expect((await response).ok()).toBeTruthy();
+  await page.reload();
+  const saved = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+  const bound = saved.layout.cells.find(
+    (c: { content: { kind: string } }) => c.content.kind === 'subreport',
+  );
+  expect(bound.content).toMatchObject({
+    ...expected,
+    bindings: expect.arrayContaining(expected.bindings),
+  });
+  const plan = await post(request, '/api/report-definitions/paper', {
+    trial: { code: id(), dsl: saved, parameters: {} },
+    options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+  });
+  const children = plan.pages.flatMap((p: { lines: { boxes: { id: string; raw: string }[] }[] }) =>
+    p.lines.flatMap((line) => line.boxes.filter((b) => b.id === bound.id)),
+  );
+  expect(children).toHaveLength(4);
+  expect(children.filter((box: { raw: string }) => box.raw.includes('325'))).toHaveLength(1);
+  expect(children[0].raw).toContain('125');
+  expect(children[0].raw).toContain('200');
+  const panel = grid.getByTestId('paper-panel');
+  await panel.locator('summary').click({ timeout: 20000 });
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  await expect(panel.getByTestId('paper-sheet').first()).toContainText('325');
+  await panel
+    .getByTestId('paper-sheet')
+    .first()
+    .screenshot({ path: test.info().outputPath('child.png') });
+});

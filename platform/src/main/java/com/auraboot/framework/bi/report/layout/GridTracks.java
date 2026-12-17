@@ -45,7 +45,13 @@ final class GridTracks {
     private final List<List<List<Object>>> down = new ArrayList<>();
     private int group, work = 4_000_000;
 
+    private List<List<Positioned>> composite;
+
     GridTracks(JsonNode grid, List<Cell> instances) {
+        if (!grid.path("regions").isEmpty()) {
+            composite = RegionLayout.compose(this, grid, instances);
+            return;
+        }
         for (var row : grid.path("rows")) {
             y.put(row.path("id").asText(), tracks.size());
             tracks.add(row);
@@ -181,6 +187,11 @@ final class GridTracks {
     }
 
     List<Positioned> resolve(int n) {
+        return resolve(n, false);
+    }
+
+    List<Positioned> resolve(int n, boolean split) {
+        if (composite != null) return composite.get(n);
         var row = rows.get(n);
         var out = new ArrayList<Positioned>();
         for (var t : content.getOrDefault(row.source, List.of())) {
@@ -196,7 +207,9 @@ final class GridTracks {
                     n + height <= rows.size()
                             && rows.get(n + height - 1).source == row.source + height - 1,
                     "MERGE_CONFLICT");
-            if (shape.y < row.key.size() && "dimension".equals(t.at("/content/kind").asText())) {
+            if (!split
+                    && shape.y < row.key.size()
+                    && "dimension".equals(t.at("/content/kind").asText())) {
                 if (n > 0
                         && rows.get(n - 1).source == row.source
                         && rows.get(n - 1).key.size() >= shape.y

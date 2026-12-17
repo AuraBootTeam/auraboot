@@ -1,8 +1,9 @@
+import { paint } from './sheet';
 import { candidates, link } from './professional';
 import { StructurePanel } from './StructurePanel';
 import type { Cell, CellGridReport, Content, Parent, Measure } from '../report';
 import { address, Coordinates, type Point } from './coordinates';
-import { type Edit, write, uid } from './commands';
+import { type Selection, type Edit, write, uid } from './commands';
 import { buttonClass, inputClass, useLabel } from './GridSetup';
 
 export function bindings(doc: CellGridReport) {
@@ -55,8 +56,14 @@ export function aggregate(doc: CellGridReport, p: Point, field: string, op: Aggr
   write(doc.layout, p, { kind: 'measure', measure: m.id });
 }
 
-type Props = { doc: CellGridReport; p: Point; idx: Coordinates; run: (edit: Edit) => void };
-export function GridProperties({ doc, p, idx, run }: Props) {
+type Props = {
+  areas: Selection[];
+  doc: CellGridReport;
+  p: Point;
+  idx: Coordinates;
+  run: (edit: Edit) => void;
+};
+export function GridProperties({ doc, p, idx, run, areas }: Props) {
   const t = useLabel();
   const grid = doc.layout;
   const cell = idx.get(p);
@@ -79,7 +86,7 @@ export function GridProperties({ doc, p, idx, run }: Props) {
     max: t('最大', 'Maximum'),
     count: t('计数', 'Count'),
   };
-  const styles = doc.styles.map((s) => (
+  const styles = doc.styles.map((s, i) => (
     <option key={s.id} value={s.id}>
       {(
         {
@@ -87,7 +94,8 @@ export function GridProperties({ doc, p, idx, run }: Props) {
           total: t('合计', 'Total'),
           header: t('表头', 'Heading'),
         } as Record<string, string>
-      )[s.id] ?? s.id}
+      )[s.id] ??
+        (s.id.match(/^g[a-f0-9]{32}$/) ? t('自定义样式 ', 'Custom style ') + (i + 1) : s.id)}
     </option>
   ));
   return (
@@ -239,12 +247,7 @@ export function GridProperties({ doc, p, idx, run }: Props) {
             <select
               className={inputClass}
               value={cell.style ?? ''}
-              onChange={(e) =>
-                update((c) => {
-                  if (e.target.value) c.style = e.target.value;
-                  else delete c.style;
-                })
-              }
+              onChange={(e) => run((d) => paint(d, areas, {}, undefined, e.target.value))}
             >
               <option value="">{t('默认', 'Default')}</option>
               {styles}
@@ -259,13 +262,9 @@ export function GridProperties({ doc, p, idx, run }: Props) {
                   run((d) => {
                     const current = d.layout.cells.find((c) => c.id === cell.id)!;
                     const base = d.styles.find((s) => s.id === current.style);
-                    const next = {
-                      ...base,
-                      id: uid(),
+                    paint(d, areas, {
                       [k]: k === 'border' ? (base?.border === 'all' ? 'none' : 'all') : !base?.[k],
-                    };
-                    d.styles.push(next);
-                    current.style = next.id;
+                    });
                   })
                 }
               >

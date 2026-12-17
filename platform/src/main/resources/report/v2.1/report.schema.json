@@ -2405,6 +2405,47 @@
       ],
       "additionalProperties": false
     },
+    "GridRegion": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "firstRow": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "lastRow": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "firstColumn": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "lastColumn": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "lanes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "flow": {
+          "enum": [
+            "down",
+            "across"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "firstRow",
+        "lastRow",
+        "firstColumn",
+        "lastColumn",
+        "lanes",
+        "flow"
+      ],
+      "additionalProperties": false
+    },
     "GridLayout": {
       "type": "object",
       "properties": {
@@ -2503,6 +2544,13 @@
             "columns"
           ],
           "additionalProperties": false
+        },
+        "regions": {
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "$ref": "#/$defs/GridRegion"
+          }
         },
         "analytics": {
           "$ref": "#/$defs/GridAnalytics"

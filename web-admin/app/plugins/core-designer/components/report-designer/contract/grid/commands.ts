@@ -1,3 +1,4 @@
+import { validateFrames, inside } from './regions';
 import { produce } from 'immer';
 import type { CellGridReport, Cell, Content, Dataset, GridLayout, CellExpr } from '../report';
 import { Coordinates, GridError, rectangle, type Point, address } from './coordinates';
@@ -122,6 +123,7 @@ export function dependencies(
 export function validateGrid(grid: GridLayout) {
   const idx = new Coordinates(grid);
   mergeSlots(grid, idx);
+  validateFrames(grid, idx);
   const active = new Set<string>(),
     done = new Set<string>();
   let budget = 250000;
@@ -250,21 +252,29 @@ export function merge(grid: GridLayout, s: Selection) {
   grid.merges.push({ anchor: anchor.id, rowSpan: bottom - top + 1, columnSpan: right - left + 1 });
 }
 
-export function fill(grid: GridLayout, s: Selection) {
+export function fill(grid: GridLayout, s: Selection, source: Selection = selection(s.start)) {
   const idx = new Coordinates(grid);
-  const template = idx.get(s.start);
-  if (!template) throw new GridError('EMPTY');
+  const a = rectangle(source.start, source.end);
+  const wrap = (v: number, min: number, max: number) =>
+    min + ((((v - min) % (max - min + 1)) + max - min + 1) % (max - min + 1));
   const targets = [];
   for (const p of points(s)) {
-    if (p.r === s.start.r && p.c === s.start.c) continue;
+    if (inside(a, p)) continue;
+    const from = { r: wrap(p.r, a.top, a.bottom), c: wrap(p.c, a.left, a.right) };
+    const template = idx.get(from);
+    if (!template) throw new GridError('EMPTY');
     const target = write(grid, p, template.content, idx);
     const { row, column, id } = target;
+    delete target.style;
+    delete target.format;
+    delete target.rules;
+    delete target.drill;
     Object.assign(target, { ...template, row, column, id });
-    targets.push({ target, p });
+    targets.push({ target, p, template, from });
   }
   const next = new Coordinates(grid);
-  for (const { target, p } of targets) {
-    const delta = { r: p.r - s.start.r, c: p.c - s.start.c };
+  for (const { target, p, template, from } of targets) {
+    const delta = { r: p.r - from.r, c: p.c - from.c };
     if (template.content.kind === 'formula') {
       target.content = {
         kind: 'formula',
