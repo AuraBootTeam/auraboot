@@ -10,6 +10,7 @@ import com.auraboot.framework.rbac.mapper.RoleMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -43,6 +44,10 @@ public class FieldMaskServiceImpl implements FieldMaskService {
 
     @Override
     public List<FieldMaskConfig> getEnabledConfigs(String modelCode) {
+        // An older MVCC snapshot must never refill the shared cache after a policy change.
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            return loadEnabledConfigs(modelCode);
+        }
         return configCacheService.getEnabledConfigs(modelCode, () -> loadEnabledConfigs(modelCode));
     }
 
@@ -150,7 +155,7 @@ public class FieldMaskServiceImpl implements FieldMaskService {
 
     @Override
     public void evictCache(String modelCode) {
-        configCacheService.evict(modelCode);
+        AfterCommitDispatchSupport.afterCommitOrNow(() -> configCacheService.evict(modelCode));
         log.debug("Evicted field mask config cache for model: {}", modelCode);
     }
 

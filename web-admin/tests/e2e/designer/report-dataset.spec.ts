@@ -775,28 +775,7 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
     }
   });
 
-test('R07 budget matrix expands parent keys and recalculates ratios after aggregation', async ({
-  request,
-  page,
-}) => {
-  const code = id();
-  for (const [region, seller, month, amount] of [
-    ['R1', 'A', '09', 60],
-    ['R1', 'A', '10', 80],
-    ['R1', 'B', '09', 30],
-    ['R2', 'A', '10', 50],
-  ]) {
-    await post(request, '/api/dynamic/e2et_order/create', {
-      e2et_order_title: code,
-      e2et_order_remark: region,
-      e2et_order_desc: seller,
-      e2et_order_date: '2026-' + month + '-01',
-      e2et_order_amount: amount,
-      e2et_order_urgent: false,
-      e2et_order_status: 'draft',
-      e2et_order_type: 'normal',
-    });
-  }
+async function budgetQuery(request: APIRequestContext, code: string) {
   const doc = load('budget.cellgrid'),
     ds = doc.datasets[0];
   ds.source = { kind: 'namedQuery', queryCode: code, args: [] };
@@ -829,6 +808,32 @@ test('R07 budget matrix expands parent keys and recalculates ratios after aggreg
       operators: ['eq'],
     })),
   });
+  return doc;
+}
+
+test('R07 budget matrix expands parent keys and recalculates ratios after aggregation', async ({
+  request,
+  page,
+}) => {
+  const code = id();
+  for (const [region, seller, month, amount] of [
+    ['R1', 'A', '09', 60],
+    ['R1', 'A', '10', 80],
+    ['R1', 'B', '09', 30],
+    ['R2', 'A', '10', 50],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: seller,
+      e2et_order_date: '2026-' + month + '-01',
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  const doc = await budgetQuery(request, code);
   const { pid } = await save(request, id(), doc);
   const result = await post(request, preview(pid), {});
   expect(result.totals).toMatchObject({ actual: 220, budget: 400, margin: 180, rate: 0.55 });
@@ -1332,10 +1337,74 @@ test('C05 C06 R08 R16 authorized child and reconciliation paper layout', async (
   await expect(
     page.locator('iframe[title="打印文档"],iframe[title="Print document"]'),
   ).toHaveAttribute('src', /^blob:/);
-  await panel.getByLabel(/分片宽|Slice width/).fill('90');
+  await panel.getByLabel(/分片宽|Slice width/).fill('120');
   await panel.getByLabel(/重复列数|Repeat columns/).fill('3');
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  await expect(panel).toContainText('1 / 8');
+  await expect(sheet).toHaveCount(8);
+  await expect(sheet.last()).toContainText('328');
+  await sheet.first().screenshot({ path: test.info().outputPath('RPT-R16-H-success.png') });
+  await panel.getByLabel(/分片宽|Slice width/).fill('90');
   await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
   await expect(panel.getByRole('alert')).toBeVisible();
   await expect(sheet).toHaveCount(0);
   await panel.screenshot({ path: test.info().outputPath('RPT-R16-N-boundary.png') });
+});
+
+test('R15 grow the monthly seller matrix and compare every instance with a clean run', async ({
+  page,
+  request,
+}) => {
+  const code = id();
+  const add = async (line: string) => {
+    const [region, , seller, , date, actual] = line.split(',');
+    return post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: seller,
+      e2et_order_date: date,
+      e2et_order_amount: Number(actual),
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  };
+  const rows = readFileSync(
+    '../platform/src/test/resources/report/v2.1/monthlySellerBudget.csv',
+    'utf8',
+  )
+    .trim()
+    .split(/\r?\n/)
+    .slice(1);
+  for (const row of rows) await add(row);
+  const doc = await budgetQuery(request, code);
+  const { pid } = await save(request, id(), doc);
+  await page.goto('/report-designer/' + pid);
+  const panel = page.getByTestId('trial-panel');
+  async function calculate(name: RegExp) {
+    const pending = page.waitForResponse(
+      (r) => r.url().endsWith('/report-definitions/calculate') && r.request().method() === 'POST',
+    );
+    await panel.getByRole('button', { name }).click({ timeout: 45000 });
+    const response = await pending;
+    expect(response.ok(), (await response.text()).slice(0, 220)).toBeTruthy();
+    return (await response.json()).data;
+  }
+  const full = /全量重算|Full calculation/;
+  const original = await calculate(full);
+  const sales = (x: { id: string }) => x.id === 'sales';
+  expect(original.preview.instances.filter(sales)).toHaveLength(63);
+  await expect(panel.getByTestId('instance-matrix')).toContainText('3512');
+  await add('R1,华东,S01,沈宁,2026-12-01,100,100,55,1');
+  await panel.locator('summary').first().click();
+  await panel.getByLabel(/确认月份.*(结束|end)/).fill('2026-12-31');
+  const next = await calculate(/增量试算|Recalculate/);
+  const changed = next.preview.instances.filter(sales);
+  expect(changed).toHaveLength(84);
+  expect(changed.filter((c: { value: string | null }) => c.value === null)).toHaveLength(20);
+  expect(next.calculation.reused).toBeGreaterThan(0);
+  expect(next.calculation.evaluated).toBeGreaterThan(0);
+  await expect(panel.getByTestId('instance-matrix')).toContainText('3612');
+  await panel.screenshot({ path: test.info().outputPath('RPT-R15-H-success.png') });
+  expect((await calculate(full)).preview.instances).toEqual(next.preview.instances);
 });
