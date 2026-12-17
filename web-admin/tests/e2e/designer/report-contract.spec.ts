@@ -58,7 +58,7 @@ test('R01 and R03 author imports Block, saves, reopens and cannot downgrade', as
     { ...doc, extra: true },
     { version: '1.0.0', body: [] },
   ]) {
-    const res = await page.request.put(url, { data: { title: 'invalid', dsl: bad } });
+    const res = await page.request.put(url, { data: { revision: 1, title: 'invalid', dsl: bad } });
     expect([400, 422]).toContain(res.status());
     expect((await (await page.request.get(url)).json()).data).toMatchObject({
       version: 1,
@@ -166,7 +166,7 @@ test('R03 server rejects all frozen invalid documents and exposes only plan summ
   }
 });
 
-test('R02 legacy definition remains readable and professional templates follow the distribution', async ({
+test('R02 non-2.1 definition is rejected and professional templates follow the distribution', async ({
   page,
   request,
 }) => {
@@ -184,13 +184,7 @@ test('R02 legacy definition remains readable and professional templates follow t
     body: [],
   };
   const saved = await request.post('/api/report-definitions', { data: { code, title: code, dsl } });
-  expect(saved.status()).toBe(200);
-  const { pid } = (await saved.json()).data;
-  await page.goto('/report-designer/' + pid);
-  await expect(page.getByRole('button', { name: /保存|Save/ }).first()).toBeVisible();
-  expect((await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl).toEqual(
-    dsl,
-  );
+  expect(saved.status()).toBe(400);
   const caps = await request.get('/api/report-definitions/capabilities');
   expect(caps.status()).toBe(200);
   const enterprise = process.env.REPORT_TEST_EDITION === 'enterprise';

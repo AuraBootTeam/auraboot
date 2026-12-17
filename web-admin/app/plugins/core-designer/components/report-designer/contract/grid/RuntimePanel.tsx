@@ -48,7 +48,13 @@ export function RuntimePanel<Plan>({
   input,
   render,
 }: {
-  input: { pid: string; revision: number; parameters: unknown; options: unknown };
+  input: {
+    publication?: number;
+    pid: string;
+    revision: number;
+    parameters: unknown;
+    options: unknown;
+  };
   render: (plan: Plan) => ReactNode;
 }) {
   const t = useLabel();

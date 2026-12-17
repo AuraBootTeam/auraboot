@@ -98,7 +98,8 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
                 422,
                 "REPORT_REVISION");
         require(security.encode(cmd).length() <= 65536, 413, "PARAMETERS");
-        String scope = security.scope(cmd.pid(), schedule, schedule);
+        String scope = security.scope(cmd, schedule, schedule);
+        if (cmd.publication() != null) return scope;
         require(
                 Boolean.TRUE.equals(
                         db.queryForObject(
@@ -204,7 +205,7 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 403,
                 "SOURCE_CHANGED");
         require(
-                security.scope(v.pid(), export, v.subscriptionId() != null).equals(saved),
+                security.scope(input.input(), export, v.subscriptionId() != null).equals(saved),
                 403,
                 "SCOPE_CHANGED");
     }

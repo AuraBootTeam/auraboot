@@ -16485,6 +16485,32 @@ CREATE TABLE public.ab_report_job (
 
 
 --
+-- Name: ab_report_publication; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_publication (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    generation integer NOT NULL,
+    action character varying(12) NOT NULL,
+    revision integer NOT NULL,
+    restored_from integer,
+    actor_id bigint NOT NULL,
+    title text NOT NULL,
+    audience bigint,
+    dsl jsonb NOT NULL,
+    digest character varying(64) NOT NULL,
+    source_stamp character varying(64) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ab_report_publication_action_check CHECK (((action)::text = ANY ((ARRAY['PUBLISH'::character varying, 'ROLLBACK'::character varying, 'WITHDRAW'::character varying])::text[]))),
+    CONSTRAINT ab_report_publication_check CHECK ((((action)::text = 'ROLLBACK'::text) = (restored_from IS NOT NULL))),
+    CONSTRAINT ab_report_publication_check1 CHECK (((restored_from IS NULL) OR ((restored_from >= 1) AND (restored_from <= (generation - 1))))),
+    CONSTRAINT ab_report_publication_generation_check CHECK ((generation > 0))
+);
+
+
+--
 -- Name: ab_report_run; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -24696,6 +24722,14 @@ ALTER TABLE ONLY public.ab_report
 
 ALTER TABLE ONLY public.ab_report
     ADD CONSTRAINT ab_report_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ab_report_publication ab_report_publication_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_publication
+    ADD CONSTRAINT ab_report_publication_pkey PRIMARY KEY (tenant_id, env_id, report_pid, generation);
 
 
 --

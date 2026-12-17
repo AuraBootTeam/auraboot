@@ -122,23 +122,11 @@ public final class ReportCompilation {
         }
     }
 
-    private static boolean modern(JsonNode d) {
-        return d.has("layout")
-                || d.has("format")
-                || d.has("datasets")
-                || d.has("measures")
-                || (d.has("version") && !str(d, "version").equals("1.0.0"))
-                || (d.has("$schema") && !str(d, "$schema").equals("auraboot://schemas/report/v1"));
-    }
-
     public static void validateWrite(
             ReportEntity report, ReportEntity existing, Function<String, ReportEntity> lookup) {
         var d = parse(report.getDsl());
-        if (!modern(d)) {
-            if (existing != null && modern(parse(existing.getDsl())))
-                throw new BusinessException(ResponseCode.BadParam, "LOSSY_DOWNGRADE");
-            return;
-        }
+        if (!"2.1.0".equals(str(d, "version")))
+            throw new BusinessException(ResponseCode.BadParam,"REPORT_VERSION_REQUIRED");
         if (d.has("format"))
             throw new BusinessException(ResponseCode.BadParam, "UNPACK_TEMPLATE_FIRST");
         var result = preview(report.getCode(), d, lookup);

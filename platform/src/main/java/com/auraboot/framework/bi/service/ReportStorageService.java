@@ -31,6 +31,15 @@ public class ReportStorageService {
     private final ReportMapper reportMapper;
     private final AuditTrailService auditTrailService;
 
+    /** Hold the draft row through both the revision check and version history append. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public ReportEntity lockDraft(Long tenantId, String pid) {
+        return reportMapper.selectOne(new LambdaQueryWrapper<ReportEntity>()
+                .eq(ReportEntity::getTenantId, tenantId)
+                .eq(ReportEntity::getPid, pid)
+                .last("FOR UPDATE"));
+    }
+
     /**
      * Persist a new report. Mints a ULID {@code pid} (if absent) and stamps audit/version/
      * status defaults. Returns the inserted entity (with generated {@code id} and {@code pid}).
@@ -79,11 +88,6 @@ public class ReportStorageService {
      * Look up a live report by its tenant-unique {@code code} within a tenant. Soft-deleted rows
      * are auto-excluded by the global {@code @TableLogic} interceptor. {@code code} is unique per
      * tenant ({@code uk_ab_report_tenant_code}), so this returns at most one live row.
-     *
-     * <p>This is the Phase 4 slice 2b-2 read path the report viewer needs: {@code ab_report.code}
-     * equals the report's pageKey, so a page-key viewer lookup can read {@code ab_report} first
-     * (with the page-schema as the fallback). The query is explicitly tenant-scoped so a report
-     * cannot be read across tenants by code.
      *
      * @return the report, or {@code null} if not found / soft-deleted
      */
@@ -208,6 +212,7 @@ public class ReportStorageService {
     public List<ReportEntity> listByTenant(Long tenantId) {
         return reportMapper.selectList(new LambdaQueryWrapper<ReportEntity>()
                 .eq(ReportEntity::getTenantId, tenantId)
+                .apply("dsl->>'version' = '2.1.0'")
                 .orderByDesc(ReportEntity::getCreatedAt));
     }
 }

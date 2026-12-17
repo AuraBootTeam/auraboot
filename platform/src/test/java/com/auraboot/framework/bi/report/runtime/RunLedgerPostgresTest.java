@@ -147,7 +147,7 @@ class RunLedgerPostgresTest {
         var attempt = first.claim(key);
         db.update(
                 "update ab_report_run set"
-                    + " checkpoint='staged',digest='unpublished',pages=2,sealed_at=now()");
+                        + " checkpoint='staged',digest='unpublished',pages=2,sealed_at=now()");
         var ledger = new RunLedger(db, null);
         var actor =
                 new com.auraboot.framework.application.tenant.MetaContext.Snapshot(
@@ -189,7 +189,11 @@ class RunLedgerPostgresTest {
                         1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
         var input =
                 new Envelope(
-                        actor, new Command("test", 1, Map.of(), null), "pdf", Map.of(), "stamp");
+                        actor,
+                        new Command("test", 1, Map.of(), null, null),
+                        "pdf",
+                        Map.of(),
+                        "stamp");
         var body = sec.protect(1, id, "schedule", sec.encode(input));
         db.update(
                 "insert into"
@@ -209,5 +213,49 @@ class RunLedgerPostgresTest {
         assertTrue(
                 db.queryForObject(
                         "select next_at>now() from ab_report_subscription", Boolean.class));
+    }
+
+    @Test
+    void supersededSealsRequireUnbrokenAccessInTheSameEnvironment() throws Exception {
+        try (var in =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261217155500__report_publication.sql")) {
+            db.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        db.execute(
+                "create table ab_role(id bigint,tenant_id bigint,status text,deleted_flag"
+                    + " boolean)");
+        db.execute(
+                "create table ab_user_role(member_id bigint,tenant_id bigint,role_id"
+                    + " bigint,deleted_flag boolean,status text,effective_date date,expiry_date"
+                    + " date)");
+        db.execute("insert into ab_role values(9,1,'active',false)");
+        db.execute("insert into ab_user_role values(1,1,9,false,'active',null,null)");
+        var actor =
+                new com.auraboot.framework.application.tenant.MetaContext.Snapshot(
+                        1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        com.auraboot.framework.application.tenant.MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    String insert =
+                            "insert into"
+                                + " ab_report_publication(tenant_id,env_id,report_pid,generation,action,revision,actor_id,title,dsl,digest,source_stamp,audience)"
+                                + " values(1,?,'test',?,'PUBLISH',1,1,'name','{}','hash','stamp',?)";
+                    Command c = new Command("test", 1, Map.of(), null, 1);
+                    db.update(insert, 1, 1, 9);
+                    assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, true));
+                    db.update(insert, 0, 1, 9);
+                    assertNotNull(ReportPublications.resolve(db, c, true));
+                    db.update(insert, 0, 2, 9);
+                    assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, true));
+                    assertNotNull(ReportPublications.resolve(db, c, false));
+                    db.update("update ab_user_role set expiry_date=current_date-1");
+                    assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, false));
+                    db.update("update ab_user_role set expiry_date=null");
+                    db.update(insert, 0, 3, null);
+                    db.update(insert, 0, 4, 9);
+                    assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, false));
+                });
     }
 }

@@ -21,6 +21,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -87,44 +88,31 @@ public class ReportDefinitionController {
 
     @PutMapping("/{pid}")
     @Transactional
-    @Operation(summary = "Upsert a report definition",
-            description = "Idempotent upsert by pid: updates an existing ab_report row, or creates one with the "
-                    + "supplied pid if it does not exist (REST-idempotent). Uses the report-definition store.")
+    @Operation(summary = "Replace the specified draft revision")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
-    public ApiResponse<ReportDefinitionResponse> upsert(@PathVariable String pid,
-                                                        @Valid @RequestBody ReportDefinitionUpdateRequest request) {
-        ReportEntity existing = reportStorageService.findByPid(pid);
-        if (existing != null && !MetaContext.getCurrentTenantId().equals(existing.getTenantId())) {
-            // A live row with this pid belongs to another tenant — do not leak/overwrite it; behave
-            // as not-found (same as requireOwned), never cross-tenant upsert.
-            throw new BusinessException(ResponseCode.NOT_FOUND, "Report not found: " + pid);
+    public ResponseEntity<ApiResponse<ReportDefinitionResponse>> update(
+            @PathVariable String pid, @Valid @RequestBody ReportDefinitionUpdateRequest request) {
+        ReportEntity draft = reportStorageService.lockDraft(MetaContext.getCurrentTenantId(), pid);
+        if (draft == null) {
+            return ResponseEntity.status(404).body(ApiResponse.error(404, "REPORT_UNAVAILABLE"));
         }
-
-        ReportEntity report = new ReportEntity();
-        report.setPid(pid);
-        report.setTenantId(MetaContext.getCurrentTenantId());
-        // code is consumed only on the create branch (immutable on update); fall back to pid so a
-        // missing-row create still satisfies the NOT NULL, tenant-unique code column.
-        report.setCode(existing != null ? existing.getCode()
-                : (request.getCode() != null && !request.getCode().isBlank() ? request.getCode() : pid));
-        // title/profile patch semantics preserved: keep the existing value when the patch is null.
-        report.setTitle(request.getTitle() != null ? request.getTitle()
-                : (existing != null ? existing.getTitle() : null));
-        report.setProfile(request.getProfile() != null ? request.getProfile()
-                : (existing != null ? existing.getProfile() : null));
-        report.setStatus(request.getStatus());
-        report.setDsl(writeDsl(request.getDsl()));
-        report.setCreatedBy(existing != null ? existing.getCreatedBy() : MetaContext.getCurrentUserId());
-        report.setUpdatedBy(MetaContext.getCurrentUserId());
-
-        ReportEntity saved = reportStorageService.upsertByPid(report);
-        versionHistoryService.recordVersion("report", saved.getPid(), existing == null ? "create" : "update", null);
-        return ApiResponse.success(toResponse(saved));
+        if (!request.getRevision().equals(draft.getVersion())) {
+            return ResponseEntity.status(412).body(ApiResponse.error(412, "STALE_DRAFT"));
+        }
+        if (request.getTitle() != null) draft.setTitle(request.getTitle());
+        draft.setDsl(writeDsl(request.getDsl()));
+        draft.setVersion(draft.getVersion() + 1);
+        draft.setUpdatedBy(MetaContext.getCurrentUserId());
+        if (!reportStorageService.update(draft)) {
+            return ResponseEntity.status(412).body(ApiResponse.error(412, "STALE_DRAFT"));
+        }
+        versionHistoryService.recordVersion("report", pid, "update", null);
+        return ResponseEntity.ok(ApiResponse.success(toResponse(draft)));
     }
 
     @GetMapping("/{pid}")
     @Operation(summary = "Get a report definition", description = "Loads one live ab_report row (404 if not found / soft-deleted)")
-    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<ReportDefinitionResponse> get(@PathVariable String pid) {
         return ApiResponse.success(toResponse(requireOwned(pid)));
     }
@@ -133,14 +121,14 @@ public class ReportDefinitionController {
     @Operation(summary = "Get a report definition by code",
             description = "Loads one live ab_report row by its tenant-unique code (== the report's pageKey); "
                     + "404 if not found / soft-deleted.")
-    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<ReportDefinitionResponse> getByCode(@PathVariable String code) {
         return ApiResponse.success(toResponse(requireOwnedByCode(code)));
     }
 
     @GetMapping
     @Operation(summary = "List report definitions", description = "Lists the current tenant's live reports (lightweight: no dsl)")
-    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<List<ReportDefinitionSummary>> list() {
         List<ReportDefinitionSummary> rows = reportStorageService
                 .listByTenant(MetaContext.getCurrentTenantId())
@@ -160,21 +148,21 @@ public class ReportDefinitionController {
     }
 
     @GetMapping("/{pid}/versions")
-    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<List<DesignVersionDTO>> history(@PathVariable String pid) {
         requireOwned(pid);
         return ApiResponse.success(versionHistoryService.getHistory("report", pid));
     }
 
     @GetMapping("/{pid}/versions/count")
-    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<Map<String, Integer>> versionCount(@PathVariable String pid) {
         requireOwned(pid);
         return ApiResponse.success(Map.of("count", versionHistoryService.countVersions("report", pid)));
     }
 
     @GetMapping("/{pid}/versions/{versionPid}")
-    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<DesignVersionDTO> version(@PathVariable String pid, @PathVariable String versionPid) {
         requireOwned(pid);
         return ApiResponse.success(requireReportVersion(pid, versionPid));

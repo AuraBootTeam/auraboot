@@ -552,7 +552,13 @@ metrics:
     expect(result.groups).toEqual(expect.arrayContaining(expected.groups));
   }
 });
-async function actor(admin: Page, browser: Browser, grants: string[], scope = 'all') {
+async function actor(
+  admin: Page,
+  browser: Browser,
+  grants: string[],
+  scope = 'all',
+  author = true,
+) {
   const code = id();
   const role = await post(admin.request, '/api/roles', {
     code,
@@ -562,7 +568,11 @@ async function actor(admin: Page, browser: Browser, grants: string[], scope = 'a
     scopeType: 'tenant',
     defaultDataScopeType: scope,
   });
-  for (const permission of ['report.definition.view', 'report.definition.manage', ...grants]) {
+  for (const permission of [
+    'report.definition.view',
+    ...(author ? ['report.definition.manage'] : []),
+    ...grants,
+  ]) {
     await grantRolePermissionByCode(admin, code, permission);
   }
   const scopeResponse = await admin.request.put(
@@ -575,7 +585,7 @@ async function actor(admin: Page, browser: Browser, grants: string[], scope = 'a
   const snapshot = await fetchRoleSnapshot(session.page);
   expect(snapshot.roleCodes).toContain(code);
   expect(snapshot.permissionCodes).toEqual(expect.arrayContaining(grants));
-  return { ...session, permissions: snapshot.permissionCodes };
+  return { ...session, roleCode: code, permissions: snapshot.permissionCodes };
 }
 
 test('R06 manager reconciles authorized records and self scope excludes another owner', async ({
@@ -1666,7 +1676,7 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1') {
       );
       expect(cursor.rows[0]).toMatchObject({ future: true, hour: 8 });
       const revision = await request.put('/api/report-definitions/' + pid, {
-        data: { title: doc.title, dsl: { ...doc, title: '修订后的对账报表' } },
+        data: { revision: version, title: doc.title, dsl: { ...doc, title: '修订后的对账报表' } },
       });
       expect(revision.ok(), (await revision.text()).slice(0, 250)).toBeTruthy();
       expect((await revision.json()).data.version).toBe(version + 1);
@@ -1789,5 +1799,134 @@ test('RT06 independent subscription inboxes enforce row scope and replay once pe
     expect((await request.get(mine.url)).status()).toBe(404);
   } finally {
     await seller.context.close();
+  }
+});
+
+test('R09 publish, run as reader, roll back and withdraw a sealed report', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const reader = await actor(
+    page,
+    browser,
+    ['model.e2et_order.read', 'e2et.order.read', 'report.export.execute'],
+    'all',
+    false,
+  );
+  try {
+    expect(reader.permissions).not.toContain('report.definition.manage');
+    const client = reader.page.request;
+    const { doc } = await seed(request, request, true);
+    const { pid } = await save(request, id(), doc);
+    const draft = '/api/report-definitions/' + pid;
+    const api = '/api/report-publications/' + pid;
+    const catalog = async () =>
+      (await (await client.get('/api/report-library?pid=' + pid)).json()).data;
+    expect(await catalog()).toEqual([]);
+    expect((await client.get(draft)).ok()).toBeFalsy();
+    const change = (data: unknown) => request.post(api, { data });
+    const submit = (publication?: number) =>
+      client.post('/api/report-runs', {
+        headers: { 'Idempotency-Key': id() },
+        data: {
+          pid,
+          revision: 1,
+          publication,
+          parameters: {},
+          options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+        },
+      });
+    expect((await submit()).status()).toBe(403);
+    await page.goto('/report-designer/' + pid);
+    const panel = page.getByTestId('publication');
+    await panel.locator('summary').click({ timeout: 45000 });
+    await panel.getByRole('textbox').fill(reader.roleCode);
+    await panel.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
+    await expect(panel).toContainText('#1', { timeout: 10000 });
+    expect(
+      (await change({ action: 'PUBLISH', expected: 0, revision: 1, role: '*' })).status(),
+    ).toBe(412);
+    expect(await catalog()).toMatchObject([{ revision: 1, generation: 1 }]);
+    expect((await catalog())[0]).not.toHaveProperty('dsl');
+    expect(
+      (await client.post(api, { data: { action: 'WITHDRAW', expected: 1 } })).ok(),
+    ).toBeFalsy();
+    const edit = () =>
+      request.put(draft, {
+        data: { revision: 1, title: '修订版', dsl: { ...doc, title: '修订版' } },
+      });
+    const writes = await Promise.all([edit(), edit()]);
+    expect(writes.map((w) => w.status()).sort()).toEqual([200, 412]);
+    expect((await writes.find((w) => w.ok())!.json()).data.version).toBe(2);
+    expect(
+      (
+        await request.put(
+          '/api/report-definitions/' + randomUUID().replaceAll('-', '').slice(0, 26),
+          { data: { revision: 1, title: doc.title, dsl: doc } },
+        )
+      ).status(),
+    ).toBe(404);
+    expect((await catalog())[0].title).toBe(doc.title);
+    await reader.page.goto('/reports/view/' + pid);
+    const runtime = reader.page.getByTestId('report-runtime');
+    await runtime.locator('summary').click({ timeout: 45000 });
+    await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+    await expect(runtime.getByTestId('sealed-preview')).toBeVisible({ timeout: 20000 });
+    await expect(reader.page.getByTestId('grid-editor')).toHaveCount(0);
+    await reader.page.screenshot({ path: test.info().outputPath('reader.png') });
+    const res = await submit(1);
+    expect(res.ok(), (await res.text()).slice(0, 220)).toBeTruthy();
+    const run = (await res.json()).data;
+    expect(run).toMatchObject({ state: 'SUCCEEDED', revision: 1, pages: 2 });
+    const base = '/api/report-runs/' + run.runId;
+    const file = await client.post(base + '/exports?format=pdf', {
+      headers: { 'Idempotency-Key': id() },
+    });
+    const job = (await file.json()).data.jobId;
+    await expect
+      .poll(async () => (await (await client.get('/api/report-jobs/' + job)).json()).data.state, {
+        timeout: 20000,
+      })
+      .toBe('SUCCEEDED');
+    const download = '/api/report-artifacts/' + job + '/content';
+    const pdf = await client.get(download);
+    const { execFileSync } = await import('node:child_process');
+    expect(
+      execFileSync('pdftotext', ['-layout', '-', '-'], {
+        input: await pdf.body(),
+        encoding: 'utf8',
+      }),
+    ).toContain('328');
+    expect(
+      (await change({ action: 'PUBLISH', expected: 1, revision: 1, role: '*' })).status(),
+    ).toBe(412);
+    expect(
+      (await change({ action: 'PUBLISH', expected: 1, revision: 2, role: reader.roleCode })).ok(),
+    ).toBeTruthy();
+    expect((await catalog())[0].title).toBe('修订版');
+    expect((await submit(1)).status()).toBe(403);
+    expect((await client.get(download)).ok()).toBeTruthy();
+    await page.reload();
+    await panel.locator('summary').click({ timeout: 45000 });
+    await panel.getByRole('button', { name: /恢复发布|Restore release/ }).click();
+    await expect(panel).toContainText('#3');
+    await panel.screenshot({ path: test.info().outputPath('rollback.png') });
+    expect((await catalog())[0]).toMatchObject({ revision: 1, generation: 3, title: doc.title });
+    expect((await (await request.get(draft)).json()).data.version).toBe(2);
+    expect(
+      (await (await request.get(api)).json()).data.map((r: { revision: number }) => r.revision),
+    ).toEqual([1, 2, 1]);
+    await panel.getByRole('button', { name: /撤回发布|Withdraw release/ }).click();
+    await expect(panel).toContainText('#4');
+    expect(await catalog()).toEqual([]);
+    expect((await client.get(download)).status()).toBe(403);
+    expect((await client.get(base + '/pages/1')).status()).toBe(403);
+    expect(
+      (await change({ action: 'PUBLISH', expected: 4, revision: 2, role: '*' })).ok(),
+    ).toBeTruthy();
+    expect((await client.get(download)).status()).toBe(403);
+  } finally {
+    await reader.context.close();
   }
 });

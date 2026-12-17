@@ -154,4 +154,15 @@ class ReportCompilerTest {
                         .orElseThrow();
         assertTrue(cell.inputs().containsAll(List.of("cell/person", "cell/month")));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"version\":\"1.0.0\",\"body\":[]}", "{\"version\":\"2.0.0\"}"})
+    void rejectsObsoleteDefinitionsOnFirstWrite(String body) {
+        var report = new ReportEntity();
+        report.setCode("old");
+        report.setDsl(body);
+        assertThrows(
+                BusinessException.class,
+                () -> ReportCompilation.validateWrite(report, null, k -> null));
+    }
 }

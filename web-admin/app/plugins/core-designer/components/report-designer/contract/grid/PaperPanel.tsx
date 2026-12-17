@@ -40,7 +40,7 @@ type Segment = {
   cumulative?: string;
   reason: string;
 };
-type Plan = {
+export type Plan = {
   width: number;
   height: number;
   left: number;
@@ -57,14 +57,14 @@ type Plan = {
 const api = '/api/report-definitions/paper';
 const mm = (v: number) => v + 'mm';
 
-function Sheet({
+export function Sheet({
   plan,
   page,
   inspect,
 }: {
   plan: Plan;
   page: Segment;
-  inspect: (box: Box, line: number) => void;
+  inspect?: (box: Box, line: number) => void;
 }) {
   const t = useLabel();
   const sum = page.widths.reduce((a, b) => a + b, 0);
@@ -104,7 +104,8 @@ function Sheet({
                 key={line.index + ':' + b.x}
                 data-source={b.id}
                 data-physical={address({ r: y, c: b.x })}
-                onClick={() => inspect(b, y)}
+                disabled={!inspect}
+                onClick={() => inspect?.(b, y)}
                 className="relative whitespace-pre hover:z-10 hover:outline hover:outline-2 hover:outline-blue-600"
                 style={{
                   gridColumn: b.x + 1 + ' / span ' + b.colspan,

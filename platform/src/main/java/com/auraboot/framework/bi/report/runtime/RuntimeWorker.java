@@ -320,10 +320,17 @@ returning run_id,format,fence,subscription_id is not null
             require(
                     entity != null
                             && entity.getTenantId() == t
-                            && entity.getVersion() == c.revision(),
+                            && (c.publication() != null || entity.getVersion() == c.revision()),
                     409,
                     "REVISION_CHANGED");
-            JsonNode doc = security.parse(entity.getDsl(), JsonNode.class);
+            JsonNode doc =
+                    security.parse(
+                            c.publication() == null
+                                    ? entity.getDsl()
+                                    : (String)
+                                            ReportPublications.resolve(db, c, l.subscription())
+                                                    .get("body"),
+                            JsonNode.class);
             var calc =
                     engine.calculate(
                                     new DatasetEngine.Trial(

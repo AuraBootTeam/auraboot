@@ -85,12 +85,14 @@ AND (g.effective_date IS NULL OR g.effective_date<=current_date) AND (g.expiry_d
 )::text FROM principal p
 """;
 
-    String scope(String pid, boolean export, boolean subscription) {
+    String scope(Command cmd, boolean export, boolean subscription) {
+        String pid = cmd.pid();
         var a = actor();
         var user = a.userId();
         require(
                 permissions.hasPermission(user, REPORT_DEFINITION_VIEW)
-                        && permissions.hasPermission(user, REPORT_DEFINITION_MANAGE)
+                        && (cmd.publication() != null
+                                || permissions.hasPermission(user, REPORT_DEFINITION_MANAGE))
                         && (!export || permissions.hasPermission(user, REPORT_EXPORT_EXECUTE))
                         && (!subscription
                                 || permissions.hasPermission(user, REPORT_SCHEDULE_MANAGE)),
@@ -109,6 +111,7 @@ AND (g.effective_date IS NULL OR g.effective_date<=current_date) AND (g.expiry_d
                                 pid)),
                 404,
                 "REPORT_UNAVAILABLE");
+        if (cmd.publication() != null) ReportPublications.resolve(db, cmd, false);
         var context = a.sessionContext();
         return hash(
                 rows.getFirst()
@@ -147,14 +150,17 @@ select jsonb_build_array(
 
     Envelope capture(Command cmd, String format) {
         var a = actor();
+        var release = cmd.publication() == null ? null : ReportPublications.resolve(db, cmd, true);
         var docs =
-                db.queryForList(
-                        "select dsl::text from ab_report where tenant_id=? and pid=? and version=?"
-                                + " and not deleted_flag",
-                        String.class,
-                        a.tenantId(),
-                        cmd.pid(),
-                        cmd.revision());
+                release != null
+                        ? List.of((String) release.get("body"))
+                        : db.queryForList(
+                                "select dsl::text from ab_report where tenant_id=? and pid=? and"
+                                    + " version=? and not deleted_flag",
+                                String.class,
+                                a.tenantId(),
+                                cmd.pid(),
+                                cmd.revision());
         require(docs.size() == 1, 409, "REVISION_CHANGED");
         var doc = parse(docs.getFirst(), JsonNode.class);
         if (!format.equals("view"))
@@ -164,6 +170,16 @@ select jsonb_build_array(
                             .anyMatch(f -> format.equals(f.asText())),
                     403,
                     "FORMAT_DISABLED");
+        var codes = references(doc);
+        var stamp = sourceStamp(a.tenantId(), codes);
+        require(
+                release == null || stamp.equals(release.get("source_stamp")),
+                409,
+                "DEPENDENCY_CHANGED");
+        return new Envelope(a, cmd, format, codes, stamp);
+    }
+
+    Map<String, List<String>> references(JsonNode doc) {
         Map<String, List<String>> codes = new TreeMap<>();
         for (var ds : doc.path("datasets")) {
             var src = ds.path("source");
@@ -184,7 +200,7 @@ select jsonb_build_array(
             if (cell.at("/content/kind").asText().equals("subreport"))
                 codes.computeIfAbsent("child", k -> new ArrayList<>())
                         .add(cell.at("/content/reportCode").asText());
-        return new Envelope(a, cmd, format, codes, sourceStamp(a.tenantId(), codes));
+        return codes;
     }
 
     String sourceStamp(long tenant, Map<String, List<String>> codes) {

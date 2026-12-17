@@ -43,13 +43,21 @@ class ReportStorageAuditTest {
         MetaContext.clear();
     }
 
+    private String document() {
+        try (var stream = getClass().getResourceAsStream("/report/v2.1/operations.block.json")) {
+            return new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
     private ReportEntity newReport(String pid) {
         ReportEntity r = new ReportEntity();
         r.setPid(pid);
         r.setTenantId(7L);
         r.setCode("rpt_code");
         r.setTitle("Report");
-        r.setDsl("{}");
+        r.setDsl(document());
         return r;
     }
 
@@ -80,7 +88,7 @@ class ReportStorageAuditTest {
         ReportEntity edit = new ReportEntity();
         edit.setPid("RPTUPDATE");
         edit.setTitle("Edited");
-        edit.setDsl("{\"v\":2}");
+        edit.setDsl(document());
         service.update(edit);
 
         AuditTrailEvent e = capturedAudit();
@@ -96,7 +104,7 @@ class ReportStorageAuditTest {
 
         ReportEntity edit = new ReportEntity();
         edit.setPid("RPTMISSING");
-        edit.setDsl("{}");
+        edit.setDsl(document());
         service.update(edit);
 
         verify(audit, never()).recordAudit(any());
@@ -121,7 +129,7 @@ class ReportStorageAuditTest {
         ReportEntity patch = new ReportEntity();
         patch.setPid("RPTUPSERTOLD");
         patch.setTitle("Patched");
-        patch.setDsl("{\"v\":2}");
+        patch.setDsl(document());
         service.upsertByPid(patch);
 
         AuditTrailEvent e = capturedAudit();

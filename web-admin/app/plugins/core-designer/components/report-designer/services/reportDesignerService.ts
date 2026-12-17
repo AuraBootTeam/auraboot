@@ -4,7 +4,7 @@
  */
 
 import { ReportRendererUnavailable } from './exportFailure';
-import type { ReportDsl } from '../types';
+import type { ReportDocument } from '../contract/report';
 
 const REPORT_DEFINITIONS_API = '/api/report-definitions';
 
@@ -23,7 +23,7 @@ interface ReportDefinitionRecord {
   profile?: string;
   status?: string;
   version?: number;
-  dsl?: ReportDsl;
+  dsl?: ReportDocument;
 }
 
 // Keep internal diagnostics separate from user-visible server messages.
@@ -57,7 +57,12 @@ export async function request<T>(url: string, options?: RequestInit): Promise<T>
   return result.data;
 }
 
-function fromReportDefinition(record: ReportDefinitionRecord): { dsl: ReportDsl; pid: string; code?: string; version?: number } {
+function fromReportDefinition(record: ReportDefinitionRecord): {
+  dsl: ReportDocument;
+  pid: string;
+  code?: string;
+  version?: number;
+} {
   if (!record.dsl) {
     throw new Error(`Report DSL not found for report-definition: ${record.pid}`);
   }
@@ -65,7 +70,9 @@ function fromReportDefinition(record: ReportDefinitionRecord): { dsl: ReportDsl;
 }
 
 export const reportDesignerService = {
-  async loadByPageKey(pageKey: string): Promise<{ dsl: ReportDsl; pid: string; code?: string; version?: number }> {
+  async loadByPageKey(
+    pageKey: string,
+  ): Promise<{ dsl: ReportDocument; pid: string; code?: string; version?: number }> {
     return fromReportDefinition(
       await request<ReportDefinitionRecord>(
         `${REPORT_DEFINITIONS_API}/by-code/${encodeURIComponent(pageKey)}`,
@@ -73,27 +80,32 @@ export const reportDesignerService = {
     );
   },
 
-  async loadByPid(pid: string): Promise<{ dsl: ReportDsl; pid: string; code?: string; version?: number }> {
+  async loadByPid(
+    pid: string,
+  ): Promise<{ dsl: ReportDocument; pid: string; code?: string; version?: number }> {
     return fromReportDefinition(
       await request<ReportDefinitionRecord>(`${REPORT_DEFINITIONS_API}/${encodeURIComponent(pid)}`),
     );
   },
 
-  async save(report: ReportDsl, existingPid?: string, sourceAnalysisId?: string): Promise<string> {
-    const payload = {
-      ...(!existingPid ? { code: `report_${crypto.randomUUID()}` } : {}),
-      ...(!existingPid && sourceAnalysisId ? { sourceAnalysisId } : {}),
-      title: report.title,
-      profile: 'paged-media',
-      dsl: report,
-    };
-    const result = await request<ReportDefinitionRecord>(
-      existingPid
-        ? `${REPORT_DEFINITIONS_API}/${encodeURIComponent(existingPid)}`
+  async save(
+    report: ReportDocument,
+    target: { code: string } | { pid: string; revision: number },
+  ): Promise<ReportDefinitionRecord> {
+    const update = 'pid' in target;
+    return request<ReportDefinitionRecord>(
+      update
+        ? REPORT_DEFINITIONS_API + '/' + encodeURIComponent(target.pid)
         : REPORT_DEFINITIONS_API,
-      { method: existingPid ? 'put' : 'post', body: JSON.stringify(payload) },
+      {
+        method: update ? 'PUT' : 'POST',
+        body: JSON.stringify({
+          ...(update ? { revision: target.revision } : { code: target.code }),
+          title: report.title,
+          dsl: report,
+        }),
+      },
     );
-    return result.pid;
   },
 
   /**

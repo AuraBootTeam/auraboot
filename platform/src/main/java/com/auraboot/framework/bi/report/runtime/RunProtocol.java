@@ -18,7 +18,8 @@ public final class RunProtocol {
             String pid,
             int revision,
             Map<String, JsonNode> parameters,
-            PaperLayout.Options options) {}
+            PaperLayout.Options options,
+            Integer publication) {}
 
     public record Schedule(
             Command input, String format, String zone, String cron, Instant firstAt) {}

@@ -1,3 +1,4 @@
+import { PublicationPanel } from './PublicationPanel';
 import { GridEditor } from './grid/GridEditor';
 import { GridSetup } from './grid/GridSetup';
 import type { CellGridReport } from './report';
@@ -5,7 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { DatasetPreview } from './DatasetPreview';
 import { usePermission } from '~/contexts/AuthContext';
 import { useSmartText } from '~/utils/i18n';
-import { request } from '../services/reportDesignerService';
+import { request, reportDesignerService } from '../services/reportDesignerService';
 import type { ReportDocument, ReportTemplate } from './report';
 
 export type Definition = { version?: number; pid?: string; code?: string; dsl?: ReportDocument };
@@ -105,17 +106,24 @@ export function ContractPanel({
     setBusy(true);
     setError('');
     try {
-      const result = await request<{ pid: string; version: number }>(
-        initial.pid ? api + '/' + encodeURIComponent(initial.pid) : api,
-        {
-          method: initial.pid ? 'PUT' : 'POST',
-          body: JSON.stringify({ code, title: doc.title, dsl: doc }),
-        },
+      if (initial.pid && !revision) throw Error('STALE_DRAFT');
+      const result = await reportDesignerService.save(
+        doc,
+        initial.pid ? { pid: initial.pid, revision: revision! } : { code },
       );
       setRevision(result.version);
       setSaved(true);
       onSave?.(result.pid);
-    } catch {
+    } catch (e) {
+      if (e instanceof Error && e.message === 'STALE_DRAFT') {
+        setError(
+          text({
+            zh: '其他人已保存新版本。请先保留当前编辑内容，再刷新核对。',
+            en: 'A newer draft exists. Keep your edits before refreshing to compare.',
+          }),
+        );
+        return;
+      }
       setError(
         text({
           zh: '未能保存，请核对报表编码、引用版本和权限。',
@@ -181,10 +189,13 @@ export function ContractPanel({
           )}
           {!initial.pid && (
             <button className={secondary} disabled={busy} onClick={onExit}>
-              {text({ zh: '返回设计器', en: 'Back to designer' })}
+              {text({ zh: '返回报表目录', en: 'Back to library' })}
             </button>
           )}
         </header>
+        {manage && saved && initial.pid && revision && doc?.layout.kind === 'cellGrid' && (
+          <PublicationPanel key={initial.pid + revision} pid={initial.pid} revision={revision} />
+        )}
         {published && templates && manage && (
           <section data-testid="professional-templates" className="rounded-lg border bg-white p-4">
             {text({ zh: '已发布的专业模板', en: 'Published templates' })} · {published.length}

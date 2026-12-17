@@ -20,6 +20,27 @@ import java.util.*;
 public class ReportRuntimeController {
     private final RunLedger ledger;
     private final RuntimeWorker worker;
+    private final ReportPublications publications;
+
+    @GetMapping("/api/report-library")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ApiResponse<List<ReportPublications.Reader>> catalog(
+            @RequestParam(required = false) String pid) {
+        return ApiResponse.success(publications.catalog(pid));
+    }
+
+    @GetMapping("/api/report-publications/{pid}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<List<ReportPublications.Entry>> historyOf(@PathVariable String pid) {
+        return ApiResponse.success(publications.history(pid));
+    }
+
+    @PostMapping("/api/report-publications/{pid}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<ReportPublications.Entry> change(
+            @PathVariable String pid, @RequestBody ReportPublications.Change change) {
+        return ApiResponse.success(publications.change(pid, change));
+    }
 
     @ExceptionHandler(Problem.class)
     ResponseEntity<ApiResponse<Void>> problem(Problem error) {
@@ -29,7 +50,7 @@ public class ReportRuntimeController {
     }
 
     @PostMapping("/api/report-runs")
-    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    @RequirePermission(REPORT_DEFINITION_VIEW)
     public ResponseEntity<ApiResponse<View>> submit(
             @RequestBody Command command, @RequestHeader("Idempotency-Key") String key) {
         var view = worker.preview(ledger.submit(command, key));
@@ -41,19 +62,19 @@ public class ReportRuntimeController {
     }
 
     @GetMapping("/api/report-runs")
-    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    @RequirePermission(REPORT_DEFINITION_VIEW)
     public ApiResponse<List<View>> history(@RequestParam String pid) {
         return ApiResponse.success(ledger.history(pid));
     }
 
     @GetMapping({"/api/report-runs/{id}", "/api/report-jobs/{id}"})
-    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    @RequirePermission(REPORT_DEFINITION_VIEW)
     public ApiResponse<View> job(@PathVariable UUID id) {
         return ApiResponse.success(ledger.status(id));
     }
 
     @GetMapping("/api/report-runs/{id}/pages/{number}")
-    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    @RequirePermission(REPORT_DEFINITION_VIEW)
     public ResponseEntity<ApiResponse<PaperLayout.Plan>> page(
             @PathVariable UUID id, @PathVariable int number) {
         return ResponseEntity.ok()
@@ -71,13 +92,13 @@ public class ReportRuntimeController {
     }
 
     @PostMapping("/api/report-jobs/{id}/cancel")
-    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    @RequirePermission(REPORT_DEFINITION_VIEW)
     public ApiResponse<View> cancel(@PathVariable UUID id, @RequestParam int fence) {
         return ApiResponse.success(ledger.cancel(id, fence));
     }
 
     @PostMapping("/api/report-runs/{id}/revoke")
-    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    @RequirePermission(REPORT_DEFINITION_VIEW)
     public ApiResponse<Boolean> revoke(@PathVariable UUID id) {
         ledger.revoke(id);
         return ApiResponse.success(true);
@@ -121,7 +142,7 @@ public class ReportRuntimeController {
     }
 
     @GetMapping("/api/report-jobs/{id}/attempts")
-    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    @RequirePermission(REPORT_DEFINITION_VIEW)
     public ApiResponse<List<RunLedger.Attempt>> attempts(@PathVariable UUID id) {
         return ApiResponse.success(ledger.attempts(id));
     }

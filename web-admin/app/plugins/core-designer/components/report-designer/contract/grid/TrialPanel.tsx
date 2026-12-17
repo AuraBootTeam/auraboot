@@ -28,7 +28,7 @@ export type Trial = {
     traces: Trace[];
   };
 };
-type Params = Record<string, string | { start: string; end: string }>;
+export type Params = Record<string, string | { start: string; end: string }>;
 
 function TraceView({
   traces,
@@ -216,59 +216,7 @@ export function TrialPanel({
           <summary className="cursor-pointer text-slate-700">
             {t('试算参数', 'Trial parameters')}
           </summary>
-          <div className="flex flex-wrap gap-3 py-2">
-            {available.map((param) => {
-              const v = params[param.id] ?? param.default ?? '';
-              if (param.kind === 'dateRange') {
-                const pair = typeof v === 'object' ? v : { start: '', end: '' };
-                return (
-                  <div className="flex items-center gap-2" key={param.id}>
-                    {param.label}
-                    {(['start', 'end'] as const).map((key) => (
-                      <input
-                        className={inputClass}
-                        type="date"
-                        key={key}
-                        aria-label={
-                          param.label + (key === 'start' ? t('开始', ' start') : t('结束', ' end'))
-                        }
-                        value={pair[key]}
-                        onChange={(e) =>
-                          setParams({ ...params, [param.id]: { ...pair, [key]: e.target.value } })
-                        }
-                      />
-                    ))}
-                  </div>
-                );
-              }
-              return (
-                <label className="grid gap-1" key={param.id}>
-                  {param.label}
-                  {param.kind === 'select' ? (
-                    <select
-                      className={inputClass}
-                      value={String(v)}
-                      onChange={(e) => setParams({ ...params, [param.id]: e.target.value })}
-                    >
-                      <option value="">{t('全部', 'All')}</option>
-                      {param.options.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      className={inputClass}
-                      type={param.kind === 'date' ? 'date' : 'text'}
-                      value={String(v)}
-                      onChange={(e) => setParams({ ...params, [param.id]: e.target.value })}
-                    />
-                  )}
-                </label>
-              );
-            })}
-          </div>
+          <ParameterFields available={available} params={params} setParams={setParams} />
         </details>
       )}
       <fieldset
@@ -326,5 +274,72 @@ export function TrialPanel({
       )}
       <PaperPanel {...{ stored, doc, code, params, idx, select, run, disabled }} />
     </section>
+  );
+}
+
+export function ParameterFields({
+  available,
+  params,
+  setParams,
+}: {
+  available: CellGridReport['parameters'];
+  params: Params;
+  setParams: (v: Params) => void;
+}) {
+  const t = useLabel();
+  return (
+    <div className="flex flex-wrap gap-3 py-2">
+      {available.map((param) => {
+        const v = params[param.id] ?? param.default ?? '';
+        if (param.kind === 'dateRange') {
+          const pair = typeof v === 'object' ? v : { start: '', end: '' };
+          return (
+            <div className="flex items-center gap-2" key={param.id}>
+              {param.label}
+              {(['start', 'end'] as const).map((key) => (
+                <input
+                  className={inputClass}
+                  type="date"
+                  key={key}
+                  aria-label={
+                    param.label + (key === 'start' ? t('开始', ' start') : t('结束', ' end'))
+                  }
+                  value={pair[key]}
+                  onChange={(e) =>
+                    setParams({ ...params, [param.id]: { ...pair, [key]: e.target.value } })
+                  }
+                />
+              ))}
+            </div>
+          );
+        }
+        return (
+          <label className="grid gap-1" key={param.id}>
+            {param.label}
+            {param.kind === 'select' ? (
+              <select
+                className={inputClass}
+                value={String(v)}
+                onChange={(e) => setParams({ ...params, [param.id]: e.target.value })}
+              >
+                <option value="">{t('全部', 'All')}</option>
+                {param.options.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                className={inputClass}
+                type={param.kind === 'date' ? 'date' : 'text'}
+                value={String(v)}
+                onChange={(e) => setParams({ ...params, [param.id]: e.target.value })}
+              />
+            )}
+          </label>
+        );
+      })}
+    </div>
   );
 }
