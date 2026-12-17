@@ -15,8 +15,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /** Platform-owned transactional outbox bridge exposed to plugins by type. */
 @Service
@@ -77,14 +80,37 @@ public class ReliableIntegrationAccessorImpl implements ReliableIntegrationAcces
     @Override
     public ProductionReturnReceipt readProductionReturnReceipt(
             long tenantId, String returnId, String warehouseId, String eventId, int version) {
-        if (tenantId <= 0 || !Long.valueOf(tenantId).equals(MetaContext.getCurrentTenantId())
-                || !TransactionSynchronizationManager.isActualTransactionActive()) {
-            throw new SecurityException("Production return receipt lookup requires the current tenant transaction");
-        }
+        requireReceiptReadTransaction(tenantId);
         if (!publicReference(returnId) || !publicReference(warehouseId) || !publicReference(eventId) || version <= 0) {
             throw new IllegalArgumentException("Production return receipt identity is incomplete");
         }
         return outboxEventMapper.readProductionReturnReceipt(tenantId, returnId, warehouseId, eventId, version);
+    }
+
+    @Override
+    public List<PurchaseReceiptHandoff> readPurchaseReceiptHandoff(
+            long tenantId, String receiptId, String warehouseId, int version, List<String> inspectionIds) {
+        requireReceiptReadTransaction(tenantId);
+        if (!publicReference(receiptId) || !publicReference(warehouseId) || version <= 0
+                || inspectionIds == null || inspectionIds.size() > 4096
+                || !inspectionIds.stream().allMatch(ReliableIntegrationAccessorImpl::publicReference)) {
+            throw new IllegalArgumentException("Purchase receipt identity is incomplete");
+        }
+        String eventSeed = "inventory.receipt.confirmed.v1:" + tenantId + ":" + receiptId + ":" + version;
+        String eventId = UUID.nameUUIDFromBytes(eventSeed.getBytes(StandardCharsets.UTF_8)).toString();
+        var feedbackEventIds = inspectionIds.stream().distinct().map(id -> {
+            String seed = "quality.incoming-inspection.completed.v1:" + tenantId + ":" + id;
+            return UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8)).toString();
+        }).toList();
+        return outboxEventMapper.readPurchaseReceiptHandoff(tenantId, receiptId, warehouseId, eventId, version,
+                feedbackEventIds);
+    }
+
+    private static void requireReceiptReadTransaction(long tenantId) {
+        if (tenantId <= 0 || !Long.valueOf(tenantId).equals(MetaContext.getCurrentTenantId())
+                || !TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new SecurityException("Receipt lookup requires the current tenant transaction");
+        }
     }
 
     private static boolean publicReference(String value) {
