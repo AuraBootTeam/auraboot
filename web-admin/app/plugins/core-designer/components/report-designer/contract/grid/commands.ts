@@ -1,0 +1,314 @@
+import { produce } from 'immer';
+import type { CellGridReport, Cell, Content, Dataset, GridLayout, CellExpr } from '../report';
+import { Coordinates, GridError, rectangle, type Point, address } from './coordinates';
+import { parseFormula, mapRefs } from './language';
+
+export function blank(title: string, dataset: Dataset): CellGridReport {
+  return {
+    $schema: 'auraboot://schemas/report/v2.1',
+    version: '2.1.0',
+    title,
+    policy: {
+      locale: 'zh-CN',
+      timeZone: 'Asia/Shanghai',
+      currency: 'CNY',
+      rounding: 'halfUp',
+      divisionByZero: 'null',
+      snapshot: 'required',
+      formats: ['pdf', 'html', 'xlsx', 'json'],
+    },
+    page: {
+      paper: { kind: 'standard', size: 'A4' },
+      orientation: 'landscape',
+      marginMm: { left: 12, right: 12, top: 14, bottom: 14 },
+      fit: 'width',
+      maxDataRows: 0,
+      keepGroup: true,
+      keepTotal: true,
+    },
+    bands: {
+      footer: { heightMm: 8, items: [{ kind: 'token', token: 'pageNumber', align: 'right' }] },
+    },
+    parameters: [],
+    datasets: [dataset],
+    measures: [],
+    styles: [
+      { id: 'title', fontPt: 16, bold: true, align: 'center', fill: '#203D68', color: '#FFFFFF' },
+      {
+        id: 'header',
+        fontPt: 10,
+        bold: true,
+        fill: '#EAF1FF',
+        color: '#274B7C',
+        border: 'all',
+        align: 'center',
+      },
+      { id: 'total', bold: true, fill: '#DBEAFE', color: '#16419A', border: 'top' },
+    ],
+    layout: {
+      kind: 'cellGrid',
+      dataset: dataset.id,
+      rows: Array.from({ length: 16 }, (_, i) => ({ id: 'r' + (i + 1), heightMm: 9 })),
+      columns: Array.from({ length: 10 }, (_, i) => ({ id: 'c' + (i + 1), widthMm: 28 })),
+      cells: [],
+      merges: [],
+      repeatHeaderRows: 0,
+      freeze: { rows: 0, columns: 0 },
+    },
+  };
+}
+
+export function uid() {
+  return 'g' + crypto.randomUUID().replaceAll('-', '');
+}
+export type Selection = { start: Point; end: Point };
+export function selection(p: Point): Selection {
+  return { start: p, end: p };
+}
+export function* points({ start, end }: Selection) {
+  const { top, bottom, left, right } = rectangle(start, end);
+  if ((bottom - top + 1) * (right - left + 1) > 100000) throw new GridError('LIMIT');
+  for (let r = top; r <= bottom; r++) for (let c = left; c <= right; c++) yield { r, c };
+}
+
+export function mergeSlots(layout: GridLayout, index: Coordinates) {
+  const covered = new Map<string, string>();
+  let size = 0;
+  for (const merge of layout.merges) {
+    const start = index.point(merge.anchor);
+    const end = { r: start.r + merge.rowSpan - 1, c: start.c + merge.columnSpan - 1 };
+    size += merge.rowSpan * merge.columnSpan;
+    if (size > 250000 || !index.contains(end)) throw new GridError('BOUNDS');
+    for (const p of points({ start, end })) {
+      const key = address(p);
+      if (covered.has(key) || (index.get(p) && index.get(p)?.id !== merge.anchor))
+        throw new GridError('OVERLAP', 0, key);
+      covered.set(key, merge.anchor);
+    }
+  }
+  return covered;
+}
+
+export function dependencies(
+  expr: CellExpr,
+  index: Coordinates,
+  refs = new Set<string>(),
+): Set<string> {
+  switch (expr.kind) {
+    case 'cell':
+      refs.add(expr.cell);
+      break;
+    case 'reduce':
+      if (expr.over.kind === 'cell') refs.add(expr.over.cell);
+      else for (const c of index.range(expr.over.start.cell, expr.over.end.cell)) refs.add(c.id);
+      break;
+    case 'binary':
+      dependencies(expr.left, index, refs);
+      dependencies(expr.right, index, refs);
+      break;
+    case 'if':
+      dependencies(expr.condition, index, refs);
+      dependencies(expr.then, index, refs);
+      dependencies(expr.else, index, refs);
+      break;
+    case 'round':
+    case 'abs':
+      dependencies(expr.value, index, refs);
+      break;
+  }
+  return refs;
+}
+
+export function validateGrid(grid: GridLayout) {
+  const idx = new Coordinates(grid);
+  mergeSlots(grid, idx);
+  const active = new Set<string>(),
+    done = new Set<string>();
+  let budget = 250000;
+  function visit(cell: Cell) {
+    if (done.has(cell.id)) return;
+    const p = idx.point(cell.id);
+    if (active.has(cell.id)) throw new GridError('CYCLE', 0, address(p));
+    if (active.size >= 255) throw new GridError('LIMIT');
+    active.add(cell.id);
+    for (const side of ['left', 'top'] as const) {
+      const parent = cell.scope[side];
+      if (parent.mode !== 'explicit') continue;
+      const q = idx.point(parent.cell),
+        kind = idx.get(q)!.content;
+      const ok =
+        side === 'left'
+          ? q.r === p.r && q.c < p.c && kind.kind === 'dimension' && kind.expand === 'down'
+          : q.c === p.c &&
+            q.r < p.r &&
+            ((kind.kind === 'dimension' && kind.expand === 'right') || kind.kind === 'axisMember');
+      if (!ok) throw new GridError('PARENT', 0, address(p));
+      visit(idx.get(q)!);
+    }
+    const content = cell.content;
+    if (content.kind === 'formula' || content.kind === 'window') {
+      const refs = content.kind === 'window' ? [content.input] : dependencies(content.expr, idx);
+      for (const id of refs) {
+        if (--budget < 0) throw new GridError('LIMIT');
+        visit(idx.get(idx.point(id))!);
+      }
+    }
+    active.delete(cell.id);
+    done.add(cell.id);
+  }
+  for (const c of grid.cells) visit(c);
+  for (const b of grid.analytics?.bands ?? []) {
+    idx.point(b.anchor);
+    const first = grid.rows.findIndex((r) => r.id === b.firstRow),
+      last = grid.rows.findIndex((r) => r.id === b.lastRow);
+    if (first < 0 || last < first) throw new GridError('BAND');
+  }
+}
+
+export type Edit = (doc: CellGridReport) => void;
+export function change(doc: CellGridReport, edit: Edit) {
+  const next = produce(doc, (draft) => {
+    edit(draft);
+  });
+  if (doc !== next) validateGrid(next.layout);
+  return next;
+}
+
+export function write(grid: GridLayout, p: Point, content: Content, index = new Coordinates(grid)) {
+  if (!index.contains(p)) throw new GridError('BOUNDS');
+  const old = index.get(p);
+  if (old) {
+    old.content = content;
+    return old;
+  }
+  const cell: Cell = {
+    id: uid(),
+    row: grid.rows[p.r].id,
+    column: grid.columns[p.c].id,
+    content,
+    scope: { left: { mode: 'auto' }, top: { mode: 'auto' } },
+  };
+  grid.cells.push(cell);
+  return cell;
+}
+
+export function parseInput(input: string, idx: Coordinates): Content {
+  if (input.startsWith('=')) return { kind: 'formula', expr: parseFormula(input, idx).expr };
+  if (/^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/.test(input)) {
+    if (input.length > 48 || input.replace(/[-.]/g, '').replace(/^0+/, '').length > 38)
+      throw new GridError('NUMBER');
+    return { kind: 'number', value: input };
+  }
+  const text = input.startsWith("'") ? input.slice(1) : input;
+  if (!text || text.length > 4000) throw new GridError('TEXT');
+  return { kind: 'text', text };
+}
+
+export function paste(doc: CellGridReport, start: Point, text: string) {
+  const grid = doc.layout,
+    idx = new Coordinates(grid);
+  if (text.length > 2000000) throw new GridError('LIMIT');
+  const input = text
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n$/, '')
+    .split('\n')
+    .map((row) => row.split('\t'));
+  const deleted = new Set<string>();
+  const formulas: { cell: Cell; source: string }[] = [];
+  let count = 0;
+  for (const [y, row] of input.entries())
+    for (const [x, source] of row.entries()) {
+      const p = { r: start.r + y, c: start.c + x };
+      if (!idx.contains(p) || ++count > 100000) throw new GridError('BOUNDS');
+      if (!source) {
+        const old = idx.get(p);
+        if (old) deleted.add(old.id);
+      } else if (source.startsWith('=')) {
+        const cell = write(grid, p, { kind: 'number', value: '0' }, idx);
+        formulas.push({ cell, source });
+      } else write(grid, p, parseInput(source, idx), idx);
+    }
+  grid.cells = grid.cells.filter((c) => !deleted.has(c.id));
+  const next = new Coordinates(grid);
+  for (const { cell, source } of formulas) cell.content = parseInput(source, next);
+}
+
+export function clear(grid: GridLayout, s: Selection) {
+  const { left, right, top, bottom } = rectangle(s.start, s.end);
+  const idx = new Coordinates(grid);
+  grid.cells = grid.cells.filter((cell) => {
+    const { r, c } = idx.point(cell.id);
+    return r < top || r > bottom || c < left || c > right;
+  });
+}
+
+export function merge(grid: GridLayout, s: Selection) {
+  const { left, top, right, bottom } = rectangle(s.start, s.end);
+  const idx = new Coordinates(grid);
+  const anchor = idx.get({ r: top, c: left });
+  if (!anchor || (left === right && top === bottom)) throw new GridError('ANCHOR');
+  grid.merges.push({ anchor: anchor.id, rowSpan: bottom - top + 1, columnSpan: right - left + 1 });
+}
+
+export function fill(grid: GridLayout, s: Selection) {
+  const idx = new Coordinates(grid);
+  const template = idx.get(s.start);
+  if (!template) throw new GridError('EMPTY');
+  const targets = [];
+  for (const p of points(s)) {
+    if (p.r === s.start.r && p.c === s.start.c) continue;
+    const target = write(grid, p, template.content, idx);
+    const { row, column, id } = target;
+    Object.assign(target, { ...template, row, column, id });
+    targets.push({ target, p });
+  }
+  const next = new Coordinates(grid);
+  for (const { target, p } of targets) {
+    const delta = { r: p.r - s.start.r, c: p.c - s.start.c };
+    if (template.content.kind === 'formula') {
+      target.content = {
+        kind: 'formula',
+        expr: mapRefs(template.content.expr, (ref) => next.shift(ref, delta)),
+      };
+    }
+    const scope = { ...template.scope };
+    for (const side of ['left', 'top'] as const) {
+      const parent = scope[side];
+      if (parent.mode !== 'explicit') continue;
+      const q = idx.point(parent.cell);
+      const match = next.get(
+        side === 'left' ? { ...q, r: q.r + delta.r } : { ...q, c: q.c + delta.c },
+      );
+      if (!match) throw new GridError('PARENT');
+      scope[side] = { mode: 'explicit', cell: match.id };
+    }
+    target.scope = scope;
+  }
+}
+
+export function track(grid: GridLayout, axis: 'rows' | 'columns', at: number, remove = false) {
+  const rows = axis === 'rows',
+    list = grid[axis];
+  if (
+    at < 0 ||
+    at > list.length ||
+    (remove ? at === list.length || list.length === 1 : list.length >= (rows ? 10000 : 1024))
+  )
+    throw new GridError('BOUNDS');
+  const idx = new Coordinates(grid);
+  for (const merge of grid.merges) {
+    const anchor = idx.point(merge.anchor);
+    const first = rows ? anchor.r : anchor.c;
+    const span = rows ? 'rowSpan' : 'columnSpan';
+    if (first < at && at < first + merge[span]) merge[span] += remove ? -1 : 1;
+  }
+  grid.merges = grid.merges.filter((m) => m.rowSpan * m.columnSpan > 1);
+  if (remove) {
+    const id = list[at].id;
+    grid.cells = grid.cells.filter((c) => (rows ? c.row : c.column) !== id);
+    list.splice(at, 1);
+  } else if (rows) grid.rows.splice(at, 0, { id: uid(), heightMm: 9 });
+  else grid.columns.splice(at, 0, { id: uid(), widthMm: 28 });
+  if (grid.freeze[axis] > at) grid.freeze[axis] += remove ? -1 : 1;
+  if (rows && grid.repeatHeaderRows > at) grid.repeatHeaderRows += remove ? -1 : 1;
+}

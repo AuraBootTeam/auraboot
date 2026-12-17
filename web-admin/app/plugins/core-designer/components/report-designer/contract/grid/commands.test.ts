@@ -1,0 +1,88 @@
+import { describe, it, expect } from 'vitest';
+import { Coordinates } from './coordinates';
+import { blank, change, clear, fill, merge, paste, selection, track, write } from './commands';
+import { formulaText } from './language';
+import type { CellGridReport } from '../report';
+
+const start = { r: 0, c: 0 };
+const end = { r: 0, c: 2 };
+const doc = blank('Orders', {
+  id: 'orders',
+  source: { kind: 'model', modelCode: 'order' },
+  fields: [{ id: 'amount', type: 'decimal', nullable: false, label: 'Amount' }],
+  grain: ['amount'],
+  filters: [],
+  orderBy: [],
+});
+function at(d: CellGridReport, r: number, c: number) {
+  const idx = new Coordinates(d.layout);
+  const cell = idx.get({ r, c })!;
+  if (cell.content.kind !== 'formula') throw Error('Not a formula');
+  return formulaText(cell.content.expr, idx);
+}
+describe('atomic spreadsheet commands', () => {
+  it('pastes forward references and fills mixed anchors across rows', () => {
+    const base = change(doc, (d) => paste(d, start, '=$B1*C$1\t5\t2\r\nx\t6\t3\r\n'));
+    const copy = change(base, (d) => fill(d.layout, { start, end: { r: 1, c: 0 } }));
+    expect(at(copy, 1, 0)).toBe('=$B2*C$1');
+    expect(base.layout.cells[3].content).toEqual({ kind: 'text', text: 'x' });
+    expect(copy.layout.cells[3].id).toBe(base.layout.cells[3].id);
+    expect(
+      at(
+        change(copy, (d) => track(d.layout, 'rows', 0)),
+        2,
+        0,
+      ),
+    ).toBe('=$B3*C$2');
+    expect(
+      at(
+        change(copy, (d) => track(d.layout, 'columns', 1)),
+        1,
+        0,
+      ),
+    ).toBe('=$C2*D$1');
+  });
+  it('rejects partial writes, cycles and removal of formula inputs', () => {
+    const base = change(doc, (d) => paste(d, start, '1\t2\t=SUM(A1:B1)'));
+    expect(() => change(base, (d) => paste(d, { r: 0, c: 9 }, 'x\ty'))).toThrow('BOUNDS');
+    expect(() => change(base, (d) => paste(d, start, '=C1'))).toThrow('CYCLE');
+    expect(() => change(base, (d) => paste(d, start, '=SUM(A1:C1)'))).toThrow('CYCLE');
+    expect(() => change(base, (d) => track(d.layout, 'columns', 0, true))).toThrow('REF');
+    expect(() => change(base, (d) => clear(d.layout, selection(start)))).toThrow('REF');
+    expect(at(base, 0, 2)).toBe('=SUM(A1:B1)');
+    expect(base.layout.cells).toHaveLength(3);
+  });
+  it('extends a header on insert, rejects overlapping writes and splits without losing content', () => {
+    const header = change(doc, (d) => paste(d, start, '收入'));
+    const merged = change(header, (d) => merge(d.layout, { start, end }));
+    expect(() => change(merged, (d) => paste(d, end, '覆盖'))).toThrow('OVERLAP');
+    expect(() => change(merged, (d) => merge(d.layout, { start, end }))).toThrow('OVERLAP');
+    const wider = change(merged, (d) => track(d.layout, 'columns', 1));
+    expect(wider.layout.merges[0].columnSpan).toBe(4);
+    const split = change(merged, (d) => {
+      d.layout.merges = [];
+    });
+    expect(split).toEqual(header);
+  });
+  it('retains valid explicit parent bindings across structural edits', () => {
+    const bound = change(doc, (d) => {
+      const parent = write(d.layout, start, {
+        kind: 'dimension',
+        field: 'amount',
+        expand: 'down',
+        order: 'source',
+      });
+      write(d.layout, end, { kind: 'number', value: '1' }).scope.left = {
+        mode: 'explicit',
+        cell: parent.id,
+      };
+    });
+    expect(() => change(bound, (d) => paste(d, start, '10'))).toThrow('PARENT');
+    expect(() => change(bound, (d) => track(d.layout, 'columns', 0, true))).toThrow('REF');
+    const inserted = change(bound, (d) => track(d.layout, 'columns', 1));
+    expect(inserted.layout.cells[1].scope.left).toEqual({
+      mode: 'explicit',
+      cell: bound.layout.cells[0].id,
+    });
+  });
+});

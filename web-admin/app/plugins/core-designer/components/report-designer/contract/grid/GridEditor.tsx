@@ -1,0 +1,560 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Download, GripVertical, Redo2, Undo2, X } from 'lucide-react';
+import type { CellGridReport, Cell } from '../report';
+import { GridError, Coordinates, address, columnName, rectangle, type Point } from './coordinates';
+import {
+  change,
+  clear,
+  fill,
+  merge,
+  mergeSlots,
+  paste,
+  selection,
+  track,
+  write,
+  type Edit,
+} from './commands';
+import { formulaText, functions, parseFormula } from './language';
+import { GridProperties, bindings } from './GridProperties';
+import { buttonClass, inputClass, useLabel } from './GridSetup';
+
+type Props = {
+  doc: CellGridReport;
+  busy: boolean;
+  onEdit: (d: CellGridReport) => void;
+  focusId: string;
+};
+const origin = { r: 0, c: 0 };
+
+export function GridEditor({ doc, busy, onEdit, focusId }: Props) {
+  const t = useLabel();
+  const grid = doc.layout;
+  const idx = useMemo(() => new Coordinates(grid), [grid]);
+  const merges = useMemo(() => new Map(grid.merges.map((m) => [m.anchor, m])), [grid]);
+  const slots = useMemo(() => mergeSlots(grid, idx), [grid, idx]);
+  const [s, select] = useState(selection(origin));
+  const p = s.start;
+  const cell = idx.get(p);
+  const range = rectangle(p, s.end);
+  const [zoom, setZoom] = useState(100);
+  const [draft, setDraft] = useState<string>();
+  const [error, setError] = useState<GridError>();
+  const [past, history] = useState<CellGridReport[]>([]);
+  const [future, redoStack] = useState<CellGridReport[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+  const table = useRef<HTMLTableElement>(null);
+  const composing = useRef(false);
+  const drag = useRef(false);
+  const palette = useMemo(() => bindings(doc), [doc]);
+  const fields = doc.datasets.flatMap((ds) => ds.fields);
+  const styleMap = new Map(doc.styles.map((style) => [style.id, style]));
+  const anchor = slots.get(address(p));
+  const nextPosition = (d: CellGridReport) => ({
+    r: Math.min(d.layout.rows.length - 1, p.r),
+    c: Math.min(d.layout.columns.length - 1, p.c),
+  });
+  function reset() {
+    setDraft(undefined);
+    setError(undefined);
+  }
+  function run(edit: Edit) {
+    if (busy) return false;
+    try {
+      const next = change(doc, edit);
+      if (doc !== next) {
+        history([...past.slice(-79), doc]);
+        redoStack([]);
+        onEdit(next);
+        if (!new Coordinates(next.layout).contains(p)) select(selection(nextPosition(next)));
+      }
+      reset();
+      return true;
+    } catch (e) {
+      if (!(e instanceof GridError)) throw e;
+      setError(e);
+      requestAnimationFrame(() => {
+        input.current?.focus();
+        input.current?.setSelectionRange(e.at, e.at + Math.max(e.token.length, 1));
+      });
+      return false;
+    }
+  }
+  function undo(forward = false) {
+    const target = (forward ? future : past).at(-1);
+    if (!target || busy) return;
+    history(forward ? [...past, doc] : past.slice(0, -1));
+    redoStack(forward ? future.slice(0, -1) : [...future, doc]);
+    select(selection(nextPosition(target)));
+    reset();
+    onEdit(target);
+  }
+  function caption(c?: Cell): string {
+    if (!c) return '';
+    const n = c.content;
+    switch (n.kind) {
+      case 'text':
+        return n.text;
+      case 'number':
+        return n.value;
+      case 'formula':
+        return formulaText(n.expr, idx);
+      case 'measure':
+      case 'detailAggregate':
+        return doc.measures.find((m) => m.id === n.measure)?.label ?? t('度量', 'Measure');
+      case 'dimension':
+      case 'bandMember':
+      case 'detailField':
+        return fields.find((f) => f.id === n.field)?.label ?? t('字段', 'Field');
+      case 'axisMember':
+        return { year: t('年', 'Year'), quarter: t('季度', 'Quarter'), month: t('月', 'Month') }[
+          n.level
+        ];
+      case 'window':
+        return t('窗口计算', 'Window');
+      case 'parameter':
+        return (
+          doc.parameters.find((param) => param.id === n.param)?.label ?? t('参数', 'Parameter')
+        );
+      case 'subreport':
+        return t('子报表', 'Subreport');
+    }
+  }
+  const editing = draft !== undefined;
+  const value = draft ?? caption(cell);
+  const refs = useMemo(() => {
+    if (!value.startsWith('=')) return [];
+    try {
+      return parseFormula(value, idx).references.map((r) => r.id);
+    } catch {
+      return [];
+    }
+  }, [value, idx]);
+  const prefix = editing && value.startsWith('=') ? /[A-Za-z]+$/.exec(value)?.[0] : '';
+  function commit() {
+    if (!editing) return true;
+    if (composing.current) return false;
+    return run((d) => paste(d, p, value));
+  }
+  function focusBar(text: string) {
+    setDraft(text);
+    setError(undefined);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(text.length, text.length);
+    });
+  }
+  function choose(q: Point, extend = false) {
+    if (!idx.contains(q)) return;
+    if (editing && value.startsWith('=') && !extend) {
+      const at = input.current?.selectionStart ?? value.length;
+      const end = input.current?.selectionEnd ?? at;
+      const next = value.slice(0, at) + address(q);
+      focusBar(next + value.slice(end));
+      requestAnimationFrame(() => input.current?.setSelectionRange(next.length, next.length));
+      return;
+    }
+    if (!commit()) return;
+    select(extend ? { start: p, end: q } : selection(q));
+    setError(undefined);
+    requestAnimationFrame(() =>
+      table.current?.querySelector<HTMLElement>('[data-slot="' + address(q) + '"]')?.focus(),
+    );
+  }
+  function bind(key: string, q = p) {
+    const item = palette.find((x) => x.key === key);
+    if (
+      item &&
+      run((d) => {
+        write(d.layout, q, item.content);
+      })
+    )
+      select(selection(q));
+  }
+  function download() {
+    const url = URL.createObjectURL(
+      new Blob(
+        [JSON.stringify({ format: 'auraboot.report-template', version: 2, dsl: doc }, null, 2)],
+        { type: 'application/json' },
+      ),
+    );
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = doc.title + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  useEffect(() => {
+    const stop = () => {
+      drag.current = false;
+    };
+    window.addEventListener('pointerup', stop);
+    return () => window.removeEventListener('pointerup', stop);
+  }, []);
+  useEffect(() => {
+    if (focusId && grid.cells.some((c) => c.id === focusId)) select(selection(idx.point(focusId)));
+  }, [focusId, idx, grid]);
+  const errors: Record<string, string> = {
+    BOUNDS: t('操作超出表格范围', 'Outside the grid'),
+    EMPTY: t('请先填写引用的单元格', 'Fill the referenced cell first'),
+    REF: t('操作会删除现有引用', 'Would remove an existing reference'),
+    PARENT: t('父格方向或位置无效', 'Invalid parent position or direction'),
+    CYCLE: t('公式存在循环引用', 'Circular reference'),
+    OVERLAP: t('合并区域与其他内容重叠', 'Merged area overlaps other content'),
+    ANCHOR: t('先填写选区左上角，再选择多个格', 'Fill the top left cell and select multiple cells'),
+    FUNCTION: t('不支持该函数', 'Unknown function'),
+    TYPE: t('表达式类型不匹配', 'Expression type mismatch'),
+    SCALE: t('保留位数须为 0 到 12', 'Scale must be 0 to 12'),
+    NUMBER: t('数值格式或精度无效', 'Invalid number or precision'),
+    LIMIT: t('超出计算限制', 'Calculation limit exceeded'),
+    BAND: t('不能移除重复带边界', 'Cannot remove a repeat band boundary'),
+  };
+  return (
+    <fieldset
+      disabled={busy}
+      className="min-w-0 overflow-hidden rounded-xl border bg-white"
+      data-testid="grid-editor"
+    >
+      <div className="flex flex-wrap items-center gap-1.5 border-b p-2">
+        <button
+          className={buttonClass}
+          disabled={!past.length || editing}
+          aria-label={t('撤销', 'Undo')}
+          onClick={() => undo()}
+        >
+          <Undo2 size={17} />
+        </button>
+        <button
+          className={buttonClass}
+          disabled={!future.length || editing}
+          aria-label={t('重做', 'Redo')}
+          onClick={() => undo(true)}
+        >
+          <Redo2 size={17} />
+        </button>
+        {(['rows', 'columns'] as const).map((axis) => (
+          <select
+            key={axis}
+            className={inputClass}
+            disabled={editing}
+            aria-label={
+              axis === 'rows' ? t('行操作', 'Row actions') : t('列操作', 'Column actions')
+            }
+            value=""
+            onChange={(e) => {
+              const at = axis === 'rows' ? p.r : p.c;
+              const v = e.target.value;
+              run((d) => track(d.layout, axis, at + (v === 'after' ? 1 : 0), v === 'delete'));
+            }}
+          >
+            <option value="" disabled>
+              {axis === 'rows' ? t('行', 'Row') : t('列', 'Column')}
+            </option>
+            <option value="before">{t('前插', 'Insert before')}</option>
+            <option value="after">{t('后插', 'Insert after')}</option>
+            <option value="delete">{t('删除', 'Delete')}</option>
+          </select>
+        ))}
+        <button
+          disabled={editing}
+          className={buttonClass}
+          onClick={() =>
+            run((d) => {
+              if (anchor) d.layout.merges = d.layout.merges.filter((m) => m.anchor !== anchor);
+              else merge(d.layout, s);
+            })
+          }
+        >
+          {anchor ? t('拆分', 'Split') : t('合并', 'Merge')}
+        </button>
+        <button
+          disabled={editing}
+          className={buttonClass}
+          onClick={() => run((d) => fill(d.layout, s))}
+        >
+          {t('填充', 'Fill')}
+        </button>
+        <button
+          disabled={editing}
+          className={buttonClass}
+          onClick={() => run((d) => clear(d.layout, s))}
+        >
+          {t('清空', 'Clear')}
+        </button>
+        <select
+          className={inputClass + ' ml-auto'}
+          aria-label={t('缩放', 'Zoom')}
+          value={zoom}
+          onChange={(e) => setZoom(Number(e.target.value))}
+        >
+          {[60, 75, 90, 100, 125, 150].map((z) => (
+            <option key={z} value={z}>
+              {z}%
+            </option>
+          ))}
+        </select>
+        <button
+          className={buttonClass + ' flex items-center gap-1'}
+          disabled={editing || !grid.cells.length}
+          onClick={download}
+        >
+          <Download size={14} />
+          {t('导出模板', 'Export template')}
+        </button>
+      </div>
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <span className="w-16 font-mono font-semibold text-blue-700">
+          {address(p)}
+          {address(p) !== address(s.end) && ':' + address(s.end)}
+        </span>
+        <span className="font-serif text-base text-slate-500 italic">fx</span>
+        <input
+          ref={input}
+          aria-label={t('公式栏', 'Formula bar')}
+          className={inputClass + ' flex-1 font-mono'}
+          placeholder={t('输入值或以 = 开始公式', 'Enter a value or start a formula with =')}
+          value={value}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setError(undefined);
+          }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || composing.current) return;
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (commit()) table.current?.focus();
+            }
+            if (e.key === 'Escape') {
+              reset();
+              table.current?.focus();
+            }
+          }}
+        />
+        <button
+          aria-label={t('确认输入', 'Apply input')}
+          disabled={!editing}
+          className={buttonClass}
+          onClick={commit}
+        >
+          <Check size={16} />
+        </button>
+        <button
+          aria-label={t('取消输入', 'Discard input')}
+          disabled={!editing}
+          className={buttonClass}
+          onClick={reset}
+        >
+          <X size={16} />
+        </button>
+      </div>
+      {prefix && (
+        <div className="flex gap-2 px-3">
+          {functions
+            .filter((f) => f.startsWith(prefix.toUpperCase()))
+            .map((f) => (
+              <button
+                key={f}
+                className={buttonClass}
+                onClick={() => focusBar(value.slice(0, -prefix.length) + f + '(')}
+              >
+                {f}
+              </button>
+            ))}
+        </div>
+      )}
+      {error && (
+        <div className="bg-red-50 px-4 py-2 text-red-800" role="alert">
+          {errors[error.code] ?? t('请检查语法和引用', 'Check syntax and references')} {error.token}{' '}
+          {editing && t('字符 ', 'Character ')}
+          {editing && error.at + 1}
+        </div>
+      )}
+      <div className="grid grid-cols-[minmax(0,1fr)_13rem] max-md:grid-cols-1">
+        <div className="min-w-0">
+          <div className="flex max-h-28 flex-wrap items-center gap-1.5 overflow-auto border-b px-3 py-2">
+            <strong className="mr-1 text-xs">{t('数据绑定', 'Bind data')}</strong>
+            {palette.map((b) => (
+              <button
+                key={b.key}
+                disabled={editing}
+                data-binding={b.key}
+                draggable={!editing}
+                onDragStart={(e) => e.dataTransfer.setData('application/x-report-binding', b.key)}
+                onClick={() => bind(b.key)}
+                className="flex items-center rounded border border-blue-100 bg-blue-50 px-2 py-1 text-xs text-blue-900 hover:border-blue-600"
+              >
+                <GripVertical size={12} />
+                {b.label}
+              </button>
+            ))}
+          </div>
+          <div className="max-h-[58vh] overflow-auto">
+            <table
+              ref={table}
+              tabIndex={-1}
+              role="grid"
+              aria-label={t('自由表格', 'Free-form grid')}
+              className="w-max table-fixed border-separate border-spacing-0 outline-none select-none"
+              style={{ zoom: zoom / 100 }}
+              onPaste={(e) => {
+                e.preventDefault();
+                if (!editing && !busy)
+                  run((d) => paste(d, p, e.clipboardData.getData('text/plain')));
+              }}
+              onKeyDown={(e) => {
+                if (busy || e.nativeEvent.isComposing) return;
+                const key = e.key;
+                if (e.ctrlKey || e.metaKey) {
+                  if (key.toLowerCase() === 'z') {
+                    e.preventDefault();
+                    undo(e.shiftKey);
+                  }
+                  return;
+                }
+                if (key === 'Delete' || key === 'Backspace') {
+                  e.preventDefault();
+                  run((d) => clear(d.layout, s));
+                  return;
+                }
+                if (key === 'Enter' || key === 'F2') {
+                  e.preventDefault();
+                  input.current?.focus();
+                  input.current?.select();
+                  return;
+                }
+                if (key.length === 1 && !e.altKey) {
+                  e.preventDefault();
+                  focusBar(key);
+                  return;
+                }
+                const moves: Record<string, Point> = {
+                  ArrowDown: { r: 1, c: 0 },
+                  ArrowUp: { r: -1, c: 0 },
+                  ArrowRight: { r: 0, c: 1 },
+                  ArrowLeft: { r: 0, c: -1 },
+                };
+                const move = moves[key];
+                if (move) {
+                  e.preventDefault();
+                  const from = e.shiftKey ? s.end : p;
+                  let q = { r: from.r + move.r, c: from.c + move.c };
+                  while (idx.contains(q) && slots.has(address(q)) && !idx.get(q))
+                    q = { r: q.r + move.r, c: q.c + move.c };
+                  choose(q, e.shiftKey);
+                }
+              }}
+            >
+              <thead>
+                <tr>
+                  <th className="sticky top-0 left-0 z-20 bg-slate-100">#</th>
+                  {grid.columns.map((col, c) => (
+                    <th
+                      key={col.id}
+                      className="sticky top-0 z-10 border-r border-b bg-slate-100 text-xs font-medium"
+                      style={{ width: col.widthMm + 'mm', height: 26 }}
+                    >
+                      {columnName(c)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {grid.rows.map((row, r) => (
+                  <tr key={row.id} style={{ height: row.heightMm + 'mm' }}>
+                    <th className="sticky left-0 z-10 w-10 border-r border-b bg-slate-100 text-xs font-medium">
+                      {r + 1}
+                    </th>
+                    {grid.columns.map((col, c) => {
+                      const q = { r, c };
+                      const key = address(q);
+                      const item = idx.get(q);
+                      if (slots.has(key) && !item) return null;
+                      const span = item && merges.get(item.id);
+                      const style = item?.style ? styleMap.get(item.style) : undefined;
+                      const current = p.r === r && p.c === c;
+                      const marked =
+                        r >= range.top && r <= range.bottom && c >= range.left && c <= range.right;
+                      const ref = item && refs.includes(item.id);
+                      const arrow =
+                        item?.content.kind === 'dimension'
+                          ? item.content.expand === 'down'
+                            ? ' ↓'
+                            : ' →'
+                          : '';
+                      const width = span
+                        ? grid.columns
+                            .slice(c, c + span.columnSpan)
+                            .reduce((sum, x) => sum + x.widthMm, 0)
+                        : col.widthMm;
+                      return (
+                        <td
+                          key={col.id}
+                          tabIndex={current ? 0 : -1}
+                          data-slot={key}
+                          aria-label={key}
+                          aria-selected={marked}
+                          rowSpan={span?.rowSpan}
+                          colSpan={span?.columnSpan}
+                          onPointerDown={(e) => {
+                            if (e.button !== 0 || busy) return;
+                            e.preventDefault();
+                            drag.current = !editing;
+                            choose(q, e.shiftKey);
+                          }}
+                          onPointerEnter={(e) => {
+                            if (drag.current && e.buttons === 1) select({ start: p, end: q });
+                          }}
+                          onDoubleClick={() => {
+                            input.current?.focus();
+                            input.current?.select();
+                          }}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (!editing)
+                              bind(e.dataTransfer.getData('application/x-report-binding'), q);
+                          }}
+                          className="cursor-cell border-r border-b border-slate-200 px-1.5 text-xs outline-none"
+                          style={{
+                            width: width + 'mm',
+                            maxWidth: width + 'mm',
+                            background: style?.fill ?? (marked ? '#eff6ff' : undefined),
+                            color: style?.color,
+                            fontWeight: style?.bold ? 700 : 400,
+                            fontSize: style?.fontPt ? style.fontPt + 'pt' : undefined,
+                            textAlign: style?.align,
+                            borderColor: style?.border === 'all' ? '#64748b' : undefined,
+                            boxShadow: current
+                              ? 'inset 0 0 0 2px #2563eb'
+                              : ref
+                                ? 'inset 0 0 0 2px #059669'
+                                : marked
+                                  ? 'inset 0 0 0 1px #93c5fd'
+                                  : undefined,
+                          }}
+                        >
+                          <div className={style?.wrap ? 'break-words' : 'truncate'}>
+                            {caption(item)}
+                            {arrow}
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <fieldset disabled={editing} className="border-l bg-slate-50">
+          <GridProperties doc={doc} p={p} idx={idx} run={run} />
+        </fieldset>
+      </div>
+    </fieldset>
+  );
+}

@@ -1,5 +1,8 @@
+import { GridEditor } from './grid/GridEditor';
+import { GridSetup } from './grid/GridSetup';
+import type { CellGridReport } from './report';
 import React, { useEffect, useState } from 'react';
-import {DatasetPreview} from './DatasetPreview';
+import { DatasetPreview } from './DatasetPreview';
 import { usePermission } from '~/contexts/AuthContext';
 import { useSmartText } from '~/utils/i18n';
 import { request } from '../services/reportDesignerService';
@@ -52,6 +55,14 @@ export function ContractPanel({
   const [error, setError] = useState('');
   const [selected, setSelected] = useState('');
   const [saved, setSaved] = useState(Boolean(initial.pid));
+  const [generation, remount] = useState(0);
+  function edit(next: CellGridReport) {
+    setDoc(next);
+    setSaved(false);
+    setPlan(undefined);
+    setError('');
+    setSelected('');
+  }
   const layout = doc?.layout;
   const items = layout?.kind === 'cellGrid' ? layout.cells : layout?.blocks || [];
   const source = items.find((i) => i.id === selected);
@@ -68,10 +79,14 @@ export function ContractPanel({
         body: JSON.stringify(input),
       });
       const candidate = 'dsl' in input ? input.dsl : input;
-      if (!result.diagnostic || (result.sourceId && result.diagnostic.code !== 'SCHEMA'))
+      if (
+        file &&
+        (!result.diagnostic || (result.sourceId && result.diagnostic.code !== 'SCHEMA'))
+      ) {
         setDoc(candidate);
-      else setDoc(undefined);
-      if (file) setSaved(false);
+        remount((g) => g + 1);
+        setSaved(false);
+      }
       setPlan(result);
       if (result.sourceId) setSelected(result.sourceId);
     } catch {
@@ -119,7 +134,11 @@ export function ContractPanel({
 
   return (
     <main className="flex-1 overflow-auto bg-slate-50 p-6 text-sm text-slate-800">
-      <div className="mx-auto max-w-5xl space-y-5">
+      <div
+        className={
+          'mx-auto space-y-5 ' + (layout?.kind === 'cellGrid' ? 'max-w-screen-2xl' : 'max-w-5xl')
+        }
+      >
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-medium text-blue-700">Report DSL · 2.1.0</p>
@@ -211,7 +230,9 @@ export function ContractPanel({
             </label>
             <button
               className={secondary}
-              disabled={busy || !doc || !code}
+              disabled={
+                busy || !doc || !code || (layout?.kind === 'cellGrid' && !layout.cells.length)
+              }
               onClick={() => void compile()}
             >
               {text({ zh: '重新编译', en: 'Recompile' })}
@@ -280,7 +301,19 @@ export function ContractPanel({
             <p className="mt-2 font-mono text-xs break-all">{plan.digest}</p>
           </section>
         )}
-        {manage && saved && initial.pid && doc && !busy && <DatasetPreview pid={initial.pid} doc={doc} />}
+        {manage && !doc && !busy && <GridSetup create={edit} />}
+        {manage && doc?.layout.kind === 'cellGrid' && (
+          <GridEditor
+            key={generation}
+            doc={doc as CellGridReport}
+            busy={busy}
+            onEdit={edit}
+            focusId={selected}
+          />
+        )}
+        {manage && saved && initial.pid && doc && !busy && (
+          <DatasetPreview pid={initial.pid} doc={doc} />
+        )}
         {layout ? (
           <section className="rounded-xl border bg-white p-5">
             <h2 className="mb-4 font-semibold">

@@ -201,6 +201,8 @@ public final class ReportCompiler {
             if (b.has("relation")) deps.add("group/" + str(b, "relation"));
             add(Op.BAND, str(b, "id"), deps, "/layout/analytics/bands/" + i++, b);
         }
+        var grid = new GridIndex(l, l.path("cells"));
+        var rangeEdges = new int[] {0};
         var refs = new HashMap<String, String>();
         for (var c : l.path("cells")) {
             String id = str(c, "id");
@@ -223,9 +225,11 @@ public final class ReportCompiler {
                 if (row >= tracks.indexOf(str(b, "firstRow"))
                         && row <= tracks.indexOf(str(b, "lastRow")))
                     deps.add("band/" + str(b, "id"));
-            for (var p : c.path("scope"))
-                if (p.has("cell"))
-                    deps.add(refs.getOrDefault(str(p, "cell"), "missing/" + str(p, "cell")));
+            for (var side : List.of("left", "top")) {
+                var parent = grid.parent(c, side);
+                if (!parent.isEmpty()) deps.add(refs.getOrDefault(parent, "missing/" + parent));
+            }
+            String pointer = "/layout/cells/" + i + "/content/expr";
             if (n.has("measure")) deps.add("measure/" + str(n, "measure"));
             if (n.has("axis")) deps.add("axis/" + str(n, "axis"));
             if (n.has("relation")) deps.add("group/" + str(n, "relation"));
@@ -234,6 +238,12 @@ public final class ReportCompiler {
             visit(
                     n.path("expr"),
                     v -> {
+                        if ("range".equals(v.path("kind").asText())) {
+                            var members = grid.range(v, pointer);
+                            rangeEdges[0] += members.size();
+                            require(rangeEdges[0] <= 250000, "RANGE_LIMIT", pointer);
+                            for (var member : members) deps.add(refs.get(member));
+                        }
                         if (v.has("cell"))
                             deps.add(
                                     refs.getOrDefault(str(v, "cell"), "missing/" + str(v, "cell")));

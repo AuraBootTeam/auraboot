@@ -88,4 +88,70 @@ class ReportCompilerTest {
                 "CHILD_CYCLE",
                 ReportCompilation.preview("root", doc, k -> child).diagnostic().code());
     }
+
+    @Test
+    void rangeIncludesInteriorAndRejectsHiddenSelfReference() throws Exception {
+        var doc = read("budget.cellgrid");
+        var cells = doc.at("/layout/cells");
+        var total =
+                (ObjectNode)
+                        cells.findParents("id").stream()
+                                .filter(c -> "allSales".equals(c.path("id").asText()))
+                                .findFirst()
+                                .orElseThrow();
+        var expr =
+                total.putObject("content")
+                        .put("kind", "formula")
+                        .putObject("expr")
+                        .put("kind", "reduce")
+                        .put("op", "sum");
+        var range = expr.putObject("over").put("kind", "range");
+        range.putObject("start")
+                .put("kind", "cell")
+                .put("cell", "sellerPlan")
+                .put("columnMode", "relative")
+                .put("rowMode", "relative");
+        range.putObject("end")
+                .put("kind", "cell")
+                .put("cell", "sales")
+                .put("columnMode", "relative")
+                .put("rowMode", "relative");
+        var grid = new GridIndex(doc.path("layout"), cells);
+        assertEquals(List.of("sales", "sellerTotal", "sellerPlan"), grid.range(range, "/test"));
+        var plan = compile(doc);
+        assertTrue(
+                plan.steps().stream()
+                        .anyMatch(
+                                step ->
+                                        step.id().equals("cell/allSales")
+                                                && step.inputs().contains("cell/sellerTotal")));
+        var inner =
+                (ObjectNode)
+                        cells.findParents("id").stream()
+                                .filter(c -> "sellerTotal".equals(c.path("id").asText()))
+                                .findFirst()
+                                .orElseThrow();
+        inner.set("content", total.get("content").deepCopy());
+        assertEquals("CYCLE", assertThrows(Failure.class, () -> compile(doc)).getMessage());
+    }
+
+    @Test
+    void automaticParentsAreDependenciesOnBothTracks() throws Exception {
+        var doc = read("budget.cellgrid");
+        var value =
+                (ObjectNode)
+                        doc.at("/layout/cells").findParents("id").stream()
+                                .filter(c -> "sales".equals(c.path("id").asText()))
+                                .findFirst()
+                                .orElseThrow();
+        var scope = value.putObject("scope");
+        scope.putObject("left").put("mode", "auto");
+        scope.putObject("top").put("mode", "auto");
+        var cell =
+                compile(doc).steps().stream()
+                        .filter(s -> s.id().equals("cell/sales"))
+                        .findFirst()
+                        .orElseThrow();
+        assertTrue(cell.inputs().containsAll(List.of("cell/person", "cell/month")));
+    }
 }

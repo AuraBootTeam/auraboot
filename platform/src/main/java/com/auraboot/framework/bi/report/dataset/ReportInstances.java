@@ -2,6 +2,7 @@ package com.auraboot.framework.bi.report.dataset;
 
 import static com.auraboot.framework.bi.report.dataset.DatasetValues.*;
 
+import com.auraboot.framework.bi.report.compiler.GridIndex;
 import com.auraboot.framework.bi.report.compiler.ReportCompiler;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -35,7 +36,8 @@ final class ReportInstances {
     private final List<Cell> output = new ArrayList<>();
     private final DatasetReducer reducer;
     private final String master;
-    private final List<String> rows, columns;
+    private final List<String> rows;
+    private final GridIndex grid;
     private final JsonNode policy;
     private final int cap;
     private long work = 4000000;
@@ -48,7 +50,6 @@ final class ReportInstances {
         master = root.at("/layout/dataset").asText();
         policy = root.path("policy");
         rows = names(root.at("/layout/rows"), "id");
-        columns = names(root.at("/layout/columns"), "id");
         cap = Math.min(120000, root.at("/execution/maxStored").asInt(120000));
         for (var step : plan.steps()) {
             var n = step.spec();
@@ -61,6 +62,7 @@ final class ReportInstances {
                 default -> {}
             }
         }
+        grid = new GridIndex(root.path("layout"), cells.values());
     }
 
     void add(String dataset, Map<String, Object> row) {
@@ -73,24 +75,8 @@ final class ReportInstances {
     }
 
     private List<String> inherited(JsonNode c, String side) {
-        var parent = c.path("scope").path(side);
         boolean down = side.equals("left");
-        String id = parent.path("cell").asText();
-        if ("auto".equals(parent.path("mode").asText())) {
-            var tracks = down ? columns : rows;
-            String coordinate = down ? "column" : "row", fixed = down ? "row" : "column";
-            int nearest = -1, here = tracks.indexOf(c.path(coordinate).asText());
-            for (var other : cells.values()) {
-                if (!other.path(fixed).equals(c.path(fixed))) continue;
-                if (!(down ? "down" : "right").equals(other.at("/content/expand").asText()))
-                    continue;
-                int at = tracks.indexOf(other.path(coordinate).asText());
-                if (at > nearest && at < here) {
-                    nearest = at;
-                    id = other.path("id").asText();
-                }
-            }
-        }
+        String id = grid.parent(c, side);
         if (id.isBlank()) return List.of();
         var shape = shape(id);
         return down ? shape.down : shape.across;
@@ -166,23 +152,8 @@ final class ReportInstances {
 
     private List<BigDecimal> project(JsonNode ref, Map<String, Object> context) {
         if ("range".equals(ref.path("kind").asText())) {
-            var start = cells.get(ref.at("/start/cell").asText());
-            var end = cells.get(ref.at("/end/cell").asText());
-            check(start != null && end != null, "RANGE_ENDPOINT");
-            int r1 = rows.indexOf(start.path("row").asText()),
-                    r2 = rows.indexOf(end.path("row").asText());
-            int c1 = columns.indexOf(start.path("column").asText()),
-                    c2 = columns.indexOf(end.path("column").asText());
             var out = new ArrayList<BigDecimal>();
-            for (var cell : cells.values()) {
-                int r = rows.indexOf(cell.path("row").asText()),
-                        c = columns.indexOf(cell.path("column").asText());
-                if (r >= Math.min(r1, r2)
-                        && r <= Math.max(r1, r2)
-                        && c >= Math.min(c1, c2)
-                        && c <= Math.max(c1, c2))
-                    out.addAll(projectId(cell.path("id").asText(), context));
-            }
+            for (String id : grid.range(ref, "/layout/cells")) out.addAll(projectId(id, context));
             return out;
         }
         return projectId(ref.path("cell").asText(), context);
