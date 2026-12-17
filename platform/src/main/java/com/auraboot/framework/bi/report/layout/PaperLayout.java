@@ -54,7 +54,37 @@ public final class PaperLayout {
             String subtotal,
             String cumulative,
             String reason,
-            String overlay) {}
+            String overlay,
+            BookLayout.Frame frame) {
+        public Page(
+                int number,
+                int segment,
+                int slice,
+                List<Double> widths,
+                List<Line> lines,
+                List<Label> header,
+                List<Label> footer,
+                String brought,
+                String subtotal,
+                String cumulative,
+                String reason,
+                String overlay) {
+            this(
+                    number,
+                    segment,
+                    slice,
+                    widths,
+                    lines,
+                    header,
+                    footer,
+                    brought,
+                    subtotal,
+                    cumulative,
+                    reason,
+                    overlay,
+                    null);
+        }
+    }
 
     public record Plan(
             double width,
@@ -110,6 +140,8 @@ public final class PaperLayout {
                         && setting.sliceMm >= 0
                         && Double.isFinite(setting.sliceMm),
                 "PAGE_POLICY");
+        if (doc.at("/layout").has("sheet"))
+            return BookLayout.render(doc, instances, digest, setting);
         return new PaperLayout(doc, instances, setting).plan(digest, instances);
     }
 

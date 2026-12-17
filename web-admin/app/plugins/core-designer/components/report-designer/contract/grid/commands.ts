@@ -122,6 +122,13 @@ export function dependencies(
 
 export function validateGrid(grid: GridLayout) {
   const idx = new Coordinates(grid);
+  if (grid.printArea) {
+    const a = grid.printArea;
+    for (const id of [a.firstRow, a.lastRow])
+      if (!grid.rows.some((r) => r.id === id)) throw new GridError('REF');
+    for (const id of [a.firstColumn, a.lastColumn])
+      if (!grid.columns.some((c) => c.id === id)) throw new GridError('REF');
+  }
   mergeSlots(grid, idx);
   validateFrames(grid, idx);
   for (const field of grid.imprint?.fields ?? []) idx.point(field.cell);
@@ -130,15 +137,16 @@ export function validateGrid(grid: GridLayout) {
   let budget = 250000;
   function visit(cell: Cell) {
     if (done.has(cell.id)) return;
-    const p = idx.point(cell.id);
+    const owner = idx.owner(cell.id);
+    const p = owner.point(cell.id);
     if (active.has(cell.id)) throw new GridError('CYCLE', 0, address(p));
     if (active.size >= 255) throw new GridError('LIMIT');
     active.add(cell.id);
     for (const side of ['left', 'top'] as const) {
       const parent = cell.scope[side];
       if (parent.mode !== 'explicit') continue;
-      const q = idx.point(parent.cell),
-        kind = idx.get(q)!.content;
+      const q = owner.point(parent.cell),
+        kind = owner.get(q)!.content;
       const ok =
         side === 'left'
           ? q.r === p.r && q.c < p.c && kind.kind === 'dimension' && kind.expand === 'down'
@@ -146,26 +154,32 @@ export function validateGrid(grid: GridLayout) {
             q.r < p.r &&
             ((kind.kind === 'dimension' && kind.expand === 'right') || kind.kind === 'axisMember');
       if (!ok) throw new GridError('PARENT', 0, address(p));
-      visit(idx.get(q)!);
+      visit(owner.get(q)!);
     }
     for (const rule of cell.rules ?? [])
       if (rule.expr)
         for (const id of dependencies(rule.expr, idx)) {
           if (--budget < 0) throw new GridError('LIMIT');
-          idx.point(id);
+          idx.owner(id);
         }
     const content = cell.content;
     if (content.kind === 'formula' || content.kind === 'window') {
       const refs = content.kind === 'window' ? [content.input] : dependencies(content.expr, idx);
       for (const id of refs) {
         if (--budget < 0) throw new GridError('LIMIT');
-        visit(idx.get(idx.point(id))!);
+        visit(idx.byId(id));
       }
     }
     active.delete(cell.id);
     done.add(cell.id);
   }
   for (const c of grid.cells) visit(c);
+  for (const tab of grid.tabs ?? []) {
+    const sheet = new Coordinates(tab.layout);
+    mergeSlots(tab.layout, sheet);
+    validateFrames(tab.layout, sheet);
+    for (const c of tab.layout.cells) visit(c);
+  }
   for (const b of grid.analytics?.bands ?? []) {
     idx.point(b.anchor);
     const first = grid.rows.findIndex((r) => r.id === b.firstRow),

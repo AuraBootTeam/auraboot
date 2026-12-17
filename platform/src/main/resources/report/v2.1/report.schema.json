@@ -2627,6 +2627,71 @@
         },
         "analytics": {
           "$ref": "#/$defs/GridAnalytics"
+        },
+        "sheet": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 31
+            },
+            "position": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 15
+            }
+          },
+          "required": [
+            "name",
+            "position"
+          ],
+          "additionalProperties": false
+        },
+        "tabs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 15,
+          "items": {
+            "type": "object",
+            "properties": {
+              "layout": {
+                "$ref": "#/$defs/GridLayout"
+              },
+              "page": {
+                "$ref": "#/$defs/Page"
+              }
+            },
+            "required": [
+              "layout",
+              "page"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "printArea": {
+          "type": "object",
+          "properties": {
+            "firstRow": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "lastRow": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "firstColumn": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "lastColumn": {
+              "$ref": "#/$defs/SymbolId"
+            }
+          },
+          "required": [
+            "firstRow",
+            "lastRow",
+            "firstColumn",
+            "lastColumn"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -3521,6 +3586,20 @@
             "arrows",
             "lights"
           ]
+        },
+        "domainId": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "cuts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DecimalText"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "absoluteCuts": {
+          "type": "boolean"
         }
       },
       "required": [

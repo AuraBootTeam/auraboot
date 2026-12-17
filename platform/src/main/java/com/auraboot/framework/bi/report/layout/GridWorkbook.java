@@ -40,7 +40,10 @@ public final class GridWorkbook {
         shape.setNoFill(false);
         var rgb = Color.decode(color);
         shape.setFillColor(rgb.getRed(), rgb.getGreen(), rgb.getBlue());
-        shape.setLineStyle(-1);
+        // POI emits an empty prstDash enum for setLineStyle(-1).
+        var props = shape.getCTShape().getSpPr();
+        if (props.isSetLn()) props.unsetLn();
+        props.addNewLn().addNewNoFill();
     }
 
     private static void marks(XSSFSheet sheet, int row, Box box, double w, double h) {
@@ -129,18 +132,23 @@ public final class GridWorkbook {
                 .createPicture(new XSSFClientAnchor(0, 0, 0, 0, 0, first, columns, after), image);
     }
 
-    public static byte[] render(Plan plan) throws IOException {
+    public static byte[] render(Plan bookPlan) throws IOException {
         try (var book = new XSSFWorkbook();
                 var bytes = new ByteArrayOutputStream()) {
             Map<Style, XSSFCellStyle> styles = new HashMap<>();
-            var pages = new ArrayList<>(plan.pages());
+            var pages = new ArrayList<>(bookPlan.pages());
+            var formulas = new WorkbookFormulas();
             for (int pageIndex = 0; pageIndex < pages.size(); pageIndex++) {
                 var page = pages.get(pageIndex);
-                var sheet =
-                        book.createSheet(
-                                pageIndex < plan.pages().size()
+                var plan = BookLayout.paper(bookPlan, page);
+                String label =
+                        page.frame() != null
+                                ? page.frame().name()
+                                : pageIndex < bookPlan.pages().size()
                                         ? "Page " + page.number()
-                                        : "Detail " + (pageIndex + 1));
+                                        : "Detail " + (pageIndex + 1);
+                if (page.frame() == null) while (book.getSheet(label) != null) label = "_" + label;
+                var sheet = book.createSheet(label);
                 sheet.setFitToPage(true);
                 var setup = sheet.getPrintSetup();
                 setup.setPaperSize(size(plan));
@@ -157,7 +165,7 @@ public final class GridWorkbook {
                 labels(sheet.getFooter(), page.footer());
                 if (plan.repeat() > 0) {
                     sheet.setRepeatingRows(new CellRangeAddress(0, plan.repeat() - 1, -1, -1));
-                    sheet.createFreezePane(0, plan.repeat());
+                    if (page.frame() == null) sheet.createFreezePane(0, plan.repeat());
                 }
                 for (int i = 0; i < page.widths().size(); i++)
                     sheet.setColumnWidth(
@@ -166,6 +174,8 @@ public final class GridWorkbook {
                                     Math.min(
                                             255 * 256,
                                             Math.ceil(page.widths().get(i) * 96 / 25.4 / 7 * 256)));
+                if (page.frame() != null)
+                    sheet.createFreezePane(page.frame().frozenColumns(), page.frame().frozenRows());
                 int i = 0;
                 for (var line : page.lines()) {
                     if (line.png() != null)
@@ -198,12 +208,30 @@ public final class GridWorkbook {
                         cell.setCellStyle(styles.computeIfAbsent(key, k -> style(book, k)));
                         if (ink.numeric()) {
                             var exact = new BigDecimal(box.raw());
-                            if (exact.precision() <= 15
-                                    && Double.isFinite(exact.doubleValue())
-                                    && BigDecimal.valueOf(exact.doubleValue()).compareTo(exact)
-                                            == 0) cell.setCellValue(exact.doubleValue());
+                            // Preserve a computed percentage as a number when Excel will display
+                            // the same rounded result. Keep the exact-value guard for source data.
+                            boolean percent =
+                                    page.frame() != null
+                                            && page.frame().formulas().containsKey(box.id())
+                                            && ink.format() != null
+                                            && ink.format().endsWith("%")
+                                            && Double.isFinite(exact.doubleValue())
+                                            && Math.abs(exact.doubleValue()) < 1E13
+                                            && new java.text.DecimalFormat(ink.format())
+                                                    .format(exact)
+                                                    .equals(
+                                                            new java.text.DecimalFormat(
+                                                                            ink.format())
+                                                                    .format(exact.doubleValue()));
+                            if (percent
+                                    || exact.precision() <= 15
+                                            && Double.isFinite(exact.doubleValue())
+                                            && BigDecimal.valueOf(exact.doubleValue())
+                                                            .compareTo(exact)
+                                                    == 0) cell.setCellValue(exact.doubleValue());
                             else cell.setCellValue(box.raw());
                         } else if (box.raw() != null) cell.setCellValue(ink.text());
+                        if (page.frame() != null) formulas.register(page.frame(), box, cell);
                         if (box.colspan() > 1 || box.rowspan() > 1)
                             sheet.addMergedRegionUnsafe(
                                     new CellRangeAddress(
@@ -232,6 +260,7 @@ public final class GridWorkbook {
                 }
                 book.setPrintArea(pageIndex, 0, page.widths().size() - 1, 0, Math.max(0, i - 1));
             }
+            formulas.write();
             book.write(bytes);
             return bytes.toByteArray();
         }

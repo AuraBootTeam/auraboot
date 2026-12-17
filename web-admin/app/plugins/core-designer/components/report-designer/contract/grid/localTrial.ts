@@ -7,7 +7,13 @@ export type LocalValue =
   | { kind: 'number'; value: string | null }
   | { kind: 'source' }
   | { kind: 'error'; code: string; origin: string };
-type Memo = { expr: CellExpr; policy: string; inputs: string[]; result: LocalValue };
+type Memo = {
+  members: string;
+  expr: CellExpr;
+  policy: string;
+  inputs: string[];
+  result: LocalValue;
+};
 export type Snapshot = {
   values: Map<string, LocalValue>;
   memo: Map<string, Memo>;
@@ -105,7 +111,7 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
     if (known) return known;
     if (active.has(id)) throw new GridError('CYCLE', 0, id);
     if (active.size >= 255 || --budget < 0) throw new GridError('LIMIT', 0, id);
-    const cell = idx.get(idx.point(id))!;
+    const cell = idx.byId(id);
     const n = cell.content;
     if (n.kind === 'number') return { kind: 'number', value: n.value };
     if (n.kind !== 'formula') return { kind: 'source' };
@@ -113,6 +119,23 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
     let answer: LocalValue;
     try {
       const prior = previous?.memo.get(id);
+      const groups: string[][] = [];
+      function collect(expr: CellExpr) {
+        if (expr.kind === 'reduce' && expr.over.kind === 'range') {
+          const members = idx.range(expr.over.start.cell, expr.over.end.cell).map((c) => c.id);
+          if ((budget -= members.length) < 0) throw new GridError('LIMIT');
+          groups.push(members);
+        } else if (expr.kind === 'binary') {
+          collect(expr.left);
+          collect(expr.right);
+        } else if (expr.kind === 'if') {
+          collect(expr.condition);
+          collect(expr.then);
+          collect(expr.else);
+        } else if (expr.kind === 'abs' || expr.kind === 'round') collect(expr.value);
+      }
+      collect(n.expr);
+      const members = JSON.stringify(groups);
       const inputs: string[] = [];
       const read = (ref: string) => {
         if (--budget < 0) throw new GridError('LIMIT');
@@ -133,7 +156,7 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
           const current = calculate(ref);
           return old?.kind === 'number' && current.kind === 'number' && old.value === current.value;
         }) &&
-        !hasRange(n.expr)
+        prior.members === members
       ) {
         result.reused++;
         answer = prior.result;
@@ -142,7 +165,7 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
         result.evaluated++;
         const v = number(evaluate(n.expr, read));
         answer = { kind: 'number', value: v?.toFixed() ?? null };
-        result.memo.set(id, { expr: n.expr, policy, inputs, result: answer });
+        result.memo.set(id, { members, expr: n.expr, policy, inputs, result: answer });
       }
     } catch (e) {
       if (!(e instanceof GridError)) throw e;
@@ -156,10 +179,13 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
     result.values.set(id, answer);
     return answer;
   }
-  for (const c of doc.layout.cells)
+  for (const id of idx.owners.keys()) {
+    const c = idx.byId(id);
     if (c.content.kind === 'number')
       result.values.set(c.id, { kind: 'number', value: c.content.value });
-  for (const c of doc.layout.cells)
+  }
+  for (const id of idx.owners.keys()) {
+    const c = idx.byId(id);
     if (c.content.kind === 'formula') {
       try {
         calculate(c.id);
@@ -168,20 +194,6 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
         result.values.set(c.id, { kind: 'error', code: e.code, origin: c.id });
       }
     }
-  return result;
-}
-function hasRange(expr: CellExpr): boolean {
-  switch (expr.kind) {
-    case 'reduce':
-      return expr.over.kind === 'range';
-    case 'if':
-      return hasRange(expr.condition) || hasRange(expr.then) || hasRange(expr.else);
-    case 'round':
-    case 'abs':
-      return hasRange(expr.value);
-    case 'binary':
-      return hasRange(expr.left) || hasRange(expr.right);
-    default:
-      return false;
   }
+  return result;
 }

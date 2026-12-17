@@ -35,7 +35,7 @@ function tokenize(source: string) {
   if (source.length > 4096) throw new GridError('LIMIT', 4096);
   const tokens: Token[] = [];
   const pattern =
-    /\s+|@[A-Za-z][A-Za-z0-9_]*|\$?[A-Za-z]+\$?[0-9]+|[A-Za-z]+|[0-9]+(?:\.[0-9]+)?|<>|<=|>=|[-+*/=<>:,()]/gy;
+    /\s+|(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!\$?[a-zA-Z]+\$?[0-9]+|@[A-Za-z][A-Za-z0-9_]*|\$?[A-Za-z]+\$?[0-9]+|[A-Za-z]+|[0-9]+(?:\.[0-9]+)?|<>|<=|>=|[-+*/=<>:,()]/guy;
   let i = 0;
   while (i < source.length) {
     const token = pattern.exec(source)?.[0];
@@ -78,9 +78,9 @@ export function parseFormula(source: string, symbols: Coordinates | string[], co
     if (depth > 48 || ++count > 256) throw new GridError('LIMIT', at);
     return { expr, test, depth };
   }
-  function cell(tok: Token) {
+  function cell(tok: Token, prefix = '') {
     if (!(symbols instanceof Coordinates)) throw new GridError('METRIC_ONLY', tok.at);
-    const ref = symbols.ref(tok.value, tok.at);
+    const ref = symbols.ref(prefix + tok.value, tok.at);
     references.push({ at: tok.at, length: tok.value.length, id: ref.cell });
     return ref;
   }
@@ -125,10 +125,15 @@ export function parseFormula(source: string, symbols: Coordinates | string[], co
     take('(');
     const op = reductions.find((name) => name.toUpperCase() === value);
     if (op) {
-      const start = cell(take());
+      const startToken = take();
+      const start = cell(startToken);
       if (peek().value === ':') {
         take(':');
-        const end = cell(take());
+        const next = take();
+        const prefix = startToken.value.slice(0, startToken.value.lastIndexOf('!') + 1);
+        const end = cell(next, next.value.includes('!') ? '' : prefix);
+        if (symbols instanceof Coordinates && symbols.owner(start.cell) !== symbols.owner(end.cell))
+          throw new GridError('REF', at);
         take(')');
         return node({ kind: 'reduce', op, over: { kind: 'range', start, end } }, at);
       }
@@ -206,7 +211,7 @@ export function formulaText(expr: Expr, grid?: Coordinates) {
         const range =
           over.kind === 'cell'
             ? grid.display(over)
-            : grid.display(over.start) + ':' + grid.display(over.end);
+            : grid.display(over.start) + ':' + grid.owner(over.end.cell).display(over.end);
         return n.op.toUpperCase() + '(' + range + ')';
       }
     }

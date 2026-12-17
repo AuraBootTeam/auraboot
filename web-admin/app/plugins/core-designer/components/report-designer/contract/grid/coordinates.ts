@@ -42,7 +42,11 @@ export class Coordinates {
   private readonly width: number;
   private readonly height: number;
 
+  readonly name: string;
+  readonly sheets = new Map<string, Coordinates>();
+  readonly owners = new Map<string, Coordinates>();
   constructor(grid: GridLayout) {
+    this.name = grid.sheet?.name ?? 'Sheet1';
     this.width = grid.columns.length;
     this.height = grid.rows.length;
     const rows = new Map(grid.rows.map((t, i) => [t.id, i]));
@@ -52,11 +56,35 @@ export class Coordinates {
         c = columns.get(cell.column);
       if (r === undefined || c === undefined || this.positions.has(cell.id) || this.get({ r, c }))
         throw new GridError('SLOT');
+      this.owners.set(cell.id, this);
       this.positions.set(cell.id, { r, c });
       this.entries.set(r * this.width + c, cell);
     }
+    this.sheets.set(this.name.toUpperCase(), this);
+    for (const tab of grid.tabs ?? []) {
+      if (tab.layout.tabs) throw new GridError('SHEET_NAME');
+      const sheet = new Coordinates(tab.layout);
+      if (this.sheets.has(sheet.name.toUpperCase())) throw new GridError('REF');
+      this.sheets.set(sheet.name.toUpperCase(), sheet);
+      for (const id of sheet.positions.keys()) {
+        if (this.owners.has(id)) throw new GridError('SLOT');
+        this.owners.set(id, sheet);
+      }
+    }
   }
-
+  owner(id: string) {
+    const owner = this.owners.get(id);
+    if (!owner) throw new GridError('REF', 0, id);
+    return owner;
+  }
+  byId(id: string) {
+    const o = this.owner(id);
+    return o.get(o.point(id))!;
+  }
+  label(id: string) {
+    const o = this.owner(id);
+    return (o === this ? '' : o.name + '!') + address(o.point(id));
+  }
   point(id: string) {
     const p = this.positions.get(id);
     if (!p) throw new GridError('REF', 0, id);
@@ -69,6 +97,14 @@ export class Coordinates {
     return this.contains(p) ? this.entries.get(p.r * this.width + p.c) : undefined;
   }
   ref(token: string, at: number): CellRef {
+    const bang = token.lastIndexOf('!');
+    if (bang >= 0) {
+      const owner = this.sheets.get(
+        token.slice(0, bang).replace(/^'|'$/g, '').replaceAll("''", "'").toUpperCase(),
+      );
+      if (!owner) throw new GridError('REF', at, token);
+      return owner.ref(token.slice(bang + 1), at + bang + 1);
+    }
     const parts = /^(\$?)([A-Z]{1,3})(\$?)([1-9][0-9]{0,4})$/.exec(token);
     if (!parts) throw new GridError('ADDRESS', at, token);
     const c = [...parts[2]].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0) - 1;
@@ -83,19 +119,27 @@ export class Coordinates {
     };
   }
   display(ref: CellRef) {
-    return address(this.point(ref.cell), ref);
+    const owner = this.owner(ref.cell);
+    return (
+      (owner === this ? '' : "'" + owner.name.replaceAll("'", "''") + "'!") +
+      address(owner.point(ref.cell), ref)
+    );
   }
   shift(ref: CellRef, by: Point): CellRef {
-    const { r, c } = this.point(ref.cell);
+    const owner = this.owner(ref.cell);
+    const { r, c } = owner.point(ref.cell);
     const target = {
       r: r + (ref.rowMode === 'relative' ? by.r : 0),
       c: c + (ref.columnMode === 'relative' ? by.c : 0),
     };
-    const cell = this.get(target);
-    if (!cell) throw new GridError(this.contains(target) ? 'EMPTY' : 'BOUNDS', 0, address(target));
+    const cell = owner.get(target);
+    if (!cell) throw new GridError(owner.contains(target) ? 'EMPTY' : 'BOUNDS', 0, address(target));
     return { ...ref, cell: cell.id };
   }
-  range(first: string, last: string) {
+  range(first: string, last: string): Cell[] {
+    const owner = this.owner(first);
+    if (owner !== this.owner(last)) throw new GridError('REF');
+    if (owner !== this) return owner.range(first, last);
     const { top, bottom, left, right } = rectangle(this.point(first), this.point(last));
     const out: Cell[] = [];
     if ((bottom - top + 1) * (right - left + 1) > 250000) throw new GridError('RANGE_LIMIT');

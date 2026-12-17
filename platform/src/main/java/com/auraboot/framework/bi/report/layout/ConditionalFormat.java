@@ -35,15 +35,22 @@ public final class ConditionalFormat {
 
     ConditionalFormat(JsonNode doc, List<Cell> instances) {
         for (var s : doc.path("styles")) styles.put(s.path("id").asText(), s);
-        var ids = new HashSet<String>();
-        for (var c : doc.at("/layout/cells"))
-            for (var rule : c.path("rules")) if (rule.has("visual")) ids.add(c.path("id").asText());
-        if (!ids.isEmpty())
-            for (var v : instances)
-                if (ids.contains(v.id())) {
-                    var n = number(v.value());
-                    if (n != null) domains.merge(v.id(), new Domain(n, n), Domain::add);
-                }
+        var groups = new HashMap<String, Set<String>>();
+        for (var c : doc.at("/layout/cells")) {
+            String id = c.path("id").asText();
+            for (var rule : c.path("rules"))
+                if (rule.has("visual"))
+                    groups.computeIfAbsent(id, key -> new HashSet<>())
+                            .add(rule.path("domainId").asText(id));
+        }
+        if (!groups.isEmpty())
+            for (var v : instances) {
+                var keys = groups.get(v.id());
+                if (keys == null) continue;
+                var n = number(v.value());
+                if (n != null)
+                    for (String key : keys) domains.merge(key, new Domain(n, n), Domain::add);
+            }
     }
 
     private static BigDecimal number(String raw) {
@@ -114,7 +121,8 @@ public final class ConditionalFormat {
                                 ? new Domain(
                                         new BigDecimal(r.path("minimum").asText()),
                                         new BigDecimal(r.path("maximum").asText()))
-                                : domains.getOrDefault(v.id(), new Domain(n, n));
+                                : domains.getOrDefault(
+                                        r.path("domainId").asText(v.id()), new Domain(n, n));
                 boolean scale = "scale".equals(r.path("visual").asText());
                 String low = r.path("low").asText(scale ? "#FCE0DC" : "#DC524A"),
                         mid = r.path("mid").asText("#FFE8A3"),
@@ -142,6 +150,23 @@ public final class ConditionalFormat {
                     case "icons" -> {
                         if (icon == null) {
                             int level = pos < 1d / 3 ? 0 : pos < 2d / 3 ? 1 : 2;
+                            if (r.has("cuts")) {
+                                var value =
+                                        r.path("absoluteCuts").asBoolean()
+                                                ? n
+                                                : BigDecimal.valueOf(pos * 100);
+                                level =
+                                        value.compareTo(new BigDecimal(r.at("/cuts/0").asText()))
+                                                        < 0
+                                                ? 0
+                                                : value.compareTo(
+                                                                        new BigDecimal(
+                                                                                r.at("/cuts/1")
+                                                                                        .asText()))
+                                                                < 0
+                                                        ? 1
+                                                        : 2;
+                            }
                             icon =
                                     "lights".equals(r.path("icons").asText())
                                             ? "light"
@@ -163,9 +188,23 @@ public final class ConditionalFormat {
     // Re-index both axes and the surviving portion of merged cells before measurement.
     static int compact(GridTracks t, JsonNode grid, int repeat) {
         require(repeat <= t.rows.size(), "REPEAT_HEADER");
-        if (!grid.findValues("hide").isEmpty()) {
+        if (grid.has("printArea") || !grid.findValues("hide").isEmpty()) {
             var rows = new BitSet();
             var cols = new BitSet();
+            if (grid.has("printArea")) {
+                var area = grid.path("printArea");
+                int top = index(grid.path("rows"), area, "firstRow"),
+                        bottom = index(grid.path("rows"), area, "lastRow");
+                int left = index(grid.path("columns"), area, "firstColumn"),
+                        right = index(grid.path("columns"), area, "lastColumn");
+                require(top <= bottom && left <= right, "PRINT_AREA");
+                for (int i = 0; i < t.rows.size(); i++)
+                    if (t.rows.get(i).source() < top || t.rows.get(i).source() > bottom)
+                        rows.set(i);
+                for (int x = 0; x < t.columns.size(); x++)
+                    if (t.columns.get(x).source() < left || t.columns.get(x).source() > right)
+                        cols.set(x);
+            }
             var all = new ArrayList<List<GridTracks.Positioned>>();
             for (int y = 0; y < t.rows.size(); y++) {
                 var line = t.resolve(y);
@@ -219,6 +258,12 @@ public final class ConditionalFormat {
             return ys[repeat];
         }
         return repeat;
+    }
+
+    private static int index(JsonNode nodes, JsonNode area, String key) {
+        for (int i = 0; i < nodes.size(); i++)
+            if (nodes.get(i).path("id").equals(area.path(key))) return i;
+        throw new IllegalArgumentException("PRINT_AREA");
     }
 
     private static int[] offsets(BitSet hidden, int size) {

@@ -1006,3 +1006,164 @@ test('CF03 imported regional report recalculates colors, signs and shares after 
   await expect(east).toHaveCSS('background-color', 'rgb(252, 224, 220)');
   await sheet.screenshot({ path: test.info().outputPath('after.png') });
 });
+
+test('WB01 import XLSX, rebind across sheets and print a sealed two-format report', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  const book = page.getByTestId('workbook');
+  await book
+    .getByLabel(/Excel 工作簿文件|Excel workbook file/)
+    .setInputFiles('tests/e2e/designer/fixtures/quarterly.xlsx');
+  const review = book.getByTestId('excel-review');
+  await expect(review).toContainText('15');
+  await book.screenshot({ path: test.info().outputPath('review.png') });
+  await book.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
+  const tab = (name: string) => book.getByRole('tab', { name, exact: true }).click();
+  await expect(slot(page, 'B3')).toContainText('1824');
+  await expect(slot(page, 'A1')).toHaveAttribute('colspan', '4');
+  await tab('华东 明细');
+  await enter(page, 'B3', '425');
+  await book.getByRole('button', { name: /重命名|Rename sheet/ }).click();
+  await book.getByLabel(/工作表名称|Sheet name/).fill('订单 明细');
+  await book.getByRole('button', { name: /确认操作|Confirm action/ }).click();
+  await tab('经营汇总');
+  await expect(slot(page, 'B3')).toContainText('1924');
+  await slot(page, 'B3').click();
+  await expect(page.getByLabel(/公式栏|Formula bar/)).toHaveValue(/订单 明细/);
+  await page
+    .getByTestId('grid-editor')
+    .screenshot({ path: test.info().outputPath('designer.png') });
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').first().click({ timeout: 35000 });
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  await panel.getByLabel(/连续|Continuous/).check();
+  const sheets = panel.getByTestId('paper-sheet');
+  await expect(sheets).toHaveCount(2);
+  await expect(sheets.first()).toContainText('1,924.00');
+  await expect(sheets.last()).toContainText('141.7%');
+  await expect(sheets.last().locator('[data-bar]')).toHaveCount(6);
+  await expect(sheets.last().locator('[data-icon]')).toHaveCount(6);
+  await expect(sheets.last().locator('[data-icon="up"]')).toHaveCount(2);
+  await expect(sheets.last().locator('[data-icon="down"]')).toHaveCount(2);
+  await expect(sheets.last().locator('[data-icon="flat"]')).toHaveCount(2);
+  await expect(sheets.first()).not.toContainText('Outside print area');
+  await expect(sheets.first().getByRole('button').filter({ hasText: '-65' })).toHaveCSS(
+    'background-color',
+    'rgb(252, 224, 220)',
+  );
+  for (const [i, s] of [sheets.first(), sheets.last()].entries())
+    await s.screenshot({ path: test.info().outputPath('sheet' + i + '.png') });
+  const { execFileSync } = await import('node:child_process');
+  for (const format of ['pdf', 'xlsx']) {
+    const download = page.waitForEvent('download');
+    await panel
+      .getByRole('button', {
+        name: format === 'pdf' ? /下载 PDF|Download PDF/ : /下载 Excel|Download Excel/,
+      })
+      .click();
+    const f = test.info().outputPath('report.' + format);
+    await (await download).saveAs(f);
+    if (format === 'pdf') {
+      const txt = execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' });
+      expect(txt).toContain('1,924.00');
+      expect(txt).toContain('141.7%');
+      const sizes = execFileSync('pdfinfo', ['-f', '1', '-l', '2', f], { encoding: 'utf8' });
+      expect(sizes).toMatch(/1 size:\s+595.* x 841/);
+      expect(sizes).toMatch(/2 size:\s+841.* x 595/);
+    } else {
+      const x = await import('xlsx');
+      const wb = x.read(readFileSync(f), { type: 'buffer', cellStyles: true });
+      expect(wb.SheetNames).toEqual(['经营汇总', '订单 明细']);
+      const ws = wb.Sheets['经营汇总'];
+      expect(ws.B3.v).toBe(1924);
+      expect(ws.B3.f).toContain('订单 明细');
+      expect(ws['!merges']?.[0].e.c).toBe(3);
+      expect(ws.A1.s.fgColor.rgb).toBe('183858');
+      expect(ws.A7).toBeUndefined();
+      const xml = execFileSync('unzip', ['-p', f, 'xl/worksheets/sheet1.xml'], {
+        encoding: 'utf8',
+      });
+      expect(xml).toContain('ySplit="2.0"');
+      expect(wb.Sheets['订单 明细'].B3.v).toBe(425);
+      const details = wb.Sheets['订单 明细'];
+      expect(details.D3.v).toBeCloseTo(425 / 300, 12);
+      expect(details.D3.f).toContain('B3/C3');
+      expect(
+        Object.values(wb.Sheets)
+          .flatMap((sheet) => Object.values(sheet))
+          .filter((c) => c.f),
+      ).toHaveLength(15);
+      const drawing = execFileSync('unzip', ['-p', f, 'xl/drawings/drawing1.xml'], {
+        encoding: 'utf8',
+      });
+      expect(drawing).not.toContain('prstDash val=""');
+      expect(drawing).toContain('noFill');
+    }
+  }
+  const run = page.getByTestId('report-runtime');
+  await run.locator('summary').click();
+  await run.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  const sealed = run.getByTestId('sealed-preview');
+  await expect(sealed).toContainText('1,924.00', { timeout: 15000 });
+  await sealed.getByRole('button', { name: /向后翻页|Next/ }).click();
+  await expect(sealed).toContainText('141.7%');
+});
+
+test('WB02 create, copy, order, delete and protect cross-sheet references', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  const book = page.getByTestId('workbook');
+  async function manage(op: RegExp, name?: string) {
+    await book.getByRole('button', { name: op }).click();
+    if (name) await book.getByLabel(/工作表名称|Sheet name/).fill(name);
+    await book.getByRole('button', { name: /确认操作|Confirm action/ }).click();
+  }
+  await enter(page, 'A1', '25');
+  await book.getByRole('button', { name: /将选区设为打印区域|Set print area/ }).click();
+  await book.getByRole('button', { name: /清除打印区域|Clear print area/ }).click();
+  await manage(/新增工作表|Add sheet/, 'Summary');
+  await enter(page, 'A1', '=Sheet1!A1*4');
+  await expect(slot(page, 'A1')).toContainText('100');
+  await manage(/复制工作表|Duplicate sheet/, 'Copy');
+  await expect(slot(page, 'A1')).toContainText('100');
+  await book.getByRole('button', { name: /左移工作表|Move sheet left/ }).click();
+  await expect(book.getByRole('tab')).toHaveText(['Sheet1', 'Copy', 'Summary']);
+  await manage(/删除工作表|Delete sheet/);
+  await book.getByRole('tab', { name: 'Sheet1' }).click();
+  await manage(/删除工作表|Delete sheet/);
+  await expect(book.getByRole('tab')).toHaveCount(2);
+  await expect(
+    page.getByText(/操作会删除现有引用|Would remove an existing reference/),
+  ).toBeVisible();
+});
+
+test('WB03 reject unsupported Excel formulas without altering the draft', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', 'Keep my draft');
+  const x = await import('xlsx');
+  const wb = x.utils.book_new(),
+    ws = x.utils.aoa_to_sheet([[123]]);
+  ws.A1.f = 'UNSUPPORTED(1)';
+  x.utils.book_append_sheet(wb, ws, 'Forecast');
+  const book = page.getByTestId('workbook');
+  await book.getByLabel(/Excel 工作簿文件|Excel workbook file/).setInputFiles({
+    name: 'unsupported.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: x.write(wb, { type: 'buffer', bookType: 'xlsx' }),
+  });
+  await expect(book.getByRole('alert')).toContainText('Forecast!A1');
+  await expect(slot(page, 'A1')).toContainText('Keep my draft');
+  await expect(book.getByTestId('excel-review')).toHaveCount(0);
+});

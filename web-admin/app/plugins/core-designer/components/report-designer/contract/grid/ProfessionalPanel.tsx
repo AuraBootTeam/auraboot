@@ -519,7 +519,7 @@ function FormulaHelp({ idx, p, value, insert, lock }: Props) {
       status = parsed.references.some((r) => r.id === idx.get(p)?.id)
         ? t('请避免引用当前格', 'Avoid self reference')
         : t('语法通过 · 引用 ', 'Parsed · References ') +
-          parsed.references.map((r) => address(idx.point(r.id))).join(', ');
+          parsed.references.map((r) => idx.label(r.id)).join(', ');
     } catch {
       status = t(
         '公式未完成，请检查括号、参数和引用。',

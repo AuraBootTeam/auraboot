@@ -630,6 +630,20 @@ export type GridLayout = {
   imprint?: Imprint;
   regions?: Array<GridRegion>;
   analytics?: GridAnalytics;
+  sheet?: {
+    name: string;
+    position: number;
+  };
+  tabs?: Array<{
+    layout: GridLayout;
+    page: Page;
+  }>;
+  printArea?: {
+    firstRow: SymbolId;
+    lastRow: SymbolId;
+    firstColumn: SymbolId;
+    lastColumn: SymbolId;
+  };
 };
 
 export type Policy = {
@@ -828,4 +842,7 @@ export type CellRule = {
   minimum?: DecimalText;
   maximum?: DecimalText;
   icons?: 'arrows' | 'lights';
+  domainId?: SymbolId;
+  cuts?: Array<DecimalText>;
+  absoluteCuts?: boolean;
 };

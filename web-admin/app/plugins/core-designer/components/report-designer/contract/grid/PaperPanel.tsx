@@ -78,6 +78,7 @@ function Decorated({ ink }: { ink: Box['ink'] }) {
 }
 type Line = { png?: string; index: number; track: number; height: number; boxes: Box[] };
 type Segment = {
+  frame?: { name: string; paper: Plan };
   overlay?: string;
   number: number;
   segment: number;
@@ -180,6 +181,7 @@ export function Sheet({
   inspect?: (box: Box, line: number) => void;
 }) {
   const t = useLabel();
+  plan = page.frame?.paper ?? plan;
   if (plan.imprint)
     return (
       <article
@@ -669,7 +671,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
                   <ChevronLeft size={16} />
                 </button>
                 <strong className="tabular-nums">
-                  {index + 1} / {plan.pages.length}
+                  {current.frame?.name} {index + 1} / {plan.pages.length}
                 </strong>
                 <button
                   aria-label={t('下一页', 'Next page')}
@@ -700,7 +702,8 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
                   ))}
                 </select>
                 <span className="mr-auto text-xs text-slate-500">
-                  {plan.width} × {plan.height} mm · {(plan.scale * 100).toFixed(1)}%
+                  {(current.frame?.paper ?? plan).width} × {(current.frame?.paper ?? plan).height}{' '}
+                  mm · {((current.frame?.paper ?? plan).scale * 100).toFixed(1)}%
                 </span>
                 {canExport && doc.policy.formats.includes('pdf') && (
                   <>
@@ -725,13 +728,35 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
               {selected && (
                 <button
                   className="rounded bg-blue-50 px-3 py-2 text-left text-sm text-blue-800"
+                  disabled={idx.owner(selected.box.id) !== idx}
                   onClick={() => select(idx.point(selected.box.id))}
                 >
-                  {address({ r: selected.line, c: selected.box.x })} ←{' '}
-                  {address(idx.point(selected.box.id))} ·{' '}
-                  {[...selected.box.row, ...selected.box.column].join(' / ')} ·{' '}
+                  {address({ r: selected.line, c: selected.box.x })} ← {idx.label(selected.box.id)}{' '}
+                  · {[...selected.box.row, ...selected.box.column].join(' / ')} ·{' '}
                   {t('定位模板格', 'Locate template cell')}
                 </button>
+              )}
+              {plan.pages.some((p) => p.frame) && (
+                <nav
+                  aria-label={t('预览工作表', 'Preview sheets')}
+                  className="flex gap-2 overflow-x-auto"
+                >
+                  {plan.pages.map((p, i) => (
+                    <button
+                      type="button"
+                      key={p.number}
+                      className={buttonClass + (index === i ? ' font-bold text-blue-700' : '')}
+                      aria-current={index === i}
+                      onClick={() => {
+                        setIndex(i);
+                        pick(undefined);
+                        setContinuous(false);
+                      }}
+                    >
+                      {p.frame?.name}
+                    </button>
+                  ))}
+                </nav>
               )}
               <div className="max-h-[90vh] overflow-auto bg-slate-200 p-3">
                 <div className="mx-auto flex w-max flex-col gap-4" style={{ zoom: zoom / 100 }}>
@@ -757,7 +782,13 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
           key={stored.pid + stored.revision}
           input={{ ...stored, parameters: payload.trial.parameters, options: payload.options }}
           render={(plan: Plan) => (
-            <Sheet plan={plan} page={plan.pages[0]} inspect={(b) => select(idx.point(b.id))} />
+            <Sheet
+              plan={plan}
+              page={plan.pages[0]}
+              inspect={(b) => {
+                if (idx.owners.get(b.id) === idx) select(idx.point(b.id));
+              }}
+            />
           )}
         />
       )}

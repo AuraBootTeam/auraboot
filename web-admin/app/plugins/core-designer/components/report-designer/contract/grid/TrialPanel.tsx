@@ -119,7 +119,11 @@ function TraceView({
                 <strong className="tabular-nums">{output}</strong>
               </button>
               {sub.kind === 'cell' && (
-                <button className="text-blue-700" onClick={() => select(idx.point(sub.cell))}>
+                <button
+                  className="text-blue-700"
+                  disabled={idx.owners.get(sub.cell) !== idx}
+                  onClick={() => select(idx.point(sub.cell))}
+                >
                   {t('定位', 'Locate')}
                 </button>
               )}

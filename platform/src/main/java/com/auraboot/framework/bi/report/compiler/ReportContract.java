@@ -119,10 +119,15 @@ final class ReportContract {
                         ptr);
             }
         }
-        var layout = d.path("layout");
-        if (layout.has("cells"))
-            new GridBindings(d.path("datasets"), layout, fields, params, metrics).validate();
-        else {
+        var layout = WorkbookGrid.flatten(d).path("layout");
+        if (layout.has("cells")) {
+            var all = index(layout.path("cells"), "/layout/cells").keySet();
+            index(layout.path("rows"), "/layout/rows");
+            index(layout.path("columns"), "/layout/columns");
+            for (var tab : WorkbookGrid.ordered(d))
+                new GridBindings(d.path("datasets"), tab.path("layout"), fields, params, metrics)
+                        .validate(all);
+        } else {
             i = 0;
             for (var b : layout.path("blocks")) {
                 String ptr = "/layout/blocks/" + i++;

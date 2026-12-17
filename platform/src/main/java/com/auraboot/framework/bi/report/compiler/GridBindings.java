@@ -70,7 +70,25 @@ final class GridBindings {
         return bands.stream().filter(b -> first(b) <= r && last(b) >= r).toList();
     }
 
+    private Set<String> workbook;
+
     void validate() {
+        validate(cells.keySet());
+    }
+
+    void validate(Set<String> all) {
+        workbook = all;
+        if (grid.has("printArea")) {
+            var a = grid.path("printArea");
+            int y = rows.indexOf(str(a, "firstRow")), x = columns.indexOf(str(a, "firstColumn"));
+            require(
+                    y >= 0
+                            && x >= 0
+                            && rows.indexOf(str(a, "lastRow")) >= y
+                            && columns.indexOf(str(a, "lastColumn")) >= x,
+                    "PRINT_AREA",
+                    "/layout/printArea");
+        }
         int i = 0;
         for (var r : relations.values()) {
             String ptr = "/layout/analytics/relations/" + i++;
@@ -212,7 +230,7 @@ final class GridBindings {
                         ref -> {
                             if (ref.has("cell"))
                                 require(
-                                        cells.containsKey(str(ref, "cell")),
+                                        workbook.contains(str(ref, "cell")),
                                         "RULE_REFERENCE",
                                         path);
                         });

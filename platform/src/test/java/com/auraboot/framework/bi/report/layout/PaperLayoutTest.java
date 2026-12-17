@@ -174,4 +174,16 @@ class PaperLayoutTest {
         ((ObjectNode) fields.get(1)).put("cell", "missing");
         assertThrows(BusinessException.class, () -> Imprint.resolve(doc, 210, 297, sheet));
     }
+
+    @Test
+    void preservesSheetNamesAndNumbersContinuationPages() {
+        var reserved = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        reserved.addAll(List.of("Orders", "Orders (3)"));
+        assertEquals("Orders", BookLayout.pageName("Orders", 1, reserved));
+        assertEquals("Orders (2)", BookLayout.pageName("Orders", 2, reserved));
+        assertEquals("Orders (4)", BookLayout.pageName("Orders", 3, reserved));
+        assertEquals(
+                "A".repeat(26) + " (2)",
+                BookLayout.pageName("A".repeat(26) + "📄XYZ", 2, reserved));
+    }
 }

@@ -211,7 +211,9 @@ select jsonb_build_array(
                 default -> throw new Problem(422, "SOURCE");
             }
         }
-        for (var cell : doc.at("/layout/cells"))
+        for (var cell :
+                com.auraboot.framework.bi.report.compiler.WorkbookGrid.flatten(doc)
+                        .at("/layout/cells"))
             if (cell.at("/content/kind").asText().equals("subreport"))
                 codes.computeIfAbsent("child", k -> new ArrayList<>())
                         .add(cell.at("/content/reportCode").asText());
@@ -230,7 +232,10 @@ select jsonb_build_array(
                                 actor().tenantId(),
                                 code);
                 require(docs.size() == 1, 409, "CHILD_REVISION");
-                for (var nested : parse(docs.getFirst(), JsonNode.class).at("/layout/cells"))
+                for (var nested :
+                        com.auraboot.framework.bi.report.compiler.WorkbookGrid.flatten(
+                                        parse(docs.getFirst(), JsonNode.class))
+                                .at("/layout/cells"))
                     if (nested.at("/content/kind").asText().equals("subreport"))
                         refs.add(nested.at("/content/reportCode").asText());
             }

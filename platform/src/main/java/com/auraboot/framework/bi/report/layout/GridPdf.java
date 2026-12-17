@@ -13,7 +13,7 @@ import java.util.*;
 
 /** Draw only measured boxes. The renderer never repaginates. */
 public final class GridPdf {
-    private final Plan plan;
+    private Plan plan;
     private final PDType0Font normal, bold;
 
     private GridPdf(PDDocument doc, Plan plan) throws IOException {
@@ -254,7 +254,10 @@ public final class GridPdf {
         try (var doc = new PDDocument();
                 var bytes = new ByteArrayOutputStream()) {
             var renderer = new GridPdf(doc, plan);
-            for (var page : plan.pages()) renderer.draw(doc, page);
+            for (var page : plan.pages()) {
+                renderer.plan = BookLayout.paper(plan, page);
+                renderer.draw(doc, page);
+            }
             doc.save(bytes);
             return bytes.toByteArray();
         }

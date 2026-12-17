@@ -1,3 +1,5 @@
+import { BookTabs } from './BookTabs';
+import { view } from './workbook';
 import { SheetTools } from './SheetTools';
 import { frames, inside } from './regions';
 import { paint, extendArea, type Brush } from './sheet';
@@ -39,8 +41,10 @@ type Props = {
 };
 const origin = { r: 0, c: 0 };
 
-export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }: Props) {
+export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId, code }: Props) {
   const t = useLabel();
+  const [position, setPosition] = useState<number>();
+  const doc = useMemo(() => view(source, position), [source, position]);
   const grid = doc.layout;
   const idx = useMemo(() => new Coordinates(grid), [grid]);
   const merges = useMemo(() => new Map(grid.merges.map((m) => [m.anchor, m])), [grid]);
@@ -113,6 +117,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
       if (doc !== next) {
         history([...past.slice(-79), doc]);
         redoStack([]);
+        setPosition(undefined);
         onEdit(next);
         if (next.layout.rows !== grid.rows || next.layout.columns !== grid.columns)
           single(selection(nextPosition(next)));
@@ -138,6 +143,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
     single(selection(nextPosition(target)));
     setBrush(undefined);
     reset();
+    setPosition(undefined);
     onEdit(target);
   }
   function caption(c?: Cell): string {
@@ -264,6 +270,10 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
     if (focusId && grid.cells.some((c) => c.id === focusId)) single(selection(idx.point(focusId)));
   }, [focusId, idx, grid]);
   const errors: Record<string, string> = {
+    SHEET_NAME: t(
+      '工作表名称无效或重复，最多 31 个字符',
+      'Invalid or duplicate sheet name (31 characters maximum)',
+    ),
     REGION: t(
       '区域边界无效。请避开重复表头、重复带和其他区域，父格与合并格不得跨区。多行分栏需独占所在行，最多 32 行。',
       'Invalid region. Avoid headers, bands, overlap and crossing parents or merges. Multi-row lanes need exclusive rows (up to 32).',
@@ -295,6 +305,26 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
       className="min-w-0 overflow-hidden rounded-xl border bg-white"
       data-testid="grid-editor"
     >
+      <BookTabs
+        range={range}
+        doc={doc}
+        editing={editing}
+        insert={insert}
+        activate={(i) => {
+          reset();
+          setBrush(undefined);
+          single(selection(origin));
+          setPosition(i);
+        }}
+        apply={(make) => {
+          const ok = run((d) => Object.assign(d, make()));
+          if (ok) {
+            single(selection(origin));
+            setBrush(undefined);
+          }
+          return ok;
+        }}
+      />
       <fieldset disabled={editing}>
         <DataModel
           doc={doc}
@@ -492,7 +522,7 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
               {output.code === 'DIV_ZERO'
                 ? t('分母为零', 'Zero denominator')
                 : t('计算错误', 'Calculation error')}{' '}
-              · {address(idx.point(output.origin))}
+              · {idx.label(output.origin)}
             </span>
           )}
           <span className="ml-auto text-xs">

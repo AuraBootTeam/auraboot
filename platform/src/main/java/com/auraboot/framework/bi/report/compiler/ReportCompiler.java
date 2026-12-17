@@ -151,7 +151,8 @@ public final class ReportCompiler {
         return new ReportCompiler().build(d);
     }
 
-    private Plan build(JsonNode d) {
+    private Plan build(JsonNode source) {
+        var d = WorkbookGrid.flatten(source);
         var l = d.path("layout");
         var a = l.path("analytics");
         var mode = str(l, "kind");
@@ -272,7 +273,7 @@ public final class ReportCompiler {
         var done = new HashSet<String>();
         var path = new LinkedHashSet<String>();
         for (String id : graph.keySet()) sort(id, ordered, done, path);
-        return new Plan("1.0", str(d, "version"), mode, hash(d), List.copyOf(ordered));
+        return new Plan("1.0", str(d, "version"), mode, hash(source), List.copyOf(ordered));
     }
 
     private void sort(String id, List<Step> out, Set<String> done, Set<String> path) {
