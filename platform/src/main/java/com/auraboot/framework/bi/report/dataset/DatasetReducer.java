@@ -90,7 +90,9 @@ final class DatasetReducer {
     private final Map<String, Map<List<Object>, Bucket>> index = new LinkedHashMap<>();
     private final Map<String, JsonNode> relations = new LinkedHashMap<>();
     private final Map<String, Set<List<Object>>> grains = new HashMap<>();
-    private final List<JsonNode> cells = new ArrayList<>();
+    private final Map<String, ReportFormula> formulas = new LinkedHashMap<>();
+    private final Map<String, String> references = new LinkedHashMap<>();
+    private final Map<String, ReportFormula> detailFormulas = new LinkedHashMap<>();
     private final String master;
     private final List<String> keys;
     private final int maxGroups;
@@ -98,15 +100,18 @@ final class DatasetReducer {
     DatasetReducer(ReportCompiler.Plan plan, int maxGroups) {
         this.maxGroups = maxGroups;
         master = plan.steps().getLast().spec().at("/layout/dataset").asText();
+        var policy = plan.steps().getLast().spec().path("policy");
         var join = new ArrayList<String>();
         for (var step : plan.steps()) {
             var n = step.spec();
             switch (step.op()) {
                 case READ -> metrics.put(n.path("id").asText(), new ArrayList<>());
                 case MEASURE -> {
-                    check(
-                            !"derived".equals(n.path("kind").asText()),
-                            "DERIVED_MEASURE_REQUIRES_FORMULA");
+                    if ("derived".equals(n.path("kind").asText())) {
+                        formulas.put(
+                                n.path("id").asText(), new ReportFormula(n.path("expr"), policy));
+                        break;
+                    }
                     metrics.get(n.path("dataset").asText()).add(n);
                 }
                 case GROUP -> {
@@ -116,7 +121,15 @@ final class DatasetReducer {
                     if (join.isEmpty()) join.addAll(tuple);
                     check(join.equals(tuple), "INCOMPATIBLE_GRAINS");
                 }
-                case CELL -> cells.add(n);
+                case CELL -> {
+                    var content = n.path("content");
+                    var id = n.path("id").asText();
+                    if ("detailAggregate".equals(content.path("kind").asText()))
+                        references.put(id, content.path("measure").asText());
+                    if ("formula".equals(content.path("kind").asText())
+                            && direct(content.path("expr")))
+                        detailFormulas.put(id, new ReportFormula(content.path("expr"), policy));
+                }
                 default -> {}
             }
         }
@@ -182,46 +195,46 @@ final class DatasetReducer {
         totals.get(id).add(row);
     }
 
-    private void derived(Map<String, BigDecimal> values) {
-        // Only relative subtraction of two additive detail totals is distributive here.
-        var refs = new HashMap<String, String>();
-        for (var c : cells) {
-            var n = c.path("content");
-            if ("detailAggregate".equals(n.path("kind").asText())) {
-                var measure = n.path("measure").asText();
-                if (metrics.values().stream()
-                        .flatMap(Collection::stream)
-                        .anyMatch(
-                                m ->
-                                        measure.equals(m.path("id").asText())
-                                                && "sum".equals(m.path("op").asText())))
-                    refs.put(c.path("id").asText(), measure);
-            }
-            if (!"formula".equals(n.path("kind").asText())) continue;
-            var expr = n.path("expr");
-            if (!"sub".equals(expr.path("op").asText())) continue;
-            var a = expr.path("left");
-            var b = expr.path("right");
-            if (!relative(a) || !relative(b)) continue;
-            String left = refs.get(a.path("cell").asText()),
-                    right = refs.get(b.path("cell").asText());
-            if (left == null || right == null) continue;
-            var x = values.get(left);
-            var y = values.get(right);
-            values.put(
-                    "cell/" + c.path("id").asText(), x == null || y == null ? null : x.subtract(y));
-        }
+    Map<String, BigDecimal> level(String id, List<String> fields, List<Object> key, Bucket bucket) {
+        var total = totals.get(id);
+        if (fields.isEmpty()) return total.finish();
+        if (total.exact == null) return bucket.finish();
+        if (fields.equals(subtotalKeys(id))) return index.get(id).get(key).finish();
+        // Do not fold scalar AVG, distinct counts or ratios across unsupported partitions.
+        check(bucket.rows == 1, "METRIC_GRAIN");
+        return bucket.finish();
     }
 
-    private boolean relative(JsonNode node) {
-        return "relative".equals(node.path("rowMode").asText())
-                && "relative".equals(node.path("columnMode").asText());
+    private boolean direct(JsonNode n) {
+        if (n.has("cell"))
+            return references.containsKey(n.path("cell").asText())
+                    || detailFormulas.containsKey(n.path("cell").asText());
+        if (n.has("over")) return false;
+        for (var child : n) if (!direct(child)) return false;
+        return true;
+    }
+
+    void calculate(Map<String, BigDecimal> values, boolean details) {
+        var scope =
+                new ReportFormula.Scope() {
+                    public BigDecimal measure(String id) {
+                        return values.get(id);
+                    }
+
+                    public List<BigDecimal> resolve(JsonNode selection) {
+                        String id = selection.path("cell").asText();
+                        return Collections.singletonList(
+                                values.get(references.getOrDefault(id, "cell/" + id)));
+                    }
+                };
+        formulas.forEach((id, f) -> values.put(id, f.evaluate(scope)));
+        if (details) detailFormulas.forEach((id, f) -> values.put("cell/" + id, f.evaluate(scope)));
     }
 
     Result finish() {
         var result = new LinkedHashMap<String, BigDecimal>();
         totals.values().forEach(t -> result.putAll(t.finish()));
-        derived(result);
+        calculate(result, true);
         var groups = new ArrayList<Group>();
         if (!keys.isEmpty())
             index.get(master)
@@ -244,7 +257,7 @@ final class DatasetReducer {
                                                                     ? BigDecimal.ZERO
                                                                     : null);
                                         });
-                                derived(row);
+                                calculate(row, true);
                                 groups.add(new Group(key, row));
                             });
         return new Result(result, groups);

@@ -1,3 +1,5 @@
+import { MatrixPreview, type Instance } from './MatrixPreview';
+import { CalendarPreview, type CalendarGrid } from './CalendarPreview';
 import { useState } from 'react';
 import { useSmartText } from '~/utils/i18n';
 import { request } from '../services/reportDesignerService';
@@ -5,6 +7,8 @@ import type { ReportDocument } from './report';
 
 type Result = {
   revision: number;
+  calendar?: CalendarGrid;
+  instances?: Instance[];
   sources: { id: string; strategy: string; rows: number }[];
   totals: Record<string, number | null>;
   groups: { key: string[]; values: Record<string, number | null> }[];
@@ -173,6 +177,10 @@ export function DatasetPreview({ pid, doc }: { pid: string; doc: ReportDocument 
               </tfoot>
             </table>
           </div>
+          {data.calendar && <CalendarPreview doc={doc} grid={data.calendar} />}
+          {data.instances && !data.calendar?.months.length && (
+            <MatrixPreview doc={doc} instances={data.instances} />
+          )}
         </>
       )}
     </section>

@@ -37,7 +37,9 @@ public class DatasetEngine {
             int revision,
             List<Source> sources,
             Map<String, BigDecimal> totals,
-            List<Row> groups) {}
+            List<Row> groups,
+            ReportCalendar.Grid calendar,
+            List<ReportInstances.Cell> instances) {}
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public Preview preview(String pid, Map<String, JsonNode> supplied) {
@@ -66,6 +68,8 @@ public class DatasetEngine {
                         DatasetReader.ROW_CAP,
                         doc.at("/execution/maxStored").asInt(DatasetReader.ROW_CAP));
         var reducer = new DatasetReducer(plan, Math.min(budget, DatasetReader.GROUP_CAP));
+        var calendar = new ReportCalendar(plan, params, reducer);
+        var instances = new ReportInstances(plan, reducer, params);
         var reads =
                 plan.steps().stream()
                         .filter(s -> s.op() == ReportCompiler.Op.READ)
@@ -89,17 +93,42 @@ public class DatasetEngine {
                             params,
                             reducer,
                             (int) Math.min(budget, cells / width),
-                            row -> reducer.accept(id, grain, row));
+                            row -> {
+                                reducer.accept(id, grain, row);
+                                calendar.accept(id, row, false);
+                                instances.add(id, row);
+                            });
             budget -= Math.toIntExact(proof.scanned());
             cells -= proof.scanned() * width;
+            var history = calendar.history(id, params);
+            if (!history.isEmpty()) {
+                var isolated = new DatasetReducer(plan, DatasetReader.GROUP_CAP);
+                var prior =
+                        reader.read(
+                                ds,
+                                isolated.measures(id),
+                                history,
+                                isolated,
+                                (int) Math.min(budget, cells / width),
+                                row -> {
+                                    isolated.accept(id, grain, row);
+                                    calendar.accept(id, row, true);
+                                });
+                check(Objects.equals(proof.resource(), prior.resource()), "HISTORY_REVISION");
+                budget -= Math.toIntExact(prior.scanned());
+                cells -= prior.scanned() * width;
+            }
             sources.add(new Source(id, proof.strategy(), proof.scanned(), proof.resource()));
         }
         var result = reducer.finish();
+        var grid = calendar.finish();
         return new Preview(
                 binding.digest(),
                 report.getVersion(),
                 sources,
                 result.totals(),
-                result.groups().stream().map(g -> new Row(g.key(), g.values())).toList());
+                result.groups().stream().map(g -> new Row(g.key(), g.values())).toList(),
+                grid,
+                instances.finish(result, grid));
     }
 }

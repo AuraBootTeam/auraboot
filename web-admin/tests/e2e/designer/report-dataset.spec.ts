@@ -23,7 +23,7 @@ const save = (request: APIRequestContext, code: string, dsl: unknown) =>
   post(request, '/api/report-definitions', { code, title: code, dsl });
 const preview = (pid: string) => '/api/report-definitions/' + pid + '/datasets/preview';
 
-async function seed(request: APIRequestContext) {
+async function seed(request: APIRequestContext, visibleOwner: APIRequestContext = request) {
   const key = id(),
     child = id();
   const doc = load('reconciliation.cellgrid');
@@ -31,16 +31,20 @@ async function seed(request: APIRequestContext) {
     const ds = doc.datasets.find((d: { id: string }) => d.id === source);
     ds.source.queryCode = key + source;
     for (const [region, seller, ref, value] of facts[source]) {
-      await post(request, '/api/dynamic/e2et_order/create', {
-        e2et_order_title: key + source,
-        e2et_order_remark: region,
-        e2et_order_desc: seller,
-        e2et_order_amount: value,
-        e2et_order_type: 'normal',
-        e2et_order_urgent: false,
-        e2et_order_status: 'draft',
-        e2et_order_date: source === 'sales' ? ref + '-01' : '2026-10-01',
-      });
+      await post(
+        String(ref).startsWith('2025-') ? request : visibleOwner,
+        '/api/dynamic/e2et_order/create',
+        {
+          e2et_order_title: key + source,
+          e2et_order_remark: region,
+          e2et_order_desc: seller,
+          e2et_order_amount: value,
+          e2et_order_type: 'normal',
+          e2et_order_urgent: false,
+          e2et_order_status: 'draft',
+          e2et_order_date: source === 'sales' ? ref + '-01' : '2026-10-01',
+        },
+      );
     }
     const columns = [
       'e2et_order_remark',
@@ -107,6 +111,23 @@ test('R06 three scoped named queries join at seller grain without fan-out', asyn
   await page.goto('/report-designer/' + pid);
   await page.getByRole('button', { name: /预览数据|Preview data/ }).click();
   await expect(page.getByTestId('report-dataset')).toContainText('328');
+  expect(result.calendar.months).toEqual(['2026-09', '2026-10', '2026-11']);
+  const first = result.calendar.rows.find((row: { key: string[] }) => row.key[1] === 'S01');
+  expect(first.values).toEqual(['102', '103', '120']);
+  expect(first.windows).toMatchObject({
+    yoy: ['0.2'],
+    running: ['325'],
+    position: ['1'],
+    priorVisible: ['103'],
+  });
+  const second = result.calendar.rows.find((row: { key: string[] }) => row.key[1] === 'S02');
+  expect(second.values).toEqual(['80', null, '120']);
+  expect(second.windows).toMatchObject({ mom: [null], yoy: [null], priorVisible: ['80'] });
+  const calendar = page.getByTestId('report-calendar');
+  const seller = calendar.getByRole('row').filter({ hasText: 'S01' });
+  await expect(seller).toContainText('16.50%');
+  await expect(seller).toContainText('20.00%');
+  await expect(calendar).not.toContainText('2025-11');
   await page.screenshot({ path: test.info().outputPath('reconciliation.png') });
   const panel = page.getByTestId('report-dataset');
   await panel.getByRole('combobox').selectOption('R2');
@@ -737,3 +758,108 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
       await manager.context.close();
     }
   });
+
+test('R07 budget matrix expands parent keys and recalculates ratios after aggregation', async ({
+  request,
+  page,
+}) => {
+  const code = id();
+  for (const [region, seller, month, amount] of [
+    ['R1', 'A', '09', 60],
+    ['R1', 'A', '10', 80],
+    ['R1', 'B', '09', 30],
+    ['R2', 'A', '10', 50],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: seller,
+      e2et_order_date: '2026-' + month + '-01',
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  const doc = load('budget.cellgrid'),
+    ds = doc.datasets[0];
+  ds.source = { kind: 'namedQuery', queryCode: code, args: [] };
+  const columns = [
+    'e2et_order_remark',
+    'e2et_order_remark',
+    'e2et_order_desc',
+    'e2et_order_desc',
+    'e2et_order_date',
+    'e2et_order_amount',
+    'planned',
+    'cost',
+    'orders',
+  ];
+  await post(request, '/api/meta/named-queries', {
+    code,
+    title: code,
+    status: 'published',
+    resourceCode: 'e2et_order',
+    actionCode: 'read',
+    fromSql:
+      "SELECT pid,e2et_order_remark,e2et_order_desc,e2et_order_date,e2et_order_amount,100 AS planned,10 AS cost,1 AS orders FROM mt_e2et_order WHERE e2et_order_title='" +
+      code +
+      "'",
+    fields: ds.fields.map((f: { id: string; type: string }, i: number) => ({
+      fieldCode: f.id,
+      columnExpr: columns[i],
+      dataType: ['decimal', 'integer'].includes(f.type) ? 'number' : f.type,
+      sortable: true,
+      operators: ['eq'],
+    })),
+  });
+  const { pid } = await save(request, id(), doc);
+  const result = await post(request, preview(pid), {});
+  expect(result.totals).toMatchObject({ actual: 220, budget: 400, margin: 180, rate: 0.55 });
+  const values = (id: string) =>
+    result.instances
+      .filter((c: { id: string }) => c.id === id)
+      .map((c: { value: string | null }) => c.value);
+  expect(values('sellerTotal')).toEqual(['140', '30', '50']);
+  expect(values('sellerRate')).toEqual(['0.7', '0.3', '0.5']);
+  expect(values('monthTotal')).toEqual(['90', '130']);
+  expect(values('sales')).toEqual(['60', '80', '30', null, null, '50']);
+  expect(values('allRate')).toEqual(['0.55']);
+  await page.goto('/report-designer/' + pid);
+  await page.getByRole('button', { name: /预览数据|Preview data/ }).click();
+  await expect(page.getByTestId('report-dataset').locator('tfoot')).toContainText('220');
+  const matrix = page.getByTestId('instance-matrix');
+  await expect(matrix.getByRole('row').filter({ hasText: 'R1 / A' })).toContainText('140');
+  await expect(matrix.getByRole('row').filter({ hasText: 'R2 / A' })).toContainText('50');
+  await expect(matrix.getByRole('row').last()).toContainText('55.0%');
+  await matrix.scrollIntoViewIfNeeded();
+  await matrix.screenshot({ path: test.info().outputPath('budget-matrix.png') });
+});
+
+test('R07 self scope cannot use another owner’s prior year even for matching seller keys', async ({
+  browser,
+  page,
+  request,
+}) => {
+  const seller = await actor(
+    page,
+    browser,
+    ['model.e2et_order.create', 'model.e2et_order.read', 'e2et.order.read', 'e2et.order.manage'],
+    'self',
+  );
+  try {
+    const { doc } = await seed(request, seller.page.request);
+    const { pid } = await save(request, id(), doc);
+    const manager = await post(request, preview(pid), {});
+    expect(manager.calendar.rows[0].windows.yoy).toEqual(['0.2']);
+    const result = await post(seller.page.request, preview(pid), {});
+    expect(result.totals.amount).toBe(1008);
+    const s01 = result.calendar.rows.find((r: { key: string[] }) => r.key[1] === 'S01');
+    expect(s01.values).toEqual(['102', '103', '120']);
+    expect(s01.windows.yoy).toEqual([null]);
+    expect(s01.windows.running).toEqual(['325']);
+    expect(JSON.stringify(result.instances)).not.toContain('2025-11');
+  } finally {
+    await seller.context.close();
+  }
+});
