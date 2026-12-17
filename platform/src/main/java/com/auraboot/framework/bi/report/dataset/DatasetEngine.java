@@ -26,6 +26,7 @@ import java.util.*;
 public class DatasetEngine {
     private final ReportStorageService storage;
     private final DatasetReader reader;
+    private final ReportBatchCatalog batches;
     private final ObjectMapper json;
 
     public record Source(String id, String strategy, long rows, String resource) {}
@@ -47,6 +48,7 @@ public class DatasetEngine {
         var binding = definition.binding();
         var doc = definition.doc();
         var plan = binding.plan();
+        var batch = batches.open(doc);
         var params = parameters(doc.path("parameters"), supplied);
         int budget =
                 Math.min(
@@ -77,6 +79,7 @@ public class DatasetEngine {
                             reducer.measures(id),
                             params,
                             reducer,
+                            batch,
                             (int) Math.min(budget, cells / width),
                             row -> {
                                 reducer.accept(id, grain, row);
@@ -94,6 +97,7 @@ public class DatasetEngine {
                                 isolated.measures(id),
                                 history,
                                 isolated,
+                                batch,
                                 (int) Math.min(budget, cells / width),
                                 row -> {
                                     isolated.accept(id, grain, row);
@@ -105,6 +109,7 @@ public class DatasetEngine {
             }
             sources.add(new Source(id, proof.strategy(), proof.scanned(), proof.resource()));
         }
+        if (batch != null) batch.valid();
         var result = reducer.finish();
         var grid = calendar.finish();
         return new Preview(

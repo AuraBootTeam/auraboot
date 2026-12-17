@@ -138,7 +138,9 @@ export function DatasetPreview({ pid, doc }: { pid: string; doc: ReportDocument 
                   ? t({ zh: '源端分组', en: 'Source groups' })
                   : s.strategy === 'SEMANTIC_GROUP'
                     ? t({ zh: '语义指标', en: 'Semantic metrics' })
-                    : t({ zh: '明细', en: 'Details' })}
+                    : s.strategy === 'SEALED_BATCH'
+                      ? t({ zh: '封存批次', en: 'Sealed batch' })
+                      : t({ zh: '明细', en: 'Details' })}
               </span>
             ))}
           </div>

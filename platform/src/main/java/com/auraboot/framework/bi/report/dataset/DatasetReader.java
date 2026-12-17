@@ -27,6 +27,7 @@ import java.util.function.IntFunction;
 @RequiredArgsConstructor
 public class DatasetReader {
     private final NamedQueryService named;
+    private final ReportBatchCatalog catalogBatches;
     private final MetaModelService models;
     private final DynamicDataService dynamic;
     private final PermissionEvaluator permissions;
@@ -45,6 +46,7 @@ public class DatasetReader {
             List<JsonNode> measures,
             Map<String, Object> params,
             DatasetReducer reducer,
+            ReportBatchCatalog.Batch batch,
             int budget,
             Consumer<Map<String, Object>> sink) {
         boolean detail = reducer.detail(ds.path("id").asText());
@@ -53,6 +55,7 @@ public class DatasetReader {
         var fields = names(ds.path("fields"), "id");
         var conditions = filters(ds, params);
         check(!grain.isEmpty() && fields.size() <= 128, "DATASET_SHAPE");
+        var proof = batch == null ? null : catalogBatches.proof();
         Consumer<Map<String, Object>> projected =
                 raw -> {
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -63,6 +66,7 @@ public class DatasetReader {
                         check(v != null || f.path("nullable").asBoolean(), "NULL_FIELD");
                         row.put(id, typed(v, f.path("type").asText()));
                     }
+                    if (proof != null) proof.accept(row);
                     if (conditions.stream().allMatch(c -> c.accepts(row))) sink.accept(row);
                 };
         String kind = source.path("kind").asText();
@@ -108,8 +112,10 @@ public class DatasetReader {
                             projected);
             return new Read("MODEL_PAGE", count, String.valueOf(metadata.getVersion()));
         }
-        check("namedQuery".equals(kind), "SNAPSHOT_DOMAIN");
-        String code = source.path("queryCode").asText();
+        check(
+                "namedQuery".equals(kind) || ("dataset".equals(kind) && batch != null),
+                "SNAPSHOT_DOMAIN");
+        String code = source.path(batch == null ? "queryCode" : "code").asText();
         var def = named.describeExecution(code);
         var catalog = def.definition();
         check("published".equalsIgnoreCase(catalog.getStatus()), "QUERY_NOT_PUBLISHED");
@@ -135,7 +141,8 @@ public class DatasetReader {
                         .distinct()
                         .toList();
         boolean push =
-                !detail
+                batch == null
+                        && !detail
                         && !sums.isEmpty()
                         && sums.size() == measures.size()
                         && Collections.disjoint(grain, sums)
@@ -164,6 +171,10 @@ public class DatasetReader {
                         },
                         Math.min(push ? GROUP_CAP : ROW_CAP, budget),
                         projected);
+        if (batch != null) {
+            proof.finish(batch.partitions().get(code), catalog);
+            return new Read("SEALED_BATCH", count, batch.version());
+        }
         return new Read(push ? "SOURCE_GROUP" : "NAMED_PAGE", count, def.fingerprint());
     }
 

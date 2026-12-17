@@ -1030,3 +1030,182 @@ if (process.env.REPORT_EXPORT_TEST === '1')
     expect((await response.json()).data).toBeFalsy();
     expect((await request.delete(url)).ok()).toBe(true);
   });
+
+// The offline publisher runs only in an isolated integration deployment. The server
+// has the test public key, never the signing key. Only synthetic records are signed.
+if (process.env.REPORT_BATCH_SIGNER && process.env.REPORT_BATCH_DIRECTORY)
+  test('R06 signed staging batch must match all three source revisions, watermarks and authorized rows', async ({
+    request,
+  }) => {
+    const { sign, createHash } = await import('node:crypto');
+    const { writeFileSync, unlinkSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const key = readFileSync(process.env.REPORT_BATCH_SIGNER!);
+    const me = (await (await request.get('/api/auth/me')).json()).data;
+    const tenant = String(me.user.tenantId);
+    expect(tenant).toMatch(/^\d+$/);
+    const version = id(),
+      child = id();
+    const manifest = {
+      tenant,
+      version,
+      issuedAt: Date.now() - 5000,
+      expiresAt: Date.now() + 120000,
+      partitions: {} as Record<
+        string,
+        {
+          origin: string;
+          queryPid: string;
+          revision: number;
+          low: number;
+          high: number;
+          rows: number;
+          sha256: string;
+        }
+      >,
+    };
+    const doc = load('reconciliation.cellgrid');
+    for (const ds of doc.datasets) {
+      const code = id(),
+        sale = ds.id === 'sales',
+        amount = ds.id === 'receipts' ? 20 : 100;
+      const record = await post(request, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: code,
+        e2et_order_remark: 'R1',
+        e2et_order_desc: 'A',
+        e2et_order_date: '2026-11-01',
+        e2et_order_amount: amount,
+        e2et_order_type: 'normal',
+        e2et_order_status: 'draft',
+        e2et_order_urgent: false,
+      });
+      const fields = [
+        'e2et_order_remark',
+        'e2et_order_desc',
+        sale ? 'e2et_order_date' : 'pid',
+        'e2et_order_amount',
+      ];
+      const query = await post(request, '/api/meta/named-queries', {
+        code,
+        title: code,
+        status: 'published',
+        resourceCode: 'e2et_order',
+        actionCode: 'read',
+        fromSql:
+          "SELECT pid,e2et_order_remark,e2et_order_desc,e2et_order_date,e2et_order_amount FROM mt_e2et_order WHERE e2et_order_title='" +
+          code +
+          "'",
+        fields: ds.fields.map((f: { id: string; type: string }, i: number) => ({
+          fieldCode: f.id,
+          columnExpr: fields[i],
+          dataType: f.type === 'decimal' ? 'number' : f.type,
+          sortable: true,
+          operators: ['eq'],
+        })),
+      });
+      const values = ['R1', 'A', sale ? '2026-11-01' : record.pid, String(amount)];
+      const row = Object.fromEntries(
+        ds.fields.map((f: { id: string }, i: number) => [f.id, values[i]]).sort(),
+      );
+      const sha256 = createHash('sha256')
+        .update(JSON.stringify(row) + '\n')
+        .digest('hex');
+      manifest.partitions[code] = {
+        origin: ds.id,
+        queryPid: query.pid,
+        revision: query.currentVersion ?? 0,
+        low: 1,
+        high: 1,
+        rows: 1,
+        sha256,
+      };
+      ds.source = { kind: 'dataset', code, version };
+    }
+    await save(request, child, load('orderList.block'));
+    doc.layout.cells.find((c: { id: string }) => c.id === 'orderDetail').content.reportCode = child;
+    const { pid } = await save(request, id(), doc);
+    const path = join(process.env.REPORT_BATCH_DIRECTORY!, version + '.json');
+    function publish(value: typeof manifest, corrupt = false) {
+      const payload = Buffer.from(JSON.stringify(value));
+      const signature = sign(null, payload, key);
+      if (corrupt) signature[0] ^= 1;
+      writeFileSync(
+        path,
+        JSON.stringify({
+          payload: payload.toString('base64'),
+          signature: signature.toString('base64'),
+        }),
+      );
+    }
+    async function denied(report: string, reason: string) {
+      const r = await request.post(preview(report), { data: {} });
+      expect(r.status()).toBe(400);
+      expect(await r.text()).toContain(reason);
+      expect((await r.json()).data).toBeNull();
+    }
+    publish(manifest);
+    try {
+      const result = await post(request, preview(pid), {});
+      expect(result.totals['cell/balance']).toBe(80);
+      expect(result.sources.map((s: { strategy: string }) => s.strategy)).toEqual(
+        Array(3).fill('SEALED_BATCH'),
+      );
+      const wrong = structuredClone(doc);
+      wrong.datasets[1].source.version = id();
+      await denied((await save(request, id(), wrong)).pid, 'BATCH_MIXED');
+      publish(manifest, true);
+      await denied(pid, 'BATCH_SIGNATURE');
+      publish({ ...manifest, expiresAt: Date.now() - 1 });
+      await denied(pid, 'BATCH_EXPIRED');
+      const part = Object.values(manifest.partitions)[0];
+      part.low = 2;
+      publish(manifest);
+      await denied(pid, 'BATCH_PARTITION');
+      part.low = 1;
+      part.revision++;
+      publish(manifest);
+      await denied(pid, 'BATCH_REVISION');
+      part.revision--;
+      part.sha256 = '0'.repeat(64);
+      publish(manifest);
+      await denied(pid, 'BATCH_DIGEST');
+    } finally {
+      unlinkSync(path);
+    }
+  });
+
+if (process.env.REPORT_VOLUME_TEST === '1')
+  test('R06 concurrent admissions keep million-row artifacts isolated', async ({ request }) => {
+    test.setTimeout(300000);
+    const start = Date.now();
+    const jobs = await Promise.all([0, 1, 2].map(() => exportFixture(request, 1000000)));
+    expect(new Set(jobs.map((j) => j.jobId)).size).toBe(3);
+    const times = await Promise.all(
+      jobs.map(async (job) => {
+        const url = '/api/report-detail-exports/' + job.jobId;
+        await expect
+          .poll(
+            async () => {
+              const s = await jobStatus(request, url);
+              if (s.state === 'FAILED') throw new Error('admission failed');
+              return s.state;
+            },
+            { timeout: 200000, intervals: [250, 500, 1000] },
+          )
+          .toBe('READY');
+        const status = await jobStatus(request, url);
+        expect(status.rows).toBe(1000000);
+        expect(status.parts).toBe(100);
+        return Date.now() - start;
+      }),
+    );
+    const metrics = {
+      concurrency: 3,
+      rows: 3000000,
+      readyMs: times,
+      throughput: Math.floor(3000000000 / Math.max(...times)),
+    };
+    console.log('REPORT_LOAD', JSON.stringify(metrics));
+    for (const job of jobs)
+      expect((await request.delete('/api/report-detail-exports/' + job.jobId)).ok()).toBe(true);
+  });
