@@ -57,15 +57,15 @@ export async function request<T>(url: string, options?: RequestInit): Promise<T>
   return result.data;
 }
 
-function fromReportDefinition(record: ReportDefinitionRecord): { dsl: ReportDsl; pid: string; code?: string } {
+function fromReportDefinition(record: ReportDefinitionRecord): { dsl: ReportDsl; pid: string; code?: string; version?: number } {
   if (!record.dsl) {
     throw new Error(`Report DSL not found for report-definition: ${record.pid}`);
   }
-  return { dsl: record.dsl, pid: record.pid, code: record.code };
+  return { dsl: record.dsl, pid: record.pid, code: record.code, version: record.version };
 }
 
 export const reportDesignerService = {
-  async loadByPageKey(pageKey: string): Promise<{ dsl: ReportDsl; pid: string; code?: string }> {
+  async loadByPageKey(pageKey: string): Promise<{ dsl: ReportDsl; pid: string; code?: string; version?: number }> {
     return fromReportDefinition(
       await request<ReportDefinitionRecord>(
         `${REPORT_DEFINITIONS_API}/by-code/${encodeURIComponent(pageKey)}`,
@@ -73,7 +73,7 @@ export const reportDesignerService = {
     );
   },
 
-  async loadByPid(pid: string): Promise<{ dsl: ReportDsl; pid: string; code?: string }> {
+  async loadByPid(pid: string): Promise<{ dsl: ReportDsl; pid: string; code?: string; version?: number }> {
     return fromReportDefinition(
       await request<ReportDefinitionRecord>(`${REPORT_DEFINITIONS_API}/${encodeURIComponent(pid)}`),
     );

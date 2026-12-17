@@ -1,0 +1,213 @@
+package com.auraboot.framework.bi.report.runtime;
+
+import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+
+@EnabledIfEnvironmentVariable(
+        named = "REPORT_RUNTIME_TEST_URL",
+        matches = "jdbc:postgresql://localhost:[0-9]+/rpt_[a-z0-9_]+")
+class RunLedgerPostgresTest {
+    private final String schema = "rt_" + UUID.randomUUID().toString().replace("-", "");
+    private final String url = System.getenv("REPORT_RUNTIME_TEST_URL");
+    private final UUID id = UUID.randomUUID();
+    private final Ticket key = new Ticket(1, id);
+    private JdbcTemplate db, admin;
+    private RuntimeWorker first, second;
+
+    @BeforeEach
+    void prepare() throws Exception {
+        admin = new JdbcTemplate(new DriverManagerDataSource(url));
+        admin.execute("create schema " + schema);
+        var ds = new DriverManagerDataSource(url + "?currentSchema=" + schema);
+        db = new JdbcTemplate(ds);
+        try (var input =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261217130000__report_runtime.sql")) {
+            db.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        db.update(
+                "insert into"
+                    + " ab_report_run(tenant_id,member_id,user_id,env_id,id,report_pid,revision,request_key,fingerprint,scope_hash,request_body,expires_at)"
+                    + " values(1,1,1,0,?,'test',1,'k','f','s','e',now()+interval '1 day')",
+                id);
+        db.update(
+                "insert into ab_report_job(tenant_id,id,run_id,format,request_key)"
+                        + " values(1,?,?,'pdf','base')",
+                id,
+                id);
+        first =
+                new RuntimeWorker(
+                        db,
+                        new TransactionTemplate(new DataSourceTransactionManager(ds)),
+                        null,
+                        null,
+                        null,
+                        null);
+        second =
+                new RuntimeWorker(
+                        db,
+                        new TransactionTemplate(new DataSourceTransactionManager(ds)),
+                        null,
+                        null,
+                        null,
+                        null);
+    }
+
+    @AfterEach
+    void cleanup() {
+        if (first != null) first.close();
+        if (second != null) second.close();
+        if (admin != null) admin.execute("drop schema if exists " + schema + " cascade");
+    }
+
+    @Test
+    void concurrentClaimsAndRecoveryFenceLatePublish() throws Exception {
+        var gate = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a =
+                    pool.submit(
+                            () -> {
+                                gate.await();
+                                return first.claim(key);
+                            });
+            var b =
+                    pool.submit(
+                            () -> {
+                                gate.await();
+                                return second.claim(key);
+                            });
+            var left = a.get(10, TimeUnit.SECONDS);
+            var right = b.get(10, TimeUnit.SECONDS);
+            assertTrue((left == null) ^ (right == null));
+            var old = left == null ? right : left;
+            assertEquals(1, old.fence());
+            assertNull(second.claim(new Ticket(2, id)));
+            db.update("update ab_report_job set lease_until=now()-interval '1 second'");
+            assertThrows(Problem.class, () -> first.publish(old, "late", "late", 1L));
+            var replacement = (left == null ? first : second).claim(key);
+            assertEquals(2, replacement.fence());
+            assertThrows(Problem.class, () -> first.publish(old, "late", "late", 1L));
+            second.publish(replacement, "sealed", "valid", 6L);
+            assertThrows(
+                    Problem.class, () -> second.publish(replacement, "duplicate", "duplicate", 1L));
+            assertEquals(
+                    "sealed",
+                    db.queryForObject("select artifact from ab_report_job", String.class));
+            assertEquals(
+                    List.of("LEASE_LOST", "SUCCEEDED"),
+                    db.queryForList(
+                            "select outcome from ab_report_attempt order by fence", String.class));
+        }
+    }
+
+    @Test
+    void cancelledAttemptCannotDeliver() {
+        var attempt = first.claim(key);
+        db.update("update ab_report_job set state='CANCELLED',finished_at=now()");
+        assertThrows(Problem.class, () -> first.publish(attempt, "late", "late", 1L));
+        assertNull(second.claim(key));
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "select count(*) from ab_report_job where artifact is not null or"
+                                + " delivered_at is not null",
+                        Integer.class));
+    }
+
+    @Test
+    void expiryBetweenRenderingAndCommitBlocksPublication() {
+        var attempt = first.claim(key);
+        db.update("update ab_report_run set expires_at=clock_timestamp()-interval '1 second'");
+        assertEquals(
+                410,
+                assertThrows(Problem.class, () -> first.publish(attempt, "late", "late", 1L))
+                        .status);
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "select count(*) from ab_report_job where artifact is not null",
+                        Integer.class));
+    }
+
+    @Test
+    void cancellationAfterSealingRemovesTheUnpublishedCheckpoint() {
+        var attempt = first.claim(key);
+        db.update(
+                "update ab_report_run set"
+                    + " checkpoint='staged',digest='unpublished',pages=2,sealed_at=now()");
+        var ledger = new RunLedger(db, null);
+        var actor =
+                new com.auraboot.framework.application.tenant.MetaContext.Snapshot(
+                        1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        com.auraboot.framework.application.tenant.MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    var tx =
+                            new TransactionTemplate(
+                                    new DataSourceTransactionManager(db.getDataSource()));
+                    tx.executeWithoutResult(
+                            s ->
+                                    assertEquals(
+                                            "CANCELLED",
+                                            ledger.cancel(id, attempt.fence()).state()));
+                    assertNull(ledger.status(id).digest());
+                });
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "select count(*) from ab_report_run where checkpoint is not null",
+                        Integer.class));
+    }
+
+    @Test
+    void replayOfAcknowledgedOccurrenceMovesCursorWithoutNewJob() {
+        var crypto = new com.auraboot.framework.common.crypto.FieldEncryptionService();
+        byte[] k = new byte[32];
+        new java.security.SecureRandom().nextBytes(k);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                crypto, "base64Key", Base64.getEncoder().encodeToString(k));
+        crypto.init();
+        var sec =
+                new RunSecurity(
+                        db, null, crypto, new com.fasterxml.jackson.databind.ObjectMapper());
+        var ledger = new RunLedger(db, sec);
+        var actor =
+                new com.auraboot.framework.application.tenant.MetaContext.Snapshot(
+                        1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        var input =
+                new Envelope(
+                        actor, new Command("test", 1, Map.of(), null), "pdf", Map.of(), "stamp");
+        var body = sec.protect(1, id, "schedule", sec.encode(input));
+        db.update(
+                "insert into"
+                    + " ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at)"
+                    + " values(1,1,1,0,?,'test','k','f',1,'s',?,'pdf','UTC','0 0 8 * *"
+                    + " *',now()-interval '1 day')",
+                id,
+                body);
+        db.update(
+                "update ab_report_job set subscription_id=?,scheduled_at=(select next_at from"
+                    + " ab_report_subscription),state='SUCCEEDED',finished_at=now(),delivered_at=now()",
+                id);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        tx.executeWithoutResult(s -> assertTrue(ledger.tick()));
+        assertFalse(ledger.tick());
+        assertEquals(1, db.queryForObject("select count(*) from ab_report_job", Integer.class));
+        assertTrue(
+                db.queryForObject(
+                        "select next_at>now() from ab_report_subscription", Boolean.class));
+    }
+}

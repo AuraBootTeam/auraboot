@@ -132,6 +132,7 @@ function TraceView({
 }
 
 export function TrialPanel({
+  stored,
   run,
   doc,
   code,
@@ -146,6 +147,7 @@ export function TrialPanel({
   idx: Coordinates;
   select: (q: Point) => void;
   disabled: boolean;
+  stored?: { pid: string; revision: number };
   run: (edit: Edit) => void;
 }) {
   const t = useLabel();
@@ -322,7 +324,7 @@ export function TrialPanel({
           )}
         </div>
       )}
-      <PaperPanel {...{ doc, code, params, idx, select, run, disabled }} />
+      <PaperPanel {...{ stored, doc, code, params, idx, select, run, disabled }} />
     </section>
   );
 }

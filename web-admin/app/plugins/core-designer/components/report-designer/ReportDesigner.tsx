@@ -95,7 +95,7 @@ const ReportDesignerInner: React.FC<ReportDesignerProps> = ({ reportId, initialT
         const result = await reportDesignerService.loadByPid(pid);
         if (revision !== loadRevisionRef.current) return;
         if (String(result.dsl.version) === '2.1.0') {
-          setDefinition({ pid, code: result.code, dsl: result.dsl as unknown as Definition['dsl'] });
+          setDefinition({ pid, version: result.version, code: result.code, dsl: result.dsl as unknown as Definition['dsl'] });
           setLoading(false);
           return;
         }

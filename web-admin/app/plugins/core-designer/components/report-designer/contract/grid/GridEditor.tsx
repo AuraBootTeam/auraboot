@@ -22,6 +22,7 @@ import { GridProperties, bindings } from './GridProperties';
 import { buttonClass, inputClass, useLabel } from './GridSetup';
 
 type Props = {
+  stored?: { pid: string; revision: number };
   doc: CellGridReport;
   busy: boolean;
   onDraft: (editing: boolean) => void;
@@ -31,7 +32,7 @@ type Props = {
 };
 const origin = { r: 0, c: 0 };
 
-export function GridEditor({ doc, busy, onDraft, onEdit, focusId, code }: Props) {
+export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }: Props) {
   const t = useLabel();
   const grid = doc.layout;
   const idx = useMemo(() => new Coordinates(grid), [grid]);
@@ -606,6 +607,7 @@ export function GridEditor({ doc, busy, onDraft, onEdit, focusId, code }: Props)
         </fieldset>
       </div>
       <TrialPanel
+        stored={stored}
         run={run}
         doc={doc}
         code={code}

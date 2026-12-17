@@ -8,7 +8,7 @@ import { useSmartText } from '~/utils/i18n';
 import { request } from '../services/reportDesignerService';
 import type { ReportDocument, ReportTemplate } from './report';
 
-export type Definition = { pid?: string; code?: string; dsl?: ReportDocument };
+export type Definition = { version?: number; pid?: string; code?: string; dsl?: ReportDocument };
 type Preview = {
   steps: number;
   edges: number;
@@ -55,6 +55,7 @@ export function ContractPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState('');
+  const [revision, setRevision] = useState(initial.version);
   const [saved, setSaved] = useState(Boolean(initial.pid));
   const [generation, remount] = useState(0);
   function edit(next: CellGridReport) {
@@ -104,13 +105,14 @@ export function ContractPanel({
     setBusy(true);
     setError('');
     try {
-      const result = await request<{ pid: string }>(
+      const result = await request<{ pid: string; version: number }>(
         initial.pid ? api + '/' + encodeURIComponent(initial.pid) : api,
         {
           method: initial.pid ? 'PUT' : 'POST',
           body: JSON.stringify({ code, title: doc.title, dsl: doc }),
         },
       );
+      setRevision(result.version);
       setSaved(true);
       onSave?.(result.pid);
     } catch {
@@ -306,6 +308,7 @@ export function ContractPanel({
         {manage && !doc && !busy && <GridSetup create={edit} />}
         {manage && doc?.layout.kind === 'cellGrid' && (
           <GridEditor
+            stored={initial.pid && revision && saved ? { pid: initial.pid, revision } : undefined}
             key={generation}
             doc={doc as CellGridReport}
             busy={busy}

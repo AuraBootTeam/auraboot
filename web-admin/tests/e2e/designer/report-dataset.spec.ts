@@ -1439,3 +1439,355 @@ test('R15 grow the monthly seller matrix and compare every instance with a clean
   await panel.screenshot({ path: test.info().outputPath('RPT-R15-N-boundary.png') });
   expect((await calculate(full)).preview.instances).toEqual(restricted.preview.instances);
 });
+
+if (process.env.REPORT_SNAPSHOT_TEST === '1')
+  test('RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox', async ({
+    page,
+    request,
+  }) => {
+    const { key, doc } = await seed(request, request, true);
+    const { pid, version } = await save(request, id(), doc);
+    const input = {
+      pid,
+      revision: version,
+      parameters: {},
+      options: { version: 1, sliceMm: 0, repeatColumns: 0, contribution: 'balance' },
+    };
+    const headers = { 'Idempotency-Key': id() };
+    const api = '/api/report-runs';
+    const run = async () => {
+      const res = await request.post(api, { headers, data: input, timeout: 15000 });
+      expect(res.ok(), (await res.text()).slice(0, 420)).toBeTruthy();
+      return (await res.json()).data;
+    };
+    const original = await run();
+    expect(original).toMatchObject({ state: 'SUCCEEDED', pages: 2 });
+    const again = await run();
+    expect(again.runId).toBe(original.runId);
+    const base = api + '/' + original.runId;
+    const first = await request.get(base + '/pages/1');
+    expect(first.ok(), (await first.text()).slice(0, 350)).toBeTruthy();
+    expect((await first.json()).data.pages[0].subtotal).toBe('313');
+    expect(
+      (await request.post(api, { headers, data: { ...input, revision: version + 1 } })).status(),
+    ).toBe(409);
+    await page.goto('/report-designer/' + pid);
+    const panel = page.getByTestId('report-runtime');
+    await panel.locator('summary').click({ timeout: 45000 });
+    const paper = page.getByTestId('paper-panel');
+    await paper.locator('summary').click();
+    await paper
+      .getByRole('combobox', { name: /页内合计|Page subtotal/ })
+      .selectOption({ label: 'M6' });
+    await paper.locator('summary').click();
+    const button = (name: RegExp) => panel.getByRole('button', { name });
+    await button(/运行并封存|Run and seal/).click();
+    const shown = panel.getByTestId('sealed-preview');
+    await expect(shown).toContainText('313', { timeout: 20000 });
+    await button(/向后翻页|Forward/).click();
+    await expect(shown).toContainText('328');
+    await shown.screenshot({ path: test.info().outputPath('sealed.png') });
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const writer = new Client(PG_CONN);
+    await writer.connect();
+    try {
+      const result = await writer.query(
+        'update mt_e2et_order set e2et_order_amount=110 where e2et_order_title=$1 and e2et_order_amount=100',
+        [key + 'receiptsP1'],
+      );
+      expect(result.rowCount).toBe(1);
+    } finally {
+      await writer.end();
+    }
+    for (const f of ['PDF', 'XLSX']) {
+      await button(new RegExp('(?:后台导出|Queue) ' + f)).click();
+    }
+    await expect(panel.locator('[data-job]')).toHaveCount(4);
+    await page.reload();
+    await panel.locator('summary').click({ timeout: 45000 });
+    const records = panel.getByTestId('run-history');
+    await expect(records.locator('a')).toHaveCount(2, { timeout: 30000 });
+    await records.screenshot({ path: test.info().outputPath('artifact.png') });
+    const download = async (pattern: RegExp, name: string) => {
+      const row = records.locator('[data-job]').filter({ hasText: pattern }).first();
+      const event = page.waitForEvent('download', { timeout: 15000 });
+      await row.locator('a').click({ timeout: 20000 });
+      const file = await event;
+      const path = test.info().outputPath(name);
+      await file.saveAs(path);
+      return path;
+    };
+    const pdf = async (pattern: RegExp, name: string) => {
+      const path = await download(pattern, name);
+      const { execFileSync } = await import('node:child_process');
+      return execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' })
+        .split('\f')
+        .filter((x) => x.trim());
+    };
+    const frozen = await pdf(/PDF/, 'sealed.pdf');
+    expect(frozen).toHaveLength(2);
+    expect(frozen[0]).toContain('313');
+    expect(frozen[1]).toContain('328');
+    const XLSX = await import('xlsx');
+    const book = XLSX.read(readFileSync(await download(/XLSX/, 'sealed.xlsx')), { type: 'buffer' });
+    expect(book.SheetNames).toHaveLength(2);
+    expect(book.Sheets[book.SheetNames[0]].O7).toMatchObject({ v: 75, t: 'n' });
+    await paper.locator('summary').click();
+    await paper
+      .getByRole('combobox', { name: /页内合计|Page subtotal/ })
+      .selectOption({ label: 'M6' });
+    await paper.locator('summary').click();
+    await button(/创建订阅|Subscribe/).click();
+    const schedule = panel.getByTestId('subscription').first();
+    await schedule.getByRole('button', { name: /暂停订阅|Pause subscription/ }).click();
+    await schedule.getByRole('button', { name: /恢复订阅|Resume subscription/ }).click();
+    await schedule.getByRole('button', { name: /暂停订阅|Pause subscription/ }).click();
+    page.once('dialog', (d) => d.accept());
+    await schedule.getByRole('button', { name: /取消订阅|Unsubscribe/ }).click();
+    await expect(panel.getByTestId('subscription')).toHaveCount(0);
+    await panel.getByLabel(/订阅频率|Frequency/).selectOption('once');
+    await button(/创建订阅|Subscribe/).click();
+    await expect(records).toContainText(/已送达|Delivered/, { timeout: 30000 });
+    await records.screenshot({ path: test.info().outputPath('inbox.png') });
+    const latest = await pdf(/收件箱|Inbox/, 'inbox.pdf');
+    expect(latest[0]).toContain('303');
+    expect(latest[1]).toContain('318');
+    const inbox = records.locator('[data-job]').filter({ hasText: /收件箱|Inbox/ });
+    await expect(inbox).toHaveCount(1);
+    await inbox.getByRole('button', { name: /执行详情|Run details/ }).click();
+    await expect(inbox.getByTestId('attempts')).toContainText(/成功|Completed/);
+    await inbox.screenshot({ path: test.info().outputPath('attempts.png') });
+    const href = await inbox.locator('a').getAttribute('href');
+    page.once('dialog', (d) => d.accept());
+    await inbox.getByRole('button', { name: /撤销结果|Revoke result/ }).click();
+    await expect(inbox).toContainText(/已撤销|Revoked/);
+    expect((await request.get(href!)).status()).toBe(410);
+    await records.screenshot({ path: test.info().outputPath('revoked.png') });
+  });
+
+if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+  test('RT05 running cancellation, stale fences, retention and metadata invalidation', async ({
+    request,
+  }) => {
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const writer = new Client(PG_CONN);
+    const { doc, key } = await seed(request, request, true);
+    const { pid, version } = await save(request, id(), doc);
+    const data = {
+      pid,
+      revision: version,
+      parameters: {},
+      options: { version: 1, sliceMm: 0, repeatColumns: 0, contribution: 'balance' },
+    };
+    const api = '/api/report-runs';
+    const start = async () => {
+      const res = await request.post(api, {
+        headers: { 'Idempotency-Key': id() },
+        data,
+        timeout: 20000,
+      });
+      expect(res.ok(), (await res.text()).slice(0, 180)).toBeTruthy();
+      return (await res.json()).data;
+    };
+    const history = async () => (await (await request.get(api + '?pid=' + pid)).json()).data;
+    await writer.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query("SET LOCAL idle_in_transaction_session_timeout='20s'");
+      await writer.query('LOCK TABLE mt_e2et_order IN ACCESS EXCLUSIVE MODE NOWAIT');
+      const pending = start();
+      try {
+        await expect
+          .poll(async () => (await history())[0]?.stage, { timeout: 9000 })
+          .toBe('COMPUTE');
+        const job = (await history())[0];
+        const path = '/api/report-jobs/' + job.jobId;
+        expect((await request.post(path + '/cancel?fence=0')).status()).toBe(409);
+        for (let i = 0; i < 2; i++)
+          expect((await request.post(path + '/cancel?fence=' + job.attempts)).ok()).toBeTruthy();
+      } finally {
+        await writer.query('ROLLBACK');
+      }
+      await pending;
+      const cancelled = (await history())[0];
+      expect(cancelled.state).toBe('CANCELLED');
+      expect(cancelled.digest).toBeFalsy();
+      const attempts = await request.get('/api/report-jobs/' + cancelled.jobId + '/attempts');
+      expect((await attempts.json()).data).toMatchObject([{ number: 1, outcome: 'CANCELLED' }]);
+      const expired = await start();
+      expect(expired.state).toBe('SUCCEEDED');
+      await writer.query(
+        "update ab_report_run set expires_at=now()-interval '1 second' where id=$1 and report_pid=$2",
+        [expired.runId, pid],
+      );
+      expect((await request.get(api + '/' + expired.runId + '/pages/1')).status()).toBe(410);
+      expect(
+        (
+          await request.post(api + '/' + expired.runId + '/exports?format=pdf', {
+            headers: { 'Idempotency-Key': id() },
+          })
+        ).status(),
+      ).toBe(410);
+      const current = await start();
+      expect(current.state).toBe('SUCCEEDED');
+      const schedulePath = '/api/report-schedules/runtime';
+      const input = { input: data, format: 'xlsx', zone: 'Asia/Shanghai', cron: '0 0 8 * * *' };
+      const registration = await request.post(schedulePath, {
+        data: input,
+        headers: { 'Idempotency-Key': id() },
+      });
+      const subscription = (await registration.json()).data;
+      expect(subscription).toBeTruthy();
+      const occurrence = async () =>
+        (await history()).filter(
+          (j: { subscriptionId: string }) => j.subscriptionId === subscription,
+        );
+      const advance = async () => {
+        const update = await writer.query(
+          "update ab_report_subscription set next_at=now()-interval '1 hour' where id=$1 and report_pid=$2",
+          [subscription, pid],
+        );
+        expect(update.rowCount).toBe(1);
+      };
+      await advance();
+      await expect
+        .poll(async () => (await occurrence())[0]?.state, { timeout: 15000 })
+        .toBe('SUCCEEDED');
+      expect(await occurrence()).toHaveLength(1);
+      const cursor = await writer.query(
+        "select next_at>now() as future,extract(hour from next_at at time zone 'Asia/Shanghai')::int as hour from ab_report_subscription where id=$1",
+        [subscription],
+      );
+      expect(cursor.rows[0]).toMatchObject({ future: true, hour: 8 });
+      const revision = await request.put('/api/report-definitions/' + pid, {
+        data: { title: doc.title, dsl: { ...doc, title: '修订后的对账报表' } },
+      });
+      expect(revision.ok(), (await revision.text()).slice(0, 250)).toBeTruthy();
+      expect((await revision.json()).data.version).toBe(version + 1);
+      await advance();
+      await expect
+        .poll(async () => (await occurrence())[0]?.error, { timeout: 15000 })
+        .toBe('REVISION_CHANGED');
+      expect((await occurrence())[0].deliveredAt).toBeFalsy();
+      expect((await request.delete(schedulePath + '/' + subscription)).ok()).toBeTruthy();
+      // A sealed export must remain available even with the original fact table locked.
+      await writer.query('BEGIN');
+      await writer.query("SET LOCAL idle_in_transaction_session_timeout='25s'");
+      await writer.query('LOCK TABLE mt_e2et_order IN ACCESS EXCLUSIVE MODE NOWAIT');
+      const url = api + '/' + current.runId + '/exports?format=pdf';
+      const headers = { 'Idempotency-Key': id() };
+      const submit = async () => (await (await request.post(url, { headers })).json()).data;
+      const jobs = await Promise.all([submit(), submit()]);
+      expect(jobs[0].jobId).toBe(jobs[1].jobId);
+      const jobPath = '/api/report-jobs/' + jobs[0].jobId;
+      await expect
+        .poll(async () => (await (await request.get(jobPath)).json()).data.state, {
+          timeout: 20000,
+        })
+        .toBe('SUCCEEDED');
+      const download = '/api/report-artifacts/' + jobs[0].jobId + '/content';
+      expect((await request.get(download)).ok()).toBeTruthy();
+      await writer.query('ROLLBACK');
+      const updated = await writer.query(
+        "update ab_named_query set status='deprecated' where code=$1 and status='published' returning id",
+        [key + 'receipts'],
+      );
+      expect(updated.rowCount).toBe(1);
+      expect((await request.get(download)).status()).toBe(403);
+      expect((await request.get(api + '/' + current.runId + '/pages/1')).status()).toBe(403);
+    } finally {
+      await writer.end();
+    }
+  });
+}
+
+test('RT06 independent subscription inboxes enforce row scope and replay once per recipient', async ({
+  request,
+  browser,
+  page,
+}) => {
+  const seller = await actor(
+    page,
+    browser,
+    [
+      'model.e2et_order.create',
+      'model.e2et_order.read',
+      'e2et.order.read',
+      'e2et.order.manage',
+      'report.export.execute',
+      'report.schedule.manage',
+    ],
+    'self',
+  );
+  try {
+    const self = seller.page.request;
+    const { doc, key } = await seed(request, self, true);
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: key + 'receiptsP5',
+      e2et_order_remark: 'R1',
+      e2et_order_desc: 'S01',
+      e2et_order_amount: 10,
+      e2et_order_type: 'normal',
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_date: '2026-10-01',
+    });
+    const { pid, version } = await save(request, id(), doc);
+    const headers = { 'Idempotency-Key': id() };
+    const data = {
+      input: {
+        pid,
+        revision: version,
+        parameters: {},
+        options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+      },
+      format: 'pdf',
+      zone: 'Asia/Shanghai',
+      firstAt: new Date().toISOString(),
+    };
+    const path = '/api/report-schedules/runtime';
+    const deliver = async (client: APIRequestContext) => {
+      const register = async () => {
+        const response = await client.post(path, { headers, data });
+        expect(response.ok(), (await response.text()).slice(0, 230)).toBeTruthy();
+        return (await response.json()).data;
+      };
+      const subscription = await register();
+      const history = async () =>
+        (await (await client.get('/api/report-runs?pid=' + pid)).json()).data;
+      await expect
+        .poll(async () => (await history())[0]?.state, { timeout: 25000 })
+        .toBe('SUCCEEDED');
+      expect(await register()).toBe(subscription);
+      const list = await history();
+      expect(list).toHaveLength(1);
+      expect(list[0].deliveredAt).toBeTruthy();
+      expect(list[0].subscriptionId).toBe(subscription);
+      const url = '/api/report-artifacts/' + list[0].jobId + '/content';
+      const response = await client.get(url);
+      expect(response.ok()).toBeTruthy();
+      const { execFileSync } = await import('node:child_process');
+      const text = execFileSync('pdftotext', ['-layout', '-', '-'], {
+        input: await response.body(),
+        encoding: 'utf8',
+      });
+      return { url, text };
+    };
+    const mine = await deliver(self);
+    const all = await deliver(request);
+    expect(mine.text).toContain('328');
+    expect(mine.text).not.toContain('P5');
+    expect(all.text).toContain('318');
+    expect(all.text).toContain('P5');
+    expect((await self.get(all.url)).status()).toBe(404);
+    expect((await request.get(mine.url)).status()).toBe(404);
+  } finally {
+    await seller.context.close();
+  }
+});

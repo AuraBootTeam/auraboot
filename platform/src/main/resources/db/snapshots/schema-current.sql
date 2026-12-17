@@ -16441,6 +16441,76 @@ COMMENT ON TABLE public.ab_report IS 'First-class low-code report definition (Ph
 
 
 --
+-- Name: ab_report_attempt; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_attempt (
+    tenant_id bigint NOT NULL,
+    job_id uuid NOT NULL,
+    fence integer NOT NULL,
+    worker uuid NOT NULL,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    ended_at timestamp with time zone,
+    outcome character varying(48)
+);
+
+
+--
+-- Name: ab_report_job; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_job (
+    tenant_id bigint NOT NULL,
+    id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    subscription_id uuid,
+    scheduled_at timestamp with time zone,
+    delivered_at timestamp with time zone,
+    format character varying(4) NOT NULL,
+    state character varying(16) DEFAULT 'QUEUED'::character varying NOT NULL,
+    request_key character varying(128) NOT NULL,
+    fence integer DEFAULT 0 NOT NULL,
+    lease_until timestamp with time zone,
+    ready_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    stage character varying(32) DEFAULT 'QUEUE'::character varying NOT NULL,
+    failure character varying(48),
+    artifact text,
+    checksum character varying(64),
+    byte_count bigint,
+    CONSTRAINT ab_report_job_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying, 'view'::character varying])::text[]))),
+    CONSTRAINT ab_report_job_state_check CHECK (((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'RUNNING'::character varying, 'WAIT_RETRY'::character varying, 'SUCCEEDED'::character varying, 'FAILED'::character varying, 'CANCELLED'::character varying])::text[])))
+);
+
+
+--
+-- Name: ab_report_run; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_run (
+    tenant_id bigint NOT NULL,
+    member_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    id uuid NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    revision integer NOT NULL,
+    request_key character varying(128) NOT NULL,
+    fingerprint character varying(64) NOT NULL,
+    scope_hash character varying(64) NOT NULL,
+    request_body text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    sealed_at timestamp with time zone,
+    digest character varying(64),
+    checkpoint text,
+    pages integer,
+    revoked boolean DEFAULT false NOT NULL
+);
+
+
+--
 -- Name: ab_report_schedule; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -16500,6 +16570,32 @@ COMMENT ON COLUMN public.ab_report_schedule.recipients IS 'JSON array of recipie
 --
 
 COMMENT ON COLUMN public.ab_report_schedule.format IS 'Output format: PDF, EXCEL, HTML';
+
+
+--
+-- Name: ab_report_subscription; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_subscription (
+    tenant_id bigint NOT NULL,
+    member_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    id uuid NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    request_key character varying(128) NOT NULL,
+    fingerprint character varying(64) NOT NULL,
+    revision integer NOT NULL,
+    scope_hash character varying(64) NOT NULL,
+    request_body text NOT NULL,
+    format character varying(4) NOT NULL,
+    zone_id character varying(80) NOT NULL,
+    cron character varying(100),
+    next_at timestamp with time zone,
+    paused boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ab_report_subscription_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying])::text[])))
+);
 
 
 --
@@ -24555,6 +24651,38 @@ ALTER TABLE ONLY public.ab_record_share
 
 
 --
+-- Name: ab_report_attempt ab_report_attempt_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_attempt
+    ADD CONSTRAINT ab_report_attempt_pkey PRIMARY KEY (tenant_id, job_id, fence);
+
+
+--
+-- Name: ab_report_job ab_report_job_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_job
+    ADD CONSTRAINT ab_report_job_pkey PRIMARY KEY (tenant_id, id);
+
+
+--
+-- Name: ab_report_job ab_report_job_tenant_id_run_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_job
+    ADD CONSTRAINT ab_report_job_tenant_id_run_id_request_key_key UNIQUE (tenant_id, run_id, request_key);
+
+
+--
+-- Name: ab_report_job ab_report_job_tenant_id_subscription_id_scheduled_at_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_job
+    ADD CONSTRAINT ab_report_job_tenant_id_subscription_id_scheduled_at_key UNIQUE (tenant_id, subscription_id, scheduled_at);
+
+
+--
 -- Name: ab_report ab_report_pid_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24571,6 +24699,22 @@ ALTER TABLE ONLY public.ab_report
 
 
 --
+-- Name: ab_report_run ab_report_run_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_run
+    ADD CONSTRAINT ab_report_run_pkey PRIMARY KEY (tenant_id, id);
+
+
+--
+-- Name: ab_report_run ab_report_run_tenant_id_member_id_user_id_env_id_request_ke_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_run
+    ADD CONSTRAINT ab_report_run_tenant_id_member_id_user_id_env_id_request_ke_key UNIQUE (tenant_id, member_id, user_id, env_id, request_key);
+
+
+--
 -- Name: ab_report_schedule ab_report_schedule_pid_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24584,6 +24728,22 @@ ALTER TABLE ONLY public.ab_report_schedule
 
 ALTER TABLE ONLY public.ab_report_schedule
     ADD CONSTRAINT ab_report_schedule_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ab_report_subscription ab_report_subscription_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_subscription
+    ADD CONSTRAINT ab_report_subscription_pkey PRIMARY KEY (tenant_id, id);
+
+
+--
+-- Name: ab_report_subscription ab_report_subscription_tenant_id_member_id_user_id_env_id_r_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_subscription
+    ADD CONSTRAINT ab_report_subscription_tenant_id_member_id_user_id_env_id_r_key UNIQUE (tenant_id, member_id, user_id, env_id, request_key);
 
 
 --
@@ -31826,6 +31986,34 @@ CREATE INDEX ix_query_audit_user ON public.ab_query_audit_log USING btree (tenan
 
 
 --
+-- Name: ix_report_job_ready; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_report_job_ready ON public.ab_report_job USING btree (ready_at, lease_until) WHERE ((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'WAIT_RETRY'::character varying, 'RUNNING'::character varying])::text[]));
+
+
+--
+-- Name: ix_report_run_expiry; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_report_run_expiry ON public.ab_report_run USING btree (expires_at);
+
+
+--
+-- Name: ix_report_run_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_report_run_owner ON public.ab_report_run USING btree (tenant_id, member_id, report_pid, created_at DESC);
+
+
+--
+-- Name: ix_report_subscription_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_report_subscription_due ON public.ab_report_subscription USING btree (next_at) WHERE (NOT paused);
+
+
+--
 -- Name: ix_role_navigation_audit; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -33557,6 +33745,30 @@ ALTER TABLE ONLY public.ab_reconciliation_item
 
 ALTER TABLE ONLY public.ab_reconciliation_run
     ADD CONSTRAINT ab_reconciliation_run_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.ab_reconciliation_profile(id);
+
+
+--
+-- Name: ab_report_attempt ab_report_attempt_tenant_id_job_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_attempt
+    ADD CONSTRAINT ab_report_attempt_tenant_id_job_id_fkey FOREIGN KEY (tenant_id, job_id) REFERENCES public.ab_report_job(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: ab_report_job ab_report_job_tenant_id_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_job
+    ADD CONSTRAINT ab_report_job_tenant_id_run_id_fkey FOREIGN KEY (tenant_id, run_id) REFERENCES public.ab_report_run(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: ab_report_job ab_report_job_tenant_id_subscription_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_job
+    ADD CONSTRAINT ab_report_job_tenant_id_subscription_id_fkey FOREIGN KEY (tenant_id, subscription_id) REFERENCES public.ab_report_subscription(tenant_id, id);
 
 
 --

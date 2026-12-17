@@ -1,0 +1,421 @@
+package com.auraboot.framework.bi.report.runtime;
+
+import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
+
+import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.layout.*;
+import com.auraboot.framework.bi.service.ReportStorageService;
+import com.auraboot.framework.exception.BusinessException;
+import com.fasterxml.jackson.databind.JsonNode;
+
+import jakarta.annotation.PreDestroy;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+@Component
+@Slf4j
+@RequiredArgsConstructor
+public class RuntimeWorker {
+    private final JdbcTemplate db;
+    private final TransactionTemplate tx;
+    private final RunSecurity security;
+    private final RunLedger ledger;
+    private final ReportStorageService storage;
+    private final DatasetEngine engine;
+    private final UUID node = UUID.randomUUID();
+    private final ExecutorService pool = Executors.newFixedThreadPool(3);
+    private final ScheduledExecutorService pulse = Executors.newSingleThreadScheduledExecutor();
+    private final Semaphore slots = new Semaphore(3);
+
+    @PreDestroy
+    void close() {
+        pool.shutdownNow();
+        pulse.shutdownNow();
+    }
+
+    // Only key discovery spans tenants. Each subsequent query includes the tenant and the resource.
+    @Scheduled(fixedDelayString = "${report.runtime.poll-ms:1500}", initialDelay = 4000)
+    public void dispatch() {
+        try {
+            for (int i = 0; i < 8 && ledger.tick(); i++) {}
+        } catch (RuntimeException e) {
+            log.warn("Report trigger deferred: {}", e.getClass().getSimpleName());
+        }
+        if (slots.availablePermits() == 0) return;
+        for (var key :
+                db.query(
+                        """
+select tenant_id,id from (
+ select tenant_id,id,ready_at,row_number() over(partition by tenant_id order by ready_at,id) as position
+ from ab_report_job where (state in ('QUEUED','WAIT_RETRY') and ready_at<=now())
+ or (state='RUNNING' and lease_until<=now())
+) due order by position,ready_at limit 12
+""",
+                        (r, n) -> new Ticket(r.getLong(1), r.getObject(2, UUID.class)))) {
+            if (launch(key) == null) break;
+        }
+    }
+
+    @Scheduled(fixedDelay = 60000, initialDelay = 30000)
+    public void expire() {
+        db.update(
+                """
+delete from ab_report_run where (tenant_id,id) in
+(select tenant_id,id from ab_report_run where expires_at<=now()-interval '7 days' limit 100)
+""");
+        db.update(
+                "update ab_report_subscription set request_body='' where next_at is null and"
+                        + " request_body<>''");
+        db.update(
+                "delete from ab_report_subscription s where next_at is null and"
+                    + " created_at<now()-interval '8 days' and not exists (select 1 from"
+                    + " ab_report_job j where j.tenant_id=s.tenant_id and j.subscription_id=s.id)");
+        for (var key :
+                db.query(
+                        "select tenant_id,id from ab_report_run where expires_at<=now() and not"
+                                + " revoked limit 100",
+                        (r, n) -> new Ticket(r.getLong(1), r.getObject(2, UUID.class)))) {
+            tx.executeWithoutResult(
+                    s -> {
+                        db.update(
+                                "update ab_report_run set"
+                                        + " revoked=true,request_body='',checkpoint=null where"
+                                        + " tenant_id=? and id=?",
+                                key.tenant(),
+                                key.id());
+                        db.update(
+                                "update ab_report_attempt set ended_at=now(),outcome='EXPIRED'"
+                                        + " where tenant_id=? and ended_at is null and job_id in"
+                                        + " (select id from ab_report_job where tenant_id=? and"
+                                        + " run_id=?)",
+                                key.tenant(),
+                                key.tenant(),
+                                key.id());
+                        db.update(
+                                "update ab_report_job set artifact=null,state=case when finished_at"
+                                        + " is null then 'FAILED' else state"
+                                        + " end,finished_at=coalesce(finished_at,now()) where"
+                                        + " tenant_id=? and run_id=?",
+                                key.tenant(),
+                                key.id());
+                    });
+        }
+    }
+
+    public View preview(UUID id) {
+        var current = ledger.status(id);
+        if (current.state().equals("QUEUED")) {
+            var task = launch(new Ticket(actor().tenantId(), id));
+            if (task != null)
+                try {
+                    task.get(6, TimeUnit.SECONDS);
+                } catch (TimeoutException ignored) {
+                    /* The same job continues in the background. */
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException e) {
+                    throw new Problem(503, "WORKER_UNAVAILABLE");
+                }
+        }
+        return ledger.status(id);
+    }
+
+    private Future<?> launch(Ticket ticket) {
+        if (!slots.tryAcquire()) return null;
+        try {
+            return pool.submit(
+                    () -> {
+                        try {
+                            var lease = claim(ticket);
+                            if (lease != null) execute(lease);
+                        } catch (Exception e) {
+                            log.warn(
+                                    "Report job {} deferred: {}",
+                                    ticket.id(),
+                                    e.getClass().getSimpleName());
+                        } finally {
+                            MetaContext.clear();
+                            slots.release();
+                        }
+                    });
+        } catch (RejectedExecutionException e) {
+            slots.release();
+            throw e;
+        }
+    }
+
+    Lease claim(Ticket ticket) {
+        return tx.execute(
+                s -> {
+                    long t = ticket.tenant();
+                    var id = ticket.id();
+                    db.queryForList("select pg_advisory_xact_lock(?)", t ^ 0x525054L);
+                    if (db.queryForObject(
+                                    "select count(*) from ab_report_job where tenant_id=? and"
+                                            + " state='RUNNING' and lease_until>now()",
+                                    Integer.class,
+                                    t)
+                            >= 2) return null;
+                    var leases =
+                            db.query(
+                                    """
+update ab_report_job set state='RUNNING',stage='AUTH',fence=fence+1,lease_until=now()+interval '30 seconds',failure=null
+where tenant_id=? and id=? and ((state in ('QUEUED','WAIT_RETRY') and ready_at<=now()) or (state='RUNNING' and lease_until<=now()))
+returning run_id,format,fence,subscription_id is not null
+""",
+                                    (r, i) ->
+                                            new Lease(
+                                                    ticket,
+                                                    r.getObject(1, UUID.class),
+                                                    r.getString(2),
+                                                    r.getInt(3),
+                                                    r.getBoolean(4)),
+                                    t,
+                                    id);
+                    if (leases.isEmpty()) return null;
+                    var l = leases.getFirst();
+                    db.update(
+                            "update ab_report_attempt set ended_at=now(),outcome='LEASE_LOST' where"
+                                    + " tenant_id=? and job_id=? and ended_at is null",
+                            t,
+                            id);
+                    db.update(
+                            "insert into ab_report_attempt(tenant_id,job_id,fence,worker)"
+                                    + " values(?,?,?,?)",
+                            t,
+                            id,
+                            l.fence(),
+                            node);
+                    return l;
+                });
+    }
+
+    private static final String LIVE =
+            " where tenant_id=? and id=? and fence=? and state='RUNNING' and"
+                    + " lease_until>clock_timestamp()";
+
+    private int update(Lease l, String sql, Object... args) {
+        var p = new ArrayList<>(Arrays.asList(args));
+        Collections.addAll(p, l.job().tenant(), l.job().id(), l.fence());
+        return db.update("update ab_report_job set " + sql + LIVE, p.toArray());
+    }
+
+    private void stage(Lease l, String stage) {
+        require(update(l, "stage=?", stage) == 1, 409, "FENCED");
+    }
+
+    private void execute(Lease l) {
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(3);
+        var heartbeat =
+                pulse.scheduleAtFixedRate(
+                        () -> {
+                            if (System.nanoTime() < deadline)
+                                update(l, "lease_until=now()+interval '30 seconds'");
+                            else
+                                tx.executeWithoutResult(
+                                        s -> {
+                                            if (update(
+                                                            l,
+                                                            "state='FAILED',failure='DEADLINE',finished_at=now(),lease_until=null")
+                                                    == 1) finish(l, "DEADLINE");
+                                        });
+                        },
+                        8,
+                        8,
+                        TimeUnit.SECONDS);
+        try {
+            require(l.fence() <= 3, 409, "ATTEMPT_LIMIT");
+            var row =
+                    db.queryForMap(
+                            "select * from ab_report_run where tenant_id=? and id=?",
+                            l.job().tenant(),
+                            l.run());
+            require(!Boolean.TRUE.equals(row.get("revoked")), 410, "REVOKED");
+            var envelope =
+                    security.parse(
+                            security.open(
+                                    l.job().tenant(),
+                                    l.run(),
+                                    "input",
+                                    (String) row.get("request_body")),
+                            Envelope.class);
+            var a = envelope.actor();
+            require(
+                    a.tenantId() == l.job().tenant()
+                            && a.memberId().equals(row.get("member_id"))
+                            && a.userId().equals(row.get("user_id"))
+                            && env(a) == (long) row.get("env_id"),
+                    403,
+                    "IDENTITY");
+            MetaContext.runWithSnapshot(
+                    a, () -> perform(l, envelope.input(), row.get("digest") != null));
+        } catch (Exception e) {
+            boolean retry =
+                    e instanceof TransientDataAccessException || e instanceof UncheckedIOException;
+            String code =
+                    e instanceof Problem p
+                            ? p.getMessage()
+                            : e instanceof AccessDeniedException
+                                    ? "DENIED"
+                                    : e instanceof BusinessException
+                                            ? "INPUT_INVALID"
+                                            : retry ? "TRANSIENT" : "EXECUTION";
+            log.warn(
+                    "Report attempt {} fence {} failed with {} ({})",
+                    l.job().id(),
+                    l.fence(),
+                    code,
+                    e.getClass().getSimpleName());
+            tx.executeWithoutResult(
+                    s -> {
+                        boolean again = retry && l.fence() < 3;
+                        if (update(
+                                        l,
+                                        "state=?,failure=?,lease_until=null,ready_at=now()+interval"
+                                            + " '5 seconds',finished_at=case when ? then null else"
+                                            + " now() end",
+                                        again ? "WAIT_RETRY" : "FAILED",
+                                        code,
+                                        again)
+                                == 1) finish(l, code);
+                    });
+        } finally {
+            heartbeat.cancel(false);
+        }
+    }
+
+    private void finish(Lease l, String code) {
+        db.update(
+                "update ab_report_attempt set ended_at=now(),outcome=? where tenant_id=? and"
+                        + " job_id=? and fence=?",
+                code,
+                l.job().tenant(),
+                l.job().id(),
+                l.fence());
+    }
+
+    private void perform(Lease l, Command c, boolean sealed) {
+        long t = l.job().tenant();
+        UUID id = l.job().id();
+        boolean file = !l.format().equals("view");
+        ledger.access(ledger.status(id), file);
+        if (!sealed) {
+            stage(l, "COMPUTE");
+            var entity = storage.findByPid(c.pid());
+            require(
+                    entity != null
+                            && entity.getTenantId() == t
+                            && entity.getVersion() == c.revision(),
+                    409,
+                    "REVISION_CHANGED");
+            JsonNode doc = security.parse(entity.getDsl(), JsonNode.class);
+            var calc =
+                    engine.calculate(
+                                    new DatasetEngine.Trial(
+                                            entity.getCode(), doc, c.parameters(), null, null))
+                            .preview();
+            stage(l, "LAYOUT");
+            var opts = c.options() == null ? new PaperLayout.Options(1, 0, 0, null) : c.options();
+            var plan =
+                    PaperLayout.render(
+                            doc,
+                            calc.instances(),
+                            hash(
+                                    security.encode(
+                                            List.of(
+                                                    calc.digest(),
+                                                    calc.sources(),
+                                                    calc.instances(),
+                                                    opts))),
+                            opts);
+            var allowed = new ArrayList<String>();
+            doc.at("/policy/formats").forEach(f -> allowed.add(f.asText()));
+            var data = security.encode(new Seal(plan, allowed));
+            String checkpoint = security.protect(t, l.run(), "plan", data);
+            ledger.access(ledger.status(id), file);
+            tx.executeWithoutResult(
+                    s -> {
+                        require(
+                                db.update(
+                                                """
+update ab_report_run set sealed_at=now(),checkpoint=?,digest=?,pages=?
+where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint is null
+""",
+                                                checkpoint,
+                                                hash(data),
+                                                plan.pages().size(),
+                                                t,
+                                                l.run())
+                                        == 1,
+                                410,
+                                "SEAL_LOST");
+                        stage(l, "SEALED");
+                    });
+        }
+        String artifact = null, checksum = null;
+        Long count = null;
+        if (file) {
+            stage(l, "RENDER");
+            var freeze = ledger.read(t, l.run());
+            require(freeze.formats().contains(l.format()), 403, "FORMAT_DISABLED");
+            try {
+                byte[] bytes =
+                        "pdf".equals(l.format())
+                                ? GridPdf.render(freeze.plan())
+                                : GridWorkbook.render(freeze.plan());
+                count = (long) bytes.length;
+                checksum = hash(bytes);
+                artifact =
+                        security.protect(
+                                t, id, l.format(), Base64.getEncoder().encodeToString(bytes));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        ledger.access(ledger.status(id), file);
+        publish(l, artifact, checksum, count);
+    }
+
+    void publish(Lease l, String artifact, String checksum, Long count) {
+        tx.executeWithoutResult(
+                s -> {
+                    var live =
+                            db.queryForList(
+                                    "select id from ab_report_run where tenant_id=? and id=? and"
+                                            + " not revoked and expires_at>clock_timestamp() for"
+                                            + " update",
+                                    l.job().tenant(),
+                                    l.run());
+                    require(live.size() == 1, 410, "EXPIRED");
+                    require(
+                            update(
+                                            l,
+                                            "state='SUCCEEDED',stage=?,artifact=?,checksum=?,byte_count=?,finished_at=now(),lease_until=null,delivered_at=case"
+                                                + " when subscription_id is not null then now()"
+                                                + " end",
+                                            l.subscription() ? "DELIVERED" : "READY",
+                                            artifact,
+                                            checksum,
+                                            count)
+                                    == 1,
+                            409,
+                            "FENCED");
+                    finish(l, "SUCCEEDED");
+                });
+    }
+}

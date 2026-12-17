@@ -1,3 +1,4 @@
+import { RuntimePanel } from './RuntimePanel';
 import { useEffect, useRef, useState } from 'react';
 import { Printer, ChevronLeft, ChevronRight } from 'lucide-react';
 import { usePermission } from '~/contexts/AuthContext';
@@ -148,6 +149,7 @@ function Sheet({
 }
 
 type Props = {
+  stored?: { pid: string; revision: number };
   doc: CellGridReport;
   code: string;
   params: Record<string, unknown>;
@@ -156,7 +158,7 @@ type Props = {
   idx: Coordinates;
   disabled: boolean;
 };
-export function PaperPanel({ doc, code, params, run, select, idx, disabled }: Props) {
+export function PaperPanel({ stored, doc, code, params, run, select, idx, disabled }: Props) {
   const t = useLabel();
   const canExport = usePermission('report.export.execute');
   const [plan, setPlan] = useState<Plan>();
@@ -331,222 +333,235 @@ export function PaperPanel({ doc, code, params, run, select, idx, disabled }: Pr
       c.format?.kind !== 'percent',
   );
   return (
-    <details className="rounded-lg border bg-white p-3" data-testid="paper-panel">
-      <summary className="cursor-pointer font-semibold">
-        {t('分页与打印', 'Pagination and printing')}
-      </summary>
-      <fieldset disabled={busy || disabled} className="mt-3 space-y-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-xs">
-            {t('纸型', 'Paper')}
-            <select
-              className={inputClass}
-              value={page.paper.kind === 'standard' ? page.paper.size : 'custom'}
-              onChange={(e) =>
-                changePage({
-                  paper:
-                    e.target.value === 'custom'
-                      ? { kind: 'custom', widthMm: 210, heightMm: 297 }
-                      : {
-                          kind: 'standard',
-                          size: e.target.value as Extract<Paper, { kind: 'standard' }>['size'],
-                        },
-                })
-              }
-            >
-              {['A3', 'A4', 'A5', 'letter', 'legal'].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-              <option value="custom">{t('自定义', 'Custom')}</option>
-            </select>
-          </label>
-          {page.paper.kind === 'custom' &&
-            (['widthMm', 'heightMm'] as const).map((k) =>
-              numeric(
-                k === 'widthMm' ? t('宽 mm', 'Width mm') : t('高 mm', 'Height mm'),
-                page.paper.kind === 'custom' ? page.paper[k] : 0,
-                2000,
-                (v) => {
-                  if (page.paper.kind === 'custom')
-                    changePage({ paper: { ...page.paper, [k]: v } });
-                },
-                30,
+    <>
+      <details className="rounded-lg border bg-white p-3" data-testid="paper-panel">
+        <summary className="cursor-pointer font-semibold">
+          {t('分页与打印', 'Pagination and printing')}
+        </summary>
+        <fieldset disabled={busy || disabled} className="mt-3 space-y-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="grid gap-1 text-xs">
+              {t('纸型', 'Paper')}
+              <select
+                className={inputClass}
+                value={page.paper.kind === 'standard' ? page.paper.size : 'custom'}
+                onChange={(e) =>
+                  changePage({
+                    paper:
+                      e.target.value === 'custom'
+                        ? { kind: 'custom', widthMm: 210, heightMm: 297 }
+                        : {
+                            kind: 'standard',
+                            size: e.target.value as Extract<Paper, { kind: 'standard' }>['size'],
+                          },
+                  })
+                }
+              >
+                {['A3', 'A4', 'A5', 'letter', 'legal'].map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+                <option value="custom">{t('自定义', 'Custom')}</option>
+              </select>
+            </label>
+            {page.paper.kind === 'custom' &&
+              (['widthMm', 'heightMm'] as const).map((k) =>
+                numeric(
+                  k === 'widthMm' ? t('宽 mm', 'Width mm') : t('高 mm', 'Height mm'),
+                  page.paper.kind === 'custom' ? page.paper[k] : 0,
+                  2000,
+                  (v) => {
+                    if (page.paper.kind === 'custom')
+                      changePage({ paper: { ...page.paper, [k]: v } });
+                  },
+                  30,
+                ),
+              )}
+            <label className="grid gap-1 text-xs">
+              {t('方向', 'Orientation')}
+              <select
+                className={inputClass}
+                value={page.orientation}
+                onChange={(e) => changePage({ orientation: e.target.value as Page['orientation'] })}
+              >
+                <option value="landscape">{t('横向', 'Landscape')}</option>
+                <option value="portrait">{t('纵向', 'Portrait')}</option>
+              </select>
+            </label>
+            {settings.map((side) =>
+              numeric(labels[side] + ' mm', page.marginMm[side], 100, (v) =>
+                changePage({ marginMm: { ...page.marginMm, [side]: v } }),
               ),
             )}
-          <label className="grid gap-1 text-xs">
-            {t('方向', 'Orientation')}
-            <select
-              className={inputClass}
-              value={page.orientation}
-              onChange={(e) => changePage({ orientation: e.target.value as Page['orientation'] })}
-            >
-              <option value="landscape">{t('横向', 'Landscape')}</option>
-              <option value="portrait">{t('纵向', 'Portrait')}</option>
-            </select>
-          </label>
-          {settings.map((side) =>
-            numeric(labels[side] + ' mm', page.marginMm[side], 100, (v) =>
-              changePage({ marginMm: { ...page.marginMm, [side]: v } }),
-            ),
-          )}
-          {numeric(t('每页数据行', 'Rows per page'), page.maxDataRows, 100000, (n) =>
-            changePage({ maxDataRows: n }),
-          )}
-          {numeric(
-            t('重复表头行', 'Header rows'),
-            doc.layout.repeatHeaderRows,
-            Math.min(100, doc.layout.rows.length),
-            (n) =>
-              run((d) => {
-                d.layout.repeatHeaderRows = n;
-              }),
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          {(['keepGroup', 'keepTotal'] as const).map((k) => (
-            <label key={k} className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={page[k]}
-                onChange={(e) => changePage({ [k]: e.target.checked })}
-              />
-              {k === 'keepGroup' ? t('分组同页', 'Keep groups') : t('小计跟随明细', 'Keep totals')}
-            </label>
-          ))}
-          <label className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={page.fit === 'width'}
-              onChange={(e) => changePage({ fit: e.target.checked ? 'width' : 'actual' })}
-            />
-            {t('适应页宽', 'Fit width')}
-          </label>
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-xs">
-            {t('本次打印 · 页内合计', 'Page subtotal for this run')}
-            <select
-              className={inputClass}
-              value={contribution}
-              onChange={(e) => setContribution(e.target.value)}
-            >
-              <option value="">{t('无', 'None')}</option>
-              {amounts.map((c) => (
-                <option value={c.id} key={c.id}>
-                  {address(idx.point(c.id))}
-                </option>
-              ))}
-            </select>
-          </label>
-          {numeric(t('分片宽 mm', 'Slice width mm'), width, 2000, setWidth)}
-          {numeric(t('重复列数', 'Repeat columns'), repeat, doc.layout.columns.length, setRepeat)}
-          <button
-            className="rounded-md bg-blue-700 px-3 py-2 text-white disabled:opacity-40"
-            onClick={preview}
-            disabled={!doc.layout.cells.length || !code}
-          >
-            {busy ? t('处理中…', 'Working…') : t('分页预览', 'Paper preview')}
-          </button>
-        </div>
-        {err && (
-          <p className="text-red-700" role="alert">
-            {err}
-          </p>
-        )}
-        {plan && current && (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                aria-label={t('上一页', 'Previous page')}
-                className={buttonClass}
-                disabled={!index}
-                onClick={() => move(index - 1)}
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <strong className="tabular-nums">
-                {index + 1} / {plan.pages.length}
-              </strong>
-              <button
-                aria-label={t('下一页', 'Next page')}
-                className={buttonClass}
-                disabled={index + 1 >= plan.pages.length}
-                onClick={() => move(index + 1)}
-              >
-                <ChevronRight size={16} />
-              </button>
-              <label className="flex items-center gap-1">
+            {numeric(t('每页数据行', 'Rows per page'), page.maxDataRows, 100000, (n) =>
+              changePage({ maxDataRows: n }),
+            )}
+            {numeric(
+              t('重复表头行', 'Header rows'),
+              doc.layout.repeatHeaderRows,
+              Math.min(100, doc.layout.rows.length),
+              (n) =>
+                run((d) => {
+                  d.layout.repeatHeaderRows = n;
+                }),
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            {(['keepGroup', 'keepTotal'] as const).map((k) => (
+              <label key={k} className="flex items-center gap-1">
                 <input
                   type="checkbox"
-                  checked={continuous}
-                  onChange={(e) => setContinuous(e.target.checked)}
+                  checked={page[k]}
+                  onChange={(e) => changePage({ [k]: e.target.checked })}
                 />
-                {t('连续', 'Continuous')}
+                {k === 'keepGroup'
+                  ? t('分组同页', 'Keep groups')
+                  : t('小计跟随明细', 'Keep totals')}
               </label>
+            ))}
+            <label className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={page.fit === 'width'}
+                onChange={(e) => changePage({ fit: e.target.checked ? 'width' : 'actual' })}
+              />
+              {t('适应页宽', 'Fit width')}
+            </label>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="grid gap-1 text-xs">
+              {t('本次打印 · 页内合计', 'Page subtotal for this run')}
               <select
-                aria-label={t('纸张缩放', 'Paper zoom')}
                 className={inputClass}
-                value={zoom}
-                onChange={(e) => setZoom(Number(e.target.value))}
+                value={contribution}
+                onChange={(e) => setContribution(e.target.value)}
               >
-                {[50, 75, 90, 100, 125].map((z) => (
-                  <option value={z} key={z}>
-                    {z}%
+                <option value="">{t('无', 'None')}</option>
+                {amounts.map((c) => (
+                  <option value={c.id} key={c.id}>
+                    {address(idx.point(c.id))}
                   </option>
                 ))}
               </select>
-              <span className="mr-auto text-xs text-slate-500">
-                {plan.width} × {plan.height} mm · {(plan.scale * 100).toFixed(1)}%
-              </span>
-              {canExport && doc.policy.formats.includes('pdf') && (
-                <>
-                  <button className={buttonClass} onClick={() => output('pdf')}>
-                    {t('下载 PDF', 'Download PDF')}
+            </label>
+            {numeric(t('分片宽 mm', 'Slice width mm'), width, 2000, setWidth)}
+            {numeric(t('重复列数', 'Repeat columns'), repeat, doc.layout.columns.length, setRepeat)}
+            <button
+              className="rounded-md bg-blue-700 px-3 py-2 text-white disabled:opacity-40"
+              onClick={preview}
+              disabled={!doc.layout.cells.length || !code}
+            >
+              {busy ? t('处理中…', 'Working…') : t('分页预览', 'Paper preview')}
+            </button>
+          </div>
+          {err && (
+            <p className="text-red-700" role="alert">
+              {err}
+            </p>
+          )}
+          {plan && current && (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  aria-label={t('上一页', 'Previous page')}
+                  className={buttonClass}
+                  disabled={!index}
+                  onClick={() => move(index - 1)}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <strong className="tabular-nums">
+                  {index + 1} / {plan.pages.length}
+                </strong>
+                <button
+                  aria-label={t('下一页', 'Next page')}
+                  className={buttonClass}
+                  disabled={index + 1 >= plan.pages.length}
+                  onClick={() => move(index + 1)}
+                >
+                  <ChevronRight size={16} />
+                </button>
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={continuous}
+                    onChange={(e) => setContinuous(e.target.checked)}
+                  />
+                  {t('连续', 'Continuous')}
+                </label>
+                <select
+                  aria-label={t('纸张缩放', 'Paper zoom')}
+                  className={inputClass}
+                  value={zoom}
+                  onChange={(e) => setZoom(Number(e.target.value))}
+                >
+                  {[50, 75, 90, 100, 125].map((z) => (
+                    <option value={z} key={z}>
+                      {z}%
+                    </option>
+                  ))}
+                </select>
+                <span className="mr-auto text-xs text-slate-500">
+                  {plan.width} × {plan.height} mm · {(plan.scale * 100).toFixed(1)}%
+                </span>
+                {canExport && doc.policy.formats.includes('pdf') && (
+                  <>
+                    <button className={buttonClass} onClick={() => output('pdf')}>
+                      {t('下载 PDF', 'Download PDF')}
+                    </button>
+                    <button
+                      className={buttonClass + ' flex items-center gap-1'}
+                      onClick={() => output('pdf', true)}
+                    >
+                      <Printer size={15} />
+                      {t('打印', 'Print')}
+                    </button>
+                  </>
+                )}
+                {canExport && doc.policy.formats.includes('xlsx') && (
+                  <button className={buttonClass} onClick={() => output('xlsx')}>
+                    {t('下载 Excel', 'Download Excel')}
                   </button>
-                  <button
-                    className={buttonClass + ' flex items-center gap-1'}
-                    onClick={() => output('pdf', true)}
-                  >
-                    <Printer size={15} />
-                    {t('打印', 'Print')}
-                  </button>
-                </>
-              )}
-              {canExport && doc.policy.formats.includes('xlsx') && (
-                <button className={buttonClass} onClick={() => output('xlsx')}>
-                  {t('下载 Excel', 'Download Excel')}
+                )}
+              </div>
+              {selected && (
+                <button
+                  className="rounded bg-blue-50 px-3 py-2 text-left text-sm text-blue-800"
+                  onClick={() => select(idx.point(selected.box.id))}
+                >
+                  {address({ r: selected.line, c: selected.box.x })} ←{' '}
+                  {address(idx.point(selected.box.id))} ·{' '}
+                  {[...selected.box.row, ...selected.box.column].join(' / ')} ·{' '}
+                  {t('定位模板格', 'Locate template cell')}
                 </button>
               )}
-            </div>
-            {selected && (
-              <button
-                className="rounded bg-blue-50 px-3 py-2 text-left text-sm text-blue-800"
-                onClick={() => select(idx.point(selected.box.id))}
-              >
-                {address({ r: selected.line, c: selected.box.x })} ←{' '}
-                {address(idx.point(selected.box.id))} ·{' '}
-                {[...selected.box.row, ...selected.box.column].join(' / ')} ·{' '}
-                {t('定位模板格', 'Locate template cell')}
-              </button>
-            )}
-            <div className="max-h-[90vh] overflow-auto bg-slate-200 p-3">
-              <div className="mx-auto flex w-max flex-col gap-4" style={{ zoom: zoom / 100 }}>
-                {(continuous ? plan.pages : [current]).map((p) => (
-                  <Sheet
-                    key={p.number}
-                    plan={plan}
-                    page={p}
-                    inspect={(box, line) => {
-                      setIndex(p.number - 1);
-                      pick({ box, line });
-                    }}
-                  />
-                ))}
+              <div className="max-h-[90vh] overflow-auto bg-slate-200 p-3">
+                <div className="mx-auto flex w-max flex-col gap-4" style={{ zoom: zoom / 100 }}>
+                  {(continuous ? plan.pages : [current]).map((p) => (
+                    <Sheet
+                      key={p.number}
+                      plan={plan}
+                      page={p}
+                      inspect={(box, line) => {
+                        setIndex(p.number - 1);
+                        pick({ box, line });
+                      }}
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
-          </>
-        )}
-      </fieldset>
-    </details>
+            </>
+          )}
+        </fieldset>
+      </details>
+      {stored && !disabled && (
+        <RuntimePanel
+          key={stored.pid + stored.revision}
+          input={{ ...stored, parameters: payload.trial.parameters, options: payload.options }}
+          render={(plan: Plan) => (
+            <Sheet plan={plan} page={plan.pages[0]} inspect={(b) => select(idx.point(b.id))} />
+          )}
+        />
+      )}
+    </>
   );
 }
