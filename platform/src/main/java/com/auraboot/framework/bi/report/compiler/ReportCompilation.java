@@ -32,17 +32,27 @@ public final class ReportCompilation {
         this.lookup = lookup;
     }
 
+    public record Bound(Plan plan, String digest) {}
+
+    public static Bound bindDocument(
+            String code, JsonNode doc, Function<String, ReportEntity> lookup) {
+        var compiler = new ReportCompilation(lookup);
+        var plan = compiler.bind(code, doc);
+        var digest =
+                compiler.children.isEmpty()
+                        ? plan.digest()
+                        : hash(List.of(plan.digest(), compiler.children));
+        return new Bound(plan, digest);
+    }
+
     public static Preview preview(
             String code, JsonNode input, Function<String, ReportEntity> lookup) {
         JsonNode doc = input;
         try {
             doc = ReportContract.unpack(input);
-            var compiler = new ReportCompilation(lookup);
-            var plan = compiler.bind(code, doc);
-            var digest =
-                    compiler.children.isEmpty()
-                            ? plan.digest()
-                            : hash(List.of(plan.digest(), compiler.children));
+            var bound = bindDocument(code, doc, lookup);
+            var plan = bound.plan();
+            var digest = bound.digest();
             return new Preview(
                     plan.mode(),
                     digest,

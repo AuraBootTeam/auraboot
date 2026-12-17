@@ -1,0 +1,493 @@
+import { test, expect, type APIRequestContext } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+const facts = JSON.parse(readFileSync('tests/e2e/designer/reconciliation-facts.json', 'utf8'));
+
+test.use({ locale: 'zh-CN' });
+test.setTimeout(150000);
+const id = () => 'ds' + randomUUID().replaceAll('-', '').slice(0, 10);
+const load = (name: string) =>
+  JSON.parse(readFileSync('../platform/src/test/resources/report/v2.1/' + name + '.json', 'utf8'));
+async function post(request: APIRequestContext, path: string, data: unknown) {
+  const res = await request.post(path, { data, timeout: 35000 });
+  expect(res.status(), path + ' ' + (await res.text()).slice(0, 450)).toBe(200);
+  const body = await res.json();
+  expect(String(body.code), body.message).toMatch(/^(0|200)$/);
+  return body.data;
+}
+const save = (request: APIRequestContext, code: string, dsl: unknown) =>
+  post(request, '/api/report-definitions', { code, title: code, dsl });
+const preview = (pid: string) => '/api/report-definitions/' + pid + '/datasets/preview';
+
+async function seed(request: APIRequestContext) {
+  const key = id(),
+    child = id();
+  const doc = load('reconciliation.cellgrid');
+  for (const source of ['sales', 'orders', 'receipts'] as const) {
+    const ds = doc.datasets.find((d: { id: string }) => d.id === source);
+    ds.source.queryCode = key + source;
+    for (const [region, seller, ref, value] of facts[source]) {
+      await post(request, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: key + source,
+        e2et_order_remark: region,
+        e2et_order_desc: seller,
+        e2et_order_amount: value,
+        e2et_order_type: 'normal',
+        e2et_order_urgent: false,
+        e2et_order_status: 'draft',
+        e2et_order_date: source === 'sales' ? ref + '-01' : '2026-10-01',
+      });
+    }
+    const columns = [
+      'e2et_order_remark',
+      'e2et_order_desc',
+      source === 'sales' ? 'e2et_order_date' : 'pid',
+      'e2et_order_amount',
+    ];
+    await post(request, '/api/meta/named-queries', {
+      code: ds.source.queryCode,
+      title: key + source,
+      status: 'published',
+      resourceCode: 'e2et_order',
+      actionCode: 'read',
+      fromSql:
+        'SELECT pid, ' +
+        columns.filter((c) => c !== 'pid').join(',') +
+        " FROM mt_e2et_order WHERE e2et_order_title = '" +
+        key +
+        source +
+        "'" +
+        (source === 'sales'
+          ? ''
+          : ' AND e2et_order_date BETWEEN #{params.period_start} AND #{params.period_end}'),
+      fields: ds.fields.map((f: { id: string; type: string }, i: number) => ({
+        fieldCode: f.id,
+        columnExpr: columns[i],
+        dataType: f.type === 'decimal' ? 'number' : f.type,
+        sortable: true,
+        operators: ['eq'],
+      })),
+    });
+  }
+  const order = load('orderList.block');
+  order.datasets[0].source.queryCode = key + 'orders';
+  await save(request, child, order);
+  doc.layout.cells.find((c: { id: string }) => c.id === 'orderDetail').content.reportCode = child;
+  return { key, doc };
+}
+
+test('R06 three scoped named queries join at seller grain without fan-out', async ({
+  request,
+  page,
+}) => {
+  const { doc } = await seed(request);
+  const { pid } = await save(request, id(), doc);
+  const result = await post(request, preview(pid), {});
+  expect(result.totals).toMatchObject({
+    actual: 1008,
+    amount: 1008,
+    paid: 680,
+    'cell/balance': 328,
+  });
+  expect(result.groups).toHaveLength(4);
+  expect(result.groups.find((g: { key: string[] }) => g.key[1] === 'S01').values.amount).toBe(325);
+  expect(result.sources.find((s: { id: string }) => s.id === 'sales').strategy).toBe(
+    'SOURCE_GROUP',
+  );
+  expect((await post(request, preview(pid), { region: 'R2' })).totals).toMatchObject({
+    actual: 285,
+    amount: 285,
+    paid: 270,
+    'cell/balance': 15,
+  });
+  await page.goto('/report-designer/' + pid);
+  await page.getByRole('button', { name: /预览数据|Preview data/ }).click();
+  await expect(page.getByTestId('report-dataset')).toContainText('328');
+  await page.screenshot({ path: test.info().outputPath('reconciliation.png') });
+  const panel = page.getByTestId('report-dataset');
+  await panel.getByRole('combobox').selectOption('R2');
+  await panel.getByRole('button').click();
+  await expect(panel.locator('tfoot').locator('td').last()).toHaveText('15');
+  await panel.locator('input[type=date]').first().fill('2026-12-01');
+  await panel.getByRole('button').click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.locator('tfoot')).toHaveCount(0);
+});
+
+function block(source: object, dimension: string, amount: string) {
+  const doc = load('orderList.block');
+  doc.parameters = [];
+  const ds = doc.datasets[0];
+  ds.fields = [
+    { id: dimension, label: 'Group', type: 'string', nullable: false },
+    { id: amount, label: 'Value', type: 'decimal', nullable: false },
+  ];
+  ds.grain = [dimension];
+  ds.orderBy = [{ field: dimension, direction: 'asc' }];
+  ds.source = source;
+  ds.filters = [];
+  doc.measures[0].field = amount;
+  doc.layout.blocks[0].columns[0].field = dimension;
+  doc.layout.blocks[0].columns[1].field = amount;
+  return doc;
+}
+
+test('R06 physical model and governed semantic metric give the same total', async ({
+  request,
+  page,
+}) => {
+  const code = id();
+  for (const [region, amount] of [
+    ['R1', 325],
+    ['R2', 285],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  const physical = block(
+    { kind: 'model', modelCode: 'e2et_order' },
+    'e2et_order_remark',
+    'e2et_order_amount',
+  );
+  physical.datasets[0].fields.push({
+    id: 'e2et_order_title',
+    type: 'string',
+    nullable: false,
+    label: 'Title',
+  });
+  physical.datasets[0].filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+  ];
+  const model = await save(request, id(), physical);
+  expect((await post(request, preview(model.pid), {})).totals.amount).toBe(610);
+  const yaml = `version: "0.1"
+semantic_model:
+  code: ${code}
+  label: { en-US: Dataset reconciliation }
+  model_ref: e2et_order
+  primary_entity: order_id
+entities:
+  - name: order_id
+    type: primary
+    field_ref: id
+dimensions:
+  - code: region
+    field_ref: e2et_order_remark
+    type: categorical
+  - code: fixture
+    field_ref: e2et_order_title
+    type: categorical
+measures:
+  - code: amount
+    agg: SUM
+    expr: e2et_order_amount
+metrics:
+  - code: turnover
+    label: { en-US: Revenue }
+    type: simple
+    type_params:
+      measure: amount
+`;
+  await post(request, '/api/semantic/publish', { yaml, pluginCode: 'test-fixtures' });
+  const governed = block({ kind: 'semantic', modelCode: code, version: '0.1' }, 'region', 'amount');
+  governed.datasets[0].fields.push({
+    id: 'fixture',
+    type: 'string',
+    nullable: false,
+    label: 'Fixture',
+  });
+  governed.datasets[0].grain.push('fixture');
+  governed.datasets[0].filters = [
+    {
+      field: 'fixture',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+  ];
+  const m = governed.measures[0];
+  delete m.op;
+  delete m.field;
+  Object.assign(m, { kind: 'metric', metricCode: 'turnover', version: '0.1' });
+  const semantic = await save(request, id(), governed);
+  const value = await post(request, preview(semantic.pid), {});
+  expect(value.totals.amount).toBe(610);
+  expect(value.sources[0].strategy).toBe('SEMANTIC_GROUP');
+  await page.goto('/report-designer/' + semantic.pid);
+  await page.getByRole('button', { name: /预览数据|Preview data/ }).click();
+  await expect(page.getByTestId('report-dataset')).toContainText('610');
+  await page.screenshot({ path: test.info().outputPath('metric.png') });
+  m.version = '0.2';
+  const drift = await save(request, id(), governed);
+  const rejected = await request.post(preview(drift.pid), { data: {} });
+  expect(rejected.status(), await rejected.text()).toBe(400);
+  expect(await rejected.text()).toContain('METRIC_REVISION');
+});
+
+test('R06 a million input facts are grouped at source, incomplete group sets never yield totals', async ({
+  request,
+}) => {
+  const marker = id();
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: marker,
+    e2et_order_amount: 1,
+    e2et_order_type: 'normal',
+    e2et_order_status: 'draft',
+    e2et_order_urgent: false,
+  });
+  for (const groups of [50, 501, 5000]) {
+    const code = id();
+    await post(request, '/api/meta/named-queries', {
+      code,
+      title: code,
+      status: 'published',
+      resourceCode: 'e2et_order',
+      actionCode: 'read',
+      fromSql:
+        'SELECT pid, (i % ' +
+        groups +
+        ") AS bucket, e2et_order_amount AS amount FROM mt_e2et_order CROSS JOIN generate_series(1,1000000) AS series(i) WHERE e2et_order_title = '" +
+        marker +
+        "'",
+      fields: [
+        {
+          fieldCode: 'bucket',
+          columnExpr: 'bucket',
+          dataType: 'number',
+          operators: ['eq'],
+          sortable: true,
+        },
+        { fieldCode: 'amount', columnExpr: 'amount', dataType: 'number', operators: ['eq'] },
+      ],
+    });
+    const d = block({ kind: 'namedQuery', queryCode: code, args: [] }, 'bucket', 'amount');
+    d.datasets[0].fields[0].type = 'integer';
+    const { pid } = await save(request, id(), d);
+    const res = await request.post(preview(pid), { data: {}, timeout: 35000 });
+    expect(res.status(), (await res.text()).slice(0, 450)).toBe(groups <= 1000 ? 200 : 400);
+    if (groups <= 1000) {
+      const { data } = await res.json();
+      expect(data.totals.amount).toBe(1000000);
+      expect(data.sources[0]).toMatchObject({ rows: groups, strategy: 'SOURCE_GROUP' });
+    } else {
+      expect(await res.text()).toContain('RESULT_LIMIT');
+      expect((await res.json()).data).toBeNull();
+    }
+  }
+});
+
+// This opt-in exercise needs a dedicated disposable local DB. A table barrier makes the
+// interleaving deterministic, without test hooks, sleeps or production changes.
+if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+  test('R06 concurrent payment commit cannot split a report snapshot', async ({
+    request,
+    page,
+  }) => {
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const { doc, key } = await seed(request);
+    const { pid } = await save(request, id(), doc);
+    const writer = new Client(PG_CONN);
+    await writer.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query("SET LOCAL idle_in_transaction_session_timeout='15s'");
+      await writer.query('LOCK TABLE mt_e2et_order IN ACCESS EXCLUSIVE MODE NOWAIT');
+      const update = await writer.query(
+        "UPDATE mt_e2et_order SET e2et_order_amount=110 WHERE e2et_order_title=$1 AND e2et_order_desc='S01' AND e2et_order_amount=100",
+        [key + 'receipts'],
+      );
+      expect(update.rowCount).toBe(1);
+      const inFlight = post(request, preview(pid), {});
+      try {
+        await expect
+          .poll(
+            async () =>
+              (
+                await writer.query(
+                  "SELECT EXISTS (SELECT FROM pg_locks WHERE relation='mt_e2et_order'::regclass AND NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting",
+                )
+              ).rows[0].waiting,
+            { timeout: 9000 },
+          )
+          .toBe(true);
+        await writer.query('COMMIT');
+      } finally {
+        await writer.query('ROLLBACK');
+      }
+      expect((await inFlight).totals['cell/balance']).toBe(328);
+    } finally {
+      await writer.end();
+    }
+    await page.goto('/report-designer/' + pid);
+    await page.getByRole('button', { name: /预览数据|Preview data/ }).click();
+    await expect(page.getByTestId('report-dataset').locator('tfoot')).toContainText('318');
+    await page.screenshot({ path: test.info().outputPath('refreshed.png') });
+  });
+}
+
+test('R06 denied semantic sources and incompatible snapshots do not fall back to detail', async ({
+  request,
+  page,
+}) => {
+  const code = id();
+  const yaml = `version: "0.1"
+semantic_model:
+  code: ${code}
+  label: { en-US: Private source boundary }
+  model_ref: core_dashboard_suggestion
+  primary_entity: record
+entities:
+  - name: record
+    type: primary
+    field_ref: pid
+dimensions:
+  - code: title
+    field_ref: core_dashboard_title
+    type: categorical
+measures:
+  - code: records
+    agg: SUM
+    expr: id
+metrics:
+  - code: total
+    label: { en-US: Total }
+    type: simple
+    type_params:
+      measure: records
+`;
+  await post(request, '/api/semantic/publish', { yaml, pluginCode: 'test-fixtures' });
+  const doc = block({ kind: 'semantic', modelCode: code, version: '0.1' }, 'title', 'amount');
+  const m = doc.measures[0];
+  delete m.field;
+  delete m.op;
+  Object.assign(m, { kind: 'metric', metricCode: 'total', version: '0.1' });
+  const { pid } = await save(request, id(), doc);
+  await page.goto('/report-designer/' + pid);
+  const response = page.waitForResponse((r) => r.url().endsWith(preview(pid)));
+  await page.getByRole('button', { name: /预览数据|Preview data/ }).click();
+  expect((await response).status()).toBe(403);
+  const panel = page.getByTestId('report-dataset');
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.locator('tfoot')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('denied.png') });
+  doc.datasets[0].source = { kind: 'dataset', code: 'unsealed', version: '1' };
+  const cross = await save(request, id(), doc);
+  const refused = await request.post(preview(cross.pid), { data: {} });
+  expect(refused.status()).toBe(400);
+  expect(await refused.text()).toContain('NO_DETAIL_FALLBACK');
+  const remote = block({ kind: 'dataset', code: 'unsealed', version: '1' }, 'title', 'amount');
+  const external = await save(request, id(), remote);
+  const invalid = await request.post(preview(external.pid), { data: {} });
+  expect(invalid.status()).toBe(400);
+  expect(await invalid.text()).toContain('SNAPSHOT_DOMAIN');
+});
+
+test('R06 reconciliation by seller is equivalent for model, named and semantic master reads', async ({
+  request,
+}) => {
+  const { key, doc } = await seed(request);
+  const expected = await post(request, preview((await save(request, id(), doc)).pid), {});
+  const semanticCode = id();
+  const yaml = `version: "0.1"
+semantic_model:
+  code: ${semanticCode}
+  label: { en-US: Monthly sales }
+  model_ref: e2et_order
+  primary_entity: record
+entities:
+  - name: record
+    type: primary
+    field_ref: id
+dimensions:
+  - code: region_id
+    field_ref: e2et_order_remark
+    type: categorical
+  - code: seller_id
+    field_ref: e2et_order_desc
+    type: categorical
+  - code: month
+    field_ref: e2et_order_date
+    type: categorical
+  - code: fixture
+    field_ref: e2et_order_title
+    type: categorical
+measures:
+  - code: amount
+    agg: SUM
+    expr: e2et_order_amount
+metrics:
+  - code: confirmed_revenue
+    label: { en-US: Revenue }
+    type: simple
+    type_params:
+      measure: amount
+`;
+  await post(request, '/api/semantic/publish', { yaml, pluginCode: 'test-fixtures' });
+  const sales = doc.datasets[0];
+  sales.fields.push({ id: 'fixture', label: 'Fixture', type: 'string', nullable: false });
+  sales.filters.push({
+    field: 'fixture',
+    operator: 'eq',
+    value: { kind: 'literal', value: key + 'sales' },
+    missing: 'reject',
+  });
+  const sem = structuredClone(doc);
+  sem.datasets[0].source = { kind: 'semantic', modelCode: semanticCode, version: '0.1' };
+  sem.datasets[0].grain.push('fixture');
+  const metric = sem.measures[0];
+  delete metric.op;
+  delete metric.field;
+  Object.assign(metric, { kind: 'metric', metricCode: 'confirmed_revenue', version: '0.1' });
+  sales.source = { kind: 'model', modelCode: 'e2et_order' };
+  const physical: Record<string, string> = {
+    regionId: 'e2et_order_remark',
+    sellerId: 'e2et_order_desc',
+    month: 'e2et_order_date',
+    actual: 'e2et_order_amount',
+    fixture: 'e2et_order_title',
+  };
+  function remap(doc: ReturnType<typeof load>, mapping: Record<string, string>) {
+    const sales = doc.datasets[0];
+    const bind = (field: string) => mapping[field] ?? field;
+    sales.grain = sales.grain.map(bind);
+    sales.fields.forEach((f: { id: string }) => (f.id = bind(f.id)));
+    for (const f of [...sales.filters, ...sales.orderBy]) f.field = bind(f.field);
+    if (doc.measures[0].field) doc.measures[0].field = bind('actual');
+    const analytics = doc.layout.analytics;
+    for (const rel of analytics.relations) for (const k of rel.keys) k.master = bind(k.master);
+    analytics.axes[0].field = bind('month');
+    for (const c of doc.layout.cells) {
+      const n = c.content;
+      if (n.kind === 'bandMember' && ['regionId', 'sellerId'].includes(n.field))
+        n.field = bind(n.field);
+      if (n.kind === 'window') {
+        n.partitionBy = n.partitionBy.map(bind);
+        n.orderBy = bind(n.orderBy);
+      }
+      if (n.kind === 'subreport') for (const b of n.bindings) if (b.field) b.field = bind(b.field);
+    }
+  }
+  remap(sem, { regionId: 'region_id', sellerId: 'seller_id' });
+  remap(doc, physical);
+  for (const variant of [sem, doc]) {
+    const { pid } = await save(request, id(), variant);
+    const result = await post(request, preview(pid), {});
+    expect(result.totals).toEqual(expected.totals);
+    expect(result.groups).toHaveLength(4);
+    expect(result.groups).toEqual(expect.arrayContaining(expected.groups));
+  }
+});

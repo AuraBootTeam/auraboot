@@ -1,0 +1,105 @@
+package com.auraboot.framework.bi.report.dataset;
+
+import static com.auraboot.framework.bi.report.dataset.DatasetValues.*;
+
+import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.bi.report.compiler.ReportCompilation;
+import com.auraboot.framework.bi.report.compiler.ReportCompiler;
+import com.auraboot.framework.bi.service.ReportStorageService;
+import com.auraboot.framework.common.constant.ResponseCode;
+import com.auraboot.framework.exception.BusinessException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+public class DatasetEngine {
+    private final ReportStorageService storage;
+    private final DatasetReader reader;
+    private final ObjectMapper json;
+
+    public record Source(String id, String strategy, long rows, String resource) {}
+
+    public record Row(List<Object> key, Map<String, BigDecimal> values) {}
+
+    public record Preview(
+            String digest,
+            int revision,
+            List<Source> sources,
+            Map<String, BigDecimal> totals,
+            List<Row> groups) {}
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public Preview preview(String pid, Map<String, JsonNode> supplied) {
+        var report = storage.findByPid(pid);
+        Long tenant = MetaContext.getCurrentTenantId();
+        if (tenant == null || report == null || !tenant.equals(report.getTenantId()))
+            throw new BusinessException(ResponseCode.NOT_FOUND, "Report not found");
+        JsonNode doc;
+        try {
+            doc = json.readTree(report.getDsl());
+        } catch (JsonProcessingException ex) {
+            throw new BusinessException(ResponseCode.BadParam, "REPORT_JSON", ex);
+        }
+        ReportCompilation.Bound binding;
+        try {
+            binding =
+                    ReportCompilation.bindDocument(
+                            report.getCode(), doc, k -> storage.findByCode(tenant, k));
+        } catch (ReportCompiler.Failure ex) {
+            throw new BusinessException(ResponseCode.BadParam, ex.error.code());
+        }
+        var plan = binding.plan();
+        var params = parameters(doc.path("parameters"), supplied);
+        int budget =
+                Math.min(
+                        DatasetReader.ROW_CAP,
+                        doc.at("/execution/maxStored").asInt(DatasetReader.ROW_CAP));
+        var reducer = new DatasetReducer(plan, Math.min(budget, DatasetReader.GROUP_CAP));
+        var reads =
+                plan.steps().stream()
+                        .filter(s -> s.op() == ReportCompiler.Op.READ)
+                        .sorted(
+                                Comparator.comparing(
+                                        s -> reducer.detail(s.spec().path("id").asText())))
+                        .toList();
+        var sources = new ArrayList<Source>();
+        check(reads.size() <= 32, "SOURCE_LIMIT");
+        long cells = 1000000;
+        for (var read : reads) {
+            var ds = read.spec();
+            String id = ds.path("id").asText();
+            var grain = names(ds.path("grain"), null);
+            var width = ds.path("fields").size();
+            check(width > 0, "DATASET_SHAPE");
+            var proof =
+                    reader.read(
+                            ds,
+                            reducer.measures(id),
+                            params,
+                            reducer.detail(id),
+                            (int) Math.min(budget, cells / width),
+                            row -> reducer.accept(id, grain, row));
+            budget -= Math.toIntExact(proof.scanned());
+            cells -= proof.scanned() * width;
+            sources.add(new Source(id, proof.strategy(), proof.scanned(), proof.resource()));
+        }
+        var result = reducer.finish();
+        return new Preview(
+                binding.digest(),
+                report.getVersion(),
+                sources,
+                result.totals(),
+                result.groups().stream().map(g -> new Row(g.key(), g.values())).toList());
+    }
+}

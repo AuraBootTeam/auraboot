@@ -808,8 +808,11 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
             sql.append(" WHERE ").append(String.join(" AND ", whereClauses));
         }
 
-        // 9. Add ORDER BY
-        if (request.getOrderConditions() != null) {
+        // The outer rollup orders by its unique grouping keys.
+        if (request.getReportRollup() != null) {
+            if (request.getPublishedOutputFields() == null || !maskedAliases.isEmpty())
+                throw new AccessDeniedException("Report rollup requires unmasked output fields");
+        } else if (request.getOrderConditions() != null) {
             String orderClause = NamedQueryQueryParseUtils.parseOrderConditions(request.getOrderConditions(), fieldMap);
             if (!orderClause.isEmpty()) {
                 sql.append(" ORDER BY ").append(orderClause);
@@ -830,6 +833,11 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
 
         fieldProtection.validateMachineSql(protection, sql.toString());
         sql = new StringBuilder(fieldProtection.rewrite(protection, sql.toString()));
+
+        if (request.getReportRollup() != null) {
+            sql = new StringBuilder(request.getReportRollup().wrap(
+                    sql.toString(), request.getPublishedOutputFields(), maskedAliases));
+        }
 
         // Count total
         // The shared source rewrite already applies tenant and row scopes before counting.

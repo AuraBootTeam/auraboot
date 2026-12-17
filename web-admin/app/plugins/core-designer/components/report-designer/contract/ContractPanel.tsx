@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import {DatasetPreview} from './DatasetPreview';
 import { usePermission } from '~/contexts/AuthContext';
 import { useSmartText } from '~/utils/i18n';
 import { request } from '../services/reportDesignerService';
@@ -279,6 +280,7 @@ export function ContractPanel({
             <p className="mt-2 font-mono text-xs break-all">{plan.digest}</p>
           </section>
         )}
+        {manage && saved && initial.pid && doc && !busy && <DatasetPreview pid={initial.pid} doc={doc} />}
         {layout ? (
           <section className="rounded-xl border bg-white p-5">
             <h2 className="mb-4 font-semibold">
