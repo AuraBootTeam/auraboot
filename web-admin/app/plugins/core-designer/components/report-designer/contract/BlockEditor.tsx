@@ -1,3 +1,4 @@
+import { DataModel } from './DataModel';
 import { useState } from 'react';
 import { buttonClass as btn, inputClass as input, useLabel } from './grid/GridSetup';
 import { RuntimePanel } from './grid/RuntimePanel';
@@ -94,6 +95,7 @@ export function BlockEditor({
         data-testid="block-editor"
         className="overflow-hidden rounded-xl border bg-white text-sm text-slate-700"
       >
+        <DataModel doc={doc} apply={(patch) => change({ ...doc, ...patch })} />
         <div className="flex flex-wrap items-center gap-2 border-b p-3">
           <strong className="mr-auto">
             {t('区块设计', 'Block design')} · {list.length}

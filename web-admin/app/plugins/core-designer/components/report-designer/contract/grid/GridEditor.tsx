@@ -1,3 +1,4 @@
+import { DataModel, DetailBinding } from '../DataModel';
 import { localTrial, type Snapshot } from './localTrial';
 import { formatDecimal } from '../CalendarPreview';
 import { TrialPanel } from './TrialPanel';
@@ -233,6 +234,19 @@ export function GridEditor({ stored, doc, busy, onDraft, onEdit, focusId, code }
       className="min-w-0 overflow-hidden rounded-xl border bg-white"
       data-testid="grid-editor"
     >
+      <fieldset disabled={editing}>
+        <DataModel
+          doc={doc}
+          apply={(patch) =>
+            run((d) => {
+              Object.assign(d, patch);
+            })
+          }
+        />
+        {doc.datasets.length > 1 && !idx.get(p) && (
+          <DetailBinding key={p.r + ':' + p.c} doc={doc} point={p} run={run} />
+        )}
+      </fieldset>
       <div className="flex flex-wrap items-center gap-1.5 border-b p-2">
         <button
           className={buttonClass}

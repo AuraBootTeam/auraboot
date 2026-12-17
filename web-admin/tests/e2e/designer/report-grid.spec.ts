@@ -18,11 +18,14 @@ const snap = async (page: Page, id: string) => {
     .screenshot({ path: test.info().outputPath('RPT-' + id + '.png') });
 };
 
-async function modelGrid(page: Page, code: string, calendar = false) {
+async function modelGrid(page: Page, code: string, calendar = false, block = false) {
   await page.goto('/report-designer');
   await action(page, /导入报表模板|Import report template/).click({ timeout: 45000 });
   await page.getByLabel(/报表编码|Report code/).fill(code);
-  await action(page, /新建空白表格|New blank grid/).click();
+  await action(
+    page,
+    block ? /新建区块报表|New block report/ : /新建空白表格|New blank grid/,
+  ).click();
   await page.getByLabel(/报表标题|Report title/).fill('区域销售核算');
   await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
   for (const field of ['title', 'remark', 'amount', ...(calendar ? ['date'] : [])]) {
@@ -39,24 +42,7 @@ test('C01 blank model grid, merge history, drag, parent, formula, save and real 
   page,
   request,
 }) => {
-  const code = 'grid' + randomUUID().replaceAll('-', '').slice(0, 12);
-  for (const [region, amount] of [
-    ['East', 325],
-    ['West', 285],
-  ]) {
-    const response = await request.post('/api/dynamic/e2et_order/create', {
-      data: {
-        e2et_order_title: code,
-        e2et_order_remark: region,
-        e2et_order_amount: amount,
-        e2et_order_urgent: false,
-        e2et_order_status: 'draft',
-        e2et_order_type: 'normal',
-      },
-    });
-    expect(response.ok()).toBeTruthy();
-    expect((await response.json()).data).toBeTruthy();
-  }
+  const code = await seedModel(request);
   await modelGrid(page, code);
   const editor = page.getByTestId('grid-editor');
   await enter(page, 'A1', '区域销售核算');
@@ -341,4 +327,214 @@ test('C01 IME input, atomic clipboard and mixed reference fill', async ({ page, 
   await expect(action(page, /重新编译|Recompile/)).toBeDisabled();
   await bar.press('Escape');
   await expect(bar).toHaveValue('=A2+$B$1');
+});
+
+async function seedModel(request: import('@playwright/test').APIRequestContext) {
+  const code = 'grid' + randomUUID().replaceAll('-', '').slice(0, 12);
+  for (const [region, amount] of [
+    ['East', 325],
+    ['West', 285],
+  ]) {
+    const response = await request.post('/api/dynamic/e2et_order/create', {
+      data: {
+        e2et_order_title: code,
+        e2et_order_remark: region,
+        e2et_order_amount: amount,
+        e2et_order_urgent: false,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+      },
+    });
+    expect(response.ok()).toBeTruthy();
+    expect((await response.json()).data).toBeTruthy();
+  }
+
+  return code;
+}
+for (const block of [true, false])
+  test(
+    'M01 ' + (block ? 'Block' : 'CellGrid') + ' builds a metric and a parameter from a blank model',
+    async ({ page, request }) => {
+      const code = await seedModel(request);
+      await modelGrid(page, code, false, block);
+      const panel = page.getByTestId('data-model');
+      await panel.locator('summary').click();
+      const button = (name: RegExp) => panel.getByRole('button', { name });
+      if (!block) {
+        await panel.getByLabel(/指标名称|Measure name/).fill('总销售');
+        await button(/添加指标|Add measure/).click();
+      }
+      await panel.getByLabel(/指标名称|Measure name/).fill('双倍销售');
+      await panel.getByLabel(/计算方式|Calculation/).selectOption('derived');
+      const nodes = panel.getByLabel(/公式节点|Formula node/);
+      await nodes.first().selectOption('mul');
+      await nodes.nth(2).selectOption('number');
+      await panel.getByLabel(/常数值|Constant value/).fill('2');
+      await panel.screenshot({
+        path: test.info().outputPath(block ? 'block-model.png' : 'grid-model.png'),
+      });
+      await button(/添加指标|Add measure/).click();
+      await button(/参数筛选|Filters/).click();
+      await panel.getByLabel(/条件字段|Condition field/).selectOption('e2et_order_remark');
+      await panel.getByLabel(/参数名称|Parameter name/).fill('业务区域');
+      await panel.getByLabel(/参数默认值|Default value/).fill('East');
+      await button(/应用筛选|Apply filter/).click();
+      await expect(panel).toContainText('业务区域');
+      await panel.locator('summary').click();
+      if (block) {
+        await page.getByTestId('add-cards').click();
+        await page.getByTestId('block-editor').getByLabel('双倍销售').check();
+      } else {
+        await slot(page, 'A1').click();
+        await page.locator('[data-binding]').filter({ hasText: '双倍销售' }).click();
+      }
+      await action(page, /重新编译|Recompile/).click();
+      await expect(page.getByTestId('report-plan')).toBeVisible();
+      await action(page, /保存报表|Save report/).click();
+      await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 15000 });
+      await page.reload();
+      const pid = page.url().split('/').pop();
+      const doc = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+      expect(doc.measures.at(-1).expr).toMatchObject({
+        kind: 'binary',
+        op: 'mul',
+        left: { measure: doc.measures[0].id },
+        right: { value: '2' },
+      });
+      expect(doc.datasets[0].filters.at(-1).value.param).toBe(doc.parameters[0].id);
+      const runtime = page.getByTestId('report-runtime');
+      await runtime.locator('summary').click({ timeout: 30000 });
+      const seal = () => runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+      await seal();
+      await expect(runtime.getByTestId('sealed-preview')).toContainText('650', { timeout: 15000 });
+      if (!block)
+        await page
+          .getByTestId('trial-panel')
+          .locator('summary')
+          .filter({ hasText: /试算参数|Trial parameters/ })
+          .click();
+      await page.getByLabel('业务区域', { exact: true }).first().fill('West');
+      await seal();
+      await expect(runtime.getByTestId('sealed-preview')).toContainText('570', { timeout: 15000 });
+      await expect(runtime.getByTestId('sealed-preview')).not.toContainText('650');
+    },
+  );
+
+test('M02 Block binds independent model projections and retains measure identity on edit', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code, false, true);
+  const panel = await addRegional(page, code);
+  await page.getByTestId('add-cards').click();
+  await page
+    .getByLabel(/绑定数据集|Dataset/)
+    .last()
+    .selectOption('regional');
+  await expect(page.getByTestId('canvas-cards')).toContainText('区域金额');
+  await panel.getByRole('button', { name: /编辑指标 区域金额|Edit measure 区域金额/ }).click();
+  await panel.getByLabel(/计算方式|Calculation/).selectOption('avg');
+  await panel.getByLabel(/指标名称|Measure name/).fill('平均订单金额');
+  await panel.getByRole('button', { name: /更新指标|Update measure/ }).click();
+  await expect(page.getByTestId('canvas-cards')).toContainText('平均订单金额');
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 15000 });
+  await page.reload();
+  const runtime = page.getByTestId('report-runtime');
+  await runtime.locator('summary').click({ timeout: 30000 });
+  await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  for (const text of ['610', '平均订单金额', '305'])
+    await expect(runtime.getByTestId('sealed-preview')).toContainText(text, { timeout: 15000 });
+  await runtime
+    .getByTestId('paper-sheet')
+    .screenshot({ path: test.info().outputPath('model-output.png') });
+});
+
+async function addRegional(page: Page, code: string, many = false) {
+  const panel = page.getByTestId('data-model');
+  await panel.locator('summary').click();
+  await panel.getByRole('button', { name: /追加业务模型|Add model/ }).click();
+  await panel.getByLabel(/数据集编码|Dataset code/).fill('main');
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await panel.getByLabel(/数据集编码|Dataset code/).fill('regional');
+  await panel.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
+  for (const field of ['title', 'remark', 'amount']) {
+    const check = panel.locator('input[type=checkbox][value="e2et_order_' + field + '"]');
+    await check.check();
+    if (field === 'remark' || (many && field === 'amount'))
+      await check.locator('../..').getByRole('checkbox').last().check();
+  }
+  await panel.getByLabel(/筛选字段|Filter field/).selectOption('e2et_order_title');
+  await panel.getByLabel(/等于|Equals/).fill(code);
+  await panel.getByRole('button', { name: /添加数据集|Add dataset/ }).click();
+  await panel.getByLabel(/指标名称|Measure name/).fill('区域金额');
+  await panel.getByRole('button', { name: /添加指标|Add measure/ }).click();
+  return panel;
+}
+test('M03 CellGrid aggregates two matching details and zero-fills an unmatched group', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  const detail = code + 'detail';
+  for (const amount of [40, 83]) {
+    const response = await request.post('/api/dynamic/e2et_order/create', {
+      data: {
+        e2et_order_title: detail,
+        e2et_order_remark: 'East',
+        e2et_order_amount: amount,
+        e2et_order_urgent: false,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+      },
+    });
+    expect((await response.json()).data).toBeTruthy();
+  }
+  await modelGrid(page, code);
+  await page.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'A1'));
+  await page
+    .getByTestId('grid-editor')
+    .locator('summary')
+    .filter({ hasText: /重复带|Repeat band/ })
+    .click();
+  await page.getByLabel(/结束行|Last row/).selectOption({ label: '2' });
+  await action(page, /按此字段分组|Group by field/).click();
+  const panel = await addRegional(page, detail, true);
+  await panel.locator('summary').click();
+  await slot(page, 'B1').click();
+  const bind = page.getByTestId('relation-binding');
+  await expect(bind.getByRole('checkbox', { name: /一对一|One to one/ })).toBeDisabled();
+  await bind.screenshot({ path: test.info().outputPath('join.png') });
+  await action(page, /绑定明细汇总|Bind detail total/).click();
+  await expect(slot(page, 'B1')).toContainText('区域金额');
+  await action(page, /^撤销$|^Undo$/).click();
+  await expect(bind).toBeVisible();
+  await action(page, /^重做$|^Redo$/).click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 15000 });
+  await page.reload();
+  await expect(slot(page, 'B1')).toContainText('区域金额', { timeout: 20000 });
+  await action(page, /预览数据|Preview data/).click();
+  const matrix = page.getByTestId('report-dataset');
+  await expect(matrix.getByRole('row').filter({ hasText: 'East' })).toContainText('123', {
+    timeout: 15000,
+  });
+  await expect(
+    matrix
+      .getByRole('row')
+      .filter({ hasText: 'West' })
+      .getByRole('cell')
+      .filter({ hasText: /^0([.]0+)?$/ }),
+  ).toHaveCount(1);
+  const run = page.getByTestId('report-runtime');
+  await run.locator('summary').click();
+  await run.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  for (const label of ['East', '123', 'West'])
+    await expect(run.getByTestId('sealed-preview')).toContainText(label, { timeout: 15000 });
+  await matrix.screenshot({ path: test.info().outputPath('joined-data.png') });
 });

@@ -49,11 +49,13 @@ export function GridSetup({ create }: { create: (doc: ReportDocument) => void })
   );
 }
 
-function ModelSetup({
+export function ModelSetup({
+  datasetIds,
   create,
   cancel,
 }: {
   create: (doc: CellGridReport) => void;
+  datasetIds?: string[];
   cancel: () => void;
 }) {
   const t = useLabel();
@@ -64,11 +66,11 @@ function ModelSetup({
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="grid gap-1">
-          {t('报表标题', 'Report title')}
+          {datasetIds ? t('数据集编码', 'Dataset code') : t('报表标题', 'Report title')}
           <input
             className={inputClass}
             value={title}
-            maxLength={128}
+            maxLength={datasetIds ? 64 : 128}
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
@@ -91,7 +93,26 @@ function ModelSetup({
           </select>
         </label>
       </div>
-      {model && <Projection model={model} key={model} title={title.trim()} create={create} />}
+      {datasetIds &&
+      title &&
+      (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(title) || datasetIds.includes(title)) ? (
+        <p role="alert">
+          {t(
+            '请输入未使用的字母开头编码，可含数字和下划线',
+            'Use a unique code starting with a letter',
+          )}
+        </p>
+      ) : (
+        model && (
+          <Projection
+            adding={!!datasetIds}
+            model={model}
+            key={model}
+            title={title.trim()}
+            create={create}
+          />
+        )
+      )}
       <button className={buttonClass} onClick={cancel}>
         {t('取消', 'Cancel')}
       </button>
@@ -100,10 +121,12 @@ function ModelSetup({
 }
 
 function Projection({
+  adding,
   model,
   title,
   create,
 }: {
+  adding: boolean;
   model: string;
   title: string;
   create: (d: CellGridReport) => void;
@@ -269,7 +292,7 @@ function Projection({
           )
         }
       >
-        {t('开始设计', 'Start designing')}
+        {adding ? t('添加数据集', 'Add dataset') : t('开始设计', 'Start designing')}
       </button>
     </div>
   );
