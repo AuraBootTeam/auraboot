@@ -30739,6 +30739,19 @@ CREATE INDEX idx_permission_plugin ON public.ab_permission USING btree (plugin_p
 
 CREATE INDEX idx_permission_resolvable_tenant_code ON public.ab_permission USING btree (tenant_id, lower(code), created_at DESC) WHERE ((deleted_flag = false) OR (deleted_flag IS NULL));
 
+--
+-- Name: idx_permission_domain_tenant_code; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_permission_domain_tenant_code ON public.ab_permission USING btree (tenant_id, lower(code)) WHERE (((deleted_flag = false) OR (deleted_flag IS NULL)) AND jsonb_exists(extension, 'domainModels'::text));
+
+--
+-- Name: stats_permission_domain_presence; Type: STATISTICS; Schema: public; Owner: -
+--
+
+CREATE STATISTICS public.stats_permission_domain_presence ON jsonb_exists(extension, 'domainModels'::text) FROM public.ab_permission;
+
+
 
 --
 -- Name: idx_permission_resource; Type: INDEX; Schema: public; Owner: -
