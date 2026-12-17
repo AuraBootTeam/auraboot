@@ -1,7 +1,10 @@
 package com.auraboot.framework.meta.mapper;
 
 import com.auraboot.framework.meta.entity.OutboxEvent;
+import com.auraboot.framework.plugin.extension.integration.ReliableIntegrationAccessor.ProductionReturnReceipt;
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
+import org.apache.ibatis.annotations.Arg;
+import org.apache.ibatis.annotations.ConstructorArgs;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -23,6 +26,28 @@ import java.util.Map;
 @Mapper
 @InterceptorIgnore(tenantLine = "true")
 public interface OutboxEventMapper {
+
+    @Select("""
+            SELECT o.status AS transport_state, r.applied_at,
+                   CASE WHEN r.applied_at IS NOT NULL THEN (o.payload->'lines')::text END AS applied_lines
+            FROM ab_outbox o
+            LEFT JOIN ab_integration_receipt r
+              ON r.tenant_id = o.tenant_id AND r.event_id = o.event_id
+              AND r.consumer_code = 'manufacturing.material-return-receipt.v1' AND r.status = 'applied'
+            WHERE o.tenant_id = #{tenantId} AND o.event_id = #{eventId}
+              AND o.event_type = 'inventory.production_material.returned.v1'
+              AND o.event_source = 'inventory' AND o.event_sequence = #{version}
+              AND o.subject = CONCAT('inv_material_return/', #{returnId})
+              AND o.payload->>'warehouseId' = #{warehouseId}
+            """)
+    @ConstructorArgs({
+            @Arg(column = "transport_state", javaType = String.class),
+            @Arg(column = "applied_at", javaType = Instant.class),
+            @Arg(column = "applied_lines", javaType = String.class)
+    })
+    ProductionReturnReceipt readProductionReturnReceipt(@Param("tenantId") long tenantId,
+            @Param("returnId") String returnId, @Param("warehouseId") String warehouseId,
+            @Param("eventId") String eventId, @Param("version") int version);
 
     /** External document numbers belong to one installation; local domain publishers retain aggregate-wide ordering. */
     String ORDERING_NAMESPACE_MATCH =

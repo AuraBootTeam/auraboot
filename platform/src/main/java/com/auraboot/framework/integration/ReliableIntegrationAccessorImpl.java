@@ -75,6 +75,23 @@ public class ReliableIntegrationAccessorImpl implements ReliableIntegrationAcces
     }
 
     @Override
+    public ProductionReturnReceipt readProductionReturnReceipt(
+            long tenantId, String returnId, String warehouseId, String eventId, int version) {
+        if (tenantId <= 0 || !Long.valueOf(tenantId).equals(MetaContext.getCurrentTenantId())
+                || !TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new SecurityException("Production return receipt lookup requires the current tenant transaction");
+        }
+        if (!publicReference(returnId) || !publicReference(warehouseId) || !publicReference(eventId) || version <= 0) {
+            throw new IllegalArgumentException("Production return receipt identity is incomplete");
+        }
+        return outboxEventMapper.readProductionReturnReceipt(tenantId, returnId, warehouseId, eventId, version);
+    }
+
+    private static boolean publicReference(String value) {
+        return value != null && value.matches("[A-Za-z0-9_-]{1,80}");
+    }
+
+    @Override
     public void enqueue(IntegrationEventEnvelope envelope) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Reliable integration events require an active business transaction");
