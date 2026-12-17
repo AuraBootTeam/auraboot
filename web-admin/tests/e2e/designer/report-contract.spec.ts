@@ -100,6 +100,10 @@ test('R03 compiles child and reconciliation and rejects revision drift and recur
   await expect(page.getByRole('alert').filter({ hasText: 'CHILD_CYCLE' })).toContainText(
     'orderDetail',
   );
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'CHILD_CYCLE' })
+    .screenshot({ path: test.info().outputPath('RPT-C05-N-boundary.png') });
 });
 
 test('R03 server rejects all frozen invalid documents and exposes only plan summaries', async ({

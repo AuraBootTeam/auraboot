@@ -1351,6 +1351,28 @@ test('C05 C06 R08 R16 authorized child and reconciliation paper layout', async (
   );
   await expect(sheet).toHaveCount(0);
   await panel.screenshot({ path: test.info().outputPath('RPT-R16-N-boundary.png') });
+  await panel.getByLabel(/分片宽|Slice width/).fill('0');
+  await panel.getByLabel(/重复列数|Repeat columns/).fill('0');
+  const limit = panel.getByLabel(/每页数据行|Rows per page/);
+  const paginate = panel.getByRole('button', { name: /分页预览|Paper preview/ });
+  await limit.fill('1');
+  await paginate.click();
+  await expect(panel.getByRole('alert')).toContainText(/单行或合并区域过高|Adjust row heights/);
+  await expect(sheet).toHaveCount(0);
+  await panel.screenshot({ path: test.info().outputPath('RPT-C06-N-boundary.png') });
+  await limit.fill('12');
+  await page.locator('[data-slot="A1"]').click();
+  const bar = page.getByLabel(/公式栏|Formula bar/);
+  await bar.fill('对账单 🪁');
+  await bar.press('Enter');
+  await paginate.click();
+  await expect(panel.getByRole('alert')).toContainText(/当前字体|unavailable in the report font/);
+  await panel.screenshot({ path: test.info().outputPath('RPT-R08-N-boundary.png') });
+  await bar.fill('销售与回款对账表');
+  await bar.press('Enter');
+  await paginate.click();
+  await expect(sheet).toHaveCount(2);
+  await expect(sheet.last()).toContainText('328');
 });
 
 test('R15 grow the monthly seller matrix and compare every instance with a clean run', async ({
@@ -1409,4 +1431,11 @@ test('R15 grow the monthly seller matrix and compare every instance with a clean
   await expect(panel.getByTestId('instance-matrix')).toContainText('3612');
   await panel.screenshot({ path: test.info().outputPath('RPT-R15-H-success.png') });
   expect((await calculate(full)).preview.instances).toEqual(next.preview.instances);
+  await panel.getByRole('combobox', { name: '区域' }).selectOption('R1');
+  const restricted = await calculate(/增量试算|Recalculate/);
+  expect(restricted.calculation.removed).toBeGreaterThan(0);
+  expect(restricted.preview.instances.filter(sales)).toHaveLength(12);
+  await expect(panel.getByTestId('instance-matrix')).not.toContainText('S04');
+  await panel.screenshot({ path: test.info().outputPath('RPT-R15-N-boundary.png') });
+  expect((await calculate(full)).preview.instances).toEqual(restricted.preview.instances);
 });
