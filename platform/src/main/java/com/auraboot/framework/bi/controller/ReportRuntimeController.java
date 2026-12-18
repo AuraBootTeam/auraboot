@@ -23,6 +23,23 @@ public class ReportRuntimeController {
     private final RunAnalysis analysis;
     private final RunLedger ledger;
     private final ReportStatistics statistics;
+    private final ReportJobQueue queue;
+
+    @GetMapping("/api/report-operations/jobs")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<List<ReportJobQueue.ActiveJob>>> queue() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(queue.active()));
+    }
+
+    @PostMapping("/api/report-operations/jobs")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<List<ReportJobQueue.JobOutcome>> operate(
+            @RequestBody ReportJobQueue.Batch request) {
+        return ApiResponse.success(queue.apply(request));
+    }
+
 
     @GetMapping("/api/report-runs/statistics")
     @RequirePermission(REPORT_DEFINITION_VIEW)

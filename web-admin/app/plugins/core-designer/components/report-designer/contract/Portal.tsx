@@ -393,8 +393,13 @@ export function PortalAdmin() {
             <ul className="max-h-56 overflow-auto">
               {data.events.map((e, i) => (
                 <li className="border-b py-1 break-all" key={i}>
-                  {new Date(e.created_at).toLocaleString()} · {e.actor} · {e.action} ·{' '}
-                  {data.reports.find((r) => r.pid === e.report_pid)?.title} {e.folder}
+                  {new Date(e.created_at).toLocaleString()} · {e.actor} ·{' '}
+                  {e.action === 'QUEUE_CANCEL'
+                    ? t('取消队列任务', 'Queue cancellation')
+                    : e.action === 'QUEUE_RETRY'
+                      ? t('立即重试任务', 'Queue retry')
+                      : e.action}{' '}
+                  · {data.reports.find((r) => r.pid === e.report_pid)?.title} {e.folder}
                 </li>
               ))}
             </ul>

@@ -1,3 +1,4 @@
+import { JobQueue } from './JobQueue';
 import { useState } from 'react';
 import { request } from '../services/reportDesignerService';
 import { buttonClass, useLabel } from './grid/GridSetup';
@@ -73,6 +74,7 @@ export function Operations({ pid }: { pid?: string }) {
       )}
       {data && 'active' in data && (
         <div className="space-y-2 rounded-lg border bg-slate-50 p-3">
+          <JobQueue />
           <p>
             {t('租户未完成任务', 'Tenant pending jobs')} {data.active}/32 · {t('执行中', 'Running')}{' '}
             {data.running}/2

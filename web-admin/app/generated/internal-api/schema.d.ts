@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: a8f9a825a49408494e56b3ad6655507e5abee3d804c72114a3c38a091656c2d5
+ * Contract SHA-256: 078dc1cf1e6e0eecf2eee7e2f00a7f691f36e360b87fd5e788828bd1a551b5f9
  */
 export interface paths {
     "/api/activities": {
@@ -21623,6 +21623,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-operations/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["queue"];
+        put?: never;
+        post: operations["operate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-portal": {
         parameters: {
             query?: never;
@@ -28443,10 +28459,26 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseListReportActiveJob: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReportActiveJob"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListReportDefinitionSummary: {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ReportDefinitionSummary"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListReportJobOutcome: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReportJobOutcome"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -41477,6 +41509,19 @@ export interface components {
             /** Format: int64 */
             tenantId?: number;
         };
+        ReportActiveJob: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int32 */
+            fence?: number;
+            format?: string;
+            /** Format: uuid */
+            id?: string;
+            retryable?: boolean;
+            scheduled?: boolean;
+            state?: string;
+            title?: string;
+        };
         ReportCalendarSeries: {
             key?: unknown[];
             values?: string[];
@@ -41623,6 +41668,22 @@ export interface components {
             reportPid: string;
             /** Format: uuid */
             usageId?: string;
+        };
+        ReportJobBatch: {
+            action?: string;
+            jobs?: components["schemas"]["ReportJobSelection"][];
+        };
+        ReportJobOutcome: {
+            /** Format: uuid */
+            id?: string;
+            result?: string;
+        };
+        ReportJobSelection: {
+            /** Format: int32 */
+            fence?: number;
+            /** Format: uuid */
+            id?: string;
+            state?: string;
         };
         ReportPaperRequest: {
             digest?: string;
@@ -81148,6 +81209,50 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBoolean"];
+                };
+            };
+        };
+    };
+    queue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListReportActiveJob"];
+                };
+            };
+        };
+    };
+    operate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportJobBatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListReportJobOutcome"];
                 };
             };
         };

@@ -448,4 +448,69 @@ create table ab_semantic_metric(id bigint,tenant_id bigint,semantic_model_pid te
                     assertEquals(1, releases.history("r").size());
                 });
     }
+
+    @Test
+    void operatorBatchPreservesFencesAndIsolatesScopeAndStaleSelections() throws Exception {
+        try (var input =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261218133000__report_directory.sql")) {
+            db.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        db.execute(
+                "create table ab_report(tenant_id bigint,pid text,title text,deleted_flag boolean)");
+        db.update("insert into ab_report values(1,'test','Sales',false)");
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        var queue = new ReportJobQueue(db, new RunLedger(db, null), tx);
+        var current = new ReportJobQueue.Selection(id, "QUEUED", 0);
+        var actor = new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    var batch = new ReportJobQueue.Batch("CANCEL", List.of(current));
+                    assertEquals("Sales", queue.active().getFirst().title());
+                    assertThrows(
+                            Problem.class,
+                            () ->
+                                    queue.apply(
+                                            new ReportJobQueue.Batch(
+                                                    "CANCEL", List.of(current, current))));
+                    db.update("update ab_report_run set env_id=4");
+                    assertTrue(queue.active().isEmpty());
+                    assertEquals("CHANGED", queue.apply(batch).getFirst().result());
+                    db.update("update ab_report_run set env_id=0");
+                    db.update(
+                            "update ab_report_job set state='WAIT_RETRY',failure='TRANSIENT',"
+                                    + "fence=2,ready_at=now()+interval '5 minutes'");
+                    var retry =
+                            new ReportJobQueue.Batch(
+                                    "RETRY",
+                                    List.of(new ReportJobQueue.Selection(id, "WAIT_RETRY", 2)));
+                    assertTrue(queue.active().getFirst().retryable());
+                    assertEquals("APPLIED", queue.apply(retry).getFirst().result());
+                    assertEquals("CHANGED", queue.apply(retry).getFirst().result());
+                    assertEquals("CHANGED", queue.apply(batch).getFirst().result());
+                    var lease = first.claim(key);
+                    assertEquals(3, lease.fence());
+                    var cancel =
+                            new ReportJobQueue.Batch(
+                                    "CANCEL",
+                                    List.of(
+                                            new ReportJobQueue.Selection(
+                                                    UUID.randomUUID(), "QUEUED", 0),
+                                            new ReportJobQueue.Selection(id, "RUNNING", 3)));
+                    assertEquals(
+                            List.of("CHANGED", "APPLIED"),
+                            queue.apply(cancel).stream().map(ReportJobQueue.JobOutcome::result).toList());
+                    assertTrue(queue.active().isEmpty());
+                    assertEquals("CHANGED", queue.apply(cancel).getLast().result());
+                    assertEquals(
+                            2,
+                            db.queryForObject(
+                                    "select count(*) from ab_report_directory_event", Integer.class));
+                    assertEquals(
+                            "CANCELLED",
+                            db.queryForObject("select outcome from ab_report_attempt", String.class));
+                });
+    }
 }

@@ -9151,3 +9151,132 @@ test('PO07 workbench opens published reports and tasks, syncs favorites and drop
   await expect(shelf.getByRole('status')).toContainText(/没有匹配|No matching/, { timeout: 15000 });
   await expect(link).toHaveCount(0);
 });
+
+if (process.env.REPORT_SNAPSHOT_TEST === '1')
+  test('PO08 manage a live export queue with partial cancellation, retry, audit and permission checks', async ({
+    page,
+    request,
+    browser,
+  }, testInfo) => {
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const db = new Client(PG_CONN);
+    const { pid, first } = await publishOrderEmbed(request);
+    const run = await request.post('/api/report-runs', {
+      headers: { 'Idempotency-Key': id() },
+      data: {
+        pid,
+        revision: 1,
+        publication: 1,
+        parameters: { recordKey: first },
+        options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
+      },
+      timeout: 25000,
+    });
+    expect(run.ok(), (await run.text()).slice(0, 160)).toBeTruthy();
+    const { runId } = (await run.json()).data;
+    const job = async (key: string) =>
+      (await (await request.get('/api/report-jobs/' + key)).json()).data;
+    await expect.poll(async () => (await job(runId)).state, { timeout: 20000 }).toBe('SUCCEEDED');
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    const api = '/api/report-operations/jobs';
+    const reader = await actor(
+      page,
+      browser,
+      ['model.e2et_order.read', 'e2et.order.read'],
+      'all',
+      false,
+    );
+    await db.connect();
+    try {
+      // Bind delayed export fixtures to a real sealed run so the worker cannot claim before selection.
+      for (const [index, key] of ids.entries()) {
+        const added = await db.query(
+          `insert into ab_report_job(tenant_id,id,run_id,format,request_key,state,ready_at,fence,failure)
+ select tenant_id,$1,id,'pdf',$2,$3,now()+interval '10 minutes',$4,$5 from ab_report_run where id=$6 and report_pid=$7`,
+          [
+            key,
+            'e_' + key,
+            index === 2 ? 'WAIT_RETRY' : 'QUEUED',
+            index === 2 ? 1 : 0,
+            index === 2 ? 'TRANSIENT' : null,
+            runId,
+            pid,
+          ],
+        );
+        expect(added.rowCount).toBe(1);
+      }
+      const batch = {
+        action: 'CANCEL',
+        jobs: ids.slice(0, 2).map((key) => ({ id: key, state: 'QUEUED', fence: 0 })),
+      };
+      expect((await reader.page.request.get(api)).status()).toBe(403);
+      expect((await reader.page.request.post(api, { data: batch })).status()).toBe(403);
+      expect(
+        (
+          await request.post(api, { data: { ...batch, jobs: [batch.jobs[0], batch.jobs[0]] } })
+        ).status(),
+      ).toBe(422);
+      await page.goto('/report-designer');
+      const monitor = page.getByTestId('report-operations');
+      await monitor.getByRole('button').first().click({ timeout: 30000 });
+      const queue = monitor.getByTestId('job-queue');
+      await queue
+        .getByRole('button', { name: /查看任务队列|View queue/ })
+        .click({ timeout: 15000 });
+      await queue.getByRole('searchbox').fill(first, { timeout: 15000 });
+      const state = queue.getByRole('combobox');
+      await state.selectOption('QUEUED');
+      const all = queue.getByRole('checkbox', { name: /全选当前结果|Select all results/ });
+      await all.check();
+      await expect(queue.getByRole('checkbox', { checked: true })).toHaveCount(3);
+      const retry = queue.getByRole('button', { name: /立即重试|Retry now/ });
+      await expect(retry).toBeDisabled();
+      await queue.screenshot({ path: testInfo.outputPath('queue.png') });
+      expect(
+        (await request.post('/api/report-jobs/' + ids[1] + '/cancel?fence=0')).ok(),
+      ).toBeTruthy();
+      page.once('dialog', (dialog) => dialog.accept());
+      await queue.getByRole('button', { name: /取消所选任务|Cancel selected jobs/ }).click();
+      await expect(queue.getByRole('status')).toContainText(
+        /(已处理|Applied) 1 · (已跳过|Skipped) 1/,
+      );
+      await queue.locator('summary').click();
+      await expect(queue.getByRole('listitem')).toHaveCount(2);
+      await expect(queue.getByRole('listitem').filter({ hasText: /已跳过|Skipped/ })).toHaveCount(
+        1,
+      );
+      for (const key of ids.slice(0, 2)) expect((await job(key)).state).toBe('CANCELLED');
+      expect(
+        (await post(request, api, batch)).map((row: { result: string }) => row.result),
+      ).toEqual(['CHANGED', 'CHANGED']);
+      await state.selectOption('WAIT_RETRY');
+      await all.check();
+      page.once('dialog', (dialog) => dialog.accept());
+      await retry.click();
+      await expect(queue.getByRole('status')).toContainText(
+        /(已处理|Applied) 1 · (已跳过|Skipped) 0/,
+      );
+      await expect
+        .poll(async () => (await job(ids[2])).state, { timeout: 25000 })
+        .toBe('SUCCEEDED');
+      expect((await job(ids[2])).attempts).toBe(2);
+      const download = await request.get('/api/report-artifacts/' + ids[2] + '/content');
+      expect(download.status()).toBe(200);
+      expect((await download.body()).subarray(0, 4).toString()).toBe('%PDF');
+      const events = await db.query(
+        "select action from ab_report_directory_event where report_pid=$1 and action like 'QUEUE_%' order by action",
+        [pid],
+      );
+      expect(events.rows).toEqual([{ action: 'QUEUE_CANCEL' }, { action: 'QUEUE_RETRY' }]);
+    } finally {
+      await db.query(
+        "update ab_report_job set state='CANCELLED',finished_at=now(),lease_until=null where run_id=$1 and id=any($2::uuid[]) and finished_at is null",
+        [runId, ids],
+      );
+      await db.end();
+      await reader.context.close();
+    }
+  });

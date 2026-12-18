@@ -419,3 +419,28 @@ mapped value, invalid or reversed date, more than 100 list items, a string over
 512 characters or serialized input over 32768 characters clears the reader.
 EM04 saves and reopens the unified designer, exercises both filters against
 real orders, and checks that editing a source field changes the sealed result.
+
+### Operate the active report queue
+
+In the report library open Run and preparation monitor, then View queue.
+Report definition managers can inspect and act on jobs across members within
+the current tenant and environment. The list contains up to 32 active jobs,
+ordered by creation time. Row numbers identify rows in that snapshot only.
+The tenant capacity indicators above the list include other environments.
+
+Filter by title and state, select rows and confirm Cancel selected jobs or
+Retry now. Retry advances a transient waiting job to the ready queue. It keeps
+the original execution identity, attempt counter, deadline and authorization
+checks. A terminal failure needs a new run. Cancelling a scheduled instance
+does not change future occurrences.
+
+GET and POST use `/api/report-operations/jobs`. Send an action (`CANCEL` or
+`RETRY`) and 1–32 distinct selections with `id`, `state` and `fence` from the
+list. Invalid batches are rejected before writes. Each job commits separately
+with its audit event. Changed, absent and out-of-scope selections return
+`CHANGED` without exposing which condition applied. Review the per-job results
+and refresh after a network or storage failure. A prior item may have committed.
+
+PO08 places delayed export fixtures on a real sealed report in the isolated
+PostgreSQL test database. It exercises a concurrent cancellation, retry through
+the normal worker, PDF download, audit readback and reader denial.
