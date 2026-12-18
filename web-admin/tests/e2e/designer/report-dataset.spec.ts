@@ -5692,7 +5692,7 @@ test('PO06 choose directory audiences, reload names and recheck favorites in a f
   const reader = await actor(
     page,
     browser,
-    ['model.e2et_order.read', 'e2et.order.read'],
+    ['model.e2et_order.read', 'e2et.order.read', 'dashboard.read'],
     'all',
     false,
   );
@@ -5701,7 +5701,7 @@ test('PO06 choose directory audiences, reload names and recheck favorites in a f
   const login = () => openAsRole(browser, account.email, account.password, 'zh-CN');
   let session = await login();
   try {
-    const { cmd } = await publishEntry(request);
+    const { cmd, code } = await publishEntry(request);
     const pid = cmd.pid;
     const folder = 'Region' + tag;
     const create = (code: string, name: string, parent?: string) =>
@@ -5775,8 +5775,19 @@ test('PO06 choose directory audiences, reload names and recheck favorites in a f
     session = await login();
     expect(await favorites(session.page)).toHaveLength(1);
     expect(await favorites(reader.page)).toEqual([]);
+    await session.page.goto('/home');
+    const shelf = session.page.getByTestId('workbench-reports');
+    await shelf.getByRole('button', { name: /我的报表|My reports/ }).click({ timeout: 25000 });
+    await shelf.getByRole('searchbox').fill(code);
+    const shortcut = shelf.getByRole('link', { name: new RegExp(code) });
+    await expect(shortcut).toContainText(folder, { timeout: 15000 });
     await chosen.getByRole('button', { name: new RegExp(tag) }).click();
     await grant(reader.userPid);
+    await shelf.getByRole('button', { name: /刷新报表|Refresh reports/ }).click();
+    await expect(shelf.getByRole('status')).toContainText(/没有匹配|No matching/, {
+      timeout: 15000,
+    });
+    await expect(shortcut).toHaveCount(0);
     expect(await library(session.page)).toEqual([]);
     expect(await favorites(session.page)).toEqual([]);
     expect(await library(reader.page)).toHaveLength(1);
@@ -9071,4 +9082,72 @@ test('EM04 map order keys and a date range in the unified designer and run both 
     expect(res.status()).toBe(200);
     expect((await read()).blocks).toEqual(blocks);
   }
+});
+
+test('PO07 workbench opens published reports and tasks, syncs favorites and drops withdrawals', async ({
+  page,
+  request,
+}, testInfo) => {
+  const { cmd, code } = await publishEntry(request);
+  const { pid } = cmd;
+  const folder = code + '/East';
+  await post(request, adminApi, { action: 'MOVE', pid, folder, revision: 0 });
+  await page.goto('/report-designer');
+  await page
+    .getByRole('searchbox', { name: /搜索报表|Search reports/, exact: true })
+    .fill(code, { timeout: 30000 });
+  const card = page.getByTestId('portal-' + pid);
+  await card.getByRole('button', { name: /收藏报表|Favorite report/ }).click({ timeout: 20000 });
+  await expect(card.getByRole('button', { name: /取消收藏|Unfavorite/ })).toBeVisible();
+  const shelf = page.getByTestId('workbench-reports');
+  const open = async () => {
+    await page.goto('/home');
+    await shelf.getByRole('button', { name: /我的报表|My reports/ }).click({ timeout: 25000 });
+    await shelf.getByRole('searchbox').fill(code);
+  };
+  await open();
+  const link = shelf.getByRole('link', { name: new RegExp(code) });
+  await expect(link).toContainText(folder, { timeout: 15000 });
+  await shelf.screenshot({ path: testInfo.outputPath('shelf.png') });
+  const visit = page.waitForResponse(
+    (r) => r.url().endsWith(portalApi) && r.request().method() === 'POST',
+    { timeout: 20000 },
+  );
+  await link.click();
+  expect((await visit).ok()).toBeTruthy();
+  await expect(page.getByRole('heading', { name: new RegExp(code) })).toBeVisible();
+  await open();
+  await shelf
+    .getByRole('button', { name: new RegExp('(取消收藏|Unfavorite) ' + code) })
+    .click({ timeout: 15000 });
+  await expect(shelf.getByRole('status')).toContainText(/没有匹配|No matching/);
+  await shelf.getByRole('button', { name: /最近访问|Recently viewed/ }).click();
+  await expect(link).toBeVisible();
+  await shelf.getByRole('link', { name: /报表目录|Report library/ }).click();
+  await page
+    .getByRole('searchbox', { name: /搜索报表|Search reports/, exact: true })
+    .fill(code, { timeout: 20000 });
+  await expect(card.getByRole('button', { name: /收藏报表|Favorite report/ })).toBeVisible({
+    timeout: 15000,
+  });
+  await open();
+  await shelf.getByRole('link', { name: /报表任务|Report tasks/ }).click();
+  await expect(page.getByTestId('report-task-center')).toHaveAttribute('open', '', {
+    timeout: 20000,
+  });
+  await expect(page.getByTestId('report-task-center').getByRole('searchbox')).toBeVisible();
+  await open();
+  await shelf.getByRole('button', { name: /最近访问|Recently viewed/ }).click();
+  await expect(link).toBeVisible({ timeout: 15000 });
+  await shelf.getByRole('button', { name: new RegExp('^(收藏|Favorite) ' + code) }).click();
+  await expect(
+    shelf.getByRole('button', { name: new RegExp('(取消收藏|Unfavorite) ' + code) }),
+  ).toBeVisible({ timeout: 15000 });
+  expect((await (await request.get(portalApi)).json()).data).toContainEqual(
+    expect.objectContaining({ pid, title: code, favorite: true, folder }),
+  );
+  await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 1 });
+  await shelf.getByRole('button', { name: /刷新报表|Refresh reports/ }).click();
+  await expect(shelf.getByRole('status')).toContainText(/没有匹配|No matching/, { timeout: 15000 });
+  await expect(link).toHaveCount(0);
 });

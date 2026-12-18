@@ -3,6 +3,7 @@
  * Renders the user's personal workbench dashboard.
  */
 
+import { ReportShelf } from './ReportShelf';
 import React, { useEffect, useState, useCallback } from 'react';
 import { Link, useLoaderData, type LoaderFunctionArgs } from 'react-router';
 import { DashboardViewer } from '~/plugins/core-dashboard/components/DashboardViewer';
@@ -237,6 +238,7 @@ export default function WorkbenchPage() {
   return (
     <div className="px-8 py-6 bg-[#fafbfc] dark:bg-gray-900 min-h-full">
       {headerBand}
+      {!accessDenied && <ReportShelf />}
       {body}
     </div>
   );

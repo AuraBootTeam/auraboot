@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 1e22cbb7382598fad21754f33b8f4fb7878e88b39b3d56655c0e0245e777e796
+ * Contract SHA-256: a8f9a825a49408494e56b3ad6655507e5abee3d804c72114a3c38a091656c2d5
  */
 export interface paths {
     "/api/activities": {
@@ -40046,9 +40046,13 @@ export interface components {
         };
         Personal: {
             favorite?: boolean;
+            folder?: string;
             pid?: string;
+            /** Format: int32 */
+            revision?: number;
             /** Format: date-time */
             seen?: string;
+            title?: string;
         };
         PipelineImportHttpRequest: {
             conflictStrategy?: string;

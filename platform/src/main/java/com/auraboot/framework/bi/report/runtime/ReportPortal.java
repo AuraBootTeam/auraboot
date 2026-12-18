@@ -122,19 +122,39 @@ order by 5 desc,
             Boolean print,
             Boolean share) {}
 
-    public record Personal(String pid, boolean favorite, Instant seen) {}
+    public record Personal(
+            String pid, boolean favorite, Instant seen, String title, int revision, String folder) {}
+
+    record Visit(String pid, boolean favorite, Instant seen) {}
+
+    static List<Personal> visibleVisits(List<Visit> visits, List<ReportPublications.Reader> catalog) {
+        var allowed = new HashMap<String, ReportPublications.Reader>();
+        for (var report : catalog) allowed.put(report.pid(), report);
+        var result = new ArrayList<Personal>();
+        for (var visit : visits) {
+            var report = allowed.get(visit.pid());
+            if (report == null) continue;
+            result.add(
+                    new Personal(
+                            report.pid(),
+                            visit.favorite(),
+                            visit.seen(),
+                            report.title(),
+                            report.revision(),
+                            report.place().folder()));
+        }
+        return List.copyOf(result);
+    }
 
     public List<Personal> personal() {
         var a = actor();
-        var allowed = new HashSet<String>();
-        for (var r : publications.catalog(null)) allowed.add(r.pid());
-        return db
-                .query(
+        var visits =
+                db.query(
                         "select report_pid,favorite,last_seen from ab_report_personal where"
-                            + " tenant_id=? and env_id=? and member_id=? order by last_seen desc"
-                            + " nulls last",
+                            + " tenant_id=? and env_id=? and member_id=? and (favorite or last_seen"
+                            + " is not null) order by last_seen desc nulls last,report_pid",
                         (r, n) ->
-                                new Personal(
+                                new Visit(
                                         r.getString(1),
                                         r.getBoolean(2),
                                         r.getTimestamp(3) == null
@@ -142,10 +162,8 @@ order by 5 desc,
                                                 : r.getTimestamp(3).toInstant()),
                         a.tenantId(),
                         env(a),
-                        a.memberId())
-                .stream()
-                .filter(p -> allowed.contains(p.pid()))
-                .toList();
+                        a.memberId());
+        return visits.isEmpty() ? List.of() : visibleVisits(visits, publications.catalog(null));
     }
 
     public Map<String, Object> admin() {

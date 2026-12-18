@@ -44534,11 +44534,21 @@
           "favorite": {
             "type": "boolean"
           },
+          "folder": {
+            "type": "string"
+          },
           "pid": {
             "type": "string"
           },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
           "seen": {
             "format": "date-time",
+            "type": "string"
+          },
+          "title": {
             "type": "string"
           }
         },

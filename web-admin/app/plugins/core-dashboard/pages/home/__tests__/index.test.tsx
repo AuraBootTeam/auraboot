@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router';
 import WorkbenchPage, { loader } from '../index';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
 
+vi.mock('~/contexts/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
+
 const loaderData = vi.hoisted(() => ({ current: { dashboard: { id: 'wb', widgets: [{ id: 'w1' }] } as unknown, loadError: null as string | null, accessDenied: false } }));
 
 vi.mock('~/utils/i18n', () => ({ useSmartText: () => (value: { zh: string; en: string }) => value.zh }));

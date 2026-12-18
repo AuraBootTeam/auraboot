@@ -24,13 +24,13 @@ type EntryActivity = EntryLink & {
   updated: string;
 };
 type Result = { items: (Activity | EntryActivity)[]; more: boolean };
-export function TaskCenter() {
+export function TaskCenter({ initiallyOpen = false }: { initiallyOpen?: boolean }) {
   const t = useLabel();
   const submit = usePermission('report.fill.submit'),
     review = usePermission('report.fill.review');
   const files = usePermission('report.export.execute'),
     schedules = usePermission('report.schedule.manage');
-  const [open, setOpen] = useState(false),
+  const [open, setOpen] = useState(initiallyOpen),
     [kind, choose] = useState('runs'),
     [query, search] = useState(''),
     [offset, jump] = useState(0),
@@ -84,6 +84,7 @@ export function TaskCenter() {
   return (
     <details
       data-testid="report-task-center"
+      open={open}
       className="rounded-xl border bg-white px-5 py-3 text-sm"
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
