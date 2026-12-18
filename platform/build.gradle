@@ -287,7 +287,7 @@ ext {
     pf4jVersion = '3.16.0'
     pf4jSpringVersion = '0.10.0'
     springKafkaVersion = '4.1.2'
-    kafkaClientsVersion = '4.2.2'
+    kafkaClientsVersion = '4.4.0'
     mcpSdkVersion = '2.1.0'
     testWorkerNum = project.findProperty('workerNum') ?: '1'
 }
