@@ -252,3 +252,51 @@ describe('grid chart anchors', () => {
     }
   });
 });
+
+describe('floating chart arrangements', () => {
+  it('preserves anchors, cell content and reference identity through chained moves', async () => {
+    const { mountChart, arrangeCharts } = await import('./gridChart');
+    const base = change(doc, (d) => paste(d, start, 'Region\t1\t2'));
+    const idx = new Coordinates(base.layout);
+    const [a, b, c] = ['A1', 'B1', 'C1'].map((x) => idx.ref(x, 0).cell);
+    const make = (layer: number) => ({
+      category: a,
+      floating: { rows: layer, columns: 1, layer },
+      series: [
+        {
+          source: b,
+          label: 'Value',
+          mark: 'bar' as const,
+          axis: 'left' as const,
+          color: '#123456',
+        },
+      ],
+    });
+    const before = change(base, (d) => {
+      mountChart(d.layout, start, make(1));
+      mountChart(d.layout, { r: 0, c: 1 }, make(2));
+    });
+    expect(() => change(before, (d) => arrangeCharts(d.layout, [a, b], 'left'))).toThrow('SLOT');
+    expect(() => change(before, (d) => arrangeCharts(d.layout, [a, b], { dr: -1, dc: 0 }))).toThrow(
+      'BOUNDS',
+    );
+    const shifted = change(before, (d) => arrangeCharts(d.layout, [a, b], { dr: 0, dc: 1 }));
+    const next = new Coordinates(shifted.layout);
+    expect(next.byId(a).chart).toBeUndefined();
+    expect(next.byId(b).chart).toEqual(make(1));
+    expect(next.byId(c).chart).toEqual(make(2));
+    for (const id of [a, b, c]) expect(next.byId(id).content).toEqual(idx.byId(id).content);
+    expect(() => change(shifted, (d) => arrangeCharts(d.layout, [b], { dr: 0, dc: 1 }))).toThrow(
+      'SLOT',
+    );
+    const bottom = change(shifted, (d) => arrangeCharts(d.layout, [b, c], 'bottom'));
+    expect(new Coordinates(bottom.layout).get({ r: 1, c: 1 })?.chart).toEqual(make(1));
+    const bottomIndex = new Coordinates(bottom.layout);
+    const movedId = bottomIndex.get({ r: 1, c: 1 })!.id;
+    const top = change(bottom, (d) => arrangeCharts(d.layout, [movedId, c], 'top'));
+    expect(new Coordinates(top.layout).byId(b).chart).toEqual(make(1));
+    const right = change(bottom, (d) => arrangeCharts(d.layout, [movedId, c], 'right'));
+    expect(new Coordinates(right.layout).get({ r: 1, c: 2 })?.chart).toEqual(make(1));
+    expect(new Coordinates(before.layout).byId(a).chart).toEqual(make(1));
+  });
+});

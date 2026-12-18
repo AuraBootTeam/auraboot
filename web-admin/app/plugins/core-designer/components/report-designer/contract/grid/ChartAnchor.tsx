@@ -9,11 +9,13 @@ export function ChartAnchor({
   idx,
   p,
   local,
+  selected,
   chart,
   id,
 }: {
   idx: Coordinates;
   p: Point;
+  selected: boolean;
   local: Snapshot;
   chart: GridChart;
   id: string;
@@ -69,9 +71,27 @@ export function ChartAnchor({
     <div
       data-testid="grid-chart-anchor"
       className="pointer-events-none absolute top-0 left-0 flex flex-col overflow-hidden rounded border border-blue-300 bg-white text-xs font-normal text-slate-800"
-      style={{ width, height, zIndex: f?.layer ?? 0 }}
+      style={{
+        width,
+        height,
+        zIndex: f?.layer ?? 0,
+        outline: f && selected ? '2px solid #2563eb' : undefined,
+      }}
     >
-      <div className="truncate bg-blue-50 px-5 text-center font-semibold text-blue-800">
+      <div
+        title={
+          f
+            ? t(
+                '按住 Ctrl 或 ⌘ 点击标题可多选，拖动左上角一起移动',
+                'Ctrl or ⌘ click titles to select charts. Drag the top left handle to move together.',
+              )
+            : undefined
+        }
+        className={
+          (f ? 'pointer-events-auto cursor-pointer ' : '') +
+          'truncate bg-blue-50 px-5 text-center font-semibold text-blue-800'
+        }
+      >
         {title || t('图表', 'Chart')}
       </div>
       <div className="min-h-0 flex-1">

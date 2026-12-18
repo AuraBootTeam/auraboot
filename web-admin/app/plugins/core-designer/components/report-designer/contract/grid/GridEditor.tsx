@@ -1,6 +1,6 @@
 import { ChartAnchor } from './ChartAnchor';
 import { GridChartEditor } from './GridChartEditor';
-import { mountChart } from './gridChart';
+import { mountChart, arrangeCharts, type ChartArrangement } from './gridChart';
 import { ChartDesigner } from '../charts/ChartDesigner';
 import { PanelDesigner } from '../panel/PanelDesigner';
 import { AnalysisSetup } from './AnalysisPanel';
@@ -63,6 +63,21 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
   const filling = useRef(false);
   const areas = [...extra, s];
   const rectangles = areas.map((a) => rectangle(a.start, a.end));
+  const charts = grid.cells
+    .filter((x) => x.chart?.floating && rectangles.some((a) => inside(a, idx.point(x.id))))
+    .map((x) => x.id);
+  function arrange(mode: ChartArrangement) {
+    let targets: Point[] = [];
+    if (
+      run((d) => {
+        targets = arrangeCharts(d.layout, charts, mode);
+      }) &&
+      targets.length
+    ) {
+      append(targets.slice(0, -1).map((p) => selection(p)));
+      select(selection(targets[targets.length - 1]));
+    }
+  }
   const zones = useMemo(() => frames(grid), [grid]);
   function single(a: Selection) {
     append([]);
@@ -294,6 +309,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
     ),
     ARGUMENTS: t('函数参数数量不正确', 'Incorrect argument count'),
     AXIS: t('行列扩展路径不能重复使用同一字段', 'Choose different expansion fields'),
+    SLOT: t('图表目标格被占用或重复，请调整选区', 'Chart anchors collide. Adjust the selection'),
     BOUNDS: t('操作超出表格范围', 'Outside the grid'),
     EMPTY: t('请先填写引用的单元格', 'Fill the referenced cell first'),
     REF: t('操作会删除现有引用', 'Would remove an existing reference'),
@@ -448,6 +464,36 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
         >
           {t('清空', 'Clear')}
         </button>
+        {charts.length > 1 && (
+          <div
+            data-testid="chart-arrangement"
+            role="group"
+            aria-label={t('浮图对齐', 'Align floating charts')}
+            className="flex items-center gap-1 rounded border bg-blue-50 px-1"
+          >
+            <span>
+              {t('浮图', 'Charts')} · {charts.length}
+            </span>
+            {(
+              [
+                ['left', t('左对齐', 'Align left')],
+                ['right', t('右对齐', 'Align right')],
+                ['top', t('顶端对齐', 'Align top')],
+                ['bottom', t('底端对齐', 'Align bottom')],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={editing || busy}
+                key={key}
+                onClick={() => arrange(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <select
           className={inputClass + ' ml-auto'}
           aria-label={t('缩放', 'Zoom')}
@@ -909,7 +955,10 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                               const old = idx.point(source.id),
                                 chart = source.chart;
                               if (move[0] === 'm') {
-                                if (run((d) => mountChart(d.layout, q, chart, old)))
+                                if (charts.length > 1 && charts.includes(source.id))
+                                  arrange({ dr: q.r - old.r, dc: q.c - old.c });
+                                else if (q.r === old.r && q.c === old.c) return;
+                                else if (run((d) => mountChart(d.layout, q, chart, old)))
                                   single(selection(q));
                               } else if (q.r >= old.r && q.c >= old.c) {
                                 run((d) =>
@@ -971,6 +1020,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                               idx={idx}
                               p={q}
                               local={local}
+                              selected={marked}
                               chart={item.chart}
                               id={item.id}
                             />

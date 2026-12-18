@@ -2324,3 +2324,62 @@ test('PG01 paginate a calculated balance and compare the first and last footers 
     }
   }
 });
+
+test('GC05 align floating charts, reject group overflow and persist a zoomed drag', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code);
+  await enter(page, 'A1', '华东');
+  await enter(page, 'B1', '625');
+  for (const [key, title] of [
+    ['A3', '实际'],
+    ['D9', '预算'],
+  ]) {
+    await slot(page, key).click();
+    const editor = page.getByTestId('grid-chart-editor');
+    await editor.locator('summary').click();
+    await editor.getByLabel(/^标题$|^Title$/).fill(title);
+    await editor.getByLabel(/浮动|Float/).check();
+    await editor.getByTestId('apply-grid-chart').click();
+    await expect(slot(page, key)).toContainText(title);
+  }
+  const grid = page.getByTestId('grid-editor');
+  await grid.getByLabel(/^缩放$|^Zoom$/).selectOption('125');
+  const title = (key: string, text: string) =>
+    slot(page, key).getByTestId('grid-chart-anchor').getByText(text, { exact: true });
+  await title('A3', '实际').click();
+  await title('D9', '预算').click({ modifiers: ['Control'] });
+  const bar = page.getByTestId('chart-arrangement');
+  await bar.getByRole('button', { name: /左对齐|Align left/ }).click();
+  await expect(title('A9', '预算')).toBeVisible();
+  const drag = (key: string) =>
+    slot(page, 'A3')
+      .getByTitle(/移动图表|Move chart/)
+      .dragTo(slot(page, key));
+  await drag('C7');
+  await expect(grid).toContainText(/操作超出表格范围|Outside the grid/);
+  await expect(title('A3', '实际')).toBeVisible();
+  await expect(title('A9', '预算')).toBeVisible();
+  await drag('B4');
+  await expect(title('B4', '实际')).toBeVisible();
+  await expect(title('B10', '预算')).toBeVisible();
+  await action(page, /^撤销$|^Undo$/).click();
+  await expect(title('A9', '预算')).toBeVisible();
+  await action(page, /^重做$|^Redo$/).click();
+  await expect(title('B10', '预算')).toBeVisible();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await expect(page.getByTestId('report-runtime')).toBeVisible();
+  await page.reload();
+  await expect(title('B4', '实际')).toBeVisible({ timeout: 30000 });
+  await expect(title('B10', '预算')).toBeVisible();
+  await page.setViewportSize({ width: 1600, height: 1300 });
+  await grid.getByLabel(/^缩放$|^Zoom$/).selectOption('90');
+  await title('B4', '实际').click();
+  await title('B10', '预算').click({ modifiers: ['Control'] });
+  await expect(bar).toBeVisible();
+  await grid.screenshot({ path: test.info().outputPath('GC05.png') });
+});
