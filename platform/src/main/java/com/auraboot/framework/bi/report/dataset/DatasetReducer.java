@@ -233,6 +233,7 @@ final class DatasetReducer {
     }
 
     private boolean direct(JsonNode n) {
+        if (n.path("spill").asBoolean() || "array".equals(n.path("kind").asText())) return false;
         if (n.has("cell"))
             return references.containsKey(n.path("cell").asText())
                     || detailFormulas.containsKey(n.path("cell").asText());

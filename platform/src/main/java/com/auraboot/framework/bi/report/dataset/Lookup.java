@@ -65,7 +65,7 @@ final class Lookup {
         }
     }
 
-    private static int compare(Object a, Object b) {
+    static int compare(Object a, Object b) {
         if (a instanceof BigDecimal x && b instanceof BigDecimal y) return x.compareTo(y);
         if (a == null || b == null) return a == b ? 0 : a == null ? -1 : 1;
         if (a instanceof BigDecimal || b instanceof BigDecimal)

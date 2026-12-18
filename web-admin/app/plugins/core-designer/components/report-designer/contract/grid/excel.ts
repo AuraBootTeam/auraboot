@@ -101,12 +101,14 @@ function formula(source: string, idx: Coordinates) {
     '=' +
       source
         .replace(/^=/, '')
-        .replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'|\b(?:_xlfn[.]XLOOKUP|AVERAGE)\s*\(/gi, (token) =>
-          token.endsWith('(')
-            ? token.toUpperCase().startsWith('_XLFN')
-              ? 'XLOOKUP('
-              : 'AVG('
-            : token,
+        .replace(
+          /"(?:[^"]|"")*"|'(?:[^']|'')*'|\b_xlfn\.ANCHORARRAY\(\s*((?:(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?\$?[A-Z]+\$?\d+)\s*\)|\b(?:_xlfn\.(?:_xlws\.)?(?:FILTER|SORT|UNIQUE|XLOOKUP)|AVERAGE)\s*\(/giu,
+          (token, ref) =>
+            ref
+              ? ref + '#'
+              : token.endsWith('(')
+                ? token.replace(/^_xlfn\.(?:_xlws\.)?/i, '').replace(/^AVERAGE/i, 'AVG')
+                : token,
         ),
     idx,
   ).expr;
@@ -198,6 +200,22 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
       height = Math.max(height, p.r + 1);
       width = Math.max(width, p.c + 1);
     }
+    const spills = new Set<string>();
+    for (const cell of cells) {
+      const f = cell.querySelector('f');
+      if (attr(f, 't') !== 'array') continue;
+      if (!/\b(?:SORT|FILTER|UNIQUE|ANCHORARRAY)\s*\(/i.test(f?.textContent ?? ''))
+        throw new GridError('FORMULA', 0, name + '!' + attr(cell, 'r'));
+      const { start, end } = area(attr(f, 'ref') || attr(cell, 'r'));
+      if (address(start) !== attr(cell, 'r')) throw new GridError('FORMULA');
+      height = Math.max(height, end.r + 1);
+      width = Math.max(width, end.c + 1);
+      if ((work += (end.r - start.r + 1) * (end.c - start.c + 1)) > 200000)
+        throw new GridError('LIMIT');
+      for (let r = start.r; r <= end.r; r++)
+        for (let c = start.c; c <= end.c; c++)
+          if (r !== start.r || c !== start.c) spills.add(address({ r, c }));
+    }
     if ((work += height * width) > 100000 || (count += cells.length) > 10000)
       throw new GridError('LIMIT');
     const defaults = xml.querySelector('sheetFormatPr');
@@ -284,7 +302,7 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
     }
     for (const node of cells) {
       const ref = attr(node, 'r');
-      if (covered.has(ref)) continue;
+      if (covered.has(ref) || (spills.has(ref) && !node.querySelector('f'))) continue;
       const c = ensure(point(ref)),
         type = attr(node, 't'),
         value = node.querySelector('v')?.textContent ?? '',
@@ -298,7 +316,7 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
         const kind = attr(f, 't'),
           master = kind === 'shared' ? masters.get(attr(f, 'si')) : undefined;
         const source = master?.source ?? f.textContent;
-        if (!source || (!master && kind && kind !== 'normal'))
+        if (!source || (!master && kind && kind !== 'normal' && kind !== 'array'))
           throw new GridError('FORMULA', 0, name + '!' + ref);
         const pt = point(ref),
           delta = master ? { r: pt.r - master.origin.r, c: pt.c - master.origin.c } : undefined;

@@ -133,6 +133,29 @@ public final class PaperLayout {
     }
 
     public static Plan render(JsonNode doc, List<Cell> instances, String digest, Options options) {
+        if (!doc.at("/layout/materialized").asBoolean()
+                && instances.stream().anyMatch(v -> v.id().contains("#"))) {
+            doc = com.auraboot.framework.bi.report.dataset.SpillGrid.materialize(doc, instances);
+            if (!doc.path("layout").has("sheet"))
+                ((com.fasterxml.jackson.databind.node.ObjectNode) doc.path("layout"))
+                        .putObject("sheet")
+                        .put("name", "Sheet1")
+                        .put("position", 0);
+            for (var sheet : com.auraboot.framework.bi.report.compiler.WorkbookGrid.ordered(doc))
+                ((com.fasterxml.jackson.databind.node.ObjectNode) sheet.path("layout"))
+                        .put("materialized", true);
+        }
+        if (!doc.at("/layout").has("sheet")
+                && !doc.at("/layout/materialized").asBoolean()
+                && (doc.at("/layout").findValuesAsText("kind").contains("array")
+                        || !doc.at("/layout").findValues("spill").isEmpty())) {
+            doc = doc.deepCopy();
+            var layout = (com.fasterxml.jackson.databind.node.ObjectNode) doc.path("layout");
+            layout.put("materialized", true)
+                    .putObject("sheet")
+                    .put("name", "Sheet1")
+                    .put("position", 0);
+        }
         var setting = options == null ? new Options(1, 0, 0, null) : options;
         require(
                 setting.version == 1

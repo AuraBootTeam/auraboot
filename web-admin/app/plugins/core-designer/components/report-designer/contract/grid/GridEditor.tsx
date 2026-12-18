@@ -529,15 +529,27 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
             <span>{t('依赖数据源，请运行增量试算', 'Run a trial to evaluate data bindings.')}</span>
           ) : (
             <span className="text-red-700">
-              {output.code === 'NOT_FOUND'
-                ? t('未找到匹配项', 'No match')
-                : output.code === 'ARRAY_SHAPE'
-                  ? t('区域大小不一致', 'Array sizes differ')
-                  : output.code === 'INDEX_BOUNDS'
-                    ? t('索引越界', 'Index out of bounds')
-                    : output.code === 'DIV_ZERO'
-                      ? t('分母为零', 'Zero denominator')
-                      : t('计算错误', 'Calculation error')}{' '}
+              {output.code === 'SPILL_BLOCKED'
+                ? t('请清空溢出区域或取消合并', 'Clear the spill area or unmerge cells')
+                : output.code === 'SPILL_BOUNDS'
+                  ? t('请增加行列以容纳结果', 'Add rows or columns to fit the result')
+                  : output.code === 'SPILL_REF'
+                    ? t('引用的单元格没有溢出区域', 'The reference has no spill range')
+                    : output.code === 'FILTER_SHAPE'
+                      ? t('筛选条件与区域大小不一致', 'Filter dimensions differ')
+                      : output.code === 'ARRAY_EMPTY'
+                        ? t('结果为空，请设置空结果值', 'Empty result. Set a fallback')
+                        : output.code === 'SORT_INDEX'
+                          ? t('排序序号超出区域', 'Sort index outside range')
+                          : output.code === 'NOT_FOUND'
+                            ? t('未找到匹配项', 'No match')
+                            : output.code === 'ARRAY_SHAPE'
+                              ? t('区域大小不一致', 'Array sizes differ')
+                              : output.code === 'INDEX_BOUNDS'
+                                ? t('索引越界', 'Index out of bounds')
+                                : output.code === 'DIV_ZERO'
+                                  ? t('分母为零', 'Zero denominator')
+                                  : t('计算错误', 'Calculation error')}{' '}
               · {idx.label(output.origin)}
             </span>
           )}
@@ -546,9 +558,11 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
           </span>
         </div>
       )}
-      {editing && /\b(VLOOKUP|XLOOKUP|SUMIFS|INDEX|MATCH)\(/i.test(value) && (
+      {editing && /\b(FILTER|UNIQUE|SORT|VLOOKUP|XLOOKUP|SUMIFS|INDEX|MATCH)\(/i.test(value) && (
         <div className="px-3 py-1 text-xs text-blue-800" data-testid="lookup-help">
-          {Array.from(value.matchAll(/\b(VLOOKUP|XLOOKUP|SUMIFS|INDEX|MATCH)\(/gi))
+          {Array.from(
+            value.matchAll(/\b(FILTER|UNIQUE|SORT|VLOOKUP|XLOOKUP|SUMIFS|INDEX|MATCH)\(/gi),
+          )
             .at(-1)?.[1]
             .toUpperCase()}{' '}
           ·{' '}
@@ -558,6 +572,15 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                 VLOOKUP: t(
                   '查找值, 区域, 返回列, 0 精确 / 1 近似',
                   'Value, table, column, 0 exact / 1 approximate',
+                ),
+                FILTER: t(
+                  '区域, 条件区域或比较式, [空结果] · 用 A2# 引用溢出区域',
+                  'Range, include, [fallback] · A2# references the spill',
+                ),
+                UNIQUE: t('区域, [按列], [仅出现一次]', 'Range, [by column], [exactly once]'),
+                SORT: t(
+                  '区域, [序号], [1 升序 / -1 降序], [按列]',
+                  'Range, [index], [1 ascending / -1 descending], [by column]',
                 ),
                 XLOOKUP: t(
                   '查找值, 查找区域, 返回区域, [未找到时], [匹配方式], [搜索方向]',
@@ -571,7 +594,9 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                 ),
               } as Record<string, string>
             )[
-              Array.from(value.matchAll(/\b(VLOOKUP|XLOOKUP|SUMIFS|INDEX|MATCH)\(/gi))
+              Array.from(
+                value.matchAll(/\b(FILTER|UNIQUE|SORT|VLOOKUP|XLOOKUP|SUMIFS|INDEX|MATCH)\(/gi),
+              )
                 .at(-1)![1]
                 .toUpperCase()
             ]
@@ -785,6 +810,8 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                       const q = { r, c };
                       const key = address(q);
                       const item = idx.get(q);
+                      const shadow = local.spilled.get(key),
+                        answer = item && local.values.get(item.id);
                       if (slots.has(key) && !item) return null;
                       const span = item && merges.get(item.id);
                       const style = item?.style ? styleMap.get(item.style) : undefined;
@@ -809,6 +836,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                           key={col.id}
                           tabIndex={current ? 0 : -1}
                           data-slot={key}
+                          data-spill={shadow?.anchor}
                           aria-label={key}
                           aria-selected={marked}
                           rowSpan={span?.rowSpan}
@@ -887,17 +915,36 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                             />
                           )}
                           <div className={style?.wrap ? 'break-words' : 'truncate'}>
-                            {item?.content.kind === 'formula' &&
-                            local.values.get(item.id)?.kind === 'number'
-                              ? formatDecimal(
-                                  (local.values.get(item.id) as { value: string | null }).value,
-                                  item.format,
-                                  doc.policy.rounding,
-                                )
-                              : item?.content.kind === 'formula' &&
-                                  local.values.get(item.id)?.kind === 'text'
-                                ? (local.values.get(item.id) as { value: string }).value
-                                : caption(item)}
+                            {shadow ? (
+                              <span
+                                className="block bg-teal-50 text-teal-900"
+                                title={t('溢出来源 ', 'Spilled from ') + shadow.anchor}
+                              >
+                                {shadow.text}
+                              </span>
+                            ) : answer?.kind === 'error' &&
+                              (answer.code.startsWith('SPILL_') ||
+                                answer.code === 'FILTER_SHAPE' ||
+                                answer.code === 'ARRAY_EMPTY' ||
+                                answer.code === 'SORT_INDEX') ? (
+                              answer.code.startsWith('SPILL_') ? (
+                                '#SPILL!'
+                              ) : (
+                                '#CALC!'
+                              )
+                            ) : item?.content.kind === 'formula' &&
+                              local.values.get(item.id)?.kind === 'number' ? (
+                              formatDecimal(
+                                (local.values.get(item.id) as { value: string | null }).value,
+                                item.format,
+                                doc.policy.rounding,
+                              )
+                            ) : item?.content.kind === 'formula' &&
+                              local.values.get(item.id)?.kind === 'text' ? (
+                              (local.values.get(item.id) as { value: string }).value
+                            ) : (
+                              caption(item)
+                            )}
                             {arrow}
                           </div>
                           {r === range.bottom &&

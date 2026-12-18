@@ -58,7 +58,12 @@ final class WorkbookFormulas {
                     || target.getSheet() != owner.getSheet()
                     || ambiguous.contains(aligned)) return null;
         }
-        return address(node, owner, qualify, target);
+        String value = address(node, owner, qualify, target);
+        if (node.path("spill").asBoolean()) {
+            if (value == null || !expressions.containsKey(target)) return null;
+            return "_xlfn.ANCHORARRAY(" + value + ")";
+        }
+        return value;
     }
 
     private String range(JsonNode node, XSSFCell owner, boolean reduction) {
@@ -96,6 +101,50 @@ final class WorkbookFormulas {
     private String render(JsonNode n, XSSFCell owner) {
         String op = n.path("op").asText();
         return switch (n.path("kind").asText()) {
+            case "array" -> {
+                String input = render(n.path("input"), owner);
+                if (input == null) yield null;
+                String byColumn = n.path("byColumn").asBoolean() ? "1" : "0";
+                if (op.equals("sort"))
+                    yield "_xlfn._xlws.SORT("
+                            + input
+                            + ","
+                            + n.path("index").asInt(1)
+                            + ","
+                            + n.path("order").asInt(1)
+                            + ","
+                            + byColumn
+                            + ")";
+                if (op.equals("unique"))
+                    yield "_xlfn.UNIQUE("
+                            + input
+                            + ","
+                            + byColumn
+                            + ","
+                            + (n.path("once").asBoolean() ? 1 : 0)
+                            + ")";
+                String mask = render(n.path("include"), owner);
+                if (mask == null) yield null;
+                if (n.has("compare")) {
+                    String criterion = render(n.path("criterion"), owner);
+                    if (criterion == null) yield null;
+                    mask +=
+                            Map.of(
+                                                    "eq", "=", "ne", "<>", "gt", ">", "ge", ">=",
+                                                    "lt", "<", "le", "<=")
+                                            .get(n.path("compare").asText())
+                                    + criterion;
+                }
+                String fallback = n.has("fallback") ? render(n.path("fallback"), owner) : "";
+                yield fallback == null
+                        ? null
+                        : "_xlfn._xlws.FILTER("
+                                + input
+                                + ","
+                                + mask
+                                + (fallback.isEmpty() ? "" : "," + fallback)
+                                + ")";
+            }
             case "omitted" -> "";
             case "literal" -> {
                 String literal = "\"" + n.path("text").asText().replace("\"", "\"\"") + "\"";
@@ -166,20 +215,58 @@ final class WorkbookFormulas {
         };
     }
 
-    void write() {
+    private static boolean dynamic(JsonNode n) {
+        return n.findValuesAsText("kind").contains("array") || !n.findValues("spill").isEmpty();
+    }
+
+    void write(org.apache.poi.xssf.usermodel.XSSFWorkbook book) throws java.io.IOException {
+        Map<String, int[]> bounds = new HashMap<>();
+        for (var key : tracks.keySet())
+            if (key.contains("#")) {
+                var parts = key.split("#");
+                var size = bounds.computeIfAbsent(parts[0], x -> new int[2]);
+                size[0] = Math.max(size[0], Integer.parseInt(parts[1]));
+                size[1] = Math.max(size[1], Integer.parseInt(parts[2]));
+            }
         var pending = new HashMap<XSSFCell, String>();
         expressions.forEach(
                 (c, expr) -> {
-                    if (ambiguous.contains(instances.get(c))
-                            || (c.getCellType() != CellType.NUMERIC
-                                    && !(c.getCellType() == CellType.STRING
-                                            && "lookup".equals(expr.path("kind").asText()))))
+                    if (!dynamic(expr)
+                            && (ambiguous.contains(instances.get(c))
+                                    || (c.getCellType() != CellType.NUMERIC
+                                            && !(c.getCellType() == CellType.STRING
+                                                    && "lookup"
+                                                            .equals(expr.path("kind").asText())))))
                         return;
                     var formula = render(expr, c);
                     if (formula != null && formula.length() <= 8192) pending.put(c, formula);
                 });
+        if (pending.keySet().stream().anyMatch(c -> dynamic(expressions.get(c)))) metadata(book);
         pending.forEach(
                 (c, formula) -> {
+                    if (dynamic(expressions.get(c))) {
+                        var s = bounds.getOrDefault(instances.get(c).id(), new int[2]);
+                        var ct = c.getCTCell();
+                        if (c.getCellType() == CellType.STRING) {
+                            String text = c.getStringCellValue();
+                            ct.setT(
+                                    org.openxmlformats.schemas.spreadsheetml.x2006.main.STCellType
+                                            .STR);
+                            ct.setV(text);
+                        }
+                        ct.setCm(1L);
+                        var f = ct.addNewF();
+                        f.setStringValue(formula);
+                        f.setT(
+                                org.openxmlformats.schemas.spreadsheetml.x2006.main
+                                        .STCellFormulaType.ARRAY);
+                        int r = c.getRowIndex(), col = c.getColumnIndex();
+                        f.setRef(
+                                new org.apache.poi.ss.util.CellRangeAddress(
+                                                r, r + s[0], col, col + s[1])
+                                        .formatAsString());
+                        return;
+                    }
                     if (c.getCellType() == CellType.STRING) {
                         String text = c.getStringCellValue();
                         c.setCellFormula(formula);
@@ -190,5 +277,36 @@ final class WorkbookFormulas {
                     c.setCellFormula(formula);
                     c.setCellValue(cached);
                 });
+    }
+
+    private static void metadata(org.apache.poi.xssf.usermodel.XSSFWorkbook book)
+            throws java.io.IOException {
+        try {
+            var part =
+                    org.apache.poi.openxml4j.opc.PackagingURIHelper.createPartName(
+                            "/xl/metadata.xml");
+            var meta =
+                    book.getPackage()
+                            .createPart(
+                                    part,
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml");
+            book.getPackagePart()
+                    .addRelationship(
+                            part,
+                            org.apache.poi.openxml4j.opc.TargetMode.INTERNAL,
+                            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata");
+            String xml =
+                    """
+<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray">
+<metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/></metadataTypes>
+<futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata>
+<cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>
+""";
+            try (var stream = meta.getOutputStream()) {
+                stream.write(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (org.apache.poi.openxml4j.exceptions.InvalidFormatException e) {
+            throw new java.io.IOException(e);
+        }
     }
 }

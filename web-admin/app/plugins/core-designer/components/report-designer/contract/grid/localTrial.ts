@@ -1,8 +1,10 @@
 import Decimal from 'decimal.js';
 import type { CellExpr, CellGridReport } from '../report';
-import { Coordinates, GridError } from './coordinates';
+import { Coordinates, GridError, address } from './coordinates';
 
-import { lookup, type Scalar } from './lookup';
+import { arrayValue } from './arrays';
+import { mergeSlots } from './commands';
+import { lookup, matrix, type Matrix, type Scalar } from './lookup';
 type Value = Scalar | boolean;
 export type LocalValue =
   | { kind: 'number'; value: string | null }
@@ -18,6 +20,8 @@ type Memo = {
 };
 export type Snapshot = {
   values: Map<string, LocalValue>;
+  arrays: Map<string, Matrix>;
+  spilled: Map<string, { anchor: string; text: string }>;
   memo: Map<string, Memo>;
   evaluated: number;
   reused: number;
@@ -35,12 +39,52 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
   const D = Decimal.clone({ precision: 38, rounding, toExpNeg: -1024, toExpPos: 1024 });
   const policy = doc.policy.divisionByZero + rounding;
   const active = new Set<string>();
-  const result: Snapshot = { values: new Map(), memo: new Map(), evaluated: 0, reused: 0 };
+  const result: Snapshot = {
+    values: new Map(),
+    arrays: new Map(),
+    spilled: new Map(),
+    memo: new Map(),
+    evaluated: 0,
+    reused: 0,
+  };
   let budget = 250000;
+  const reserved = new Map<Coordinates, Map<string, string>>();
+  function place(id: string, t: Matrix) {
+    const owner = idx.owner(id),
+      p = owner.point(id);
+    if (!owner.contains({ r: p.r + t.rows - 1, c: p.c + t.cols - 1 }))
+      throw new GridError('SPILL_BOUNDS');
+    const slots = reserved.get(owner) ?? mergeSlots(owner.grid, owner);
+    reserved.set(owner, slots);
+    if (slots.has(address(p))) throw new GridError('SPILL_BLOCKED');
+    const keys = t.data.map((_, i) => {
+      const q = { r: p.r + Math.floor(i / t.cols), c: p.c + (i % t.cols) },
+        k = address(q);
+      if (i && (owner.get(q) || slots.has(k))) throw new GridError('SPILL_BLOCKED');
+      return k;
+    });
+    keys.forEach((k, i) => {
+      slots.set(k, id);
+      if (i && owner === idx)
+        result.spilled.set(k, { anchor: address(p), text: String(t.data[i] ?? '') });
+    });
+    result.arrays.set(id, t);
+  }
+  function spill(id: string, read: (id: string) => Scalar) {
+    read(id);
+    const t = result.arrays.get(id);
+    if (!t) throw new GridError('SPILL_REF');
+    return t;
+  }
+  function spend(n: number) {
+    if ((budget -= n) < 0) throw new GridError('LIMIT');
+  }
   function evaluate(expr: CellExpr, read: (id: string) => Scalar): Value {
     if (--budget < 0) throw new GridError('LIMIT');
     const num = (node: CellExpr) => number(evaluate(node, read));
     switch (expr.kind) {
+      case 'array':
+        throw new GridError('TYPE');
       case 'lookup':
         return lookup(
           expr,
@@ -55,6 +99,7 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
             if ((budget -= n) < 0) throw new GridError('LIMIT');
           },
           D,
+          (id) => spill(id, read),
         );
       case 'number':
         return new D(expr.value);
@@ -113,7 +158,9 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
           over.kind === 'cell'
             ? [over.cell]
             : idx.range(over.start.cell, over.end.cell).map((c) => c.id);
-        const values = ids.map(read).filter((v): v is Decimal => Decimal.isDecimal(v));
+        const values = (
+          over.kind === 'cell' && over.spill ? spill(over.cell, read).data : ids.map(read)
+        ).filter((v): v is Decimal => Decimal.isDecimal(v));
         if (expr.op === 'count') return new D(values.length);
         if (!values.length) return null;
         if (expr.op === 'min') return values.reduce((a, b) => (a.lt(b) ? a : b));
@@ -139,8 +186,13 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
       const prior = previous?.memo.get(id);
       const groups: string[][] = [];
       function collect(expr: CellExpr) {
-        if (expr.kind === 'lookup') {
-          for (const arg of expr.args) {
+        if (expr.kind === 'lookup' || expr.kind === 'array') {
+          for (const arg of expr.kind === 'lookup'
+            ? expr.args
+            : expr.op === 'filter'
+              ? [expr.input, expr.include, expr.criterion, expr.fallback]
+              : [expr.input]) {
+            if (!arg) continue;
             if (arg.kind === 'range') {
               const owner = idx.owner(arg.start.cell);
               const cells = idx.range(arg.start.cell, arg.end.cell);
@@ -185,17 +237,39 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
           return (
             (old?.kind === 'number' || old?.kind === 'text') &&
             current.kind === old.kind &&
-            current.value === old.value
+            current.value === old.value &&
+            previous?.arrays.get(ref) === result.arrays.get(ref)
           );
         }) &&
         prior.members === members
       ) {
+        const t = previous?.arrays.get(id);
+        if (t) place(id, t);
         result.reused++;
         answer = prior.result;
         result.memo.set(id, prior);
       } else {
         result.evaluated++;
-        const v = evaluate(n.expr, read);
+        const t =
+          n.expr.kind === 'array'
+            ? arrayValue(
+                n.expr,
+                (arg) => matrix(arg, idx, read, spend, (key) => spill(key, read)),
+                (arg) => {
+                  const v = evaluate(arg, read);
+                  if (typeof v === 'boolean') throw new GridError('TYPE');
+                  return v;
+                },
+                spend,
+              )
+            : n.expr.kind === 'cell' && n.expr.spill
+              ? spill(n.expr.cell, read)
+              : undefined;
+        if (t) {
+          spend(t.data.length);
+          place(id, t);
+        }
+        const v = t ? t.data[0] : evaluate(n.expr, read);
         answer =
           typeof v === 'string'
             ? { kind: 'text', value: v }

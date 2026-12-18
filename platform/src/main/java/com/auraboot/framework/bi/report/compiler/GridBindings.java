@@ -302,7 +302,8 @@ final class GridBindings {
         }
         switch (str(n, "kind")) {
             case "formula" -> {
-                if (n.path("expr").findValuesAsText("kind").contains("lookup")) {
+                if (n.path("expr").findValuesAsText("kind").stream()
+                        .anyMatch(k -> k.equals("lookup") || k.equals("array"))) {
                     try {
                         com.auraboot.framework.bi.report.dataset.ReportFormula.validateCell(
                                 n.path("expr"));

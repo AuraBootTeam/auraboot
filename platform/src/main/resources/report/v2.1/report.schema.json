@@ -1088,6 +1088,9 @@
             "absolute",
             "relative"
           ]
+        },
+        "spill": {
+          "const": true
         }
       },
       "required": [
@@ -1355,6 +1358,9 @@
             "args"
           ],
           "additionalProperties": false
+        },
+        {
+          "$ref": "#/$defs/ArrayExpr"
         }
       ]
     },
@@ -3750,6 +3756,173 @@
               "value": {}
             }
           }
+        }
+      ]
+    },
+    "ArrayExpr": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "array"
+            },
+            "op": {
+              "const": "filter"
+            },
+            "input": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/CellSet"
+                },
+                {
+                  "$ref": "#/$defs/ArrayExpr"
+                }
+              ]
+            },
+            "include": {
+              "$ref": "#/$defs/CellSet"
+            },
+            "compare": {
+              "enum": [
+                "eq",
+                "ne",
+                "gt",
+                "ge",
+                "lt",
+                "le"
+              ]
+            },
+            "criterion": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "literal"
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "$ref": "#/$defs/CellExpr"
+                }
+              ]
+            },
+            "fallback": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "literal"
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "$ref": "#/$defs/CellExpr"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "op",
+            "input",
+            "include"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "array"
+            },
+            "op": {
+              "const": "unique"
+            },
+            "input": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/CellSet"
+                },
+                {
+                  "$ref": "#/$defs/ArrayExpr"
+                }
+              ]
+            },
+            "byColumn": {
+              "type": "boolean"
+            },
+            "once": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "op",
+            "input"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "array"
+            },
+            "op": {
+              "const": "sort"
+            },
+            "input": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/CellSet"
+                },
+                {
+                  "$ref": "#/$defs/ArrayExpr"
+                }
+              ]
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "order": {
+              "enum": [
+                1,
+                -1
+              ]
+            },
+            "byColumn": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "op",
+            "input"
+          ],
+          "additionalProperties": false
         }
       ]
     }

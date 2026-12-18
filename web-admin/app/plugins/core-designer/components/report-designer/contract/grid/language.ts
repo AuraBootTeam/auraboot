@@ -1,4 +1,4 @@
-import type { CellExpr, CellRef, MetricExpr } from '../report';
+import type { ArrayExpr, CellSet, CellExpr, CellRef, MetricExpr } from '../report';
 import { Coordinates, GridError } from './coordinates';
 
 const symbols = {
@@ -32,6 +32,9 @@ const advanced = ['VLOOKUP', 'XLOOKUP', 'SUMIFS', 'INDEX', 'MATCH'] as const;
 type Lookup = Extract<CellExpr, { kind: 'lookup' }>;
 export const functions = [
   ...advanced,
+  'FILTER',
+  'SORT',
+  'UNIQUE',
   'IF',
   'ABS',
   'ROUND',
@@ -43,7 +46,7 @@ function tokenize(source: string) {
   if (source.length > 4096) throw new GridError('LIMIT', 4096);
   const tokens: Token[] = [];
   const pattern =
-    /\s+|"(?:[^"]|"")*"|(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!\$?[a-zA-Z]+\$?[0-9]+|@[A-Za-z][A-Za-z0-9_]*|\$?[A-Za-z]+\$?[0-9]+|[A-Za-z]+|[0-9]+(?:\.[0-9]+)?|<>|<=|>=|[-+*/=<>:,()&]/guy;
+    /\s+|"(?:[^"]|"")*"|(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!\$?[a-zA-Z]+\$?[0-9]+|@[A-Za-z][A-Za-z0-9_]*|\$?[A-Za-z]+\$?[0-9]+|[A-Za-z]+|[0-9]+(?:\.[0-9]+)?|<>|<=|>=|[-+*/=<>:,()&#]/guy;
   let i = 0;
   while (i < source.length) {
     const token = pattern.exec(source)?.[0];
@@ -90,8 +93,31 @@ export function parseFormula(source: string, symbols: Coordinates | string[], co
   function cell(tok: Token, prefix = '') {
     if (!(symbols instanceof Coordinates)) throw new GridError('METRIC_ONLY', tok.at);
     const ref = symbols.ref(prefix + tok.value, tok.at);
+    if (peek().value === '#') {
+      take('#');
+      ref.spill = true;
+    }
     references.push({ at: tok.at, length: tok.value.length, id: ref.cell });
     return ref;
+  }
+  function range(): CellSet {
+    const token = take(),
+      start = cell(token);
+    if (peek().value !== ':') return start;
+    take(':');
+    const last = take(),
+      end = cell(
+        last,
+        last.value.includes('!') ? '' : token.value.slice(0, token.value.lastIndexOf('!') + 1),
+      );
+    if (
+      !(symbols instanceof Coordinates) ||
+      start.spill ||
+      end.spill ||
+      symbols.owner(start.cell) !== symbols.owner(end.cell)
+    )
+      throw new GridError('REF', token.at);
+    return { kind: 'range', start, end };
   }
   function binary(op: Op, a: Value, b: Value, at: number) {
     if (a.test || b.test) throw new GridError('TYPE', at);
@@ -132,6 +158,75 @@ export function parseFormula(source: string, symbols: Coordinates | string[], co
     if (/\d$/.test(value)) return node(cell(tok), at);
     if (!functions.includes(value)) throw new GridError('FUNCTION', at, value);
     take('(');
+    if (['FILTER', 'UNIQUE', 'SORT'].includes(value)) {
+      if (!(symbols instanceof Coordinates)) throw new GridError('CELL_ONLY', at);
+      const nested: Value[] = [];
+      let input: CellSet | ArrayExpr;
+      if (['FILTER', 'UNIQUE', 'SORT'].includes(peek().value)) {
+        const sub = primary(depth + 1);
+        nested.push(sub);
+        if (sub.expr.kind !== 'array') throw new GridError('TYPE', at);
+        input = sub.expr;
+      } else input = range();
+      function scalar() {
+        if (peek().value.startsWith('"')) {
+          const text = take().value.slice(1, -1).replaceAll('""', '"');
+          if (text.length > 1024) throw new GridError('LIMIT', at);
+          return { kind: 'literal' as const, text };
+        }
+        const arg = expression(depth + 1);
+        if (arg.test || arg.expr.kind === 'array') throw new GridError('TYPE', at);
+        nested.push(arg);
+        return arg.expr as CellExpr;
+      }
+      function more() {
+        if (peek().value !== ',') return false;
+        take(',');
+        return peek().value !== ',' && peek().value !== ')';
+      }
+      function flag() {
+        const v = take().value;
+        if (!['TRUE', 'FALSE', '1', '0'].includes(v)) throw new GridError('ARGUMENTS', at);
+        return v === 'TRUE' || v === '1';
+      }
+      let expr: ArrayExpr;
+      if (value === 'FILTER') {
+        take(',');
+        expr = { kind: 'array', op: 'filter', input, include: range() };
+        const op = operators.get(peek().value);
+        if (op && levels[op] === 1) {
+          take();
+          expr.compare = op as typeof expr.compare;
+          expr.criterion = scalar();
+        }
+        if (more()) expr.fallback = scalar();
+      } else if (value === 'UNIQUE') {
+        expr = {
+          kind: 'array',
+          op: 'unique',
+          input,
+          byColumn: more() && flag(),
+          once: more() && flag(),
+        };
+      } else {
+        let index = 1,
+          order: 1 | -1 = 1;
+        if (more()) {
+          index = Number(take().value);
+          if (!Number.isSafeInteger(index) || index < 1) throw new GridError('ARGUMENTS', at);
+        }
+        if (more()) {
+          if (peek().value === '-') {
+            take('-');
+            order = -1;
+          }
+          take('1');
+        }
+        expr = { kind: 'array', op: 'sort', input, index, order, byColumn: more() && flag() };
+      }
+      take(')');
+      return node(expr, at, nested);
+    }
     if ((advanced as readonly string[]).includes(value)) {
       if (!(symbols instanceof Coordinates)) throw new GridError('CELL_ONLY', at);
       const args: Lookup['args'] = [],
@@ -147,17 +242,7 @@ export function parseFormula(source: string, symbols: Coordinates | string[], co
               ? i === 0 || i % 2 === 1
               : i === 1 || (op === 'xlookup' && i === 2);
         if (array) {
-          const token = take(),
-            start = cell(token);
-          if (peek().value === ':') {
-            take(':');
-            const last = take(),
-              prefix = token.value.slice(0, token.value.lastIndexOf('!') + 1);
-            const end = cell(last, last.value.includes('!') ? '' : prefix);
-            if (symbols.owner(start.cell) !== symbols.owner(end.cell))
-              throw new GridError('REF', at);
-            args.push({ kind: 'range', start, end });
-          } else args.push(start);
+          args.push(range());
         } else if (op === 'xlookup' && (i === 3 || i === 4) && peek().value === ',') {
           args.push({ kind: 'omitted' });
         } else if (peek().value.startsWith('"')) {
@@ -196,20 +281,9 @@ export function parseFormula(source: string, symbols: Coordinates | string[], co
     }
     const op = reductions.find((name) => name.toUpperCase() === value);
     if (op) {
-      const startToken = take();
-      const start = cell(startToken);
-      if (peek().value === ':') {
-        take(':');
-        const next = take();
-        const prefix = startToken.value.slice(0, startToken.value.lastIndexOf('!') + 1);
-        const end = cell(next, next.value.includes('!') ? '' : prefix);
-        if (symbols instanceof Coordinates && symbols.owner(start.cell) !== symbols.owner(end.cell))
-          throw new GridError('REF', at);
-        take(')');
-        return node({ kind: 'reduce', op, over: { kind: 'range', start, end } }, at);
-      }
+      const over = range();
       take(')');
-      return node({ kind: 'reduce', op, over: start }, at);
+      return node({ kind: 'reduce', op, over }, at);
     }
     const a = expression(depth + 1);
     if (value === 'IF') {
@@ -276,6 +350,44 @@ export function formulaText(expr: Expr, grid?: Coordinates) {
         return 'ABS(' + show(n.value) + ')';
       case 'round':
         return 'ROUND(' + show(n.value) + ',' + n.scale + ')';
+      case 'array': {
+        const fmt = (a: CellSet | CellExpr | { kind: 'literal'; text: string }) =>
+          a.kind === 'literal'
+            ? '"' + a.text.replaceAll('"', '""') + '"'
+            : a.kind === 'range'
+              ? grid!.display(a.start) + ':' + grid!.owner(a.end.cell).display(a.end)
+              : show(a);
+        const src = fmt(n.input);
+        if (n.op === 'filter')
+          return (
+            'FILTER(' +
+            src +
+            ',' +
+            fmt(n.include) +
+            (n.compare && n.criterion ? symbols[n.compare] + fmt(n.criterion) : '') +
+            (n.fallback ? ',' + fmt(n.fallback) : '') +
+            ')'
+          );
+        if (n.op === 'unique')
+          return (
+            'UNIQUE(' +
+            src +
+            (n.byColumn || n.once
+              ? ',' + (n.byColumn ? 'TRUE' : 'FALSE') + ',' + (n.once ? 'TRUE' : 'FALSE')
+              : '') +
+            ')'
+          );
+        return (
+          'SORT(' +
+          src +
+          ',' +
+          (n.index ?? 1) +
+          ',' +
+          (n.order ?? 1) +
+          (n.byColumn ? ',TRUE' : '') +
+          ')'
+        );
+      }
       case 'lookup':
         return (
           n.op.toUpperCase() +
@@ -313,6 +425,18 @@ export function formulaText(expr: Expr, grid?: Coordinates) {
 export function mapRefs(expr: CellExpr, fn: (ref: CellRef) => CellRef): CellExpr {
   const map = (e: CellExpr) => mapRefs(e, fn);
   switch (expr.kind) {
+    case 'array': {
+      const set = (s: CellSet): CellSet =>
+        s.kind === 'cell' ? fn(s) : { ...s, start: fn(s.start), end: fn(s.end) };
+      const input = expr.input.kind === 'array' ? (map(expr.input) as ArrayExpr) : set(expr.input);
+      if (expr.op !== 'filter') return { ...expr, input };
+      const next = { ...expr, input, include: set(expr.include) };
+      for (const key of ['criterion', 'fallback'] as const) {
+        const a = expr[key];
+        if (a && a.kind !== 'literal') next[key] = map(a);
+      }
+      return next;
+    }
     case 'lookup':
       return {
         ...expr,

@@ -260,7 +260,7 @@ public final class GridWorkbook {
                 }
                 book.setPrintArea(pageIndex, 0, page.widths().size() - 1, 0, Math.max(0, i - 1));
             }
-            formulas.write();
+            formulas.write(book);
             book.write(bytes);
             return bytes.toByteArray();
         }

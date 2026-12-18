@@ -257,6 +257,7 @@ export type CellRef = {
   cell: SymbolId;
   columnMode: 'absolute' | 'relative';
   rowMode: 'absolute' | 'relative';
+  spill?: true;
 };
 
 export type CellSet =
@@ -328,7 +329,8 @@ export type CellExpr =
             kind: 'omitted';
           }
       >;
-    };
+    }
+  | ArrayExpr;
 
 export type Measure =
   | {
@@ -866,3 +868,39 @@ export type CellRule = {
   cuts?: Array<DecimalText>;
   absoluteCuts?: boolean;
 };
+
+export type ArrayExpr =
+  | {
+      kind: 'array';
+      op: 'filter';
+      input: CellSet | ArrayExpr;
+      include: CellSet;
+      compare?: 'eq' | 'ne' | 'gt' | 'ge' | 'lt' | 'le';
+      criterion?:
+        | {
+            kind: 'literal';
+            text: string;
+          }
+        | CellExpr;
+      fallback?:
+        | {
+            kind: 'literal';
+            text: string;
+          }
+        | CellExpr;
+    }
+  | {
+      kind: 'array';
+      op: 'unique';
+      input: CellSet | ArrayExpr;
+      byColumn?: boolean;
+      once?: boolean;
+    }
+  | {
+      kind: 'array';
+      op: 'sort';
+      input: CellSet | ArrayExpr;
+      index?: number;
+      order?: 1 | -1;
+      byColumn?: boolean;
+    };

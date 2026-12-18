@@ -105,10 +105,60 @@ public final class ReportFormula {
                 });
     }
 
+    private Node arrayInput(JsonNode ref, int depth, String pointer) {
+        if (ref.path("kind").asText().equals("array")) return compile(ref, depth + 1, pointer);
+        indices.put(ref, selections.size());
+        selections.add(ref);
+        matrices.add(ref);
+        return new Node(false, s -> s.table(ref));
+    }
+
+    private Node scalar(JsonNode n, int depth, String pointer) {
+        if ("literal".equals(n.path("kind").asText()))
+            return new Node(false, s -> n.path("text").asText());
+        if ("cell".equals(n.path("kind").asText())) {
+            var ref = arrayInput(n, depth, pointer);
+            return new Node(
+                    false,
+                    s -> {
+                        var values = ((Lookup.Table) ref.run.apply(s)).values();
+                        check(values.size() == 1, "MULTIPLE_CELL_VALUES");
+                        return values.getFirst();
+                    });
+        }
+        return compile(n, depth + 1, pointer);
+    }
+
     private Node instruction(JsonNode expr, int depth, String pointer) {
         check(depth <= 64 && ++size <= 2048, "FORMULA_LIMIT");
         String op = expr.path("op").asText();
         return switch (expr.path("kind").asText()) {
+            case "array" -> {
+                var input = arrayInput(expr.path("input"), depth, pointer + "/input");
+                if (!op.equals("filter"))
+                    yield new Node(
+                            false,
+                            s -> ArrayFunctions.transform(expr, (Lookup.Table) input.run.apply(s)));
+                check(expr.has("criterion") == expr.has("compare"), "FILTER_CRITERION");
+                var mask = arrayInput(expr.path("include"), depth, pointer + "/include");
+                var criterion =
+                        expr.has("criterion")
+                                ? scalar(expr.path("criterion"), depth, pointer + "/criterion")
+                                : null;
+                var fallback =
+                        expr.has("fallback")
+                                ? scalar(expr.path("fallback"), depth, pointer + "/fallback")
+                                : null;
+                yield new Node(
+                        false,
+                        s ->
+                                ArrayFunctions.filter(
+                                        (Lookup.Table) input.run.apply(s),
+                                        (Lookup.Table) mask.run.apply(s),
+                                        expr.path("compare").asText(),
+                                        criterion == null ? null : criterion.run.apply(s),
+                                        fallback == null ? null : () -> fallback.run.apply(s)));
+            }
             case "lookup" -> {
                 var args = expr.path("args");
                 Lookup.validate(op, args.size());
@@ -190,13 +240,15 @@ public final class ReportFormula {
             }
             case "measure" -> new Node(false, s -> s.measure(expr.path("measure").asText()));
             case "cell" ->
-                    new Node(
-                            false,
-                            s -> {
-                                var values = s.resolve(expr);
-                                check(values.size() <= 1, "MULTIPLE_CELL_VALUES");
-                                return values.isEmpty() ? null : values.getFirst();
-                            });
+                    expr.path("spill").asBoolean()
+                            ? new Node(false, s -> s.table(expr))
+                            : new Node(
+                                    false,
+                                    s -> {
+                                        var values = s.resolve(expr);
+                                        check(values.size() <= 1, "MULTIPLE_CELL_VALUES");
+                                        return values.isEmpty() ? null : values.getFirst();
+                                    });
             case "reduce" -> new Node(false, s -> reduce(s.resolve(expr.path("over")), op));
             case "if" -> {
                 var test = compile(expr.path("condition"), depth + 1, pointer + "/condition");

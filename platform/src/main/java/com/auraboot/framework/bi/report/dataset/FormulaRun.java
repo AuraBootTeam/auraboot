@@ -70,7 +70,15 @@ public final class FormulaRun {
         }
 
         private static int weight(Map<String, Entry> entries) {
-            return entries.values().stream().mapToInt(e -> 4 + e.reads.size()).sum();
+            return entries.values().stream()
+                    .mapToInt(
+                            e ->
+                                    4
+                                            + e.reads.size()
+                                            + (e.result instanceof Lookup.Table t
+                                                    ? t.values().size()
+                                                    : 0))
+                    .sum();
         }
 
         private void expire() {
@@ -211,9 +219,11 @@ public final class FormulaRun {
                                         new Event(
                                                 pointer,
                                                 operator,
-                                                value instanceof BigDecimal n
-                                                        ? ReportCalendar.decimal(n)
-                                                        : Objects.toString(value, null)));
+                                                value instanceof Lookup.Table t
+                                                        ? t.rows() + " × " + t.columns()
+                                                        : value instanceof BigDecimal n
+                                                                ? ReportCalendar.decimal(n)
+                                                                : Objects.toString(value, null)));
                             }
                         });
         evaluated++;

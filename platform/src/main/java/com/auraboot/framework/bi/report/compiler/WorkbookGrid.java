@@ -49,6 +49,18 @@ public final class WorkbookGrid {
                     "SHEET_NAME",
                     "/layout/sheet");
             String binding = str(local, "dataset");
+            var descriptor = grid.withArray("sheetPlans").addObject();
+            descriptor.put("name", name).put("dataset", binding);
+            for (String group : List.of("cells", "rows", "columns", "merges", "regions")) {
+                var list = descriptor.putArray(group);
+                for (var item : local.path(group))
+                    if (group.equals("cells")) list.add(str(item, "id"));
+                    else list.add(item);
+            }
+            for (String group : List.of("relations", "axes", "bands")) {
+                var list = descriptor.putArray(group);
+                for (var item : local.path("analytics").path(group)) list.add(str(item, "id"));
+            }
             for (var cell : local.path("cells"))
                 grid.withObject("/cellSources").put(str(cell, "id"), binding);
             var rowIds = new HashSet<String>();
@@ -73,14 +85,7 @@ public final class WorkbookGrid {
                                     var a = grid.withObject("/analytics");
                                     if (e.getValue().isArray())
                                         e.getValue().forEach(v -> a.withArray(e.getKey()).add(v));
-                                    else {
-                                        require(
-                                                !a.has(e.getKey())
-                                                        || a.get(e.getKey()).equals(e.getValue()),
-                                                "SHEET_ANALYTICS",
-                                                "/layout/analytics");
-                                        a.set(e.getKey(), e.getValue());
-                                    }
+                                    else if (!a.has(e.getKey())) a.set(e.getKey(), e.getValue());
                                 });
             index++;
         }

@@ -199,10 +199,7 @@ test('C02 finance edits trace only the selected formula and incremental results 
   await expect(slot(page, 'B11')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('C03 create grouped calendar from blank, fill missing months and extend with December', async ({
-  page,
-  request,
-}) => {
+async function calendarBook(page: Page, request: Parameters<typeof seedModel>[0]) {
   const code = 'cal' + randomUUID().replaceAll('-', '').slice(0, 10);
   for (const [region, month, amount] of [
     ['East', '09', 100],
@@ -256,6 +253,13 @@ test('C03 create grouped calendar from blank, fill missing months and extend wit
   await action(page, /^环比$|^Month over month$/).click();
   await enter(page, 'C4', '=SUM(B3)');
   await enter(page, 'A4', '小计');
+  return grid;
+}
+test('C03 create grouped calendar from blank, fill missing months and extend with December', async ({
+  page,
+  request,
+}) => {
+  const grid = await calendarBook(page, request);
   const calc = async () => {
     const wait = page.waitForResponse(
       (r) => r.url().endsWith('/report-definitions/calculate') && r.request().method() === 'POST',
@@ -487,10 +491,7 @@ async function addRegional(page: Page, code: string, many = false) {
   await panel.getByRole('button', { name: /添加指标|Add measure/ }).click();
   return panel;
 }
-test('M03 CellGrid aggregates two matching details and zero-fills an unmatched group', async ({
-  page,
-  request,
-}) => {
+async function relationBook(page: Page, request: Parameters<typeof seedModel>[0]) {
   const code = await seedModel(request);
   const detail = code + 'detail';
   for (const amount of [40, 83]) {
@@ -526,6 +527,12 @@ test('M03 CellGrid aggregates two matching details and zero-fills an unmatched g
   await action(page, /^撤销$|^Undo$/).click();
   await expect(bind).toBeVisible();
   await action(page, /^重做$|^Redo$/).click();
+}
+test('M03 CellGrid aggregates two matching details and zero-fills an unmatched group', async ({
+  page,
+  request,
+}) => {
+  await relationBook(page, request);
   await action(page, /重新编译|Recompile/).click();
   await expect(page.getByTestId('report-plan')).toBeVisible();
   await action(page, /保存报表|Save report/).click();
@@ -1333,4 +1340,155 @@ test('LK02 calculate two independently filtered sheets and reuse unaffected inst
   await runtime.locator('summary').click();
   await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
   await expect(runtime.getByTestId('sealed-preview')).toContainText('75', { timeout: 15000 });
+});
+
+async function importArrayBook(page: Page, path = 'tests/e2e/designer/fixtures/arrays.xlsx') {
+  const book = page.getByTestId('workbook');
+  await book.getByLabel(/Excel 工作簿文件|Excel workbook file/).setInputFiles(path);
+  await book.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click({ timeout: 8000 });
+  return book;
+}
+async function calculateBook(page: Page, name: RegExp) {
+  const pending = page.waitForResponse(
+    (r) => r.url().endsWith('/report-definitions/calculate') && r.request().method() === 'POST',
+  );
+  await action(page, name).click();
+  const json = await (await pending).json();
+  expect(json.data?.calculation, JSON.stringify(json).slice(0, 350)).toBeDefined();
+  return json.data;
+}
+test('DA01 import, calculate, resize and round-trip cross-sheet dynamic arrays', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  const book = await importArrayBook(page);
+  await expect(slot(page, 'A2')).toHaveText('华北');
+  await expect(slot(page, 'B2')).toHaveText('410');
+  await expect(slot(page, 'B4')).toHaveText('260');
+  await expect(slot(page, 'D2')).toHaveText(/995/);
+  await book.getByRole('tab', { name: '区域分析' }).click();
+  await expect(slot(page, 'A3')).toHaveText('华北');
+  await expect(slot(page, 'B2')).toHaveText(/410/);
+  await book.getByRole('tab', { name: '经营看板' }).click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  await expect(slot(page, 'B3')).toHaveText('325', { timeout: 20000 });
+  await slot(page, 'A2').click();
+  await snap(page, 'DA01');
+  const full = await calculateBook(page, /全量重算|Full calculation/);
+  const values = (r: typeof full) => r.preview.instances.map((i: { value: string }) => i.value);
+  expect(values(full)).toEqual(expect.arrayContaining(['华北', '995', '325', '410']));
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').first().click();
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  const sheet = panel.getByTestId('paper-sheet').first();
+  await expect(sheet).toContainText('995');
+  await expect(sheet).toContainText('260');
+  await sheet.screenshot({ path: test.info().outputPath('dashboard.png') });
+  const pending = page.waitForEvent('download');
+  await panel.getByRole('button', { name: /下载 Excel|Download Excel/ }).click();
+  const path = test.info().outputPath('arrays.xlsx');
+  await (await pending).saveAs(path);
+  const x = await import('xlsx'),
+    wb = x.read(readFileSync(path), { type: 'buffer' });
+  const a = wb.Sheets['经营看板'];
+  expect(a.A2.F).toBe('A2:B4');
+  expect(a.B4.v).toBe(260);
+  expect(a.D2.v).toBe(995);
+  expect(a.D2.f).toContain('ANCHORARRAY');
+  expect(wb.Sheets['区域分析'].B2.v).toBe(410);
+  await panel.locator('summary').first().click();
+  const runtime = page.getByTestId('report-runtime');
+  await runtime.locator('summary').click();
+  await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  const sealed = runtime.getByTestId('sealed-preview');
+  for (const value of ['华北', '260', '995'])
+    await expect(sealed).toContainText(value, { timeout: 15000 });
+  await sealed.screenshot({ path: test.info().outputPath('sealed.png') });
+  await runtime.locator('summary').click();
+  await enter(page, 'C2', '300');
+  await expect(slot(page, 'B4')).toHaveText('');
+  await expect(slot(page, 'D2')).toHaveText(/735/);
+  const next = await calculateBook(page, /增量试算|Recalculate/);
+  expect(next.calculation.resumed).toBe(true);
+  expect(values(next)).toContain('735');
+  expect((await calculateBook(page, /全量重算|Full calculation/)).preview.instances).toEqual(
+    next.preview.instances,
+  );
+  await importArrayBook(page, path);
+  await expect(slot(page, 'B4')).toHaveText('260');
+  await expect(slot(page, 'D2')).toHaveText(/995/);
+});
+test('DA02 reject a blocked range without overwriting authored content', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await importArrayBook(page);
+  await enter(page, 'B4', '90');
+  await expect(slot(page, 'A2')).toHaveText('#SPILL!');
+  await expect(slot(page, 'B4')).toHaveText('90');
+  await slot(page, 'A2').click();
+  await snap(page, 'DA02');
+  const pending = page.waitForResponse(
+    (r) => r.url().endsWith('/report-definitions/calculate') && r.request().method() === 'POST',
+  );
+  await action(page, /全量重算|Full calculation/).click();
+  expect(await (await pending).text()).toContain('SPILL_BLOCKED');
+});
+async function duplicatePlan(page: Page) {
+  const book = page.getByTestId('workbook');
+  await book.getByRole('button', { name: /复制工作表|Duplicate sheet/ }).click();
+  await book.getByLabel(/工作表名称|Sheet name/).fill('December');
+  await book.getByRole('button', { name: /确认操作|Confirm action/ }).click();
+  await book.getByTestId('sheet-plans').locator('summary').click();
+}
+test('DA03 separate calendar periods and window state per sheet', async ({ page, request }) => {
+  const grid = await calendarBook(page, request);
+  await duplicatePlan(page);
+  const original = await calculateBook(page, /全量重算|Full calculation/);
+  expect(
+    original.preview.sheets.map(
+      (s: { calendar: { months: string[] } }) => s.calendar.months.length,
+    ),
+  ).toEqual([3, 3]);
+  await grid
+    .getByTestId('trial-panel')
+    .locator('summary')
+    .filter({ hasText: /试算参数|Trial parameters/ })
+    .click();
+  await grid.getByLabel(/December.*(结束|end)/).fill('2026-12-31');
+  const next = await calculateBook(page, /增量试算|Recalculate/);
+  const [first, second] = next.preview.sheets;
+  expect(first).toEqual(original.preview.sheets[0]);
+  expect(second.calendar.months).toHaveLength(4);
+  expect(next.calculation.reused).toBeGreaterThan(0);
+  await expect(grid.getByTestId('instance-matrix')).toContainText('425');
+  await page.getByTestId('sheet-plans').screenshot({ path: test.info().outputPath('plans.png') });
+  await page
+    .getByTestId('trial-panel')
+    .screenshot({ path: test.info().outputPath('RPT-DA03.png') });
+  expect((await calculateBook(page, /全量重算|Full calculation/)).preview.instances).toEqual(
+    next.preview.instances,
+  );
+});
+test('DA04 isolate relation bindings and detail totals on two sheets', async ({
+  page,
+  request,
+}) => {
+  await relationBook(page, request);
+  await duplicatePlan(page);
+  const result = await calculateBook(page, /全量重算|Full calculation/);
+  expect(result.preview.instances.filter((v: { value: string }) => v.value === '123')).toHaveLength(
+    2,
+  );
+  expect(result.preview.sheets).toHaveLength(2);
+  await page.getByTestId('sheet-plans').screenshot({ path: test.info().outputPath('plans.png') });
+  await page
+    .getByTestId('trial-panel')
+    .screenshot({ path: test.info().outputPath('RPT-DA04.png') });
 });

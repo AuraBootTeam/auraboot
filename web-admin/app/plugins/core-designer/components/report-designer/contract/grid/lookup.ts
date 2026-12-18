@@ -1,9 +1,9 @@
 import Decimal from 'decimal.js';
-import type { CellExpr } from '../report';
+import type { CellExpr, CellSet } from '../report';
 import { Coordinates, GridError, rectangle } from './coordinates';
 type Expr = Extract<CellExpr, { kind: 'lookup' }>;
 export type Scalar = Decimal | string | null;
-function compare(a: Scalar, b: Scalar) {
+export function compare(a: Scalar, b: Scalar) {
   if (a === null || b === null) return a === b ? 0 : a === null ? -1 : 1;
   if (typeof a !== 'string') return typeof b === 'string' ? -1 : a.cmp(b);
   if (typeof b !== 'string') return 1;
@@ -65,6 +65,37 @@ function criterion(v: Scalar, rhs: Scalar) {
       return c === 0;
   }
 }
+export type Matrix = { rows: number; cols: number; data: Scalar[] };
+export function matrix(
+  arg: CellSet,
+  idx: Coordinates,
+  read: (id: string) => Scalar,
+  spend: (n: number) => void,
+  spill: (id: string) => Matrix,
+): Matrix {
+  if (arg.kind === 'cell' && arg.spill) {
+    const t = spill(arg.cell);
+    spend(t.data.length);
+    return t;
+  }
+  if (arg.kind === 'cell') return { rows: 1, cols: 1, data: [read(arg.cell)] };
+  if (arg.kind !== 'range') throw new GridError('TYPE');
+  const sheet = idx.owner(arg.start.cell);
+  const { top, bottom, left, right } = rectangle(
+    sheet.point(arg.start.cell),
+    sheet.point(arg.end.cell),
+  );
+  const rows = bottom - top + 1,
+    cols = right - left + 1;
+  spend(rows * cols);
+  const data: Scalar[] = [];
+  for (let r = top; r <= bottom; r++)
+    for (let c = left; c <= right; c++) {
+      const ref = sheet.get({ r, c });
+      data.push(ref ? read(ref.id) : null);
+    }
+  return { rows, cols, data };
+}
 export function lookup(
   expr: Expr,
   idx: Coordinates,
@@ -72,6 +103,7 @@ export function lookup(
   read: (id: string) => Scalar,
   spend: (n: number) => void,
   D: typeof Decimal,
+  spill: (id: string) => Matrix,
 ) {
   const { args, op } = expr;
   function scalar(i: number): Scalar {
@@ -90,23 +122,8 @@ export function lookup(
   }
   function table(i: number) {
     const arg = args[i];
-    if (arg.kind === 'cell') return { rows: 1, cols: 1, data: [read(arg.cell)] };
-    if (arg.kind !== 'range') throw new GridError('TYPE');
-    const sheet = idx.owner(arg.start.cell);
-    const { top, bottom, left, right } = rectangle(
-      sheet.point(arg.start.cell),
-      sheet.point(arg.end.cell),
-    );
-    const rows = bottom - top + 1,
-      cols = right - left + 1;
-    spend(rows * cols);
-    const data: Scalar[] = [];
-    for (let r = top; r <= bottom; r++)
-      for (let c = left; c <= right; c++) {
-        const ref = sheet.get({ r, c });
-        data.push(ref ? read(ref.id) : null);
-      }
-    return { rows, cols, data };
+    if (arg.kind !== 'cell' && arg.kind !== 'range') throw new GridError('TYPE');
+    return matrix(arg, idx, read, spend, spill);
   }
   const base = table(op === 'sumifs' || op === 'index' ? 0 : 1);
   function same(i: number) {

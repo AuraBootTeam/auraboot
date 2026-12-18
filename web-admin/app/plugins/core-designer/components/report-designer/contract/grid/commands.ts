@@ -99,6 +99,19 @@ export function dependencies(
     case 'cell':
       refs.add(expr.cell);
       break;
+    case 'array': {
+      for (const arg of expr.op === 'filter'
+        ? [expr.input, expr.include, expr.criterion, expr.fallback]
+        : [expr.input]) {
+        if (arg && arg.kind !== 'literal')
+          dependencies(
+            arg.kind === 'range' ? { kind: 'reduce', op: 'sum', over: arg } : arg,
+            index,
+            refs,
+          );
+      }
+      break;
+    }
     case 'lookup':
       for (const arg of expr.args) {
         if (arg.kind === 'range')

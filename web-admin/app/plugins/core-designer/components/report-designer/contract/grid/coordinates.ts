@@ -45,7 +45,7 @@ export class Coordinates {
   readonly name: string;
   readonly sheets = new Map<string, Coordinates>();
   readonly owners = new Map<string, Coordinates>();
-  constructor(grid: GridLayout) {
+  constructor(readonly grid: GridLayout) {
     this.name = grid.sheet?.name ?? 'Sheet1';
     this.width = grid.columns.length;
     this.height = grid.rows.length;
@@ -122,7 +122,8 @@ export class Coordinates {
     const owner = this.owner(ref.cell);
     return (
       (owner === this ? '' : "'" + owner.name.replaceAll("'", "''") + "'!") +
-      address(owner.point(ref.cell), ref)
+      address(owner.point(ref.cell), ref) +
+      (ref.spill ? '#' : '')
     );
   }
   shift(ref: CellRef, by: Point): CellRef {

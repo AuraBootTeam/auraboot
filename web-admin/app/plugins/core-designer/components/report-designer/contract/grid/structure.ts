@@ -1,5 +1,6 @@
 import type { Cell, CellGridReport, RepeatBand, WindowOperation, GridAnalytics } from '../report';
 import { Coordinates, GridError, type Point } from './coordinates';
+import { isolateCalendar } from './workbook';
 import { uid, write } from './commands';
 
 function analytics(doc: CellGridReport): GridAnalytics {
@@ -83,6 +84,12 @@ export function calendarAxis(
     cell = idx.get(p);
   if (!cell || cell.content.kind !== 'dimension' || !start || !end || start > end)
     throw new GridError('PERIOD');
+  if (grid.tabs?.some((tab) => tab.layout.dataset === grid.dataset)) {
+    const { tabs, ...local } = grid;
+    isolateCalendar(doc, local, grid.sheet!.name);
+    doc.layout = { ...local, tabs };
+    return calendarAxis(doc, p, start, end, quarter, grid.sheet!.name + ' · ' + label);
+  }
   const column = p.c,
     field = cell.content.field;
   const data = doc.datasets.find((d) => d.id === grid.dataset)!;

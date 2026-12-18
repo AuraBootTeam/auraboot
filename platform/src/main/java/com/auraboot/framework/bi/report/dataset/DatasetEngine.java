@@ -43,6 +43,8 @@ public class DatasetEngine {
 
     public record Row(List<Object> key, Map<String, BigDecimal> values) {}
 
+    public record SheetPreview(String name, List<Row> groups, ReportCalendar.Grid calendar) {}
+
     public record Preview(
             String digest,
             int revision,
@@ -50,7 +52,8 @@ public class DatasetEngine {
             Map<String, BigDecimal> totals,
             List<Row> groups,
             ReportCalendar.Grid calendar,
-            List<ReportInstances.Cell> instances) {}
+            List<ReportInstances.Cell> instances,
+            List<SheetPreview> sheets) {}
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public Preview preview(String pid, Map<String, JsonNode> supplied) {
@@ -115,80 +118,108 @@ public class DatasetEngine {
             BlockFacts facts) {
         var binding = definition.binding();
         var doc = definition.doc();
-        var plan = binding.plan();
+        var book = binding.plan();
         var batch = batches.open(doc);
         var params = parameters(doc.path("parameters"), supplied);
         int budget =
                 Math.min(
                         DatasetReader.ROW_CAP,
                         doc.at("/execution/maxStored").asInt(DatasetReader.ROW_CAP));
-        var reducer = new DatasetReducer(plan, Math.min(budget, DatasetReader.GROUP_CAP));
-        var calendar = new ReportCalendar(plan, params, reducer);
-        var instances = new ReportInstances(plan, reducer, params);
-        var reads =
-                plan.steps().stream()
-                        .filter(s -> s.op() == ReportCompiler.Op.READ)
-                        .sorted(
-                                Comparator.comparing(
-                                        s -> reducer.detail(s.spec().path("id").asText())))
-                        .toList();
-        var sources = new ArrayList<Source>();
-        check(reads.size() <= 32, "SOURCE_LIMIT");
+        var sheets = SheetExecution.split(book, params, budget);
         long cells = 1000000;
-        for (var read : reads) {
-            var ds = read.spec();
-            String id = ds.path("id").asText();
-            var grain = names(ds.path("grain"), null);
-            var width = ds.path("fields").size();
-            check(width > 0, "DATASET_SHAPE");
-            var proof =
-                    reader.read(
-                            ds,
-                            reducer.measures(id),
-                            params,
-                            reducer,
-                            batch,
-                            (int) Math.min(budget, cells / width),
-                            row -> {
-                                reducer.accept(id, grain, row);
-                                calendar.accept(id, row, false);
-                                if (facts != null) facts.add(id, row);
-                                else instances.add(id, row);
-                            });
-            budget -= Math.toIntExact(proof.scanned());
-            cells -= proof.scanned() * width;
-            var history = calendar.history(id, params);
-            if (!history.isEmpty()) {
-                var isolated = new DatasetReducer(plan, DatasetReader.GROUP_CAP);
-                var prior =
+        var sources = new ArrayList<Source>();
+        for (var sheet : sheets) {
+            var plan = sheet.plan;
+            var reducer = sheet.reducer;
+            var calendar = sheet.calendar;
+            var instances = sheet.instances;
+            var reads =
+                    plan.steps().stream()
+                            .filter(
+                                    s ->
+                                            s.op() == ReportCompiler.Op.READ
+                                                    && sheet.reads.contains(
+                                                            s.spec().path("id").asText()))
+                            .sorted(
+                                    Comparator.comparing(
+                                            s -> reducer.detail(s.spec().path("id").asText())))
+                            .toList();
+            check(reads.size() <= 32, "SOURCE_LIMIT");
+            for (var read : reads) {
+                var ds = read.spec();
+                String id = ds.path("id").asText();
+                var grain = names(ds.path("grain"), null);
+                var width = ds.path("fields").size();
+                check(width > 0, "DATASET_SHAPE");
+                var proof =
                         reader.read(
                                 ds,
-                                isolated.measures(id),
-                                history,
-                                isolated,
+                                reducer.measures(id),
+                                params,
+                                reducer,
                                 batch,
                                 (int) Math.min(budget, cells / width),
                                 row -> {
-                                    isolated.accept(id, grain, row);
-                                    calendar.accept(id, row, true);
+                                    reducer.accept(id, grain, row);
+                                    calendar.accept(id, row, false);
+                                    if (facts != null) facts.add(id, row);
+                                    else instances.add(id, row);
                                 });
-                check(Objects.equals(proof.resource(), prior.resource()), "HISTORY_REVISION");
-                budget -= Math.toIntExact(prior.scanned());
-                cells -= prior.scanned() * width;
+                budget -= Math.toIntExact(proof.scanned());
+                cells -= proof.scanned() * width;
+                var history = calendar.history(id, params);
+                if (!history.isEmpty()) {
+                    var isolated = new DatasetReducer(plan, DatasetReader.GROUP_CAP);
+                    var prior =
+                            reader.read(
+                                    ds,
+                                    isolated.measures(id),
+                                    history,
+                                    isolated,
+                                    batch,
+                                    (int) Math.min(budget, cells / width),
+                                    row -> {
+                                        isolated.accept(id, grain, row);
+                                        calendar.accept(id, row, true);
+                                    });
+                    check(Objects.equals(proof.resource(), prior.resource()), "HISTORY_REVISION");
+                    budget -= Math.toIntExact(prior.scanned());
+                    cells -= prior.scanned() * width;
+                }
+                sources.add(new Source(id, proof.strategy(), proof.scanned(), proof.resource()));
             }
-            sources.add(new Source(id, proof.strategy(), proof.scanned(), proof.resource()));
         }
         if (batch != null) batch.valid();
-        var result = reducer.finish();
-        var grid = calendar.finish();
+        var computed = SheetExecution.compute(book, sheets, run, run == null ? null : children);
+        var result = sheets.getFirst().result;
+        var grid = sheets.getFirst().grid;
+        var totals = new LinkedHashMap<String, BigDecimal>();
+        for (var sheet : sheets)
+            sheet.result
+                    .totals()
+                    .forEach(
+                            (id, value) -> {
+                                if (value != null || !totals.containsKey(id)) totals.put(id, value);
+                            });
         return new Preview(
                 binding.digest(),
                 definition.revision(),
                 sources,
-                result.totals(),
+                totals,
                 result.groups().stream().map(g -> new Row(g.key(), g.values())).toList(),
                 grid,
-                instances.finish(result, grid, run, run == null ? null : children));
+                computed,
+                sheets.stream()
+                        .filter(s -> !s.name.isEmpty())
+                        .map(
+                                s ->
+                                        new SheetPreview(
+                                                s.name,
+                                                s.result.groups().stream()
+                                                        .map(g -> new Row(g.key(), g.values()))
+                                                        .toList(),
+                                                s.grid))
+                        .toList());
     }
 
     record Definition(JsonNode doc, ReportCompilation.Bound binding, int revision) {}

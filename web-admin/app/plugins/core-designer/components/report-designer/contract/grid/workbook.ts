@@ -81,6 +81,8 @@ export function duplicate(tab: Tab, name: string): Tab {
           'anchor',
           'input',
           'axis',
+          'parentBand',
+          'orderBy',
           'relation',
           'band',
         ].includes(key)
@@ -92,6 +94,42 @@ export function duplicate(tab: Tab, name: string): Tab {
   remap(g);
   g.sheet!.name = name;
   return copy;
+}
+// A period is a dataset filter. Fork the binding before changing a shared
+// calendar so that two tabs never intersect each other's date predicates.
+export function isolateCalendar(doc: CellGridReport, g: GridLayout, name: string) {
+  const id = g.dataset,
+    ds = structuredClone(doc.datasets.find((d) => d.id === id)!);
+  const measures = structuredClone(doc.measures.filter((m) => m.dataset === id));
+  const ids = new Map<string, string>([[id, uid()]]);
+  for (const m of measures) ids.set(m.id, uid());
+  for (const axis of g.analytics?.axes ?? []) {
+    if (ids.has(axis.period)) continue;
+    const p = structuredClone(doc.parameters.find((p) => p.id === axis.period)!);
+    ids.set(p.id, uid());
+    p.id = ids.get(p.id)!;
+    p.label = name + ' · ' + p.label;
+    doc.parameters.push(p);
+  }
+  function rewrite(obj: unknown) {
+    if (!obj || typeof obj !== 'object') return;
+    for (const [k, v] of Object.entries(obj)) {
+      if (
+        typeof v === 'string' &&
+        ['measure', 'dataset', 'param', 'period'].includes(k) &&
+        ids.has(v)
+      )
+        (obj as Record<string, string>)[k] = ids.get(v)!;
+      else rewrite(v);
+    }
+  }
+  rewrite(g);
+  rewrite(ds);
+  rewrite(measures);
+  ds.id = ids.get(id)!;
+  for (const m of measures) m.id = ids.get(m.id)!;
+  doc.datasets.push(ds);
+  doc.measures.push(...measures);
 }
 export function manage(
   doc: CellGridReport,
@@ -107,6 +145,15 @@ export function manage(
       op === 'add'
         ? { layout: newGrid(doc, name, i + 1), page: structuredClone(doc.page) }
         : duplicate(active, name);
+    if (op === 'duplicate' && item.layout.analytics?.axes.length) {
+      doc = {
+        ...doc,
+        datasets: [...doc.datasets],
+        measures: [...doc.measures],
+        parameters: [...doc.parameters],
+      };
+      isolateCalendar(doc, item.layout, name);
+    }
     list.splice(++i, 0, item);
   }
   if (op === 'delete') {

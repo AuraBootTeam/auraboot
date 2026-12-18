@@ -39,6 +39,22 @@ export function BookTabs({
   }
   return (
     <section className="border-b bg-slate-50 px-3 pt-2 text-sm" data-testid="workbook">
+      {list.length > 1 && (
+        <details className="mb-1 text-xs text-slate-600" data-testid="sheet-plans">
+          <summary className="cursor-pointer">
+            {t('各表计算计划', 'Sheet plans')} · {list.length}
+          </summary>
+          {list.map(({ layout: g }) => (
+            <div className="flex gap-3 py-1" key={g.sheet!.name}>
+              <strong>{g.sheet!.name}</strong>
+              {t('数据集', 'Dataset')} {doc.datasets.findIndex((d) => d.id === g.dataset) + 1} ·{' '}
+              {t('关联', 'Relations')} {g.analytics?.relations.length ?? 0} ·{' '}
+              {t('日历', 'Calendars')} {g.analytics?.axes.length ?? 0} · {t('窗口', 'Windows')}{' '}
+              {g.cells.filter((c) => c.content.kind === 'window').length}
+            </div>
+          ))}
+        </details>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <div
           role="tablist"

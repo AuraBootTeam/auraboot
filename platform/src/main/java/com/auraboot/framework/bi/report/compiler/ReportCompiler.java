@@ -182,22 +182,38 @@ public final class ReportCompiler {
             add(Op.MEASURE, str(m, "id"), deps, "/measures/" + i++, m);
         }
         String master = "read/" + str(l, "dataset");
+        var reads = new HashMap<String, String>();
+        var owner = new HashMap<String, String>();
+        for (var sheet : l.path("sheetPlans"))
+            for (String group : List.of("relations", "axes", "bands", "cells"))
+                for (var id : sheet.path(group)) {
+                    reads.put(group + "/" + id.asText(), "read/" + str(sheet, "dataset"));
+                    owner.put(group + "/" + id.asText(), str(sheet, "name"));
+                }
         i = 0;
         for (var r : a.path("relations"))
             add(
                     Op.GROUP,
                     str(r, "id"),
-                    List.of(master, "read/" + str(r, "dataset")),
+                    List.of(
+                            reads.getOrDefault("relations/" + str(r, "id"), master),
+                            "read/" + str(r, "dataset")),
                     "/layout/analytics/relations/" + i++,
                     r);
         i = 0;
         for (var axis : a.path("axes"))
-            add(Op.AXIS, str(axis, "id"), List.of(master), "/layout/analytics/axes/" + i++, axis);
+            add(
+                    Op.AXIS,
+                    str(axis, "id"),
+                    List.of(reads.getOrDefault("axes/" + str(axis, "id"), master)),
+                    "/layout/analytics/axes/" + i++,
+                    axis);
         var tracks = new ArrayList<String>();
         l.path("rows").forEach(r -> tracks.add(str(r, "id")));
         i = 0;
         for (var b : a.path("bands")) {
-            var deps = new ArrayList<>(List.of(master));
+            var deps =
+                    new ArrayList<>(List.of(reads.getOrDefault("bands/" + str(b, "id"), master)));
             if (b.has("parentBand")) deps.add("band/" + str(b, "parentBand"));
             if (b.has("relation")) deps.add("group/" + str(b, "relation"));
             add(Op.BAND, str(b, "id"), deps, "/layout/analytics/bands/" + i++, b);
@@ -227,7 +243,9 @@ public final class ReportCompiler {
                                             + l.path("cellSources")
                                                     .path(id)
                                                     .asText(str(l, "dataset"))));
-            for (var axis : a.path("axes")) deps.add("axis/" + str(axis, "id"));
+            for (var axis : a.path("axes"))
+                if (Objects.equals(owner.get("axes/" + str(axis, "id")), owner.get("cells/" + id)))
+                    deps.add("axis/" + str(axis, "id"));
             for (var b : a.path("bands"))
                 if (row >= tracks.indexOf(str(b, "firstRow"))
                         && row <= tracks.indexOf(str(b, "lastRow")))

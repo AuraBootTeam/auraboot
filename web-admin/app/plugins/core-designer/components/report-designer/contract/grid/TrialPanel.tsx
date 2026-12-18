@@ -17,7 +17,12 @@ type Trace = {
   steps: { pointer: string; operator: string; value: string | null }[];
 };
 export type Trial = {
-  preview: { instances: Instance[]; calendar: CalendarGrid; digest: string };
+  preview: {
+    instances: Instance[];
+    calendar: CalendarGrid;
+    sheets?: { name: string; calendar: CalendarGrid }[];
+    digest: string;
+  };
   calculation: {
     run?: string;
     resumed: boolean;
@@ -212,6 +217,9 @@ export function TrialPanel({
   }
   const trial = current?.doc === doc ? current.trial : undefined;
   const stats = trial?.calculation;
+  const calendar =
+    trial?.preview.sheets?.find((s) => s.name === doc.layout.sheet?.name)?.calendar ??
+    trial?.preview.calendar;
   const available = doc.parameters.filter((p) => p.input === 'user');
   return (
     <section className="space-y-3 border-t bg-slate-50 p-3" data-testid="trial-panel">
@@ -271,9 +279,7 @@ export function TrialPanel({
       {trial && (
         <div className="space-y-4 rounded-lg border bg-white p-3">
           <MatrixPreview doc={doc} instances={trial.preview.instances} />
-          {trial.preview.calendar?.months?.length > 0 && (
-            <CalendarPreview doc={doc} grid={trial.preview.calendar} />
-          )}
+          {calendar && calendar.months.length > 0 && <CalendarPreview doc={doc} grid={calendar} />}
         </div>
       )}
       <PaperPanel {...{ stored, doc, code, params, idx, select, run, disabled }} />

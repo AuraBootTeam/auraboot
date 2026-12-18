@@ -7,7 +7,18 @@ type Instance = { id: string; row: unknown[]; column: unknown[]; value: string |
 export function MatrixPreview({ doc, instances }: { doc: ReportDocument; instances: Instance[] }) {
   const t = useSmartText();
   if (doc.layout.kind !== 'cellGrid') return null;
-  const cells = doc.layout.cells;
+  const layout = doc.layout,
+    cells = [...layout.cells];
+  const anchors = new Map(cells.map((c) => [c.id, c]));
+  for (const { id } of instances) {
+    if (!id.includes('#')) continue;
+    const [key, y, x] = id.split('#'),
+      anchor = anchors.get(key);
+    if (!anchor) continue;
+    const row = layout.rows[layout.rows.findIndex((r) => r.id === anchor.row) + Number(y)],
+      col = layout.columns[layout.columns.findIndex((c) => c.id === anchor.column) + Number(x)];
+    if (row && col) cells.push({ ...anchor, id, row: row.id, column: col.id });
+  }
   const templateRows = new Map(doc.layout.rows.map((r, i) => [r.id, i + 1]));
   const templateColumns = new Map(doc.layout.columns.map((c, i) => [c.id, columnName(i)]));
   const measures = cells.filter(
@@ -42,7 +53,9 @@ export function MatrixPreview({ doc, instances }: { doc: ReportDocument; instanc
     );
     values.set(
       JSON.stringify([row, column]),
-      formatDecimal(instance.value, cell.format, doc.policy.rounding),
+      instance.value && !/^-?\d+(?:\.\d+)?$/.test(instance.value)
+        ? instance.value
+        : formatDecimal(instance.value, cell.format, doc.policy.rounding),
     );
   }
   const columnOrder = doc.layout.columns.map((c) => c.id);

@@ -46,6 +46,12 @@ public final class ReportInstances {
         }
     }
 
+    private final Map<String, Lookup.Table> spills = new HashMap<>();
+    private final SpillGrid spillGrid;
+    private final Map<List<Object>, Map<String, BigDecimal>> detail = new HashMap<>();
+    private final Map<List<Object>, ReportCalendar.Series> series = new HashMap<>();
+    private ReportCalendar.Grid calendar;
+    private Map<String, ReportInstances> partitions = Map.of();
     private final Map<String, JsonNode> datasets = new HashMap<>();
     private final Map<String, JsonNode> cells = new LinkedHashMap<>();
     private final Map<String, JsonNode> bands = new LinkedHashMap<>(),
@@ -126,6 +132,7 @@ public final class ReportInstances {
             domains.put(axis.path("field").asText(), months);
         }
         grid = new GridIndex(root.path("layout"), cells.values());
+        spillGrid = new SpillGrid(root.path("layout"), cells.values(), grid);
     }
 
     void add(String dataset, Map<String, Object> row) {
@@ -249,6 +256,18 @@ public final class ReportInstances {
 
     private Lookup.Table project(
             JsonNode ref, Map<String, Object> context, String owner, boolean matrix) {
+        String target =
+                ref.has("start") ? ref.at("/start/cell").asText() : ref.path("cell").asText();
+        var remote = partitions.get(target);
+        if (remote != null && remote != this)
+            return remote.project(
+                    ref, source(owner).equals(remote.master) ? context : Map.of(), target, matrix);
+        if (ref.path("spill").asBoolean()) {
+            var table = spills.get(target);
+            check(table != null, "SPILL_REF");
+            spend(table.values().size());
+            return table;
+        }
         if (!"range".equals(ref.path("kind").asText())) {
             String id = ref.path("cell").asText();
             var values = projectId(id, source(id).equals(source(owner)) ? context : Map.of());
@@ -341,176 +360,195 @@ public final class ReportInstances {
             ChildTable children,
             int depth,
             ChildTable.Budget budget) {
-        if (cells.isEmpty()) return List.of();
-        Map<List<Object>, Map<String, BigDecimal>> detail = new HashMap<>();
+        prepare(result, calendar, Map.of());
+        for (var id : cells.keySet()) compute(id, run, children, depth, budget);
+        return complete();
+    }
+
+    void prepare(
+            DatasetReducer.Result result,
+            ReportCalendar.Grid grid,
+            Map<String, ReportInstances> partitions) {
+        this.partitions = partitions;
+        this.calendar = grid;
         result.groups().forEach(g -> detail.put(g.key(), g.values()));
-        Map<List<Object>, ReportCalendar.Series> series = new HashMap<>();
-        calendar.rows().forEach(s -> series.put(s.key(), s));
-        for (var entry : cells.entrySet()) {
-            String id = entry.getKey();
-            var cell = entry.getValue();
-            var n = cell.path("content");
-            var kind = n.path("kind").asText();
-            ChildTable.Projection child = null;
-            if ("subreport".equals(kind)) {
-                if (children == null) continue;
-                var rel = relations.get(n.path("relation").asText());
-                String source = rel.path("dataset").asText();
-                var lines = facts.getOrDefault(source, List.of());
-                spend(lines.size());
-                child = children.bind(n, rel, datasets.get(source), lines, params);
-            }
-            var shape = shape(id);
-            var fields = shape.fields();
-            String binding = source(id);
-            var data = facts.getOrDefault(binding, List.of());
-            Map<List<Object>, Map<String, Object>> lines = new HashMap<>();
-            if (binding.equals(master)
-                    && !reducer.subtotalKeys(master).containsAll(shape.down)
-                    && !bands.isEmpty()) {
-                var relation = relations.get(n.path("relation").asText());
-                if (relation == null)
-                    for (var b : bands.values())
-                        if (id.equals(b.path("anchor").asText()))
-                            relation = relations.get(b.path("relation").asText());
-                check(relation != null, "DETAIL_SCOPE");
-                var rel = relation;
-                data = new ArrayList<>();
-                for (var raw : facts.getOrDefault(rel.path("dataset").asText(), List.of())) {
-                    var row = new HashMap<>(raw);
-                    for (var key : rel.path("keys"))
-                        row.put(key.path("master").asText(), raw.get(key.path("detail").asText()));
-                    if (!detail.containsKey(DatasetReducer.key(row, reducer.subtotalKeys(master))))
-                        continue;
-                    data.add(row);
-                    lines.put(DatasetReducer.key(row, shape.down), row);
-                }
-            }
-            var down = domain(binding, data, shape.down);
-            var across = domain(binding, data, shape.across);
-            if (binding.equals(master)
-                    && shape.across.size() == 1
-                    && domains.containsKey(shape.across.getFirst())) {
-                across = new LinkedHashSet<>();
-                for (var month : domains.get(shape.across.getFirst())) {
-                    var day = month;
-                    if ("year".equals(n.path("level").asText())) day = day.withMonth(1);
-                    if ("quarter".equals(n.path("level").asText()))
-                        day = day.withMonth(1 + 3 * ((day.getMonthValue() - 1) / 3));
-                    across.add(List.of(day));
-                }
-            }
-            check((long) down.size() * across.size() + output.size() <= cap, "INSTANCE_LIMIT");
-            var expression = n.has("expr") ? new ReportFormula(n.path("expr"), policy) : null;
-            String signature =
-                    expression == null || run == null
-                            ? null
-                            : FormulaRun.signature(n.path("expr"), policy, fields);
-            Map<List<Object>, Object> values = new LinkedHashMap<>();
-            for (var row : down)
-                for (var col : across) {
-                    var key = new ArrayList<Object>(row);
-                    key.addAll(col);
-                    var context = new LinkedHashMap<String, Object>();
-                    for (int i = 0; i < fields.size(); i++) context.put(fields.get(i), key.get(i));
-                    if (child != null && child.plan() != null) {
-                        var plan = children.nested(child, context, depth, budget);
-                        var raw = new StringJoiner("\n");
-                        for (var line : plan.pages().getFirst().lines()) {
-                            var parts = new StringJoiner(" · ");
-                            for (var box : line.boxes()) parts.add(Objects.toString(box.raw(), ""));
-                            raw.add(parts.toString());
-                        }
-                        check(raw.length() <= 32767, "CHILD_TEXT_LIMIT");
-                        output.add(new Cell(id, row, col, raw.toString(), plan));
-                        values.put(key, null);
-                        continue;
-                    }
-                    Object value =
-                            switch (kind) {
-                                case "subreport" -> child.render(context);
-                                case "text" -> n.path("text").asText();
-                                case "parameter" -> params.get(n.path("param").asText());
-                                case "number" -> new BigDecimal(n.path("value").asText());
-                                case "dimension", "bandMember" ->
-                                        context.get(n.path("field").asText());
-                                case "axisMember" -> col.getLast();
-                                case "detailField" -> lines.get(row).get(n.path("field").asText());
-                                case "detailAggregate" ->
-                                        detail.get(row).get(n.path("measure").asText());
-                                case "measure" ->
-                                        summarize(binding, shape)
-                                                .getOrDefault(key, Map.of())
-                                                .get(n.path("measure").asText());
-                                case "window" -> {
-                                    var list = series.get(row).windows().get(id);
-                                    int i =
-                                            col.isEmpty()
-                                                    ? list.size() - 1
-                                                    : calendar.months()
-                                                            .indexOf(
-                                                                    YearMonth.from(
-                                                                                    (LocalDate)
-                                                                                            col
-                                                                                                    .getLast())
-                                                                            .toString());
-                                    yield typed(list.get(i), "decimal");
-                                }
-                                case "formula" ->
-                                        run != null
-                                                ? run.evaluateValue(
-                                                        id,
-                                                        row,
-                                                        col,
-                                                        signature,
-                                                        expression,
-                                                        selection ->
-                                                                project(
-                                                                        selection,
-                                                                        context,
-                                                                        id,
-                                                                        expression.matrix(
-                                                                                selection)))
-                                                : expression.cellValue(
-                                                        new ReportFormula.Scope() {
-                                                            public BigDecimal measure(
-                                                                    String metric) {
-                                                                return null;
-                                                            }
+        grid.rows().forEach(s -> series.put(s.key(), s));
+    }
 
-                                                            public List<BigDecimal> resolve(
-                                                                    JsonNode selection) {
-                                                                return table(selection).numbers();
-                                                            }
-
-                                                            public Lookup.Table table(
-                                                                    JsonNode selection) {
-                                                                return project(
-                                                                        selection,
-                                                                        context,
-                                                                        id,
-                                                                        expression.matrix(
-                                                                                selection));
-                                                            }
-                                                        });
-                                default -> throw new IllegalArgumentException("CELL_KIND");
-                            };
-                    BigDecimal number =
-                            value instanceof Number ? (BigDecimal) typed(value, "decimal") : null;
-                    values.put(key, number == null ? value : number);
-                    output.add(
-                            new Cell(
-                                    id,
-                                    row,
-                                    col,
-                                    number == null
-                                            ? Objects.toString(value, null)
-                                            : ReportCalendar.decimal(number)));
-                }
-            computed.put(id, values);
-        }
+    List<Cell> complete() {
         evaluateConditions();
         return output;
+    }
+
+    int count() {
+        return output.size();
+    }
+
+    void compute(
+            String id, FormulaRun run, ChildTable children, int depth, ChildTable.Budget budget) {
+        var cell = cells.get(id);
+        var n = cell.path("content");
+        var kind = n.path("kind").asText();
+        ChildTable.Projection child = null;
+        if ("subreport".equals(kind)) {
+            if (children == null) return;
+            var rel = relations.get(n.path("relation").asText());
+            String source = rel.path("dataset").asText();
+            var lines = facts.getOrDefault(source, List.of());
+            spend(lines.size());
+            child = children.bind(n, rel, datasets.get(source), lines, params);
+        }
+        var shape = shape(id);
+        var fields = shape.fields();
+        String binding = source(id);
+        var data = facts.getOrDefault(binding, List.of());
+        Map<List<Object>, Map<String, Object>> lines = new HashMap<>();
+        if (binding.equals(master)
+                && !reducer.subtotalKeys(master).containsAll(shape.down)
+                && !bands.isEmpty()) {
+            var relation = relations.get(n.path("relation").asText());
+            if (relation == null)
+                for (var b : bands.values())
+                    if (id.equals(b.path("anchor").asText()))
+                        relation = relations.get(b.path("relation").asText());
+            check(relation != null, "DETAIL_SCOPE");
+            var rel = relation;
+            data = new ArrayList<>();
+            for (var raw : facts.getOrDefault(rel.path("dataset").asText(), List.of())) {
+                var row = new HashMap<>(raw);
+                for (var key : rel.path("keys"))
+                    row.put(key.path("master").asText(), raw.get(key.path("detail").asText()));
+                if (!detail.containsKey(DatasetReducer.key(row, reducer.subtotalKeys(master))))
+                    continue;
+                data.add(row);
+                lines.put(DatasetReducer.key(row, shape.down), row);
+            }
+        }
+        var down = domain(binding, data, shape.down);
+        var across = domain(binding, data, shape.across);
+        if (binding.equals(master)
+                && shape.across.size() == 1
+                && domains.containsKey(shape.across.getFirst())) {
+            across = new LinkedHashSet<>();
+            for (var month : domains.get(shape.across.getFirst())) {
+                var day = month;
+                if ("year".equals(n.path("level").asText())) day = day.withMonth(1);
+                if ("quarter".equals(n.path("level").asText()))
+                    day = day.withMonth(1 + 3 * ((day.getMonthValue() - 1) / 3));
+                across.add(List.of(day));
+            }
+        }
+        check((long) down.size() * across.size() + output.size() <= cap, "INSTANCE_LIMIT");
+        var expression = n.has("expr") ? new ReportFormula(n.path("expr"), policy) : null;
+        String signature =
+                expression == null || run == null
+                        ? null
+                        : FormulaRun.signature(n.path("expr"), policy, fields);
+        Map<List<Object>, Object> values = new LinkedHashMap<>();
+        for (var row : down)
+            for (var col : across) {
+                var key = new ArrayList<Object>(row);
+                key.addAll(col);
+                var context = new LinkedHashMap<String, Object>();
+                for (int i = 0; i < fields.size(); i++) context.put(fields.get(i), key.get(i));
+                if (child != null && child.plan() != null) {
+                    var plan = children.nested(child, context, depth, budget);
+                    var raw = new StringJoiner("\n");
+                    for (var line : plan.pages().getFirst().lines()) {
+                        var parts = new StringJoiner(" · ");
+                        for (var box : line.boxes()) parts.add(Objects.toString(box.raw(), ""));
+                        raw.add(parts.toString());
+                    }
+                    check(raw.length() <= 32767, "CHILD_TEXT_LIMIT");
+                    output.add(new Cell(id, row, col, raw.toString(), plan));
+                    values.put(key, null);
+                    continue;
+                }
+                Object value =
+                        switch (kind) {
+                            case "subreport" -> child.render(context);
+                            case "text" -> n.path("text").asText();
+                            case "parameter" -> params.get(n.path("param").asText());
+                            case "number" -> new BigDecimal(n.path("value").asText());
+                            case "dimension", "bandMember" -> context.get(n.path("field").asText());
+                            case "axisMember" -> col.getLast();
+                            case "detailField" -> lines.get(row).get(n.path("field").asText());
+                            case "detailAggregate" ->
+                                    detail.get(row).get(n.path("measure").asText());
+                            case "measure" ->
+                                    summarize(binding, shape)
+                                            .getOrDefault(key, Map.of())
+                                            .get(n.path("measure").asText());
+                            case "window" -> {
+                                var list = series.get(row).windows().get(id);
+                                int i =
+                                        col.isEmpty()
+                                                ? list.size() - 1
+                                                : calendar.months()
+                                                        .indexOf(
+                                                                YearMonth.from(
+                                                                                (LocalDate)
+                                                                                        col
+                                                                                                .getLast())
+                                                                        .toString());
+                                yield typed(list.get(i), "decimal");
+                            }
+                            case "formula" ->
+                                    run != null
+                                            ? run.evaluateValue(
+                                                    id,
+                                                    row,
+                                                    col,
+                                                    signature,
+                                                    expression,
+                                                    selection ->
+                                                            project(
+                                                                    selection,
+                                                                    context,
+                                                                    id,
+                                                                    expression.matrix(selection)))
+                                            : expression.cellValue(
+                                                    new ReportFormula.Scope() {
+                                                        public BigDecimal measure(String metric) {
+                                                            return null;
+                                                        }
+
+                                                        public List<BigDecimal> resolve(
+                                                                JsonNode selection) {
+                                                            return table(selection).numbers();
+                                                        }
+
+                                                        public Lookup.Table table(
+                                                                JsonNode selection) {
+                                                            return project(
+                                                                    selection,
+                                                                    context,
+                                                                    id,
+                                                                    expression.matrix(selection));
+                                                        }
+                                                    });
+                            default -> throw new IllegalArgumentException("CELL_KIND");
+                        };
+                if (value instanceof Lookup.Table table) {
+                    check(fields.isEmpty(), "SPILL_CONTEXT");
+                    check(output.size() + (long) table.values().size() <= cap, "INSTANCE_LIMIT");
+                    spillGrid.place(id, table, output);
+                    spills.put(id, table);
+                    value = table.values().getFirst();
+                }
+                BigDecimal number =
+                        value instanceof Number ? (BigDecimal) typed(value, "decimal") : null;
+                values.put(key, number == null ? value : number);
+                output.add(
+                        new Cell(
+                                id,
+                                row,
+                                col,
+                                number == null
+                                        ? Objects.toString(value, null)
+                                        : ReportCalendar.decimal(number)));
+            }
+        computed.put(id, values);
     }
 
     // Formatting is evaluated after all values, so a predicate may read itself or a later cell.
