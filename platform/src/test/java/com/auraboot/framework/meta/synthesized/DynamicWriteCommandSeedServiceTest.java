@@ -67,6 +67,7 @@ class DynamicWriteCommandSeedServiceTest {
         CommandDefinition seeded = captured.getValue();
         assertThat(seeded.getModelCode()).isEqualTo("orb_worker");
         assertThat(seeded.getExtension()).as("INSERT passes the column explicitly — a null would violate the NOT NULL default").isNotNull();
+        assertThat(seeded.getExtension().get("platformSeed")).isEqualTo("dynamicWrite");
         assertThat(seeded.getTargetModels()).contains("orb_worker");
         assertThat(seeded.getExecutionConfig()).contains("\"invocationAuthorization\":\"handler\"");
         assertThat(seeded.getStatus()).isEqualTo("published");

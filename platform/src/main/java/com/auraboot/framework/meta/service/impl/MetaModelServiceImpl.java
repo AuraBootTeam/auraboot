@@ -1705,6 +1705,7 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
         model.setUpdatedAt(Instant.now());
         metaModelMapper.updateById(model);
 
+        metaModelMapper.retireDynamicWrites(MetaContext.getCurrentTenantId(), model.getCode());
         log.info("Model unpublished: pid={}, code={}", logSafe(pid), logSafe(model.getCode()));
         return convertToMetaModelDTO(model);
     }

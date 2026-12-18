@@ -6386,8 +6386,8 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
     };
     const model = await advance('/api/meta/models');
     expect(model.status).toBe('draft');
-    const process = await advance('/api/bpm/process-definitions');
-    expect(process.status).toBe('draft');
+    const flow = await advance('/api/bpm/process-definitions');
+    expect(flow.status).toBe('draft');
     page.once('dialog', (d) => d.dismiss());
     await step.click();
     await expect(step).toContainText(/发布业务模型|Publish business model/);
@@ -6423,17 +6423,53 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
     await app.screenshot({ path: test.info().outputPath('reviewed.png') });
     const history = await (await request.get('/api/report-publications/' + draft.pid)).json();
     expect(history.data).toEqual([]);
-    expect((await request.delete('/api/dynamic/' + code + '/' + row.pid)).ok()).toBeTruthy();
+    const disposable = await post(request, '/api/dynamic/' + code + '/create', {
+      [code + '_name']: 'Temporary',
+      [code + '_amount']: 1,
+    });
+    expect((await request.delete('/api/dynamic/' + code + '/' + disposable.pid)).ok()).toBeTruthy();
     page.once('dialog', (d) => d.accept());
     await app.getByRole('button', { name: /卸载应用|Uninstall app/ }).click();
     await expect(app.getByLabel(/应用名称|App name/)).toBeVisible({ timeout: 15000 });
     expect((await request.get('/api/report-definitions/' + draft.pid)).ok()).toBeFalsy();
     const modelAfter = await request.get('/api/meta/models/' + model.pid);
     expect((await modelAfter.json()).data.status).toBe('archived');
-    const removed = await (await request.get('/api/bpm/process-definitions/' + process.pid)).json();
+    const check = await request.post('/api/plugins/import/verify-reference-integrity');
+    expect(check.ok()).toBeTruthy();
+    expect(await check.json()).toMatchObject({ valid: true, danglingReferences: [] });
+    if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+      const { Client } = await import('pg');
+      const { PG_CONN } = await import('../../helpers/environments');
+      expect(PG_CONN.host).toMatch(/^(localhost|127[.]0[.]0[.]1)$/);
+      expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+      expect(code).toMatch(/^rpa_[0-9a-f]{12}$/);
+      const db = new Client(PG_CONN);
+      await db.connect();
+      try {
+        const commands = await db.query(
+          "select code,status,is_current from ab_command_definition where model_code=$1 and extension->>'platformSeed'='dynamicWrite' order by code",
+          [code],
+        );
+        expect(commands.rows).toEqual(
+          ['create', 'delete'].map((operation) => ({
+            code: 'dynamic.' + operation + '.' + code,
+            status: 'archived',
+            is_current: false,
+          })),
+        );
+        const retained = await db.query(
+          'select "' + code + '_amount" as amount from "' + code + '" where pid=$1',
+          [row.pid],
+        );
+        expect(Number(retained.rows[0].amount)).toBe(725);
+      } finally {
+        await db.end();
+      }
+    }
+    const removed = await (await request.get('/api/bpm/process-definitions/' + flow.pid)).json();
     expect(removed).toMatchObject({
       code: '1',
-      message: 'Process definition not found: ' + process.pid,
+      message: 'Process definition not found: ' + flow.pid,
     });
   });
 }
