@@ -2821,3 +2821,83 @@ test('GC08 multi-page sources stay linked through native Excel and match printed
   await expect(panel.getByRole('button', { name: /Updated.*Sales.*925/ })).toBeVisible();
   await expect(panel.getByTestId('paper-grid-chart').getByRole('button')).toHaveCount(8);
 });
+test('PP07 bind an audit period to a date, require a note and lock the derived range', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '审计');
+  const setup = page.getByTestId('panel-designer');
+  await setup.locator('summary').first().click();
+  await setup.getByLabel(/启用统一面板|Enable panel/).check();
+  async function add(kind: string, label: string) {
+    await setup.getByLabel(/参数类型|Input type/).selectOption(kind);
+    await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+    await setup.getByLabel(/控件标题|Control label/).fill(label);
+  }
+  await add('date', '业务日');
+  await add('dateRange', '结算期');
+  await setup.getByLabel(/期间粒度|Period unit/).selectOption('fiscalYear');
+  await setup.getByLabel(/财年起始月|Fiscal start month/).selectOption('3');
+  await setup.getByLabel(/默认基准日|Default reference date/).fill('2025-03-31');
+  await setup.getByLabel(/默认日期公式|Default date formula/).fill('EDATE(ANCHOR, -1)');
+  await setup.getByLabel(/基准日来源|Reference date source/).selectOption({ label: '业务日' });
+  await setup.getByLabel(/^只读条件$|^Read only when$/).selectOption({ label: '业务日' });
+  await setup.screenshot({ path: test.info().outputPath('PP07-rules.png') });
+  await add('text', '调整原因');
+  await setup.getByLabel(/^必填条件$|^Required when$/).selectOption({ label: '业务日' });
+  await setup.getByLabel(/^可见条件$|^Visible when$/).selectOption({ label: '业务日' });
+  await setup.locator('summary').first().click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  const panel = page.getByTestId('global-panel').first();
+  const basis = panel.getByLabel('业务日', { exact: true });
+  const period = panel.getByLabel(/结算期期间日期|结算期 period date/);
+  const note = panel.getByLabel('调整原因', { exact: true });
+  await expect(period).toBeEnabled({ timeout: 20000 });
+  await expect(note).toHaveCount(0);
+  await expect(panel.getByTestId('selected-period')).toContainText('2024-03-01 – 2025-02-28');
+  await basis.fill('2024-03-31');
+  await expect(period).toBeDisabled();
+  await expect(panel.getByTestId('selected-period')).toContainText('2023-03-01 – 2024-02-29');
+  await expect(panel.getByText(/请填写必填项|Complete required/)).toBeVisible();
+  await expect(action(page, /全量重算|Full calculation/)).toBeDisabled();
+  await note.fill('闰日核对');
+  await expect(panel.getByText(/请填写必填项|Complete required/)).toHaveCount(0);
+  await panel.screenshot({ path: test.info().outputPath('PP07.png') });
+  const submitted = page.waitForRequest(
+    (r) => r.url().endsWith('/report-definitions/calculate') && r.method() === 'POST',
+  );
+  await calculateBook(page, /全量重算|Full calculation/);
+  const data = (await submitted).postDataJSON();
+  expect(Object.values(data.parameters)).toContainEqual({ start: '2023-03-01', end: '2024-02-29' });
+  const endpoint = (await submitted).url();
+  const noteId = Object.keys(data.parameters).find((key) => data.parameters[key] === '闰日核对')!;
+  const periodId = Object.keys(data.parameters).find(
+    (key) => data.parameters[key]?.start === '2023-03-01',
+  )!;
+  expect(noteId).toBeTruthy();
+  expect(periodId).toBeTruthy();
+  for (const [key, value, reason] of [
+    [noteId, null, 'PARAMETER_REQUIRED'],
+    [periodId, { start: '2024-03-01', end: '2025-02-28' }, 'PARAMETER_READ_ONLY'],
+  ] as const) {
+    const rejected = await page.request.post(endpoint, {
+      data: { ...data, parameters: { ...data.parameters, [key]: value } },
+    });
+    const body = await rejected.json();
+    expect(JSON.stringify(body).slice(0, 500)).toContain(reason);
+    expect(body.data?.calculation).toBeUndefined();
+  }
+  const omitted = { ...data.parameters };
+  delete omitted[periodId];
+  const derived = await page.request.post(endpoint, { data: { ...data, parameters: omitted } });
+  expect((await derived.json()).data?.calculation).toBeDefined();
+  await basis.fill('');
+  await expect(period).toBeEnabled();
+  await expect(note).toHaveCount(0);
+  await expect(panel.getByTestId('selected-period')).toContainText('2024-03-01 – 2025-02-28');
+});

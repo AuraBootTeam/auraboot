@@ -67,3 +67,11 @@ In a date range control, choose a period unit and set a reference date. The opti
 Expressions accept uppercase names, spaces, signed integer offsets from -9999 to 9999 (omit the plus sign), up to eight nested calls and 256 characters. Every intermediate date must be in years 0001 through 9999. Expressions have no access to the wall clock, other inputs or datasets.
 
 PP06 sets firstMonth to 3 and evaluates `FYEND(EDATE(ANCHOR, -1))` for 2024-03-31. The intermediate date is 2024-02-29. The fiscal year control shows 2023-03-01 through 2024-02-29 after saving and reopening. PP01 covers the direct anchor path for a November fiscal year.
+
+## Dependent inputs
+
+A user input can set `defaultFrom` to another single input of the same kind (text, number, date, or an unrestricted date range). For a configured period, choose a date input as its reference. The source date replaces ANCHOR before the formula is evaluated. An empty source falls back to the saved local default. Editing a dependent input overrides the default until reset or conditional locking. A submitted value takes precedence on the server unless the input is locked.
+
+Use `visibleWhen`, `requiredWhen` and `readOnlyWhen` with a source and one of `present`, `empty`, `eq` or `ne`. Equality is exact text equality for scalar values. Visibility only affects presentation. Hiding a control preserves the value and all validation. Use the same predicate for visibility and conditional requiredness when the input is only applicable in one state. Static requiredness remains unconditional.
+
+The compiler rejects cycles, references to route inputs, incompatible defaults and conditional rules on fixed read-only targets. Query restoration visits dependencies first. The dataset runtime recomputes omitted defaults and rejects missing required inputs and values that disagree with a locked default. Changing a lock to active discards any manual override. PP07 exercises this with a business date, a fiscal year and a required adjustment reason.

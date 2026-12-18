@@ -104,6 +104,10 @@ export type Parameter =
       default?: string;
       readOnly?: boolean;
       multiple?: boolean;
+      defaultFrom?: SymbolId;
+      requiredWhen?: InputCondition;
+      readOnlyWhen?: InputCondition;
+      visibleWhen?: InputCondition;
     }
   | {
       id: SymbolId;
@@ -113,6 +117,10 @@ export type Parameter =
       kind: 'number';
       default?: DecimalText;
       readOnly?: boolean;
+      defaultFrom?: SymbolId;
+      requiredWhen?: InputCondition;
+      readOnlyWhen?: InputCondition;
+      visibleWhen?: InputCondition;
     }
   | {
       id: SymbolId;
@@ -122,6 +130,10 @@ export type Parameter =
       kind: 'date';
       default?: string;
       readOnly?: boolean;
+      defaultFrom?: SymbolId;
+      requiredWhen?: InputCondition;
+      readOnlyWhen?: InputCondition;
+      visibleWhen?: InputCondition;
     }
   | {
       id: SymbolId;
@@ -135,6 +147,10 @@ export type Parameter =
       };
       readOnly?: boolean;
       period?: ReportPeriod;
+      defaultFrom?: SymbolId;
+      requiredWhen?: InputCondition;
+      readOnlyWhen?: InputCondition;
+      visibleWhen?: InputCondition;
     }
   | {
       id: SymbolId;
@@ -145,6 +161,10 @@ export type Parameter =
       options: Array<Option>;
       default?: string;
       readOnly?: boolean;
+      defaultFrom?: SymbolId;
+      requiredWhen?: InputCondition;
+      readOnlyWhen?: InputCondition;
+      visibleWhen?: InputCondition;
     };
 
 export type Argument =
@@ -1165,4 +1185,10 @@ export type ReportStage = {
     h: number;
     bundle?: number;
   }>;
+};
+
+export type InputCondition = {
+  source: SymbolId;
+  op: 'present' | 'empty' | 'eq' | 'ne';
+  value?: string;
 };

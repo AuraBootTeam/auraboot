@@ -1,3 +1,4 @@
+import { predicates, dependencies } from './bindings';
 import { periodDefault } from './period';
 import { useState } from 'react';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
@@ -75,6 +76,22 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
   const save = () => apply({ panel });
   const c = panel.controls.find((x) => x.parameter === current) ?? panel.controls[0];
   const p = users.find((x) => x.id === c?.parameter);
+  const excluded = new Set([p?.id]);
+  for (let i = 0; i < users.length; i++) {
+    const previous = excluded.size;
+    for (const candidate of users)
+      if (dependencies(candidate).some((key) => excluded.has(key))) excluded.add(candidate.id);
+    if (excluded.size === previous) break;
+  }
+  const inputSources = users.filter((x) => !excluded.has(x.id));
+  const defaults = inputSources.filter(
+    (x) =>
+      p &&
+      !(x.kind === 'text' && x.multiple) &&
+      !(p.kind === 'text' && p.multiple) &&
+      p.kind !== 'select' &&
+      (p.kind === 'dateRange' && p.period ? x.kind === 'date' : x.kind === p.kind),
+  );
   const preview = p?.kind === 'dateRange' && p.period ? periodDefault(p.period) : undefined;
   function move(i: number, j: number) {
     if (i < 0 || j < 0 || j >= panel.controls.length) return;
@@ -91,6 +108,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
       updateParam({
         ...p,
         period,
+        defaultFrom: !!period === !!p.period ? p.defaultFrom : undefined,
         default: undefined,
         readOnly: period?.anchor ? p.readOnly : false,
       });
@@ -105,7 +123,9 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
     apply({
       panel,
       parameters: doc.parameters.map((a) =>
-        a === p ? { ...p, multiple: on, default: undefined, readOnly: false } : a,
+        a === p
+          ? { ...p, multiple: on, default: undefined, defaultFrom: undefined, readOnly: false }
+          : a,
       ),
       datasets: doc.datasets.map((d) => ({
         ...d,
@@ -448,6 +468,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                     <input
                       type="checkbox"
                       checked={!!p.readOnly}
+                      disabled={!!p.defaultFrom || predicates.some((k) => !!p[k])}
                       onChange={(e) => updateParam({ ...p, readOnly: e.target.checked })}
                     />
                     {t('固定只读', 'Read only')}
@@ -530,6 +551,85 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                   </button>
                 ))}
               </div>
+              {!p.readOnly && (inputSources.length > 0 || dependencies(p).length > 0) && (
+                <div className="flex flex-wrap items-start gap-3 rounded-md bg-slate-50 p-2">
+                  {(defaults.length > 0 || p.defaultFrom) &&
+                    choose(
+                      p.kind === 'dateRange' && p.period
+                        ? t('基准日来源', 'Reference date source')
+                        : t('默认值来源', 'Default source'),
+                      p.defaultFrom ?? '',
+                      [
+                        ['', t('使用本控件默认值', 'Use local default')],
+                        ...defaults.map((x) => [x.id, x.label] as [string, string]),
+                      ],
+                      (v) => updateParam({ ...p, defaultFrom: v || undefined }),
+                    )}
+                  {predicates.map((key) => {
+                    const rule = p[key],
+                      source = inputSources.find((x) => x.id === rule?.source);
+                    const label =
+                      key === 'visibleWhen'
+                        ? t('可见条件', 'Visible when')
+                        : key === 'requiredWhen'
+                          ? t('必填条件', 'Required when')
+                          : t('只读条件', 'Read only when');
+                    const scalar =
+                      source &&
+                      source.kind !== 'dateRange' &&
+                      !(source.kind === 'text' && source.multiple);
+                    if (key === 'requiredWhen' && p.required && !rule) return null;
+                    return (
+                      <div key={key} className="flex flex-wrap items-end gap-1">
+                        {choose(
+                          label,
+                          rule?.source ?? '',
+                          [
+                            ['', t('不设置', 'None')],
+                            ...inputSources.map((x) => [x.id, x.label] as [string, string]),
+                          ],
+                          (v) =>
+                            updateParam({
+                              ...p,
+                              [key]: v ? { source: v, op: 'present' } : undefined,
+                            }),
+                        )}
+                        {rule &&
+                          choose(
+                            label + t('运算符', ' operator'),
+                            rule.op,
+                            [
+                              ['present', t('有值', 'Has value')],
+                              ['empty', t('为空', 'Empty')],
+                              ...(scalar
+                                ? ([
+                                    ['eq', t('等于', 'Equals')],
+                                    ['ne', t('不等于', 'Does not equal')],
+                                  ] as [string, string][])
+                                : []),
+                            ],
+                            (op) =>
+                              updateParam({
+                                ...p,
+                                [key]: {
+                                  source: rule.source,
+                                  op,
+                                  ...(op === 'eq' || op === 'ne'
+                                    ? { value: rule.value ?? '' }
+                                    : {}),
+                                },
+                              }),
+                          )}
+                        {rule &&
+                          (rule.op === 'eq' || rule.op === 'ne') &&
+                          field(label + t('比较值', ' value'), rule.value, (v) =>
+                            updateParam({ ...p, [key]: { ...rule, value: v } }),
+                          )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {p.kind === 'text' &&
                 ['chips', 'toggle', 'search'].includes(c.widget) &&
                 field(

@@ -456,6 +456,18 @@
             },
             "multiple": {
               "type": "boolean"
+            },
+            "defaultFrom": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "requiredWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "readOnlyWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/InputCondition"
             }
           },
           "required": [
@@ -495,6 +507,18 @@
             },
             "readOnly": {
               "type": "boolean"
+            },
+            "defaultFrom": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "requiredWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "readOnlyWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/InputCondition"
             }
           },
           "required": [
@@ -537,6 +561,18 @@
             },
             "readOnly": {
               "type": "boolean"
+            },
+            "defaultFrom": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "requiredWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "readOnlyWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/InputCondition"
             }
           },
           "required": [
@@ -598,6 +634,18 @@
             },
             "period": {
               "$ref": "#/$defs/ReportPeriod"
+            },
+            "defaultFrom": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "requiredWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "readOnlyWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/InputCondition"
             }
           },
           "required": [
@@ -647,6 +695,18 @@
             },
             "readOnly": {
               "type": "boolean"
+            },
+            "defaultFrom": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "requiredWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "readOnlyWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/InputCondition"
             }
           },
           "required": [
@@ -4945,6 +5005,31 @@
               }
             }
           }
+        }
+      }
+    },
+    "InputCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "op"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "op": {
+          "enum": [
+            "present",
+            "empty",
+            "eq",
+            "ne"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2000
         }
       }
     }

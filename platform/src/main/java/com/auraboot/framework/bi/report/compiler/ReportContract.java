@@ -87,7 +87,7 @@ final class ReportContract {
                         require(styles.containsKey(str(v, "style")), "UNKNOWN_STYLE", "/styles");
                 });
         var params = index(d.path("parameters"), "/parameters");
-        for (var p : params.values()) ReportPeriods.validate(p);
+        for (var p : ParameterBindings.order(d.path("parameters"))) ReportPeriods.validate(p);
         var metrics = index(d.path("measures"), "/measures");
         var sources = index(d.path("datasets"), "/datasets");
         var fields = new HashMap<String, Map<String, JsonNode>>();

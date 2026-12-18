@@ -1,3 +1,4 @@
+import { locked, required, matchesInput } from './bindings';
 import { OptionPicker, type Publication } from './OptionPicker';
 import { periodRange, periodName } from './period';
 import { createContext, lazy, Suspense, useContext, useState, useId } from 'react';
@@ -36,9 +37,9 @@ export function usePanel(
     parameters.some((p) => {
       if (p.input !== 'user') return false;
       const value = state.values[p.id];
-      if (Array.isArray(value)) return p.required && !value.length;
+      if (Array.isArray(value)) return required(p, state.values) && !value.length;
       if (typeof value === 'object') return !value.start || !value.end || value.start > value.end;
-      return p.required && !value;
+      return required(p, state.values) && !value;
     });
   const clearRegion = () =>
     save((prev) => ({ ...prev, state: { ...prev.state, region: undefined } }));
@@ -160,7 +161,7 @@ function Control({ p, c, ctx }: { p: Parameter; c: PanelControl; ctx: Context })
             key={o.value}
             className={v === o.value ? 'rounded-md bg-blue-700 px-3 py-1 text-white' : button}
             aria-pressed={v === o.value}
-            onClick={() => update(v === o.value && !p.required ? '' : o.value)}
+            onClick={() => update(v === o.value && !required(p, state.values) ? '' : o.value)}
           >
             {o.label}
           </button>
@@ -306,11 +307,16 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
       >
         {controls.map((c, i) => {
           const p = parameters.find((p) => p.input === 'user' && p.id === c.parameter);
-          if (!p || state.hidden[p.id]) return null;
+          if (
+            !p ||
+            state.hidden[p.id] ||
+            (p.visibleWhen && !matchesInput(p.visibleWhen, state.values))
+          )
+            return null;
           return (
             <fieldset
               key={p.id}
-              disabled={p.readOnly || state.disabled[p.id]}
+              disabled={locked(p, state.values) || state.disabled[p.id]}
               className="min-w-0 space-y-1"
               style={{ gridColumn: 'span ' + c.span }}
             >
@@ -319,7 +325,7 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
               )}
               <div className="text-xs text-slate-600">
                 {p.label}
-                {p.required ? ' *' : ''}
+                {required(p, state.values) ? ' *' : ''}
               </div>
               <Control p={p} c={c} ctx={ctx} />
             </fieldset>

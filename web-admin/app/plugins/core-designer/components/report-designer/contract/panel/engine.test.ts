@@ -345,3 +345,66 @@ it('aligns fiscal boundaries for all start months across a leap day', async () =
     });
   }
 });
+
+describe('dependent parameter defaults', () => {
+  const input: Parameter[] = [
+    {
+      ...common,
+      id: 'period',
+      kind: 'dateRange',
+      period: {
+        unit: 'fiscalYear',
+        firstMonth: 3,
+        anchor: '2025-03-31',
+        formula: 'EDATE(ANCHOR,-1)',
+      },
+      defaultFrom: 'basis',
+      readOnlyWhen: { source: 'basis', op: 'present' },
+    },
+    {
+      ...common,
+      id: 'note',
+      kind: 'text',
+      defaultFrom: 'name',
+      readOnlyWhen: { source: 'name', op: 'eq', value: 'lock' },
+    },
+    { ...common, id: 'name', kind: 'text', default: 'draft' },
+    { ...common, id: 'basis', kind: 'date' },
+  ];
+  const panel: ParameterPanel = { columns: 2, controls: [], rules: [] };
+  const change = (state: ReturnType<typeof initialize>, source: string, value: string) =>
+    dispatch(panel, input, state, { event: 'change', source, value });
+  it('resolves forward references, retains manual overrides and replaces them when locked', () => {
+    const start = initialize(panel, input);
+    expect(start.values.note).toBe('draft');
+    const manual = change(start, 'note', 'manual');
+    const edited = change(manual, 'name', 'review');
+    expect(edited.values.note).toBe('manual');
+    const frozen = change(edited, 'name', 'lock');
+    expect(frozen.values.note).toBe('lock');
+    expect(change(frozen, 'note', 'forged').error).toBe('READ_ONLY');
+    expect(change(frozen, 'name', 'draft').values.note).toBe('draft');
+  });
+  it('restores source values before dependent controls and ignores a saved override under lock', () => {
+    const start = initialize(panel, input);
+    const restored = restoreQuery(panel, input, start, {
+      name: 'lock',
+      note: 'forged',
+      basis: '2024-03-31',
+    });
+    expect(restored.values.note).toBe('lock');
+    expect(restored.values.period).toEqual({ start: '2023-03-01', end: '2024-02-29' });
+    expect(change(restored, 'basis', '').values.period).toEqual({
+      start: '2024-03-01',
+      end: '2025-02-28',
+    });
+  });
+  it('rejects mixed property and value cycles', () => {
+    expect(
+      initialize(panel, [
+        { ...common, id: 'x', kind: 'text', defaultFrom: 'y' },
+        { ...common, id: 'y', kind: 'text', visibleWhen: { source: 'x', op: 'empty' } },
+      ]).error,
+    ).toBe('CYCLE');
+  });
+});
