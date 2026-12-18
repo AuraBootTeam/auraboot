@@ -1,3 +1,4 @@
+import { TaskCenter } from './contract/TaskCenter';
 import { ReportApp } from './contract/ReportApp';
 import { EmbeddedReader } from './contract/EmbeddedReader';
 import { Operations } from './contract/Operations';
@@ -286,6 +287,7 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
           )}
         </header>
         {library && portal.navigation}
+        {library && <TaskCenter />}
         {manage && library && (
           <>
             <PortalAdmin />

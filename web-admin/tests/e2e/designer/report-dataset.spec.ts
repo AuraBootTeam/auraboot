@@ -6313,3 +6313,89 @@ for (const [domain, , , , , , op] of industryCases) {
     },
   );
 }
+
+test('PO04 task center limits history to authorized reports, owners and active subscriptions', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const tag = id();
+  const { doc } = await seed(request, request, true);
+  const publish = async (suffix: string) => {
+    const { pid } = await save(request, id(), { ...doc, title: tag + suffix });
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    const input = {
+      pid,
+      revision: 1,
+      publication: 1,
+      parameters: {},
+      options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+    };
+    const run = await request.post('/api/report-runs', {
+      headers: { 'Idempotency-Key': id() },
+      data: input,
+    });
+    expect(run.ok()).toBeTruthy();
+    return { input, runId: (await run.json()).data.runId };
+  };
+  const first = await publish('North'),
+    second = await publish('West');
+  const api = portalApi + '/tasks?kind=';
+  const jobs = async (client: APIRequestContext, kind: string) =>
+    (await (await client.get(api + kind + '&query=' + tag)).json()).data.items;
+  const other = await actor(page, browser, [], 'all', false);
+  try {
+    expect(await jobs(other.page.request, 'runs')).toEqual([]);
+    expect((await other.page.request.get(api + 'exports')).status()).toBe(403);
+    expect((await request.get(api + 'runs&offset=-1')).status()).toBe(422);
+  } finally {
+    await other.context.close();
+  }
+  expect(
+    (
+      await request.post('/api/report-runs/' + first.runId + '/exports?format=pdf', {
+        headers: { 'Idempotency-Key': id() },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  const schedule = '/api/report-schedules/runtime';
+  const subscription = await request.post(schedule, {
+    headers: { 'Idempotency-Key': id() },
+    data: { input: second.input, format: 'xlsx', zone: 'Asia/Shanghai', cron: '0 0 0 * * *' },
+  });
+  expect(subscription.ok()).toBeTruthy();
+  const key = (await subscription.json()).data;
+  try {
+    await page.goto('/report-designer');
+    const hub = page.getByTestId('report-task-center');
+    await hub.locator('summary').click({ timeout: 30000 });
+    await hub.getByRole('searchbox').fill(tag);
+    await expect(hub.getByRole('link')).toHaveCount(2);
+    const kind = hub.getByRole('combobox');
+    await kind.selectOption('exports');
+    await expect(hub.getByRole('link')).toHaveCount(1);
+    await expect(hub).toContainText('PDF');
+    await expect(hub.getByRole('link')).toHaveText(tag + 'North');
+    await kind.selectOption('subscriptions');
+    await expect(hub.getByRole('link')).toHaveText(tag + 'West');
+    await expect(hub).toContainText('XLSX');
+    await hub.screenshot({ path: test.info().outputPath('tasks.png') });
+    await hub.getByRole('link').click();
+    await expect(page).toHaveURL(new RegExp(second.input.pid + '[?]jobs=1$'));
+    await expect(page.getByTestId('report-runtime')).toBeVisible();
+    await post(request, '/api/report-publications/' + first.input.pid, {
+      action: 'WITHDRAW',
+      expected: 1,
+    });
+    expect(await jobs(request, 'exports')).toEqual([]);
+    expect(await jobs(request, 'runs')).toMatchObject([{ title: tag + 'West' }]);
+  } finally {
+    expect((await request.delete(schedule + '/' + key)).ok()).toBeTruthy();
+  }
+  expect(await jobs(request, 'subscriptions')).toEqual([]);
+});

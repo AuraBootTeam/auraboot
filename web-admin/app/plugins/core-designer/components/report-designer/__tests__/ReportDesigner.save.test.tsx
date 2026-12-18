@@ -53,6 +53,37 @@ describe('Report workspace', () => {
     fireEvent.click(create);
     expect(screen.getByLabelText('Report code')).toBeVisible();
   });
+  it('ignores superseded task searches and hides file-only categories from readers', async () => {
+    mock.manage = false;
+    let finish!: (result: unknown) => void;
+    const activity = {
+      pid: 'one',
+      title: 'Most recent',
+      revision: 1,
+      state: 'SUCCEEDED',
+      format: 'view',
+      createdAt: '2026-12-18T00:00:00Z',
+    };
+    mock.request.mockImplementation(async (url: string) => {
+      if (!url.startsWith('/api/report-portal/tasks')) return [];
+      if (url.includes('query=North')) return { items: [activity], more: false };
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    render(<ReportDesigner />);
+    const header = await screen.findByText('My report tasks');
+    fireEvent.click(header);
+    const filter = await screen.findByLabelText('Find report tasks');
+    expect(screen.queryByRole('option', { name: 'Exports' })).toBeNull();
+    await waitFor(() => expect(finish).toBeDefined());
+    fireEvent.change(filter, { target: { value: 'North' } });
+    const link = await screen.findByRole('link', { name: 'Most recent' });
+    expect(link).toHaveAttribute('href', '/reports/view/one?jobs=1');
+    await act(async () => finish({ items: [{ ...activity, title: 'Older' }], more: true }));
+    expect(screen.queryByText('Older')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
+  });
   it('ignores late results when changing drafts', async () => {
     let done!: (v: unknown) => void;
     mock.request

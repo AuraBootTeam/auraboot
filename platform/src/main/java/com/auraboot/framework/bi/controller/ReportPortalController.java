@@ -30,6 +30,15 @@ public class ReportPortalController {
         return result(portal.personal());
     }
 
+    @GetMapping("/tasks")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<ReportPortal.Tasks>> tasks(
+            @RequestParam String kind,
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "0") int offset) {
+        return result(portal.tasks(kind, query, offset));
+    }
+
     @PostMapping
     @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
     public ResponseEntity<ApiResponse<Boolean>> visit(@RequestBody ReportPortal.Change action) {

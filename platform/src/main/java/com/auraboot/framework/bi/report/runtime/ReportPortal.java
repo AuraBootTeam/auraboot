@@ -1,6 +1,9 @@
 package com.auraboot.framework.bi.report.runtime;
 
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
+import static com.auraboot.framework.permission.constants.MetaPermission.*;
+
+import com.auraboot.framework.permission.service.UserPermissionService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -17,6 +20,89 @@ public class ReportPortal {
     private final JdbcTemplate db;
     private final ReportPublications publications;
     private final RunSecurity security;
+    private final UserPermissionService permissions;
+
+    public record Task(
+            String pid,
+            String title,
+            int revision,
+            String state,
+            String format,
+            Instant createdAt,
+            Instant nextAt) {}
+
+    public record Tasks(List<Task> items, boolean more) {}
+
+    // Only activity summaries leave this endpoint. Opening content uses the normal scope checks.
+    @Transactional(readOnly = true)
+    public Tasks tasks(String kind, String query, int offset) {
+        var a = actor();
+        require(
+                Set.of("runs", "exports", "subscriptions").contains(kind)
+                        && offset >= 0
+                        && offset <= 100000
+                        && query.length() <= 120,
+                422,
+                "TASK_FILTER");
+        boolean runs = "runs".equals(kind);
+        boolean schedules = "subscriptions".equals(kind);
+        require(
+                runs
+                        || (permissions.hasPermission(a.userId(), REPORT_EXPORT_EXECUTE)
+                                && (!schedules
+                                        || permissions.hasPermission(
+                                                a.userId(), REPORT_SCHEDULE_MANAGE))),
+                403,
+                "DIRECTORY_DENIED");
+        var titles = new HashMap<String, String>();
+        String term = query.strip().toLowerCase(Locale.ROOT);
+        for (var report : publications.catalog(null)) {
+            if (!report.title().toLowerCase(Locale.ROOT).contains(term)) continue;
+            if (!runs && (!report.place().export() || schedules && !report.place().schedule()))
+                continue;
+            titles.put(report.pid(), report.title());
+        }
+        if (titles.isEmpty()) return new Tasks(List.of(), false);
+        String sql =
+                schedules
+                        ? """
+select r.report_pid,r.revision,case when r.paused then 'PAUSED' else 'SCHEDULED' end,r.format,r.created_at,r.next_at
+from ab_report_subscription r where r.next_at is not null
+"""
+                        : """
+select r.report_pid,r.revision,case when r.revoked or r.expires_at<=now() then 'EXPIRED' else j.state end,
+j.format,j.created_at,null::timestamptz
+from ab_report_run r join ab_report_job j on j.tenant_id=r.tenant_id and j.run_id=r.id
+"""
+                                + (runs ? " where j.format='view' " : " where j.format<>'view' ");
+        sql +=
+                """
+and r.tenant_id=? and r.env_id=? and r.user_id=? and r.member_id=?
+and r.report_pid=any(string_to_array(?,','))
+order by 5 desc,
+"""
+                        + (schedules ? "r.id" : "j.id")
+                        + " desc limit 21 offset ?";
+        var items =
+                db.query(
+                        sql,
+                        (r, i) ->
+                                new Task(
+                                        r.getString(1),
+                                        titles.get(r.getString(1)),
+                                        r.getInt(2),
+                                        r.getString(3),
+                                        r.getString(4),
+                                        r.getTimestamp(5).toInstant(),
+                                        RunLedger.time(r.getTimestamp(6))),
+                        a.tenantId(),
+                        env(a),
+                        a.userId(),
+                        a.memberId(),
+                        String.join(",", titles.keySet()),
+                        offset);
+        return new Tasks(items.stream().limit(20).toList(), items.size() > 20);
+    }
 
     public record Change(
             String action,
