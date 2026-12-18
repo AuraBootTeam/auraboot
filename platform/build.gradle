@@ -557,8 +557,43 @@ tasks.register('stageCompatibilityBootJar') {
     doLast {
         def target = compatibilityJar.get().asFile.toPath()
         java.nio.file.Files.createDirectories(target.parent)
-        java.nio.file.Files.copy(applicationJar.asFile.toPath(), target,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        def source = applicationJar.asFile.toPath()
+        def files = java.nio.file.Files
+        if (!files.isRegularFile(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || files.isSymbolicLink(target)) {
+            throw new GradleException("Unsafe compatibility JAR path")
+        }
+        // Publish only complete, byte-identical copies. Never hardlink an output
+        // that another build may subsequently overwrite.
+        def staging = files.createTempDirectory(target.parent, '.compat-')
+        def tmp = staging.resolve('application.jar')
+        try {
+            boolean cloned = false
+            if (System.getProperty('os.name') == 'Mac OS X') {
+                try {
+                    def cp = new ProcessBuilder('/bin/cp', '-c', source.toString(), tmp.toString())
+                            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                    cloned = cp.waitFor() == 0 && files.mismatch(source, tmp) == -1L
+                } catch (IOException ignored) {
+                    // Non-APFS volumes and minimal hosts can use the portable copy.
+                }
+            }
+            if (!cloned) {
+                files.copy(source, tmp, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                if (files.mismatch(source, tmp) != -1L) {
+                    throw new GradleException("Compatibility JAR changed during staging")
+                }
+            }
+            try {
+                files.move(tmp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            files.deleteIfExists(tmp)
+            files.deleteIfExists(staging)
+        }
     }
 }
 

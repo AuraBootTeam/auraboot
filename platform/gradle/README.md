@@ -93,3 +93,12 @@ execution data against the unchanged Core class denominator. This includes real
 Core execution through application integration tests without changing thresholds,
 adding retries or accepting stale execution files. The original full runner owns
 both test executions before the report-only threshold phase.
+
+### Compatibility Boot JAR
+
+On macOS, stageCompatibilityBootJar first tries a copy-on-write clone of the
+platform-app boot JAR. Other volumes can use a regular copy. The task checks
+the bytes before replacing the compatibility output and never hardlinks it
+to the application build. For a staging-only check with an existing boot
+JAR, run `./gradlew --offline stageCompatibilityBootJar -x :platform-app:bootJar`
+in the platform directory.
