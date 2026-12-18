@@ -660,6 +660,53 @@ if (process.env.REPORT_MULTITENANT_TEST === '1')
         expect(inaccessible.status()).toBe(404);
         expect((await inaccessible.json()).data).toBeFalsy();
       }
+      // Exercise a real, readable publication and sealed file in the first tenant.
+      const fixture = await seed(request, request, true);
+      const { pid } = await save(request, id(), fixture.doc);
+      await post(request, '/api/report-publications/' + pid, {
+        action: 'PUBLISH',
+        revision: 1,
+        expected: 0,
+        role: '*',
+      });
+      const headers = () => ({ 'Idempotency-Key': id() });
+      const run = await request.post('/api/report-runs', {
+        headers: headers(),
+        data: {
+          pid,
+          revision: 1,
+          publication: 1,
+          parameters: {},
+          options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+        },
+      });
+      expect(run.ok()).toBeTruthy();
+      const { runId, state } = (await run.json()).data;
+      expect(state).toBe('SUCCEEDED');
+      const path = '/api/report-runs/' + runId;
+      const job = await request.post(path + '/exports?format=pdf', { headers: headers() });
+      expect(job.ok()).toBeTruthy();
+      const { jobId } = (await job.json()).data;
+      const status = '/api/report-jobs/' + jobId;
+      await expect
+        .poll(async () => (await (await request.get(status)).json()).data.state, { timeout: 25000 })
+        .toBe('SUCCEEDED');
+      for (const route of [
+        status,
+        path + '/pages/1',
+        path + '/print',
+        '/api/report-artifacts/' + jobId + '/content',
+      ]) {
+        const own = await request.get(route);
+        expect(own.status()).toBe(200);
+        if (route.endsWith('/print') || route.endsWith('/content'))
+          expect((await own.body()).subarray(0, 5).toString()).toBe('%PDF-');
+        const denied = await other.get(route);
+        expect(denied.status()).toBe(404);
+        expect((await denied.json()).data).toBeFalsy();
+      }
+      expect((await (await other.get('/api/report-library?pid=' + pid)).json()).data).toEqual([]);
+      expect((await (await other.get('/api/report-runs?pid=' + pid)).json()).data).toEqual([]);
     } finally {
       await session.context.close();
     }
