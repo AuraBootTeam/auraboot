@@ -5,7 +5,8 @@ import { request } from '../../report-designer/services/reportDesignerService';
 import type { ModelFieldDefinition } from '../types';
 
 type Item = { pid: string; title: string; revision: number };
-type Bindings = Record<string, string>;
+type Binding = string | string[] | { start: string; end: string };
+type Bindings = Record<string, Binding>;
 const control = 'w-full min-w-0 rounded-md border border-slate-300 bg-white p-2 text-sm';
 function useLibrary<T>(url: string, attempt: number) {
   const [result, set] = useState<{ url: string; attempt: number; data: T | null }>();
@@ -54,10 +55,30 @@ export function ReportBindings({
       label: typeof f.label === 'string' ? f.label : f.label?.[locale] || f.label?.en || f.code,
     })),
   ];
-  const valid = (key: string) => choices.some((c) => c.code === bindings[key]);
-  const unsupported = (f: Contract['fields'][number]) => f.multiple || f.kind === 'dateRange';
+  const valid = (key: unknown) => choices.some((c) => c.code === key);
   const ready =
-    !!item && !!contract && fields.every((f) => !f.required || (!unsupported(f) && valid(f.id)));
+    !!item &&
+    !!contract &&
+    fields.every((f) => {
+      const value = bindings[f.id];
+      if (!value) return !f.required;
+      if (f.multiple)
+        return (
+          Array.isArray(value) &&
+          value.length > 0 &&
+          value.length <= 100 &&
+          value.every(valid) &&
+          new Set(value).size === value.length
+        );
+      if (f.kind === 'dateRange')
+        return (
+          typeof value === 'object' &&
+          !Array.isArray(value) &&
+          valid(value.start) &&
+          valid(value.end)
+        );
+      return valid(value);
+    });
   const error = catalog === null || contract === null || !!(catalog && pid && !item);
   return (
     <div className="space-y-3 text-sm" data-testid="report-bindings">
@@ -105,30 +126,95 @@ export function ReportBindings({
       {contract && fields.length === 0 && <p>{zh ? '无需记录参数' : 'No record inputs'}</p>}
       {fields.map((f, i) => {
         const name = f.label?.trim() || (zh ? '参数 ' : 'Parameter ') + (i + 1);
-        return (
-          <label key={f.id} className="block">
-            {name}
-            {f.required ? ' *' : ''}
-            {unsupported(f) ? (
-              <span className="block text-amber-700">
-                {zh ? '暂不支持多值或日期范围' : 'Multiple values and date ranges are unsupported'}
-              </span>
-            ) : (
-              <select
-                className={control}
-                data-testid={'report-input-' + f.id}
-                value={bindings[f.id] ?? ''}
-                onChange={(e) => edit({ pid, bindings: { ...bindings, [f.id]: e.target.value } })}
-              >
-                <option value="">{zh ? '选择记录字段' : 'Choose a field'}</option>
-                {choices.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            )}
+        const value = bindings[f.id];
+        const set = (next: Binding) => edit({ pid, bindings: { ...bindings, [f.id]: next } });
+        const select = (
+          label: string,
+          current: string,
+          suffix: string,
+          change: (key: string) => void,
+        ) => (
+          <label className="block">
+            {label}
+            <select
+              className={control}
+              data-testid={'report-input-' + f.id + suffix}
+              value={current}
+              onChange={(e) => change(e.target.value)}
+            >
+              <option value="">{zh ? '选择记录字段' : 'Choose a field'}</option>
+              {choices.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
           </label>
+        );
+        const title = name + (f.required ? ' *' : '');
+        if (f.multiple) {
+          const keys = Array.isArray(value) && value.length ? value : [''];
+          return (
+            <fieldset key={f.id} className="min-w-0 space-y-2">
+              <legend>{title}</legend>
+              {keys.map((key, index) => (
+                <div className="flex items-end gap-1" key={index}>
+                  <div className="min-w-0 flex-1">
+                    {select((zh ? '来源 ' : 'Source ') + (index + 1), key, '-' + index, (next) =>
+                      set(
+                        !next && keys.length === 1
+                          ? ''
+                          : keys.map((k, j) => (j === index ? next : k)),
+                      ),
+                    )}
+                  </div>
+                  {keys.length > 1 && (
+                    <button
+                      type="button"
+                      className="p-2 text-slate-600"
+                      aria-label={(zh ? '移除来源 ' : 'Remove source ') + (index + 1)}
+                      onClick={() => set(keys.filter((_, j) => j !== index))}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+              {new Set(keys).size < keys.length && (
+                <p role="alert">{zh ? '请勿重复选择字段' : 'Choose distinct fields'}</p>
+              )}
+              <button
+                type="button"
+                disabled={!keys.every(valid) || keys.length >= Math.min(100, choices.length)}
+                className="text-blue-700 disabled:opacity-50"
+                onClick={() => set([...keys, ''])}
+              >
+                {zh ? '添加来源字段' : 'Add source field'}
+              </button>
+            </fieldset>
+          );
+        }
+        if (f.kind === 'dateRange') {
+          const range =
+            value && typeof value === 'object' && !Array.isArray(value)
+              ? value
+              : { start: '', end: '' };
+          const update = (part: 'start' | 'end', next: string) => {
+            const pair = { ...range, [part]: next };
+            set(pair.start || pair.end ? pair : '');
+          };
+          return (
+            <fieldset key={f.id} className="min-w-0 space-y-2">
+              <legend>{title}</legend>
+              {select(zh ? '开始日期' : 'Start date', range.start, '-start', (key) =>
+                update('start', key),
+              )}
+              {select(zh ? '结束日期' : 'End date', range.end, '-end', (key) => update('end', key))}
+            </fieldset>
+          );
+        }
+        return (
+          <div key={f.id}>{select(title, typeof value === 'string' ? value : '', '', set)}</div>
         );
       })}
       <button
@@ -139,7 +225,7 @@ export function ReportBindings({
         onClick={() => {
           if (!ready) return;
           const mapped = Object.fromEntries(
-            fields.filter((f) => !unsupported(f) && valid(f.id)).map((f) => [f.id, bindings[f.id]]),
+            fields.filter((f) => !!bindings[f.id]).map((f) => [f.id, bindings[f.id]]),
           );
           apply({ ...config, reportPid: pid, reportTitle: item.title, bindings: mapped });
           edit(undefined);

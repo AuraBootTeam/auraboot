@@ -5,28 +5,78 @@ import type { BlockConfig } from '~/framework/meta/schemas/types';
 type Reader = ComponentType<{ pid: string; source: string; notify: (state: string) => void }>;
 export const RecordReportContext = createContext<Reader | null>(null);
 
+function scalar(value: unknown): string | null {
+  if (
+    typeof value !== 'string' &&
+    !(typeof value === 'number' && Number.isFinite(value)) &&
+    typeof value !== 'boolean'
+  )
+    return null;
+  const text = String(value);
+  return text.trim() && text.length <= 512 ? text : null;
+}
+
+function date(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d\d-\d\d$/.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().startsWith(value)
+  );
+}
+
 export function reportInputs(
   bindings: unknown,
   pid: string | undefined,
   record: Record<string, unknown> | undefined,
 ) {
   if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) return null;
-  const result: Record<string, string> = Object.create(null);
-  for (const [name, field] of Object.entries(bindings)) {
-    if (typeof field !== 'string' || (field !== '$pid' && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field)))
-      return null;
-    const value =
-      field === '$pid' ? pid : record && Object.hasOwn(record, field) ? record[field] : undefined;
+  const read = (field: unknown) => {
+    if (field === '$pid') return pid;
     if (
-      typeof value !== 'string' &&
-      !(typeof value === 'number' && Number.isFinite(value)) &&
-      typeof value !== 'boolean'
+      typeof field === 'string' &&
+      /^[A-Za-z_][A-Za-z0-9_]*$/.test(field) &&
+      record &&
+      Object.hasOwn(record, field)
     )
-      return null;
-    if (!String(value).trim()) return null;
-    result[name] = String(value);
+      return record[field];
+  };
+  const result: Record<string, unknown> = Object.create(null);
+  for (const [name, field] of Object.entries(bindings)) {
+    if (Array.isArray(field)) {
+      if (!field.length || field.length > 100) return null;
+      const list: string[] = [];
+      for (const key of field) {
+        const value = read(key);
+        const values = Array.isArray(value) ? value : [value];
+        if (!values.length || list.length + values.length > 100) return null;
+        for (const entry of values) {
+          const text = scalar(entry);
+          if (text === null) return null;
+          list.push(text);
+        }
+      }
+      result[name] = list;
+    } else if (field && typeof field === 'object') {
+      if (
+        Object.keys(field).length !== 2 ||
+        !Object.hasOwn(field, 'start') ||
+        !Object.hasOwn(field, 'end')
+      )
+        return null;
+      const range = field as Record<string, unknown>;
+      const start = read(range.start),
+        end = read(range.end);
+      if (!date(start) || !date(end) || start > end) return null;
+      result[name] = { start, end };
+    } else {
+      const text = scalar(read(field));
+      if (text === null) return null;
+      result[name] = text;
+    }
   }
-  return JSON.stringify(result);
+  const source = JSON.stringify(result);
+  return source.length <= 32768 ? source : null;
 }
 
 function Session({

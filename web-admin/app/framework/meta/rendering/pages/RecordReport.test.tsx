@@ -58,3 +58,33 @@ test('drop stale content on record switch, permission denial and unavailable not
   rerender(draw('b', 'restricted'));
   expect(screen.queryByRole('textbox')).toBeNull();
 });
+
+test('build ordered route lists and a strict inclusive date interval from explicit fields', () => {
+  const config = { ids: ['$pid', 'tags', 'amount'], period: { start: 'from', end: 'to' } };
+  const record = { tags: ['a,b', 'c'], amount: 0, from: '2024-02-29', to: '2024-03-01' };
+  expect(JSON.parse(reportInputs(config, 'p', record)!)).toEqual({
+    ids: ['p', 'a,b', 'c', '0'],
+    period: { start: '2024-02-29', end: '2024-03-01' },
+  });
+  for (const changes of [
+    { tags: [] },
+    { tags: ['x', {}] },
+    { tags: [['nested']] },
+    { tags: [''] },
+    { tags: null },
+    { from: '2023-02-29' },
+    { from: '2024-03-02' },
+    { to: undefined },
+    { to: '2024-03-01T00:00Z' },
+  ]) {
+    expect(reportInputs(config, 'p', { ...record, ...changes })).toBeNull();
+  }
+  expect(
+    reportInputs({ period: { start: 'from', end: 'to', unexpected: 'amount' } }, 'p', record),
+  ).toBeNull();
+  expect(reportInputs({ ids: ['tags'] }, 'p', { tags: Array(100).fill('a') })).not.toBeNull();
+  expect(reportInputs({ ids: ['tags', '$pid'] }, 'p', { tags: Array(100).fill('a') })).toBeNull();
+  expect(
+    reportInputs({ ids: ['tags'] }, 'p', { tags: Array(100).fill('a'.repeat(512)) }),
+  ).toBeNull();
+});

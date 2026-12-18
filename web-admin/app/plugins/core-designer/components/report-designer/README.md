@@ -371,7 +371,7 @@ a report with two text parameters declared as route inputs can use this block.
 Bindings map report parameter IDs to exact record field names. Use an empty
 object for no arguments. The reserved value `$pid` reads the page record ID
 and requires a saved record. A form uses the current field values without
-saving. Only nonblank strings, booleans and finite numbers are forwarded as
+saving. Scalar bindings forward nonblank strings, booleans and finite numbers as
 text. Missing values suspend the reader. The published route contract checks
 names, types and required inputs. Use normal block visibility and permission
 rules in addition to publication and data permissions. A filter is never a
@@ -394,7 +394,28 @@ number of bindings without running business queries.
 
 The selector loads the current publication's route inputs and display labels
 through the same access checks as the reader. Switching reports starts a new
-mapping. Applying replaces old keys in one edit. Multi-value and date-range
-inputs are not scalar bindings. If required, these disable Apply. EM03 covers
+mapping. Applying replaces old keys in one edit. EM03 covers
 pointer drag, an incomplete save, selection, persisted readback, reload and
 execution on a real order form.
+
+### Multiple values and date ranges
+
+Studio and the unified designer support structured route bindings. A list of
+source names fills a multiple text parameter. Each source supplies a scalar or
+a flat array. The reader preserves source order and embedded commas. A range
+uses two ISO calendar dates and includes both endpoints. Select the same date
+field twice for a single day.
+
+```json
+{
+  "keys": ["e2et_order_title", "e2et_order_desc"],
+  "period": { "start": "e2et_order_date", "end": "e2et_order_date" }
+}
+```
+
+Leave an optional input entirely unbound to omit it. A partial pair, duplicate
+source selection or missing required input prevents Apply. At runtime a missing
+mapped value, invalid or reversed date, more than 100 list items, a string over
+512 characters or serialized input over 32768 characters clears the reader.
+EM04 saves and reopens the unified designer, exercises both filters against
+real orders, and checks that editing a source field changes the sealed result.

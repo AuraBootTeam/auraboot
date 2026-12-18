@@ -24,7 +24,7 @@ it('ignores late input contracts and removes obsolete keys on explicit apply', a
       { pid: 'b', title: 'Second', revision: 2 },
     ])
     .mockReturnValueOnce(slow)
-    .mockResolvedValue({fields:[]})
+    .mockResolvedValue({ fields: [] })
     .mockResolvedValueOnce({
       fields: [{ id: 'code', label: 'Order', required: true, kind: 'text' }],
     });
@@ -52,16 +52,46 @@ it('ignores late input contracts and removes obsolete keys on explicit apply', a
   });
 });
 
-it('keeps unsupported required inputs blocked after retry', async () => {
+it('requires complete pairs, allows one-day ranges and rejects duplicate list sources after retry', async () => {
   vi.mocked(request)
     .mockReset()
     .mockRejectedValueOnce(Error('offline'))
     .mockResolvedValueOnce([{ pid: 'x', title: 'Report', revision: 1 }])
-    .mockResolvedValueOnce({ fields: [{ id: 'range', kind: 'dateRange', required: true }] });
+    .mockResolvedValueOnce({
+      fields: [
+        { id: 'range', kind: 'dateRange', required: true },
+        { id: 'keys', kind: 'text', multiple: true, required: false },
+      ],
+    });
+  const apply = vi.fn();
   render(
-    <ReportBindings config={{ reportPid: 'x' }} modelFields={[]} locale="en-US" apply={vi.fn()} />,
+    <ReportBindings
+      config={{ reportPid: 'x' }}
+      modelFields={[
+        { code: 'posted', modelCode: 'm', label: 'Posted' },
+        { code: 'customer', modelCode: 'm', label: 'Customer' },
+      ]}
+      locale="en-US"
+      apply={apply}
+    />,
   );
   fireEvent.click(await screen.findByText('Retry'));
-  expect(await screen.findByText(/unsupported/)).toBeVisible();
-  expect(screen.getByTestId('apply-report')).toBeDisabled();
+  const button = screen.getByTestId('apply-report');
+  fireEvent.change(await screen.findByLabelText('Start date'), { target: { value: 'posted' } });
+  expect(button).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('End date'), { target: { value: 'posted' } });
+  expect(button).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('Source 1'), { target: { value: 'customer' } });
+  fireEvent.click(screen.getByText('Add source field'));
+  expect(button).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Source 2'), { target: { value: 'customer' } });
+  expect(button).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('distinct');
+  fireEvent.click(screen.getByLabelText('Remove source 2'));
+  fireEvent.click(button);
+  expect(apply).toHaveBeenCalledWith(
+    expect.objectContaining({
+      bindings: { keys: ['customer'], range: { start: 'posted', end: 'posted' } },
+    }),
+  );
 });

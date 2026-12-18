@@ -8948,3 +8948,127 @@ test('EM03 drag a related report onto the order form, save and run the mapped in
     expect((await read()).blocks).toEqual(blocks);
   }
 });
+
+test('EM04 map order keys and a date range in the unified designer and run both predicates', async ({
+  page,
+  request,
+}, testInfo) => {
+  const first = id(),
+    second = id(),
+    doc = orderEntry(first);
+  delete doc.fill;
+  doc.parameters = [
+    { id: 'keys', kind: 'text', multiple: true, input: 'route', required: true, label: '关联订单' },
+    { id: 'period', kind: 'dateRange', input: 'route', required: true, label: '订单期间' },
+  ];
+  const ds = doc.datasets[0];
+  ds.fields.push({ id: 'e2et_order_date', type: 'date', label: '订单日期', nullable: true });
+  ds.filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'in',
+      value: { kind: 'param', param: 'keys' },
+      missing: 'reject',
+    },
+    {
+      field: 'e2et_order_date',
+      operator: 'between',
+      value: { kind: 'param', param: 'period' },
+      missing: 'reject',
+    },
+  ];
+  const records = [];
+  for (const [key, area, date] of [
+    [first, 'East', '2026-10-01'],
+    [second, 'West', '2026-10-01'],
+    [second, 'Outside', '2026-10-02'],
+    [id(), 'Unrelated', '2026-10-01'],
+  ]) {
+    records.push(
+      await post(request, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: key,
+        e2et_order_desc: second,
+        e2et_order_remark: area,
+        e2et_order_date: date,
+        e2et_order_amount: 24,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+        e2et_order_urgent: false,
+      }),
+    );
+  }
+  const { pid } = await save(request, first, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const read = async () =>
+    (await (await request.get('/api/pages/key/e2et_order_form')).json()).data;
+  const snap = await read();
+  await page.setViewportSize({ width: 1580, height: 990 });
+  await page.goto('/unified-designer?pageId=' + snap.pid);
+  await page.getByTestId('resource-tab-blocks').click({ timeout: 30000 });
+  await page.getByTestId('palette-add-report-embed').click({ timeout: 10000 });
+  const inspector = page.getByTestId('report-bindings');
+  await inspector.getByRole('searchbox').fill(first, { timeout: 12000 });
+  await page.getByTestId('related-report').selectOption(pid, { timeout: 20000 });
+  const source = (key: string) => page.getByTestId('report-input-' + key);
+  await source('keys-0').selectOption('e2et_order_title', { timeout: 12000 });
+  await inspector.getByRole('button', { name: /添加来源字段|Add source field/ }).click();
+  await source('keys-1').selectOption('e2et_order_desc');
+  await source('period-start').selectOption('e2et_order_date');
+  await expect(page.getByTestId('apply-report')).toBeDisabled();
+  await source('period-end').selectOption('e2et_order_date');
+  await inspector.screenshot({ path: testInfo.outputPath('range.png') });
+  await page.getByTestId('apply-report').click();
+  try {
+    const saved = page.waitForResponse(
+      (r) => r.url().includes('/api/pages/' + snap.pid) && r.request().method() === 'PUT',
+      { timeout: 15000 },
+    );
+    await page.getByTestId('designer-save').click();
+    expect((await saved).status()).toBe(200);
+    const stored = (await read()).blocks.find(
+      (b: { blockType: string }) => b.blockType === 'report-embed',
+    );
+    expect(stored).toMatchObject({
+      props: {
+        reportPid: pid,
+        bindings: {
+          keys: ['e2et_order_title', 'e2et_order_desc'],
+          period: { start: 'e2et_order_date', end: 'e2et_order_date' },
+        },
+      },
+    });
+    await page.reload();
+    await page.getByTestId('canvas-block-' + stored.id).click({ timeout: 20000 });
+    await expect(source('keys-1')).toHaveValue('e2et_order_desc', { timeout: 15000 });
+    await expect(source('period-end')).toHaveValue('e2et_order_date');
+    await page.goto('/p/e2et_order/edit/' + records[0].pid);
+    const frame = page.getByTestId('record-report-' + stored.id);
+    await frame.getByRole('button', { name: /运行并封存|Run and seal/ }).click({ timeout: 30000 });
+    const result = frame.getByTestId('sealed-preview');
+    await expect(result).toContainText('East', { timeout: 20000 });
+    await expect(result).toContainText('West');
+    await expect(result).not.toContainText(/Outside|Unrelated/);
+    const description = page
+      .getByTestId('form-field-e2et_order_desc')
+      .locator('textarea,input')
+      .first();
+    await description.fill('');
+    await expect(frame).toHaveCount(0);
+    await description.fill(first);
+    await frame.getByRole('button', { name: /运行并封存|Run and seal/ }).click({ timeout: 20000 });
+    await expect(result).toContainText('East', { timeout: 20000 });
+    await expect(result).not.toContainText(/West|Outside|Unrelated/);
+  } finally {
+    const { pageKey, name, title, modelCode, layout, extension, blocks } = snap;
+    const res = await request.put('/api/pages/' + snap.pid, {
+      data: { pageKey, name, title, modelCode, kind: 'form', layout, extension, blocks },
+    });
+    expect(res.status()).toBe(200);
+    expect((await read()).blocks).toEqual(blocks);
+  }
+});
