@@ -20,6 +20,18 @@ The shared `ReportDocumentProvider` uses the Unified Designer history kernel. No
 
 The customer fixture is `web-admin/tests/e2e/showcase/fixtures/customer-analysis.report-template.json`. It references `tpm_customer.tpm_cu_name` and `tpm_cu_contact`; import the project-management plugin before previewing its data. The browser journey enters through Metadata Management → Reports → New report and verifies the downloaded template and saved-definition readback.
 
+## Geographic chart coordinates
+
+Region boundaries, point maps, ordered tracks and flow arrows use longitude
+and latitude in degrees. The renderer finds a gap between sampled longitudes
+and unwraps successive vertices along the shorter arc. A 180-degree tie
+preserves the input direction. Polygon holes follow the exterior ring.
+The SVG export uses the same projected coordinates as linked marks.
+
+Provide intermediate vertices for paths intended to travel more than 180
+degrees. This planar view does not model polar caps or geodesic distances.
+Region keys must match the supplied GeoJSON features.
+
 ## CellGrid floating chart layers
 
 When a sheet contains multiple floating charts, use **Select floating chart** to select a covered title by anchor address. The list runs from front to back. Equal layer numbers follow grid paint order, with later rows and then later columns on top. Ctrl-click or ⌘-click other chart titles to extend the selection.

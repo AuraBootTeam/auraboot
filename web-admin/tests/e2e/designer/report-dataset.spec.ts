@@ -6525,15 +6525,17 @@ test('AC01 configure and reopen advanced charts, exercise linked marks, geograph
     'flow',
     'region',
   ];
+  // Three contiguous, equally wide regions straddle the antimeridian.
+  const edges = [177, 179, -179, -177];
   const map = ['East', 'West', 'North'].map((key, i) => ({
     key,
     rings: [
       [
-        [i, 0],
-        [i + 1, 0],
-        [i + 1, 1],
-        [i, 1],
-        [i, 0],
+        [edges[i], 0],
+        [edges[i + 1], 0],
+        [edges[i + 1], 1],
+        [edges[i], 1],
+        [edges[i], 0],
       ],
     ],
   }));
@@ -6627,6 +6629,19 @@ test('AC01 configure and reopen advanced charts, exercise linked marks, geograph
     const bytes = readFileSync(await (await file).path(), 'utf8');
     expect(bytes).toContain('data-shape="' + name + '"');
     expect(bytes).not.toMatch(/NaN|Infinity/);
+    if (i === 7) {
+      const polygons = await tile.locator('[data-mark] path').evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { x, width } = (node as SVGPathElement).getBBox();
+          return { x, width, d: node.getAttribute('d') };
+        }),
+      );
+      expect(polygons.map((p) => p.x).sort((a, b) => a - b)).toEqual([60, 220, 380]);
+      for (const polygon of polygons) {
+        expect(polygon.width).toBe(160);
+        expect(bytes).toContain('d="' + polygon.d + '"');
+      }
+    }
     const shape =
       ['scatter', 'bubble', 'radar', 'track', 'flow'].includes(name) || i === 10
         ? 'circle'
@@ -6649,6 +6664,98 @@ test('AC01 configure and reopen advanced charts, exercise linked marks, geograph
   await area.getByRole('button', { name: /下钻|Drill down/ }).click();
   await area.locator('[data-mark]').first().click();
   await expect(charts.first().locator('[data-mark]')).toHaveCount(1);
+});
+test('AC02 map routes and directed flows cross the dateline using a governed query', async ({
+  request,
+  page,
+}) => {
+  const doc = load('charts.block'),
+    code = id(),
+    ds = doc.datasets[0];
+  for (const [region, amount, qty] of [
+    ['East', 13, 1],
+    ['West', 10, 359],
+    ['North', 15, 2],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: 'Zone' + region,
+      e2et_order_amount: amount,
+      e2et_order_qty: qty,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  ds.filters[0].value.value = code;
+  ds.source = { kind: 'namedQuery', queryCode: code, args: [] };
+  for (const field of ['longitude', 'destination']) {
+    ds.fields.push({ id: field, type: 'decimal', label: field, nullable: true });
+  }
+  await post(request, '/api/meta/named-queries', {
+    code,
+    title: code,
+    status: 'published',
+    resourceCode: 'e2et_order',
+    actionCode: 'read',
+    fromSql:
+      "SELECT pid,e2et_order_title,e2et_order_remark,e2et_order_desc,e2et_order_amount,e2et_order_qty - 180 AS longitude,180 - e2et_order_qty AS destination FROM mt_e2et_order WHERE e2et_order_title='" +
+      code +
+      "'",
+    fields: ds.fields.map((f: { id: string; type: string }) => ({
+      fieldCode: f.id,
+      columnExpr: f.id,
+      dataType: f.type === 'decimal' ? 'number' : f.type,
+      sortable: true,
+      operators: ['eq'],
+    })),
+  });
+  doc.panel.rules = [];
+  const y = 'e2et_order_amount',
+    x = 'longitude';
+  doc.charts = ['track', 'flow'].map((mark) => ({
+    ...doc.charts[0],
+    id: mark,
+    title: mark === 'track' ? 'Pacific route' : 'Crossing direction',
+    mark,
+    channels: mark === 'track' ? { x, y, order: y } : { x, y, toX: 'destination', toY: y },
+  }));
+  const { pid } = await save(request, code, doc);
+  await page.goto('/report-designer/' + pid);
+  await sealBlock(page);
+  const board = page.getByTestId('native-board'),
+    tiles = board.getByTestId('native-chart');
+  await expect(tiles).toHaveCount(2);
+  const route = tiles.first(),
+    flow = tiles.last();
+  await expect(route.locator('[data-mark]')).toHaveCount(3);
+  const points = await route.locator('polyline').getAttribute('points');
+  const xs = points!.split(' ').map((pair) => Number(pair.split(',')[0]));
+  expect(xs).toHaveLength(3);
+  expect(xs[1] - xs[0]).toBeCloseTo((2 * 196) / 5);
+  expect(xs[2] - xs[1]).toBeCloseTo(196 / 5);
+  const lines = await flow
+    .locator('[data-mark] line')
+    .evaluateAll((nodes) =>
+      nodes.map((node) => Number(node.getAttribute('x2')) - Number(node.getAttribute('x1'))),
+    );
+  expect(lines).toHaveLength(3);
+  for (const [i, dx] of lines.sort((a, b) => a - b).entries())
+    expect(dx).toBeCloseTo(([-4, -2, 2][i] * 196) / 5);
+  const arrows = await flow
+    .locator('[data-mark] path[transform]')
+    .evaluateAll((nodes) =>
+      nodes.map((n) => n.getAttribute('transform')?.split('rotate(')[1].split(')')[0]),
+    );
+  expect(arrows.sort()).toEqual(['0', '180', '180']);
+  const file = page.waitForEvent('download');
+  await route.getByRole('button', { name: /导出图形 SVG|Export SVG/ }).click();
+  expect(readFileSync(await (await file).path(), 'utf8')).toContain('points="' + points + '"');
+  await board.screenshot({ path: test.info().outputPath('dateline.png') });
+  await route.locator('[data-mark]').first().locator('circle').click();
+  await expect(flow.locator('[data-mark]')).toHaveCount(1);
+  await expect(flow.locator('[data-mark]')).toContainText('West');
 });
 
 test('SC01 arrange and group chart tiles, rotate, pause, refresh and reflow on a phone', async ({
