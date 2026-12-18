@@ -19,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.Collection;
 
@@ -69,34 +70,21 @@ public class OrganizationServiceImpl implements OrganizationService {
 
     @Override
     public List<DepartmentTreeNode> getDepartmentTree(Long tenantId) {
-        // Query all departments (no filter — tenant isolation is automatic via TenantLineInterceptor)
-        DynamicQueryRequest request = DynamicQueryRequest.builder()
-            .pageNum(1)
-            .pageSize(500)
-            .build();
-        PaginationResult<Map<String, Object>> result = dynamicDataService.list(MODEL_DEPARTMENT, request);
-        List<Map<String, Object>> departments = result.getRecords();
-
-        if (departments == null || departments.isEmpty()) {
-            return List.of();
-        }
-
-        // Count employees per department
-        Map<String, Integer> empCountByDept = countEmployeesByDepartment();
-
-        // Build tree
+        // Link only after all authorized pages have arrived. A child can precede its parent.
         Map<String, List<Map<String, Object>>> childrenMap = new HashMap<>();
         List<Map<String, Object>> roots = new ArrayList<>();
-
-        for (Map<String, Object> dept : departments) {
+        forEachDirectoryRow(MODEL_DEPARTMENT, dept -> {
             String parentPid = asString(dept.get(DEPT_PARENT_ID));
             if (parentPid == null || parentPid.isBlank()) {
                 roots.add(dept);
             } else {
                 childrenMap.computeIfAbsent(parentPid, k -> new ArrayList<>()).add(dept);
             }
+        });
+        if (roots.isEmpty()) {
+            return List.of();
         }
-
+        Map<String, Integer> empCountByDept = countEmployeesByDepartment();
         return roots.stream()
             .map(dept -> buildTreeNode(dept, childrenMap, empCountByDept))
             .collect(Collectors.toList());
@@ -610,25 +598,40 @@ public class OrganizationServiceImpl implements OrganizationService {
         }
     }
 
-    private Map<String, Integer> countEmployeesByDepartment() {
-        DynamicQueryRequest request = DynamicQueryRequest.builder()
-            .pageNum(1)
-            .pageSize(500)
-            .build();
-        PaginationResult<Map<String, Object>> result = dynamicDataService.list(MODEL_EMPLOYEE, request);
-        List<Map<String, Object>> employees = result.getRecords();
-
-        if (employees == null) {
-            return Map.of();
+    private void forEachDirectoryRow(String model, Consumer<Map<String, Object>> accept) {
+        // DynamicDataService supplies tenant scope, reader permissions and stable identity ordering.
+        // Bound the scan to the initial page count even if new records arrive during traversal.
+        int pages = 1;
+        Set<String> seen = new HashSet<>();
+        for (int page = 1; page <= pages; page++) {
+            DynamicQueryRequest request = DynamicQueryRequest.builder()
+                .pageNum(page)
+                .pageSize(MAX_QUERY_PAGE_SIZE)
+                .build();
+            PaginationResult<Map<String, Object>> result = dynamicDataService.list(model, request);
+            if (page == 1 && result.getTotalPages() != null) {
+                pages = result.getTotalPages();
+            }
+            if (result.getRecords() == null) {
+                continue;
+            }
+            for (Map<String, Object> row : result.getRecords()) {
+                String pid = asString(row.get("pid"));
+                if (pid != null && !pid.isBlank() && seen.add(pid)) {
+                    accept.accept(row);
+                }
+            }
         }
+    }
 
+    private Map<String, Integer> countEmployeesByDepartment() {
         Map<String, Integer> countMap = new HashMap<>();
-        for (Map<String, Object> emp : employees) {
+        forEachDirectoryRow(MODEL_EMPLOYEE, emp -> {
             String deptPid = asString(emp.get(EMP_DEPT_ID));
             if (deptPid != null) {
                 countMap.merge(deptPid, 1, Integer::sum);
             }
-        }
+        });
         return countMap;
     }
 

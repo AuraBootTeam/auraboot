@@ -85,3 +85,11 @@ The options API can page PostgreSQL text choices at the named query source. The 
 The SQL window applies to unmasked text keys, labels and optional parents with supported text filters (`eq`, `ne`, `in`). A materialized batch, a shared dataset, a physical model, a protected named projection, incompatible data or insufficient page capacity uses the ordinary authorized projection. UTF-8 byte ordering is used for BMP text. Supplementary characters and case-folding outside the supported search alphabet require Java comparison. Conflict detection still examines the matching candidate set in PostgreSQL. A cursor is a position in the current authorized set, so later requests can reflect edits.
 
 PP09 publishes a report with a 30-row storage budget over 92 reader-visible rows representing 23 shops. It verifies independent reader scope, equal-label ordering, insertion before the cursor, case-insensitive search, a conflicting key before the cursor and access after withdrawal.
+
+## Organization and department choices
+
+The organization service reads both department and employee records in batches of 500 through the current reader's dynamic model service. It takes the page count from the first response and deduplicates by PID. It links visible children after reading all department pages. Records with missing parents stay outside the tree. Employee counts are direct counts and exclude repeated identities. Concurrent changes can still shift offset pages.
+
+The panel refreshes the authorized tree on search, displays 20 choices per page and resolves selected names only from that response. Paging through those matches does not request another tree. Department controls exclude roots. The browser still receives the entire authorized tree. Member controls use a separate paged API.
+
+PP04 and PP10 share a browser scenario. A reader selects a department on page two, returns to page one, changes the search, checks the retained name and seals the report with the intended organization, department and member. Java and TypeScript tests separately exercise the 500-record boundary.

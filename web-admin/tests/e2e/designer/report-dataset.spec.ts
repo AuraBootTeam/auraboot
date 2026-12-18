@@ -6782,7 +6782,7 @@ test('PO04 task center limits history to authorized reports, owners and active s
   expect(await jobs(request, 'subscriptions')).toEqual([]);
 });
 
-test('PP04 pick organization, child department and tenant member from live directories', async ({
+test('PP04 PP10 pick organization, child department and tenant member from live directories', async ({
   page,
   browser,
   request,
@@ -6814,6 +6814,13 @@ test('PP04 pick organization, child department and tenant member from live direc
       org_dept_name: code + ' West',
       org_dept_parent_id: root.pid,
     });
+    for (let i = 0; i < 20; i++) {
+      await create('org_department', {
+        org_dept_code: code + 'x' + i,
+        org_dept_name: code + ' Office ' + i,
+        org_dept_parent_id: root.pid,
+      });
+    }
     const doc = load('charts.cellgrid');
     const ds = doc.datasets[0];
     delete doc.charts;
@@ -6862,7 +6869,26 @@ test('PP04 pick organization, child department and tenant member from live direc
     for (let i = 0; i < 3; i++) {
       const picker = pickers.nth(i);
       await picker.getByRole('searchbox').fill(code);
-      if (i === 1) await expect(picker.getByLabel(code + ' HQ')).toHaveCount(0);
+      if (i === 1) {
+        await expect(picker.getByRole('radio')).toHaveCount(20);
+        await expect(picker.getByLabel(code + ' HQ')).toHaveCount(0);
+        await picker.getByRole('button', { name: /下一页|Next/ }).click();
+        const last = picker.getByRole('radio');
+        await expect(last).toHaveCount(1);
+        const name = (await last.locator('..').innerText()).trim();
+        await last.check();
+        await picker.getByRole('button', { name: /上一页|Previous/ }).click();
+        await expect(picker.getByTestId('directory-selection')).toContainText(name);
+        await expect(picker.getByRole('radio')).toHaveCount(20);
+        const other = name === code + ' West' ? code + ' Office 0' : code + ' West';
+        await picker.getByRole('searchbox').fill(other);
+        await expect(picker.getByRole('radio')).toHaveCount(1);
+        await expect(picker.getByRole('radio', { name: other })).not.toBeChecked();
+        await expect(picker.getByRole('radio', { name, exact: true })).toHaveCount(0);
+        await expect(picker.getByTestId('directory-selection')).toContainText(name);
+        await picker.screenshot({ path: test.info().outputPath('PP10.png') });
+        await picker.getByRole('searchbox').fill(code + ' West');
+      }
       const choice =
         i === 2
           ? picker.getByRole('radio').first()

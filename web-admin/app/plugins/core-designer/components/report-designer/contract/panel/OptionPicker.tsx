@@ -1,11 +1,12 @@
+import { directoryIndex, directoryPage, type DirectoryRow as Row } from './directory';
 import { useEffect, useState } from 'react';
 import { request } from '../../services/reportDesignerService';
 import type { PanelControl } from '../report';
 import type { Values, Value } from './engine';
 import { buttonClass as button, inputClass as input, useLabel } from '../grid/GridSetup';
 export type Publication = { pid: string; revision: number; publication?: number };
-type Row = { value: string; label: string; parent?: string };
-type Options = { rows: Row[]; more: boolean };
+
+type Options = { rows: Row[]; more: boolean; index?: ReturnType<typeof directoryIndex> };
 async function directoryRows(widget: string, search: string, page: number): Promise<Options> {
   if (widget === 'member') {
     const { searchTenantMembers } = await import('~/shared/services/tenantMemberSearchService');
@@ -27,18 +28,11 @@ async function directoryRows(widget: string, search: string, page: number): Prom
   const { organizationService } = await import('~/shared/services/organizationService');
   const result = await organizationService.getDepartmentTree();
   if (!result.data) throw Error('DIRECTORY');
-  const rows: Row[] = [];
-  const pending = [...result.data].reverse();
-  while (pending.length) {
-    const node = pending.pop()!;
-    if (
-      (widget === 'organization' || node.parentPid) &&
-      node.name.toLowerCase().includes(search.trim().toLowerCase())
-    )
-      rows.push({ value: node.pid, label: node.name, parent: node.parentPid ?? undefined });
-    if (node.children?.length) pending.push(...[...node.children].reverse());
-  }
-  return { rows: rows.slice(page * 20, (page + 1) * 20), more: rows.length > (page + 1) * 20 };
+  return {
+    rows: [],
+    more: false,
+    index: directoryIndex(result.data, widget === 'organization', search),
+  };
 }
 type Props = {
   parameter: string;
@@ -109,15 +103,19 @@ function Results({
     ? '/api/report-library/options'
     : '/api/report-definitions/options';
   const page = trail.length;
+  const serverPage = widget === 'organization' || widget === 'department' ? 0 : page;
   const after = directory ? undefined : trail.at(-1);
-  const body = JSON.stringify({ report, query: { parameter, parents, search, page, after } });
+  const body = JSON.stringify({
+    report,
+    query: { parameter, parents, search, page: serverPage, after },
+  });
   useEffect(() => {
     if (!enabled || disabled) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void (
         directory
-          ? directoryRows(widget, search, page)
+          ? directoryRows(widget, search, serverPage)
           : request<Options>(url, {
               method: 'POST',
               body,
@@ -125,7 +123,10 @@ function Results({
             })
       )
         .then((result) => {
-          if (!controller.signal.aborted) set({ ...result, key: body });
+          if (!controller.signal.aborted) {
+            error('');
+            set({ ...result, key: body });
+          }
         })
         .catch(() => {
           if (!controller.signal.aborted) error(body);
@@ -135,11 +136,13 @@ function Results({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [body, disabled, enabled, retry, url, directory, widget, search, page]);
+  }, [body, disabled, enabled, retry, url, directory, widget, search, serverPage]);
   if (disabled) return <span>{t('请先选择上级', 'Select the parent first')}</span>;
   if (!enabled)
     return <span>{t('保存后按当前权限加载候选项', 'Save to load authorized options')}</span>;
-  const current = data?.key === body ? data : undefined;
+  const active = data?.key === body && fail !== body ? data : undefined;
+  const current = active?.index ? directoryPage(active.index, page) : active;
+  const labels = selected.flatMap((key) => active?.index?.names.get(key) ?? []);
   return (
     <div data-testid="option-picker" className="space-y-2">
       <input
@@ -159,6 +162,9 @@ function Results({
       {selected.length > 0 && (
         <div className="text-xs break-words text-slate-500">
           {t('已选', 'Selected')} {selected.length}
+          {labels.length > 0 && (
+            <span data-testid="directory-selection"> · {labels.join(t('、', ', '))}</span>
+          )}
         </div>
       )}
       {fail === body ? (
