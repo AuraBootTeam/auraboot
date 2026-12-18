@@ -1,3 +1,4 @@
+import { windowLabel } from './windowLabel';
 import type { Format, ReportDocument } from './report';
 import { useSmartText } from '~/utils/i18n';
 
@@ -39,8 +40,12 @@ export function CalendarPreview({ doc, grid }: { doc: ReportDocument; grid: Cale
     .filter((c) => c.content.kind === 'window')
     .flatMap((c) => {
       const label = cells.find((l) => l.column === c.column && l.content.kind === 'text')?.content;
-      const title = label?.kind === 'text' ? label.text : t({ zh: '窗口', en: 'Window' });
-      const current = c.content.kind === 'window' && c.content.at === 'current';
+      if (c.content.kind !== 'window') return [];
+      const title =
+        label?.kind === 'text'
+          ? label.text
+          : windowLabel(c.content.operation, (zh, en) => t({ zh, en }));
+      const current = c.content.at === 'current';
       return (current ? grid.months : ['']).map((month, index) => ({
         id: c.id,
         index,

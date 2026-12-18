@@ -98,6 +98,73 @@ class ReportCalculationTest {
         }
     }
 
+    private ReportCalendar frames(int width, int startMonth) throws Exception {
+        try (var in = getClass().getResourceAsStream("/report/v2.1/reconciliation.cellgrid.json")) {
+            var doc = JSON.readTree(in);
+            for (var cell : doc.at("/layout/cells")) {
+                var operation = cell.at("/content/operation");
+                if (!operation.has("months")) continue;
+                var op = (com.fasterxml.jackson.databind.node.ObjectNode) operation;
+                if ("mom".equals(cell.path("id").asText())) {
+                    op.removeAll().put("op", "movingAverage").put("months", width);
+                } else {
+                    op.removeAll().put("op", "yearToDate").put("startMonth", startMonth);
+                }
+            }
+            var plan = ReportCompiler.compile(doc);
+            var params = DatasetValues.parameters(doc.path("parameters"), Map.of());
+            return new ReportCalendar(plan, params, new DatasetReducer(plan, 100));
+        }
+    }
+
+    @Test
+    void rollingAverageCountsMonthsIncludingZeroAndSkipsMissingMonths() throws Exception {
+        var c = frames(5, 10);
+        c.accept("sales", sale("A", "2026-09", 0), false);
+        c.accept("sales", sale("A", "2026-11", 10), false);
+        c.accept("sales", sale("A", "2026-11", 30), false);
+        c.accept("sales", sale("A", "2026-07", 20), true);
+        c.accept("sales", sale("A", "2026-06", 999), true);
+        c.accept("sales", sale("Hidden", "2026-07", 999), true);
+        var grid = c.finish();
+        assertEquals(1, grid.rows().size());
+        var row = grid.rows().getFirst();
+        assertEquals(Arrays.asList("0", null, "40"), row.values());
+        assertEquals(List.of("20"), row.windows().get("mom"));
+        assertEquals(List.of("40"), row.windows().get("yoy"));
+    }
+
+    @Test
+    void fiscalYearReadsOnlyRequiredHistoryAcrossJanuary() throws Exception {
+        for (int first = 1; first <= 12; first++) {
+            var c = frames(1, first);
+            c.accept("sales", sale("A", "2026-09", 1), false);
+            var history = c.history("sales", Map.of());
+            int span = Math.floorMod(11 - first, 12);
+            if (span < 3) assertTrue(history.isEmpty());
+            else {
+                var range = (Map<?, ?>) history.get("period");
+                assertEquals(LocalDate.of(first == 12 ? 2025 : 2026, first, 1), range.get("start"));
+                assertEquals(LocalDate.of(2026, 8, 31), range.get("end"));
+            }
+            c.accept("sales", sale("A", "2025-12", 5), true);
+            c.accept("sales", sale("A", "2026-01", 8), true);
+            var result = c.finish().rows().getFirst().windows();
+            assertNull(result.get("mom").getFirst());
+            assertEquals(
+                    first == 12 ? "14" : first == 1 ? "9" : first <= 9 ? "1" : null,
+                    result.get("yoy").getFirst());
+        }
+    }
+
+    @Test
+    void invalidCalendarFrameParametersFailCompilation() {
+        assertThrows(ReportCompiler.Failure.class, () -> frames(0, 1));
+        assertThrows(ReportCompiler.Failure.class, () -> frames(37, 1));
+        assertThrows(ReportCompiler.Failure.class, () -> frames(1, 0));
+        assertThrows(ReportCompiler.Failure.class, () -> frames(1, 13));
+    }
+
     private Map<String, Object> sale(String seller, String month, int amount) {
         return Map.of(
                 "regionId",

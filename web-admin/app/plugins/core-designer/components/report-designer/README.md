@@ -143,3 +143,23 @@ missing or negative weights and zero totals fail validation. The runtime assigns
 each transaction's remaining minor units by largest remainder, breaking ties in
 business key order. DS07 compares the result with PostgreSQL and checks both
 Block and CellGrid snapshots and rejection of an invalid publication.
+
+### Calendar frames
+
+CellGrid window cells can specify `{"op":"movingAverage","months":12}` or
+`{"op":"yearToDate","startMonth":12}` in their operation. A rolling frame spans
+1–36 calendar months including the evaluation month. Aggregate transactions
+per month before averaging. A missing month contributes neither a value nor a
+count. An explicit zero contributes both. An empty frame returns null.
+
+Set the first month of the year to 1 for a calendar year or 2–12 for a fiscal
+year. The cumulative frame resets at that month. The existing running sum
+still starts at the selected period. A prior-period scan uses the same scope
+and snapshot as the current query. Only keys visible in the current range
+participate. Partial months inside the selection respect its date filter.
+
+With a December start, 75 in December 2025 and 50, 100, 125 and 150 in
+January, September, October and November 2026 produce a November rolling
+12-month average of 100, fiscal total of 500 and calendar total of 425.
+C04 verifies these results in the designer and against PostgreSQL, then extends
+the selection through December to check the fiscal reset.

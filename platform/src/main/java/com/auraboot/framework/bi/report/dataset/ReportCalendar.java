@@ -118,6 +118,10 @@ public final class ReportCalendar {
                     var prev = month.minusMonths(op.path("months").asLong());
                     if (prev.isBefore(start)) lookback.add(prev);
                 }
+            } else if (isCalendarFrame(op)) {
+                // Only the first requested frame can reach furthest into history.
+                var frame = frameStart(positions(n).getFirst(), op);
+                for (var m = frame; m.isBefore(start); m = m.plusMonths(1)) lookback.add(m);
             }
         }
         for (var other : additional) {
@@ -126,6 +130,37 @@ public final class ReportCalendar {
                     "WINDOW_AXIS");
             lookback.addAll(other.lookback);
         }
+    }
+
+    private static boolean isCalendarFrame(JsonNode op) {
+        var name = op.path("op").asText();
+        return "movingAverage".equals(name) || "yearToDate".equals(name);
+    }
+
+    private static YearMonth frameStart(YearMonth month, JsonNode op) {
+        if ("movingAverage".equals(op.path("op").asText())) {
+            int width = op.path("months").asInt();
+            check(width >= 1 && width <= 36, "WINDOW_MONTHS");
+            return month.minusMonths(width - 1L);
+        }
+        int start = op.path("startMonth").asInt();
+        check(start >= 1 && start <= 12, "WINDOW_YEAR_START");
+        return month.minusMonths(Math.floorMod(month.getMonthValue() - start, 12));
+    }
+
+    private BigDecimal frameValue(Map<YearMonth, BigDecimal> series, YearMonth month, JsonNode op) {
+        var total = BigDecimal.ZERO;
+        int count = 0;
+        for (var m = frameStart(month, op); !m.isAfter(month); m = m.plusMonths(1)) {
+            var amount = series.get(m);
+            if (amount == null) continue;
+            total = total.add(amount, math);
+            count++;
+        }
+        if (count == 0) return null;
+        return "movingAverage".equals(op.path("op").asText())
+                ? total.divide(BigDecimal.valueOf(count), math)
+                : total;
     }
 
     private List<YearMonth> positions(JsonNode n) {
@@ -192,6 +227,7 @@ public final class ReportCalendar {
                         ? null
                         : current.subtract(prior, math).divide(prior, math);
             }
+            case "movingAverage", "yearToDate" -> frameValue(series, month, op);
             case "runningSum" ->
                     months.subList(0, i + 1).stream()
                             .map(series::get)

@@ -802,6 +802,46 @@ metrics:
   const { pid } = await save(request, id(), doc);
   const result = await post(request, preview(pid), {});
   expect(result.totals).toEqual({ amount: 60, sellers: 2, perSeller: 90 });
+  if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const db = new Client(PG_CONN);
+    await db.connect();
+    try {
+      const { rows } = await db.query(
+        `SELECT e2et_order_remark AS region, avg(e2et_order_amount) AS amount,
+                count(DISTINCT e2et_order_desc) AS sellers,
+                sum(e2et_order_amount) / nullif(count(DISTINCT e2et_order_desc), 0) AS per_seller
+         FROM mt_e2et_order WHERE e2et_order_title=$1
+         GROUP BY ROLLUP(e2et_order_remark) ORDER BY region NULLS LAST`,
+        [code],
+      );
+      expect(rows.map((row) => row.region)).toEqual(['R1', 'R2', null]);
+      for (const row of rows) {
+        let actual = result.totals;
+        if (row.region !== null) {
+          const scoped = structuredClone(doc);
+          scoped.datasets[0].filters.push({
+            field: 'region',
+            operator: 'eq',
+            value: { kind: 'literal', value: row.region },
+            missing: 'reject',
+          });
+          const saved = await save(request, id(), scoped);
+          actual = (await post(request, preview(saved.pid), {})).totals;
+        }
+        expect(actual).toEqual({
+          amount: Number(row.amount),
+          sellers: Number(row.sellers),
+          perSeller: Number(row.per_seller),
+        });
+      }
+    } finally {
+      await db.end();
+    }
+  }
 });
 
 // Only enable on the dedicated, serial report sandbox. No pre-existing rule is modified.

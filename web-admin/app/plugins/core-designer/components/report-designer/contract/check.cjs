@@ -87,6 +87,11 @@ try {
  const wrapped: ReportTemplate = {format:'auraboot.report-template',version:2,dsl:advanced};
  // @ts-expect-error Growth needs a time interval.
  const missing: WindowOperation = {op:'growth',missing:'null'};
+ const monthly: WindowOperation[] = [{op:'movingAverage',months:3},{op:'yearToDate',startMonth:4}];
+ // @ts-expect-error Rolling averages need a width.
+ const unbounded: WindowOperation = {op:'movingAverage'};
+ // @ts-expect-error Fiscal boundaries use a month number.
+ const badStart: WindowOperation = {op:'yearToDate',startMonth:'April'};
  // @ts-expect-error Subreports must pin a revision.
  const unpinned: Content = {kind:'subreport',reportCode:'a',relation:'b',bindings:[]};
  // @ts-expect-error A grid cannot be used as a flow of blocks.
