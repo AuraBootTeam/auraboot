@@ -1,3 +1,4 @@
+import { ReportHost } from '~/plugins/core-designer/components/report-designer/contract/ReportHost';
 import { FormDialogProvider } from '~/framework/meta/runtime/actions/FormDialog';
 import { DetailModalProvider } from '~/framework/meta/rendering/pages/detail/DetailModalProvider';
 import {
@@ -576,6 +577,7 @@ export default function App() {
               <ApplicationCapabilitiesProvider>
                 <EntitlementProvider>
                   <CorePluginBootstrap enabled={bootCoreRuntime} />
+                  {bootCoreRuntime && !data.impersonation && <ReportHost />}
                   <DslRegistryProvider>{sharedProviders}</DslRegistryProvider>
                 </EntitlementProvider>
               </ApplicationCapabilitiesProvider>

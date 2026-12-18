@@ -77,6 +77,34 @@ public class ReportPublications {
                 pid);
     }
 
+    public record RouteField(String id, String kind, boolean multiple, boolean required) {}
+
+    public record Embed(String binding, List<RouteField> fields) {}
+
+    public Embed embed(String pid) {
+        require(pid != null && !pid.isBlank(), 400, "PID_REQUIRED");
+        var visible = catalog(pid);
+        require(visible.size() == 1, 403, "NOT_AVAILABLE");
+        var reader = visible.getFirst();
+        var cmd = new Command(pid, reader.revision(), Map.of(), null, reader.generation());
+        var scope = security.scope(cmd, false, false);
+        var doc = security.parse((String) resolve(db, cmd, true).get("body"), JsonNode.class);
+        var fields = new ArrayList<RouteField>();
+        for (var p : doc.path("parameters")) {
+            if ("route".equals(p.path("input").asText()) && !p.path("readOnly").asBoolean()) {
+                fields.add(
+                        new RouteField(
+                                p.path("id").asText(),
+                                p.path("kind").asText(),
+                                p.path("multiple").asBoolean(),
+                                p.path("required").asBoolean()
+                                        && !p.has("default")
+                                        && !p.has("period")));
+            }
+        }
+        return new Embed(hash(scope + "/" + reader.generation()), fields);
+    }
+
     public List<Reader> catalog(String pid) {
         var places = ReportDirectory.load(db, pid);
         var a = actor();

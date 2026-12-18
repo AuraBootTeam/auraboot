@@ -120,6 +120,14 @@ public class ReportRuntimeController {
                 .body(ApiResponse.success(analysis.options(input.report, input.query, true)));
     }
 
+    @GetMapping("/api/report-library/embed")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<ReportPublications.Embed>> embed(@RequestParam String pid) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(publications.embed(pid)));
+    }
+
     @GetMapping("/api/report-library")
     @RequirePermission(REPORT_DEFINITION_VIEW)
     public ApiResponse<List<ReportPublications.Reader>> catalog(

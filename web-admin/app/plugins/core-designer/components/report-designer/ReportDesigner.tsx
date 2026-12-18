@@ -1,6 +1,7 @@
+import { EmbeddedReader } from './contract/EmbeddedReader';
 import { Operations } from './contract/Operations';
 import { usePanel, PanelContext, PanelFields } from './contract/panel/Panel';
-import { submitValues } from './contract/panel/engine';
+import { submitValues, type Values } from './contract/panel/engine';
 import { DatasetStudio } from './contract/DatasetStudio';
 import { useEffect, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
@@ -28,7 +29,7 @@ type Props = { reportId?: string; onSaveComplete?: (pid: string) => void; read?:
 type Draft = { pid: string; title: string; version: number };
 const base = '/report-designer';
 const wrap = 'flex-1 overflow-auto bg-slate-50 px-6 py-8 text-slate-800';
-function ReaderView({ report: r }: { report: Reader }) {
+function ReaderView({ report: r, route }: { report: Reader; route?: Values }) {
   const t = useLabel();
   useVisit(r.pid);
   const ctx = usePanel(r.panel, r.parameters, {
@@ -40,11 +41,19 @@ function ReaderView({ report: r }: { report: Reader }) {
   const params = r.panel ? ctx.state.values : plain;
   return (
     <PanelContext.Provider value={r.panel ? ctx : null}>
-      <main className="flex-1 overflow-auto bg-slate-50 p-2 text-slate-800 max-md:fixed max-md:inset-0 max-md:z-50 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] max-md:break-words md:px-6 md:py-8 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11">
+      <main
+        className={
+          route
+            ? 'h-full min-w-0 overflow-auto bg-slate-50 p-2 text-slate-800'
+            : 'flex-1 overflow-auto bg-slate-50 p-2 text-slate-800 max-md:fixed max-md:inset-0 max-md:z-50 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] max-md:break-words md:px-6 md:py-8 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11'
+        }
+      >
         <div className="mx-auto max-w-screen-xl space-y-5">
-          <a href={base} className="text-blue-700">
-            {t('返回目录', 'Back to library')}
-          </a>
+          {!route && (
+            <a href={base} className="text-blue-700">
+              {t('返回目录', 'Back to library')}
+            </a>
+          )}
           <h1 className="text-2xl font-semibold">
             {r.title} · v{r.revision}
           </h1>
@@ -61,14 +70,15 @@ function ReaderView({ report: r }: { report: Reader }) {
           <RuntimePanel
             permissions={r.place}
             jobs={
-              typeof window !== 'undefined' &&
-              new URLSearchParams(location.search).get('jobs') === '1'
+              !!route ||
+              (typeof window !== 'undefined' &&
+                new URLSearchParams(location.search).get('jobs') === '1')
             }
             input={{
               pid: r.pid,
               revision: r.revision,
               publication: r.generation,
-              parameters: submitValues(params, r.panel),
+              parameters: { ...submitValues(params, r.panel), ...route },
               options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
             }}
             render={(plan: Plan, triggers) => (
@@ -79,6 +89,38 @@ function ReaderView({ report: r }: { report: Reader }) {
       </main>
     </PanelContext.Provider>
   );
+}
+
+export function ReportEmbed({
+  pid,
+  source,
+  notify,
+}: {
+  pid: string;
+  source: string;
+  notify: (state: string) => void;
+}) {
+  const [report, set] = useState<Reader>();
+  useEffect(() => {
+    let live = true;
+    request<Reader[]>('/api/report-library?pid=' + encodeURIComponent(pid))
+      .then((rows) => {
+        if (!live) return;
+        if (rows[0]?.pid === pid) set(rows[0]);
+        else notify('unavailable');
+      })
+      .catch(() => {
+        if (live) notify('unavailable');
+      });
+    return () => {
+      live = false;
+    };
+  }, [pid, notify]);
+  return report?.pid === pid ? (
+    <EmbeddedReader key={source} pid={pid} source={source} notify={notify}>
+      {(route) => <ReaderView report={report} route={route} />}
+    </EmbeddedReader>
+  ) : null;
 }
 
 export function ReportDesigner(props: Props) {

@@ -4938,6 +4938,7 @@ test('PO02 inherited audience and operation limits revoke old files and hide his
     } finally {
       await other.context.close();
     }
+    expect((await client.get('/api/report-library/embed?pid=' + pid)).status()).toBe(403);
     expect(await list()).toEqual([]);
     expect((await (await client.get(portalApi)).json()).data).toEqual([]);
     expect((await submit()).status()).toBe(403);
@@ -5670,4 +5671,106 @@ test.describe('Mobile reader', () => {
     await bars.getByRole('button', { name: /返回全部|All levels/ }).tap();
     await expect(bars.getByRole('button', { name: /East.*325/ })).toBeVisible();
   });
+});
+
+test('EM01 embed via session, switch record, deny undeclared inputs and clear on logout', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const first = id(),
+    second = id(),
+    doc = orderEntry(first);
+  delete doc.fill;
+  doc.parameters = [
+    { id: 'recordKey', kind: 'text', input: 'route', required: true, label: '记录' },
+  ];
+  doc.datasets[0].filters[0].value = { kind: 'param', param: 'recordKey' };
+  for (const [key, area] of [
+    [first, 'South'],
+    [second, 'North'],
+  ])
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: key,
+      e2et_order_remark: area,
+      e2et_order_amount: 24,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+      e2et_order_urgent: false,
+    });
+  const { pid } = await save(request, id(), doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const reader = await actor(
+    page,
+    browser,
+    ['model.e2et_order.read', 'e2et.order.read'],
+    'all',
+    false,
+  );
+  try {
+    const host = reader.page;
+    await host.goto('/report-designer');
+    await expect(host.getByTestId('portal-' + pid)).toBeVisible({ timeout: 30000 });
+    const mount = async (params: Record<string, string>) =>
+      host.evaluate(
+        async ({ pid, params }) => {
+          const sdk = '/report-sdk.js';
+          const { mountReport } = await import(sdk);
+          const root = document.getElementById('embed-test') ?? document.createElement('div');
+          root.id = 'embed-test';
+          root.style.cssText = 'position:fixed;inset:0;z-index:9999;background:white';
+          document.body.append(root);
+          const el = root as HTMLElement & {
+            report?: { update: (values: Record<string, string>) => void };
+          };
+          root.dataset.state = 'pending';
+          if (el.report) el.report.update(params);
+          else
+            el.report = mountReport(root, {
+              pid,
+              parameters: params,
+              onState: (state: string) => {
+                root.dataset.state = state;
+              },
+            });
+        },
+        { pid, params },
+      );
+    const root = host.locator('#embed-test'),
+      frame = root.locator('[data-report-host]');
+    const run = async (key: string, expected: string) => {
+      await mount({ recordKey: key });
+      await expect(root).toHaveAttribute('data-state', 'ready', { timeout: 35000 });
+      expect(host.url()).not.toContain(key);
+      await frame.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+      await expect(frame.getByTestId('sealed-preview')).toContainText(expected, { timeout: 20000 });
+    };
+    await run(first, 'South');
+    await run(second, 'North');
+    await expect(frame.getByTestId('sealed-preview')).not.toContainText('South');
+    await mount({ recordKey: first, tenant: '42' });
+    await expect(root).toHaveAttribute('data-state', 'unavailable', { timeout: 15000 });
+    await expect(root.locator('[data-report-host]')).toHaveCount(0);
+    await run(first, 'South');
+    const logout = await reader.context.newPage();
+    await logout.goto('/logout');
+    await logout.locator('button:has-text("确认退出"),button:has-text("Log Out")').first().click();
+    await logout.waitForURL(/\/login/);
+    await expect
+      .poll(async () =>
+        (
+          await host.request.get('/api/report-library/embed?pid=' + pid, { maxRedirects: 0 })
+        ).status(),
+      )
+      .not.toBe(200);
+    await host.bringToFront();
+    await expect(root.locator('[data-report-host]')).toHaveCount(0, { timeout: 25000 });
+  } finally {
+    await reader.context.close();
+  }
 });
