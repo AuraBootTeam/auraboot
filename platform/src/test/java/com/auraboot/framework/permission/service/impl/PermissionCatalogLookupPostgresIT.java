@@ -34,6 +34,16 @@ class PermissionCatalogLookupPostgresIT {
                     (7,100,'ordinary.read',false,'2026-01-01','{}'),
                     (8,100,'archived.read',null,'2026-01-01','{"domainModels":{"record":["read"]}}')
                     """);
+                statement.execute("""
+                    INSERT INTO ab_permission VALUES
+                    (9,100,'DOMAIN.READ',false,'2025-12-01','{"domainModels":{}}'),
+                    (10,200,'SHADOW.READ',false,'2026-03-01','{}')
+                    """);
+                statement.execute("""
+                    INSERT INTO ab_permission
+                    SELECT n,100,'ordinary.' || n,false,'2026-01-01','{}'::jsonb
+                    FROM generate_series(11,5010) AS n
+                    """);
                 try (var migration = getClass().getResourceAsStream(
                         "/db/migration/core/V20261111161500__index_resolvable_permission_code.sql")) {
                     if (migration == null) throw new IllegalStateException("Permission lookup migration is missing");
