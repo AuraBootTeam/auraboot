@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 04b8fb19ac41bbdd05efbfc23fd9148f44f581035daff14f5649abf67e58a72e
+ * Contract SHA-256: 045796db35d5f905f30ea6c33ec4ab52eafdb9bd79a65802802b6f93e45614ea
  */
 export interface paths {
     "/api/activities": {
@@ -31851,6 +31851,22 @@ export interface components {
             leaves?: components["schemas"]["Leaf"][];
             spec?: components["schemas"]["JsonNode"];
         };
+        ChartPreviewInstance: {
+            cell?: string;
+            column?: unknown[];
+            reused?: boolean;
+            row?: unknown[];
+        };
+        ChartPreviewStats: {
+            /** Format: int32 */
+            drawn?: number;
+            instances?: components["schemas"]["ChartPreviewInstance"][];
+            /** Format: int32 */
+            removed?: number;
+            /** Format: int32 */
+            reused?: number;
+            run?: string;
+        };
         ChatMessage: {
             content?: string;
             role?: string;
@@ -39470,6 +39486,7 @@ export interface components {
         PaperLayoutPlan: {
             /** Format: double */
             bottom?: number;
+            chartPreview?: components["schemas"]["ChartPreviewStats"];
             digest?: string;
             /** Format: double */
             footerHeight?: number;
