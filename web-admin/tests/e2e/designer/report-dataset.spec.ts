@@ -4314,6 +4314,27 @@ test('PP03 personal queries stay private and five lookup levels use reader scope
     const panel = user.page.getByTestId('global-panel');
     const pickers = panel.getByTestId('option-picker');
     await expect(pickers).toHaveCount(1, { timeout: 20000 });
+    const firstPage = pickers.first();
+    await expect(firstPage.getByLabel('Store19')).toBeVisible();
+    await add(self, 'BeforeFirstPage');
+    const cursor = user.page.waitForRequest(
+      (r) =>
+        r.url().endsWith('/api/report-library/options') &&
+        r.method() === 'POST' &&
+        r.postDataJSON().query.page === 1,
+    );
+    await firstPage.getByRole('button', { name: /下一页|Next/ }).click();
+    expect((await cursor).postDataJSON().query.after).toEqual({
+      label: 'Store19',
+      value: 'Store19',
+    });
+    await expect(firstPage.getByLabel('Store20')).toBeVisible();
+    await expect(firstPage.getByRole('radio')).toHaveCount(1);
+    await firstPage.getByRole('button', { name: /上一页|Previous/ }).click();
+    await expect(firstPage.getByLabel('BeforeFirstPage')).toBeVisible();
+    await firstPage.getByRole('searchbox').fill('privatechannel');
+    await expect(firstPage).toContainText(/无匹配项|No matches/);
+    await firstPage.getByRole('searchbox').fill('');
     await pickers.first().getByLabel('Store00').check();
     await pickers.first().getByLabel('Store01').check();
     for (let i = 1; i < 5; i++) {
@@ -6633,4 +6654,109 @@ test('PO04 task center limits history to authorized reports, owners and active s
     expect((await request.delete(schedule + '/' + key)).ok()).toBeTruthy();
   }
   expect(await jobs(request, 'subscriptions')).toEqual([]);
+});
+
+test('PP04 pick organization, child department and tenant member from live directories', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const user = await actor(
+    page,
+    browser,
+    [
+      'model.org_department.read',
+      'model.org_employee.read',
+      'org.hr.read',
+      'model.e2et_order.read',
+      'e2et.order.read',
+    ],
+    'all',
+    false,
+  );
+  try {
+    const code = id(),
+      member = await provisionOwnedTenantUser(page, code);
+    const create = (model: string, data: Record<string, unknown>) =>
+      post(request, '/api/dynamic/' + model + '/create', data);
+    const root = await create('org_department', {
+      org_dept_code: code,
+      org_dept_name: code + ' HQ',
+    });
+    const team = await create('org_department', {
+      org_dept_code: code + 'b',
+      org_dept_name: code + ' West',
+      org_dept_parent_id: root.pid,
+    });
+    const doc = load('charts.cellgrid');
+    const ds = doc.datasets[0];
+    delete doc.charts;
+    doc.parameters = [];
+    doc.panel = { columns: 3, rules: [], controls: [] };
+    ds.filters = [];
+    const widgets = ['organization', 'department', 'member'];
+    const fields = ['e2et_order_title', 'e2et_order_desc', 'e2et_order_remark'];
+    const ids = [root.pid, team.pid, member.userPid];
+    for (const [i, widget] of widgets.entries()) {
+      const parameter = 'pick' + i;
+      doc.parameters.push({
+        id: parameter,
+        label: widget,
+        kind: 'text',
+        input: 'user',
+        required: false,
+      });
+      doc.panel.controls.push({ parameter, widget, span: 1 });
+      ds.filters.push({
+        field: fields[i],
+        value: { kind: 'param', param: parameter },
+        missing: 'omit',
+        operator: 'eq',
+      });
+    }
+    for (const [i, amount] of [371, 81, 82, 83].entries()) {
+      await create('e2et_order', {
+        ...Object.fromEntries(fields.map((key, j) => [key, j === i - 1 ? code : ids[j]])),
+        e2et_order_amount: amount,
+        e2et_order_urgent: false,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+      });
+    }
+    const { pid } = await save(request, code, doc);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    await user.page.goto('/reports/view/' + pid);
+    const pickers = user.page.getByTestId('global-panel').getByTestId('option-picker');
+    await expect(pickers).toHaveCount(3, { timeout: 25000 });
+    for (let i = 0; i < 3; i++) {
+      const picker = pickers.nth(i);
+      await picker.getByRole('searchbox').fill(code);
+      if (i === 1) await expect(picker.getByLabel(code + ' HQ')).toHaveCount(0);
+      const choice =
+        i === 2
+          ? picker.getByRole('radio').first()
+          : picker.getByLabel(code + (i ? ' West' : ' HQ'));
+      await choice.check({ timeout: 10000 });
+      await expect(choice).toBeChecked();
+    }
+    const run = user.page.getByTestId('report-runtime');
+    await run.locator('summary').first().click();
+    const issued = user.page.waitForRequest(
+      (r) => r.url().endsWith('/api/report-runs') && r.method() === 'POST',
+    );
+    await run.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+    expect((await issued).postDataJSON().parameters).toMatchObject({
+      pick0: ids[0],
+      pick1: ids[1],
+      pick2: ids[2],
+    });
+    await expect(run.getByTestId('sealed-preview')).toContainText('371', { timeout: 15000 });
+  } finally {
+    await user.context.close();
+  }
 });

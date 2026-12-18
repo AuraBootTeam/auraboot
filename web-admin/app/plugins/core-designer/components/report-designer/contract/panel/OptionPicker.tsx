@@ -98,7 +98,7 @@ function Results({
   const t = useLabel(),
     selected = keys(values[parameter]);
   const [search, filter] = useState(''),
-    [page, go] = useState(0),
+    [trail, go] = useState<Pick<Row, 'value' | 'label'>[]>([]),
     [data, set] = useState<Options & { key: string }>(),
     [fail, error] = useState(''),
     [retry, reload] = useState(0);
@@ -108,7 +108,9 @@ function Results({
   const url = report?.publication
     ? '/api/report-library/options'
     : '/api/report-definitions/options';
-  const body = JSON.stringify({ report, query: { parameter, parents, search, page } });
+  const page = trail.length;
+  const after = directory ? undefined : trail.at(-1);
+  const body = JSON.stringify({ report, query: { parameter, parents, search, page, after } });
   useEffect(() => {
     if (!enabled || disabled) return;
     const controller = new AbortController();
@@ -148,7 +150,7 @@ function Results({
         maxLength={100}
         onChange={(e) => {
           filter(e.target.value);
-          go(0);
+          go([]);
         }}
       />
       <button type="button" className={button} onClick={() => update('')}>
@@ -206,7 +208,7 @@ function Results({
                 type="button"
                 className={button}
                 disabled={!page}
-                onClick={() => go(page - 1)}
+                onClick={() => go(trail.slice(0, -1))}
               >
                 {t('上一页', 'Previous')}
               </button>{' '}
@@ -215,7 +217,10 @@ function Results({
                 type="button"
                 className={button}
                 disabled={!current.more}
-                onClick={() => go(page + 1)}
+                onClick={() => {
+                  const last = current.rows.at(-1);
+                  if (last) go([...trail, { label: last.label, value: last.value }]);
+                }}
               >
                 {t('下一页', 'Next')}
               </button>

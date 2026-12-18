@@ -260,7 +260,10 @@ public class DatasetEngine {
         return output.result();
     }
 
-    public record Lookup(String parameter, List<String> parents, String search, int page) {}
+    public record Cursor(String label, String value) {}
+
+    public record Lookup(
+            String parameter, List<String> parents, String search, int page, Cursor after) {}
 
     public record Choice(String value, String label, String parent) {}
 
@@ -271,7 +274,7 @@ public class DatasetEngine {
         var parents = q.parents() == null ? List.<String>of() : q.parents();
         check(
                 q.page() >= 0
-                        && q.page() < 1000
+                        && q.page() < DatasetReader.ROW_CAP / OptionPage.SIZE
                         && search.length() <= 100
                         && parents.size() <= 100
                         && parents.stream().allMatch(x -> x != null && x.length() <= 512),
@@ -307,15 +310,16 @@ public class DatasetEngine {
                                     .add(param),
                             Map.of()));
         }
-        var seen = new TreeMap<String, Choice>();
         String key = spec.path("valueField").asText(),
                 label = spec.path("labelField").asText(),
                 parent = spec.path("parentField").asText(""),
                 filter = spec.path("filterField").asText("");
+        var choices = new OptionPage(q.page(), q.after(), key.equals(label) && parent.isEmpty());
+        var allowed = new HashSet<>(parents);
         var batch = batches.open(doc);
         int limit =
                 Math.min(
-                        20000,
+                        DatasetReader.ROW_CAP,
                         Math.min(
                                 doc.at("/execution/maxStored").asInt(DatasetReader.ROW_CAP),
                                 1000000 / Math.max(1, ds.path("fields").size())));
@@ -326,7 +330,7 @@ public class DatasetEngine {
                 limit,
                 row -> {
                     if (!filter.isEmpty()
-                            && !parents.contains(Objects.toString(row.get(filter), ""))) return;
+                            && !allowed.contains(Objects.toString(row.get(filter), ""))) return;
                     var id = Objects.toString(row.get(key), "").trim();
                     var name = Objects.toString(row.get(label), "").trim();
                     if (id.isEmpty()
@@ -341,17 +345,10 @@ public class DatasetEngine {
                                     parent.isEmpty()
                                             ? null
                                             : Objects.toString(row.get(parent), null));
-                    var previous = seen.putIfAbsent(id, option);
-                    check(previous == null || previous.equals(option), "LOOKUP_AMBIGUOUS");
+                    choices.accept(option);
                 });
         if (batch != null) batch.valid();
-        var rows =
-                seen.values().stream()
-                        .sorted(Comparator.comparing(Choice::label).thenComparing(Choice::value))
-                        .skip(20L * q.page())
-                        .limit(21)
-                        .toList();
-        return new Options(rows.stream().limit(20).toList(), rows.size() > 20);
+        return choices.result();
     }
 
     // One projection pass per referenced dataset, independent of the number of views.
