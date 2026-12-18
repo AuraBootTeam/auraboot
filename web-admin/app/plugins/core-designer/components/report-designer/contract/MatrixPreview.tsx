@@ -15,9 +15,9 @@ export function MatrixPreview({ doc, instances }: { doc: ReportDocument; instanc
     const [key, y, x] = id.split('#'),
       anchor = anchors.get(key);
     if (!anchor) continue;
-    const row = layout.rows[layout.rows.findIndex((r) => r.id === anchor.row) + Number(y)],
+    const gridRow = layout.rows[layout.rows.findIndex((r) => r.id === anchor.row) + Number(y)],
       col = layout.columns[layout.columns.findIndex((c) => c.id === anchor.column) + Number(x)];
-    if (row && col) cells.push({ ...anchor, id, row: row.id, column: col.id });
+    if (gridRow && col) cells.push({ ...anchor, id, row: gridRow.id, column: col.id });
   }
   const templateRows = new Map(doc.layout.rows.map((r, i) => [r.id, i + 1]));
   const templateColumns = new Map(doc.layout.columns.map((c, i) => [c.id, columnName(i)]));

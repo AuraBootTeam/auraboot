@@ -871,8 +871,8 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                 </tr>
               </thead>
               <tbody>
-                {grid.rows.map((row, r) => (
-                  <tr key={row.id} style={{ height: row.heightMm + 'mm' }}>
+                {grid.rows.map((gridRow, r) => (
+                  <tr key={gridRow.id} style={{ height: gridRow.heightMm + 'mm' }}>
                     <th
                       onClick={(e) => {
                         if (!editing) {

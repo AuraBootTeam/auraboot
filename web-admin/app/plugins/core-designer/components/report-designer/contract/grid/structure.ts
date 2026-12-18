@@ -9,7 +9,7 @@ function analytics(doc: CellGridReport): GridAnalytics {
 
 function enclosing(doc: CellGridReport, r: number) {
   const rows = doc.layout.rows;
-  const position = (id: string) => rows.findIndex((row) => row.id === id);
+  const position = (id: string) => rows.findIndex((gridRow) => gridRow.id === id);
   return (doc.layout.analytics?.bands ?? [])
     .filter((b) => position(b.firstRow) <= r && position(b.lastRow) >= r)
     .sort((a, b) => position(a.firstRow) - position(b.firstRow));
@@ -34,7 +34,7 @@ export function repeatBand(doc: CellGridReport, p: Point, last: number) {
     keepTogether: true,
   };
   a.bands.push(b);
-  const pos = (id: string) => grid.rows.findIndex((row) => row.id === id);
+  const pos = (id: string) => grid.rows.findIndex((gridRow) => gridRow.id === id);
   a.bands.sort((a, b) => pos(a.firstRow) - pos(b.firstRow));
   const stack: RepeatBand[] = [];
   for (const item of a.bands) {
