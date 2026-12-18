@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: cf7050823f520ec3208b15053f31a4de4c357cda9a85ddfb0e3676c63913bc71
+ * Contract SHA-256: f142cee2a661105d2d56bf5a6e73863525bd9186af4c82e07337b046f7f53c71
  */
 export interface paths {
     "/api/activities": {
@@ -33980,6 +33980,7 @@ export interface components {
                     [key: string]: string;
                 };
             };
+            expandable?: boolean;
             filtered?: boolean;
             groups?: components["schemas"]["DrillGroup"][];
             metricLabel?: {

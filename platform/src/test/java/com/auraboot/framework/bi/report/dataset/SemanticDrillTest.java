@@ -8,6 +8,7 @@ import com.auraboot.framework.semantic.parser.SemanticYamlParser;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
 import java.util.*;
 
 class SemanticDrillTest {
@@ -26,7 +27,7 @@ entities:
 dimensions:
   - { code: region, type: categorical, field_ref: area }
   - { code: seller, type: categorical, field_ref: user_code }
-  - { code: date, type: time, field_ref: posted, time_grains: [month] }
+  - { code: date, type: time, field_ref: posted, time_grains: [year, quarter, month, week, day] }
 measures:
   - { code: revenue, agg: SUM, expr: price }
   - { code: sellers, agg: COUNT_DISTINCT, field_ref: user_code }
@@ -39,15 +40,24 @@ metrics:
 """);
 
     private List<String> options(String field, String value, String next) {
-        return SemanticDrill.dimensions(
-                model,
-                new SemanticDrill.DrillRequest(
-                        "invoices", "0.1", "perSeller", "0.1", Map.of(field, value), next));
+        return DrillDimensions.resolve(
+                        model,
+                        new SemanticDrill.DrillRequest(
+                                "invoices", "0.1", "perSeller", "0.1", Map.of(field, value), next))
+                .available();
     }
 
     @Test
     void onlyUnboundCategoricalDimensionsCanBeExpanded() {
-        assertEquals(List.of("seller"), options("region", "East", "seller"));
+        assertEquals(
+                List.of(
+                        "seller",
+                        "date__year",
+                        "date__quarter",
+                        "date__month",
+                        "date__week",
+                        "date__day"),
+                options("region", "East", "seller"));
         assertThrows(Problem.class, () -> options("region", "East", "region"));
         assertThrows(Problem.class, () -> options("region", "East", "date"));
         assertThrows(Problem.class, () -> options("unpublished", "East", "seller"));
@@ -72,5 +82,56 @@ metrics:
                 Problem.class,
                 () -> SemanticDrill.components(model, "simple", Map.of("measure", "unknown")));
         assertThrows(Problem.class, () -> SemanticDrill.components(model, "derived", Map.of()));
+    }
+
+    @Test
+    void calendarBucketsAreAlignedAndHalfOpen() {
+        var december = LocalDate.of(2025, 12, 1);
+        assertEquals(LocalDate.of(2026, 1, 1), DrillDimensions.upperBound(december, "month"));
+        assertEquals(
+                LocalDate.of(2026, 1, 1),
+                DrillDimensions.upperBound(december.minusMonths(2), "quarter"));
+        assertEquals(
+                LocalDate.of(2024, 3, 1),
+                DrillDimensions.upperBound(LocalDate.of(2024, 2, 1), "month"));
+        assertThrows(Problem.class, () -> options("date__month", "2025-12-02", null));
+        assertThrows(Problem.class, () -> options("date__year", "2025-01-01", "date__year"));
+        assertThrows(Problem.class, () -> options("date__week", "2025-12-02", "date__day"));
+        assertThrows(Problem.class, () -> options("date__day", "2025-02-29", null));
+        assertThrows(Problem.class, () -> options("date__hour", "2025-12-01", null));
+    }
+
+    @Test
+    void intersectWeeksWithParentMonthAndRejectDisjointPeriods() {
+        var levels =
+                DrillDimensions.resolve(
+                        model,
+                        new SemanticDrill.DrillRequest(
+                                "invoices",
+                                "0.1",
+                                "perSeller",
+                                "0.1",
+                                Map.of("date__month", "2026-01-01", "date__week", "2025-12-29"),
+                                "date__day"));
+        assertEquals(List.of("region", "seller", "date__day"), levels.available());
+        assertEquals(LocalDate.of(2026, 1, 1), levels.predicates().get(0).getValue());
+        assertEquals(LocalDate.of(2026, 1, 5), levels.predicates().get(1).getValue());
+        assertEquals("2026-01-03", levels.member("2026-01-03T00:00:00"));
+        assertThrows(
+                Problem.class,
+                () ->
+                        DrillDimensions.resolve(
+                                model,
+                                new SemanticDrill.DrillRequest(
+                                        "invoices",
+                                        "0.1",
+                                        "perSeller",
+                                        "0.1",
+                                        Map.of(
+                                                "date__month",
+                                                "2026-01-01",
+                                                "date__year",
+                                                "2025-01-01"),
+                                        null)));
     }
 }

@@ -167,7 +167,7 @@ the selection through December to check the fiscal reset.
 ### Semantic exploration in the dataset designer
 
 Use **Explore metric** on a semantic source to inspect its published definition
-and choose a categorical grouping. Select a member, then group by a remaining
+and choose a published category or calendar grouping. Select a member, then group by a remaining
 dimension. A breadcrumb re-runs the parent grouping. This view is explicitly
 before joins and preparation. It does not display physical records.
 
@@ -184,3 +184,24 @@ filters and up to 16 bound dimensions. Unsupported filters disable the
 explorer. A result reaching the 1,000-group cap fails instead of showing a
 partial set. Source references are limited to simple identifiers and count
 wildcards. Arbitrary expressions are marked as calculated fields.
+
+
+### Calendar drill and field lineage
+
+A time dimension exposes only its declared year, quarter, month, week and day
+levels. For example, selecting January 2026 on `posted__month` binds
+`2026-01-01`. The server verifies the bucket start, intersects all selected
+periods on that dimension, and binds inclusive lower and exclusive upper
+limits to the governed query. A Monday-based week can begin in December.
+It still includes only January records when January is the selected parent.
+Reopening a parent recomputes both the total and its groups.
+
+Choose **Trace field lineage** in the preview of any executed preparation
+stage. The trace reads the recipe up to that stage. It shows value inputs
+separately from influences on membership, grouping and order. Branches
+share upstream nodes. The trace includes conditional formula dependencies,
+column mappings, pivot categories, generated unpivot axes, summary bases,
+join keys and allocation weights. Pass numbers are shown only when returned
+by execution. This is field-level dependency information, not a per-record
+audit. References stop at the declared model, named query, metric or pinned
+dataset boundary.

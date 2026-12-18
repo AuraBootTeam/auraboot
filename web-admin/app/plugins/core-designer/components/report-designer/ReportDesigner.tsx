@@ -6,6 +6,7 @@ import { usePanel, PanelContext, PanelFields } from './contract/panel/Panel';
 import { submitValues, type Values } from './contract/panel/engine';
 import { DatasetStudio } from './contract/DatasetStudio';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { useAuth, usePermission } from '~/contexts/AuthContext';
 import { request } from './services/reportDesignerService';
 import { ContractPanel, type Definition } from './contract/ContractPanel';
@@ -27,7 +28,12 @@ type Reader = {
   panel?: CellGridReport['panel'];
   parameters: CellGridReport['parameters'];
 };
-type Props = { reportId?: string; onSaveComplete?: (pid: string) => void; read?: boolean };
+type Props = {
+  datasets?: boolean;
+  reportId?: string;
+  onSaveComplete?: (pid: string) => void;
+  read?: boolean;
+};
 type Draft = { pid: string; title: string; version: number };
 const base = '/report-designer';
 const wrap = 'flex-1 overflow-auto bg-slate-50 px-6 py-8 text-slate-800';
@@ -128,6 +134,13 @@ export function ReportEmbed({
 export function ReportDesigner(props: Props) {
   const { user, impersonation } = useAuth();
   const manage = usePermission('report.definition.manage');
+  if (manage && !props.reportId && props.datasets) {
+    return (
+      <DatasetStudio
+        key={JSON.stringify([user?.tenantId, user?.pid ?? user?.id, !!impersonation])}
+      />
+    );
+  }
   return (
     <Workspace
       key={JSON.stringify([
@@ -179,13 +192,6 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
       live = false;
     };
   }, [id, manage, read]);
-  if (
-    manage &&
-    !id &&
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('workspace') === 'datasets'
-  )
-    return <DatasetStudio />;
   if (definition)
     return (
       <ContractPanel
@@ -265,12 +271,12 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
       <div className="mx-auto max-w-5xl space-y-6">
         <header className="flex flex-wrap items-center gap-4">
           {manage && (
-            <a
+            <Link
               className="rounded-md border bg-white px-3 py-2 text-sm text-blue-800"
-              href="/report-designer?workspace=datasets"
+              to="/report-designer?workspace=datasets"
             >
               {t('数据集设计器', 'Dataset designer')}
-            </a>
+            </Link>
           )}
           <h1 className="mr-auto text-2xl font-semibold">{t('报表目录', 'Report library')}</h1>
           <input

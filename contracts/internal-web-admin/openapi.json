@@ -27644,6 +27644,9 @@
             },
             "type": "object"
           },
+          "expandable": {
+            "type": "boolean"
+          },
           "filtered": {
             "type": "boolean"
           },

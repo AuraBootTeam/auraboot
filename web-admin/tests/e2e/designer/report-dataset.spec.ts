@@ -735,16 +735,17 @@ test('R06 semantic totals recompute AVG, distinct and ratio across unequal group
   browser,
 }) => {
   const code = id();
-  for (const [region, seller, value] of [
-    ['R1', 'A', 20],
-    ['R1', 'B', 40],
-    ['R2', 'A', 120],
+  for (const [region, seller, value, posted] of [
+    ['R1', 'A', 20, '2025-12-31'],
+    ['R1', 'B', 40, '2026-01-01'],
+    ['R2', 'A', 120, '2026-01-31'],
   ]) {
     await post(request, '/api/dynamic/e2et_order/create', {
       e2et_order_title: code,
       e2et_order_remark: region,
       e2et_order_desc: seller,
       e2et_order_amount: value,
+      e2et_order_date: posted,
       e2et_order_urgent: false,
       e2et_order_status: 'draft',
       e2et_order_type: 'normal',
@@ -759,6 +760,7 @@ semantic_model:
 entities:
   - { name: order_id, type: primary, field_ref: id }
 dimensions:
+  - { code: posted, label: { zh-CN: 入账日期, en-US: Posted }, field_ref: e2et_order_date, type: time, time_grains: [year,quarter,month,week,day] }
   - { code: region, label: { zh-CN: 区域, en-US: Region }, field_ref: e2et_order_remark, type: categorical }
   - { code: seller, label: { zh-CN: 销售员, en-US: Seller }, field_ref: e2et_order_desc, type: categorical }
   - { code: fixture, label: { zh-CN: 核算批次, en-US: Batch }, field_ref: e2et_order_title, type: categorical }
@@ -822,6 +824,18 @@ metrics:
         [code],
       );
       expect(rows.map((row) => row.region)).toEqual(['R1', 'R2', null]);
+      const weeks = await db.query(
+        `SELECT to_char(date_trunc('week', e2et_order_date), 'YYYY-MM-DD') AS monday,
+                sum(e2et_order_amount) / nullif(count(DISTINCT e2et_order_desc), 0) AS ratio
+         FROM mt_e2et_order WHERE e2et_order_title=$1
+           AND e2et_order_date >= DATE '2026-01-01' AND e2et_order_date < DATE '2026-02-01'
+         GROUP BY 1 ORDER BY 1`,
+        [code],
+      );
+      expect(weeks.rows.map((row) => [row.monday, Number(row.ratio)])).toEqual([
+        ['2025-12-29', 40],
+        ['2026-01-26', 120],
+      ]);
       for (const row of rows) {
         let actual = result.totals;
         if (row.region !== null) {
@@ -874,13 +888,36 @@ metrics:
   await explore(/· (销售员|Seller)$/);
   await expect(row('A').getByRole('cell').last()).toHaveText('20');
   await expect(row('B').getByRole('cell').last()).toHaveText('40');
-  await expect(explorer).toContainText(/没有更多可下钻|No further categorical/);
+
   await explorer.locator('summary').click();
   await expect(explorer.getByTestId('semantic-definition')).toBeVisible();
   await explorer.screenshot({ path: test.info().outputPath('semantic-drill.png') });
   await explore(/返回|Back to/);
   await expect(explorer.getByTestId('semantic-total')).toContainText('90');
   await expect(row('R2')).toBeVisible();
+  await explore(/· (入账日期 · 年|Posted · Year)$/);
+  await expect(row('2025').getByRole('cell').last()).toHaveText('20');
+  await expect(row('2026').getByRole('cell').last()).toHaveText('80');
+  await explore(/下钻 · 2026$|Drill into · 2026$/);
+  await expect(explorer.getByTestId('semantic-total')).toContainText('80');
+  await explore(/· (入账日期 · 季度|Posted · Quarter)$/);
+  await explore(/下钻 · 2026 Q1|Drill into · 2026 Q1/);
+  await explore(/· (入账日期 · 月|Posted · Month)$/);
+  await expect(row('2026-01').getByRole('cell').last()).toHaveText('80');
+  await explore(/下钻 · 2026-01$|Drill into · 2026-01$/);
+  await explore(/· (入账日期 · 周|Posted · Week)$/);
+  await expect(row('2025-12-29').getByRole('cell').last()).toHaveText('40');
+  await expect(row('2026-01-26').getByRole('cell').last()).toHaveText('120');
+  await explorer.screenshot({ path: test.info().outputPath('semantic-time.png') });
+  await explore(/下钻 · 周起始日 2025-12-29|Drill into · Week of 2025-12-29/);
+  await explore(/· (入账日期 · 日|Posted · Day)$/);
+  await expect(row('2026-01-01').getByRole('cell').last()).toHaveText('40');
+  await expect(row('2025-12-31')).toHaveCount(0);
+  await explore(/下钻 · 2026-01-01|Drill into · 2026-01-01/);
+  await explore(/· (区域|Region)$/);
+  await explore(/下钻 · R1|Drill into · R1/);
+  await explore(/· (销售员|Seller)$/);
+  await expect(explorer).toContainText(/没有更多可下钻|No further dimensions/);
   const endpoint = '/api/report-datasets/semantic/drill';
   const payload = {
     model: code,
@@ -893,6 +930,8 @@ metrics:
   for (const [change, status] of [
     [{ dimension: 'fixture' }, 422],
     [{ dimension: 'unpublished' }, 422],
+    [{ dimension: 'posted__hour' }, 422],
+    [{ filters: { fixture: code, posted__month: '2026-01-31' } }, 422],
     [{ metricVersion: 'stale' }, 409],
   ] as const) {
     const response = await request.post(endpoint, { data: { ...payload, ...change } });
@@ -2282,6 +2321,7 @@ const command = (page: Page, name: RegExp) => page.getByRole('button', { name })
 async function studio(page: Page, code: string) {
   await page.goto('/report-designer');
   await page.getByRole('link', { name: /数据集设计器|Dataset designer/ }).click({ timeout: 45000 });
+  await page.waitForURL('**/report-designer?workspace=datasets');
   await page.getByLabel(/共享编码|Shared code/).fill(code);
   await page.getByLabel(/数据集名称|Dataset name/).fill('销售核对 ' + code);
 }
@@ -2954,6 +2994,29 @@ test('DP01 prepare two model projections, inspect fused steps and publish a pivo
   await panel.getByTestId('stage-8').click();
   await expect(panel.getByTestId('stage-preview')).toContainText('online');
   await panel.screenshot({ path: test.info().outputPath('prep-flow.png') });
+  const trace = panel.getByTestId('field-trace');
+  await trace.locator('summary').click();
+  const selected = trace.getByLabel(/追溯输出字段|Trace output field/);
+  await selected.selectOption('turnover');
+  const values = trace.getByTestId('trace-values');
+  const context = trace.getByTestId('trace-context');
+  for (const text of ['web', 'shop', 'sales', 'net', 'ROUND', 'ordersa', 'ordersb'])
+    await expect(values).toContainText(text);
+  await expect(values).toContainText(/执行批次 5|Pass 5/);
+  await expect(context).toContainText(/筛选|Filter/);
+  await expect(context).toContainText(/去重|Deduplicate/);
+  await expect(context).toContainText(/转大写|Uppercase/);
+  await trace.screenshot({ path: test.info().outputPath('DP01-lineage.png') });
+  await selected.selectOption('category');
+  await expect(values).toContainText(/来自列名|From column names/);
+  await expect(values).not.toContainText('ROUND');
+  await panel.getByTestId('stage-6').click();
+  await trace.locator('summary').click();
+  await selected.selectOption('sales');
+  await expect(values).toContainText('ROUND');
+  await expect(values).not.toContainText('web');
+  await trace.locator('summary').click();
+  await panel.getByTestId('stage-8').click();
   await publishData(page, 1);
   const saved = (await (await request.get(catalogApi + '/' + code + '/1')).json()).data;
   expect(saved.steps[2].expr.kind).toBe('round');

@@ -48,6 +48,7 @@ public class SemanticDrill {
             List<DrillComponent> components,
             boolean filtered,
             List<String> available,
+            boolean expandable,
             String dimension,
             String total,
             List<DrillGroup> groups) {}
@@ -98,22 +99,12 @@ public class SemanticDrill {
                 409,
                 "METRIC_REVISION");
         var components = components(definition, declared.getType(), declared.getTypeParams());
-        var available = dimensions(definition, input);
+        var levels = DrillDimensions.resolve(definition, input);
         var requested = new MetricConfig();
         requested.setField(input.metric());
         requested.setAlias(input.metric());
         q.setMetrics(List.of(requested));
-        q.setFilters(
-                input.filters().entrySet().stream()
-                        .map(
-                                pair -> {
-                                    var f = new AggregateQueryRequest.FilterConfig();
-                                    f.setField(pair.getKey());
-                                    f.setOperator("eq");
-                                    f.setValue(pair.getValue());
-                                    return f;
-                                })
-                        .toList());
+        q.setFilters(levels.predicates());
         q.setDimensions(List.of());
         var totals = aggregates.execute(q).getRows();
         require(totals.size() == 1, 422, "INCOMPLETE_AGGREGATE");
@@ -127,7 +118,7 @@ public class SemanticDrill {
                 require(row.containsKey(input.dimension()), 422, "SEMANTIC_DIMENSION");
                 groups.add(
                         new DrillGroup(
-                                Objects.toString(row.get(input.dimension()), null),
+                                levels.member(row.get(input.dimension())),
                                 value(row, input.metric())));
             }
             groups.sort(
@@ -136,7 +127,8 @@ public class SemanticDrill {
         }
         Map<String, Map<String, String>> labels = new LinkedHashMap<>();
         for (var d : definition.getDimensions())
-            if ("categorical".equals(d.getType()) && d.getLabel() != null)
+            if (d.getLabel() != null
+                    && ("categorical".equals(d.getType()) || "time".equals(d.getType())))
                 labels.put(d.getCode(), d.getLabel());
         return new DrillResult(
                 definition.getSemanticModel().getModelRef(),
@@ -144,28 +136,11 @@ public class SemanticDrill {
                 declared.getLabel(),
                 components,
                 declared.getFilter() != null && !declared.getFilter().isBlank(),
-                available,
+                levels.available(),
+                levels.expandable(),
                 input.dimension(),
                 total,
                 groups);
-    }
-
-    static List<String> dimensions(SemanticModelDTO definition, DrillRequest input) {
-        var available = new ArrayList<String>();
-        for (var dimension : definition.getDimensions())
-            if ("categorical".equals(dimension.getType())) available.add(dimension.getCode());
-        for (var filter : input.filters().entrySet())
-            require(
-                    available.remove(filter.getKey())
-                            && filter.getValue() != null
-                            && !filter.getValue().isBlank(),
-                    422,
-                    "SEMANTIC_FILTER");
-        require(
-                input.dimension() == null || available.contains(input.dimension()),
-                422,
-                "SEMANTIC_DIMENSION");
-        return available;
     }
 
     static List<DrillComponent> components(

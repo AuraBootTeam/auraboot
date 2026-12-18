@@ -11,6 +11,7 @@ type Level = {
   components: { measure: string; aggregation: string; field?: string }[];
   filtered: boolean;
   available: string[];
+  expandable: boolean;
   dimension?: string;
   total: string | null;
   groups: { member: string | null; value: string | null }[];
@@ -82,9 +83,27 @@ function Explorer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const scope = fixedScope(dataset.filters);
+  const grains: Record<string, string> = {
+    year: t('年', 'Year'),
+    quarter: t('季度', 'Quarter'),
+    month: t('月', 'Month'),
+    week: t('周', 'Week'),
+    day: t('日', 'Day'),
+  };
   const field = (key: string) => {
-    const name = dataset.fields.find((f) => f.id === key)?.label;
-    return name && name !== key ? name : businessName(level?.dimensions?.[key], key, t);
+    const [base, grain] = key.split('__');
+    const name = dataset.fields.find((f) => f.id === base)?.label;
+    const title = name && name !== base ? name : businessName(level?.dimensions?.[base], base, t);
+    return grains[grain] ? title + ' · ' + grains[grain] : title;
+  };
+  const member = (key: string, value: string) => {
+    const grain = key.split('__')[1];
+    if (grain === 'year') return value.slice(0, 4);
+    if (grain === 'month') return value.slice(0, 7);
+    if (grain === 'quarter')
+      return value.slice(0, 4) + ' Q' + Math.ceil(Number(value.slice(5, 7)) / 3);
+    if (grain === 'week') return t('周起始日 ', 'Week of ') + value;
+    return value;
   };
   const title = label !== metric ? label : businessName(level?.metricLabel, label, t);
   async function load(next: Step[], dimension?: string) {
@@ -188,7 +207,7 @@ function Explorer({
                 className={buttonClass}
                 onClick={() => load(path.slice(0, i), s.field)}
               >
-                {t('返回', 'Back to')} {field(s.field)} · {s.value}
+                {t('返回', 'Back to')} {field(s.field)} · {member(s.field, s.value)}
               </button>
             ))}
           </div>
@@ -228,7 +247,7 @@ function Explorer({
                   <tr key={i} className="border-t">
                     <td className="text-left">
                       {g.member?.trim() &&
-                      level.available.length > 1 &&
+                      level.expandable &&
                       Object.keys(scope ?? {}).length + path.length < 16 ? (
                         <button
                           className={buttonClass}
@@ -236,10 +255,12 @@ function Explorer({
                             load([...path, { field: level.dimension!, value: g.member! }])
                           }
                         >
-                          {t('下钻', 'Drill into')} · {g.member}
+                          {t('下钻', 'Drill into')} · {member(level.dimension!, g.member)}
                         </button>
+                      ) : g.member?.trim() ? (
+                        member(level.dimension!, g.member)
                       ) : (
-                        g.member || t('空值', 'Empty')
+                        t('空值', 'Empty')
                       )}
                     </td>
                     <td>{g.value ?? '—'}</td>
@@ -251,11 +272,11 @@ function Explorer({
           {level.dimension && !level.groups.length && (
             <p>{t('当前范围无数据。', 'No data in this scope.')}</p>
           )}
-          {level.available.length <= (level.dimension ? 1 : 0) && (
+          {!level.expandable && (
             <p>
               {t(
-                '没有更多可下钻的分类维度，不提供原始明细。',
-                'No further categorical dimensions. Raw detail is unavailable.',
+                '没有更多可下钻的维度，不提供原始明细。',
+                'No further dimensions. Raw detail is unavailable.',
               )}
             </p>
           )}

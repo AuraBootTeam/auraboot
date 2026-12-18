@@ -1,3 +1,4 @@
+import { FieldTrace, useOperations } from './FieldTracePanel';
 import { Operations } from './Operations';
 import { useEffect, useRef, useState } from 'react';
 import { type Recipe, type Inspection, inspect } from './catalog';
@@ -301,6 +302,14 @@ export function PreparationPanel({ recipe, result, change, diagnostic, onEditing
             </div>
             {output ? (
               <div data-testid="stage-preview" className="space-y-2">
+                <FieldTrace
+                  key={index}
+                  recipe={recipe}
+                  index={index}
+                  fields={output.fields}
+                  stages={stages}
+                  names={names}
+                />
                 <p className="text-xs text-slate-600">
                   {output.output} {t('行', 'rows')} · {output.fields.length} {t('列', 'columns')} ·{' '}
                   {t('粒度', 'Grain')}{' '}
@@ -425,31 +434,7 @@ function StepForm({
         !recipe.summaries?.some((x) => x.dataset === d.id) &&
         !recipe.distincts?.some((x) => x.dataset === d.id),
     );
-  const agg = {
-    sum: t('求和', 'Sum'),
-    avg: t('平均', 'Average'),
-    min: t('最小', 'Min'),
-    max: t('最大', 'Max'),
-    count: t('非空数', 'Count'),
-    distinct: t('去重数', 'Distinct'),
-  };
-  const clean = {
-    trim: t('去首尾空格', 'Trim'),
-    upper: t('转大写', 'Uppercase'),
-    lower: t('转小写', 'Lowercase'),
-    replace: t('文本替换', 'Replace'),
-    fill: t('填补空值', 'Fill blanks'),
-    dropBlank: t('移除空值行', 'Drop blanks'),
-  };
-  const filter = {
-    eq: '=',
-    ne: '≠',
-    gt: '>',
-    ge: '≥',
-    lt: '<',
-    le: '≤',
-    contains: t('包含', 'Contains'),
-  };
+  const { agg, clean, filter } = useOperations();
   const options = (
     label: string,
     value: string,
