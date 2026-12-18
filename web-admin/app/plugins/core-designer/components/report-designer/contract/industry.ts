@@ -33,13 +33,24 @@ export function template(
   zh: boolean,
   grid: boolean = spec[6],
 ): ReportDocument {
+  return aggregateReport(v, r, m, zh, grid, spec[zh ? 3 : 4], spec[5]);
+}
+
+export function aggregateReport(
+  v: Revision,
+  r: Inspection,
+  m: Mapping,
+  zh: boolean,
+  grid: boolean,
+  title: string,
+  op: Industry[5],
+): ReportDocument {
   const dim = r.fields.find((f) => f.id === m.dimension && r.grain.includes(f.id));
   const metric = eligible(r).find((f) => f.id === m.metric);
   if (!dim || !metric || r.issues.length || !['PUBLISH', 'ROLLBACK'].includes(v.action))
     throw Error('TEMPLATE_BINDING');
   const ds = shared(v, r);
-  const title = spec[zh ? 3 : 4],
-    op = spec[5];
+
   const doc = blank(title, ds);
   const measure: Measure = {
     kind: 'aggregate',

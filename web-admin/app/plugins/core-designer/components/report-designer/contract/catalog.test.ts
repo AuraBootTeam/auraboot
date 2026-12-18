@@ -1,8 +1,10 @@
+import { explain, propose, matchFields } from './guidance';
 import { industries, template } from './industry';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020';
 import { it, expect, describe } from 'vitest';
 import {
+  joinOptions,
   arrange,
   connect,
   allowed,
@@ -179,4 +181,43 @@ describe('industry bindings', () => {
         ),
       ).toThrow();
     });
+});
+describe('grounded advice', () => {
+  it('checks grain and derived formulas before compiling', () => {
+    for (const prompt of [
+      '按 code 每笔均值 sales 表格',
+      'by code per row sales chart',
+      'by code avg sales grid',
+    ]) {
+      const { doc } = propose(prompt, release, output);
+      expect(validate(doc), JSON.stringify(validate.errors)).toBe(true);
+    }
+    for (const p of ['by sales avg code chart', 'by unknown sum sales grid', 'delete everything'])
+      expect(() => propose(p, release, output)).toThrow();
+    expect(() => matchFields(['code', 'sales', 'sales'], output)).toThrow();
+  });
+  it('requires enough evidence and preserves ties', () => {
+    const e = {
+      sources: [{ id: 'main', rows: 5 }],
+      digest: 'source',
+      totals: { sales: 122 },
+      groups: [1, 1, 2, 3, 115].map((sales, i) => ({ key: [i], values: { sales } })),
+    };
+    expect(explain(e, 'sales', '异常')?.rows).toEqual([{ label: '4', value: 115 }]);
+    expect(explain(e, 'sales', 'min')?.rows).toHaveLength(2);
+    expect(explain(e, 'sales', 'total')?.rows[0].value).toBe(122);
+    expect(explain(e, 'notHere', 'max')).toBeUndefined();
+    expect(explain({ ...e, groups: e.groups.slice(0, 4) }, 'sales', '异常')).toBeUndefined();
+  });
+});
+
+it('only recommends compatible non-null detail grain keys', () => {
+  const recipe = attach(base, detail, [sum], 'Proposal');
+  expect(joinOptions(recipe)).toMatchObject([{ master: 'code', detail: 'owner' }]);
+  expect(
+    joinOptions({
+      ...recipe,
+      document: { ...recipe.document, datasets: [master, { ...detail, grain: ['line'] }] },
+    }),
+  ).toHaveLength(0);
 });

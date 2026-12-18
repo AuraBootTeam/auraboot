@@ -199,3 +199,28 @@ test('R02 non-2.1 definition is rejected and professional templates follow the d
   } else await expect(action).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('distribution.png') });
 });
+
+test('AI02 review unique parent change, undo, recompile and save', async ({ page }) => {
+  const doc = fixture('budget.cellgrid');
+  await start(page, key());
+  const person = doc.layout.cells.find((c: { id: string }) => c.id === 'person');
+  person.scope.left.cell = 'person';
+  await upload(page, doc);
+  const delta = page.getByTestId('repair-diff');
+  await expect(delta.locator('del')).toHaveText('person');
+  await expect(delta.locator('ins')).toHaveText('region');
+  const apply = delta.getByRole('button', { name: /应用修复并编译|Apply fix and compile/ });
+  await apply.click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await page.getByRole('button', { name: /撤销本次修复|Undo this repair/ }).click();
+  await expect(delta).toBeVisible();
+  await expect(page.getByRole('button', { name: /保存报表|Save report/ })).toBeDisabled();
+  await apply.click();
+  await page.getByRole('button', { name: /保存报表|Save report/ }).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  person.scope.left.cell = 'region';
+  const result = (
+    await (await page.request.get('/api/report-definitions/' + page.url().split('/').pop())).json()
+  ).data;
+  expect(result.dsl).toEqual(doc);
+});

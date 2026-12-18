@@ -2215,6 +2215,11 @@ test('DS01 independent designer joins customers to orders, rejects duplicates an
     'e2et_order_title',
     code,
   );
+  const suggestions = page.getByTestId('join-guidance');
+  await suggestions.getByRole('button', { name: /推荐关联键|Suggest join keys/ }).click();
+  await suggestions.getByRole('button', { name: /e2et_cust_code.*e2et_order_remark/ }).click();
+  await expect(page.getByLabel(/明细键|Detail key/)).toHaveValue('e2et_order_remark');
+  await suggestions.getByRole('button', { name: /撤销推荐映射|Undo suggested mapping/ }).click();
   await page.getByLabel(/明细键|Detail key/).selectOption('e2et_order_remark');
   await command(page, /设置汇总|Set aggregate/).click();
   const unique = page.getByLabel(/要求一对一|One to one/);
@@ -5787,54 +5792,10 @@ for (const [domain, a, b, x, y, total, op] of industryCases)
   test(
     'TM01 ' + domain + ' install, copy, compile, seal, compare outputs and uninstall',
     async ({ page, request }) => {
-      const code = id();
-      for (const [name, amount] of [
+      const { code, market, open } = await industryData(page, request, [
         [a, x],
         [b, y],
-      ])
-        await post(request, '/api/dynamic/e2et_order/create', {
-          e2et_order_title: code,
-          e2et_order_remark: name,
-          e2et_order_amount: amount,
-          e2et_order_status: 'draft',
-          e2et_order_type: 'normal',
-          e2et_order_urgent: false,
-        });
-      const document = block(
-        { kind: 'model', modelCode: 'e2et_order' },
-        'e2et_order_remark',
-        'e2et_order_amount',
-      );
-      document.datasets[0].fields.push({
-        id: 'e2et_order_title',
-        label: 'Key',
-        type: 'string',
-        nullable: false,
-      });
-      document.datasets[0].filters = [
-        {
-          field: 'e2et_order_title',
-          operator: 'eq',
-          value: { kind: 'literal', value: code },
-          missing: 'reject',
-        },
-      ];
-      await post(request, catalogApi, {
-        code,
-        expected: 0,
-        action: 'PUBLISH',
-        recipe: { document, joins: [] },
-      });
-      const open = async () => {
-        await page.goto('/report-designer');
-        await command(page, /导入报表模板|Import report template/).click({ timeout: 30000 });
-        await page.getByLabel(/报表编码|Report code/).fill(id());
-        await command(page, /引用共享数据集|Use shared dataset/).click();
-        await page.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
-        await command(page, /行业模板市场|Industry templates/).click();
-      };
-      await open();
-      const market = page.getByTestId('industry-market');
+      ]);
       await market.getByTestId('industry-' + domain).click();
       await expect(market).toContainText(a);
       await market.getByRole('button', { name: /安装到个人模板|Install for me/ }).click();
@@ -5898,3 +5859,115 @@ for (const [domain, a, b, x, y, total, op] of industryCases)
       expect((await request.get('/api/report-definitions/' + pid)).ok()).toBeTruthy();
     },
   );
+
+async function industryData(page: Page, request: APIRequestContext, facts: [string, number][]) {
+  const code = id();
+  for (const [name, amount] of facts)
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: name,
+      e2et_order_amount: amount,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+      e2et_order_urgent: false,
+    });
+  const document = block(
+    { kind: 'model', modelCode: 'e2et_order' },
+    'e2et_order_remark',
+    'e2et_order_amount',
+  );
+  document.datasets[0].fields.push({
+    id: 'e2et_order_title',
+    label: 'Key',
+    type: 'string',
+    nullable: false,
+  });
+  document.datasets[0].filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+  ];
+  await post(request, catalogApi, {
+    code,
+    expected: 0,
+    action: 'PUBLISH',
+    recipe: { document, joins: [] },
+  });
+  const open = async () => {
+    await page.goto('/report-designer');
+    await command(page, /导入报表模板|Import report template/).click({ timeout: 30000 });
+    await page.getByLabel(/报表编码|Report code/).fill(id());
+    await command(page, /引用共享数据集|Use shared dataset/).click();
+    await page.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
+    await command(page, /行业模板市场|Industry templates/).click();
+  };
+  await open();
+  const market = page.getByTestId('industry-market');
+  return { code, market, open };
+}
+
+test('AI01 match sheet headers, reject unknown fields, confirm a trial and trace an outlier', async ({
+  page,
+  request,
+}) => {
+  const { market, code } = await industryData(page, request, [
+    ['High', 115],
+    ['East', 1],
+    ['North', 1],
+    ['West', 2],
+    ['South', 3],
+  ]);
+  const guide = market.getByTestId('report-guide');
+  const prompt = guide.getByLabel(/分析需求|Analysis request/);
+  await prompt.fill('按 不存在的列 汇总 错误 图表');
+  const suggest = guide.getByRole('button', { name: /生成建议并试算|Suggest and run trial/ });
+  await suggest.click();
+  await expect(guide.getByRole('alert')).toBeVisible();
+  const xlsx = await import('xlsx'),
+    book = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(
+    book,
+    xlsx.utils.aoa_to_sheet([
+      ['业务月报'],
+      ['e2et_order_remark', 'e2et_order_amount'],
+      ['fake', 999999],
+    ]),
+    'data',
+  );
+  await guide.locator('input[type=file]').setInputFiles({
+    name: 'trial.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: xlsx.write(book, { type: 'buffer', bookType: 'xlsx', compression: true }),
+  });
+  await expect(prompt).toHaveValue(/e2et_order_remark.*e2et_order_amount/);
+  await suggest.click();
+  const answer = guide.getByTestId('answer');
+  await expect(answer).toContainText('High · 115');
+  await guide.getByLabel(/问数|Ask/).fill('异常');
+  await expect(answer).toContainText('High · 115');
+  await expect(answer).not.toContainText('999999');
+  await guide.getByLabel(/问数|Ask/).fill('原因');
+  await expect(answer).toContainText(/证据不足|Insufficient/);
+  await guide.getByRole('button', { name: /放弃建议|Discard suggestion/ }).click();
+  await expect(guide.getByTestId('advice')).toHaveCount(0);
+  await prompt.fill('按 e2et_order_remark 每笔均值 e2et_order_amount 表格');
+  await suggest.click();
+  await expect(guide.getByTestId('advice')).toContainText('SUM / COUNT(*)');
+  await guide.getByLabel(/问数|Ask/).fill('合计');
+  await expect(answer).toContainText('24.4');
+  await guide.getByRole('button', { name: /确认使用草稿|Use this draft/ }).click();
+  await command(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await command(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 15000 });
+  const pid = page.url().split('/').pop()!;
+  const saved = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+  expect(saved.datasets[0].source.code).toBe(code);
+  expect(saved.measures.at(-1).kind).toBe('derived');
+  await page.reload();
+  await sealBlock(page);
+  await expect(page.getByTestId('sealed-preview')).toContainText('24.4');
+});

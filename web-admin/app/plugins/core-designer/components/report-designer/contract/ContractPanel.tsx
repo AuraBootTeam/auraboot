@@ -1,3 +1,4 @@
+import { parentRepair } from './repair';
 import { Workbench, useRecovery } from './Workbench';
 import { Coordinates } from './grid/coordinates';
 import { SharedPicker } from './SharedPicker';
@@ -56,6 +57,41 @@ export function ContractPanel({
   const [code, setCode] = useState(initial.code || '');
   const [doc, setDoc] = useState(initial.dsl);
   const [plan, setPlan] = useState<Preview>();
+  const [fix, offer] = useState<ReturnType<typeof parentRepair>>();
+  const [undoFix, remember] = useState<{
+    doc?: ReportDocument;
+    plan: Preview;
+    fix: NonNullable<typeof fix>;
+    saved: boolean;
+  }>();
+  async function applyRepair() {
+    if (!fix || !plan || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const verified = await request<Preview>(api + '/compile?code=' + encodeURIComponent(code), {
+        method: 'POST',
+        body: JSON.stringify(fix.updated),
+      });
+      if (verified.diagnostic) throw Error();
+      remember({ doc, plan, fix, saved });
+      setDoc(fix.updated);
+      remount((g) => g + 1);
+      setSaved(false);
+      setPlan(verified);
+      setSelected(fix.id);
+      offer(undefined);
+    } catch {
+      setError(
+        text({
+          zh: '修复候选未通过编译，已保留原稿。',
+          en: 'Candidate failed compilation. Original kept.',
+        }),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -76,6 +112,8 @@ export function ContractPanel({
   const [elapsed, duration] = useState(0);
 
   function edit(next: ReportDocument) {
+    remember(undefined);
+    offer(undefined);
     if (!doc && next.layout.kind === 'cellGrid') {
       requestAnimationFrame(() =>
         document
@@ -98,6 +136,8 @@ export function ContractPanel({
   const source = items.find((i) => i.id === selected);
 
   async function compile(file?: File) {
+    remember(undefined);
+    offer(undefined);
     setBusy(true);
     setError('');
     setPlan(undefined);
@@ -110,6 +150,8 @@ export function ContractPanel({
         body: JSON.stringify(input),
       });
       const candidate = 'dsl' in input ? input.dsl : input;
+      if (result.diagnostic)
+        offer(parentRepair(candidate, result.sourceId, result.diagnostic.code));
       if (file && !result.diagnostic) {
         setDoc(candidate);
         remount((g) => g + 1);
@@ -140,6 +182,7 @@ export function ContractPanel({
         doc,
         initial.pid ? { pid: initial.pid, revision: revision! } : { code },
       );
+      remember(undefined);
       setRevision(result.version);
       if (!recover.entry) recover.clear();
       setSaved(true);
@@ -292,6 +335,8 @@ export function ContractPanel({
                 disabled={busy || !!initial.pid}
                 value={code}
                 onChange={(e) => {
+                  remember(undefined);
+                  offer(undefined);
                   setCode(e.target.value.trim());
                   setPlan(undefined);
                 }}
@@ -346,6 +391,52 @@ export function ContractPanel({
           <p role="alert" className="text-red-700">
             {error}
           </p>
+        )}
+        {fix && manage && (
+          <section
+            data-testid="repair-diff"
+            className="space-y-2 rounded-lg border bg-amber-50 p-4"
+          >
+            <h3>
+              {text({
+                zh: '找到唯一满足方向和位置约束的父格',
+                en: 'One parent matches direction and placement',
+              })}
+            </h3>
+            <p>
+              {fix.id} ·{' '}
+              {fix.side === 'left'
+                ? text({ zh: '左父格', en: 'Left parent' })
+                : text({ zh: '上父格', en: 'Top parent' })}{' '}
+              · <del>{fix.from}</del> → <ins>{fix.to}</ins>
+            </p>
+            <button
+              className="rounded border bg-white p-2"
+              disabled={busy || editing}
+              onClick={() => void applyRepair()}
+            >
+              {text({ zh: '应用修复并编译', en: 'Apply fix and compile' })}
+            </button>
+            <button className="ml-3 p-2" disabled={busy} onClick={() => offer(undefined)}>
+              {text({ zh: '忽略建议', en: 'Ignore suggestion' })}
+            </button>
+          </section>
+        )}
+        {undoFix && manage && (
+          <button
+            className="rounded border p-2"
+            disabled={busy || editing}
+            onClick={() => {
+              setDoc(undoFix.doc);
+              setPlan(undoFix.plan);
+              offer(undoFix.fix);
+              setSaved(undoFix.saved);
+              remount((g) => g + 1);
+              remember(undefined);
+            }}
+          >
+            {text({ zh: '撤销本次修复', en: 'Undo this repair' })}
+          </button>
         )}
         {plan?.diagnostic && (
           <div role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">

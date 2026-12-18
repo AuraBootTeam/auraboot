@@ -3,7 +3,15 @@ import { useRef, useState } from 'react';
 import { useMetaModels } from '~/shared/designer/datasource/useMetaModels';
 import { buttonClass as btn, inputClass as input, useLabel } from './grid/GridSetup';
 import { uid } from './grid/commands';
-import { arrange, connect, parentOf, type Recipe, type Inspection, type Point } from './catalog';
+import {
+  joinOptions,
+  arrange,
+  connect,
+  parentOf,
+  type Recipe,
+  type Inspection,
+  type Point,
+} from './catalog';
 
 type Props = {
   recipe?: Recipe;
@@ -25,6 +33,8 @@ export function ModelCanvas({ recipe: r, change, result, pick, enabled }: Props)
   const viewport = useRef<HTMLDivElement>(null);
   const [offsets, scroll] = useState<Record<string, number>>({});
   const [zoom, scale] = useState(1);
+  const [advice, suggest] = useState<Recipe>();
+  const [last, record] = useState<{ before: Recipe; after: Recipe }>();
   const [focus, select] = useState('');
   const [start, arm] = useState<{ id: string; key: string }>();
   const drag = useRef<Drag | undefined>(undefined);
@@ -342,6 +352,62 @@ export function ModelCanvas({ recipe: r, change, result, pick, enabled }: Props)
           </div>
         </div>
       </div>
+      {r && r.joins.length > 0 && (
+        <div className="space-y-2 border-t p-2 text-sm" data-testid="join-guidance">
+          <button
+            className={btn}
+            type="button"
+            onClick={() => suggest(advice === r ? undefined : r)}
+          >
+            {advice === r
+              ? t('放弃关联建议', 'Dismiss mappings')
+              : t('推荐关联键', 'Suggest join keys')}
+          </button>
+          {last && last.after === r && (
+            <button
+              type="button"
+              className={btn}
+              onClick={() => {
+                change(last.before);
+                record(undefined);
+              }}
+            >
+              {t('撤销推荐映射', 'Undo suggested mapping')}
+            </button>
+          )}
+          {advice === r && (
+            <>
+              <p>
+                {t(
+                  '仅列主表单一粒度键与明细粒度中的同类型非空字段。应用后请预检匹配率和基数。',
+                  'Single parent key, compatible non-null detail grain fields. Check matches and cardinality after applying.',
+                )}
+              </p>
+              {!joinOptions(r).length && (
+                <p>{t('无可用建议，请手动配置。', 'No candidate. Configure manually.')}</p>
+              )}
+              {joinOptions(r).map((o) => (
+                <button
+                  className={btn}
+                  key={o.child + '.' + o.detail}
+                  type="button"
+                  onClick={() => {
+                    const next = connect(r, o.parent, o.child, o.master, o.detail);
+                    if (next) {
+                      record({ before: r, after: next });
+                      change(next);
+                      suggest(undefined);
+                    }
+                  }}
+                >
+                  {o.parent}.{o.master} → {o.child}.{o.detail} · {o.type}{' '}
+                  {o.exact && t('同名', 'matching name')}
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      )}
       <div className="border-t p-2 text-xs text-slate-600">
         {message ? (
           <span role="alert" className="text-red-700">

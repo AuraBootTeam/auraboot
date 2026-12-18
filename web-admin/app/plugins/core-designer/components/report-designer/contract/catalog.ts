@@ -283,3 +283,32 @@ export function arrange(r: Recipe) {
   }
   return positions;
 }
+
+// Recommend only on a single parent key. Composite mappings remain explicit.
+export function joinOptions(r: Recipe) {
+  return r.joins
+    .flatMap((j) => {
+      const parent = parentOf(r, j),
+        child = r.document.datasets.find((d) => d.id === j.dataset);
+      if (
+        !child ||
+        parent.grain.length !== 1 ||
+        j.keys.length > 1 ||
+        !allowed(r, parent.id, j.dataset)
+      )
+        return [];
+      const master = parent.fields.find((f) => f.id === parent.grain[0]);
+      if (!master || master.nullable) return [];
+      return child.fields
+        .filter((f) => child.grain.includes(f.id) && !f.nullable && f.type === master.type)
+        .map((f) => ({
+          parent: parent.id,
+          child: child.id,
+          master: master.id,
+          detail: f.id,
+          type: f.type,
+          exact: f.id === master.id || f.label === master.label,
+        }));
+    })
+    .sort((a, b) => Number(b.exact) - Number(a.exact));
+}

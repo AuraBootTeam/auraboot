@@ -1,3 +1,4 @@
+import { Guide } from './Guide';
 import { useState } from 'react';
 import { userPreferenceService } from '~/shared/services/userPreferenceService';
 import { request } from '../services/reportDesignerService';
@@ -74,6 +75,7 @@ export function TemplateMarket({
       {message && <p role="alert">{message}</p>}
       {source && (
         <div className="space-y-4 rounded-xl border bg-white p-4">
+          <Guide entry={entry} source={source} create={create} />
           <nav className="flex flex-wrap gap-2">
             {industries.map((i) => (
               <button
