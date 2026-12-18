@@ -383,6 +383,7 @@ public class DatasetEngine {
                         doc.at("/execution/maxStored").asInt(DatasetReader.ROW_CAP));
         long cells = 1000000;
 
+        var bindings = ChartProjection.bindings(plan);
         var outputs = new HashMap<String, ChartProjection.Chart>();
         for (var step : plan.steps()) {
             if (step.op() != ReportCompiler.Op.READ) continue;
@@ -405,7 +406,7 @@ public class DatasetEngine {
             remaining -= Math.toIntExact(proof.scanned());
             cells -= width * proof.scanned();
             for (var chart : list) {
-                var result = chart.result();
+                var result = chart.result(bindings);
                 outputs.put(result.spec().path("id").asText(), result);
             }
         }

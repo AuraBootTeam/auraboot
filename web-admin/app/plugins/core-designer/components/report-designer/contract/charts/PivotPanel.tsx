@@ -49,6 +49,15 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
   const label = (x: Key) => (x === null ? t('空值', 'Null') : x === '' ? t('空文本', 'Empty') : x);
   const caption = (keys: Key[]) => keys.map(label).join(' / ') || t('全部', 'All');
   const change = (next: View) => {
+    if (next.source === chart.spec.id && !accepts(chart, next, charts)) {
+      feedback(
+        t(
+          '该维度无法关联，请先移除跨表指标。',
+          'Remove cross-dataset metrics before using this dimension.',
+        ),
+      );
+      return;
+    }
     rowPage(0);
     colPage(0);
     set(next);
@@ -69,7 +78,7 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
     count: t('有效计数', 'Non-null count'),
   };
   const extras = v.comparisons ?? [];
-  const peers = charts.filter((c) => aligned(chart, c));
+  const peers = charts.filter((c) => aligned(chart, c, v));
   const title = (metric: Comparison) => {
     if (metric.kind === 'distinct')
       return chart.labels[metric.dim] + ' · ' + t('去重计数', 'Distinct count');
@@ -94,8 +103,8 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
     else
       feedback(
         t(
-          '请选择同一数据集中包含全部主维度的不同指标，最多添加七项。',
-          'Choose a different metric from the same dataset with all primary dimensions. Add up to seven.',
+          '请选择可按维度或完整关联键对齐的不同指标，最多添加七项。',
+          'Choose a different metric with matching dimensions or complete relation keys. Add up to seven.',
         ),
       );
   };
@@ -310,10 +319,17 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
         )}
         <p className="text-xs text-slate-600">
           {t(
-            '可对比同一数据集中包含全部主维度的指标。去重忽略空值，比值按各级汇总重算，分母为零显示 —。',
-            'Compare metrics from the same dataset with all primary dimensions. Distinct counts ignore nulls. Ratios use each subtotal and show — for zero divisors.',
+            '跨表仅按完整关联键对齐，以主指标为准，缺失显示 —。去重忽略空值，比值按各级汇总重算，分母为零显示 —。',
+            'Cross-dataset comparisons use complete keys in the primary scope. Missing values show —. Distinct counts ignore nulls. Ratios use each subtotal and show — for zero divisors.',
           )}
         </p>
+        {Array.from(matrix.coverage, ([id, c]) => (
+          <p key={id} data-testid="pivot-coverage">
+            {peers.find((x) => x.spec.id === id)?.spec.title} ·{' '}
+            {t('主表未匹配键', 'Unmatched primary keys')} {c.missing}/{c.total} ·{' '}
+            {t('已排除对比表独有键', 'Excluded peer-only keys')} {c.excluded}
+          </p>
+        ))}
       </div>
       <div className="flex flex-wrap gap-2">
         {chart.labels.map((d, i) => (

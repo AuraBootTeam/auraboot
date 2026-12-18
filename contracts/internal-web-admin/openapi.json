@@ -21525,6 +21525,13 @@
             },
             "type": "array"
           },
+          "pivotKeys": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "spec": {
             "$ref": "#/components/schemas/JsonNode"
           }
