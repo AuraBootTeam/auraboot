@@ -460,6 +460,15 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
                                     == 1,
                             409,
                             "FENCED");
+                    if (l.subscription())
+                        db.update(
+                                """
+insert into ab_report_dispatch(tenant_id,job_id,channel)
+select j.tenant_id,j.id,s.channel from ab_report_job j join ab_report_subscription s on s.tenant_id=j.tenant_id and s.id=j.subscription_id
+where j.tenant_id=? and j.id=? and s.channel<>'INBOX' on conflict do nothing
+""",
+                                l.job().tenant(),
+                                l.job().id());
                     finish(l, "SUCCEEDED");
                 });
     }

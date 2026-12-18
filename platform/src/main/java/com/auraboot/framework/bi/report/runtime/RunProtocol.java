@@ -30,7 +30,9 @@ public final class RunProtocol {
             boolean weekdaysOnly,
             List<LocalDate> holidays,
             UUID upstream,
-            boolean catchUp) {}
+            boolean catchUp,
+            String channel,
+            String department) {}
 
     public record Envelope(
             MetaContext.Snapshot actor,
@@ -80,7 +82,9 @@ public final class RunProtocol {
             List<String> holidays,
             UUID upstream,
             boolean catchUp,
-            boolean waiting) {}
+            boolean waiting,
+            String channel,
+            String department) {}
 
     public record File(String format, byte[] bytes) {}
 

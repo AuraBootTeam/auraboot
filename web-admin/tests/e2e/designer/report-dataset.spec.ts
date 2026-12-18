@@ -1752,11 +1752,20 @@ test('RT06 independent subscription inboxes enforce row scope and replay once pe
       e2et_order_date: '2026-10-01',
     });
     const { pid, version } = await save(request, id(), doc);
+    const dispatch = process.env.REPORT_DELIVERY_TEST === '1';
+    if (dispatch)
+      await post(request, '/api/report-publications/' + pid, {
+        action: 'PUBLISH',
+        expected: 0,
+        revision: version,
+        role: '*',
+      });
     const headers = { 'Idempotency-Key': id() };
     const data = {
       input: {
         pid,
         revision: version,
+        publication: dispatch ? 1 : undefined,
         parameters: {},
         options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
       },
@@ -1766,8 +1775,12 @@ test('RT06 independent subscription inboxes enforce row scope and replay once pe
     };
     const path = '/api/report-schedules/runtime';
     const deliver = async (client: APIRequestContext) => {
+      const channel = client === self ? 'WECOM' : 'EMAIL';
       const register = async () => {
-        const response = await client.post(path, { headers, data });
+        const response = await client.post(path, {
+          headers,
+          data: dispatch ? { ...data, channel } : data,
+        });
         expect(response.ok(), (await response.text()).slice(0, 230)).toBeTruthy();
         return (await response.json()).data;
       };
@@ -1790,10 +1803,28 @@ test('RT06 independent subscription inboxes enforce row scope and replay once pe
         input: await response.body(),
         encoding: 'utf8',
       });
+      if (dispatch) {
+        const check = async () =>
+          (await (await client.get(path + '/delivery?pid=' + pid)).json()).data.entries;
+        await expect
+          .poll(async () => (await check())[0]?.state, { timeout: 20000 })
+          .toBe('ACCEPTED');
+        expect(await check()).toEqual([
+          expect.objectContaining({ channel, job_id: list[0].jobId, attempts: 2 }),
+        ]);
+      }
       return { url, text };
     };
     const mine = await deliver(self);
     const all = await deliver(request);
+    if (dispatch) {
+      await seller.page.goto('/reports/view/' + pid + '?jobs=1');
+      await expect(seller.page.getByTestId('dispatch-status')).toContainText(
+        /网关已接收|Gateway accepted/,
+        { timeout: 20000 },
+      );
+      await expect(seller.page.getByLabel(/到达提醒|Delivery notice/)).toBeVisible();
+    }
     expect(mine.text).toContain('328');
     expect(mine.text).not.toContain('P5');
     expect(all.text).toContain('318');

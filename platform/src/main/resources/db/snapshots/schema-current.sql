@@ -16508,6 +16508,22 @@ CREATE TABLE public.ab_report_directory_event (
 
 
 --
+-- Name: ab_report_dispatch; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_dispatch (
+    tenant_id bigint NOT NULL,
+    job_id uuid NOT NULL,
+    channel character varying(10) NOT NULL,
+    state character varying(12) DEFAULT 'QUEUED'::character varying NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    next_at timestamp with time zone DEFAULT now() NOT NULL,
+    accepted_at timestamp with time zone,
+    CONSTRAINT ab_report_dispatch_state_check CHECK (((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'SENDING'::character varying, 'ACCEPTED'::character varying, 'RETRY'::character varying, 'DENIED'::character varying, 'FAILED'::character varying])::text[])))
+);
+
+
+--
 -- Name: ab_report_entry; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -16831,6 +16847,9 @@ CREATE TABLE public.ab_report_subscription (
     holidays jsonb DEFAULT '[]'::jsonb NOT NULL,
     upstream uuid,
     catch_up boolean DEFAULT false NOT NULL,
+    channel character varying(10) DEFAULT 'INBOX'::character varying NOT NULL,
+    department character varying(26),
+    CONSTRAINT ab_report_subscription_channel_check CHECK (((channel)::text = ANY ((ARRAY['INBOX'::character varying, 'EMAIL'::character varying, 'WECOM'::character varying])::text[]))),
     CONSTRAINT ab_report_subscription_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying])::text[]))),
     CONSTRAINT ab_report_upstream_other CHECK ((upstream IS DISTINCT FROM id))
 );
@@ -24913,6 +24932,14 @@ ALTER TABLE ONLY public.ab_report_directory
 
 
 --
+-- Name: ab_report_dispatch ab_report_dispatch_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_dispatch
+    ADD CONSTRAINT ab_report_dispatch_pkey PRIMARY KEY (tenant_id, job_id);
+
+
+--
 -- Name: ab_report_entry_event ab_report_entry_event_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -26879,6 +26906,13 @@ CREATE INDEX ab_report_dependencies ON public.ab_report_subscription USING btree
 --
 
 CREATE INDEX ab_report_directory_audit ON public.ab_report_directory_event USING btree (tenant_id, env_id, created_at DESC);
+
+
+--
+-- Name: ab_report_dispatch_ready; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_dispatch_ready ON public.ab_report_dispatch USING btree (next_at) WHERE ((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'SENDING'::character varying, 'RETRY'::character varying])::text[]));
 
 
 --
@@ -34158,6 +34192,14 @@ ALTER TABLE ONLY public.ab_reconciliation_run
 
 ALTER TABLE ONLY public.ab_report_attempt
     ADD CONSTRAINT ab_report_attempt_tenant_id_job_id_fkey FOREIGN KEY (tenant_id, job_id) REFERENCES public.ab_report_job(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: ab_report_dispatch ab_report_dispatch_tenant_id_job_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_dispatch
+    ADD CONSTRAINT ab_report_dispatch_tenant_id_job_id_fkey FOREIGN KEY (tenant_id, job_id) REFERENCES public.ab_report_job(tenant_id, id) ON DELETE CASCADE;
 
 
 --

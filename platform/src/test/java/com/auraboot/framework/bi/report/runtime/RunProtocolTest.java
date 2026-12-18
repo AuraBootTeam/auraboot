@@ -33,6 +33,15 @@ class RunProtocolTest {
     }
 
     @Test
+    void deliveryRequiresExplicitTrustedTransport() {
+        assertFalse(ReportDispatch.enabled("", ""));
+        assertFalse(ReportDispatch.enabled("http://internal.invalid/send", "enabled"));
+        assertFalse(ReportDispatch.enabled("https://notify.invalid", ""));
+        assertTrue(ReportDispatch.enabled("https://notify.invalid/send", "enabled"));
+        assertTrue(ReportDispatch.enabled("http://127.0.0.1:8181/isolated", ""));
+    }
+
+    @Test
     void utcTriggerUsesBusinessZoneAndSkipsSpringGap() {
         var now = Instant.parse("2026-12-17T00:00:00Z");
         assertEquals(now.plusSeconds(86400), next("0 0 8 * * *", "Asia/Shanghai", now));

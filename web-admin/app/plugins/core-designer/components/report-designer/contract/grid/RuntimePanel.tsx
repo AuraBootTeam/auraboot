@@ -27,7 +27,14 @@ type Task = {
   deliveredAt?: string;
   error?: string;
 };
+type Delivery = {
+  available: boolean;
+  departments: string[];
+  entries: { channel: string; job_id: string; state: string; attempts: number }[];
+};
 type Schedule = {
+  channel: string;
+  department?: string;
   weekdaysOnly: boolean;
   holidays: string[];
   upstream?: string;
@@ -74,6 +81,9 @@ export function RuntimePanel<Plan>({
   const subscribe =
     usePermission('report.schedule.manage') && exportable && permissions?.schedule !== false;
   const rotation = useState({ index: 0, paused: false });
+  const [delivery, details] = useState<Delivery>(),
+    [channel, sendVia] = useState('INBOX'),
+    [department, assign] = useState('');
   const [open, toggle] = useState(!!openJobs);
   const [audit, inspect] = useState<{ id: string; list: Attempt[] }>();
   const [jobs, setJobs] = useState<Task[]>([]);
@@ -108,17 +118,21 @@ export function RuntimePanel<Plan>({
   );
   const refresh = useCallback(async () => {
     const n = ++serial.current;
-    const [list, saved] = await Promise.all([
+    const [list, saved, notices] = await Promise.all([
       request<Task[]>(api + suffix),
       subscribe ? request<Schedule[]>(schedules + suffix) : Promise.resolve([]),
+      subscribe && input.publication
+        ? request<Delivery>(schedules + '/delivery' + suffix).catch(() => undefined)
+        : Promise.resolve(undefined),
     ]);
     if (n !== serial.current) return;
     setJobs(list);
     setPlans(saved);
+    details(notices);
     show((old) =>
       old && list.some((j) => j.jobId === old.job.jobId && available(j)) ? old : undefined,
     );
-  }, [suffix, subscribe]);
+  }, [suffix, subscribe, input.publication]);
   useEffect(() => {
     if (!open) return;
     const invalidate = () => {
@@ -135,6 +149,7 @@ export function RuntimePanel<Plan>({
           show(undefined);
           setJobs([]);
           setPlans([]);
+          details(undefined);
         }
       }
       if (live) timer = setTimeout(poll, 2500);
@@ -293,6 +308,43 @@ export function RuntimePanel<Plan>({
                 {t('订阅到我的收件箱', 'My subscription inbox')}
               </h4>
               <div className="my-2 flex flex-wrap items-center gap-2">
+                {delivery?.available && (
+                  <>
+                    <label>
+                      {t('到达提醒', 'Delivery notice')}{' '}
+                      <select
+                        className={inputClass}
+                        value={channel}
+                        onChange={(e) => sendVia(e.target.value)}
+                      >
+                        <option value="INBOX">{t('仅站内', 'Inbox only')}</option>
+                        <option value="EMAIL">{t('邮件', 'Email')}</option>
+                        <option value="WECOM">{t('企业微信', 'WeCom')}</option>
+                      </select>
+                    </label>
+                    {channel !== 'INBOX' && (
+                      <span>
+                        {t(
+                          '仅发送登录入口，按当前账号授权读取',
+                          'Authenticated link only, using your data permissions',
+                        )}
+                      </span>
+                    )}
+                    {delivery.departments.length > 0 && (
+                      <select
+                        aria-label={t('限定所属部门', 'Require department')}
+                        className={inputClass}
+                        value={department}
+                        onChange={(e) => assign(e.target.value)}
+                      >
+                        <option value="">{t('不限部门', 'Any department')}</option>
+                        {delivery.departments.map((d) => (
+                          <option key={d}>{d}</option>
+                        ))}
+                      </select>
+                    )}
+                  </>
+                )}
                 <select
                   aria-label={t('订阅频率', 'Frequency')}
                   className={inputClass}
@@ -379,6 +431,8 @@ export function RuntimePanel<Plan>({
                         input,
                         format,
                         zone,
+                        channel: delivery?.available ? channel : 'INBOX',
+                        department: department || undefined,
                         upstream: upstream || undefined,
                         ...(once
                           ? { firstAt: new Date().toISOString() }
@@ -395,6 +449,20 @@ export function RuntimePanel<Plan>({
                   {t('创建订阅', 'Subscribe')}
                 </button>
               </div>
+              {delivery?.entries.slice(0, 10).map((d) => (
+                <p key={d.job_id} data-testid="dispatch-status" className="py-1 text-sm">
+                  {d.channel === 'EMAIL' ? t('邮件', 'Email') : t('企业微信', 'WeCom')} ·{' '}
+                  {d.job_id.slice(0, 8)} ·{' '}
+                  {d.state === 'ACCEPTED'
+                    ? t('网关已接收', 'Gateway accepted')
+                    : d.state === 'FAILED'
+                      ? t('投递失败', 'Failed')
+                      : d.state === 'DENIED'
+                        ? t('授权失效', 'Denied')
+                        : t('待投递', 'Pending')}{' '}
+                  · {t('尝试', 'Attempts')} {d.attempts}
+                </p>
+              ))}
               {plans
                 .filter((s) => s.nextAt)
                 .map((s) => (

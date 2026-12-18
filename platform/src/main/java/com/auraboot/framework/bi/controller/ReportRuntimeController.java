@@ -21,6 +21,16 @@ import java.util.*;
 public class ReportRuntimeController {
     private final RunAnalysis analysis;
     private final RunLedger ledger;
+    private final ReportDispatch dispatch;
+
+    @GetMapping("/api/report-schedules/runtime/delivery")
+    @RequirePermission(REPORT_SCHEDULE_MANAGE)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> channels(@RequestParam String pid) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(dispatch.options(pid)));
+    }
+
     private final ReportReview reviews;
 
     @GetMapping("/api/report-reviews/{pid}")
@@ -189,6 +199,7 @@ public class ReportRuntimeController {
     @RequirePermission(REPORT_SCHEDULE_MANAGE)
     public ApiResponse<UUID> schedule(
             @RequestBody Schedule input, @RequestHeader("Idempotency-Key") String key) {
+        dispatch.validate(input);
         return ApiResponse.success(ledger.schedule(input, key));
     }
 

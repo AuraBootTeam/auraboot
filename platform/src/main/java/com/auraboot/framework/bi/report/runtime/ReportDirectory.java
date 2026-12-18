@@ -76,7 +76,7 @@ order by d.report_pid,length(f.folder)
         return rows;
     }
 
-    private static Set<String> subjects(JdbcTemplate db, String kind) {
+    static Set<String> subjects(JdbcTemplate db, String kind) {
         var a = actor();
         String sql =
                 switch (kind) {

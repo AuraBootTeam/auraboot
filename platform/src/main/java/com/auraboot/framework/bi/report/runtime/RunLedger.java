@@ -373,7 +373,7 @@ select id,report_pid,revision,format,zone_id,cron,next_at,paused,weekdays_only,h
 """
                         + READY
                         + """
- from ab_report_subscription s
+,channel,department from ab_report_subscription s
 where tenant_id=? and member_id=? and user_id=? and env_id=? and report_pid=? order by created_at desc
 """,
                 (r, i) ->
@@ -390,7 +390,9 @@ where tenant_id=? and member_id=? and user_id=? and env_id=? and report_pid=? or
                                 Arrays.asList(security.parse(r.getString(10), String[].class)),
                                 r.getObject(11, UUID.class),
                                 r.getBoolean(12),
-                                r.getBoolean(13)),
+                                r.getBoolean(13),
+                                r.getString(14),
+                                r.getString(15)),
                 a.tenantId(),
                 a.memberId(),
                 a.userId(),
@@ -466,8 +468,8 @@ select exists(select 1 from ab_report_subscription where tenant_id=? and env_id=
         UUID id = UUID.randomUUID();
         db.update(
                 """
-insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,weekdays_only,holidays,upstream,catch_up)
-values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?)
+insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,weekdays_only,holidays,upstream,catch_up,channel,department)
+values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?)
 """,
                 t,
                 a.memberId(),
@@ -491,7 +493,9 @@ values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?)
                 s.weekdaysOnly(),
                 security.encode(holidays.stream().map(LocalDate::toString).toList()),
                 s.upstream(),
-                s.catchUp());
+                s.catchUp(),
+                Objects.toString(s.channel(), "INBOX"),
+                s.department());
         return id;
     }
 
@@ -635,7 +639,7 @@ order by next_at limit 1 for update skip locked
         require(
                 db.queryForObject(
                                 "select count(*) from ab_report_job where tenant_id=? and"
-                                    + " subscription_id=? and finished_at is null",
+                                        + " subscription_id=? and finished_at is null",
                                 Integer.class,
                                 tenant,
                                 id)
