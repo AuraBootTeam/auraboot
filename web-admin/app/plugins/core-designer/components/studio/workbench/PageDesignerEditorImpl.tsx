@@ -116,6 +116,10 @@ export function readEnableMultiView(schema: UnifiedPageSchema | null | undefined
   return schema?.extension?.enableMultiView === true;
 }
 
+export function hasUnboundReport(schema: UnifiedPageSchema) {
+  return schema.blocks.some((block) => block.blockType === 'report-embed' && !block.props?.reportPid);
+}
+
 function normalizeDesignerError(message?: string): string {
   if (!message) return '页面加载失败';
   if (message === 'Page ID is required') return '缺少页面 ID';
@@ -199,17 +203,23 @@ export default function PageDesignerEditorImpl() {
     };
   }, []);
 
+  const checkBindings = useCallback((value: UnifiedPageSchema) => {
+    if (!hasUnboundReport(value)) return true;
+    showErrorToast(locale === 'zh-CN' ? '请先配置关联报表并应用关联' : 'Apply the report bindings first');
+    return false;
+  }, [locale, showErrorToast]);
+
   const handleSave = useCallback(async () => {
     // Use latestSchemaRef for the most current schema (avoids stale closure from debounced auto-save)
     const currentSchema = latestSchemaRef.current || schema;
-    if (!id || !currentSchema) return;
+    if (!id || !currentSchema || !checkBindings(currentSchema)) return false as const;
 
     await pageManagerService.updatePageSchema(id, currentSchema);
-  }, [id, schema]);
+  }, [id, schema, checkBindings]);
 
   const handlePublish = useCallback(async () => {
     const currentSchema = latestSchemaRef.current || schema;
-    if (!id || !currentSchema) return;
+    if (!id || !currentSchema || !checkBindings(currentSchema)) return false as const;
 
     // First save the current schema
     await pageManagerService.updatePageSchema(id, currentSchema);
@@ -220,7 +230,7 @@ export default function PageDesignerEditorImpl() {
       setMeta(updatedMeta);
       showSuccessToast('页面已发布');
     }
-  }, [id, schema, showSuccessToast]);
+  }, [id, schema, showSuccessToast, checkBindings]);
 
   // Toolbar state
   const { state: toolbarState, actions: toolbarActions } = useToolbarState({
@@ -236,6 +246,7 @@ export default function PageDesignerEditorImpl() {
       clearTimeout(autoSaveTimerRef.current);
     }
     autoSaveTimerRef.current = setTimeout(() => {
+      if (latestSchemaRef.current && hasUnboundReport(latestSchemaRef.current)) return;
       toolbarActions.save().catch(() => {
         // Auto-save failure is non-fatal — user can still manually save
       });
@@ -289,11 +300,11 @@ export default function PageDesignerEditorImpl() {
   // Schema save handler (called by DesignerRouter sub-components on explicit save)
   const handleSchemaSave = useCallback(
     async (newSchema: UnifiedPageSchema) => {
-      if (!id) return;
+      if (!id || !checkBindings(newSchema)) return;
       await pageManagerService.updatePageSchema(id, newSchema);
       toolbarActions.markSaved();
     },
-    [id, toolbarActions],
+    [id, toolbarActions, checkBindings],
   );
 
   const handleBack = useCallback(() => {

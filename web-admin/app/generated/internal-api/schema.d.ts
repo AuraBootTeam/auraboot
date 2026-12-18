@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: d5b47512e38c85fdcb9e9f672f4311f22f109c74eeb9f01ee349a1427b700252
+ * Contract SHA-256: 1e22cbb7382598fad21754f33b8f4fb7878e88b39b3d56655c0e0245e777e796
  */
 export interface paths {
     "/api/activities": {
@@ -42540,6 +42540,7 @@ export interface components {
         RouteField: {
             id?: string;
             kind?: string;
+            label?: string;
             multiple?: boolean;
             required?: boolean;
         };

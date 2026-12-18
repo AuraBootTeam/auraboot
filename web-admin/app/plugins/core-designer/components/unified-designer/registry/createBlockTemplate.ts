@@ -230,6 +230,13 @@ const BLOCK_TEMPLATES: Record<string, { label: string; create: BlockTemplateFact
       },
     }),
   },
+  'report-embed': {
+    label: 'Related report',
+    create: (id) => ({
+      id, blockType: 'report-embed', layout: { span: 12 },
+      props: { bindings: {} },
+    }),
+  },
   'activity-timeline': {
     label: 'New activity timeline',
     create: (id) => ({

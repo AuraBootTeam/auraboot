@@ -39,6 +39,7 @@ export const PASSTHROUGH_BLOCK_TYPES = new Set([
   'ai-fill-banner',
   'sub-table',
   'embedded-list',
+  'report-embed',
   'activity-timeline',
   'record-comments',
   'field-history',

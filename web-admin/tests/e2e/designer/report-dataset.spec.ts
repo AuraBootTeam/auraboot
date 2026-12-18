@@ -8785,10 +8785,7 @@ test('DS07 allocate two payments by distinct bridge owners and reconcile both pu
   const history = (await (await request.get(catalogApi + '?code=' + code)).json()).data;
   expect(history.map((entry: { revision: number }) => entry.revision)).toEqual([1]);
 });
-test('EM02 bind a published report on order detail and edit pages', async ({
-  request,
-  page,
-}, testInfo) => {
+async function publishOrderEmbed(request: APIRequestContext) {
   const first = id(),
     second = id(),
     doc = orderEntry(first);
@@ -8820,6 +8817,13 @@ test('EM02 bind a published report on order detail and edit pages', async ({
     expected: 0,
     role: '*',
   });
+  return { pid, first, second, records };
+}
+test('EM02 bind a published report on order detail and edit pages', async ({
+  request,
+  page,
+}, testInfo) => {
+  const { pid, second, records } = await publishOrderEmbed(request);
   const block = {
     id: 'sales',
     blockType: 'report-embed',
@@ -8873,5 +8877,74 @@ test('EM02 bind a published report on order detail and edit pages', async ({
       const restored = await request.get('/api/pages/key/' + key);
       expect((await restored.json()).data.blocks).toEqual(snap.blocks);
     }
+  }
+});
+
+test('EM03 drag a related report onto the order form, save and run the mapped input', async ({
+  page,
+  request,
+}, testInfo) => {
+  const { pid, first, records } = await publishOrderEmbed(request);
+  const key = 'e2et_order_form';
+  const read = async () => (await (await request.get('/api/pages/key/' + key)).json()).data;
+  const snap = await read();
+  const designer = '/page-designer/' + snap.pid;
+  await page.setViewportSize({ width: 1580, height: 990 });
+  await page.goto(designer);
+  await page.getByTestId('designer-tab-blocks').click({ timeout: 25000 });
+  const source = page.getByTestId('block-palette-item-report-embed');
+  await source.scrollIntoViewIfNeeded();
+  const target = page.getByTestId('sortable-block').first();
+  const dest = await target.boundingBox();
+  if (!dest) throw Error('Missing canvas target');
+  try {
+    await source.hover();
+    await page.mouse.down();
+    await page.mouse.move(dest.x + 48, dest.y + 20, { steps: 24 });
+    await page.mouse.move(dest.x + 76, dest.y + 20, { steps: 6 });
+    await page.mouse.up();
+    const inspector = page.getByTestId('report-bindings');
+    await expect(inspector).toBeVisible({ timeout: 10000 });
+    await page.getByTestId('toolbar-save').click();
+    await expect(page.getByText('请先配置关联报表并应用关联')).toBeVisible();
+    await expect(page.getByTestId('toolbar-save')).toBeEnabled();
+    expect((await read()).blocks).toEqual(snap.blocks);
+    await inspector.getByRole('searchbox').fill(first);
+    await page.getByTestId('related-report').selectOption(pid, { timeout: 20000 });
+    const input = page.getByTestId('report-input-recordKey');
+    await expect(input).toBeVisible({ timeout: 15000 });
+    await expect(inspector.getByLabel('记录', { exact: false })).toHaveCount(1);
+    await expect(page.getByTestId('apply-report')).toBeDisabled();
+    await input.selectOption('e2et_order_title');
+    await inspector.screenshot({ path: testInfo.outputPath('bindings.png') });
+    await page.getByTestId('apply-report').click();
+    const saved = page.waitForResponse(
+      (r) => r.url().includes('/api/pages/' + snap.pid) && r.request().method() === 'PUT',
+      { timeout: 12000 },
+    );
+    await page.getByTestId('toolbar-save').click();
+    expect((await saved).status()).toBe(200);
+    const stored = (await read()).blocks.find(
+      (b: { blockType: string }) => b.blockType === 'report-embed',
+    );
+    expect(stored).toMatchObject({
+      props: { reportPid: pid, bindings: { recordKey: 'e2et_order_title' } },
+    });
+    await page.reload();
+    await page
+      .locator('[data-block-id="' + stored.id + '"][data-testid=sortable-block]')
+      .click({ timeout: 20000 });
+    await expect(input).toHaveValue('e2et_order_title', { timeout: 20000 });
+    await page.goto('/p/e2et_order/edit/' + records[0].pid);
+    const frame = page.getByTestId('record-report-' + stored.id);
+    await frame.getByRole('button', { name: /运行并封存|Run and seal/ }).click({ timeout: 30000 });
+    await expect(frame.getByTestId('sealed-preview')).toContainText('South', { timeout: 20000 });
+  } finally {
+    const { pageKey, name, title, modelCode, layout, extension, blocks } = snap;
+    const res = await request.put('/api/pages/' + snap.pid, {
+      data: { pageKey, name, title, modelCode, kind: 'form', layout, extension, blocks },
+    });
+    expect(res.status()).toBe(200);
+    expect((await read()).blocks).toEqual(blocks);
   }
 });

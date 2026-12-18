@@ -382,3 +382,19 @@ reader. Focus, visibility and periodic session checks remove a withdrawn
 publication. The Retry button requests fresh authorization. Form reports render
 after the edit form so reader actions cannot submit that form. EM02 covers
 detail navigation, live edits, clearing and withdrawal on the test order pages.
+
+### Author record bindings in Studio
+
+Open an order form or detail page in Page Designer. In Blocks, drag Related
+Report onto the canvas. Search for an accessible published report, then map
+each required input to Current record ID or a model field. Choose Apply
+bindings, save and reopen the page. A new unconfigured top-level report
+prevents saving or publishing. The editor displays the report title and the
+number of bindings without running business queries.
+
+The selector loads the current publication's route inputs and display labels
+through the same access checks as the reader. Switching reports starts a new
+mapping. Applying replaces old keys in one edit. Multi-value and date-range
+inputs are not scalar bindings. If required, these disable Apply. EM03 covers
+pointer drag, an incomplete save, selection, persisted readback, reload and
+execution on a real order form.

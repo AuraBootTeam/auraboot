@@ -22,6 +22,7 @@ import { DataSourceEditor } from './editors/DataSourceEditor';
 import { TabFilterEditor } from './editors/TabFilterEditor';
 import { viewModelService } from '~/plugins/core-designer/components/studio/services/viewmodel/ViewModelService';
 import { get } from '~/shared/services/http-client';
+import { ModelReportBindings } from '~/plugins/core-designer/components/unified-designer/inspector/ReportBindings';
 import { useI18n } from '~/contexts/I18nContext';
 
 /**
@@ -56,6 +57,7 @@ export interface BlockPropertyPanelProps {
  */
 const BLOCK_INFO: Record<string, { name: string; icon: string }> = {
   'filters': { name: 'Filter Form', icon: '🔍' },
+  'report-embed': { name: 'Related Report', icon: '▥' },
   'form-section': { name: 'Form Section', icon: '📝' },
   'detail-section': { name: 'Detail Section', icon: '📄' },
   'form-buttons': { name: 'Form Buttons', icon: '✅' },
@@ -79,6 +81,7 @@ const BLOCK_INFO: Record<string, { name: string; icon: string }> = {
 
 const BLOCK_INFO_ZH: Record<string, string> = {
   filters: '筛选表单',
+  'report-embed': '关联报表',
   'form-section': '表单区段',
   'detail-section': '详情区段',
   'form-buttons': '表单按钮',
@@ -305,6 +308,19 @@ const BlockEditors: React.FC<BlockEditorsProps> = ({
   const sections: React.ReactNode[] = [];
   const { locale } = useI18n();
   const l = (zh: string, en: string) => (locale === 'zh-CN' ? zh : en);
+
+  if (block.blockType === 'report-embed') {
+    sections.push(
+      <fieldset key={block.id} disabled={readonly} className="min-w-0 p-3">
+        <ModelReportBindings
+          modelCode={modelCode}
+          locale={locale}
+          config={block.props}
+          apply={(props) => onChange({ props })}
+        />
+      </fieldset>,
+    );
+  }
 
   // Basic settings for all blocks
   sections.push(

@@ -278,6 +278,7 @@ public final class DslRegistry {
         MONTHLY_GRID("monthly-grid", "Monthly grid", "1.0"),
         STAT_CARD("stat-card", "Statistics card", "1.1"),
         AI_FILL_BANNER("ai-fill-banner", "AI fill banner", "1.1"),
+        REPORT_EMBED("report-embed", "Published report with record parameter bindings", "1.2"),
         EMBEDDED_LIST("embedded-list", "Embedded record-list block (in-page filterable list)", "1.2"),
         DETAIL_SECTION("detail-section", "Detail section block", "1.3"),
         ACTIVITY_TIMELINE("activity-timeline", "Activity timeline block", "1.3"),

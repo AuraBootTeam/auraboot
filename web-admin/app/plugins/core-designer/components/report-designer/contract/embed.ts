@@ -1,7 +1,7 @@
 import type { Values } from './panel/engine';
 export type Contract = {
   binding: string;
-  fields: { id: string; kind: string; multiple: boolean; required: boolean }[];
+  fields: { id: string; label?: string; kind: string; multiple: boolean; required: boolean }[];
 };
 export function routeValues(contract: Contract, source: string): Values {
   if (!source || source.length > 32768) throw Error('REPORT_INPUT');

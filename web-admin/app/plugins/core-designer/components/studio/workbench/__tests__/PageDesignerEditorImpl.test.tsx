@@ -15,6 +15,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   applySettingsToSchema,
+  hasUnboundReport,
   readEnableMultiView,
   parseImportedPageSchema,
 } from '~/plugins/core-designer/components/studio/workbench/PageDesignerEditorImpl';
@@ -168,4 +169,11 @@ describe('Studio legacy import compatibility', () => {
   it('rejects recursive v3 instead of flattening it silently', () => {
     expect(() => parseImportedPageSchema({ ...baseSchema(), schemaVersion: 3 })).toThrow('expected v2 or v4');
   });
+});
+
+it('requires the report choice before a form can be persisted', () => {
+  const form = baseSchema({ kind: 'form', blocks: [{ id: 'sales', blockType: 'report-embed' }] });
+  expect(hasUnboundReport(form)).toBe(true);
+  form.blocks[0].props = { reportPid: 'sales', bindings: {} };
+  expect(hasUnboundReport(form)).toBe(false);
 });

@@ -52085,6 +52085,9 @@
           "kind": {
             "type": "string"
           },
+          "label": {
+            "type": "string"
+          },
           "multiple": {
             "type": "boolean"
           },
