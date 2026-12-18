@@ -3,7 +3,18 @@ import { defineRegion } from './regions';
 import { candidates } from './professional';
 import { describe, it, expect } from 'vitest';
 import { rectangle, Coordinates } from './coordinates';
-import { blank, change, clear, fill, merge, paste, selection, track, write } from './commands';
+import {
+  setRowPagination,
+  blank,
+  change,
+  clear,
+  fill,
+  merge,
+  paste,
+  selection,
+  track,
+  write,
+} from './commands';
 import { formulaText, parseFormula } from './language';
 import type { CellGridReport } from '../report';
 
@@ -336,4 +347,22 @@ describe('floating chart layers', () => {
       original.layout.cells.map((x) => [x.id, x.content, x.chart?.series]),
     );
   });
+});
+
+it('switches between forced breaks and kept rows without changing the previous document', () => {
+  const kept = change(doc, setRowPagination(2, 'keepWithNext', true));
+  expect(kept.layout.rows[2].keepWithNext).toBe(true);
+  const split = change(kept, setRowPagination(2, 'breakAfter', true));
+  expect(split.layout.rows[2].breakAfter).toBe(true);
+  expect(split.layout.rows[2].keepWithNext).toBeUndefined();
+  expect(kept.layout.rows[2].keepWithNext).toBe(true);
+  const reset = change(split, setRowPagination(2, 'breakAfter', false));
+  expect(reset.layout.rows).toEqual(doc.layout.rows);
+  const headers = change(reset, (d) => {
+    d.layout.repeatHeaderRows = 1;
+  });
+  for (const i of [0, reset.layout.rows.length - 1]) {
+    const next = change(headers, setRowPagination(i, 'keepWithNext', true));
+    expect(next.layout.rows[i].keepWithNext).toBeUndefined();
+  }
 });

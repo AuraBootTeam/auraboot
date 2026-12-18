@@ -134,6 +134,27 @@ describe('Graph mapping', () => {
     'R',
   );
   const nested = connect(lines, 'orders', 'lines', 'line', 'line')!;
+  it('scopes allocation weights to a numeric field on the current parent', () => {
+    const weighted = structuredClone(nested);
+    const edge = weighted.joins[1];
+    edge.weightField = 'owner';
+    expect(ready(weighted)).toBe(false);
+    edge.weightField = 'value';
+    expect(ready(weighted)).toBe(true);
+    edge.splitEqually = true;
+    expect(ready(weighted)).toBe(false);
+    edge.splitEqually = false;
+    edge.unique = true;
+    expect(ready(weighted)).toBe(false);
+    edge.unique = false;
+    expect(connect(weighted, 'orders', 'lines', 'line', 'line')!.joins[1].weightField).toBe(
+      'value',
+    );
+    expect(
+      connect(weighted, 'customers', 'lines', 'code', 'owner')!.joins[1].weightField,
+    ).toBeUndefined();
+    expect(edge.weightField).toBe('value');
+  });
   it('matches the parent field, even when the root has no such column', () => {
     expect(ready(nested)).toBe(true);
     expect(nested.joins[1].parent).toBe('orders');

@@ -4,7 +4,7 @@ import { candidates, link } from './professional';
 import { StructurePanel } from './StructurePanel';
 import type { Cell, CellGridReport, Content, Parent, Measure } from '../report';
 import { address, Coordinates, type Point } from './coordinates';
-import { type Selection, type Edit, write, uid } from './commands';
+import { type Selection, type Edit, write, uid, setRowPagination } from './commands';
 import { buttonClass, inputClass, useLabel } from './GridSetup';
 
 export function bindings(doc: CellGridReport) {
@@ -135,18 +135,21 @@ export function GridProperties({ doc, p, idx, run, areas }: Props) {
           );
         })}
       </div>
-      <label className="flex items-center gap-1">
-        <input
-          type="checkbox"
-          checked={!!grid.rows[p.r].breakAfter}
-          onChange={(e) =>
-            run((d) => {
-              d.layout.rows[p.r].breakAfter = e.target.checked;
-            })
-          }
-        />
-        {t('行后分页', 'Break after row')}
-      </label>
+      {(['breakAfter', 'keepWithNext'] as const).map((mode) => (
+        <label key={mode} className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={!!grid.rows[p.r][mode]}
+            disabled={
+              !grid.rows[p.r][mode] && (p.r < grid.repeatHeaderRows || p.r === grid.rows.length - 1)
+            }
+            onChange={(e) => run(setRowPagination(p.r, mode, e.target.checked))}
+          />
+          {mode === 'breakAfter'
+            ? t('行后分页', 'Break after row')
+            : t('与下一行同页', 'Keep with next row')}
+        </label>
+      ))}
       {cell && (
         <div className="flex flex-wrap items-center gap-1">
           <label>

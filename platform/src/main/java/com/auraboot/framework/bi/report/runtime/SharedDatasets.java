@@ -38,7 +38,12 @@ public class SharedDatasets {
             boolean rejectOrphans,
             boolean fillZero,
             String parent,
-            boolean splitEqually) {
+            boolean splitEqually,
+            String weightField) {
+        boolean allocated() {
+            return splitEqually || weightField != null;
+        }
+
         public Join(
                 String dataset,
                 List<Key> keys,
@@ -46,7 +51,7 @@ public class SharedDatasets {
                 boolean rejectOrphans,
                 boolean fillZero,
                 String parent) {
-            this(dataset, keys, unique, rejectOrphans, fillZero, parent, false);
+            this(dataset, keys, unique, rejectOrphans, fillZero, parent, false, null);
         }
 
         public Join(
@@ -377,6 +382,11 @@ public class SharedDatasets {
                                                             && k.detail() != null),
                     422,
                     "JOIN_KEYS");
+            if (j.weightField != null)
+                require(
+                        !j.splitEqually && !j.weightField.isBlank() && !append.contains(j.dataset),
+                        422,
+                        "BRIDGE_WEIGHT_FIELD");
         }
         for (var ds : sets)
             require(
@@ -455,10 +465,17 @@ public class SharedDatasets {
                 "JOIN_DUPLICATE");
         for (var k : j.keys())
             require(field(root, k.master()).equals(field(ds, k.detail())), 422, "JOIN_TYPE");
+        if (j.weightField != null) {
+            boolean numeric = false;
+            for (var f : root.path("fields"))
+                if (j.weightField.equals(f.path("id").asText()))
+                    numeric = Set.of("decimal", "integer").contains(f.path("type").asText());
+            require(numeric && !j.splitEqually, 422, "BRIDGE_WEIGHT_FIELD");
+        }
         var keys = new HashSet<List<Object>>();
         for (var row : master) keys.add(tuple(row, left));
         boolean many = keys.size() != master.size();
-        if (many && !j.splitEqually) issues.add("MASTER_DUPLICATE");
+        if (many && !j.allocated()) issues.add("MASTER_DUPLICATE");
         var seen = new HashSet<List<Object>>();
         int orphans = 0, duplicates = 0;
         for (var row : detail) {
@@ -753,32 +770,47 @@ public class SharedDatasets {
             require(budget >= 0, 413, "OUTPUT_BUDGET");
             quality.add(
                     inspect(j, parents, children, sources.get(parent), sources.get(id), issues));
-            if (j.splitEqually)
+            if (j.allocated())
                 require(
                         !j.unique
                                 && recipe.joins.stream().noneMatch(e -> id.equals(e.parent))
                                 && ops.values().stream().allMatch("sum"::equals),
                         422,
                         "BRIDGE_SUM_LEAF");
-            var index = new HashMap<List<Object>, Set<Integer>>();
+            var index = new HashMap<List<Object>, BridgeOwners>();
             var order = ownerOrder(rows, ids(root.path("grain")));
             for (int i = 0; i < parents.size(); i++) {
                 int owner = owners.get(parent).get(i);
                 if (owner < 0) continue;
-                index.computeIfAbsent(tuple(parents.get(i), left), k -> new TreeSet<>(order))
-                        .add(owner);
+                var record = parents.get(i);
+                index.computeIfAbsent(tuple(record, left), k -> new BridgeOwners(order))
+                        .add(
+                                owner,
+                                j.weightField == null ? BigDecimal.ONE : record.get(j.weightField));
             }
+            if (j.weightField != null) index.values().forEach(BridgeOwners::validate);
             var links = new ArrayList<Integer>();
             owners.put(id, links);
             var groups = new HashMap<Integer, Map<String, SharedRow.Part>>();
             int linked = 0;
             for (var row : children) {
-                var recipients = index.getOrDefault(tuple(row, right), Set.of());
+                var bridge = index.get(tuple(row, right));
+                Set<Integer> recipients = bridge == null ? Set.of() : bridge.ids();
                 links.add(recipients.size() == 1 ? recipients.iterator().next() : -1);
-                if (recipients.isEmpty() || (!j.splitEqually && recipients.size() > 1)) continue;
+                if (recipients.isEmpty() || (!j.allocated() && recipients.size() > 1)) continue;
                 linked++;
                 budget -= (long) (recipients.size() - 1) * ops.size();
                 require(budget >= 0, 413, "OUTPUT_BUDGET");
+                Map<String, BigDecimal[]> allocated = null;
+                if (j.weightField != null) {
+                    allocated = new HashMap<>();
+                    for (var entry : inputs.entrySet()) {
+                        var value = row.get(entry.getValue());
+                        if (value != null)
+                            allocated.put(
+                                    entry.getKey(), bridge.split(new BigDecimal(value.toString())));
+                    }
+                }
                 int rank = 0;
                 for (var owner : recipients) {
                     var parts = groups.computeIfAbsent(owner, k -> new HashMap<>());
@@ -788,7 +820,8 @@ public class SharedDatasets {
 
                         var part = parts.computeIfAbsent(key, k -> new SharedRow.Part(op));
                         Object v = row.get(inputs.get(key));
-                        if (j.splitEqually && v != null)
+                        if (allocated != null && v != null) v = allocated.get(key)[rank];
+                        else if (j.splitEqually && v != null)
                             v = share(new BigDecimal(v.toString()), recipients.size(), rank);
                         if (summaries.containsKey(key))
                             part.observe(v, row.get(summaries.get(key).basis));

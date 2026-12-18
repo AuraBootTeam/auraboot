@@ -99,3 +99,21 @@ export function cycleRegion(nav: HTMLElement, current: EventTarget | null, rever
       : (index + (reverse ? -1 : 1) + regions.length) % regions.length;
   if (regions[next]) focusRegion(root, regions[next]);
 }
+
+export function focusDiagnostic(element: HTMLElement, code?: string) {
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    if (node instanceof HTMLDetailsElement) node.open = true;
+  }
+  if (element instanceof HTMLButtonElement) {
+    element.click();
+    moveFocus(element);
+    return;
+  }
+  const controls = element.querySelectorAll<HTMLElement>(
+    'select:enabled, input:enabled, textarea:enabled, button:enabled',
+  );
+  const field = code
+    ? Array.from(controls).find((node) => node.dataset.diagnostic === code)
+    : undefined;
+  moveFocus(field ?? controls[0]);
+}

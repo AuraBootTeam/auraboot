@@ -113,3 +113,33 @@ WS05 checks formula results and source text, panel and chart history, reload, re
 ## Compiler inspection
 
 The designer lazily builds reverse edges from the topologically ordered inspection nodes. Input indices reference earlier nodes. Source indices refer to document order, including workbook cells across sheets. The inspector shows direct dependencies, stage widths and server binding and scheduling times separately from trial round trips. It does not expose executable steps or estimate execution latency from stage widths. Above 4,096 steps or 32,768 edges the server omits the graph and keeps the summary. WS08 covers a secondary sheet condition and WS09 follows formula edges in both directions.
+
+## Rule repair and print boundaries
+
+The workbench opens the affected rule and focuses the enabled control matching the compiler diagnostic. Clearing an event source removes the optional reference. This lets the compiler report the specific missing binding. Cell navigation commits the selection before focusing the destination so the next F6 command can transfer focus to the properties editor.
+
+For a CellGrid signature line, set `layout.rows[i].keepWithNext` to true on the signatory row. The print layout ties that row to the next visible template row after expansion and conditional hiding. Contiguous replicas of one source row only bind at the last replica. The repeated header and the final physical row have no outgoing constraint. Consecutive constraints form an indivisible group. The row editors make this option mutually exclusive with a forced row break. A conditional or externally supplied break inside the group fails with `BREAK_CONFLICT`. A group too tall for the available page body or data row limit fails with `KEEP_TOO_LARGE`.
+
+Local calibration profiles are scoped to the authenticated tenant and operator, paper type, orientation and dimensions. A paper change resets both applied offsets in the same undoable edit and clears the print queue. Positions remain in tenths of a millimetre. Reapply a named profile for the new stock after checking field bounds. Equal-sized standard and custom paper use separate profile lists. Profiles are stored only in the current browser.
+
+| Scenario | Product assertions |
+| --- | --- |
+| WS10 | Repair a missing event source and blank action title with desktop and 390 px focus checks. Compare full calculation with the sealed output triggered by the published action. |
+| PG02 | A four-page contract repeats its heading and keeps both signature rows on page two. Check 3, 4, 4 and 4 body rows with first, even, odd and last headers in preview, PDF and XLSX. |
+| PG03 | Seven synthetic payroll records use two lanes in both flow directions. Verify two pages, net pay, unique employee coverage and signature rows. |
+| PG04 | Switch between A4, A5, portrait, landscape and custom stock. Restore offsets explicitly and verify the combined PDF contains only the final A4 job. |
+| PG05 | Use six synthetic debit and credit entries to reconcile three physical pages. Compare signed values and carry totals against integer cents in preview, embedded-font PDF and each Excel print area. |
+
+The balance example uses text directions Debit and Credit, positive source amounts and the formula `=B2-2*SUMIFS(B2,D2,"Credit")`. The result is positive for debits and negative for credits. The final cumulative total must be zero.
+
+These scenarios verify digital files. Physical printer feed tolerances still require measurement on the target hardware.
+
+### Weighted bridge allocations
+
+For an additive leaf join, choose a numeric field on its immediate parent as
+`weightField` or enable `splitEqually`. Each distinct owner contributes one
+weight per bridge key. Repeated identical weights are counted once. Conflicting,
+missing or negative weights and zero totals fail validation. The runtime assigns
+each transaction's remaining minor units by largest remainder, breaking ties in
+business key order. DS07 compares the result with PostgreSQL and checks both
+Block and CellGrid snapshots and rejection of an invalid publication.

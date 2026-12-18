@@ -2,7 +2,7 @@ import { SealedPlot } from '../charts/Board';
 import type { Series } from '../charts/model';
 import { useBus } from '../panel/Panel';
 import { submitValues, type Values } from '../panel/engine';
-import { ImprintEditor } from './ImprintEditor';
+import { ImprintEditor, updatePaper } from './ImprintEditor';
 import { RuntimePanel } from './RuntimePanel';
 import { useEffect, useRef, useState } from 'react';
 import { Printer, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -616,13 +616,13 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
           'Increase the available width for merged and repeated columns.',
         ),
         KEEP_TOO_LARGE: t(
-          '单行或合并区域过高，请调整行高、列宽或每页行数。',
-          'Adjust row heights, column widths or the row limit.',
+          '同页内容超出页面，请调整行高、列宽、每页行数或同页设置。',
+          'Adjust row heights, column widths, the row limit or keep settings.',
         ),
         NO_BODY_SPACE: t('页边距或重复表头过大。', 'Reduce margins or repeated headers.'),
         BREAK_CONFLICT: t(
-          '手动分页线穿过合并区域或小计，请移动分页线。',
-          'Move the break away from merges or totals.',
+          '分页位置与同页设置、合并区域或小计冲突，请调整分页条件。',
+          'Move the break away from kept rows, merges or totals.',
         ),
         MISSING_GLYPH: t(
           '当前字体无法显示部分字符。',
@@ -718,10 +718,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
     setIndex(i);
     pick(undefined);
   }
-  const changePage = (patch: Partial<Page>) =>
-    run((d) => {
-      Object.assign(d.page, patch);
-    });
+  const changePage = (patch: Partial<Page>) => run(updatePaper(patch));
   const settings = ['top', 'bottom', 'left', 'right'] as const;
   const labels = {
     top: t('上', 'Top'),

@@ -21,6 +21,27 @@ export function paperSize(page: Page) {
     b = Math.max(x, y);
   return page.orientation === 'portrait' ? [a, b] : [b, a];
 }
+export function calibrationStock(page: Page) {
+  const paper = page.paper;
+  return [
+    paper.kind === 'custom' ? 'custom' : paper.size,
+    page.orientation,
+    ...paperSize(page),
+  ].join(':');
+}
+
+export function updatePaper(patch: Partial<Page>): Edit {
+  return (d) => {
+    const before = calibrationStock(d.page);
+    Object.assign(d.page, patch);
+    const form = d.layout.imprint;
+    if (form && before !== calibrationStock(d.page)) {
+      form.dx = 0;
+      form.dy = 0;
+    }
+  };
+}
+
 type Field = Imprint['fields'][number];
 export function placementError(form: Imprint, page: Page) {
   const [w, h] = paperSize(page);
@@ -74,7 +95,7 @@ function Calibration({
     owner = user?.pid ?? user?.id;
   const key =
     user?.tenantId && owner && !impersonation
-      ? 'report.print.' + JSON.stringify([user.tenantId, owner, ...paperSize(page)])
+      ? 'report.print.' + JSON.stringify([user.tenantId, owner, calibrationStock(page)])
       : '';
   const [profiles, set] = useState<Profile[]>([]),
     [name, rename] = useState(''),
@@ -231,8 +252,8 @@ export function ImprintEditor({
         <>
           <p className="my-2 text-xs text-slate-600">
             {t(
-              '单页表单。选择唯一值格，在纸面拖动定位。坐标以纸张左上角为原点，单位毫米。PDF 按原始大小打印，Excel 保留原表格。',
-              'Single page. Drag unique values into position in millimetres from top left. Print PDF at actual size. Excel keeps the grid.',
+              '单页表单。选择唯一值格，在纸面拖动定位。坐标以纸张左上角为原点，单位毫米。PDF 按原始大小打印，Excel 保留原表格。切换纸型或方向会归零偏移，请重新应用对应校准方案。',
+              'Single page. Drag unique values into position in millimetres from top left. Print PDF at actual size. Excel keeps the grid. Reapply calibration after changing paper or orientation.',
             )}
           </p>
           {!form ? (
@@ -319,7 +340,12 @@ export function ImprintEditor({
                     </label>
                   </>
                 )}
-                <Calibration form={form} page={doc.page} update={update} />
+                <Calibration
+                  key={calibrationStock(doc.page)}
+                  form={form}
+                  page={doc.page}
+                  update={update}
+                />
                 {number(t('水平校准', 'Horizontal offset'), form.dx, -200, 200, (n) =>
                   update((f) => {
                     f.dx = n;

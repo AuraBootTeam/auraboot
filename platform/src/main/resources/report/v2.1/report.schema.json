@@ -2775,6 +2775,9 @@
                 "minimum": 1,
                 "maximum": 500
               },
+              "keepWithNext": {
+                "type": "boolean"
+              },
               "breakAfter": {
                 "type": "boolean"
               }

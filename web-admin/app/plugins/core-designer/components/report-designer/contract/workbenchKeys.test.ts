@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { cycleRegion, focusRegion, navigateBar } from './workbenchKeys';
+import { focusDiagnostic, cycleRegion, focusRegion, navigateBar } from './workbenchKeys';
 afterEach(() => document.body.replaceChildren());
 function fixture() {
   document.body.innerHTML =
@@ -55,4 +55,23 @@ it('visits the active cell, nested inspector and publication in both directions'
   expect(document.querySelector<HTMLDetailsElement>('[data-testid="publication"]')?.open).toBe(
     true,
   );
+});
+
+it('opens nested editors and focuses the matching editable field only within the selected rule', () => {
+  document.body.innerHTML =
+    '<input data-diagnostic="PANEL_LABEL"><details><details><section><select></select><input disabled data-diagnostic="PANEL_LABEL"><input data-diagnostic="PANEL_LABEL"></section></details></details>';
+  const rule = document.querySelector('section')!;
+  focusDiagnostic(rule, 'PANEL_LABEL');
+  expect(document.querySelectorAll('details[open]')).toHaveLength(2);
+  expect(document.activeElement).toBe(rule.lastElementChild);
+  focusDiagnostic(rule, 'PANEL_SOURCE');
+  expect(document.activeElement).toBe(rule.firstElementChild);
+});
+it('selects a control tile before giving it keyboard focus', () => {
+  document.body.innerHTML = '<details><button>Region</button></details>';
+  const tile = document.querySelector('button')!;
+  tile.onclick = () => tile.setAttribute('aria-pressed', 'true');
+  focusDiagnostic(tile);
+  expect(tile.getAttribute('aria-pressed')).toBe('true');
+  expect(document.activeElement).toBe(tile);
 });

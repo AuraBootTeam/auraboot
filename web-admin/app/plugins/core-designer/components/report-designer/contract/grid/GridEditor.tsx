@@ -24,7 +24,7 @@ import { DataModel, DetailBinding } from '../DataModel';
 import { localTrial, type Snapshot } from './localTrial';
 import { formatDecimal } from '../CalendarPreview';
 import { TrialPanel } from './TrialPanel';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Download, GripVertical, Redo2, Undo2, X } from 'lucide-react';
 import type { CellGridReport, Cell } from '../report';
 import { GridError, Coordinates, address, columnName, rectangle, type Point } from './coordinates';
@@ -303,39 +303,45 @@ export function GridEditor({
     };
   }, []);
   const handled = useRef<typeof focusRequest | undefined>(undefined);
-  useEffect(() => {
+  // Commit the selection before transferring focus. A delayed frame can take focus
+  // back from the property editor after the user has already pressed F6.
+  useLayoutEffect(() => {
     const { id, focus, rule } = focusRequest;
-    if (handled.current === focusRequest) return;
-    if (focus && id && idx.owners.has(id) && idx.owner(id) !== idx) {
+    if (handled.current === focusRequest || !id) return;
+    if (focus && idx.owners.has(id) && idx.owner(id) !== idx) {
       setPosition(idx.owner(id).grid.sheet?.position);
       return;
     }
-    if (!id || !grid.cells.some((c) => c.id === id)) return;
+    if (!grid.cells.some((c) => c.id === id)) return;
     const point = idx.point(id);
-    single(selection(point));
-    if (focus) {
-      const frame = requestAnimationFrame(() => {
-        handled.current = focusRequest;
-        const gridRoot = table.current?.closest('[data-testid="grid-editor"]');
-        const button =
-          rule === undefined
-            ? undefined
-            : gridRoot?.querySelectorAll<HTMLButtonElement>(
-                '[data-testid="condition-rule"] > button:first-child',
-              )[rule];
-        if (button) {
-          const panel = button.closest('details');
-          if (panel) panel.open = true;
-          button.click();
-          button.focus();
-        } else
-          table.current
-            ?.querySelector<HTMLElement>('[data-slot="' + address(point) + '"]')
-            ?.focus();
-      });
-      return () => cancelAnimationFrame(frame);
+    if (
+      s.start.r !== point.r ||
+      s.start.c !== point.c ||
+      s.end.r !== point.r ||
+      s.end.c !== point.c ||
+      extra.length
+    ) {
+      single(selection(point));
+      return;
     }
-  }, [focusRequest, idx, grid]);
+    handled.current = focusRequest;
+    if (!focus) return;
+    const gridRoot = table.current?.closest('[data-testid="grid-editor"]');
+    const button =
+      rule === undefined
+        ? undefined
+        : gridRoot?.querySelectorAll<HTMLButtonElement>(
+            '[data-testid="condition-rule"] > button:first-child',
+          )[rule];
+    if (button) {
+      const panel = button.closest('details');
+      if (panel) panel.open = true;
+      button.click();
+      button.focus();
+    } else {
+      table.current?.querySelector<HTMLElement>('[data-slot="' + address(point) + '"]')?.focus();
+    }
+  }, [focusRequest, idx, grid, s, extra.length]);
   const errors: Record<string, string> = {
     SHEET_NAME: t(
       '工作表名称无效或重复，最多 31 个字符',
