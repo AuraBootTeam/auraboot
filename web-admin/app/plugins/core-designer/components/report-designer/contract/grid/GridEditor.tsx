@@ -9,6 +9,7 @@ import { view } from './workbook';
 import { SheetTools } from './SheetTools';
 import { frames, inside } from './regions';
 import { paint, extendArea, type Brush } from './sheet';
+import { EntryDesigner } from './EntryDesigner';
 import { ProfessionalPanel } from './ProfessionalPanel';
 import { link, cycleReference, candidates, type Side } from './professional';
 import { DataModel, DetailBinding } from '../DataModel';
@@ -541,6 +542,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
           }}
         />
       </fieldset>
+      <EntryDesigner {...{ doc, idx, p, run, editing }} />
       <ProfessionalPanel
         {...{ doc, idx, p, run, choose, pick, setPick, editing, value, insert, lock }}
       />

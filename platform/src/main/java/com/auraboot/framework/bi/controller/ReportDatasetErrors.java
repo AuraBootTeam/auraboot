@@ -9,7 +9,11 @@ import org.springframework.web.bind.annotation.*;
 
 @Order(0)
 @RestControllerAdvice(
-        assignableTypes = {ReportDatasetController.class, ReportPaperController.class})
+        assignableTypes = {
+            ReportDatasetController.class,
+            ReportPaperController.class,
+            ReportEntryController.class
+        })
 public class ReportDatasetErrors {
     @ExceptionHandler(Problem.class)
     ResponseEntity<ApiResponse<Void>> rejected(Problem problem) {

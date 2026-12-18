@@ -1145,6 +1145,26 @@
       "resourceType": "function"
     },
     {
+      "code": "report.fill.submit",
+      "name": "Report entry submit",
+      "description": "Report entry submit",
+      "type": "function",
+      "module": "report",
+      "resource": "report:fill",
+      "action": "submit",
+      "resourceType": "function"
+    },
+    {
+      "code": "report.fill.review",
+      "name": "Report entry review",
+      "description": "Report entry review",
+      "type": "function",
+      "module": "report",
+      "resource": "report:fill",
+      "action": "review",
+      "resourceType": "function"
+    },
+    {
       "code": "report.export.execute",
       "name": "Report export execute",
       "description": "Report export — execute (Excel / PDF / JSON)",

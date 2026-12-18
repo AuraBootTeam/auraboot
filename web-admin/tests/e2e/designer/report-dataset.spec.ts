@@ -4380,3 +4380,426 @@ test('DS05 align five business facts with unequal grains before computing cost s
     await expect(page.getByTestId('sealed-preview')).toContainText('0.80');
   }
 });
+
+function orderEntry(code: string, review = false) {
+  const d = load('charts.cellgrid');
+  d.title = code;
+  delete d.panel;
+  delete d.charts;
+  d.measures = [];
+  d.parameters = [];
+  d.datasets = d.datasets.slice(0, 1);
+  const ds = d.datasets[0];
+  ds.filters = ds.filters.slice(0, 1);
+  ds.filters[0].value.value = code;
+  ds.grain = ['e2et_order_remark'];
+  ds.fields = ds.fields.filter((f: { id: string }) => f.id !== 'e2et_order_desc');
+  ds.fields.push(
+    ...['status', 'type', 'urgent'].map((name) => ({
+      id: 'e2et_order_' + name,
+      type: name === 'urgent' ? 'boolean' : 'string',
+      label: ({ status: '单据状态', type: '订单类型', urgent: '加急' } as Record<string, string>)[
+        name
+      ],
+      nullable: true,
+    })),
+  );
+  delete d.layout.tabs;
+  delete d.layout.sheet;
+  d.layout.cells = d.layout.cells.slice(0, 1);
+  d.layout.merges = [];
+  d.layout.repeatHeaderRows = 0;
+  d.fill = {
+    review,
+    tables: [
+      {
+        dataset: 'main',
+        title: '订单明细',
+        single: false,
+        unique: 'e2et_order_remark',
+        columns: [
+          { field: 'e2et_order_remark', required: true, cell: d.layout.cells[0].id },
+          { field: 'e2et_order_amount', required: true, minimum: 0 },
+          { field: 'e2et_order_title', required: true, initial: code },
+          { field: 'e2et_order_type', required: true, initial: 'normal', choices: ['normal'] },
+          { field: 'e2et_order_status', required: true, initial: 'draft' },
+          { field: 'e2et_order_urgent', required: true, initial: 'false' },
+        ],
+      },
+    ],
+  };
+  return d;
+}
+const entryApi = '/api/report-entries';
+async function publishEntry(request: APIRequestContext, review = false) {
+  const code = id(),
+    dsl = orderEntry(code, review);
+  const { pid } = await save(request, code, dsl);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  return { code, cmd: { pid, generation: 1, revision: 1, period: '2026-10' } };
+}
+test('FE01 submit approved model fields once, reject stale drafts and correct only owned records', async ({
+  request,
+}) => {
+  const { cmd, code } = await publishEntry(request);
+  const invoke = (action: string, expected: number, rows?: unknown) => ({
+    ...cmd,
+    action,
+    expected,
+    rows,
+    requestId: randomUUID(),
+  });
+  const open = await post(request, entryApi, invoke('OPEN', 0));
+  expect(open.submit).toBe(true);
+  const row = (key: string, n: number) => ({
+    key,
+    values: { e2et_order_remark: key, e2et_order_amount: n },
+  });
+  const rows = { main: [row('East', 300), row('West', 120)] };
+  const saved = await post(request, entryApi, invoke('SAVE', 0, rows));
+  expect(saved.current.revision).toBe(1);
+  const reject = async (data: unknown, status: number, reason: string) => {
+    const res = await request.post(entryApi, { data });
+    expect(res.status()).toBe(status);
+    expect(await res.text()).toContain(reason);
+  };
+  await reject(invoke('SAVE', 0, rows), 409, 'ENTRY_REVISION');
+  await reject(
+    invoke('SUBMIT', 1, { main: [row('East', 100), row('West', -1)] }),
+    422,
+    'RANGE/1/2/2',
+  );
+  await reject(
+    invoke('SUBMIT', 1, { main: [{ key: 'x', values: { tenant_id: 0 } }] }),
+    422,
+    'ENTRY_KEYS',
+  );
+  const submit = invoke('SUBMIT', 1, rows);
+  const posted = await post(request, entryApi, submit);
+  expect(posted.current.state).toBe('POSTED');
+  expect((await post(request, entryApi, submit)).current.revision).toBe(2);
+  const actual = async () => {
+    const result = await post(request, preview(cmd.pid), {});
+    return result.instances
+      .filter((i: { id: string }) => i.id === open.form.config.tables[0].columns[0].cell)
+      .map((i: { value: string }) => i.value)
+      .sort();
+  };
+  expect(await actual()).toEqual(['East', 'West']);
+  await post(request, entryApi, invoke('REOPEN', 2));
+  const corrected = await post(
+    request,
+    entryApi,
+    invoke('SUBMIT', 3, { main: [row('East', 200), row('North', 80)] }),
+  );
+  expect(corrected.current.revision).toBe(4);
+  expect(await actual()).toEqual(['East', 'North']);
+  await post(request, entryApi, invoke('LOCK', 0));
+  await reject(invoke('REOPEN', 4), 409, 'ENTRY_LOCKED');
+  await post(request, entryApi, invoke('UNLOCK', 0));
+  expect((await post(request, entryApi, invoke('OPEN', 0))).history).toHaveLength(6);
+  expect(code).toBeTruthy();
+});
+
+test('FE02 author an entry grid and paste, import, correct and post rows from the published reader', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1560, height: 1150 });
+  const code = id(),
+    doc = orderEntry(code);
+  delete doc.fill;
+  const { pid } = await save(request, code, doc);
+  await page.goto('/report-designer/' + pid);
+  const form = page.getByTestId('entry-designer');
+  await form.locator('summary').click({ timeout: 25000 });
+  await form.getByRole('button', { name: /添加填报区|Add entry area/ }).click();
+  await form.getByLabel(/填报区标题|Area title/).fill('区域预算');
+  await form.getByLabel(/唯一字段|Unique field/).selectOption('e2et_order_remark');
+  const field = (s: string) => form.locator('[data-entry-field="e2et_order_' + s + '"]');
+  await field('remark')
+    .getByRole('button', { name: /绑定 |Bind / })
+    .click();
+  await field('amount')
+    .getByLabel(/必填|Required/)
+    .check();
+  const min = field('amount').getByLabel(/下限|Min/);
+  await min.fill('0');
+  await min.blur();
+  for (const [key, value] of Object.entries({
+    title: code,
+    type: 'normal',
+    urgent: 'false',
+    status: 'draft',
+  }))
+    await field(key)
+      .getByLabel(/默认值|Default/)
+      .fill(value);
+  await field('type')
+    .getByLabel(/候选列表|Allowed choices/)
+    .fill('normal');
+  await field('type')
+    .getByLabel(/候选列表|Allowed choices/)
+    .blur();
+  await form.screenshot({ path: test.info().outputPath('entry-design.png') });
+  await command(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await command(page, /保存报表|Save report/).click();
+  await expect
+    .poll(
+      async () => (await (await request.get('/api/report-definitions/' + pid)).json()).data.version,
+    )
+    .toBe(2);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 2,
+    expected: 0,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  const entry = page.getByTestId('report-entry');
+  const open = async () => {
+    await entry.getByLabel(/填报期间|Entry period/).fill('2026-11', { timeout: 20000 });
+    await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+    await expect(entry).toContainText('区域预算');
+  };
+  await open();
+  await entry.getByLabel('区域 1').evaluate((node) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', '华东\t125\n华北\t-5');
+    node.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  });
+  await entry.getByRole('button', { name: /提交填报|Submit entry/ }).click();
+  await expect(entry.getByRole('alert')).toContainText(/2.*订单总额/);
+  await entry.getByLabel('订单总额 2').fill('200');
+  const XLSX = await import('xlsx'),
+    book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    book,
+    XLSX.utils.aoa_to_sheet([
+      ['订单标题', '区域', '订单总额', '单据状态', '订单类型', '加急'],
+      [code, '西南', 35, 'draft', 'normal', false],
+    ]),
+    '预算',
+  );
+  await entry
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'entry.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true }),
+    });
+  await expect(entry.getByLabel('区域 3')).toHaveValue('西南');
+  await entry.getByRole('button', { name: /暂存|Save draft/ }).click();
+  await expect(entry.getByRole('status')).toContainText('v1');
+  await page.reload();
+  await open();
+  await expect(entry.getByLabel('区域 3')).toHaveValue('西南');
+  await entry.getByRole('button', { name: /提交填报|Submit entry/ }).click();
+  await expect(entry.getByRole('status')).toContainText(/已入账|Posted/);
+  await entry.screenshot({ path: test.info().outputPath('entry-posted.png') });
+  expect(
+    (await post(request, preview(pid), {})).instances.map((x: { value: string }) => x.value).sort(),
+  ).toEqual(['华东', '华北', '西南'].sort());
+});
+
+test('FE03 separate submitter and reviewer, reject self approval and preserve revision history', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const { cmd } = await publishEntry(request, true);
+  const grants = [
+    'model.e2et_order.read',
+    'e2et.order.read',
+    'e2et.order.manage',
+    'model.e2et_order.create',
+  ];
+  const reviewer = await actor(page, browser, [...grants, 'report.fill.review'], 'all', false);
+  const reader = await actor(page, browser, grants, 'all', false);
+  try {
+    const send = (action: string, expected: number, entry?: string) => ({
+      ...cmd,
+      action,
+      expected,
+      id: entry,
+      requestId: randomUUID(),
+      rows: {
+        main: [{ key: 'east', values: { e2et_order_remark: '华东', e2et_order_amount: 120 } }],
+      },
+    });
+    const submission = await post(request, entryApi, send('SUBMIT', 0));
+    const key = submission.current.id;
+    expect(submission.current.state).toBe('PENDING');
+    expect((await request.post(entryApi, { data: send('APPROVE', 1, key) })).status()).toBe(403);
+    expect(
+      (await reader.page.request.post(entryApi, { data: send('OPEN', 0, key) })).status(),
+    ).toBe(403);
+    const client = reviewer.page.request;
+    expect((await post(client, entryApi, send('REJECT', 1, key))).current.state).toBe('REJECTED');
+    await post(request, entryApi, send('SUBMIT', 2, key));
+    await post(request, entryApi, send('WITHDRAW', 3, key));
+    await post(request, entryApi, send('SUBMIT', 4, key));
+    expect((await post(client, entryApi, send('APPROVE', 5, key))).current.state).toBe('APPROVED');
+    const posted = await post(request, entryApi, send('POST', 6, key));
+    expect(posted.current.state).toBe('POSTED');
+    expect(posted.history.map((h: { action: string }) => h.action)).toEqual([
+      'POST',
+      'APPROVE',
+      'SUBMIT',
+      'WITHDRAW',
+      'SUBMIT',
+      'REJECT',
+      'SUBMIT',
+    ]);
+  } finally {
+    await reader.context.close();
+    await reviewer.context.close();
+  }
+});
+if (process.env.REPORT_SNAPSHOT_TEST === '1')
+  test('FE04 rollback earlier rows when a later business write fails and serialize concurrent drafts', async ({
+    request,
+  }) => {
+    const { code, cmd } = await publishEntry(request);
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const db = new Client(PG_CONN);
+    await db.connect();
+    try {
+      const rows = {
+        main: ['East', 'West'].map((key, i) => ({
+          key,
+          values: { e2et_order_remark: key, e2et_order_amount: i ? '10000000000000000' : '250' },
+        })),
+      };
+      const send = (action: string) =>
+        request.post(entryApi, {
+          data: { ...cmd, action, expected: 0, rows, requestId: randomUUID() },
+        });
+      const result = await send('SUBMIT');
+      expect(result.status()).toBe(422);
+      expect(await result.text()).toContain('ENTRY_BUSINESS/1/2');
+      expect(
+        (
+          await db.query('SELECT count(*)::int AS n FROM mt_e2et_order WHERE e2et_order_title=$1', [
+            code,
+          ])
+        ).rows[0].n,
+      ).toBe(0);
+      expect(
+        (
+          await db.query('SELECT count(*)::int AS n FROM ab_report_entry WHERE report_pid=$1', [
+            cmd.pid,
+          ])
+        ).rows[0].n,
+      ).toBe(0);
+      rows.main[1].values.e2et_order_amount = '200';
+      const writes = await Promise.all([send('SAVE'), send('SAVE')]);
+      expect(writes.map((w) => w.status()).sort()).toEqual([200, 409]);
+    } finally {
+      await db.end();
+    }
+  });
+
+test('FE05 submit a customer and linked orders without trusting client links and reject changed source records', async ({
+  request,
+}) => {
+  const code = id(),
+    dsl = orderEntry(code);
+  const master = {
+    id: 'customers',
+    source: { kind: 'model', modelCode: 'e2et_customer' },
+    filters: [],
+    orderBy: [],
+    grain: ['e2et_cust_code'],
+    fields: ['code', 'name', 'region'].map((name) => ({
+      id: 'e2et_cust_' + name,
+      label: name,
+      type: 'string',
+      nullable: false,
+    })),
+  };
+  dsl.datasets.push(master);
+  const child = dsl.fill.tables[0];
+  child.link = { master: 'e2et_cust_code', detail: 'e2et_order_title' };
+  delete child.columns[2].initial;
+  dsl.fill.tables.unshift({
+    dataset: master.id,
+    title: '客户',
+    single: true,
+    columns: master.fields.map((f) => ({ field: f.id, required: true })),
+  });
+  const { pid } = await save(request, code, dsl);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const rows = {
+    customers: [
+      {
+        key: 'a',
+        values: { e2et_cust_code: code, e2et_cust_name: code, e2et_cust_region: 'north' },
+      },
+    ],
+    main: [
+      {
+        key: 'e',
+        values: { e2et_order_title: 'ignored', e2et_order_remark: 'East', e2et_order_amount: 35 },
+      },
+    ],
+  };
+  const data = (action: string, expected: number) => ({
+    pid,
+    generation: 1,
+    revision: 1,
+    period: '2026-09',
+    action,
+    expected,
+    rows,
+    requestId: randomUUID(),
+  });
+  const posted = await post(request, entryApi, data('SUBMIT', 0));
+  expect(posted.rows.main[0].values.e2et_order_title).toBe(code);
+  expect((await post(request, preview(pid), {})).instances[0].value).toBe('East');
+  await post(request, entryApi, data('REOPEN', 1));
+  if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const db = new Client(PG_CONN);
+    await db.connect();
+    try {
+      const record = (
+        await db.query('SELECT pid FROM mt_e2et_order WHERE e2et_order_title=$1', [code])
+      ).rows[0];
+      const response = await request.put('/api/dynamic/e2et_order/' + record.pid, {
+        data: { e2et_order_amount: 42 },
+      });
+      expect(String((await response.json()).code)).toMatch(/^(0|200)$/);
+      const conflict = await request.post(entryApi, { data: data('SUBMIT', 2) });
+      expect(conflict.status()).toBe(409);
+      expect(await conflict.text()).toContain('ENTRY_CHANGED');
+      expect(
+        Number(
+          (await db.query('SELECT e2et_order_amount FROM mt_e2et_order WHERE pid=$1', [record.pid]))
+            .rows[0].e2et_order_amount,
+        ),
+      ).toBe(42);
+    } finally {
+      await db.end();
+    }
+  }
+});

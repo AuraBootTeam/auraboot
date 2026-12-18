@@ -43,7 +43,8 @@ public class ReportPublications {
             int revision,
             String title,
             JsonNode parameters,
-            JsonNode panel) {}
+            JsonNode panel,
+            boolean fill) {}
 
     private static final String HISTORY =
             """
@@ -80,7 +81,7 @@ public class ReportPublications {
         return db.query(
                 """
 select p.report_pid,p.generation,p.revision,p.title,case when ?::text is null then '[]'::jsonb else
- coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel
+ coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel, jsonb_exists(p.dsl,'fill')
 from ab_report h join lateral (
 select * from ab_report_publication where tenant_id=h.tenant_id and report_pid=h.pid and env_id=?
 order by generation desc limit 1) p on true
@@ -99,7 +100,8 @@ and (?::text is null or h.pid=?) and p.action<>'WITHDRAW' and
                                         Objects.toString(r.getString(5), "[]"), JsonNode.class),
                                 r.getString(6) == null
                                         ? null
-                                        : security.parse(r.getString(6), JsonNode.class)),
+                                        : security.parse(r.getString(6), JsonNode.class),
+                                r.getBoolean(7)),
                 pid,
                 pid,
                 env(a),

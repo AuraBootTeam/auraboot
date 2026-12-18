@@ -733,6 +733,7 @@ export type CellGridReport = {
   panel?: ParameterPanel;
   charts?: Array<NativeChart>;
   chartRefreshSeconds?: number;
+  fill?: EntryForm;
 };
 
 export type ReportDocument = BlockReport | CellGridReport;
@@ -1086,4 +1087,33 @@ export type ReportPeriod = {
   firstMonth: number;
   anchor?: string;
   offset?: number;
+};
+
+export type EntryColumn = {
+  field: SymbolId;
+  cell?: SymbolId;
+  required: boolean;
+  initial?: string;
+  choices?: Array<string>;
+  minimum?: number;
+  maximum?: number;
+  formula?: {
+    left: SymbolId;
+    right: SymbolId;
+    op: 'add' | 'subtract' | 'multiply' | 'divide';
+  };
+};
+
+export type EntryTable = {
+  dataset: SymbolId;
+  title: string;
+  single: boolean;
+  columns: Array<EntryColumn>;
+  link?: JoinKey;
+  unique?: SymbolId;
+};
+
+export type EntryForm = {
+  review: boolean;
+  tables: Array<EntryTable>;
 };

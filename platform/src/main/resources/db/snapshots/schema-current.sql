@@ -16479,6 +16479,71 @@ CREATE TABLE public.ab_report_dataset_revision (
 
 
 --
+-- Name: ab_report_entry; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_entry (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    generation integer NOT NULL,
+    period character varying(7) NOT NULL,
+    owner_id bigint NOT NULL,
+    id uuid NOT NULL,
+    revision integer NOT NULL,
+    state character varying(12) NOT NULL,
+    body text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: ab_report_entry_event; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_entry_event (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    generation integer NOT NULL,
+    period character varying(7) NOT NULL,
+    actor_id bigint NOT NULL,
+    request_id uuid NOT NULL,
+    snapshot text,
+    fingerprint character varying(64) NOT NULL,
+    entry_id uuid,
+    revision integer NOT NULL,
+    action character varying(16) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: ab_report_exchange; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_exchange (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    owner_id bigint NOT NULL,
+    id uuid NOT NULL,
+    digest character varying(64) NOT NULL,
+    payload text,
+    checkpoint text,
+    state character varying(12) NOT NULL,
+    attempt integer DEFAULT 0 NOT NULL,
+    worker uuid,
+    lease_until timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    error_code character varying(96),
+    error_status integer,
+    CONSTRAINT ab_report_exchange_check CHECK ((((state)::text = 'DONE'::text) = (checkpoint IS NOT NULL))),
+    CONSTRAINT ab_report_exchange_state_check CHECK (((state)::text = ANY ((ARRAY['READY'::character varying, 'RUNNING'::character varying, 'DONE'::character varying, 'FAILED'::character varying])::text[])))
+);
+
+
+--
 -- Name: ab_report_job; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -16504,6 +16569,19 @@ CREATE TABLE public.ab_report_job (
     byte_count bigint,
     CONSTRAINT ab_report_job_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying, 'view'::character varying])::text[]))),
     CONSTRAINT ab_report_job_state_check CHECK (((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'RUNNING'::character varying, 'WAIT_RETRY'::character varying, 'SUCCEEDED'::character varying, 'FAILED'::character varying, 'CANCELLED'::character varying])::text[])))
+);
+
+
+--
+-- Name: ab_report_period; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_period (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    period character varying(7) NOT NULL,
+    locked boolean DEFAULT false NOT NULL
 );
 
 
@@ -24716,6 +24794,46 @@ ALTER TABLE ONLY public.ab_report_dataset_revision
 
 
 --
+-- Name: ab_report_entry_event ab_report_entry_event_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_entry_event
+    ADD CONSTRAINT ab_report_entry_event_pkey PRIMARY KEY (tenant_id, request_id);
+
+
+--
+-- Name: ab_report_entry ab_report_entry_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_entry
+    ADD CONSTRAINT ab_report_entry_pkey PRIMARY KEY (tenant_id, env_id, report_pid, generation, period, owner_id);
+
+
+--
+-- Name: ab_report_entry ab_report_entry_tenant_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_entry
+    ADD CONSTRAINT ab_report_entry_tenant_id_id_key UNIQUE (tenant_id, id);
+
+
+--
+-- Name: ab_report_exchange ab_report_exchange_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_exchange
+    ADD CONSTRAINT ab_report_exchange_pkey PRIMARY KEY (tenant_id, id);
+
+
+--
+-- Name: ab_report_exchange ab_report_exchange_tenant_id_env_id_owner_id_digest_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_exchange
+    ADD CONSTRAINT ab_report_exchange_tenant_id_env_id_owner_id_digest_key UNIQUE (tenant_id, env_id, owner_id, digest);
+
+
+--
 -- Name: ab_report_job ab_report_job_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24737,6 +24855,14 @@ ALTER TABLE ONLY public.ab_report_job
 
 ALTER TABLE ONLY public.ab_report_job
     ADD CONSTRAINT ab_report_job_tenant_id_subscription_id_scheduled_at_key UNIQUE (tenant_id, subscription_id, scheduled_at);
+
+
+--
+-- Name: ab_report_period ab_report_period_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_period
+    ADD CONSTRAINT ab_report_period_pkey PRIMARY KEY (tenant_id, env_id, report_pid, period);
 
 
 --
@@ -26563,10 +26689,31 @@ CREATE INDEX ab_announcement_approval_sync_poll ON public.ab_announcement_approv
 
 
 --
+-- Name: ab_exchange_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_exchange_due ON public.ab_report_exchange USING btree (state, lease_until, created_at) WHERE ((state)::text = ANY ((ARRAY['READY'::character varying, 'RUNNING'::character varying])::text[]));
+
+
+--
+-- Name: ab_exchange_expiry; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_exchange_expiry ON public.ab_report_exchange USING btree (expires_at);
+
+
+--
 -- Name: ab_plugin_field_rename_physical; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ab_plugin_field_rename_physical ON public.ab_plugin_field_rename USING btree (physical_table, to_field);
+
+
+--
+-- Name: ab_report_entry_events; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_entry_events ON public.ab_report_entry_event USING btree (tenant_id, env_id, report_pid, generation, period, created_at);
 
 
 --
@@ -33818,6 +33965,22 @@ ALTER TABLE ONLY public.ab_reconciliation_run
 
 ALTER TABLE ONLY public.ab_report_attempt
     ADD CONSTRAINT ab_report_attempt_tenant_id_job_id_fkey FOREIGN KEY (tenant_id, job_id) REFERENCES public.ab_report_job(tenant_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: ab_report_entry ab_report_entry_tenant_id_env_id_report_pid_generation_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_entry
+    ADD CONSTRAINT ab_report_entry_tenant_id_env_id_report_pid_generation_fkey FOREIGN KEY (tenant_id, env_id, report_pid, generation) REFERENCES public.ab_report_publication(tenant_id, env_id, report_pid, generation);
+
+
+--
+-- Name: ab_report_entry ab_report_entry_tenant_id_env_id_report_pid_period_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_entry
+    ADD CONSTRAINT ab_report_entry_tenant_id_env_id_report_pid_period_fkey FOREIGN KEY (tenant_id, env_id, report_pid, period) REFERENCES public.ab_report_period(tenant_id, env_id, report_pid, period);
 
 
 --

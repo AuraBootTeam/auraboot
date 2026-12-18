@@ -7,11 +7,13 @@ import { request } from './services/reportDesignerService';
 import { ContractPanel, type Definition } from './contract/ContractPanel';
 import { useLabel, inputClass } from './contract/grid/GridSetup';
 import type { CellGridReport } from './contract/report';
+import { EntryPanel } from './contract/grid/EntryPanel';
 import { RuntimePanel } from './contract/grid/RuntimePanel';
 import { Sheet, type Plan } from './contract/grid/PaperPanel';
 import { ParameterFields, type Params } from './contract/grid/TrialPanel';
 
 type Reader = {
+  fill?: boolean;
   pid: string;
   title: string;
   generation: number;
@@ -51,6 +53,7 @@ function ReaderView({ report: r }: { report: Reader }) {
               setParams={setParams}
             />
           )}
+          {r.fill && <EntryPanel target={r} key={r.pid + r.generation} />}
           <RuntimePanel
             input={{
               pid: r.pid,

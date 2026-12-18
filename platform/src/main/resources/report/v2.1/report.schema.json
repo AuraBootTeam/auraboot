@@ -3121,6 +3121,9 @@
           "type": "integer",
           "minimum": 5,
           "maximum": 3600
+        },
+        "fill": {
+          "$ref": "#/$defs/EntryForm"
         }
       },
       "required": [
@@ -4639,6 +4642,129 @@
           "maximum": 120
         }
       }
+    },
+    "EntryColumn": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "cell": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "initial": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "formula": {
+          "type": "object",
+          "properties": {
+            "left": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "right": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "add",
+                "subtract",
+                "multiply",
+                "divide"
+              ]
+            }
+          },
+          "required": [
+            "left",
+            "right",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "field",
+        "required"
+      ],
+      "additionalProperties": false
+    },
+    "EntryTable": {
+      "type": "object",
+      "properties": {
+        "dataset": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "single": {
+          "type": "boolean"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EntryColumn"
+          },
+          "minItems": 1,
+          "maxItems": 48
+        },
+        "link": {
+          "$ref": "#/$defs/JoinKey"
+        },
+        "unique": {
+          "$ref": "#/$defs/SymbolId"
+        }
+      },
+      "required": [
+        "dataset",
+        "title",
+        "single",
+        "columns"
+      ],
+      "additionalProperties": false
+    },
+    "EntryForm": {
+      "type": "object",
+      "properties": {
+        "review": {
+          "type": "boolean"
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EntryTable"
+          },
+          "minItems": 1,
+          "maxItems": 6
+        }
+      },
+      "required": [
+        "review",
+        "tables"
+      ],
+      "additionalProperties": false
     }
   }
 }

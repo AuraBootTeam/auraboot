@@ -132,6 +132,7 @@ final class ReportContract {
         PanelContract.validate(d.path("panel"), params, layout, d.path("charts"), fields);
         if (layout.has("cells")) {
             var all = index(layout.path("cells"), "/layout/cells").keySet();
+            if (d.has("fill")) EntryContract.validate(d.path("fill"), sources, fields, all);
             if (!layout.findValues("chart").isEmpty())
                 new ChartRanges(d).validate(layout.path("cells"));
             index(layout.path("rows"), "/layout/rows");
