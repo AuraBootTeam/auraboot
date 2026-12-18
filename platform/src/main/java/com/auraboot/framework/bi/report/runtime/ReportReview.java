@@ -1,8 +1,10 @@
 package com.auraboot.framework.bi.report.runtime;
 
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
+import static com.auraboot.framework.permission.constants.MetaPermission.REPORT_PUBLICATION_REVIEW;
 
 import com.auraboot.framework.bi.report.runtime.ReportPublications.Change;
+import com.auraboot.framework.permission.service.UserPermissionService;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import lombok.RequiredArgsConstructor;
@@ -19,6 +21,7 @@ public class ReportReview {
     private final JdbcTemplate db;
     private final RunSecurity security;
     private final ReportPublications releases;
+    private final UserPermissionService permissions;
 
     public record Action(
             String action,
@@ -113,14 +116,23 @@ public class ReportReview {
         var rows =
                 db.queryForList(
                         """
-select id,expected,revision,restore,audience,state,note,decision,created_at,closed_at,origin,proposer::text author,reviewer::text reviewer,
-proposer=? mine from ab_report_review where tenant_id=? and env_id=? and report_pid=? order by created_at desc limit 50
+select r.id,r.expected,r.revision,r.restore,r.audience,r.state,r.note,r.decision,
+r.created_at,r.closed_at,r.origin,coalesce(nullif(btrim(p.nick_name),''),p.user_name) author,
+coalesce(nullif(btrim(d.nick_name),''),d.user_name) reviewer,r.proposer=? mine
+from ab_report_review r
+left join ab_user p on p.id=r.proposer and not p.deleted_flag
+left join ab_user d on d.id=r.reviewer and not d.deleted_flag
+where r.tenant_id=? and r.env_id=? and r.report_pid=? order by r.created_at desc limit 50
 """,
                         a.userId(),
                         a.tenantId(),
                         env(a),
                         pid);
         return Map.of(
+                "impact",
+                ReportImpact.read(db, security, a.tenantId(), env(a), pid),
+                "canReview",
+                permissions.hasPermission(a.userId(), REPORT_PUBLICATION_REVIEW),
                 "changes",
                 changes.subList(0, Math.min(changes.size(), 200)),
                 "truncated",
@@ -259,6 +271,12 @@ values(?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?) on conflict do nothing
         var row = rows.getFirst();
         boolean mine = a.userId().equals(row.get("proposer"));
         require(mine == "CANCEL".equals(action.action()), 403, "REVIEW_SEPARATION");
+        if (!mine) {
+            require(
+                    permissions.hasPermission(a.userId(), REPORT_PUBLICATION_REVIEW),
+                    403,
+                    "REVIEW_PERMISSION");
+        }
         String state =
                 switch (action.action()) {
                     case "CANCEL" -> "CANCELLED";

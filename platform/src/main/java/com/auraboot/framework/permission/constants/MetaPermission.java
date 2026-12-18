@@ -394,6 +394,7 @@ public final class MetaPermission {
      * Clean replacement for the stopgap {@link #REPORT_MANAGE} on {@code ReportDefinitionController}.
      */
     public static final String REPORT_DEFINITION_MANAGE = "report.definition.manage";
+    public static final String REPORT_PUBLICATION_REVIEW = "report.publication.review";
     public static final String REPORT_FILL_SUBMIT = "report.fill.submit";
     public static final String REPORT_FILL_REVIEW = "report.fill.review";
 

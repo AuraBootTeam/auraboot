@@ -104,3 +104,22 @@ it('uses the run only and clears displayed data when a live query is denied', as
   });
   expect(post).not.toHaveBeenCalled();
 });
+
+it('removes stale calculated totals and explains unmatched source members', async () => {
+  vi.mocked(request)
+    .mockResolvedValueOnce([{ id: 'ratio', label: 'Index' }])
+    .mockResolvedValueOnce({
+      labels: { region: 'Area' },
+      available: ['region'],
+      total: '42',
+      groups: [],
+    })
+    .mockRejectedValueOnce(new Error('DRILL_ALIGNMENT'));
+  render(<RunExplorers runId="derived" />);
+  fireEvent.click(screen.getByText('Explore live metrics'));
+  fireEvent.click(await screen.findByText(/Explore metric · Index/));
+  expect(await screen.findByText(/Scope total 42/)).toBeVisible();
+  fireEvent.click(screen.getByText('Group by · Area'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Group members differ');
+  expect(screen.queryByTestId('semantic-total')).toBeNull();
+});

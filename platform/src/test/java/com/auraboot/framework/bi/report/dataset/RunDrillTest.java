@@ -132,4 +132,118 @@ class RunDrillTest {
                 () -> levels.resolve(fields, keys));
         assertNull(levels.resolve(List.of("region", "seller"), keys));
     }
+
+    private static final String CROSS =
+            """
+{"datasets":[
+ {"id":"sales","source":{"kind":"semantic","modelCode":"revenue","version":"1"},"grain":["region","seller"],"fields":[{"id":"region","label":"Area"},{"id":"seller","label":"Agent"}]},
+ {"id":"fees","source":{"kind":"semantic","modelCode":"costs","version":"2"},"grain":["area","channel"],"fields":[{"id":"area"},{"id":"channel"}],
+ "filters":[{"field":"channel","operator":"eq","value":{"kind":"literal","value":"web"}}]}],
+ "measures":[
+ {"kind":"derived","id":"rate","label":"Margin","dataset":"sales","expr":{"kind":"binary","op":"div","left":{"kind":"measure","measure":"net"},"right":{"kind":"measure","measure":"amount"}}},
+ {"kind":"derived","id":"net","dataset":"sales","expr":{"kind":"binary","op":"sub","left":{"kind":"measure","measure":"amount"},"right":{"kind":"measure","measure":"cost"}}},
+ {"kind":"metric","id":"amount","dataset":"sales","metricCode":"gross","version":"1"},
+ {"kind":"metric","id":"cost","dataset":"fees","metricCode":"deduction","version":"2"}],
+ "layout":{"dataset":"sales","analytics":{"relations":[{"dataset":"fees","keys":[{"master":"region","detail":"area"}]}]},
+ "cells":[{"content":{"kind":"dimension","field":"region"}},{"content":{"kind":"dimension","field":"seller"}},{"content":{"kind":"measure","measure":"rate"}}]}}
+""";
+
+    private SemanticDrill.DrillResult level(
+            String key, String total, SemanticDrill.DrillGroup... rows) {
+        return new SemanticDrill.DrillResult(
+                "hidden",
+                Map.of(),
+                Map.of(),
+                List.of(),
+                false,
+                List.of(key),
+                false,
+                key,
+                total,
+                List.of(rows));
+    }
+
+    @Test
+    void derivedTotalsUseGovernedOperandsAndAlignDifferentKeysByMemberNotPosition()
+            throws Exception {
+        var doc = mapper.readTree(CROSS);
+        assertEquals(List.of(new RunDrill.RunMetric("rate", "Margin")), drill.catalog(doc));
+        when(engine.aggregate(any(), any(), any()))
+                .thenAnswer(
+                        call -> {
+                            var q = call.getArgument(0, SemanticDrill.DrillRequest.class);
+                            assertEquals(Set.of(q.dimension()), call.getArgument(1, Set.class));
+                            if (q.metric().equals("gross")) {
+                                assertEquals("region", q.dimension());
+                                return level(
+                                        "region",
+                                        "100",
+                                        new SemanticDrill.DrillGroup("A", "80"),
+                                        new SemanticDrill.DrillGroup("B", "20"));
+                            }
+                            assertEquals("area", q.dimension());
+                            assertEquals("costs", q.model());
+                            assertEquals(1, call.getArgument(2, List.class).size());
+                            return level(
+                                    "area",
+                                    "30",
+                                    new SemanticDrill.DrillGroup("B", "10"),
+                                    new SemanticDrill.DrillGroup("A", "20"));
+                        });
+        var result =
+                drill.query(doc, Map.of(), new RunDrill.RunDrillQuery("rate", "region", Map.of()));
+        assertEquals("0.7", result.total());
+        assertEquals(List.of("region"), result.available());
+        assertEquals(Map.of("region", "Area"), result.labels());
+        assertEquals(
+                List.of(
+                        new SemanticDrill.DrillGroup("A", "0.75"),
+                        new SemanticDrill.DrillGroup("B", "0.5")),
+                result.groups());
+        verify(engine, times(2)).aggregate(any(), any(), any());
+        assertFalse(mapper.writeValueAsString(result).contains("cost"));
+        assertThrows(
+                Problem.class,
+                () ->
+                        drill.query(
+                                doc, Map.of(), new RunDrill.RunDrillQuery("net", null, Map.of())));
+    }
+
+    @Test
+    void ambiguousMissingAndCyclicDependenciesNeverProducePartialResults() throws Exception {
+        var doc = mapper.readTree(CROSS);
+        when(engine.aggregate(any(), any(), any()))
+                .thenReturn(
+                        level("region", "10", new SemanticDrill.DrillGroup("A", "10")),
+                        level("area", "5", new SemanticDrill.DrillGroup("B", "5")));
+        assertEquals(
+                "DRILL_ALIGNMENT",
+                assertThrows(
+                                Problem.class,
+                                () ->
+                                        drill.query(
+                                                doc,
+                                                Map.of(),
+                                                new RunDrill.RunDrillQuery(
+                                                        "rate", "region", Map.of())))
+                        .getMessage());
+        assertTrue(
+                drill.catalog(
+                                mapper.readTree(
+                                        CROSS.replace(
+                                                "\"detail\":\"area\"", "\"detail\":\"missing\"")))
+                        .isEmpty());
+        assertTrue(
+                drill.catalog(
+                                mapper.readTree(
+                                        CROSS.replace(
+                                                "\"measure\":\"net\"", "\"measure\":\"rate\"")))
+                        .isEmpty());
+        assertTrue(
+                drill.catalog(
+                                mapper.readTree(
+                                        CROSS.replace(
+                                                "\"measure\":\"net\"", "\"measure\":\"unknown\"")))
+                        .isEmpty());
+    }
 }

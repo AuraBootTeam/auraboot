@@ -5,6 +5,7 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.permission.service.UserPermissionService;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -389,7 +390,8 @@ create table ab_semantic_metric(id bigint,tenant_id bigint,semantic_model_pid te
         var security =
                 new RunSecurity(db, null, null, new com.fasterxml.jackson.databind.ObjectMapper());
         var releases = new ReportPublications(db, security, null);
-        var reviews = new ReportReview(db, security, releases);
+        var permissions = org.mockito.Mockito.mock(UserPermissionService.class);
+        var reviews = new ReportReview(db, security, releases, permissions);
         var ticket = new UUID[2];
         var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
         MetaContext.runWithSnapshot(
@@ -438,6 +440,20 @@ create table ab_semantic_metric(id bigint,tenant_id bigint,semantic_model_pid te
         MetaContext.runWithSnapshot(
                 new MetaContext.Snapshot(1L, 2L, "two", "review", Set.of(), 2L, 2L, null, null),
                 () -> {
+                    for (String verb : List.of("APPROVE", "REJECT")) {
+                        var denied =
+                                new ReportReview.Action(
+                                        verb, 0, null, null, null, ticket[1], "checked");
+                        var failure =
+                                assertThrows(
+                                        Problem.class,
+                                        () -> tx.executeWithoutResult(s -> reviews.execute("r", denied)));
+                        assertEquals("REVIEW_PERMISSION", failure.getMessage());
+                        assertTrue(releases.history("r").isEmpty());
+                    }
+                    org.mockito.Mockito.when(
+                                    permissions.hasPermission(2L, "report.publication.review"))
+                            .thenReturn(true);
                     tx.executeWithoutResult(
                             s ->
                                     reviews.execute(
@@ -512,5 +528,77 @@ create table ab_semantic_metric(id bigint,tenant_id bigint,semantic_model_pid te
                             "CANCELLED",
                             db.queryForObject("select outcome from ab_report_attempt", String.class));
                 });
+    }
+
+    @Test
+    void subtreeRequiresCompleteLiveTenantPathsAndHonorsPinnedEmployment() {
+        db.execute("""
+create table ab_tenant_member(tenant_id bigint,id bigint,pid text,status text,deleted_flag boolean,employee_id bigint);
+create table mt_org_employee(tenant_id bigint,id bigint,org_emp_member_id text,org_emp_dept_id text,org_emp_status text,deleted_flag boolean);
+create table mt_org_department(tenant_id bigint,pid text,org_dept_parent_id text,org_dept_status text,deleted_flag boolean);
+insert into ab_tenant_member values(1,1,'m','active',false,null);
+insert into mt_org_employee values(1,1,'m','a','active',false),(1,2,'m','b','on_job',false),(1,3,'m','x','inactive',false);
+insert into mt_org_department values(1,'a','p','active',false),(1,'p','r','active',false),(1,'r',null,'active',false),
+(1,'b',null,'active',false),(1,'x',null,'active',false),(2,'p',null,'active',false);
+""");
+        var actor = new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    String tree = "department_tree";
+                    assertEquals(Set.of("a", "b"), ReportDirectory.subjects(db, "department"));
+                    assertEquals(Set.of("a", "p", "r", "b"), ReportDirectory.subjects(db, tree));
+                    db.update("update mt_org_department set org_dept_parent_id='a' where pid='r'");
+                    assertEquals(Set.of("b"), ReportDirectory.subjects(db, tree));
+                    db.update("update ab_tenant_member set employee_id=1");
+                    db.update("update mt_org_department set org_dept_parent_id='b' where pid='a'");
+                    assertEquals(Set.of("a", "b"), ReportDirectory.subjects(db, tree));
+                    db.update("update mt_org_department set deleted_flag=true where pid='b'");
+                    assertTrue(ReportDirectory.subjects(db, tree).isEmpty());
+                    db.update("update mt_org_department set org_dept_parent_id='p' where pid='a'");
+                    db.update("update mt_org_department set org_dept_status='inactive' where tenant_id=1 and pid='p'");
+                    assertTrue(ReportDirectory.subjects(db, tree).isEmpty());
+                });
+    }
+
+    @Test
+    void impactSeparatesDraftAndLiveGraphsAndCountsDistinctConsumersAcrossCycles() {
+        db.execute("""
+create table ab_report(tenant_id bigint,pid text,code text,title text,dsl jsonb,deleted_flag boolean);
+create table ab_report_publication(tenant_id bigint,env_id bigint,report_pid text,title text,dsl jsonb,generation int,action text);
+create table ab_page_schema(tenant_id bigint,env_id bigint,pid text,blocks jsonb,status text,is_current boolean,deleted_flag boolean);
+create table ab_report_entry(tenant_id bigint,env_id bigint,report_pid text,state text);
+insert into ab_report values
+(1,'test','orders','Orders','{}',false),
+(1,'a','team','Team','{"layout":{"tabs":[{"layout":{"cells":[{"content":{"kind":"subreport","reportCode":"orders"}}]}}]}}',false),
+(1,'b','summary','Summary','{"layout":{"analysis":{"jump":{"pid":"a"}}}}',false),
+(1,'old','old','Old','{"layout":{"analysis":{"jump":{"pid":"test"}}}}',false),
+(2,'other','other','Other','{"layout":{"analysis":{"jump":{"pid":"test"}}}}',false);
+insert into ab_report_publication select tenant_id,0,pid,title,dsl,1,'PUBLISH' from ab_report;
+insert into ab_report_publication values
+(1,0,'test','Orders','{"layout":{"analysis":{"jump":{"pid":"b"}}}}',2,'PUBLISH'),
+(1,0,'old','Old','{}',2,'WITHDRAW'),
+(1,8,'old','Old','{"layout":{"analysis":{"jump":{"pid":"test"}}}}',3,'PUBLISH');
+insert into ab_report_entry values (1,0,'b','PENDING'),(1,0,'old','DRAFT'),(2,0,'b','DRAFT'),(1,8,'b','DRAFT'),(1,0,'a','POSTED');
+insert into ab_page_schema values
+(1,0,'p','[{"children":[{"blockType":"report-embed","props":{"reportPid":"a"}},{"blockType":"report-embed","props":{"reportPid":"b"}}]}]','published',true,false),
+(1,8,'q','[{"blockType":"report-embed","props":{"reportPid":"b"}}]','published',true,false);
+""");
+        var security =
+                new RunSecurity(db, null, null, new com.fasterxml.jackson.databind.ObjectMapper());
+        var result = ReportImpact.read(db, security, 1L, 0L, "test");
+        assertEquals(6, result.path("edges").size(), result::toString);
+        assertEquals(1, result.path("pages").asInt());
+        assertEquals(1, result.path("entries").asInt());
+        assertEquals(1, result.path("jobs").asInt());
+        assertFalse(result.path("truncated").asBoolean());
+        db.execute("""
+insert into ab_report select 1,'d'||i,'c'||i,'Draft','{"layout":{"analysis":{"jump":{"pid":"test"}}}}',false
+from generate_series(1,205) i
+""");
+        var limited = ReportImpact.read(db, security, 1L, 0L, "test");
+        assertTrue(limited.path("truncated").asBoolean());
+        assertEquals(200, limited.path("edges").size());
+        assertEquals(1, limited.path("entries").asInt());
     }
 }

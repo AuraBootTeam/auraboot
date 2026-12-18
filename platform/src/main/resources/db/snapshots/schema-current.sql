@@ -16605,7 +16605,7 @@ CREATE TABLE public.ab_report_folder (
     allow_print boolean DEFAULT false NOT NULL,
     allow_share boolean DEFAULT false NOT NULL,
     additional_subjects character varying(100)[] DEFAULT '{}'::character varying[] NOT NULL,
-    CONSTRAINT ab_report_folder_kind_check CHECK (((kind)::text = ANY ((ARRAY['all'::character varying, 'role'::character varying, 'user'::character varying, 'department'::character varying])::text[]))),
+    CONSTRAINT ab_report_folder_kind_check CHECK (((kind)::text = ANY ((ARRAY['all'::character varying, 'role'::character varying, 'user'::character varying, 'department'::character varying, 'department_tree'::character varying])::text[]))),
     CONSTRAINT ab_report_folder_subject_count CHECK (((cardinality(additional_subjects) <= 19) AND (((kind)::text <> 'all'::text) OR (cardinality(additional_subjects) = 0))))
 );
 

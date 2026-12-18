@@ -94,9 +94,9 @@ async function seed(
   }
   const order = load('orderList.block');
   order.datasets[0].source.queryCode = key + 'orders';
-  await save(request, child, order);
+  const childReport = await save(request, child, order);
   doc.layout.cells.find((c: { id: string }) => c.id === 'orderDetail').content.reportCode = child;
-  return { key, doc };
+  return { key, doc, childPid: childReport.pid as string };
 }
 
 test('R06 three scoped named queries join at seller grain without fan-out', async ({
@@ -989,6 +989,161 @@ metrics:
   ).toHaveText('30');
   await expect(panel.getByRole('button', { name: /· Seller$/ })).toHaveCount(0);
   await panel.screenshot({ path: test.info().outputPath('live-grid.png') });
+  const adjusted = {
+    kind: 'derived',
+    id: 'adjusted',
+    label: 'Adjusted index',
+    dataset: source.id,
+    format: live.measures[0].format,
+    expr: {
+      kind: 'binary',
+      op: 'div',
+      left: { kind: 'measure', measure: 'perSeller' },
+      right: { kind: 'measure', measure: 'sellers' },
+    },
+  };
+  const calculated = structuredClone(live);
+  calculated.measures.push(adjusted);
+  calculated.layout.blocks[0].measures = ['adjusted'];
+  const alternate = id();
+  await post(request, '/api/semantic/publish', {
+    yaml: yaml
+      .replace('code: ' + code, 'code: ' + alternate)
+      .replace('code: region,', 'code: district,'),
+    pluginCode: 'test-fixtures',
+  });
+  const countSeller = (region: string, seller: string) =>
+    post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: alternate,
+      e2et_order_remark: region,
+      e2et_order_desc: seller,
+      e2et_order_amount: 1,
+      e2et_order_date: '2026-01-01',
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  await countSeller('R1', 'A');
+  await countSeller('R1', 'B');
+  await countSeller('R2', 'C');
+  const linked = structuredClone(gridLive);
+  const detail = structuredClone(source);
+  detail.id = 'counts';
+  detail.source.modelCode = alternate;
+  detail.filters[0].value = { kind: 'literal', value: alternate };
+  detail.fields = [
+    { id: 'district', label: 'District', type: 'string', nullable: false },
+    detail.fields.find((f: { id: string }) => f.id === 'fixture'),
+  ];
+  detail.grain = ['district', 'fixture'];
+  detail.orderBy = [{ field: 'district', direction: 'asc' }];
+  linked.datasets.push(detail);
+  linked.measures[1].dataset = detail.id;
+  linked.measures.push(adjusted);
+  linked.layout.analytics = {
+    bands: [],
+    axes: [],
+    relations: [
+      {
+        id: 'regional',
+        dataset: detail.id,
+        keys: [{ master: 'region', detail: 'district' }],
+        cardinality: 'oneToMany',
+        orphans: 'reject',
+        empty: 'null',
+      },
+    ],
+  };
+  for (const c of linked.layout.cells) {
+    if (c.content.kind === 'measure') c.content.measure = 'adjusted';
+    if (c.id === 'salesLabel') c.content.text = 'Adjusted index';
+  }
+  for (const [name, definition] of [
+    ['block', calculated],
+    ['grid', linked],
+  ] as const) {
+    const entry = await save(request, id(), definition);
+    const previewData = await post(request, preview(entry.pid), {});
+    const expectedTotal = name === 'grid' ? 30 : 45;
+    expect(previewData.totals.adjusted).toBe(expectedTotal);
+    await page.goto('/report-designer/' + entry.pid);
+    const current = await sealBlock(page);
+    const path = '/api/report-runs/' + current.runId + '/metrics';
+    expect((await (await request.get(path)).json()).data).toEqual([
+      { id: 'adjusted', label: 'Adjusted index' },
+    ]);
+    const hidden = await request.post(path + '/drill', {
+      data: { measure: 'sellers', filters: {} },
+    });
+    expect(hidden.status()).toBe(422);
+    const regional = await post(request, path + '/drill', {
+      measure: 'adjusted',
+      filters: {},
+      dimension: 'region',
+    });
+    expect(regional.total).toBe(String(expectedTotal));
+    expect(regional.groups).toEqual([
+      { member: 'R1', value: '15' },
+      { member: 'R2', value: '120' },
+    ]);
+    expect(JSON.stringify(regional)).not.toMatch(/fixture|district|per_seller|salespeople/);
+    const explorer = page.getByTestId('run-metrics');
+    await explorer.getByRole('button', { name: /实时指标下钻|Explore live metrics/ }).click();
+    await explorer.getByRole('button', { name: /Adjusted index/ }).click();
+    await expect(explorer.getByTestId('semantic-total')).toContainText(String(expectedTotal));
+    await explorer.getByRole('button', { name: /· Region$/ }).click();
+    await expect(
+      explorer.getByRole('row').filter({ hasText: 'R1' }).getByRole('cell').last(),
+    ).toHaveText('15');
+    await explorer.screenshot({ path: test.info().outputPath('derived-' + name + '.png') });
+    const scoped = await post(request, path + '/drill', {
+      measure: 'adjusted',
+      filters: { region: 'R1' },
+    });
+    expect(scoped.total).toBe('15');
+    const readSeal = async () =>
+      (await (await request.get('/api/report-runs/' + current.runId + '/pages/1')).json()).data
+        .pages[0];
+    const sealed = await readSeal();
+    const amounts = sealed.lines.map((line: { boxes: { raw: string }[] }) =>
+      line.boxes.map((box) => box.raw),
+    );
+    expect(
+      amounts.some(
+        (cells: string[]) =>
+          cells.includes(name === 'grid' ? 'Overall' : '合计') &&
+          Number(cells.at(-1)) === expectedTotal,
+      ),
+      JSON.stringify(amounts),
+    ).toBe(true);
+    if (name === 'grid') {
+      for (const group of regional.groups) {
+        expect(Number(amounts.find((cells: string[]) => cells[0] === group.member)?.at(-1))).toBe(
+          Number(group.value),
+        );
+      }
+      expect(regional.available).toEqual(['region']);
+      for (const data of [
+        { dimension: 'seller', filters: {} },
+        { filters: { district: 'R1' } },
+        { filters: { fixture: alternate } },
+      ]) {
+        expect(
+          (
+            await request.post(path + '/drill', { data: { measure: 'adjusted', ...data } })
+          ).status(),
+        ).toBe(422);
+      }
+      await countSeller('R3', 'D');
+      await explorer.getByRole('button', { name: /· Region$/ }).click();
+      await expect(explorer.getByRole('alert')).toContainText(
+        /分组成员不一致|Group members differ/,
+      );
+      await expect(explorer.getByTestId('semantic-total')).toHaveCount(0);
+      await expect(explorer.getByRole('row')).toHaveCount(0);
+      expect(await readSeal()).toEqual(sealed);
+    }
+  }
   await studio(page, code);
   await command(page, /语义指标|Semantic metric/).click();
   await page.getByLabel(/语义模型|Semantic model/).selectOption(code, { timeout: 15000 });
@@ -5750,6 +5905,14 @@ test('PO06 choose directory audiences, reload names and recheck favorites in a f
     await pick(tag, '华东分部');
     await expect(chosen).toContainText('销售中心' + tag + ' / 华东分部');
     await grant(team.pid);
+    await kind.selectOption('department_tree');
+    await expect(apply).toBeDisabled();
+    await pick(tag, '华东分部');
+    await grant(team.pid);
+    await load();
+    await expect(kind).toHaveValue('department_tree');
+    await expect(chosen).toContainText('销售中心' + tag + ' / 华东分部');
+    await picker.screenshot({ path: test.info().outputPath('subtree.png') });
     expect(await library(reader.page)).toEqual([]);
     await kind.selectOption('role');
     await pick(reader.roleCode, 'Dataset ' + reader.roleCode);
@@ -5800,11 +5963,12 @@ test('PO06 choose directory audiences, reload names and recheck favorites in a f
   }
 });
 
-test('PO03 personal and department audiences follow live membership and parent grants', async ({
+test('PO03 personal and department audiences follow concurrent assignments and team moves', async ({
   page,
   browser,
   request,
 }) => {
+  test.setTimeout(145000);
   const reader = await actor(
     page,
     browser,
@@ -5818,7 +5982,15 @@ test('PO03 personal and department audiences follow live membership and parent g
     const pid = cmd.pid;
     const create = (model: string, data: Record<string, unknown>) =>
       post(request, '/api/dynamic/' + model + '/create', data);
-    const dept = await create('org_department', { org_dept_code: folder, org_dept_name: folder });
+    const root = await create('org_department', {
+      org_dept_code: folder + 'r',
+      org_dept_name: folder + 'r',
+    });
+    const dept = await create('org_department', {
+      org_dept_code: folder,
+      org_dept_name: folder,
+      org_dept_parent_id: root.pid,
+    });
     const other = await create('org_department', {
       org_dept_code: folder + 'b',
       org_dept_name: folder + 'b',
@@ -5849,7 +6021,7 @@ test('PO03 personal and department audiences follow live membership and parent g
       folder,
       revision: 0,
       kind: 'department',
-      subject: other.pid,
+      subject: root.pid,
       print: true,
       share: true,
       export: true,
@@ -5858,7 +6030,7 @@ test('PO03 personal and department audiences follow live membership and parent g
     };
     await post(request, adminApi, policy);
     expect(await list()).toEqual([]);
-    await post(request, adminApi, { ...policy, revision: 1, subject: dept.pid });
+    await post(request, adminApi, { ...policy, revision: 1, kind: 'department_tree' });
     expect(await list()).toHaveLength(1);
     await post(request, adminApi, {
       ...policy,
@@ -5918,6 +6090,19 @@ test('PO03 personal and department audiences follow live membership and parent g
       });
       expect(String((await result.json()).code)).toMatch(/^(0|200)$/);
     };
+    const reorganize = async (parent: string) => {
+      const result = await request.put('/api/dynamic/org_department/' + dept.pid, {
+        data: { org_dept_parent_id: parent },
+      });
+      expect(String((await result.json()).code)).toMatch(/^(0|200)$/);
+    };
+    await reorganize(other.pid);
+    expect(await list()).toEqual([]);
+    expect((await submit()).status()).toBe(403);
+    for (const route of routes) expect((await client.get(route)).status()).toBe(403);
+    await reorganize(root.pid);
+    expect(await list()).toHaveLength(1);
+    for (const route of routes) expect((await client.get(route)).status()).toBe(200);
     await transfer(other.pid, alternative.pid);
     expect(await list()).toEqual([]);
     expect((await submit()).status()).toBe(403);
@@ -5926,6 +6111,37 @@ test('PO03 personal and department audiences follow live membership and parent g
       expect(denied.status()).toBe(403);
       expect((await denied.json()).data).toBeFalsy();
     }
+    // The first assignment stays outside the subtree while the second grants access.
+    const secondary = await create('org_employee', {
+      org_emp_code: folder + 's',
+      org_emp_name: 'Report reader secondary',
+      org_emp_dept_id: dept.pid,
+      org_emp_position_id: position.pid,
+      org_emp_status: 'active',
+      org_emp_type: 'human',
+      org_emp_member_id: reader.memberPid,
+      org_emp_user_id: reader.userPid,
+    });
+    expect(secondary.pid).not.toBe(employee.pid);
+    expect((await list())[0].place).toMatchObject({ print: true, share: false });
+    await reader.page.goto('/report-designer');
+    await reader.page.getByLabel(/业务目录|Folder/, { exact: true }).selectOption(folder);
+    const card = reader.page.getByTestId('portal-' + pid);
+    await expect(card).toBeVisible({ timeout: 25000 });
+    await card.screenshot({ path: test.info().outputPath('secondary.png') });
+    for (const route of routes) expect((await client.get(route)).status()).toBe(200);
+    const moveSecondary = await request.put('/api/dynamic/org_employee/' + secondary.pid, {
+      data: { org_emp_dept_id: other.pid, org_emp_position_id: alternative.pid },
+    });
+    expect(String((await moveSecondary.json()).code)).toMatch(/^(0|200)$/);
+    expect(await list()).toEqual([]);
+    expect((await submit()).status()).toBe(403);
+    for (const route of routes) expect((await client.get(route)).status()).toBe(403);
+    await reader.page.reload();
+    const folders = reader.page.getByLabel(/业务目录|Folder/, { exact: true });
+    await expect(folders).toBeVisible({ timeout: 25000 });
+    await expect(folders.locator('option').filter({ hasText: folder })).toHaveCount(0);
+    await expect(card).toHaveCount(0);
     await transfer(dept.pid, position.pid);
     expect((await list())[0].place).toMatchObject({ print: true, share: false });
     expect((await (await submit()).json()).data.state).toBe('SUCCEEDED');
@@ -5936,16 +6152,19 @@ test('PO03 personal and department audiences follow live membership and parent g
   }
 });
 
-test('RV01 request review in designer, require second manager, stamp approved exports and review rollback', async ({
+test('RV01 request review in designer, require a separate authorized reviewer, stamp approved exports and review rollback', async ({
   page,
   browser,
   request,
 }) => {
+  test.setTimeout(190000);
   const { doc } = await seed(request, request, true);
   const { pid } = await save(request, id(), doc);
   const api = '/api/report-reviews/' + pid,
     pub = '/api/report-publications/' + pid;
-  const peer = await actor(page, browser, ['model.e2et_order.read', 'e2et.order.read']);
+  const grants = ['model.e2et_order.read', 'e2et.order.read'];
+  const peer = await actor(page, browser, [...grants, 'report.publication.review']);
+  const designer = await actor(page, browser, grants);
   try {
     const other = peer.page.request;
     await page.goto('/report-designer/' + pid);
@@ -5971,7 +6190,48 @@ test('RV01 request review in designer, require second manager, stamp approved ex
         })
       ).status(),
     ).toBe(409);
-    await post(other, api, { action: 'APPROVE', id: first.id, note: '同意' });
+    const openReview = async (p: Page) => {
+      await p.goto('/report-designer/' + pid);
+      const publication = p.getByTestId('publication');
+      await publication.locator('summary').first().click({ timeout: 35000 });
+      const view = publication.getByTestId('review');
+      await view.locator('summary').first().click();
+      return view;
+    };
+    expect(designer.permissions).not.toContain('report.publication.review');
+    const restricted = await openReview(designer.page);
+    await expect(restricted.getByRole('status')).toContainText(
+      /发布复核权限|publication review permission/,
+    );
+    await expect(
+      restricted.getByRole('button', {
+        name: /批准并发布|驳回变更|Approve and publish|Reject change/,
+      }),
+    ).toHaveCount(0);
+    for (const action of ['APPROVE', 'REJECT', 'CANCEL']) {
+      const denied = await designer.page.request.post(api, {
+        data: { action, id: first.id, note: '核对' },
+      });
+      expect(denied.status()).toBe(403);
+    }
+    expect((await overview()).reviews[0]).toMatchObject({ id: first.id, state: 'PENDING' });
+    const decision = await openReview(peer.page);
+    await decision.getByLabel(/复核说明|Review note/).fill('同意');
+    await expect(decision.getByTestId('change-sections')).toContainText(/数据集|Datasets/);
+    await expect(decision.getByText(/新增 \/datasets|Added \/datasets/)).not.toBeVisible();
+    await decision.screenshot({ path: test.info().outputPath('decision.png') });
+    const approved = peer.page.waitForResponse(
+      (r) => r.url().endsWith(api) && r.request().method() === 'POST',
+    );
+    await decision.getByRole('button', { name: /批准并发布|Approve and publish/ }).click();
+    expect((await approved).status()).toBe(200);
+    expect((await overview()).reviews[0]).toMatchObject({
+      id: first.id,
+      state: 'APPROVED',
+      author: expect.stringMatching(/\D/),
+      reviewer: expect.stringMatching(/\D/),
+      decision: '同意',
+    });
     expect((await other.post(api, { data: { action: 'APPROVE', id: first.id } })).status()).toBe(
       409,
     );
@@ -6044,6 +6304,186 @@ test('RV01 request review in designer, require second manager, stamp approved ex
     await post(request, pub, { action: 'WITHDRAW', expected: 3 });
     expect(await reader()).toEqual([]);
   } finally {
+    await designer.context.close();
+    await peer.context.close();
+  }
+});
+
+test('RV02 transfer a release across environments, review it and enforce the target audience', async ({
+  page,
+  request,
+  browser,
+}) => {
+  test.setTimeout(200000);
+  const env = id();
+  await post(request, '/api/admin/environments', {
+    code: env,
+    name: 'Report ' + env,
+    isDefault: false,
+    sortOrder: 0,
+  });
+  const { doc, childPid, key } = await seed(request, request, true);
+  const { pid } = await save(request, id(), doc);
+  const release = '/api/report-publications/' + pid;
+  const api = '/api/report-reviews/' + pid;
+  const library = '/api/report-library?pid=' + pid;
+  const target = { 'X-Environment': env };
+  const peer = await actor(page, browser, [
+    'model.e2et_order.read',
+    'e2et.order.read',
+    'report.publication.review',
+  ]);
+  const outsider = await actor(
+    page,
+    browser,
+    ['model.e2et_order.read', 'e2et.order.read'],
+    'all',
+    false,
+  );
+  const list = async (client: APIRequestContext, inTarget = true) => {
+    const response = await client.get(library, { headers: inTarget ? target : {} });
+    expect(response.status()).toBe(200);
+    return (await response.json()).data;
+  };
+  const open = async (p: Page, selected = pid) => {
+    await p.goto('/report-designer/' + selected);
+    const panel = p.getByTestId('publication');
+    await panel.locator('summary').first().click({ timeout: 35000 });
+    const review = panel.getByTestId('review');
+    await review.locator('summary').first().click();
+    await expect(review.getByLabel(/复核说明|Review note/)).toBeEnabled();
+    return { panel, review };
+  };
+  try {
+    await post(request, release, { action: 'PUBLISH', revision: 1, expected: 0, role: '*' });
+    expect(await list(outsider.page.request, false)).toHaveLength(1);
+    expect(await list(outsider.page.request)).toEqual([]);
+    const downstream = async (live: boolean) => {
+      const child = (await open(page, childPid)).review;
+      const impact = child.getByTestId('review-impact');
+      await impact.locator('summary').click();
+      const link = impact.locator('a[href="/report-designer/' + pid + '"]');
+      const stage = impact.getByLabel(/引用版本|Reference stage/);
+      await stage.selectOption('draft');
+      await expect(link).toHaveCount(1);
+      await stage.selectOption('published');
+      await expect(link).toHaveCount(live ? 1 : 0);
+      if (live) {
+        await expect(impact).toContainText(/子报表引用|Subreport/);
+        await impact.screenshot({ path: test.info().outputPath('downstream.png') });
+      }
+    };
+    await downstream(true);
+    const source = await open(page);
+    await source.review.getByText(/跨环境交接|Environment transfer/, { exact: true }).click();
+    await source.review.getByRole('button', { name: /生成交接码|Issue transfer code/ }).click();
+    const code = await source.review.locator('code').innerText({ timeout: 15000 });
+    expect(code).toMatch(/^[a-f0-9-]{36}$/);
+    const proposal = {
+      action: 'REQUEST',
+      expected: 0,
+      revision: 1,
+      role: peer.roleCode,
+      note: 'Target release',
+      id: code,
+    };
+    expect((await request.post(api, { data: { ...proposal, expected: 1 } })).status()).toBe(409);
+    const query = (
+      await (await request.get('/api/meta/named-queries/by-code/' + key + 'orders')).json()
+    ).data;
+    const changeStatus = async (status: string) => {
+      const response = await request.put('/api/meta/named-queries/' + query.pid + '/status', {
+        data: { status },
+      });
+      expect(String((await response.json()).code)).toMatch(/^(0|200)$/);
+    };
+    await page.setExtraHTTPHeaders(target);
+    await downstream(false);
+    const destination = await open(page);
+    await expect(
+      destination.panel.getByRole('button', { name: /发布当前版本|Publish revision/ }),
+    ).toBeVisible();
+    await destination.panel.getByLabel(/可读角色编码|Reader role code/).fill(peer.roleCode);
+    await destination.review.getByText(/跨环境交接|Environment transfer/, { exact: true }).click();
+    await destination.review.getByPlaceholder(/源环境交接码|Source transfer code/).fill(code);
+    await destination.review.getByLabel(/复核说明|Review note/).fill(proposal.note);
+    await changeStatus('deprecated');
+    try {
+      const attempted = page.waitForResponse(
+        (r) => r.url().endsWith(api) && r.request().method() === 'POST',
+      );
+      await destination.review.getByRole('button', { name: /送审发布|Request approval/ }).click();
+      const unavailable = await attempted;
+      expect(unavailable.status(), await unavailable.text()).toBe(409);
+      expect(await unavailable.text()).toContain('PROMOTION_DEPENDENCY');
+      await expect(destination.review.getByRole('alert')).toContainText(
+        /目标环境缺少可用的数据依赖|dependency is unavailable/,
+      );
+      await expect(
+        destination.review.getByPlaceholder(/源环境交接码|Source transfer code/),
+      ).toHaveValue(code);
+      expect((await (await request.get(api, { headers: target })).json()).data.reviews).toEqual([]);
+    } finally {
+      await changeStatus('published');
+    }
+    const sent = page.waitForResponse(
+      (r) => r.url().endsWith(api) && r.request().method() === 'POST',
+    );
+    await destination.review.getByRole('button', { name: /送审发布|Request approval/ }).click();
+    const submitted = await sent;
+    expect(submitted.status(), await submitted.text()).toBe(200);
+    const pending = (await submitted.json()).data;
+    expect(await list(peer.page.request)).toEqual([]);
+    expect((await (await request.get(api)).json()).data.reviews).toEqual([]);
+    await peer.page.setExtraHTTPHeaders(target);
+    const decision = (await open(peer.page)).review;
+    await expect(
+      decision.getByRole('button', { name: /批准并发布|Approve and publish/ }),
+    ).toBeEnabled();
+    await expect(decision.getByText(/跨环境送审|Environment transfer request/)).toBeVisible();
+    await decision.screenshot({ path: test.info().outputPath('target-review.png') });
+    const approved = peer.page.waitForResponse(
+      (r) => r.url().endsWith(api) && r.request().method() === 'POST',
+    );
+    await decision.getByRole('button', { name: /批准并发布|Approve and publish/ }).click();
+    expect((await approved).status()).toBe(200);
+    expect((await list(peer.page.request))[0]).toMatchObject({ generation: 1, revision: 1 });
+    expect(await list(outsider.page.request)).toEqual([]);
+    const targetReview = (await (await request.get(api, { headers: target })).json()).data
+      .reviews[0];
+    expect(targetReview).toMatchObject({
+      id: pending,
+      state: 'APPROVED',
+      audience: peer.roleCode,
+      origin: code,
+    });
+    const replay = await request.post(api, { headers: target, data: { ...proposal, expected: 1 } });
+    expect(replay.status()).toBe(409);
+    expect(await replay.text()).toContain('PROMOTION_INVALID');
+    const next = await post(request, api, { action: 'PACKAGE', expected: 1 });
+    const stale = await post(request, api + '?env=' + env, { ...proposal, expected: 1, id: next });
+    await post(request, release, { action: 'WITHDRAW', expected: 1 });
+    const blocked = await peer.page.request.post(api, {
+      headers: target,
+      data: { action: 'APPROVE', id: stale },
+    });
+    expect(blocked.status()).toBe(409);
+    expect(await blocked.text()).toContain('PROMOTION_STALE');
+    await post(request, api + '?env=' + env, { action: 'CANCEL', id: stale });
+    expect(await list(outsider.page.request, false)).toEqual([]);
+    expect(await list(peer.page.request)).toHaveLength(1);
+    await downstream(true);
+    await peer.page.goto('/reports/view/' + pid + '?jobs=1');
+    await peer.page
+      .getByRole('button', { name: /运行并封存|Run and seal/ })
+      .click({ timeout: 30000 });
+    await expect(peer.page.getByTestId('sealed-preview')).toBeVisible({ timeout: 30000 });
+    await post(request, release + '?env=' + env, { action: 'WITHDRAW', expected: 1 });
+    await downstream(false);
+    expect(await list(peer.page.request)).toEqual([]);
+  } finally {
+    await page.setExtraHTTPHeaders({});
+    await outsider.context.close();
     await peer.context.close();
   }
 });

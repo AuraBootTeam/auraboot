@@ -209,7 +209,7 @@ dataset boundary.
 ### Live metric queries from a sealed preview
 
 Open **Explore live metrics** in the preview. The catalog at
-`GET /api/report-runs/{id}/metrics` lists direct semantic measures in the
+`GET /api/report-runs/{id}/metrics` lists visible semantic measures and eligible derived measures in the
 layout. Send a measure ID, an optional dimension and a map of selected
 members to `POST /api/report-runs/{id}/metrics/drill`. For example:
 
@@ -224,6 +224,15 @@ restrictions. The response omits source names, field expressions and
 unexposed dimensions. Only layout dimensions in the dataset grain qualify.
 Equality-bound dimensions cannot be selected again. Each action reads
 current data under current permissions. It never updates the sealed pages.
+
+For a derived measure, the server resolves up to 16 distinct semantic inputs
+and evaluates the formula independently for the total and each member.
+Cross-dataset exploration requires explicit CellGrid relation keys. Grouped
+queries match members by key and reject different member sets with
+`DRILL_ALIGNMENT`. Hidden operands remain unavailable as standalone queries.
+Sealed CellGrid cells reuse the relation index at the full join grain and
+independent dataset totals at the grand total. Arbitrary partial-key
+cross-source subtotals are outside this guarantee.
 
 Grouped tables request each group prefix from the semantic service.
 Cross tabs request both axes and their intersection. Charts request the
@@ -345,8 +354,16 @@ but must still match the publication audience and each restricted ancestor.
 Choose **Inherit audience** to remove the additional audience filter.
 Clearing the selection alone cannot grant access.
 
-Departments show their full paths. A department grant covers the current
-department, without automatically including descendant departments.
+Departments show their full paths. Choose **Direct department only** to
+match a current assignment exactly. Choose **Department and descendants**
+to include its active subtree. The policy stores only selected department
+IDs. At access time the server walks up from each eligible employment within
+the tenant. An explicit employee link pins the assignment. Without one, active
+employee records linked to that member contribute independently. A cycle,
+missing or inactive ancestor, or a path exceeding 128 departments excludes
+that path. Moving a team out of scope revokes access to existing preview,
+print and download links. This option does not widen subscription delivery
+or change row-level data permissions.
 User grants reference the public user identity, distinct from membership
 identity. The member search also accepts an exact public user PID to resolve
 previously saved selections within the active tenant. Unresolved selections
@@ -444,3 +461,51 @@ and refresh after a network or storage failure. A prior item may have committed.
 PO08 places delayed export fixtures on a real sealed report in the isolated
 PostgreSQL test database. It exercises a concurrent cancellation, retry through
 the normal worker, PDF download, audit readback and reader denial.
+
+### Publication review permissions
+
+The first review request for a report and environment makes subsequent publication
+and rollback subject to review. Withdrawal remains immediate. Managers can request
+a decision or cancel their own pending request. A different manager needs both
+`report.definition.manage` and `report.publication.review` to approve or reject.
+Assign the second permission explicitly to the reviewers' role before enabling
+review. The database migration registers the permission without granting it to
+every designer. Entry review uses a separate permission.
+
+The panel groups changes by section. Expand **Show sources and change paths**
+for source references and exact JSON pointers. The history displays names while
+the audit records retain user identities. The server rechecks the decision
+permission after locking the pending request. A denied action leaves it pending.
+
+PO03 exercises two active employee records linked to a member without a pinned
+employee. The second assignment restores access while the first remains outside
+the authorized team. Moving both out removes the portal card and denies sealed
+pages, print copies and existing exports. RV01 uses separate accounts for the
+requester, another designer and an authorized reviewer.
+
+### Review downstream impact and transfer a release
+
+Open **Publication → Review → Downstream impact**. A row points from a report
+to a consumer that embeds it as a subreport or jumps to it. Select the draft or
+live graph, search either title, or restrict results to direct references.
+The consumer title opens its designer. Drafts belong to the tenant. The live
+graph uses the latest generation in this environment and excludes withdrawals.
+The two graphs are traversed independently, including additional workbook tabs.
+A cyclic path terminates when the same report and stage are reached again.
+
+Runtime counts include the selected report and its live downstream reports.
+They count distinct current published pages containing report embeds, unpaused
+subscriptions, unfinished export jobs and draft, pending or rejected entries.
+Changing the display filters does not change these totals. The list shows up to
+200 references, direct first. Counts use the complete graph. The review reads
+a fresh database snapshot. This describes potential dependencies and does not
+republish or rerun consumers.
+
+For a transfer, issue a code on the source release. Open the same template in
+the target environment and supply the local audience, review note and code.
+A missing published data dependency leaves the code available for retry within
+its validity window. A withdrawn or superseded source must be transferred again.
+A target that has already been approved remains independent of later source
+withdrawal. RV02 uses the platform's X-Environment request header for browser
+environment selection. It covers a second environment in the same database,
+not replication between installations.

@@ -73,6 +73,16 @@ class DatasetEngineTest {
         assertEquals(new BigDecimal("325"), result.groups().getFirst().values().get("amount"));
         assertEquals(new BigDecimal("75"), result.totals().get("cell/balance"));
         assertEquals(result.totals(), result.groups().getFirst().values());
+        var cell = new LinkedHashMap<String, BigDecimal>();
+        reducer.calculateCell("sales", List.of("sellerId", "regionId"), List.of("S01", "R1"), cell);
+        assertEquals(new BigDecimal("325"), cell.get("amount"));
+        assertEquals(new BigDecimal("250"), cell.get("paid"));
+        cell.clear();
+        reducer.calculateCell("sales", List.of(), List.of(), cell);
+        assertEquals(new BigDecimal("325"), cell.get("amount"));
+        cell.clear();
+        reducer.calculateCell("sales", GRAIN, List.of("R1", "S01", "Sep"), cell);
+        assertFalse(cell.containsKey("amount"));
     }
 
     @Test

@@ -312,7 +312,7 @@ last_seen=coalesce(excluded.last_seen,ab_report_personal.last_seen),opens=exclud
                         case "role" ->
                                 "select count(*) from ab_role where tenant_id=? and code=? and not"
                                         + " deleted_flag and status='active'";
-                        case "department" ->
+                        case "department", "department_tree" ->
                                 "select count(*) from mt_org_department where tenant_id=? and pid=?"
                                     + " and not deleted_flag and"
                                     + " coalesce(lower(org_dept_status),'active')='active'";

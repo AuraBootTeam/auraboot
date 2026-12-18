@@ -259,6 +259,36 @@ final class DatasetReducer {
         if (details) detailFormulas.forEach((id, f) -> values.put("cell/" + id, f.evaluate(scope)));
     }
 
+    private void mergeRelated(Map<String, BigDecimal> row, List<Object> key) {
+        relations.forEach(
+                (ds, rel) -> {
+                    var bucket = index.get(ds).get(key);
+                    if (bucket != null) row.putAll(bucket.finish());
+                    else
+                        for (var m : metrics.get(ds))
+                            row.put(
+                                    m.path("id").asText(),
+                                    "zero".equals(rel.path("empty").asText())
+                                            ? BigDecimal.ZERO
+                                            : null);
+                });
+    }
+
+    // A sheet may project master cells at a finer grain than the relation.
+    // Join only exact tuples and the independently computed grand totals.
+    void calculateCell(
+            String dataset, List<String> fields, List<Object> key, Map<String, BigDecimal> row) {
+        if (master.equals(dataset) && !relations.isEmpty()) {
+            if (fields.isEmpty()) {
+                relations.keySet().forEach(ds -> row.putAll(totals.get(ds).finish()));
+            } else if (fields.size() == keys.size() && fields.containsAll(keys)) {
+                mergeRelated(
+                        row, keys.stream().map(field -> key.get(fields.indexOf(field))).toList());
+            }
+        }
+        calculate(row, false);
+    }
+
     Result finish() {
         var result = new LinkedHashMap<String, BigDecimal>();
         totals.values().forEach(t -> result.putAll(t.finish()));
@@ -269,22 +299,7 @@ final class DatasetReducer {
                     .forEach(
                             (key, value) -> {
                                 var row = value.finish();
-                                relations.forEach(
-                                        (ds, rel) -> {
-                                            var bucket = index.get(ds).get(key);
-                                            if (bucket != null) row.putAll(bucket.finish());
-                                            else
-                                                for (var m : metrics.get(ds))
-                                                    row.put(
-                                                            m.path("id").asText(),
-                                                            "zero"
-                                                                            .equals(
-                                                                                    rel.path(
-                                                                                                    "empty")
-                                                                                            .asText())
-                                                                    ? BigDecimal.ZERO
-                                                                    : null);
-                                        });
+                                mergeRelated(row, key);
                                 calculate(row, true);
                                 groups.add(new Group(key, row));
                             });

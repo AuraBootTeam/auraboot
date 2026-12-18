@@ -110,17 +110,37 @@ and (u.expiry_date is null or u.expiry_date>=current_date)
 select u.pid from ab_tenant_member m join ab_user u on u.id=m.user_id where m.tenant_id=? and m.id=?
 and m.status='active' and not m.deleted_flag and not u.deleted_flag
 """;
-                    case "department" ->
-                            """
-select d.pid from ab_tenant_member m join mt_org_employee e on m.tenant_id=e.tenant_id
+                    case "department" -> "select d.pid " + MEMBERSHIP;
+                    case "department_tree" -> TREE;
+                    default -> throw new IllegalStateException();
+                };
+        return new HashSet<>(db.queryForList(sql, String.class, a.tenantId(), a.memberId()));
+    }
+
+    private static final String MEMBERSHIP =
+            """
+from ab_tenant_member m join mt_org_employee e on m.tenant_id=e.tenant_id
 and (e.id=m.employee_id or (m.employee_id is null and e.org_emp_member_id=m.pid))
 join mt_org_department d on d.tenant_id=m.tenant_id and d.pid=e.org_emp_dept_id
 where m.tenant_id=? and m.id=? and m.status='active' and not m.deleted_flag and not e.deleted_flag and not d.deleted_flag
 and coalesce(lower(e.org_emp_status),'active') in ('active','employed','on_job')
 and coalesce(lower(d.org_dept_status),'active')='active'
 """;
-                    default -> throw new IllegalStateException();
-                };
-        return new HashSet<>(db.queryForList(sql, String.class, a.tenantId(), a.memberId()));
-    }
+
+    // Only a complete active path to a root qualifies. Invalid branches fail independently.
+    private static final String TREE =
+            """
+with recursive lineage(tenant_id, parent, visited) as (
+select d.tenant_id,d.org_dept_parent_id::text,array[d.pid::text]
+"""
+                    + MEMBERSHIP
+                    + """
+union all
+select l.tenant_id,d.org_dept_parent_id::text,l.visited || d.pid::text
+from lineage l join mt_org_department d on d.tenant_id=l.tenant_id and d.pid=l.parent
+where not d.deleted_flag and coalesce(lower(d.org_dept_status),'active')='active'
+and not d.pid=any(l.visited) and cardinality(l.visited)<128
+)
+select distinct unnest(visited) from lineage where nullif(parent,'') is null
+""";
 }
