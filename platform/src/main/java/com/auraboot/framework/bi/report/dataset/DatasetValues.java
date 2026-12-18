@@ -1,5 +1,6 @@
 package com.auraboot.framework.bi.report.dataset;
 
+import com.auraboot.framework.bi.report.compiler.ParameterBindings;
 import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.exception.BusinessException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -43,15 +44,26 @@ final class DatasetValues {
     static Map<String, Object> parameters(JsonNode definitions, Map<String, JsonNode> supplied) {
         var result = new HashMap<String, Object>();
         var unknown = new HashSet<>(supplied.keySet());
-        for (var def : definitions) {
+        var resolved = new HashMap<String, JsonNode>();
+        for (var def : ParameterBindings.order(definitions)) {
             String id = def.path("id").asText();
             unknown.remove(id);
-            var preset = com.auraboot.framework.bi.report.compiler.ReportPeriods.preset(def);
+            var preset = ParameterBindings.preset(def, resolved);
+            boolean required =
+                    def.path("required").asBoolean()
+                            || ParameterBindings.matches(def.path("requiredWhen"), resolved);
+            boolean locked =
+                    def.path("readOnly").asBoolean()
+                            || ParameterBindings.matches(def.path("readOnlyWhen"), resolved);
             var value = supplied.getOrDefault(id, preset);
-            if (def.path("readOnly").asBoolean())
-                check(preset.equals(value), "PARAMETER_READ_ONLY");
+            if (locked)
+                check(
+                        preset.equals(value)
+                                || (preset.isMissingNode() && (value == null || value.isNull())),
+                        "PARAMETER_READ_ONLY");
+            resolved.put(id, value);
             if (value == null || value.isMissingNode() || value.isNull()) {
-                check(!def.path("required").asBoolean(), "PARAMETER_REQUIRED");
+                check(!required, "PARAMETER_REQUIRED");
                 continue;
             }
             String kind = def.path("kind").asText();
@@ -66,7 +78,7 @@ final class DatasetValues {
                             "PARAMETER_LIST");
                     items.add(item.asText());
                 }
-                check(!items.isEmpty() || !def.path("required").asBoolean(), "PARAMETER_REQUIRED");
+                check(!items.isEmpty() || !required, "PARAMETER_REQUIRED");
                 result.put(id, List.copyOf(items));
             } else if ("dateRange".equals(kind)) {
                 var start = (LocalDate) typed(value.path("start").asText(), "date");
@@ -81,6 +93,7 @@ final class DatasetValues {
                 result.put(id, Map.of("start", start, "end", end));
             } else {
                 check(value.isValueNode() && value.asText().length() <= 2000, "PARAMETER_TYPE");
+                check(!required || !value.asText().isEmpty(), "PARAMETER_REQUIRED");
                 if ("select".equals(kind))
                     check(
                             names(def.path("options"), "value").contains(value.asText()),

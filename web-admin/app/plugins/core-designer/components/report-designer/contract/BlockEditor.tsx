@@ -1,3 +1,5 @@
+import type { Journal } from './history';
+import { HistoryMenu } from './HistoryMenu';
 import { ChartDesigner } from './charts/ChartDesigner';
 import { PanelDesigner } from './panel/PanelDesigner';
 import { usePanel, PanelContext, PanelFields } from './panel/Panel';
@@ -15,11 +17,11 @@ import type { Block, BlockReport, Measure } from './report';
 type Kind = Block['kind'];
 export function BlockEditor({
   doc,
-  onEdit,
+  journal,
   stored,
 }: {
   doc: BlockReport;
-  onEdit: (d: BlockReport) => void;
+  journal: Journal;
   stored?: { pid: string; revision: number };
 }) {
   const t = useLabel();
@@ -36,17 +38,17 @@ export function BlockEditor({
   };
   const list = doc.layout.blocks;
   const [selected, select] = useState(list[0]?.id);
-  const [past, undo] = useState<BlockReport[]>([]);
-  const [future, redo] = useState<BlockReport[]>([]);
+  const { past, future } = journal.log;
   const ctx = usePanel(doc.panel, doc.parameters, stored);
   const [plain, setParams] = useState<Params>({});
   const params = doc.panel ? ctx.state.values : plain;
   const block = list.find((b) => b.id === selected) ?? list[0];
   const index = list.indexOf(block);
   function change(next: BlockReport) {
-    undo([...past.slice(-49), doc]);
-    redo([]);
-    onEdit(next);
+    journal.commit(doc, next);
+  }
+  function move(delta: number) {
+    journal.move(doc, delta);
   }
   function commit(blocks: Block[]) {
     change({ ...doc, layout: { kind: 'block', blocks } });
@@ -131,11 +133,7 @@ export function BlockEditor({
               className={btn}
               data-report-command="undo"
               disabled={!past.length}
-              onClick={() => {
-                redo([doc, ...future]);
-                onEdit(past[past.length - 1]);
-                undo(past.slice(0, -1));
-              }}
+              onClick={() => move(-1)}
             >
               {t('撤销', 'Undo')}
             </button>
@@ -143,14 +141,11 @@ export function BlockEditor({
               className={btn}
               data-report-command="redo"
               disabled={!future.length}
-              onClick={() => {
-                undo([...past, doc]);
-                onEdit(future[0]);
-                redo(future.slice(1));
-              }}
+              onClick={() => move(1)}
             >
               {t('重做', 'Redo')}
             </button>
+            <HistoryMenu log={journal.log} move={move} />
           </div>
           <div className="grid lg:grid-cols-[140px_minmax(0,1fr)_280px]">
             <div data-testid="block-library" className="flex flex-wrap gap-2 p-3 lg:flex-col">

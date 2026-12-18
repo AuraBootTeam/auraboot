@@ -456,6 +456,18 @@
             },
             "multiple": {
               "type": "boolean"
+            },
+            "defaultFrom": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "requiredWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "readOnlyWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/InputCondition"
             }
           },
           "required": [
@@ -495,6 +507,18 @@
             },
             "readOnly": {
               "type": "boolean"
+            },
+            "defaultFrom": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "requiredWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "readOnlyWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/InputCondition"
             }
           },
           "required": [
@@ -537,6 +561,18 @@
             },
             "readOnly": {
               "type": "boolean"
+            },
+            "defaultFrom": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "requiredWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "readOnlyWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/InputCondition"
             }
           },
           "required": [
@@ -598,6 +634,18 @@
             },
             "period": {
               "$ref": "#/$defs/ReportPeriod"
+            },
+            "defaultFrom": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "requiredWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "readOnlyWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/InputCondition"
             }
           },
           "required": [
@@ -647,6 +695,18 @@
             },
             "readOnly": {
               "type": "boolean"
+            },
+            "defaultFrom": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "requiredWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "readOnlyWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "visibleWhen": {
+              "$ref": "#/$defs/InputCondition"
             }
           },
           "required": [
@@ -4724,6 +4784,11 @@
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
         },
+        "formula": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
         "offset": {
           "type": "integer",
           "minimum": -120,
@@ -4942,6 +5007,98 @@
           }
         }
       }
+    },
+    "InputTest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "op"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "op": {
+          "enum": [
+            "present",
+            "empty",
+            "eq",
+            "ne",
+            "gt",
+            "ge",
+            "lt",
+            "le",
+            "contains"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "InputGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "match",
+        "terms"
+      ],
+      "properties": {
+        "match": {
+          "enum": [
+            "all",
+            "any"
+          ]
+        },
+        "terms": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/InputTest"
+          }
+        }
+      }
+    },
+    "InputCondition": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/InputTest"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "match",
+            "terms"
+          ],
+          "properties": {
+            "match": {
+              "enum": [
+                "all",
+                "any"
+              ]
+            },
+            "terms": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/InputTest"
+                  },
+                  {
+                    "$ref": "#/$defs/InputGroup"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

@@ -1,3 +1,5 @@
+import { InputConditions } from './InputConditions';
+import { predicates, dependencies } from './bindings';
 import { periodDefault } from './period';
 import { useState } from 'react';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
@@ -75,6 +77,23 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
   const save = () => apply({ panel });
   const c = panel.controls.find((x) => x.parameter === current) ?? panel.controls[0];
   const p = users.find((x) => x.id === c?.parameter);
+  const excluded = new Set([p?.id]);
+  for (let i = 0; i < users.length; i++) {
+    const previous = excluded.size;
+    for (const candidate of users)
+      if (dependencies(candidate).some((key) => excluded.has(key))) excluded.add(candidate.id);
+    if (excluded.size === previous) break;
+  }
+  const inputSources = users.filter((x) => !excluded.has(x.id));
+  const defaults = inputSources.filter(
+    (x) =>
+      p &&
+      !(x.kind === 'text' && x.multiple) &&
+      !(p.kind === 'text' && p.multiple) &&
+      p.kind !== 'select' &&
+      (p.kind === 'dateRange' && p.period ? x.kind === 'date' : x.kind === p.kind),
+  );
+  const preview = p?.kind === 'dateRange' && p.period ? periodDefault(p.period) : undefined;
   function move(i: number, j: number) {
     if (i < 0 || j < 0 || j >= panel.controls.length) return;
     const [x] = panel.controls.splice(i, 1);
@@ -90,6 +109,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
       updateParam({
         ...p,
         period,
+        defaultFrom: !!period === !!p.period ? p.defaultFrom : undefined,
         default: undefined,
         readOnly: period?.anchor ? p.readOnly : false,
       });
@@ -104,7 +124,9 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
     apply({
       panel,
       parameters: doc.parameters.map((a) =>
-        a === p ? { ...p, multiple: on, default: undefined, readOnly: false } : a,
+        a === p
+          ? { ...p, multiple: on, default: undefined, defaultFrom: undefined, readOnly: false }
+          : a,
       ),
       datasets: doc.datasets.map((d) => ({
         ...d,
@@ -283,6 +305,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
             {panel.controls.map((x, i) => (
               <button
                 key={x.parameter}
+                data-testid="panel-control"
                 draggable
                 style={{ gridColumn: 'span ' + x.span }}
                 onDragStart={(e) => e.dataTransfer.setData('application/x-panel', x.parameter)}
@@ -337,7 +360,8 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                     )}
                     {p.period && (
                       <>
-                        {p.period.unit.startsWith('fiscal') &&
+                        {(p.period.unit.startsWith('fiscal') ||
+                          /FYEND|FYSTART/.test(p.period.formula ?? '')) &&
                           choose(
                             t('财年起始月', 'Fiscal start month'),
                             String(p.period.firstMonth),
@@ -354,6 +378,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                               updatePeriod({
                                 ...p.period!,
                                 anchor: e.target.value || undefined,
+                                formula: e.target.value ? p.period?.formula : undefined,
                                 offset: e.target.value ? p.period?.offset : undefined,
                               })
                             }
@@ -380,9 +405,60 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                                 }}
                               />
                             </label>
-                            <output>
-                              {periodDefault(p.period)?.start} – {periodDefault(p.period)?.end}
-                            </output>
+                            <label className="grid min-w-0 flex-[1_1_20rem] gap-1">
+                              {t('默认日期公式', 'Default date formula')}
+                              <input
+                                className={input + ' w-full font-mono'}
+                                maxLength={256}
+                                placeholder="EOMONTH(ANCHOR, -1)"
+                                value={p.period.formula ?? ''}
+                                onChange={(e) =>
+                                  updatePeriod({
+                                    ...p.period!,
+                                    formula: e.target.value || undefined,
+                                  })
+                                }
+                              />
+                            </label>
+                            <div className="grid gap-1">
+                              <small>
+                                {t(
+                                  'ANCHOR 为基准日，先算公式再偏移期间。',
+                                  'ANCHOR is the reference date. Period offset applies last.',
+                                )}
+                              </small>
+                              <div className="flex flex-wrap gap-1">
+                                {[
+                                  [t('前一天', 'Previous day'), 'ADDDAYS(ANCHOR, -1)'],
+                                  [t('上月同日', 'Previous month'), 'EDATE(ANCHOR, -1)'],
+                                  [t('上月末', 'Prior month end'), 'EOMONTH(ANCHOR, -1)'],
+                                  [t('财年初', 'Fiscal start'), 'FYSTART(ANCHOR)'],
+                                  [t('财年末', 'Fiscal end'), 'FYEND(ANCHOR)'],
+                                ].map(([label, formula]) => (
+                                  <button
+                                    type="button"
+                                    key={formula}
+                                    title={formula}
+                                    className={button}
+                                    onClick={() => updatePeriod({ ...p.period!, formula })}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                              {preview ? (
+                                <output>
+                                  {preview.start} – {preview.end}
+                                </output>
+                              ) : (
+                                <span role="alert">
+                                  {t(
+                                    '日期公式或期间超出有效范围，请检查基准日、函数和偏移。',
+                                    'Check the reference date, formula and period offset.',
+                                  )}
+                                </span>
+                              )}
+                            </div>
                           </>
                         )}
                       </>
@@ -394,6 +470,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                     <input
                       type="checkbox"
                       checked={!!p.readOnly}
+                      disabled={!!p.defaultFrom || predicates.some((k) => !!p[k])}
                       onChange={(e) => updateParam({ ...p, readOnly: e.target.checked })}
                     />
                     {t('固定只读', 'Read only')}
@@ -476,6 +553,41 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                   </button>
                 ))}
               </div>
+              {!p.readOnly && (inputSources.length > 0 || dependencies(p).length > 0) && (
+                <div className="flex flex-wrap items-start gap-3 rounded-md bg-slate-50 p-2">
+                  {(defaults.length > 0 || p.defaultFrom) &&
+                    choose(
+                      p.kind === 'dateRange' && p.period
+                        ? t('基准日来源', 'Reference date source')
+                        : t('默认值来源', 'Default source'),
+                      p.defaultFrom ?? '',
+                      [
+                        ['', t('使用本控件默认值', 'Use local default')],
+                        ...defaults.map((x) => [x.id, x.label] as [string, string]),
+                      ],
+                      (v) => updateParam({ ...p, defaultFrom: v || undefined }),
+                    )}
+                  {predicates.map((key) => {
+                    const rule = p[key];
+                    const label =
+                      key === 'visibleWhen'
+                        ? t('可见条件', 'Visible when')
+                        : key === 'requiredWhen'
+                          ? t('必填条件', 'Required when')
+                          : t('只读条件', 'Read only when');
+                    if (key === 'requiredWhen' && p.required && !rule) return null;
+                    return (
+                      <InputConditions
+                        key={key}
+                        label={label}
+                        rule={rule}
+                        sources={inputSources}
+                        change={(value) => updateParam({ ...p, [key]: value })}
+                      />
+                    );
+                  })}
+                </div>
+              )}
               {p.kind === 'text' &&
                 ['chips', 'toggle', 'search'].includes(c.widget) &&
                 field(

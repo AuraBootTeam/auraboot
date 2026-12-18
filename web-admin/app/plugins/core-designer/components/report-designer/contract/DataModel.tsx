@@ -1,7 +1,9 @@
 import { SharedPicker, UpgradeBinding } from './SharedPicker';
 import { shared } from './catalog';
 import { address, type Point } from './grid/coordinates';
-import { useState } from 'react';
+import { useState, useLayoutEffect, useContext, useRef } from 'react';
+import { ModelFocus } from './inspection';
+import { moveFocus } from './workbenchKeys';
 import { inputClass as input, buttonClass as btn, useLabel, ModelSetup } from './grid/GridSetup';
 import { uid, write, type Edit } from './grid/commands';
 import { MetricBuilder } from './MetricBuilder';
@@ -29,6 +31,23 @@ export function DataModel({
   const [mode, set] = useState<'metric' | 'filter' | 'model'>('metric');
   const [open, toggle] = useState(false);
   const ds = doc.datasets.find((d) => d.id === selected) ?? doc.datasets[0];
+  const focus = useContext(ModelFocus);
+  const region = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => {
+    if (!focus || !region.current) return;
+    region.current.open = true;
+    toggle(true);
+    edit('');
+    select(focus.dataset);
+    set('metric');
+    const frame = requestAnimationFrame(() => {
+      const metric = Array.from(
+        region.current?.querySelectorAll<HTMLElement>('[data-metric]') ?? [],
+      ).find((el) => el.dataset.metric === focus.measure);
+      moveFocus(metric ?? region.current?.querySelector('[data-dataset-selector]'));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus]);
   if (!ds) return null;
   const update = (filters: Filter[]) =>
     doc.datasets.map((d) => (d === ds ? { ...ds, filters } : d));
@@ -41,6 +60,7 @@ export function DataModel({
   };
   return (
     <details
+      ref={region}
       data-testid="data-model"
       className="border-b bg-slate-50 text-sm text-slate-700"
       onToggle={(e) => toggle(e.currentTarget.open)}
@@ -82,6 +102,7 @@ export function DataModel({
               {t('当前数据集', 'Current dataset')}　
               <select
                 className={input}
+                data-dataset-selector=""
                 value={ds.id}
                 onChange={(e) => {
                   edit('');
@@ -130,6 +151,8 @@ export function DataModel({
                 {metrics.map((m) => (
                   <div
                     className="flex flex-wrap items-center gap-2 rounded-md border bg-white px-3 py-2 text-xs"
+                    data-metric={m.id}
+                    tabIndex={-1}
                     key={m.id}
                   >
                     <strong>{m.label}</strong>　

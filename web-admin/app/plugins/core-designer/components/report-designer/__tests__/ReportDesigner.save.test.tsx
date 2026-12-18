@@ -1,6 +1,8 @@
 import { renderToString } from 'react-dom/server';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { blank } from '../contract/grid/commands';
+import { newBlockReport } from '../contract/blockCommands';
 import { ReportDesigner } from '../ReportDesigner';
 
 const mock = vi.hoisted(() => ({ manage: true, request: vi.fn() }));
@@ -176,7 +178,16 @@ describe('tab recovery', () => {
     const backup = JSON.stringify({
       version: 1,
       code: 'first',
-      doc: { ...doc, title: 'Local draft' },
+      doc: newBlockReport(
+        blank('Local draft', {
+          id: 'orders',
+          source: { kind: 'model', modelCode: 'orders' },
+          grain: ['region'],
+          fields: [{ id: 'region', label: 'Region', type: 'string', nullable: false }],
+          filters: [],
+          orderBy: [],
+        }),
+      ),
       updated: 1,
     });
     sessionStorage.setItem('report.draft.' + JSON.stringify(['other', 'editor', 'first']), backup);

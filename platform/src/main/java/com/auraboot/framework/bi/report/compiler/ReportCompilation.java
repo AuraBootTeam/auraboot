@@ -24,7 +24,48 @@ public final class ReportCompilation {
             int edges,
             int stages,
             String sourceId,
-            Diagnostic diagnostic) {}
+            Diagnostic diagnostic,
+            Inspection inspection) {}
+
+    /** Indices only. Never send step names, executable specs or bound child plans. */
+    @Schema(name = "ReportPlanNode")
+    public record Node(String operation, int sourceIndex, int stage, List<Integer> inputs) {}
+
+    @Schema(name = "ReportPlanInspection")
+    public record Inspection(
+            long bindMicros,
+            long scheduleMicros,
+            List<Integer> widths,
+            boolean truncated,
+            List<Node> nodes) {}
+
+    static Inspection inspect(
+            Plan plan, List<Stage> stages, int edges, long bindMicros, long scheduleMicros) {
+        var widths = stages.stream().map(stage -> stage.tasks().size()).toList();
+        // An incomplete graph could incorrectly imply that an edit has no dependents.
+        if (plan.steps().size() > 4096 || edges > 32768)
+            return new Inspection(bindMicros, scheduleMicros, widths, true, List.of());
+        var index = new HashMap<String, Integer>();
+        var levels = new HashMap<String, Integer>();
+        for (var stage : stages)
+            for (var task : stage.tasks()) levels.put(task.step(), stage.level());
+        var nodes = new ArrayList<Node>();
+        for (var step : plan.steps()) {
+            var pointer = step.pointer();
+            int source =
+                    step.op() == Op.LAYOUT
+                            ? -1
+                            : Integer.parseInt(pointer.substring(pointer.lastIndexOf('/') + 1));
+            nodes.add(
+                    new Node(
+                            step.op().name(),
+                            source,
+                            levels.get(step.id()),
+                            step.inputs().stream().map(index::get).toList()));
+            index.put(step.id(), index.size());
+        }
+        return new Inspection(bindMicros, scheduleMicros, widths, false, List.copyOf(nodes));
+    }
 
     private final Function<String, ReportEntity> lookup;
     private final Map<String, String> children = new TreeMap<>();
@@ -52,24 +93,35 @@ public final class ReportCompilation {
             String code, JsonNode input, Function<String, ReportEntity> lookup) {
         JsonNode doc = input;
         try {
+            long start = System.nanoTime();
             doc = ReportContract.unpack(input);
             var bound = bindDocument(code, doc, lookup);
             var plan = bound.plan();
             var digest = bound.digest();
+            long boundAt = System.nanoTime();
+            var stages = schedule(plan);
+            long scheduledAt = System.nanoTime();
+            int edges = plan.steps().stream().mapToInt(s -> s.inputs().size()).sum();
             return new Preview(
                     plan.mode(),
                     digest,
                     plan.version(),
                     plan.steps().size(),
-                    plan.steps().stream().mapToInt(s -> s.inputs().size()).sum(),
-                    schedule(plan).size(),
+                    edges,
+                    stages.size(),
                     null,
-                    null);
+                    null,
+                    inspect(
+                            plan,
+                            stages,
+                            edges,
+                            (boundAt - start) / 1000,
+                            (scheduledAt - boundAt) / 1000));
         } catch (Failure ex) {
             String ptr = ex.error.pointer();
             while (!ptr.isEmpty() && !doc.at(ptr).has("id"))
                 ptr = ptr.substring(0, ptr.lastIndexOf('/'));
-            return new Preview(null, null, null, 0, 0, 0, str(doc.at(ptr), "id"), ex.error);
+            return new Preview(null, null, null, 0, 0, 0, str(doc.at(ptr), "id"), ex.error, null);
         }
     }
 
@@ -129,7 +181,7 @@ public final class ReportCompilation {
             ReportEntity report, ReportEntity existing, Function<String, ReportEntity> lookup) {
         var d = parse(report.getDsl());
         if (!"2.1.0".equals(str(d, "version")))
-            throw new BusinessException(ResponseCode.BadParam,"REPORT_VERSION_REQUIRED");
+            throw new BusinessException(ResponseCode.BadParam, "REPORT_VERSION_REQUIRED");
         if (d.has("format"))
             throw new BusinessException(ResponseCode.BadParam, "UNPACK_TEMPLATE_FIRST");
         var result = preview(report.getCode(), d, lookup);

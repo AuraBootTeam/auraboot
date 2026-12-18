@@ -51,3 +51,65 @@ Continuous source vectors bind directly to their exported cells. A vector split 
 Import includes empty rows and columns inside the print area when enforcing the existing grid budget. It preserves helper formulas as ordinary cell references. They can be inspected in the designer outside the print rectangle. A subsequent export resolves direct aliases back to their visible sources. This does not flatten arbitrary formulas or remove the workbook size limits.
 
 GC08 checks the two-page case in Chromium. It compares the preview with chart pixels extracted from both the downloaded PDF and the print iframe document. The workbook binds all four categories, Sales and Units across both pages. Editing the first page updates the second-page chart after two round trips. Run with `REPORT_CHART_ROUNDTRIP=1` to include a LibreOffice Calc headless resave before the first import. This path requires `soffice` in addition to `pdfimages` and `unzip`. Browser printing checks the generated document only.
+
+## Formula-driven period defaults
+
+In a date range control, choose a period unit and set a reference date. The optional `period.formula` transforms that date before the existing period alignment and offset. Clearing the reference date clears both the expression and offset. A blank formula uses the reference date directly. The panel evaluates the expression at initialization and reset. The compiler checks it and the dataset runtime recomputes the default, including when validating a submitted read-only period.
+
+| Expression | Calendar result |
+| --- | --- |
+| `ANCHOR` | The saved reference date |
+| `ADDDAYS(date, n)` | Move by n calendar days |
+| `EDATE(date, n)` | Move by n months, clamping to the last valid day |
+| `EOMONTH(date, n)` | Last day of the target month |
+| `FYSTART(date)` and `FYEND(date)` | First and last inclusive days of the fiscal year containing the date, using firstMonth |
+
+Expressions accept uppercase names, spaces, signed integer offsets from -9999 to 9999 (omit the plus sign), up to eight nested calls and 256 characters. Every intermediate date must be in years 0001 through 9999. Expressions have no access to the wall clock, other inputs or datasets.
+
+PP06 sets firstMonth to 3 and evaluates `FYEND(EDATE(ANCHOR, -1))` for 2024-03-31. The intermediate date is 2024-02-29. The fiscal year control shows 2023-03-01 through 2024-02-29 after saving and reopening. PP01 covers the direct anchor path for a November fiscal year.
+
+## Dependent inputs
+
+A user input can set `defaultFrom` to another single input of the same kind (text, number, date, or an unrestricted date range). For a configured period, choose a date input as its reference. The source date replaces ANCHOR before the formula is evaluated. An empty source falls back to the saved local default. Editing a dependent input overrides the default until reset or conditional locking. A submitted value takes precedence on the server unless the input is locked.
+
+Use `visibleWhen`, `requiredWhen` and `readOnlyWhen` with a test or a group of tests. Presence checks use `present` and `empty`. Equality uses exact scalar text (`eq` and `ne`). Number inputs also support `gt`, `ge`, `lt` and `le` with decimal comparisons. Multi-select inputs support `contains` for exact membership. Visibility only affects presentation. Hiding a control preserves the value and all validation. Use the same predicate for visibility and conditional requiredness when the input is only applicable in one state. Static requiredness remains unconditional.
+
+The compiler rejects cycles, references to route inputs, incompatible defaults and conditional rules on fixed read-only targets. Query restoration visits dependencies first. The dataset runtime recomputes omitted defaults and rejects missing required inputs and values that disagree with a locked default. Changing a lock to active discards any manual override. PP07 exercises this with a business date, a fiscal year and a required adjustment reason.
+
+An input condition group combines one to eight terms with `match: "all"` or `match: "any"`. A term may be a group of up to eight tests. The compiler checks sources, types and cycles in all branches, including branches skipped at runtime. PP08 combines a payment amount above 1000.01 with either an East region or an urgent flag, reopens the saved report, tests each branch and verifies the calculation endpoint rejects an omitted approval note.
+
+## Named query option paging
+
+The options API can page PostgreSQL text choices at the named query source. The server builds this request after binding the published definition. It applies authorization, the output whitelist and source scopes before evaluating the window. Search terms, equality filters, parent keys and cursors are bound values. The database checks matching choices for conflicting labels or parents before seeking past the last (label, value) pair. At most 21 rows cross the mapper boundary on this path, including the lookahead for a 20-row page.
+
+The SQL window applies to unmasked text keys, labels and optional parents with supported text filters (`eq`, `ne`, `in`). A materialized batch, a shared dataset, a physical model, a protected named projection, incompatible data or insufficient page capacity uses the ordinary authorized projection. UTF-8 byte ordering is used for BMP text. Supplementary characters and case-folding outside the supported search alphabet require Java comparison. Conflict detection still examines the matching candidate set in PostgreSQL. A cursor is a position in the current authorized set, so later requests can reflect edits.
+
+PP09 publishes a report with a 30-row storage budget over 92 reader-visible rows representing 23 shops. It verifies independent reader scope, equal-label ordering, insertion before the cursor, case-insensitive search, a conflicting key before the cursor and access after withdrawal.
+
+## Organization and department choices
+
+The organization service reads both department and employee records in batches of 500 through the current reader's dynamic model service. It takes the page count from the first response and deduplicates by PID. It links visible children after reading all department pages. Records with missing parents stay outside the tree. Employee counts are direct counts and exclude repeated identities. Concurrent changes can still shift offset pages.
+
+The panel refreshes the authorized tree on search, displays 20 choices per page and resolves selected names only from that response. Paging through those matches does not request another tree. Department controls exclude roots. The browser still receives the entire authorized tree. Member controls use a separate paged API.
+
+PP04 and PP10 share a browser scenario. A reader selects a department on page two, returns to page one, changes the search, checks the retained name and seals the report with the intended organization, department and member. Java and TypeScript tests separately exercise the 500-record boundary.
+
+## Keyboard workbench and diagnostic locations
+
+Use Alt+F10 to return to the report workbench. Left and Right wrap between available commands. Home and End jump to the first and last command. F6 and Shift+F6 move between the workbench, selected cell or block, inspector, publication and runtime as available. The structure search covers all components in pages of 100. Use Up and Down to choose an item, Enter to locate it and Escape to close the list before leaving focus mode.
+
+The designer resolves compiler sources against the candidate document. It offers a jump when the current document contains the same source at the same location. Parent repairs show cell addresses. The compiler response retains the digest and diagnostic identifiers for API verification.
+
+WS03 uses keyboard navigation from the library through source setup, editing, compilation, save and publication in both modes. WS04 pastes 110 values and checks narrow-screen paging and focus on J11. The Chromium tests use native character events for select type-ahead. Screen-reader announcements and other browser engines still need independent checks.
+
+## Document history and draft recovery
+
+Block and CellGrid share a document history of up to 80 transitions. The history selector moves through multiple changes at once, including imports across layout modes. Each undo keeps its label for redo. A fresh edit replaces the redo branch. Native input undo still belongs to the active input. The history tracks committed document edits, excluding unfinished formula text, transient selection and runtime input values.
+
+Session storage is scoped to the tenant, author and report in the current tab. A pending backup flushes on page hide and editor unmount. A successful save cancels delayed writes. The current draft takes priority over history. The backup keeps nearby undo and redo entries within a 1 MiB serialized history budget estimated at two bytes per character, pruning older entries on quota pressure. The editor reports when only part of the history fits or the current document cannot be backed up.
+
+WS05 checks formula results and source text, panel and chart history, reload, redo and branching. WS06 switches between an imported grid and an existing Block report across library navigation. WS07 uses two tabs to verify a stale write is rejected, local history remains exportable and discarding the copy returns to the newer server revision. Browser backups are not a server revision store or a cross-device sync mechanism.
+
+## Compiler inspection
+
+The designer lazily builds reverse edges from the topologically ordered inspection nodes. Input indices reference earlier nodes. Source indices refer to document order, including workbook cells across sheets. The inspector shows direct dependencies, stage widths and server binding and scheduling times separately from trial round trips. It does not expose executable steps or estimate execution latency from stage widths. Above 4,096 steps or 32,768 edges the server omits the graph and keeps the summary. WS08 covers a secondary sheet condition and WS09 follows formula edges in both directions.

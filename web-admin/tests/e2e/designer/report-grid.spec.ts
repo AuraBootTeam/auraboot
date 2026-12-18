@@ -2156,6 +2156,49 @@ test('PP01 author a fiscal quarter with a locked default and calculate it', asyn
   await calculateBook(page, /全量重算|Full calculation/);
 });
 
+test('PP06 derive a leap fiscal year from a nested formula and lock it after reload', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code);
+  await enter(page, 'A1', '财季核对');
+  const setup = page.getByTestId('panel-designer');
+  await setup.locator('summary').first().click();
+  await setup.getByLabel(/启用统一面板|Enable panel/).check();
+  await setup.getByLabel(/参数类型|Input type/).selectOption('dateRange');
+  await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+  await setup.getByLabel(/控件标题|Control label/).fill('审计期');
+  await setup.getByLabel(/期间粒度|Period unit/).selectOption('fiscalYear');
+  await setup.getByLabel(/财年起始月|Fiscal start month/).selectOption('3');
+  await setup.getByLabel(/默认基准日|Default reference date/).fill('2024-03-31');
+  const formula = setup.getByLabel(/默认日期公式|Default date formula/);
+  await setup.getByRole('button', { name: /上月末|Prior month end/ }).click();
+  await expect(formula).toHaveValue('EOMONTH(ANCHOR, -1)');
+  await formula.fill('EDATE(ANCHOR, )');
+  await expect(setup.getByRole('alert')).toBeVisible();
+  await formula.fill('FYEND(EDATE(ANCHOR, -1))');
+  await expect(setup.getByRole('alert')).toHaveCount(0);
+  await expect(setup.getByText('2023-03-01 – 2024-02-29')).toBeVisible();
+  await setup.getByLabel(/固定只读|Read only/).check();
+  await setup.getByLabel(/^必填$|^Required$/).check();
+  expect(await formula.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true);
+  await setup.screenshot({ path: test.info().outputPath('PP06.png') });
+  await setup.locator('summary').first().click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  const panel = page.getByTestId('global-panel').first();
+  await expect(panel.getByTestId('selected-period')).toContainText(
+    'FY2023 2023-03-01 – 2024-02-29',
+    { timeout: 20000 },
+  );
+  await expect(panel.getByLabel(/审计期期间日期|审计期 period date/)).toBeDisabled();
+  await calculateBook(page, /全量重算|Full calculation/);
+});
+
 test('PP02 publish model-backed multiselect, narrow authorized options and run with both keys', async ({
   page,
   request,
@@ -2777,4 +2820,559 @@ test('GC08 multi-page sources stay linked through native Excel and match printed
   await preview();
   await expect(panel.getByRole('button', { name: /Updated.*Sales.*925/ })).toBeVisible();
   await expect(panel.getByTestId('paper-grid-chart').getByRole('button')).toHaveCount(8);
+});
+test('PP07 bind an audit period to a date, require a note and lock the derived range', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '审计');
+  const setup = page.getByTestId('panel-designer');
+  await setup.locator('summary').first().click();
+  await setup.getByLabel(/启用统一面板|Enable panel/).check();
+  async function add(kind: string, label: string) {
+    await setup.getByLabel(/参数类型|Input type/).selectOption(kind);
+    await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+    await setup.getByLabel(/控件标题|Control label/).fill(label);
+  }
+  await add('date', '业务日');
+  await add('dateRange', '结算期');
+  await setup.getByLabel(/期间粒度|Period unit/).selectOption('fiscalYear');
+  await setup.getByLabel(/财年起始月|Fiscal start month/).selectOption('3');
+  await setup.getByLabel(/默认基准日|Default reference date/).fill('2025-03-31');
+  await setup.getByLabel(/默认日期公式|Default date formula/).fill('EDATE(ANCHOR, -1)');
+  await setup.getByLabel(/基准日来源|Reference date source/).selectOption({ label: '业务日' });
+  await setup.getByLabel(/^只读条件$|^Read only when$/).selectOption({ label: '业务日' });
+  await setup.screenshot({ path: test.info().outputPath('PP07-rules.png') });
+  await add('text', '调整原因');
+  await setup.getByLabel(/^必填条件$|^Required when$/).selectOption({ label: '业务日' });
+  await setup.getByLabel(/^可见条件$|^Visible when$/).selectOption({ label: '业务日' });
+  await setup.locator('summary').first().click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  const panel = page.getByTestId('global-panel').first();
+  const basis = panel.getByLabel('业务日', { exact: true });
+  const period = panel.getByLabel(/结算期期间日期|结算期 period date/);
+  const note = panel.getByLabel('调整原因', { exact: true });
+  await expect(period).toBeEnabled({ timeout: 20000 });
+  await expect(note).toHaveCount(0);
+  await expect(panel.getByTestId('selected-period')).toContainText('2024-03-01 – 2025-02-28');
+  await basis.fill('2024-03-31');
+  await expect(period).toBeDisabled();
+  await expect(panel.getByTestId('selected-period')).toContainText('2023-03-01 – 2024-02-29');
+  await expect(panel.getByText(/请填写必填项|Complete required/)).toBeVisible();
+  await expect(action(page, /全量重算|Full calculation/)).toBeDisabled();
+  await note.fill('闰日核对');
+  await expect(panel.getByText(/请填写必填项|Complete required/)).toHaveCount(0);
+  await panel.screenshot({ path: test.info().outputPath('PP07.png') });
+  const submitted = page.waitForRequest(
+    (r) => r.url().endsWith('/report-definitions/calculate') && r.method() === 'POST',
+  );
+  await calculateBook(page, /全量重算|Full calculation/);
+  const data = (await submitted).postDataJSON();
+  expect(Object.values(data.parameters)).toContainEqual({ start: '2023-03-01', end: '2024-02-29' });
+  const endpoint = (await submitted).url();
+  const noteId = Object.keys(data.parameters).find((key) => data.parameters[key] === '闰日核对')!;
+  const periodId = Object.keys(data.parameters).find(
+    (key) => data.parameters[key]?.start === '2023-03-01',
+  )!;
+  expect(noteId).toBeTruthy();
+  expect(periodId).toBeTruthy();
+  for (const [key, value, reason] of [
+    [noteId, null, 'PARAMETER_REQUIRED'],
+    [periodId, { start: '2024-03-01', end: '2025-02-28' }, 'PARAMETER_READ_ONLY'],
+  ] as const) {
+    const rejected = await page.request.post(endpoint, {
+      data: { ...data, parameters: { ...data.parameters, [key]: value } },
+    });
+    const body = await rejected.json();
+    expect(JSON.stringify(body).slice(0, 500)).toContain(reason);
+    expect(body.data?.calculation).toBeUndefined();
+  }
+  const omitted = { ...data.parameters };
+  delete omitted[periodId];
+  const derived = await page.request.post(endpoint, { data: { ...data, parameters: omitted } });
+  expect((await derived.json()).data?.calculation).toBeDefined();
+  await basis.fill('');
+  await expect(period).toBeEnabled();
+  await expect(note).toHaveCount(0);
+  await expect(panel.getByTestId('selected-period')).toContainText('2024-03-01 – 2025-02-28');
+});
+
+test('PP08 require approval for large amounts in the East or flagged urgent', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '付款审批');
+  const setup = page.getByTestId('panel-designer');
+  await setup.locator('summary').first().click();
+  await setup.getByLabel(/启用统一面板|Enable panel/).check();
+  for (const [kind, label] of [
+    ['number', '付款金额'],
+    ['text', '所属地区'],
+    ['text', '加急标记'],
+    ['text', '审批说明'],
+  ]) {
+    await setup.getByLabel(/参数类型|Input type/).selectOption(kind);
+    await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+    await setup.getByLabel(/控件标题|Control label/).fill(label);
+  }
+  await setup.getByLabel(/^必填条件$|^Required when$/).selectOption({ label: '付款金额' });
+  await setup.getByLabel(/^必填条件运算符$|^Required when operator$/).selectOption('gt');
+  await setup.getByLabel(/^必填条件比较值$|^Required when value$/).fill('1000.01');
+  await setup.getByRole('button', { name: /必填条件添加条件|Required when add condition/ }).click();
+  await setup.getByRole('button', { name: /添加条件组|Add group/ }).click();
+  await setup.getByLabel(/^必填条件 2$|^Required when 2$/).selectOption('');
+  const group = setup.getByRole('group', { name: /^必填条件 2$|^Required when 2$/ });
+  await group.getByRole('button', { name: /^添加条件$|^Add condition$/ }).click();
+  for (const [i, label, value] of [
+    ['1', '所属地区', '华东'],
+    ['2', '加急标记', '是'],
+  ]) {
+    const name = '必填条件 2 ' + i,
+      en = 'Required when 2 ' + i;
+    await group.getByLabel(new RegExp('^(' + name + '|' + en + ')$')).selectOption({ label });
+    await group.getByLabel(new RegExp(name + '运算符|' + en + ' operator')).selectOption('eq');
+    await group.getByLabel(new RegExp(name + '比较值|' + en + ' value')).fill(value);
+  }
+  await setup.screenshot({ path: test.info().outputPath('PP08.png') });
+  await setup.locator('summary').first().click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  const panel = page.getByTestId('global-panel').first();
+  const amount = panel.getByLabel('付款金额', { exact: true }),
+    area = panel.getByLabel('所属地区', { exact: true }),
+    urgent = panel.getByLabel('加急标记', { exact: true });
+  const calculate = action(page, /全量重算|Full calculation/);
+  await expect(amount).toBeVisible({ timeout: 20000 });
+  await area.fill('华东');
+  await amount.fill('1000.01');
+  await expect(calculate).toBeEnabled();
+  await amount.fill('1000.02');
+  await expect(calculate).toBeDisabled();
+  await area.fill('华南');
+  await expect(calculate).toBeEnabled();
+  await urgent.fill('是');
+  await expect(calculate).toBeDisabled();
+  await panel.getByLabel('审批说明', { exact: true }).fill('现场审批');
+  const submitted = page.waitForRequest(
+    (r) => r.url().endsWith('/report-definitions/calculate') && r.method() === 'POST',
+  );
+  await calculateBook(page, /全量重算|Full calculation/);
+  const req = await submitted,
+    data = req.postDataJSON();
+  const field = Object.keys(data.parameters).find((key) => data.parameters[key] === '现场审批')!;
+  expect(field).toBeTruthy();
+  delete data.parameters[field];
+  const rejected = await page.request.post(req.url(), { data });
+  expect(JSON.stringify(await rejected.json())).toContain('PARAMETER_REQUIRED');
+});
+
+async function setupByKeyboard(page: Page, code: string, block: boolean) {
+  const press = (key: string) => page.keyboard.press(key);
+  // Observe focus only. Every move must work with the actual page tab order.
+  async function tabTo(target: import('@playwright/test').Locator) {
+    await expect(target).toBeEnabled({ timeout: 30000 });
+    for (let i = 0; i < 120; i++) {
+      if (await target.evaluate((el) => el === document.activeElement)) return;
+      await press('Tab');
+    }
+    await expect(target).toBeFocused();
+  }
+  async function pick(label: RegExp, value: string) {
+    const control = page.getByLabel(label);
+    await tabTo(control);
+    const option = control.locator('option[value="' + value + '"]');
+    await expect(option).toHaveCount(1);
+    // Chromium on macOS opens a system popup for arrow keys. Send the visible
+    // option name through native type-ahead, including non-Latin key events.
+    const optionName = await option.innerText();
+    const input = await page.context().newCDPSession(page);
+    try {
+      for (const key of optionName) {
+        await input.send('Input.dispatchKeyEvent', {
+          type: 'keyDown',
+          key,
+          text: key,
+          unmodifiedText: key,
+        });
+        await input.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+      }
+    } finally {
+      await input.detach();
+    }
+    await expect(control).toHaveValue(value);
+  }
+  await page.goto('/report-designer');
+  await tabTo(action(page, /导入报表模板|Import report template/));
+  await press('Enter');
+  await tabTo(page.getByLabel(/报表编码|Report code/));
+  await page.keyboard.insertText(code);
+  await tabTo(
+    action(page, block ? /新建区块报表|New block report/ : /新建空白表格|New blank grid/),
+  );
+  await press('Enter');
+  await tabTo(page.getByLabel(/报表标题|Report title/));
+  await page.keyboard.insertText('区域销售核算');
+  await pick(/业务模型|Business model/, 'e2et_order');
+  const fields = page.locator(
+    'input[type=checkbox]:is([value="e2et_order_title"],[value="e2et_order_remark"],[value="e2et_order_amount"])',
+  );
+  await expect(fields).toHaveCount(3);
+  for (const field of await fields.all()) {
+    await tabTo(field);
+    await press('Space');
+    await expect(field).toBeChecked();
+    if ((await field.inputValue()) === 'e2et_order_remark') {
+      const key = field.locator('../..').getByRole('checkbox').last();
+      await tabTo(key);
+      await press('Space');
+      await expect(key).toBeChecked();
+    }
+  }
+  await pick(/筛选字段|Filter field/, 'e2et_order_title');
+  await tabTo(page.getByLabel(/等于|Equals/));
+  await page.keyboard.insertText(code);
+  await tabTo(action(page, /开始设计|Start designing/));
+  await press('Enter');
+}
+
+for (const block of [false, true]) {
+  test(`WS03 keyboard workbench from blank ${block ? 'Block' : 'CellGrid'} canvas to publication`, async ({
+    page,
+    request,
+  }) => {
+    await setupByKeyboard(page, await seedModel(request), block);
+    const bar = page.getByTestId('report-workbench');
+    const canvas = bar.getByRole('button', { name: /设计画布|Design canvas/ });
+    const press = (key: string) => page.keyboard.press(key);
+    const home = async () => {
+      await press('Alt+F10');
+      await expect(canvas).toBeFocused();
+    };
+    await expect(bar).toBeVisible();
+    await home();
+    await press('ArrowRight');
+    await press('ArrowRight');
+    await press('Enter');
+    await expect(page.getByTestId('data-model').locator('summary').first()).toBeFocused();
+    await home();
+    await press('ArrowLeft');
+    await expect(bar.getByRole('button', { name: /专注模式|Focus mode/ })).toBeFocused();
+    await press('Enter');
+    await press('Home');
+    await press('ArrowRight');
+    await press('Enter');
+    await expect(bar.getByRole('searchbox')).toBeFocused();
+    await press('Escape');
+    await expect(bar.locator('summary').first()).toBeFocused();
+    await expect(page.locator('main[data-focus=true]')).toBeVisible();
+    await press('Escape');
+    await expect(page.locator('main[data-focus=true]')).toHaveCount(0);
+    await home();
+    for (let i = 0; i < 3; i++) await press('ArrowRight');
+    await press('Enter');
+    if (block) {
+      await expect(page.getByTestId('block-library').getByRole('button').first()).toBeFocused();
+      await press('Enter');
+      await home();
+      await press('F6');
+      await expect(page.locator('button[id^="block-source-"][aria-pressed="true"]')).toBeFocused();
+    } else {
+      await expect(page.locator('[data-report-tool="templates"]')).toBeFocused();
+      await home();
+      await press('F6');
+      await expect(slot(page, 'A1')).toBeFocused();
+      await press('ArrowRight');
+      await press('ArrowDown');
+      await expect(slot(page, 'B2')).toBeFocused();
+      await press('F2');
+      await page.keyboard.insertText('键盘验收');
+      await press('Enter');
+      await expect(slot(page, 'B2')).toHaveText('键盘验收');
+      for (let n = 0; n < 2; n++) {
+        await home();
+        await press('ArrowRight');
+        await press('Enter');
+        await expect(bar.getByRole('searchbox')).toBeFocused();
+        await page.keyboard.insertText('键盘验收');
+        await press('ArrowDown');
+        await expect(bar.getByRole('button', { name: /B2.*键盘验收/ })).toBeFocused();
+        await press('Enter');
+        await expect(slot(page, 'B2')).toBeFocused();
+        if (!n) {
+          await press('ArrowRight');
+          await expect(slot(page, 'C2')).toBeFocused();
+        }
+      }
+    }
+    await press('F6');
+    await expect(page.getByTestId('report-properties').locator(':focus')).toHaveCount(1);
+    await press('Shift+F6');
+    await expect(
+      block ? page.locator('button[id^="block-source-"][aria-pressed="true"]') : slot(page, 'B2'),
+    ).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath('WS03.png') });
+    await press('Control+Enter');
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await press('Control+s');
+    await page.waitForURL(/report-designer\/[^/]+$/);
+    const publication = page.getByTestId('publication');
+    await expect(publication).toBeVisible();
+    await home();
+    await press('End');
+    await press('ArrowLeft');
+    await press('ArrowLeft');
+    await expect(
+      bar.getByRole('button', { name: /发布与授权|Publication and access/ }),
+    ).toBeFocused();
+    await press('Enter');
+    await expect(publication.locator(':scope > summary')).toBeFocused();
+    const reader = publication.getByLabel(/可读角色编码|Reader role code/);
+    await expect(reader).toBeEnabled();
+    await press('Tab');
+    await expect(reader).toBeFocused();
+    await page.keyboard.insertText('*');
+    await press('Tab');
+    await expect(
+      publication.getByRole('button', { name: /发布当前版本|Publish revision/ }),
+    ).toBeFocused();
+    await press('Enter');
+    await expect(publication.getByRole('link', { name: /打开阅读器|Open reader/ })).toBeVisible();
+  });
+}
+
+test('WS04 keyboard pages past one hundred cells and filters the outline in narrow focus mode', async ({
+  page,
+  context,
+}) => {
+  await modelGrid(page, 'grid' + randomUUID().replaceAll('-', '').slice(0, 12));
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const matrix = Array.from({ length: 11 }, (_, r) =>
+    Array.from({ length: 10 }, (_, c) => '明细' + (10 * r + c + 1)).join('\t'),
+  ).join('\n');
+  await page.evaluate((text) => navigator.clipboard.writeText(text), matrix);
+  const bar = page.getByTestId('report-workbench');
+  const press = (key: string) => page.keyboard.press(key);
+  await slot(page, 'A1').click();
+  await press('ControlOrMeta+v');
+  await expect(slot(page, 'J11')).toHaveText('明细110');
+  await bar.getByRole('button', { name: /专注模式|Focus mode/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await press('Alt+F10');
+  await press('ArrowRight');
+  await press('Enter');
+  const search = bar.getByRole('searchbox');
+  await expect(search).toBeFocused();
+  const items = bar.locator('[data-outline-item]');
+  await expect(items).toHaveCount(100);
+  await press('ArrowUp');
+  await expect(bar.getByRole('button', { name: /下一页|Next/ })).toBeFocused();
+  await press('Enter');
+  await expect(items).toHaveCount(10);
+  await expect(items.first()).toBeFocused();
+  await expect(items.first()).toContainText('A11');
+  await press('ArrowUp');
+  await expect(search).toBeFocused();
+  await page.keyboard.insertText('明细110');
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText('J11');
+  await expect(items.first()).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('WS04.png') });
+  await press('Enter');
+  await expect(slot(page, 'J11')).toBeFocused();
+  await expect(slot(page, 'J11')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('report-properties')).toContainText('J11');
+});
+
+test('WS05 recover both sides of a multi-step history across formulas, inputs and charts', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  const history = page.getByTestId('report-history');
+  const panel = page.getByTestId('panel-designer');
+  const enabled = panel.getByLabel(/启用统一面板|Enable panel/);
+  const charts = page.getByTestId('chart-designer');
+  await enter(page, 'A1', '28');
+  await enter(page, 'B1', '=A1+14');
+  await panel.locator('summary').first().click();
+  await enabled.check();
+  await charts.locator('summary').first().click();
+  await charts.getByRole('button', { name: /新增图表|Add chart/ }).click();
+  await expect(history.locator('option[value="-1"]')).toContainText(/图表|Charts/);
+  await expect(history.locator('option[value="-2"]')).toContainText(/参数与事件|Inputs and events/);
+  await history.selectOption('-3');
+  await expect(slot(page, 'A1')).toHaveText('28');
+  await expect(slot(page, 'B1')).toHaveText('');
+  await expect(enabled).not.toBeChecked();
+  await expect(history.locator('option[value="3"]')).toContainText(/图表|Charts/);
+  await page.reload();
+  await action(page, /导入报表模板|Import report template/).click();
+  await page
+    .getByTestId('draft-offer')
+    .getByRole('button', { name: /恢复草稿|Restore draft/ })
+    .click();
+  await expect(history.locator('option[value="-1"]')).toHaveCount(1);
+  await history.selectOption('3');
+  await expect(slot(page, 'B1')).toHaveText('42');
+  await slot(page, 'B1').click();
+  await expect(page.getByLabel(/公式栏|Formula bar/)).toHaveValue('=A1+14');
+  await panel.locator('summary').first().click();
+  await expect(enabled).toBeChecked();
+  await charts.locator('summary').first().click();
+  await expect(charts.getByRole('button', { name: /复制图表|Duplicate chart/ })).toBeVisible();
+  await history.selectOption('-2');
+  await enter(page, 'C1', '=B1+1');
+  await expect(history.locator('option[value="1"]')).toHaveCount(0);
+  await expect(action(page, /^重做$|^Redo$/)).toBeDisabled();
+  await history.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('WS05.png') });
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const doc = (
+    await (await request.get('/api/report-definitions/' + page.url().split('/').pop())).json()
+  ).data.dsl;
+  expect(doc.layout.cells).toHaveLength(3);
+  expect(doc.charts ?? []).toHaveLength(0);
+  expect(doc.panel).toBeUndefined();
+  await page.reload();
+  await expect(slot(page, 'C1')).toHaveText('43');
+  await slot(page, 'C1').click();
+  await expect(page.getByLabel(/公式栏|Formula bar/)).toHaveValue('=B1+1');
+  await expect(page.getByTestId('draft-offer')).toHaveCount(0);
+});
+
+test('WS06 undo a layout replacement after leaving the editor and restore a Block branch', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request), false, true);
+  const editor = page.getByTestId('block-editor');
+  const history = page.getByTestId('report-history');
+  await editor.getByTestId('add-groupedTable').click();
+  await editor.getByLabel(/区块标题|Block title/).fill('销售汇总');
+  const fixture = readFileSync('../platform/src/test/resources/report/v2.1/budget.cellgrid.json');
+  await page
+    .getByLabel(/模板文件|Template file/)
+    .setInputFiles({ name: 'budget.json', mimeType: 'application/json', buffer: fixture });
+  await expect(page.getByTestId('grid-editor')).toBeVisible();
+  await expect(history.locator('option[value="-1"]')).toContainText(/导入模板|Import template/);
+  await action(page, /返回报表目录|Back to library/).click();
+  await action(page, /导入报表模板|Import report template/).click();
+  await page
+    .getByTestId('draft-offer')
+    .getByRole('button', { name: /恢复草稿|Restore draft/ })
+    .click();
+  await expect(page.getByTestId('grid-editor')).toBeVisible();
+  await action(page, /^撤销$|^Undo$/).click();
+  await expect(editor.getByTestId('canvas-groupedTable')).toContainText('销售汇总');
+  await action(page, /^重做$|^Redo$/).click();
+  await expect(page.getByTestId('grid-editor')).toBeVisible();
+  await history.selectOption('-1');
+  await editor.getByTestId('add-cards').click();
+  await expect(editor.getByTestId('canvas-cards')).toHaveCount(1);
+  await expect(action(page, /^重做$|^Redo$/)).toBeDisabled();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  await expect(editor.getByTestId('canvas-groupedTable')).toContainText('销售汇总');
+  await expect(editor.getByTestId('canvas-cards')).toHaveCount(1);
+  await editor.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('WS06.png') });
+});
+
+test('WS07 competing tabs reject a stale save and keep the local history exportable', async ({
+  page,
+  request,
+  context,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  const compileAndSave = async (editor: Page) => {
+    await action(editor, /重新编译|Recompile/).click();
+    await expect(editor.getByTestId('report-plan')).toBeVisible();
+    await action(editor, /保存报表|Save report/).click();
+  };
+  await enter(page, 'A1', '原始版本');
+  await compileAndSave(page);
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await expect(slot(page, 'A1')).toHaveText('原始版本');
+  const pid = page.url().split('/').pop()!;
+  const other = await context.newPage();
+  try {
+    await other.goto(page.url());
+    await expect(slot(other, 'A1')).toHaveText('原始版本');
+    await enter(page, 'A1', '本地一稿');
+    await enter(page, 'A1', '本地二稿');
+    await enter(other, 'A1', '已提交版本');
+    const saved = other.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith('/api/report-definitions/' + pid),
+    );
+    await compileAndSave(other);
+    expect((await (await saved).json()).data.version).toBe(2);
+    const rejected = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith('/api/report-definitions/' + pid),
+    );
+    await compileAndSave(page);
+    expect((await rejected).status()).toBe(412);
+    await expect(page.getByTestId('draft-conflict')).toBeVisible();
+    await page.reload();
+    const offer = page.getByTestId('draft-offer');
+    await expect(offer).toContainText(/服务器版本已变化|Server revision changed/);
+    await expect(page.getByTestId('grid-editor')).toHaveCount(0);
+    await offer.getByRole('button', { name: /恢复草稿|Restore draft/ }).click();
+    await expect(slot(page, 'A1')).toHaveText('本地二稿');
+    await action(page, /^撤销$|^Undo$/).click();
+    await expect(slot(page, 'A1')).toHaveText('本地一稿');
+    await action(page, /重新编译|Recompile/).click();
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await expect(action(page, /保存报表|Save report/)).toBeDisabled();
+    const download = page.waitForEvent('download');
+    await action(page, /导出模板|Export template/).click();
+    const copy = JSON.parse(readFileSync(await (await download).path(), 'utf8'));
+    expect(copy.dsl.layout.cells[0].content.text).toBe('本地一稿');
+    const server = (await (await request.get('/api/report-definitions/' + pid)).json()).data;
+    expect(server.version).toBe(2);
+    expect(server.dsl.layout.cells[0].content.text).toBe('已提交版本');
+    await page
+      .getByTestId('draft-conflict')
+      .screenshot({ path: test.info().outputPath('WS07.png') });
+    await page.reload();
+    await offer.getByRole('button', { name: /放弃本地草稿|Discard local draft/ }).click();
+    await expect(slot(page, 'A1')).toHaveText('已提交版本');
+  } finally {
+    await other.close();
+  }
+});
+
+test('WS09 follows a formula dependency in both directions and focuses its source', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '28');
+  await enter(page, 'B1', '=A1+14');
+  await enter(page, 'C1', '=B1+1');
+  await action(page, /重新编译|Recompile/).click();
+  const inspector = page.getByTestId('plan-inspector');
+  await inspector.locator('summary').click();
+  await inspector.getByRole('searchbox').fill('B1');
+  const step = inspector.getByTestId('plan-step');
+  await expect(step.getByTestId('plan-inputs')).toContainText('A1');
+  await step.getByTestId('plan-outputs').getByRole('button', { name: /C1/ }).click();
+  await step.getByTestId('plan-inputs').getByRole('button', { name: /B1/ }).click();
+  await inspector.screenshot({ path: test.info().outputPath('WS09.png') });
+  await step.getByRole('button', { name: /定位来源|Locate source/ }).click();
+  await expect(slot(page, 'B1')).toBeFocused();
 });

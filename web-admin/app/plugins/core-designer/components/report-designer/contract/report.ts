@@ -104,6 +104,10 @@ export type Parameter =
       default?: string;
       readOnly?: boolean;
       multiple?: boolean;
+      defaultFrom?: SymbolId;
+      requiredWhen?: InputCondition;
+      readOnlyWhen?: InputCondition;
+      visibleWhen?: InputCondition;
     }
   | {
       id: SymbolId;
@@ -113,6 +117,10 @@ export type Parameter =
       kind: 'number';
       default?: DecimalText;
       readOnly?: boolean;
+      defaultFrom?: SymbolId;
+      requiredWhen?: InputCondition;
+      readOnlyWhen?: InputCondition;
+      visibleWhen?: InputCondition;
     }
   | {
       id: SymbolId;
@@ -122,6 +130,10 @@ export type Parameter =
       kind: 'date';
       default?: string;
       readOnly?: boolean;
+      defaultFrom?: SymbolId;
+      requiredWhen?: InputCondition;
+      readOnlyWhen?: InputCondition;
+      visibleWhen?: InputCondition;
     }
   | {
       id: SymbolId;
@@ -135,6 +147,10 @@ export type Parameter =
       };
       readOnly?: boolean;
       period?: ReportPeriod;
+      defaultFrom?: SymbolId;
+      requiredWhen?: InputCondition;
+      readOnlyWhen?: InputCondition;
+      visibleWhen?: InputCondition;
     }
   | {
       id: SymbolId;
@@ -145,6 +161,10 @@ export type Parameter =
       options: Array<Option>;
       default?: string;
       readOnly?: boolean;
+      defaultFrom?: SymbolId;
+      requiredWhen?: InputCondition;
+      readOnlyWhen?: InputCondition;
+      visibleWhen?: InputCondition;
     };
 
 export type Argument =
@@ -1118,6 +1138,7 @@ export type ReportPeriod = {
   unit: PeriodUnit;
   firstMonth: number;
   anchor?: string;
+  formula?: string;
   offset?: number;
 };
 
@@ -1165,3 +1186,30 @@ export type ReportStage = {
     bundle?: number;
   }>;
 };
+
+export type InputTest = {
+  source: SymbolId;
+  op:
+    | 'present'
+    | 'empty'
+    | 'eq'
+    | 'ne'
+    | 'gt'
+    | 'ge'
+    | 'lt'
+    | 'le'
+    | 'contains';
+  value?: string;
+};
+
+export type InputGroup = {
+  match: 'all' | 'any';
+  terms: Array<InputTest>;
+};
+
+export type InputCondition =
+  | InputTest
+  | {
+      match: 'all' | 'any';
+      terms: Array<InputTest | InputGroup>;
+    };

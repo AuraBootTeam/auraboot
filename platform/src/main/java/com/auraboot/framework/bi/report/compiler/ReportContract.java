@@ -87,7 +87,7 @@ final class ReportContract {
                         require(styles.containsKey(str(v, "style")), "UNKNOWN_STYLE", "/styles");
                 });
         var params = index(d.path("parameters"), "/parameters");
-        for (var p : params.values()) ReportPeriods.validate(p);
+        for (var p : ParameterBindings.order(d.path("parameters"))) ReportPeriods.validate(p);
         var metrics = index(d.path("measures"), "/measures");
         var sources = index(d.path("datasets"), "/datasets");
         var fields = new HashMap<String, Map<String, JsonNode>>();
@@ -138,9 +138,22 @@ final class ReportContract {
                 new ChartRanges(d).validate(layout.path("cells"));
             index(layout.path("rows"), "/layout/rows");
             index(layout.path("columns"), "/layout/columns");
-            for (var tab : WorkbookGrid.ordered(d))
-                new GridBindings(d.path("datasets"), tab.path("layout"), fields, params, metrics)
-                        .validate(all);
+            for (var tab : WorkbookGrid.ordered(d)) {
+                try {
+                    new GridBindings(d.path("datasets"), tab.path("layout"), fields, params, metrics)
+                            .validate(all);
+                } catch (Failure failure) {
+                    var error = failure.error;
+                    if (tab != d && error.pointer().startsWith("/layout/")) {
+                        var tabs = d.at("/layout/tabs");
+                        for (int t = 0; t < tabs.size(); t++)
+                            if (tabs.get(t) == tab)
+                                throw new Failure(error.code(), error.phase(),
+                                        "/layout/tabs/" + t + error.pointer(), error.path());
+                    }
+                    throw failure;
+                }
+            }
         } else {
             i = 0;
             for (var b : layout.path("blocks")) {

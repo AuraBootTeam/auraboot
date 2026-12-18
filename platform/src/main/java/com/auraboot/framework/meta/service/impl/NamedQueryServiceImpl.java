@@ -808,16 +808,23 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
             sql.append(" WHERE ").append(String.join(" AND ", whereClauses));
         }
 
+        // Only unmasked projections can be windowed before fieldProtection.apply.
+        var options = request.getReportOptions();
+        if (options != null && (request.getPublishedOutputFields() == null || !maskedAliases.isEmpty()
+                || request.getReportRollup() != null || request.isRequireUniqueResourcePid())) {
+            request.setReportOptions(null);
+            options = null;
+        }
         // The outer rollup orders by its unique grouping keys.
         if (request.getReportRollup() != null) {
             if (request.getPublishedOutputFields() == null || !maskedAliases.isEmpty())
                 throw new AccessDeniedException("Report rollup requires unmasked output fields");
-        } else if (request.getOrderConditions() != null) {
+        } else if (options == null && request.getOrderConditions() != null) {
             String orderClause = NamedQueryQueryParseUtils.parseOrderConditions(request.getOrderConditions(), fieldMap);
             if (!orderClause.isEmpty()) {
                 sql.append(" ORDER BY ").append(orderClause);
             }
-        } else if (query.hasDefaultOrder()) {
+        } else if (options == null && query.hasDefaultOrder()) {
             String defaultOrderClause = NamedQueryQueryParseUtils.parseDefaultOrder(query.getDefaultOrder(), fieldMap);
             if (!defaultOrderClause.isEmpty()) {
                 sql.append(" ORDER BY ").append(defaultOrderClause);
@@ -838,6 +845,14 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
             sql = new StringBuilder(request.getReportRollup().wrap(
                     sql.toString(), request.getPublishedOutputFields(), maskedAliases));
         }
+
+        if (options != null && options.take() <= pageSize) {
+            String window = options.wrap(sql.toString(), request.getPublishedOutputFields(), params);
+            applyExecutionDeadline(request);
+            var rows = dynamicDataMapper.selectByQueryWithoutTenant(window, params);
+            return PaginationResult.of(fieldProtection.apply(protection, rows), (long) rows.size(), 1, pageSize);
+        }
+        request.setReportOptions(null);
 
         // Count total
         // The shared source rewrite already applies tenant and row scopes before counting.

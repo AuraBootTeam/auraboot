@@ -40,8 +40,13 @@ public final class ReportPeriods {
         var p = def.path("period");
         if (!p.has("anchor")) return def.path("default");
         try {
-            return interval(
-                    p, LocalDate.parse(p.path("anchor").asText()), p.path("offset").asInt());
+            var day = LocalDate.parse(p.path("anchor").asText());
+            require(day.getYear() >= 1 && day.getYear() <= 9999, "PERIOD_ANCHOR", "/parameters");
+            if (p.has("formula"))
+                day =
+                        PeriodFormula.evaluate(
+                                p.path("formula").asText(), day, p.path("firstMonth").asInt());
+            return interval(p, day, p.path("offset").asInt());
         } catch (DateTimeException e) {
             require(false, "PERIOD_ANCHOR", "/parameters");
             throw e;
@@ -56,7 +61,8 @@ public final class ReportPeriods {
                 "/parameters");
         if (!p.isMissingNode()) {
             require(
-                    !def.has("default") && (!p.has("offset") || p.has("anchor")),
+                    !def.has("default")
+                            && ((!p.has("offset") && !p.has("formula")) || p.has("anchor")),
                     "PERIOD_DEFAULT",
                     "/parameters");
             preset(def);

@@ -330,6 +330,10 @@ public class DatasetEngine {
                         Math.min(
                                 doc.at("/execution/maxStored").asInt(DatasetReader.ROW_CAP),
                                 1000000 / Math.max(1, ds.path("fields").size())));
+        if (batch == null) {
+            var window = reader.options(ds, params, spec, q, search, parents, limit);
+            if (window != null) return window;
+        }
         reader.project(
                 ds,
                 params,

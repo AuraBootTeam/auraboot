@@ -1,4 +1,5 @@
-import { periodDefault, periodRange } from './period';
+import { periodRange } from './period';
+import { initial, locked, ordered, matchesInput, inputSources } from './bindings';
 import Decimal from 'decimal.js';
 import type { PanelValue, ParameterPanel, Parameter, PanelCondition, PanelRule } from '../report';
 export type Value = string[] | string | { start: string; end: string };
@@ -8,6 +9,7 @@ export type State = {
   region?: Region;
   external?: number;
   values: Values;
+  overrides?: Record<string, boolean>;
   hidden: Record<string, boolean>;
   disabled: Record<string, boolean>;
   refresh: number;
@@ -110,9 +112,6 @@ function valid(p: Parameter, v: Value) {
   if (p.kind === 'date') return date(v);
   return p.kind !== 'select' || p.options.some((o) => o.value === v);
 }
-function initial(p: Parameter) {
-  return p.kind === 'dateRange' && p.period ? periodDefault(p.period) : p.default;
-}
 // One external signal = one transaction. Cascades share a budget and commit atomically.
 export function dispatch(
   panel: ParameterPanel,
@@ -122,6 +121,7 @@ export function dispatch(
 ): State {
   const next: State = {
     values: { ...old.values },
+    overrides: { ...old.overrides },
     hidden: { ...old.hidden },
     disabled: { ...old.disabled },
     refresh: old.refresh,
@@ -134,11 +134,12 @@ export function dispatch(
   const queue: Signal[] = [];
   let budget = 256,
     refresh = false;
-  function write(key: string, value: Value) {
+  function write(key: string, value: Value, derived = false) {
     const p = input.get(key);
     if (!p || !valid(p, value)) throw Error('TYPE');
     if (same(next.values[key], value)) return;
-    if (p.readOnly) throw Error('READ_ONLY');
+    if (!derived && locked(p, next.values)) throw Error('READ_ONLY');
+    if (!derived && p.defaultFrom) next.overrides![key] = true;
     if (p.kind === 'dateRange' && p.period && value !== '') {
       if (typeof value !== 'object' || Array.isArray(value) || !value.start) throw Error('PERIOD');
       const interval = periodRange(value.start, p.period.unit, p.period.firstMonth);
@@ -153,8 +154,18 @@ export function dispatch(
       )
         write(c.parameter, '');
     queue.push({ event: 'change', source: key, value });
+    for (const child of input.values()) {
+      if (child.defaultFrom !== key && !inputSources(child.readOnlyWhen).includes(key)) continue;
+      const fixed = locked(child, next.values);
+      if (fixed) delete next.overrides![child.id];
+      if (fixed || (child.defaultFrom === key && !next.overrides![child.id])) {
+        const v = initial(child, next.values) ?? '';
+        if (next.values[child.id] !== undefined || v !== '') write(child.id, v, true);
+      }
+    }
   }
   try {
+    ordered(params);
     if (signal.event === 'change') write(signal.source!, signal.value ?? '');
     else {
       queue.push(signal);
@@ -198,7 +209,8 @@ export function dispatch(
               write(id, '');
               break;
             case 'reset':
-              write(id, initial(input.get(id)!) ?? '');
+              delete next.overrides![id];
+              write(id, initial(input.get(id)!, next.values) ?? '', true);
               break;
             case 'hide':
             case 'show':
@@ -230,10 +242,20 @@ export function initialize(panel: ParameterPanel, params: Parameter[]): State {
   const values: Values = {},
     hidden: Record<string, boolean> = {},
     disabled: Record<string, boolean> = {};
-  for (const p of params) {
-    if (p.input !== 'user') continue;
-    const v = initial(p);
-    if (v !== undefined) values[p.id] = v;
+  try {
+    for (const p of ordered(params)) {
+      const v = initial(p, values);
+      if (v !== undefined) values[p.id] = v;
+    }
+  } catch (e) {
+    return {
+      values: {},
+      hidden,
+      disabled,
+      trace: [],
+      refresh: 0,
+      error: e instanceof Error ? e.message : 'TYPE',
+    };
   }
   for (const c of panel.controls) {
     hidden[c.parameter] = !!c.hidden;
@@ -263,10 +285,11 @@ export function restoreQuery(
   let draft = initialize(panel, params);
   const diagnostics: NonNullable<State['diagnostics']> = [];
   const trace: number[] = [];
-  for (const p of params) {
+  if (draft.error) return draft;
+  for (const p of ordered(params)) {
     if (
-      p.input !== 'user' ||
-      p.readOnly ||
+      locked(p, draft.values) ||
+      (p.visibleWhen && !matchesInput(p.visibleWhen, draft.values)) ||
       draft.disabled[p.id] ||
       draft.hidden[p.id] ||
       !Object.hasOwn(saved, p.id)

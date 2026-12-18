@@ -1,3 +1,5 @@
+import type { Journal } from '../history';
+import { HistoryMenu } from '../HistoryMenu';
 import { ChartAnchor } from './ChartAnchor';
 import { GridChartEditor } from './GridChartEditor';
 import {
@@ -48,13 +50,21 @@ type Props = {
   doc: CellGridReport;
   busy: boolean;
   onDraft: (editing: boolean) => void;
-  onEdit: (d: CellGridReport) => void;
-  focusId: string;
+  journal: Journal;
+  focusRequest: { id: string; focus: boolean; rule?: number };
   code: string;
 };
 const origin = { r: 0, c: 0 };
 
-export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId, code }: Props) {
+export function GridEditor({
+  stored,
+  doc: source,
+  busy,
+  onDraft,
+  journal,
+  focusRequest,
+  code,
+}: Props) {
   const t = useLabel();
   const [position, setPosition] = useState<number>();
   const doc = useMemo(() => view(source, position), [source, position]);
@@ -102,8 +112,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
   const [zoom, setZoom] = useState(100);
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState<GridError>();
-  const [past, history] = useState<CellGridReport[]>([]);
-  const [future, redoStack] = useState<CellGridReport[]>([]);
+  const { past, future } = journal.log;
   const input = useRef<HTMLInputElement>(null);
   const table = useRef<HTMLTableElement>(null);
   const composing = useRef(false);
@@ -147,10 +156,8 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
     try {
       const next = change(doc, edit);
       if (doc !== next) {
-        history([...past.slice(-79), doc]);
-        redoStack([]);
         setPosition(undefined);
-        onEdit(next);
+        journal.commit(doc, next);
         if (next.layout.rows !== grid.rows || next.layout.columns !== grid.columns)
           single(selection(nextPosition(next)));
       }
@@ -166,17 +173,14 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
       return false;
     }
   }
-  function undo(forward = false) {
-    setPick(undefined);
-    const target = (forward ? future : past).at(-1);
-    if (!target || busy) return;
-    history(forward ? [...past, doc] : past.slice(0, -1));
-    redoStack(forward ? future.slice(0, -1) : [...future, doc]);
-    single(selection(nextPosition(target)));
+  function moveHistory(delta: number) {
+    if (busy || editing) return;
+    const target = journal.move(doc, delta);
+    if (!target || target.layout.kind !== 'cellGrid') return;
+    single(selection(nextPosition(target as CellGridReport)));
     setBrush(undefined);
     reset();
     setPosition(undefined);
-    onEdit(target);
   }
   function caption(c?: Cell): string {
     if (!c) return '';
@@ -298,9 +302,40 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
       window.removeEventListener('pointercancel', stop);
     };
   }, []);
+  const handled = useRef<typeof focusRequest | undefined>(undefined);
   useEffect(() => {
-    if (focusId && grid.cells.some((c) => c.id === focusId)) single(selection(idx.point(focusId)));
-  }, [focusId, idx, grid]);
+    const { id, focus, rule } = focusRequest;
+    if (handled.current === focusRequest) return;
+    if (focus && id && idx.owners.has(id) && idx.owner(id) !== idx) {
+      setPosition(idx.owner(id).grid.sheet?.position);
+      return;
+    }
+    if (!id || !grid.cells.some((c) => c.id === id)) return;
+    const point = idx.point(id);
+    single(selection(point));
+    if (focus) {
+      const frame = requestAnimationFrame(() => {
+        handled.current = focusRequest;
+        const gridRoot = table.current?.closest('[data-testid="grid-editor"]');
+        const button =
+          rule === undefined
+            ? undefined
+            : gridRoot?.querySelectorAll<HTMLButtonElement>(
+                '[data-testid="condition-rule"] > button:first-child',
+              )[rule];
+        if (button) {
+          const panel = button.closest('details');
+          if (panel) panel.open = true;
+          button.click();
+          button.focus();
+        } else
+          table.current
+            ?.querySelector<HTMLElement>('[data-slot="' + address(point) + '"]')
+            ?.focus();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [focusRequest, idx, grid]);
   const errors: Record<string, string> = {
     SHEET_NAME: t(
       '工作表名称无效或重复，最多 31 个字符',
@@ -406,7 +441,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
           disabled={!past.length || editing}
           aria-label={t('撤销', 'Undo')}
           data-report-command="undo"
-          onClick={() => undo()}
+          onClick={() => moveHistory(-1)}
         >
           <Undo2 size={17} />
         </button>
@@ -415,10 +450,11 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
           disabled={!future.length || editing}
           aria-label={t('重做', 'Redo')}
           data-report-command="redo"
-          onClick={() => undo(true)}
+          onClick={() => moveHistory(1)}
         >
           <Redo2 size={17} />
         </button>
+        <HistoryMenu log={journal.log} move={moveHistory} disabled={editing} />
         {(['rows', 'columns'] as const).map((axis) => (
           <select
             key={axis}
@@ -838,7 +874,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                   const k = key.toLowerCase();
                   if (!['z', 'y', 'a', 'b', 'd', 'r'].includes(k)) return;
                   e.preventDefault();
-                  if (k === 'z' || k === 'y') undo(k === 'y' || e.shiftKey);
+                  if (k === 'z' || k === 'y') moveHistory(k === 'y' || e.shiftKey ? 1 : -1);
                   if (k === 'a')
                     single({
                       start: origin,

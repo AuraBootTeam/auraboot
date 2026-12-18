@@ -150,18 +150,8 @@ public class DatasetReader {
                 "namedQuery".equals(kind) || ("dataset".equals(kind) && batch != null),
                 "SNAPSHOT_DOMAIN");
         String code = source.path(batch == null ? "queryCode" : "code").asText();
-        var def = named.describeExecution(code);
+        var def = definition(code);
         var catalog = def.definition();
-        check("published".equalsIgnoreCase(catalog.getStatus()), "QUERY_NOT_PUBLISHED");
-        check(
-                catalog.getActionCode() != null && !catalog.getActionCode().isBlank(),
-                "ACTION_REQUIRED");
-        check(
-                catalog.getConnectorPid() == null || catalog.getConnectorPid().isBlank(),
-                "SNAPSHOT_DOMAIN");
-        check(
-                catalog.getResourceCode() != null && !catalog.getResourceCode().isBlank(),
-                "RESOURCE_REQUIRED");
         var args = arguments(source, params);
         var request = new NamedQueryTestRequest();
         request.setExpectedDefinitionFingerprint(def.fingerprint());
@@ -210,6 +200,121 @@ public class DatasetReader {
             return new Read("SEALED_BATCH", count, batch.version());
         }
         return new Read(push ? "SOURCE_GROUP" : "NAMED_PAGE", count, def.fingerprint());
+    }
+
+    private NamedQueryService.ExecutionDefinition definition(String code) {
+        var def = named.describeExecution(code);
+        var catalog = def.definition();
+        check("published".equalsIgnoreCase(catalog.getStatus()), "QUERY_NOT_PUBLISHED");
+        check(
+                catalog.getActionCode() != null && !catalog.getActionCode().isBlank(),
+                "ACTION_REQUIRED");
+        check(
+                catalog.getConnectorPid() == null || catalog.getConnectorPid().isBlank(),
+                "SNAPSHOT_DOMAIN");
+        check(
+                catalog.getResourceCode() != null && !catalog.getResourceCode().isBlank(),
+                "RESOURCE_REQUIRED");
+        return def;
+    }
+
+    DatasetEngine.Options options(
+            JsonNode ds,
+            Map<String, Object> params,
+            JsonNode spec,
+            DatasetEngine.Lookup query,
+            String search,
+            List<String> parents,
+            int budget) {
+        var source = ds.path("source");
+        if (!"namedQuery".equals(source.path("kind").asText())
+                || budget < OptionPage.SIZE + 1
+                || names(ds.path("fields"), "id").size() > 128
+                || ds.path("grain").isEmpty()) return null;
+        var cursor = query.after();
+        if (cursor != null
+                && (cursor.label().chars().anyMatch(c -> Character.isSurrogate((char) c))
+                        || cursor.value().chars().anyMatch(c -> Character.isSurrogate((char) c))))
+            return null;
+        var clauses = new ArrayList<NamedQueryOptions.Filter>();
+        var referenced = new HashSet<String>();
+        String key = spec.path("valueField").asText(),
+                label = spec.path("labelField").asText(),
+                parent = spec.path("parentField").asText("");
+        referenced.add(key);
+        referenced.add(label);
+        if (!parent.isEmpty()) referenced.add(parent);
+        if (spec.has("filterField")) {
+            String field = spec.get("filterField").asText();
+            referenced.add(field);
+            clauses.add(new NamedQueryOptions.Filter(field, parents, false));
+        }
+        for (var condition : filters(ds, params)) {
+            if (!Set.of("eq", "ne", "in").contains(condition.op())) return null;
+            referenced.add(condition.field());
+            var value = condition.expected();
+            var items = value instanceof List<?> list ? list : List.of(value);
+            clauses.add(
+                    new NamedQueryOptions.Filter(
+                            condition.field(),
+                            items.stream().map(Object::toString).toList(),
+                            condition.op().equals("ne")));
+        }
+        var required = new HashSet<String>();
+        var fields = new HashSet<String>();
+        for (var field : ds.path("fields")) {
+            String name = field.path("id").asText();
+            if (!field.path("nullable").asBoolean()) required.add(name);
+            if (referenced.contains(name) && !"string".equals(field.path("type").asText()))
+                return null;
+            fields.add(name);
+        }
+        String code = source.path("queryCode").asText();
+        var definition = definition(code);
+        for (var field : definition.definition().getFields()) {
+            if (referenced.contains(field.getFieldCode())
+                    && !Set.of("string", "text", "varchar")
+                            .contains(
+                                    Objects.toString(field.getDataType(), "")
+                                            .toLowerCase(Locale.ROOT))) return null;
+        }
+        var request = new NamedQueryTestRequest();
+        request.setExpectedDefinitionFingerprint(definition.fingerprint());
+        request.setPublishedOutputFields(Set.copyOf(fields));
+        request.setParameters(arguments(source, params));
+        request.setExecuteQuery(true);
+        request.setPage(1);
+        request.setSize(OptionPage.SIZE + 1);
+        request.setReportOptions(
+                new NamedQueryOptions(
+                        key,
+                        label,
+                        parent,
+                        clauses,
+                        required,
+                        search,
+                        cursor == null ? null : cursor.label(),
+                        cursor == null ? null : cursor.value(),
+                        cursor == null ? query.page() * OptionPage.SIZE : 0,
+                        OptionPage.SIZE + 1));
+        var page = named.executeQuery(code, request);
+        if (request.getReportOptions() == null) return null;
+        var rows = page.getRecords();
+        check(
+                rows != null && !rows.isEmpty() && rows.size() <= OptionPage.SIZE + 1,
+                "INCOMPLETE_PAGE");
+        var first = rows.get(0);
+        if (!Boolean.FALSE.equals(first.get("ab_fallback"))) return null;
+        check(Boolean.FALSE.equals(first.get("ab_ambiguous")), "LOOKUP_AMBIGUOUS");
+        var choices = new OptionPage(0, null, true);
+        for (var row : rows)
+            if (row.get("ab_value") != null)
+                choices.accept(
+                        new DatasetEngine.Choice(
+                                row.get("ab_value").toString(),
+                                row.get("ab_label").toString(),
+                                Objects.toString(row.get("ab_parent"), null)));
+        return choices.result();
     }
 
     static Map<String, Object> arguments(JsonNode source, Map<String, Object> params) {

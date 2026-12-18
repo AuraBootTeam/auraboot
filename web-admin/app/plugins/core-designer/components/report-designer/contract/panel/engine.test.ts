@@ -282,3 +282,193 @@ it('clears the dependent chain when a multiselect parent changes and preserves e
     p4: null,
   });
 });
+
+describe('period formula defaults', () => {
+  it('computes nested defaults before rounding and applying the offset', async () => {
+    const { periodDefault } = await import('./period');
+    const base = { unit: 'day' as const, firstMonth: 3, anchor: '2024-03-31' };
+    for (const [formula, expected] of Object.entries({
+      'EDATE(ANCHOR,-1)': '2024-02-29',
+      'EOMONTH(ANCHOR, -13)': '2023-02-28',
+      'FYEND( ADDDAYS(ANCHOR,-31) )': '2024-02-29',
+      'FYSTART(ANCHOR)': '2024-03-01',
+      'ADDDAYS(EOMONTH(ANCHOR,-1), 1)': '2024-03-01',
+    }))
+      expect(periodDefault({ ...base, formula })).toEqual({ start: expected, end: expected });
+    expect(
+      periodDefault({
+        ...base,
+        unit: 'fiscalQuarter',
+        firstMonth: 11,
+        formula: 'EOMONTH(ANCHOR,-1)',
+        offset: -1,
+      }),
+    ).toEqual({ start: '2023-11-01', end: '2024-01-31' });
+  });
+  it('rejects malformed expressions and out-of-calendar intermediates', async () => {
+    const { periodDefault } = await import('./period');
+    for (const formula of [
+      'ANCHOR+1',
+      'ANCHOR\n',
+      'EDATE(ANCHOR,10000)',
+      'TODAY()',
+      'FYEND(ANCHOR,0)',
+      'FYSTART('.repeat(9) + 'ANCHOR' + ')'.repeat(9),
+      ' '.repeat(257) + 'ANCHOR',
+      'ADDDAYS(ANCHOR,1.5)',
+      'ADDDAYS(ANCHOR,-1)',
+    ])
+      expect(
+        periodDefault({ unit: 'day', firstMonth: 3, anchor: '0001-01-01', formula }),
+      ).toBeUndefined();
+  });
+});
+
+it('aligns fiscal boundaries for all start months across a leap day', async () => {
+  const { periodDefault } = await import('./period');
+  for (let firstMonth = 1; firstMonth <= 12; firstMonth++) {
+    const year = firstMonth <= 2 ? 2024 : 2023;
+    const start = new Date(Date.UTC(year, firstMonth - 1, 1)).toISOString().slice(0, 10);
+    const end = new Date(Date.UTC(year + 1, firstMonth - 1, 0)).toISOString().slice(0, 10);
+    const base = { firstMonth, anchor: '2024-03-31', unit: 'day' as const };
+    expect(periodDefault({ ...base, formula: 'FYSTART(EDATE(ANCHOR, -1))' })).toEqual({
+      start,
+      end: start,
+    });
+    expect(periodDefault({ ...base, formula: 'FYEND(EDATE(ANCHOR, -1))' })).toEqual({
+      start: end,
+      end,
+    });
+    expect(periodDefault({ ...base, unit: 'fiscalYear', formula: 'EDATE(ANCHOR, -1)' })).toEqual({
+      start,
+      end,
+    });
+  }
+});
+
+describe('dependent parameter defaults', () => {
+  const input: Parameter[] = [
+    {
+      ...common,
+      id: 'period',
+      kind: 'dateRange',
+      period: {
+        unit: 'fiscalYear',
+        firstMonth: 3,
+        anchor: '2025-03-31',
+        formula: 'EDATE(ANCHOR,-1)',
+      },
+      defaultFrom: 'basis',
+      readOnlyWhen: { source: 'basis', op: 'present' },
+    },
+    {
+      ...common,
+      id: 'note',
+      kind: 'text',
+      defaultFrom: 'name',
+      readOnlyWhen: { source: 'name', op: 'eq', value: 'lock' },
+    },
+    { ...common, id: 'name', kind: 'text', default: 'draft' },
+    { ...common, id: 'basis', kind: 'date' },
+  ];
+  const panel: ParameterPanel = { columns: 2, controls: [], rules: [] };
+  const change = (state: ReturnType<typeof initialize>, source: string, value: string) =>
+    dispatch(panel, input, state, { event: 'change', source, value });
+  it('resolves forward references, retains manual overrides and replaces them when locked', () => {
+    const start = initialize(panel, input);
+    expect(start.values.note).toBe('draft');
+    const manual = change(start, 'note', 'manual');
+    const edited = change(manual, 'name', 'review');
+    expect(edited.values.note).toBe('manual');
+    const frozen = change(edited, 'name', 'lock');
+    expect(frozen.values.note).toBe('lock');
+    expect(change(frozen, 'note', 'forged').error).toBe('READ_ONLY');
+    expect(change(frozen, 'name', 'draft').values.note).toBe('draft');
+  });
+  it('restores source values before dependent controls and ignores a saved override under lock', () => {
+    const start = initialize(panel, input);
+    const restored = restoreQuery(panel, input, start, {
+      name: 'lock',
+      note: 'forged',
+      basis: '2024-03-31',
+    });
+    expect(restored.values.note).toBe('lock');
+    expect(restored.values.period).toEqual({ start: '2023-03-01', end: '2024-02-29' });
+    expect(change(restored, 'basis', '').values.period).toEqual({
+      start: '2024-03-01',
+      end: '2025-02-28',
+    });
+  });
+  it('rejects mixed property and value cycles', () => {
+    expect(
+      initialize(panel, [
+        { ...common, id: 'x', kind: 'text', defaultFrom: 'y' },
+        { ...common, id: 'y', kind: 'text', visibleWhen: { source: 'x', op: 'empty' } },
+      ]).error,
+    ).toBe('CYCLE');
+  });
+});
+
+describe('compound property conditions', () => {
+  it('evaluates precise numeric boundaries and exact set membership', async () => {
+    const { matchesInput, inputSources } = await import('./bindings');
+    const rule: import('../report').InputCondition = {
+      match: 'all',
+      terms: [
+        { source: 'amount', op: 'gt', value: '9007199254740992.01' },
+        {
+          match: 'any',
+          terms: [
+            { source: 'areas', op: 'contains', value: 'East' },
+            { source: 'flag', op: 'eq', value: 'urgent' },
+          ],
+        },
+      ],
+    };
+    expect(inputSources(rule)).toEqual(['amount', 'areas', 'flag']);
+    expect(matchesInput(rule, { amount: '9007199254740992.010', areas: ['East'] })).toBe(false);
+    expect(matchesInput(rule, { amount: '9007199254740992.011', areas: ['NorthEast'] })).toBe(
+      false,
+    );
+    expect(
+      matchesInput(rule, { amount: '9007199254740992.011', areas: ['NorthEast', 'East'] }),
+    ).toBe(true);
+    expect(matchesInput(rule, { amount: '9007199254740992.011', flag: 'urgent' })).toBe(true);
+    expect(matchesInput(rule, { flag: 'urgent' })).toBe(false);
+  });
+  it('recomputes locks when a nested source changes and rejects cross-property cycles', () => {
+    const params: Parameter[] = [
+      {
+        ...common,
+        id: 'result',
+        kind: 'text',
+        default: 'auto',
+        readOnlyWhen: {
+          match: 'any',
+          terms: [
+            {
+              match: 'all',
+              terms: [
+                { source: 'x', op: 'present' },
+                { source: 'y', op: 'present' },
+              ],
+            },
+          ],
+        },
+      },
+      { ...common, id: 'x', kind: 'text', default: 'one' },
+      { ...common, id: 'y', kind: 'text' },
+    ];
+    const panel: ParameterPanel = { columns: 2, controls: [], rules: [] };
+    const edited = dispatch(panel, params, initialize(panel, params), {
+      event: 'change',
+      source: 'result',
+      value: 'override',
+    });
+    expect(edited.values.result).toBe('override');
+    const locked = dispatch(panel, params, edited, { event: 'change', source: 'y', value: 'two' });
+    expect(locked.values.result).toBe('auto');
+    params[2].visibleWhen = { source: 'result', op: 'present' };
+    expect(initialize(panel, params).error).toBe('CYCLE');
+  });
+});
