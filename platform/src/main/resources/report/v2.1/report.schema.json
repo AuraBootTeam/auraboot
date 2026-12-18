@@ -415,6 +415,12 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128
+            },
+            "readOnly": {
+              "type": "boolean"
+            },
+            "multiple": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -451,6 +457,9 @@
             },
             "default": {
               "$ref": "#/$defs/DecimalText"
+            },
+            "readOnly": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -490,6 +499,9 @@
               "minLength": 1,
               "maxLength": 10,
               "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            "readOnly": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -545,6 +557,12 @@
                 "end"
               ],
               "additionalProperties": false
+            },
+            "readOnly": {
+              "type": "boolean"
+            },
+            "period": {
+              "$ref": "#/$defs/ReportPeriod"
             }
           },
           "required": [
@@ -591,6 +609,9 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128
+            },
+            "readOnly": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -839,7 +860,8 @@
             "ge",
             "lt",
             "le",
-            "between"
+            "between",
+            "in"
           ]
         },
         "value": {
@@ -4046,7 +4068,11 @@
             "search",
             "slider",
             "toggle",
-            "monthRange"
+            "monthRange",
+            "lookup",
+            "organization",
+            "department",
+            "member"
           ]
         },
         "span": {
@@ -4083,6 +4109,35 @@
         },
         "disabled": {
           "type": "boolean"
+        },
+        "lookup": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "dataset",
+            "valueField",
+            "labelField"
+          ],
+          "properties": {
+            "dataset": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "valueField": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "labelField": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "dependsOn": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "filterField": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "parentField": {
+              "$ref": "#/$defs/SymbolId"
+            }
+          }
         }
       },
       "required": [
@@ -4484,6 +4539,45 @@
           "items": {
             "$ref": "#/$defs/GridSeries"
           }
+        }
+      }
+    },
+    "PeriodUnit": {
+      "type": "string",
+      "enum": [
+        "day",
+        "month",
+        "quarter",
+        "year",
+        "fiscalYear",
+        "fiscalQuarter",
+        "fiscalMonth"
+      ]
+    },
+    "ReportPeriod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "firstMonth"
+      ],
+      "properties": {
+        "unit": {
+          "$ref": "#/$defs/PeriodUnit"
+        },
+        "firstMonth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "anchor": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": -120,
+          "maximum": 120
         }
       }
     }

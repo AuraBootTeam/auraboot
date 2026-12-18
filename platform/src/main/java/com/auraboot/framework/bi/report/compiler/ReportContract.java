@@ -87,12 +87,21 @@ final class ReportContract {
                         require(styles.containsKey(str(v, "style")), "UNKNOWN_STYLE", "/styles");
                 });
         var params = index(d.path("parameters"), "/parameters");
+        for (var p : params.values()) ReportPeriods.validate(p);
         var metrics = index(d.path("measures"), "/measures");
         var sources = index(d.path("datasets"), "/datasets");
         var fields = new HashMap<String, Map<String, JsonNode>>();
         int i = 0;
         for (var ds : sources.values()) {
             String ptr = "/datasets/" + i++;
+            for (var filter : ds.path("filters")) {
+                var def = params.get(filter.at("/value/param").asText());
+                require(
+                        "in".equals(filter.path("operator").asText())
+                                == (def != null && def.path("multiple").asBoolean()),
+                        "FILTER_MULTIPLE",
+                        ptr);
+            }
             var f = index(ds.path("fields"), ptr + "/fields");
             fields.put(str(ds, "id"), f);
             require(f.keySet().containsAll(strings(ds.path("grain"))), "FIELD", ptr + "/grain");

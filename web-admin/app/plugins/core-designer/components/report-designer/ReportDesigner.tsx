@@ -25,7 +25,11 @@ const base = '/report-designer';
 const wrap = 'flex-1 overflow-auto bg-slate-50 px-6 py-8 text-slate-800';
 function ReaderView({ report: r }: { report: Reader }) {
   const t = useLabel();
-  const ctx = usePanel(r.panel, r.parameters);
+  const ctx = usePanel(r.panel, r.parameters, {
+    pid: r.pid,
+    revision: r.revision,
+    publication: r.generation,
+  });
   const [plain, setParams] = useState<Params>({});
   const params = r.panel ? ctx.state.values : plain;
   return (
@@ -39,11 +43,11 @@ function ReaderView({ report: r }: { report: Reader }) {
             {r.title} · v{r.revision}
           </h1>
           {r.panel ? (
-            <PanelFields ctx={ctx} />
+            <PanelFields ctx={ctx} scope={r.pid + '.' + r.revision} />
           ) : (
             <ParameterFields
               available={r.parameters.filter((p) => p.input === 'user')}
-              params={params}
+              params={plain}
               setParams={setParams}
             />
           )}

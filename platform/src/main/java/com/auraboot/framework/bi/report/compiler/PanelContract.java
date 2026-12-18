@@ -48,6 +48,39 @@ final class PanelContract {
             } else require(!spec.has("field"), "CHART_COUNT", ptr);
         }
         if (panel.isMissingNode()) return;
+        var deps = new HashMap<String, String>();
+        for (var ctrl : panel.path("controls")) {
+            String param = str(ctrl, "parameter");
+            boolean lookup = "lookup".equals(str(ctrl, "widget"));
+            require(ctrl.has("lookup") == lookup, "LOOKUP_CONFIG", "/panel/controls");
+            if (!lookup) continue;
+            var spec = ctrl.path("lookup");
+            var columns = datasets.get(str(spec, "dataset"));
+            require(
+                    "text".equals(user.get(param)) && columns != null,
+                    "LOOKUP_DATASET",
+                    "/panel/controls");
+            for (String key : List.of("valueField", "labelField", "parentField", "filterField"))
+                if (spec.has(key))
+                    require(columns.containsKey(str(spec, key)), "LOOKUP_FIELD", "/panel/controls");
+            require(
+                    spec.has("dependsOn") == spec.has("filterField"),
+                    "LOOKUP_PARENT",
+                    "/panel/controls");
+            if (spec.has("dependsOn")) {
+                String parent = str(spec, "dependsOn");
+                require(
+                        "text".equals(user.get(parent)) || "select".equals(user.get(parent)),
+                        "LOOKUP_PARENT",
+                        "/panel/controls");
+                deps.put(param, parent);
+            }
+        }
+        for (String from : deps.keySet()) {
+            var visited = new HashSet<String>();
+            for (String key = from; key != null; key = deps.get(key))
+                require(visited.add(key), "LOOKUP_CYCLE", "/panel/controls");
+        }
         var seen = new HashSet<String>();
         int i = 0;
         for (var c : panel.path("controls")) {
@@ -68,6 +101,8 @@ final class PanelContract {
                             "PANEL_RANGE",
                             ptr);
                 }
+                case "organization", "department", "member" ->
+                        require(kind.equals("text"), "PANEL_TYPE", ptr);
                 case "monthRange" -> require(kind.equals("dateRange"), "PANEL_TYPE", ptr);
                 case "chips", "search", "toggle" -> {
                     require(kind.equals("text") || kind.equals("select"), "PANEL_TYPE", ptr);

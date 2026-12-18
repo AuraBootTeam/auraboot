@@ -27,6 +27,27 @@ public class RunAnalysis {
     private final ReportPublications publications;
     private final JdbcTemplate db;
 
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public DatasetEngine.Options options(Command cmd, DatasetEngine.Lookup query, boolean draft) {
+        require(
+                cmd != null && (cmd.publication() == null) == draft && query != null,
+                400,
+                "PUBLISHED_LOOKUP");
+        security.capture(cmd, "view");
+        var entity = storage.findByPid(cmd.pid());
+        require(
+                entity != null && Objects.equals(entity.getTenantId(), actor().tenantId()),
+                404,
+                "REPORT");
+        var doc =
+                security.parse(
+                        draft
+                                ? entity.getDsl()
+                                : (String) ReportPublications.resolve(db, cmd, true).get("body"),
+                        JsonNode.class);
+        return engine.options(entity.getCode(), doc, query);
+    }
+
     public record Target(
             String title,
             String pid,

@@ -1,10 +1,17 @@
+import { OptionPicker, type Publication } from './OptionPicker';
+import { periodRange, periodName } from './period';
 import { createContext, lazy, Suspense, useContext, useState, useId } from 'react';
 import type { ParameterPanel, Parameter, PanelControl } from '../report';
 import { inputClass as input, buttonClass as button, useLabel } from '../grid/GridSetup';
-import { dispatch, initialize, type Signal, type Value } from './engine';
+import { PersonalQueries } from './PersonalQueries';
+import { restoreQuery, type Values, dispatch, initialize, type Signal, type Value } from './engine';
 const Dashboard = lazy(() => import('./PanelDashboard'));
 const empty: ParameterPanel = { columns: 2, controls: [], rules: [] };
-export function usePanel(config: ParameterPanel | undefined, parameters: Parameter[]) {
+export function usePanel(
+  config: ParameterPanel | undefined,
+  parameters: Parameter[],
+  publication?: Publication,
+) {
   const panel = config ?? empty;
   const key = JSON.stringify([config, config ? parameters : null]);
   const [store, save] = useState(() => ({
@@ -29,12 +36,15 @@ export function usePanel(config: ParameterPanel | undefined, parameters: Paramet
     parameters.some((p) => {
       if (p.input !== 'user') return false;
       const value = state.values[p.id];
+      if (Array.isArray(value)) return p.required && !value.length;
       if (typeof value === 'object') return !value.start || !value.end || value.start > value.end;
       return p.required && !value;
     });
   const clearRegion = () =>
     save((prev) => ({ ...prev, state: { ...prev.state, region: undefined } }));
-  return { state, send, reset, panel, parameters, invalid, clearRegion };
+  const restore = (values: Values) =>
+    save((prev) => ({ key, state: restoreQuery(panel, parameters, prev.state, values) }));
+  return { state, send, reset, panel, parameters, invalid, clearRegion, restore, publication };
 }
 type Context = ReturnType<typeof usePanel>;
 export const PanelContext = createContext<Context | null>(null);
@@ -47,10 +57,55 @@ function Control({ p, c, ctx }: { p: Parameter; c: PanelControl; ctx: Context })
     state = ctx.state;
   const value = state.values[p.id] ?? '';
   const update = (v: Value) => ctx.send({ event: 'change', source: p.id, value: v });
+  if (
+    (c.lookup || ['organization', 'department', 'member'].includes(c.widget)) &&
+    p.kind === 'text'
+  )
+    return (
+      <OptionPicker
+        label={p.label}
+        multiple={!!p.multiple}
+        parameter={p.id}
+        report={ctx.publication}
+        spec={c.lookup}
+        widget={c.widget}
+        values={state.values}
+        update={update}
+      />
+    );
   const choices = p.kind === 'select' ? p.options : (c.choices ?? []);
   const v = typeof value === 'string' ? value : '';
   if (p.kind === 'dateRange') {
-    const pair = typeof value === 'object' ? value : { start: '', end: '' };
+    const pair =
+      typeof value === 'object' && !Array.isArray(value) ? value : { start: '', end: '' };
+    const spec = p.period;
+    if (spec)
+      return (
+        <div className="flex flex-wrap items-center gap-1">
+          <input
+            type="date"
+            min="0001-01-01"
+            max="9999-12-31"
+            className={input}
+            aria-label={p.label + t('期间日期', ' period date')}
+            value={pair.start}
+            onChange={(e) => {
+              const day = e.target.value;
+              if (!day) return update('');
+              try {
+                update(periodRange(day, spec.unit, spec.firstMonth));
+              } catch {
+                update('');
+              }
+            }}
+          />
+          {pair.start && (
+            <output data-testid="selected-period" className="text-xs text-blue-800">
+              {periodName(spec, pair.start)} {pair.start} – {pair.end}
+            </output>
+          )}
+        </div>
+      );
     return (
       <div className="flex flex-wrap items-center gap-1">
         {(['start', 'end'] as const).map((k) => (
@@ -198,7 +253,7 @@ function Search({
     </>
   );
 }
-export function PanelFields({ ctx }: { ctx: Context }) {
+export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
   const t = useLabel(),
     { panel, state, parameters, send, invalid } = ctx;
   const controls = [
@@ -215,6 +270,20 @@ export function PanelFields({ ctx }: { ctx: Context }) {
     >
       <div className="flex flex-wrap items-center gap-2">
         <strong>{t('全局参数', 'Global parameters')}</strong>
+
+        {!scope && !!state.diagnostics?.length && (
+          <details data-testid="event-debugger">
+            <summary>{t('调试事件', 'Debug events')}</summary>
+            {state.diagnostics.map((d, i) => (
+              <div key={i}>
+                {t('规则', 'Rule')} {d.index} ·{' '}
+                {d.matched ? t('命中', 'Matched') : t('条件未满足', 'Skipped')} ·{' '}
+                {t('动作数', 'Actions')} {d.actions}
+              </div>
+            ))}
+            {state.error && <strong>{t('操作已回滚', 'Rolled back')}</strong>}
+          </details>
+        )}
         <button className={button + ' ml-auto'} onClick={ctx.reset}>
           {t('恢复默认值', 'Reset defaults')}
         </button>
@@ -241,7 +310,7 @@ export function PanelFields({ ctx }: { ctx: Context }) {
           return (
             <fieldset
               key={p.id}
-              disabled={state.disabled[p.id]}
+              disabled={p.readOnly || state.disabled[p.id]}
               className="min-w-0 space-y-1"
               style={{ gridColumn: 'span ' + c.span }}
             >
@@ -290,6 +359,7 @@ export function PanelFields({ ctx }: { ctx: Context }) {
           />
         </Suspense>
       )}
+      {scope && <PersonalQueries key={scope} ctx={ctx} scope={scope} />}
     </section>
   );
 }

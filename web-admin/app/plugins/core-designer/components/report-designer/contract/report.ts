@@ -96,6 +96,8 @@ export type Parameter =
       input: 'user' | 'route';
       kind: 'text';
       default?: string;
+      readOnly?: boolean;
+      multiple?: boolean;
     }
   | {
       id: SymbolId;
@@ -104,6 +106,7 @@ export type Parameter =
       input: 'user' | 'route';
       kind: 'number';
       default?: DecimalText;
+      readOnly?: boolean;
     }
   | {
       id: SymbolId;
@@ -112,6 +115,7 @@ export type Parameter =
       input: 'user' | 'route';
       kind: 'date';
       default?: string;
+      readOnly?: boolean;
     }
   | {
       id: SymbolId;
@@ -123,6 +127,8 @@ export type Parameter =
         start: string;
         end: string;
       };
+      readOnly?: boolean;
+      period?: ReportPeriod;
     }
   | {
       id: SymbolId;
@@ -132,6 +138,7 @@ export type Parameter =
       kind: 'select';
       options: Array<Option>;
       default?: string;
+      readOnly?: boolean;
     };
 
 export type Argument =
@@ -190,7 +197,7 @@ export type Field = {
 
 export type Filter = {
   field: SymbolId;
-  operator: 'eq' | 'ne' | 'gt' | 'ge' | 'lt' | 'le' | 'between';
+  operator: 'eq' | 'ne' | 'gt' | 'ge' | 'lt' | 'le' | 'between' | 'in';
   value: Argument;
   missing: 'omit' | 'reject';
 };
@@ -929,7 +936,17 @@ export type GridAnalysis = {
 
 export type PanelControl = {
   parameter: SymbolId;
-  widget: 'auto' | 'chips' | 'search' | 'slider' | 'toggle' | 'monthRange';
+  widget:
+    | 'auto'
+    | 'chips'
+    | 'search'
+    | 'slider'
+    | 'toggle'
+    | 'monthRange'
+    | 'lookup'
+    | 'organization'
+    | 'department'
+    | 'member';
   span: number;
   section?: string;
   choices?: Array<Option>;
@@ -938,6 +955,14 @@ export type PanelControl = {
   step?: string;
   hidden?: boolean;
   disabled?: boolean;
+  lookup?: {
+    dataset: SymbolId;
+    valueField: SymbolId;
+    labelField: SymbolId;
+    dependsOn?: SymbolId;
+    filterField?: SymbolId;
+    parentField?: SymbolId;
+  };
 };
 
 export type PanelValue = {
@@ -1035,4 +1060,20 @@ export type GridChart = {
     layer: number;
   };
   series: Array<GridSeries>;
+};
+
+export type PeriodUnit =
+  | 'day'
+  | 'month'
+  | 'quarter'
+  | 'year'
+  | 'fiscalYear'
+  | 'fiscalQuarter'
+  | 'fiscalMonth';
+
+export type ReportPeriod = {
+  unit: PeriodUnit;
+  firstMonth: number;
+  anchor?: string;
+  offset?: number;
 };

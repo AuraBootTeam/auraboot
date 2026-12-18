@@ -1,6 +1,9 @@
+import { periodDefault } from './period';
 import { useState } from 'react';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
 import type {
+  PeriodUnit,
+  ReportPeriod,
   ReportDocument,
   ParameterPanel,
   PanelValue,
@@ -79,8 +82,50 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
     select(x.parameter);
     save();
   }
+  function updateParam(next: Parameter) {
+    apply({ parameters: doc.parameters.map((item) => (item === p ? next : item)) });
+  }
+  function updatePeriod(period: ReportPeriod | undefined) {
+    if (p?.kind === 'dateRange')
+      updateParam({
+        ...p,
+        period,
+        default: undefined,
+        readOnly: period?.anchor ? p.readOnly : false,
+      });
+  }
+  const dsOptions = doc.datasets.map(
+    (d, i) => [d.id, t('数据集', 'Dataset') + ' ' + (i + 1)] as [string, string],
+  );
+  const source = doc.datasets.find((d) => d.id === c?.lookup?.dataset) ?? doc.datasets[0];
+  const fields = source?.fields.map((f) => [f.id, f.label] as [string, string]) ?? [];
+  function multiple(on: boolean) {
+    if (p?.kind !== 'text') return;
+    apply({
+      panel,
+      parameters: doc.parameters.map((a) =>
+        a === p ? { ...p, multiple: on, default: undefined, readOnly: false } : a,
+      ),
+      datasets: doc.datasets.map((d) => ({
+        ...d,
+        filters: d.filters.map((f) =>
+          f.value.kind === 'param' && f.value.param === p.id
+            ? { ...f, operator: on ? 'in' : 'eq' }
+            : f,
+        ),
+      })),
+    });
+  }
   const widgets: [PanelControl['widget'], string][] = [['auto', t('默认', 'Default')]];
   if (p?.kind === 'dateRange') widgets.push(['monthRange', t('日期区间与整月', 'Range and month')]);
+  if (p?.kind === 'text')
+    widgets.push(
+      ['organization', t('组织树', 'Organizations')],
+      ['department', t('部门', 'Departments')],
+      ['member', t('人员', 'People')],
+    );
+  if (p?.kind === 'text' && fields.length)
+    widgets.push(['lookup', t('数据集选择器', 'Dataset picker')]);
   if (p?.kind === 'number') widgets.push(['slider', t('滑块与数值', 'Slider and number')]);
   if (p?.kind === 'text' || p?.kind === 'select')
     widgets.push(
@@ -270,15 +315,117 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                     parameters: doc.parameters.map((a) => (a === p ? { ...p, label: v } : a)),
                   }),
                 )}
-                {choose(t('控件样式', 'Widget'), c.widget, widgets, (v) => {
-                  if (c.widget === 'slider') {
-                    delete c.minimum;
-                    delete c.maximum;
-                    delete c.step;
-                  }
-                  c.widget = v;
-                  save();
-                })}
+                {p.kind === 'dateRange' && (
+                  <>
+                    {choose<PeriodUnit | 'free'>(
+                      t('期间粒度', 'Period unit'),
+                      p.period?.unit ?? 'free',
+                      [
+                        ['free', t('自由区间', 'Free interval')],
+                        ['day', t('日', 'Day')],
+                        ['month', t('月', 'Month')],
+                        ['quarter', t('季', 'Quarter')],
+                        ['year', t('年', 'Year')],
+                        ['fiscalYear', t('财年', 'Fiscal year')],
+                        ['fiscalQuarter', t('财季', 'Fiscal quarter')],
+                        ['fiscalMonth', t('会计月', 'Fiscal month')],
+                      ],
+                      (v) =>
+                        updatePeriod(
+                          v === 'free' ? undefined : { firstMonth: 1, ...p.period, unit: v },
+                        ),
+                    )}
+                    {p.period && (
+                      <>
+                        {p.period.unit.startsWith('fiscal') &&
+                          choose(
+                            t('财年起始月', 'Fiscal start month'),
+                            String(p.period.firstMonth),
+                            Array.from({ length: 12 }, (_, i) => [String(i + 1), String(i + 1)]),
+                            (v) => updatePeriod({ ...p.period!, firstMonth: Number(v) }),
+                          )}
+                        <label className="grid gap-1">
+                          {t('默认基准日', 'Default reference date')}
+                          <input
+                            type="date"
+                            className={input}
+                            value={p.period.anchor ?? ''}
+                            onChange={(e) =>
+                              updatePeriod({
+                                ...p.period!,
+                                anchor: e.target.value || undefined,
+                                offset: e.target.value ? p.period?.offset : undefined,
+                              })
+                            }
+                          />
+                        </label>
+                        {p.period.anchor && (
+                          <>
+                            <label className="grid gap-1">
+                              {t('偏移期数', 'Period offset')}
+                              <input
+                                type="number"
+                                min={-120}
+                                max={120}
+                                className={input}
+                                key={p.period.anchor}
+                                defaultValue={p.period.offset ?? 0}
+                                onBlur={(e) => {
+                                  const offset = Math.max(
+                                    -120,
+                                    Math.min(120, Math.trunc(+e.target.value)),
+                                  );
+                                  e.target.value = String(offset);
+                                  updatePeriod({ ...p.period!, offset });
+                                }}
+                              />
+                            </label>
+                            <output>
+                              {periodDefault(p.period)?.start} – {periodDefault(p.period)?.end}
+                            </output>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+                {(p.default !== undefined || (p.kind === 'dateRange' && p.period?.anchor)) && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={!!p.readOnly}
+                      onChange={(e) => updateParam({ ...p, readOnly: e.target.checked })}
+                    />
+                    {t('固定只读', 'Read only')}
+                  </label>
+                )}
+                {!(p.kind === 'dateRange' && p.period) &&
+                  choose(t('控件样式', 'Widget'), c.widget, widgets, (v) => {
+                    if (c.widget === 'slider') {
+                      delete c.minimum;
+                      delete c.maximum;
+                      delete c.step;
+                    }
+                    c.widget = v;
+                    if (v === 'lookup')
+                      c.lookup = {
+                        dataset: source.id,
+                        valueField: fields[0][0],
+                        labelField: fields[0][0],
+                      };
+                    else {
+                      delete c.lookup;
+                      if (
+                        p.kind === 'text' &&
+                        p.multiple &&
+                        !['member', 'department', 'organization'].includes(v)
+                      ) {
+                        multiple(false);
+                        return;
+                      }
+                    }
+                    save();
+                  })}
                 {choose(
                   t('占用列数', 'Span'),
                   String(c.span),
@@ -339,6 +486,75 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                     save();
                   },
                 )}
+              {p.kind === 'text' && ['member', 'department', 'organization'].includes(c.widget) && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!p.multiple}
+                    onChange={(e) => multiple(e.target.checked)}
+                  />
+                  {t('允许多选', 'Multiple selection')}
+                </label>
+              )}
+              {c.lookup && p.kind === 'text' && (
+                <div className={row}>
+                  {choose(t('候选数据源', 'Options source'), c.lookup.dataset, dsOptions, (v) => {
+                    const first = doc.datasets.find((d) => d.id === v)!.fields[0].id;
+                    c.lookup = { dataset: v, valueField: first, labelField: first };
+                    save();
+                  })}
+                  {choose(t('选项键', 'Option key'), c.lookup.valueField, fields, (v) => {
+                    c.lookup!.valueField = v;
+                    save();
+                  })}
+                  {choose(t('选项标签', 'Option label'), c.lookup.labelField, fields, (v) => {
+                    c.lookup!.labelField = v;
+                    save();
+                  })}
+                  {choose(
+                    t('树形父键', 'Tree parent'),
+                    c.lookup.parentField ?? '',
+                    [['', t('平铺', 'Flat')], ...fields],
+                    (v) => {
+                      c.lookup!.parentField = v || undefined;
+                      save();
+                    },
+                  )}
+                  {choose(
+                    t('级联上级', 'Depends on'),
+                    c.lookup.dependsOn ?? '',
+                    [
+                      ['', t('无', 'None')],
+                      ...users
+                        .filter((a) => a.id !== p.id && (a.kind === 'text' || a.kind === 'select'))
+                        .map((a) => [a.id, a.label] as [string, string]),
+                    ],
+                    (v) => {
+                      c.lookup!.dependsOn = v || undefined;
+                      c.lookup!.filterField = v ? fields[0][0] : undefined;
+                      save();
+                    },
+                  )}
+                  {c.lookup.dependsOn &&
+                    choose(
+                      t('上级匹配字段', 'Parent filter'),
+                      c.lookup.filterField!,
+                      fields,
+                      (v) => {
+                        c.lookup!.filterField = v;
+                        save();
+                      },
+                    )}
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={!!p.multiple}
+                      onChange={(e) => multiple(e.target.checked)}
+                    />
+                    {t('允许多选', 'Multiple selection')}
+                  </label>
+                </div>
+              )}
               {c.widget === 'slider' && (
                 <div className={row}>
                   {(['minimum', 'maximum', 'step'] as const).map((k, i) => (
@@ -383,9 +599,18 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                           ['', t('不联动', 'Unbound')],
                           ...ds.fields.map((f) => [f.id, f.label] as [string, string]),
                         ],
-                        (v) => bind(v, p.kind === 'dateRange' ? 'between' : 'eq'),
+                        (v) =>
+                          bind(
+                            v,
+                            p.kind === 'text' && p.multiple
+                              ? 'in'
+                              : p.kind === 'dateRange'
+                                ? 'between'
+                                : 'eq',
+                          ),
                       )}
                       {found &&
+                        !(p.kind === 'text' && p.multiple) &&
                         p.kind !== 'dateRange' &&
                         choose(
                           t('筛选方式', 'Operator'),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dispatch, initialize, submitValues } from './engine';
+import { restoreQuery, dispatch, initialize, submitValues } from './engine';
 import type { ParameterPanel, PanelRule, Parameter } from '../report';
 const common = { label: '输入', required: false, input: 'user' } as const;
 const parameters: Parameter[] = [
@@ -62,7 +62,7 @@ describe('report parameter transactions', () => {
     expect(start.hidden.price).toBe(true);
     expect(
       dispatch(panel, parameters, start, { event: 'pick', source: 'sales', value: '0.09' }),
-    ).toEqual(start);
+    ).toEqual({ ...start, diagnostics: [{ index: 1, matched: false, actions: 0 }] });
   });
   it('stops oscillations and rolls back every preceding action', () => {
     const panel = config(
@@ -88,7 +88,16 @@ describe('report parameter transactions', () => {
     const start = initialize(panel, parameters);
     expect(
       dispatch(panel, parameters, start, { event: 'change', source: 'area', value: 'West' }),
-    ).toEqual({ ...start, error: 'CYCLE' });
+    ).toEqual({
+      ...start,
+      error: 'CYCLE',
+      diagnostics: [
+        { index: 1, matched: false, actions: 0 },
+        { index: 2, matched: true, actions: 3 },
+        { index: 1, matched: true, actions: 3 },
+        { index: 2, matched: false, actions: 0 },
+      ],
+    });
   });
   it('bounds growing cascades without a repeated state', () => {
     const panel = config({
@@ -186,5 +195,90 @@ describe('report parameter transactions', () => {
       expect(
         dispatch(panel, parameters, start, { event: 'change', source, value: 'B' }).error,
       ).toBe('TYPE');
+  });
+});
+
+describe('calendar and fiscal presets', () => {
+  it('computes inclusive periods across leap day and fiscal years', async () => {
+    const { periodRange, periodName } = await import('./period');
+    expect(periodRange('2024-02-20', 'month')).toEqual({ start: '2024-02-01', end: '2024-02-29' });
+    expect(periodRange('2024-01-01', 'fiscalQuarter', 11)).toEqual({
+      start: '2023-11-01',
+      end: '2024-01-31',
+    });
+    expect(periodRange('2025-03-01', 'fiscalYear', 4, -1)).toEqual({
+      start: '2023-04-01',
+      end: '2024-03-31',
+    });
+    expect(periodName({ unit: 'fiscalQuarter', firstMonth: 11 }, '2023-11-01')).toBe('FY2023 Q1');
+    expect(() => periodRange('2023-02-29', 'year')).toThrow();
+  });
+  it('keeps read-only periods fixed through events', () => {
+    const p: Parameter = {
+      ...common,
+      id: 'f',
+      kind: 'dateRange',
+      readOnly: true,
+      period: { unit: 'quarter', anchor: '2026-01-05', firstMonth: 1, offset: -1 },
+    };
+    const state = initialize(config(), [p]);
+    expect(state.values.f).toEqual({ start: '2025-10-01', end: '2025-12-31' });
+    expect(dispatch(config(), [p], state, { event: 'change', source: 'f', value: '' }).error).toBe(
+      'READ_ONLY',
+    );
+  });
+});
+
+it('restores only writable inputs and rolls back invalid personal values', () => {
+  const panel = config(),
+    state = initialize(panel, parameters);
+  const applied = restoreQuery(panel, parameters, state, {
+    area: 'West',
+    fixed: 'ignored',
+    price: '10',
+  });
+  expect(applied.values).toEqual({ area: 'West' });
+  expect(applied.refresh).toBe(1);
+  const rejected = restoreQuery(panel, parameters, applied, {
+    area: 'East',
+    choice: 'not-a-choice',
+  });
+  expect(rejected.values).toEqual(applied.values);
+  expect(rejected.error).toBe('TYPE');
+});
+it('clears the dependent chain when a multiselect parent changes and preserves explicit empty sets', () => {
+  const params: Parameter[] = Array.from({ length: 5 }, (_, i) => ({
+    ...common,
+    kind: 'text',
+    id: 'p' + i,
+    multiple: i === 0,
+  }));
+  const panel = config();
+  panel.controls = params.map((p, i) => ({
+    parameter: p.id,
+    widget: 'lookup',
+    span: 1,
+    lookup: {
+      dataset: 'main',
+      labelField: 'name',
+      valueField: 'id',
+      ...(i ? { dependsOn: 'p' + (i - 1), filterField: 'parent' } : {}),
+    },
+  }));
+  const loaded = restoreQuery(panel, params, initialize(panel, params), {
+    p0: ['a', 'b'],
+    p1: 'c',
+    p2: 'd',
+    p3: 'e',
+    p4: 'f',
+  });
+  expect(loaded.values.p4).toBe('f');
+  const refresh = dispatch(panel, params, loaded, { event: 'change', source: 'p0', value: [] });
+  expect(submitValues(refresh.values, panel)).toEqual({
+    p0: [],
+    p1: null,
+    p2: null,
+    p3: null,
+    p4: null,
   });
 });

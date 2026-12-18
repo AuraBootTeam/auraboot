@@ -264,6 +264,7 @@ function FilterBuilder({
     ge: '≥',
     lt: '<',
     le: '≤',
+    in: t('多选', 'Multiple'),
     between: t('日期区间', 'Date range'),
   };
   return (
@@ -300,7 +301,7 @@ function FilterBuilder({
             }}
           >
             {Object.entries(ops)
-              .filter(([key]) => key !== 'between' || f.type === 'date')
+              .filter(([key]) => key !== 'in' && (key !== 'between' || f.type === 'date'))
               .map(([key, text]) => (
                 <option key={key} value={key}>
                   {text}

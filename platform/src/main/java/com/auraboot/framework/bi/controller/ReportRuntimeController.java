@@ -3,6 +3,7 @@ package com.auraboot.framework.bi.controller;
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 import static com.auraboot.framework.permission.constants.MetaPermission.*;
 
+import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.bi.report.layout.PaperLayout;
 import com.auraboot.framework.bi.report.runtime.*;
 import com.auraboot.framework.common.dto.ApiResponse;
@@ -43,6 +44,26 @@ public class ReportRuntimeController {
 
     private final RuntimeWorker worker;
     private final ReportPublications publications;
+
+    public record LookupInput(Command report, DatasetEngine.Lookup query) {}
+
+    @PostMapping("/api/report-library/options")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<DatasetEngine.Options>> options(
+            @RequestBody LookupInput input) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.options(input.report, input.query, false)));
+    }
+
+    @PostMapping("/api/report-definitions/options")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<DatasetEngine.Options>> draftOptions(
+            @RequestBody LookupInput input) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.options(input.report, input.query, true)));
+    }
 
     @GetMapping("/api/report-library")
     @RequirePermission(REPORT_DEFINITION_VIEW)

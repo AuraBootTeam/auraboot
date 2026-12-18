@@ -1702,6 +1702,17 @@ test('UP01 author panel, pick an expanded cell and refresh two sheets', async ({
   await expect(sealed).not.toContainText('East');
   await expect(sealed.getByText(/正在读取授权数据|Loading authorized/)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('panel-reader.png') });
+  const queries = panel.getByTestId('personal-queries');
+  await queries.locator('summary').click();
+  await queries.getByLabel(/方案名称|Query name/).fill('西区月报');
+  await queries.getByRole('button', { name: /保存当前条件|Save filters/ }).click();
+  await expect(queries.getByRole('button', { name: '西区月报' })).toBeVisible();
+  await page.reload();
+  await queries.locator('summary').click();
+  await queries.getByRole('button', { name: '西区月报' }).click();
+  await expect(panel.getByRole('button', { name: 'West' })).toHaveAttribute('aria-pressed', 'true');
+  await queries.getByRole('button', { name: /删除方案|Delete query/ }).click();
+  await expect(queries.getByRole('button', { name: '西区月报' })).toHaveCount(0);
 });
 
 test('NC01 visually compose and publish two linked CellGrid charts', async ({ page, request }) => {
@@ -2040,4 +2051,85 @@ test('GC04 merged chart follows row and column sizing, zoom, undo and a page bre
       .getByTestId('paper-grid-chart')
       .getByRole('button', { name: /华东.*625/ }),
   ).toBeVisible();
+});
+
+test('PP01 author a fiscal quarter with a locked default and calculate it', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code);
+  await enter(page, 'A1', '财季核对');
+  const setup = page.getByTestId('panel-designer');
+  await setup.locator('summary').first().click();
+  await setup.getByLabel(/启用统一面板|Enable panel/).check();
+  await setup.getByLabel(/参数类型|Input type/).selectOption('dateRange');
+  await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+  await setup.getByLabel(/控件标题|Control label/).fill('审计期');
+  await setup.getByLabel(/期间粒度|Period unit/).selectOption('fiscalQuarter');
+  await setup.getByLabel(/财年起始月|Fiscal start month/).selectOption('11');
+  await setup.getByLabel(/默认基准日|Default reference date/).fill('2024-01-02');
+  await setup.getByLabel(/固定只读|Read only/).check();
+  await setup.getByLabel(/^必填$|^Required$/).check();
+  await setup.locator('summary').first().click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  const panel = page.getByTestId('global-panel').first();
+  await expect(panel.getByTestId('selected-period')).toContainText(
+    'FY2023 Q1 2023-11-01 – 2024-01-31',
+    { timeout: 20000 },
+  );
+  await expect(panel.getByLabel(/审计期期间日期|审计期 period date/)).toBeDisabled();
+  await calculateBook(page, /全量重算|Full calculation/);
+});
+
+test('PP02 publish model-backed multiselect, narrow authorized options and run with both keys', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code);
+  const editor = page.getByTestId('grid-editor');
+  await editor.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'A1'));
+  await editor.locator('[data-binding="field:e2et_order_amount"]').dragTo(slot(page, 'B1'));
+  const setup = page.getByTestId('panel-designer');
+  await setup.locator('summary').first().click();
+  await setup.getByLabel(/启用统一面板|Enable panel/).check();
+  await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+  await setup.getByLabel(/控件标题|Control label/).fill('销售分区');
+  await setup.getByLabel(/控件样式|Widget/).selectOption('lookup');
+  await setup.getByLabel(/选项键|Option key/).selectOption('e2et_order_remark');
+  await setup.getByLabel(/选项标签|Option label/).selectOption('e2et_order_remark');
+  await setup.getByLabel(/允许多选|Multiple selection/).check();
+  await setup.getByLabel(/^数据集 1$|^Dataset 1$/).selectOption('e2et_order_remark');
+  await setup.locator('summary').first().click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const pid = page.url().split('/').pop()!;
+  const res = await request.post('/api/report-publications/' + pid, {
+    data: { action: 'PUBLISH', revision: 1, expected: 0, role: '*' },
+  });
+  expect((await res.json()).data).toBeTruthy();
+  await page.goto('/reports/view/' + pid);
+  const picker = page.getByTestId('option-picker');
+  await expect(picker.getByRole('checkbox')).toHaveCount(2, { timeout: 20000 });
+  await picker.getByLabel('East').check();
+  const run = page.getByTestId('report-runtime');
+  await run.locator('summary').click();
+  const execute = run.getByRole('button', { name: /运行并封存|Run and seal/ });
+  await execute.click();
+  const preview = run.getByTestId('sealed-preview');
+  await expect(preview).toContainText('325', { timeout: 15000 });
+  await expect(preview).not.toContainText('285');
+  await picker.getByRole('searchbox').fill('W');
+  await expect(picker.getByRole('checkbox')).toHaveCount(1);
+  await picker.getByLabel('West').check();
+  await execute.click();
+  await expect(preview).toContainText('285', { timeout: 15000 });
+  await expect(preview).toContainText('325');
 });

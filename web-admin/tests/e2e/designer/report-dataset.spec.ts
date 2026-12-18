@@ -4087,3 +4087,103 @@ test('NC04 native brush and multi-select dashboard exchange regional filters in 
   await dashboard.locator('[aria-pressed=true]').first().click();
   await expect(marks).toHaveCount(3);
 });
+
+test('PP03 personal queries stay private and five lookup levels use reader scope on every page', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const user = await actor(
+    page,
+    browser,
+    ['model.e2et_order.create', 'model.e2et_order.read', 'e2et.order.read', 'e2et.order.manage'],
+    'self',
+    false,
+  );
+  try {
+    const self = user.page.request,
+      code = id(),
+      doc = load('charts.cellgrid');
+    doc.datasets[0].filters[0].value.value = code;
+    for (let i = 0; i < 5; i++) {
+      const parameter = 'level' + i;
+      doc.parameters.push({
+        id: parameter,
+        label: '层级' + i,
+        kind: 'text',
+        input: 'user',
+        required: false,
+      });
+      doc.panel.controls.push({
+        parameter,
+        span: 1,
+        widget: 'lookup',
+        lookup: {
+          dataset: 'main',
+          valueField: 'e2et_order_desc',
+          labelField: 'e2et_order_desc',
+          ...(i ? { dependsOn: 'level' + (i - 1), filterField: 'e2et_order_desc' } : {}),
+        },
+      });
+    }
+    async function add(client: APIRequestContext, team: string) {
+      await post(client, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: code,
+        e2et_order_remark: 'East',
+        e2et_order_desc: team,
+        e2et_order_amount: 1,
+        e2et_order_urgent: false,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+      });
+    }
+    await add(request, 'PrivateChannel');
+    for (let i = 0; i < 21; i++) await add(self, 'Store' + String(i).padStart(2, '0'));
+    const { pid } = await save(request, id(), doc);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    const data = {
+      report: { pid, revision: 1, publication: 1 },
+      query: { parameter: 'level0', search: '', parents: [], page: 0 },
+    };
+    const rows = await post(self, '/api/report-library/options', data);
+    expect(rows.rows).toHaveLength(20);
+    expect(rows.more).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain('PrivateChannel');
+    expect(
+      (
+        await post(self, '/api/report-library/options', {
+          ...data,
+          query: { ...data.query, page: 1 },
+        })
+      ).rows.map((x: { value: string }) => x.value),
+    ).toEqual(['Store20']);
+    const path = '/api/user-preferences/report.query.' + pid + '.1';
+    expect(
+      (await request.put(path, { data: { value: [{ name: 'private', values: {} }] } })).ok(),
+    ).toBeTruthy();
+    expect((await (await self.get(path)).json()).data.value).toBeNull();
+    await user.page.goto('/reports/view/' + pid);
+    const panel = user.page.getByTestId('global-panel');
+    const pickers = panel.getByTestId('option-picker');
+    await expect(pickers).toHaveCount(1, { timeout: 20000 });
+    await pickers.first().getByLabel('Store00').check();
+    await pickers.first().getByLabel('Store01').check();
+    for (let i = 1; i < 5; i++) {
+      const child = pickers.nth(i);
+      await expect(child.getByRole('radio')).toHaveCount(1);
+      await child.getByLabel('Store01').check();
+    }
+    await pickers.first().getByLabel('Store02').check();
+    await expect(pickers).toHaveCount(2);
+    await expect(pickers.nth(1).getByLabel('Store02')).not.toBeChecked();
+    await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 1 });
+    expect((await self.post('/api/report-library/options', { data })).status()).toBe(403);
+  } finally {
+    await user.context.close();
+  }
+});

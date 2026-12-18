@@ -164,7 +164,7 @@ export function TrialPanel({
   const t = useLabel();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const ctx = usePanel(doc.panel, doc.parameters);
+  const ctx = usePanel(doc.panel, doc.parameters, stored);
   const [plain, setParams] = useState<Params>({});
   const params = doc.panel ? ctx.state.values : plain;
   const [current, setCurrent] = useState<{ doc: CellGridReport; trial: Trial }>();
@@ -236,7 +236,7 @@ export function TrialPanel({
               <summary className="cursor-pointer text-slate-700">
                 {t('试算参数', 'Trial parameters')}
               </summary>
-              <ParameterFields available={available} params={params} setParams={setParams} />
+              <ParameterFields available={available} params={plain} setParams={setParams} />
             </details>
           )
         )}

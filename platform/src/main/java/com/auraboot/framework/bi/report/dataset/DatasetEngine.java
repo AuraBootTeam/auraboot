@@ -260,6 +260,100 @@ public class DatasetEngine {
         return output.result();
     }
 
+    public record Lookup(String parameter, List<String> parents, String search, int page) {}
+
+    public record Choice(String value, String label, String parent) {}
+
+    public record Options(List<Choice> rows, boolean more) {}
+
+    public Options options(String code, JsonNode doc, Lookup q) {
+        String search = Objects.toString(q.search(), "").trim().toLowerCase(Locale.ROOT);
+        var parents = q.parents() == null ? List.<String>of() : q.parents();
+        check(
+                q.page() >= 0
+                        && q.page() < 1000
+                        && search.length() <= 100
+                        && parents.size() <= 100
+                        && parents.stream().allMatch(x -> x != null && x.length() <= 512),
+                "LOOKUP_QUERY");
+        var tenant = MetaContext.getCurrentTenantId();
+        var plan =
+                ReportCompilation.bindDocument(code, doc, k -> storage.findByCode(tenant, k))
+                        .plan();
+        JsonNode spec = null;
+        for (var c : doc.at("/panel/controls"))
+            if (c.path("parameter").asText().equals(q.parameter()) && c.has("lookup"))
+                spec = c.path("lookup");
+        check(spec != null, "LOOKUP_CONFIG");
+        if (spec.has("dependsOn") && parents.isEmpty()) return new Options(List.of(), false);
+        var dsId = spec.path("dataset").asText();
+        var ds =
+                plan.steps().stream()
+                        .filter(
+                                s ->
+                                        s.op() == ReportCompiler.Op.READ
+                                                && s.spec().path("id").asText().equals(dsId))
+                        .findFirst()
+                        .orElseThrow()
+                        .spec();
+        var params = new HashMap<String, Object>();
+        for (var param : doc.path("parameters")) {
+            if ("user".equals(param.path("input").asText()) && !param.path("readOnly").asBoolean())
+                continue;
+            params.putAll(
+                    parameters(
+                            com.fasterxml.jackson.databind.node.JsonNodeFactory.instance
+                                    .arrayNode()
+                                    .add(param),
+                            Map.of()));
+        }
+        var seen = new TreeMap<String, Choice>();
+        String key = spec.path("valueField").asText(),
+                label = spec.path("labelField").asText(),
+                parent = spec.path("parentField").asText(""),
+                filter = spec.path("filterField").asText("");
+        var batch = batches.open(doc);
+        int limit =
+                Math.min(
+                        20000,
+                        Math.min(
+                                doc.at("/execution/maxStored").asInt(DatasetReader.ROW_CAP),
+                                1000000 / Math.max(1, ds.path("fields").size())));
+        reader.project(
+                ds,
+                params,
+                batch,
+                limit,
+                row -> {
+                    if (!filter.isEmpty()
+                            && !parents.contains(Objects.toString(row.get(filter), ""))) return;
+                    var id = Objects.toString(row.get(key), "").trim();
+                    var name = Objects.toString(row.get(label), "").trim();
+                    if (id.isEmpty()
+                            || name.isEmpty()
+                            || id.length() > 512
+                            || name.length() > 512
+                            || !(name + " " + id).toLowerCase(Locale.ROOT).contains(search)) return;
+                    var option =
+                            new Choice(
+                                    id,
+                                    name,
+                                    parent.isEmpty()
+                                            ? null
+                                            : Objects.toString(row.get(parent), null));
+                    var previous = seen.putIfAbsent(id, option);
+                    check(previous == null || previous.equals(option), "LOOKUP_AMBIGUOUS");
+                });
+        if (batch != null) batch.valid();
+        var rows =
+                seen.values().stream()
+                        .sorted(Comparator.comparing(Choice::label).thenComparing(Choice::value))
+                        .skip(20L * q.page())
+                        .limit(21)
+                        .toList();
+        return new Options(rows.stream().limit(20).toList(), rows.size() > 20);
+    }
+
     // One projection pass per referenced dataset, independent of the number of views.
     public ChartProjection.Board charts(String code, JsonNode doc, Map<String, JsonNode> supplied) {
         var specs = doc.path("charts");

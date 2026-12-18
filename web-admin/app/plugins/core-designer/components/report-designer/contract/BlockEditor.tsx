@@ -38,7 +38,7 @@ export function BlockEditor({
   const [selected, select] = useState(list[0]?.id);
   const [past, undo] = useState<BlockReport[]>([]);
   const [future, redo] = useState<BlockReport[]>([]);
-  const ctx = usePanel(doc.panel, doc.parameters);
+  const ctx = usePanel(doc.panel, doc.parameters, stored);
   const [plain, setParams] = useState<Params>({});
   const params = doc.panel ? ctx.state.values : plain;
   const block = list.find((b) => b.id === selected) ?? list[0];
@@ -247,7 +247,7 @@ export function BlockEditor({
             {!doc.panel && (
               <ParameterFields
                 available={doc.parameters.filter((p) => p.input === 'user')}
-                params={params}
+                params={plain}
                 setParams={setParams}
               />
             )}

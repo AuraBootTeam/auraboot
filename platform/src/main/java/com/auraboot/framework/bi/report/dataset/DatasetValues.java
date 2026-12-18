@@ -46,16 +46,38 @@ final class DatasetValues {
         for (var def : definitions) {
             String id = def.path("id").asText();
             unknown.remove(id);
-            var value = supplied.getOrDefault(id, def.path("default"));
+            var preset = com.auraboot.framework.bi.report.compiler.ReportPeriods.preset(def);
+            var value = supplied.getOrDefault(id, preset);
+            if (def.path("readOnly").asBoolean())
+                check(preset.equals(value), "PARAMETER_READ_ONLY");
             if (value == null || value.isMissingNode() || value.isNull()) {
                 check(!def.path("required").asBoolean(), "PARAMETER_REQUIRED");
                 continue;
             }
             String kind = def.path("kind").asText();
-            if ("dateRange".equals(kind)) {
+            if (def.path("multiple").asBoolean()) {
+                check(value.isArray() && value.size() <= 100, "PARAMETER_LIST");
+                var items = new LinkedHashSet<String>();
+                for (var item : value) {
+                    check(
+                            item.isTextual()
+                                    && !item.asText().isBlank()
+                                    && item.asText().length() <= 512,
+                            "PARAMETER_LIST");
+                    items.add(item.asText());
+                }
+                check(!items.isEmpty() || !def.path("required").asBoolean(), "PARAMETER_REQUIRED");
+                result.put(id, List.copyOf(items));
+            } else if ("dateRange".equals(kind)) {
                 var start = (LocalDate) typed(value.path("start").asText(), "date");
                 var end = (LocalDate) typed(value.path("end").asText(), "date");
                 check(!start.isAfter(end), "PERIOD_ORDER");
+                if (def.has("period"))
+                    check(
+                            com.auraboot.framework.bi.report.compiler.ReportPeriods.interval(
+                                            def.path("period"), start, 0)
+                                    .equals(value),
+                            "PERIOD_BOUNDARY");
                 result.put(id, Map.of("start", start, "end", end));
             } else {
                 check(value.isValueNode() && value.asText().length() <= 2000, "PARAMETER_TYPE");
@@ -82,6 +104,9 @@ final class DatasetValues {
         boolean accepts(Map<String, Object> row) {
             Object actual = row.get(field);
             if (actual == null) return false;
+            if ("in".equals(op))
+                return ((List<?>) expected)
+                        .stream().anyMatch(v -> ((Comparable<Object>) actual).compareTo(v) == 0);
             int cmp = ((Comparable<Object>) actual).compareTo(expected);
             return switch (op) {
                 case "eq" -> cmp == 0;
@@ -105,7 +130,15 @@ final class DatasetValues {
             var v = resolve(f.path("value"), params);
             if (v == null && "omit".equals(f.path("missing").asText())) continue;
             check(v != null && types.containsKey(field), "FILTER_BINDING");
-            if ("between".equals(op)) {
+            if ("in".equals(op)) {
+                check(v instanceof List, "PARAMETER_LIST");
+                predicates.add(
+                        new Predicate(
+                                field,
+                                "in",
+                                ((List<?>) v)
+                                        .stream().map(x -> typed(x, types.get(field))).toList()));
+            } else if ("between".equals(op)) {
                 check(v instanceof Map && "date".equals(types.get(field)), "FILTER_RANGE");
                 var range = (Map<?, ?>) v;
                 predicates.add(new Predicate(field, "ge", range.get("start")));

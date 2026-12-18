@@ -124,6 +124,10 @@ public class DatasetReader {
                                                     .operator(
                                                             QueryCondition.Operator.fromCode(
                                                                     c.op()))
+                                                    .values(
+                                                            c.expected() instanceof List<?> list
+                                                                    ? new ArrayList<>(list)
+                                                                    : null)
                                                     .value(c.expected())
                                                     .build())
                             .toList();
