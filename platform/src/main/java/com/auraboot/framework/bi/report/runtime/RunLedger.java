@@ -427,22 +427,37 @@ finished_at=coalesce(finished_at,now()),lease_until=null where tenant_id=? and r
                 id);
     }
 
-    // A dependency is satisfied by the most recent eligible upstream delivery since the
-    // downstream local business day began. A newer failure supersedes an earlier success.
-    private static final String READY =
+    // Use the downstream local day, including DST transitions. A newer failed
+    // attempt blocks the day even if a previous delivery succeeded.
+    static final String READY =
             """
-(s.upstream is null or coalesce((select j.state='SUCCEEDED' and j.delivered_at is not null and not r.revoked
+not exists (select 1 from unnest(s.upstream_ids) as dep(id) where not coalesce((
+ select j.state='SUCCEEDED' and j.delivered_at is not null and not r.revoked
  from ab_report_job j join ab_report_run r on r.tenant_id=j.tenant_id and r.id=j.run_id
- where j.tenant_id=s.tenant_id and j.subscription_id=s.upstream and r.member_id=s.member_id and r.env_id=s.env_id and r.user_id=s.user_id
- and j.scheduled_at>=date_trunc('day',s.next_at at time zone s.zone_id) at time zone s.zone_id
+ where j.tenant_id=s.tenant_id and j.subscription_id=dep.id
+ and r.member_id=s.member_id and r.env_id=s.env_id and r.user_id=s.user_id
+ and j.scheduled_at >= date_trunc('day',s.next_at at time zone s.zone_id) at time zone s.zone_id
+ and j.scheduled_at < (date_trunc('day',s.next_at at time zone s.zone_id) + interval '1 day') at time zone s.zone_id
  order by j.scheduled_at desc limit 1),false))
 """;
+    private static final String READY_NOW = READY.replace("s.next_at", "now()");
+
+    static List<UUID> dependencies(List<UUID> ids) {
+        if (ids == null) return List.of();
+        require(
+                ids.size() <= 8
+                        && ids.stream().noneMatch(Objects::isNull)
+                        && new HashSet<>(ids).size() == ids.size(),
+                422,
+                "UPSTREAM_LIST");
+        return List.copyOf(ids);
+    }
 
     public List<Subscription> subscriptions(String pid) {
         var a = actor();
         return db.query(
                 """
-select id,report_pid,revision,format,zone_id,cron,next_at,paused,weekdays_only,holidays::text,upstream,catch_up,next_at<=now() and not
+select id,report_pid,revision,format,zone_id,cron,next_at,paused,weekdays_only,holidays::text,upstream_ids,catch_up,coalesce(next_at<=now(),false) and not
 """
                         + READY
                         + """
@@ -461,7 +476,7 @@ where tenant_id=? and member_id=? and user_id=? and env_id=? and report_pid=? or
                                 r.getBoolean(8),
                                 r.getBoolean(9),
                                 Arrays.asList(security.parse(r.getString(10), String[].class)),
-                                r.getObject(11, UUID.class),
+                                Arrays.asList((UUID[]) r.getArray(11).getArray()),
                                 r.getBoolean(12),
                                 r.getBoolean(13),
                                 r.getString(14),
@@ -504,7 +519,8 @@ where tenant_id=? and member_id=? and user_id=? and env_id=? and report_pid=? or
                 s.cron() != null || (!s.weekdaysOnly() && holidays.isEmpty() && !s.catchUp()),
                 422,
                 "SINGLE_CALENDAR");
-        if (s.upstream() != null)
+        var upstreams = dependencies(s.upstreams());
+        for (var upstream : upstreams)
             require(
                     Boolean.TRUE.equals(
                             db.queryForObject(
@@ -516,7 +532,7 @@ select exists(select 1 from ab_report_subscription where tenant_id=? and env_id=
                                     env(a),
                                     a.userId(),
                                     a.memberId(),
-                                    s.upstream())),
+                                    upstream)),
                     422,
                     "UPSTREAM_UNAVAILABLE");
         Instant now = Instant.now(),
@@ -541,8 +557,8 @@ select exists(select 1 from ab_report_subscription where tenant_id=? and env_id=
         UUID id = UUID.randomUUID();
         db.update(
                 """
-insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,weekdays_only,holidays,upstream,catch_up,channel,department)
-values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?)
+insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,weekdays_only,holidays,upstream_ids,catch_up,channel,department)
+values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::uuid[],?,?,?)
 """,
                 t,
                 a.memberId(),
@@ -565,7 +581,7 @@ values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?)
                 Timestamp.from(next),
                 s.weekdaysOnly(),
                 security.encode(holidays.stream().map(LocalDate::toString).toList()),
-                s.upstream(),
+                "{" + String.join(",", upstreams.stream().map(UUID::toString).toList()) + "}",
                 s.catchUp(),
                 Objects.toString(s.channel(), "INBOX"),
                 s.department());
@@ -689,7 +705,7 @@ order by next_at limit 1 for update skip locked
         var rows =
                 db.queryForList(
                         "select *, "
-                                + READY
+                                + READY_NOW
                                 + " as ready from ab_report_subscription s where s.tenant_id=? and"
                                 + " s.member_id=? and s.user_id=? and s.env_id=? and s.id=? and"
                                 + " s.next_at is not null for update of s",

@@ -38,7 +38,7 @@ type Schedule = {
   department?: string;
   weekdaysOnly: boolean;
   holidays: string[];
-  upstream?: string;
+  upstreams: string[];
   catchUp: boolean;
   waiting: boolean;
   id: string;
@@ -100,7 +100,7 @@ export function RuntimePanel<Plan>({
   );
   const [workdays, weekdays] = useState(false),
     [dates, exclude] = useState(''),
-    [upstream, depend] = useState(''),
+    [upstreams, depend] = useState<string[]>([]),
     [backlog, catchUp] = useState(false);
   const holidays = dates.split(/[,，\s]+/).filter(Boolean);
   const [once, setOnce] = useState(false);
@@ -130,6 +130,7 @@ export function RuntimePanel<Plan>({
     if (n !== serial.current) return;
     setJobs(list);
     setPlans(saved);
+    depend((old) => old.filter((id) => saved.some((s) => s.id === id && s.nextAt)));
     details(notices);
     show((old) =>
       old && list.some((j) => j.jobId === old.job.jobId && available(j)) ? old : undefined,
@@ -425,22 +426,37 @@ export function RuntimePanel<Plan>({
                     />
                   </>
                 )}
-                <select
-                  className={inputClass}
-                  aria-label={t('上游任务', 'Required delivery')}
-                  value={upstream}
-                  onChange={(e) => depend(e.target.value)}
-                >
-                  <option value="">{t('无上游依赖', 'No prerequisite')}</option>
-                  {plans
-                    .filter((s) => s.nextAt)
-                    .map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.format.toUpperCase()} · {s.zone} · {new Date(s.nextAt!).toLocaleString()}{' '}
-                        · {s.id.slice(0, 8)}
-                      </option>
-                    ))}
-                </select>
+                {plans.some((s) => s.nextAt) && (
+                  <fieldset
+                    data-testid="schedule-dependencies"
+                    className="max-h-48 w-full overflow-y-auto rounded border p-2"
+                  >
+                    <legend>
+                      {t('上游任务全部交付后执行', 'Run after all deliveries')} · {upstreams.length}
+                      /8
+                    </legend>
+                    {plans
+                      .filter((s) => s.nextAt)
+                      .map((s) => (
+                        <label className="flex items-center gap-2 py-1" key={s.id}>
+                          <input
+                            type="checkbox"
+                            checked={upstreams.includes(s.id)}
+                            disabled={upstreams.length >= 8 && !upstreams.includes(s.id)}
+                            onChange={(e) =>
+                              depend(
+                                e.target.checked
+                                  ? [...upstreams, s.id]
+                                  : upstreams.filter((id) => id !== s.id),
+                              )
+                            }
+                          />
+                          {s.format.toUpperCase()} · {s.zone} ·{' '}
+                          {new Date(s.nextAt!).toLocaleString()} · {s.id.slice(0, 8)}
+                        </label>
+                      ))}
+                  </fieldset>
+                )}
                 <select
                   className={inputClass}
                   aria-label={t('订阅格式', 'Subscription format')}
@@ -461,7 +477,7 @@ export function RuntimePanel<Plan>({
                         zone,
                         channel: delivery?.available ? channel : 'INBOX',
                         department: department || undefined,
-                        upstream: upstream || undefined,
+                        upstreams,
                         ...(once
                           ? { firstAt: new Date().toISOString() }
                           : {
@@ -507,10 +523,10 @@ export function RuntimePanel<Plan>({
                       </span>
                     )}
                     {s.catchUp && <span>{t('补齐遗漏', 'Catch up')}</span>}
-                    {s.upstream && (
+                    {s.upstreams?.length > 0 && (
                       <span>
                         {s.waiting ? t('等待上游', 'Waiting') : t('依赖', 'Depends on')}{' '}
-                        {s.upstream.slice(0, 8)}
+                        {s.upstreams.map((id) => id.slice(0, 8)).join(' · ')}
                       </span>
                     )}
                     <button

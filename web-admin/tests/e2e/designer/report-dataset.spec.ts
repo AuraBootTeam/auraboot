@@ -5741,10 +5741,13 @@ test('CL01 local work calendar, gated delivery and idempotent make-up leave the 
     expect(local.toISOString().slice(0, 10) > holiday).toBeTruthy();
     expect([0, 6]).not.toContain(local.getUTCDay());
     expect(scheduled).toMatchObject({ weekdaysOnly: true, holidays: [holiday], catchUp: true });
-    const once = { ...plan, firstAt: new Date().toISOString(), upstream: parent };
+    const once = { ...plan, firstAt: new Date().toISOString(), upstreams: [parent] };
     expect(
       (
-        await request.post(api, { headers: headers(), data: { ...once, upstream: randomUUID() } })
+        await request.post(api, {
+          headers: headers(),
+          data: { ...once, upstreams: [randomUUID()] },
+        })
       ).status(),
     ).toBe(422);
     const child = await create(once);
@@ -7209,3 +7212,153 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
     await west.context.close();
   }
 });
+
+test('CL02 wait for both deliveries and compensate against today instead of the future cursor', async ({
+  request,
+  page,
+}) => {
+  const { doc } = await seed(request, request, true);
+  const { pid } = await save(request, id(), doc);
+  const api = '/api/report-schedules/runtime',
+    headers = () => ({ 'Idempotency-Key': id() });
+  const input = {
+    pid,
+    revision: 1,
+    parameters: {},
+    options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+  };
+  const plan = { input, format: 'pdf', zone: 'Asia/Shanghai' };
+  test.setTimeout(90000);
+  const create = async (data: unknown) => {
+    const result = await request.post(api, { data, headers: headers() });
+    expect(result.status(), (await result.text()).slice(0, 260)).toBe(200);
+    return (await result.json()).data;
+  };
+
+  const schedules = async () => (await (await request.get(api + '?pid=' + pid)).json()).data;
+  const jobs = async () => (await (await request.get('/api/report-runs?pid=' + pid)).json()).data;
+  const trigger = async (key: string) =>
+    request.post(api + '/' + key + '/compensate', { headers: headers() });
+  const daily = { ...plan, cron: '0 0 0 * * *' };
+  const first = await create(daily);
+  const second = await create({ ...daily, format: 'xlsx' });
+  let target: string | undefined;
+  try {
+    expect(
+      (
+        await request.post(api, {
+          headers: headers(),
+          data: { ...daily, upstreams: [first, first] },
+        })
+      ).status(),
+    ).toBe(422);
+    await page.goto('/report-designer/' + pid);
+    const runtime = page.getByTestId('report-runtime');
+    await runtime.locator('summary').click({ timeout: 30000 });
+    await runtime.getByLabel(/订阅频率|Frequency/).selectOption('once');
+    const group = runtime.getByTestId('schedule-dependencies');
+    for (const upstream of [first, second])
+      await group.getByLabel(new RegExp(upstream.slice(0, 8))).check();
+    const response = page.waitForResponse(
+      (r) => r.url().endsWith(api) && r.request().method() === 'POST',
+    );
+    await runtime.getByRole('button', { name: /^创建订阅$|^Subscribe$/ }).click();
+    const res = await response;
+    expect(res.status(), await res.text()).toBe(200);
+    const child = (await res.json()).data;
+    target = child;
+    const row = async () => (await schedules()).find((s: { id: string }) => s.id === child);
+    expect((await row()).upstreams).toEqual([first, second]);
+    expect((await trigger(child)).status()).toBe(409);
+    const delivered = async (key: string) =>
+      (await jobs()).filter(
+        (x: { subscriptionId: string; deliveredAt?: string }) =>
+          x.subscriptionId === key && x.deliveredAt,
+      ).length;
+    expect((await trigger(first)).status()).toBe(200);
+    await expect.poll(() => delivered(first), { timeout: 20000 }).toBe(1);
+    expect((await trigger(child)).status()).toBe(409);
+    expect(await delivered(child)).toBe(0);
+    expect((await trigger(second)).status()).toBe(200);
+    await expect.poll(() => delivered(second), { timeout: 20000 }).toBe(1);
+    await expect.poll(() => delivered(child), { timeout: 20000 }).toBe(1);
+    const future = await create({ ...daily, upstreams: [first, second] });
+    try {
+      const cursor = (await schedules()).find((s: { id: string }) => s.id === future).nextAt;
+      expect(new Date(cursor).getTime()).toBeGreaterThan(Date.now());
+      expect((await trigger(future)).status()).toBe(200);
+      await expect.poll(() => delivered(future), { timeout: 20000 }).toBe(1);
+      expect((await schedules()).find((s: { id: string }) => s.id === future).nextAt).toBe(cursor);
+    } finally {
+      await request.delete(api + '/' + future);
+    }
+  } finally {
+    for (const key of [target, second, first]) if (key) await request.delete(api + '/' + key);
+  }
+});
+
+if (process.env.REPORT_SNAPSHOT_TEST === '1')
+  test('CL03 recover an overdue schedule with bounded catch-up, no duplicate deliveries and a live cursor', async ({
+    request,
+  }) => {
+    test.setTimeout(90000);
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const db = new Client(PG_CONN);
+    const { doc } = await seed(request, request, true);
+    const { pid } = await save(request, id(), doc);
+    const api = '/api/report-schedules/runtime';
+    const hour = (new Date().getUTCHours() + 12) % 24;
+    const input = {
+      pid,
+      revision: 1,
+      parameters: {},
+      options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+    };
+    const data = {
+      input,
+      format: 'pdf',
+      zone: 'UTC',
+      catchUp: true,
+      cron: '0 0 ' + hour + ' * * *',
+    };
+    const saved = await request.post(api, { headers: { 'Idempotency-Key': id() }, data });
+    expect(saved.status(), await saved.text()).toBe(200);
+    const key = (await saved.json()).data;
+    await db.connect();
+    try {
+      const shifted = await db.query(
+        "update ab_report_subscription set next_at=next_at-interval '46 days' where report_pid=$1 and id=$2 returning next_at",
+        [pid, key],
+      );
+      expect(shifted.rowCount).toBe(1);
+      const runs = async () =>
+        (await (await request.get('/api/report-runs?pid=' + pid)).json()).data;
+      await expect
+        .poll(
+          async () =>
+            (await runs()).filter((j: { deliveredAt?: string }) => !!j.deliveredAt).length,
+          { timeout: 40000 },
+        )
+        .toBe(2);
+      const jobs = await db.query(
+        'select scheduled_at,state from ab_report_job where subscription_id=$1 order by scheduled_at',
+        [key],
+      );
+      expect(jobs.rowCount).toBe(2);
+      expect(jobs.rows[0].scheduled_at.getTime()).toBe(shifted.rows[0].next_at.getTime());
+      expect(jobs.rows[1].scheduled_at.getTime() - jobs.rows[0].scheduled_at.getTime()).toBe(
+        45 * 86400000,
+      );
+      expect(jobs.rows.map((j) => j.state)).toEqual(['SUCCEEDED', 'SUCCEEDED']);
+      const schedules = (await (await request.get(api + '?pid=' + pid)).json()).data;
+      expect(Date.parse(schedules.find((s: { id: string }) => s.id === key).nextAt)).toBe(
+        shifted.rows[0].next_at.getTime() + 46 * 86400000,
+      );
+    } finally {
+      await db.end();
+      await request.delete(api + '/' + key);
+    }
+  });

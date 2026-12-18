@@ -29,7 +29,7 @@ public final class RunProtocol {
             Instant firstAt,
             boolean weekdaysOnly,
             List<LocalDate> holidays,
-            UUID upstream,
+            List<UUID> upstreams,
             boolean catchUp,
             String channel,
             String department) {}
@@ -80,7 +80,7 @@ public final class RunProtocol {
             boolean paused,
             boolean weekdaysOnly,
             List<String> holidays,
-            UUID upstream,
+            List<UUID> upstreams,
             boolean catchUp,
             boolean waiting,
             String channel,

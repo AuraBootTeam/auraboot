@@ -16864,13 +16864,13 @@ CREATE TABLE public.ab_report_subscription (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     weekdays_only boolean DEFAULT false NOT NULL,
     holidays jsonb DEFAULT '[]'::jsonb NOT NULL,
-    upstream uuid,
+    upstream_ids uuid[] DEFAULT ARRAY[]::uuid[] NOT NULL,
     catch_up boolean DEFAULT false NOT NULL,
     channel character varying(10) DEFAULT 'INBOX'::character varying NOT NULL,
     department character varying(26),
     CONSTRAINT ab_report_subscription_channel_check CHECK (((channel)::text = ANY ((ARRAY['INBOX'::character varying, 'EMAIL'::character varying, 'WECOM'::character varying])::text[]))),
     CONSTRAINT ab_report_subscription_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying])::text[]))),
-    CONSTRAINT ab_report_upstream_other CHECK ((upstream IS DISTINCT FROM id))
+    CONSTRAINT ab_report_upstreams_valid CHECK (((cardinality(upstream_ids) <= 8) AND (array_position(upstream_ids, NULL::uuid) IS NULL) AND (NOT (id = ANY (upstream_ids)))))
 );
 
 
@@ -26925,7 +26925,7 @@ CREATE INDEX ab_report_delivery ON public.ab_report_job USING btree (tenant_id, 
 -- Name: ab_report_dependencies; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ab_report_dependencies ON public.ab_report_subscription USING btree (tenant_id, upstream) WHERE (upstream IS NOT NULL);
+CREATE INDEX ab_report_dependencies ON public.ab_report_subscription USING gin (upstream_ids) WHERE (cardinality(upstream_ids) > 0);
 
 
 --

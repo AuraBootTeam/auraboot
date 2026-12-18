@@ -58,6 +58,12 @@ class RunLedgerPostgresTest {
                                 "/db/migration/core/V20261218145000__report_reuse.sql")) {
             db.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
         }
+        try (var sql =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261218162000__report_schedule_dependencies.sql")) {
+            db.execute(new String(sql.readAllBytes(), StandardCharsets.UTF_8));
+        }
         db.update(
                 "insert into"
                     + " ab_report_run(tenant_id,member_id,user_id,env_id,id,report_pid,revision,request_key,fingerprint,scope_hash,request_body,expires_at)"
@@ -233,6 +239,50 @@ class RunLedgerPostgresTest {
         assertTrue(
                 db.queryForObject(
                         "select next_at>now() from ab_report_subscription", Boolean.class));
+    }
+
+    @Test
+    void blocksFailuresAndRejectsWrongBusinessDayEvenWhenCurrentDeliveryExists() {
+        UUID parent = UUID.randomUUID();
+        db.update(
+                "insert into"
+                    + " ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at)"
+                    + " values(1,1,1,0,?,'test','parent','f',1,'s','stub','pdf','America/New_York','0"
+                    + " 0 8 * * *',now())",
+                parent);
+        db.update(
+                "insert into"
+                    + " ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,upstream_ids)"
+                    + " values(1,1,1,0,?,'test','child','f',1,'s','stub','pdf','America/New_York','0"
+                    + " 0 8 * * *','2026-03-08 10:00:00+00',ARRAY[?]::uuid[])",
+                id,
+                parent);
+        var query = "select " + RunLedger.READY + " from ab_report_subscription s where id=?";
+        db.update(
+                "update ab_report_job set"
+                    + " subscription_id=?,state='SUCCEEDED',scheduled_at='2026-03-09"
+                    + " 04:00:00+00',delivered_at=now(),finished_at=now()",
+                parent);
+        assertFalse(db.queryForObject(query, Boolean.class, id));
+        db.update("update ab_report_job set scheduled_at='2026-03-09 03:58:00+00'");
+        assertTrue(db.queryForObject(query, Boolean.class, id));
+        db.update(
+                "insert into"
+                    + " ab_report_job(tenant_id,id,run_id,format,request_key,subscription_id,scheduled_at,state,finished_at)"
+                    + " values(1,?,?,'pdf','failure',?,'2026-03-09 03:59:00+00','FAILED',now())",
+                UUID.randomUUID(),
+                id,
+                parent);
+        assertFalse(db.queryForObject(query, Boolean.class, id));
+        db.update(
+                "update ab_report_job set state='SUCCEEDED',delivered_at=now() where"
+                    + " request_key='failure'");
+        assertTrue(db.queryForObject(query, Boolean.class, id));
+        db.update("update ab_report_run set revoked=true");
+        assertFalse(db.queryForObject(query, Boolean.class, id));
+        assertThrows(Problem.class, () -> RunLedger.dependencies(List.of(id, id)));
+        assertThrows(
+                Problem.class, () -> RunLedger.dependencies(java.util.Collections.nCopies(9, id)));
     }
 
     @Test
