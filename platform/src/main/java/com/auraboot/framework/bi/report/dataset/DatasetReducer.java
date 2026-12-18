@@ -236,7 +236,7 @@ final class DatasetReducer {
         if (n.has("cell"))
             return references.containsKey(n.path("cell").asText())
                     || detailFormulas.containsKey(n.path("cell").asText());
-        if (n.has("over")) return false;
+        if (n.has("over") || "lookup".equals(n.path("kind").asText())) return false;
         for (var child : n) if (!direct(child)) return false;
         return true;
     }

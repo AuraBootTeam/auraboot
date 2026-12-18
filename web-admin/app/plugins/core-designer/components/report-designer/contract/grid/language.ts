@@ -28,19 +28,28 @@ const levels: Record<Op, number> = {
   ge: 1,
 };
 const reductions = ['sum', 'avg', 'min', 'max', 'count'] as const;
-export const functions = ['IF', 'ABS', 'ROUND', ...reductions.map((x) => x.toUpperCase())];
+const advanced = ['VLOOKUP', 'XLOOKUP', 'SUMIFS', 'INDEX', 'MATCH'] as const;
+type Lookup = Extract<CellExpr, { kind: 'lookup' }>;
+export const functions = [
+  ...advanced,
+  'IF',
+  'ABS',
+  'ROUND',
+  ...reductions.map((x) => x.toUpperCase()),
+];
 type Token = { value: string; at: number };
 
 function tokenize(source: string) {
   if (source.length > 4096) throw new GridError('LIMIT', 4096);
   const tokens: Token[] = [];
   const pattern =
-    /\s+|(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!\$?[a-zA-Z]+\$?[0-9]+|@[A-Za-z][A-Za-z0-9_]*|\$?[A-Za-z]+\$?[0-9]+|[A-Za-z]+|[0-9]+(?:\.[0-9]+)?|<>|<=|>=|[-+*/=<>:,()]/guy;
+    /\s+|"(?:[^"]|"")*"|(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!\$?[a-zA-Z]+\$?[0-9]+|@[A-Za-z][A-Za-z0-9_]*|\$?[A-Za-z]+\$?[0-9]+|[A-Za-z]+|[0-9]+(?:\.[0-9]+)?|<>|<=|>=|[-+*/=<>:,()&]/guy;
   let i = 0;
   while (i < source.length) {
     const token = pattern.exec(source)?.[0];
     if (!token) throw new GridError('SYNTAX', i, source[i]);
-    if (token.trim()) tokens.push({ value: token.toUpperCase(), at: i });
+    if (token.trim())
+      tokens.push({ value: token.startsWith('"') ? token : token.toUpperCase(), at: i });
     i += token.length;
   }
   tokens.push({ value: '', at: i });
@@ -123,6 +132,68 @@ export function parseFormula(source: string, symbols: Coordinates | string[], co
     if (/\d$/.test(value)) return node(cell(tok), at);
     if (!functions.includes(value)) throw new GridError('FUNCTION', at, value);
     take('(');
+    if ((advanced as readonly string[]).includes(value)) {
+      if (!(symbols instanceof Coordinates)) throw new GridError('CELL_ONLY', at);
+      const args: Lookup['args'] = [],
+        nested: Value[] = [];
+      const op = value.toLowerCase() as Lookup['op'];
+      for (;;) {
+        const i = args.length;
+        if (i >= 33) throw new GridError('LIMIT', at);
+        const array =
+          op === 'index'
+            ? i === 0
+            : op === 'sumifs'
+              ? i === 0 || i % 2 === 1
+              : i === 1 || (op === 'xlookup' && i === 2);
+        if (array) {
+          const token = take(),
+            start = cell(token);
+          if (peek().value === ':') {
+            take(':');
+            const last = take(),
+              prefix = token.value.slice(0, token.value.lastIndexOf('!') + 1);
+            const end = cell(last, last.value.includes('!') ? '' : prefix);
+            if (symbols.owner(start.cell) !== symbols.owner(end.cell))
+              throw new GridError('REF', at);
+            args.push({ kind: 'range', start, end });
+          } else args.push(start);
+        } else if (op === 'xlookup' && (i === 3 || i === 4) && peek().value === ',') {
+          args.push({ kind: 'omitted' });
+        } else if (peek().value.startsWith('"')) {
+          const text = take().value.slice(1, -1).replaceAll('""', '"');
+          if (text.length > 1024) throw new GridError('LIMIT', at);
+          if (peek().value === '&') {
+            if (op !== 'sumifs' || i % 2 !== 0 || !['>=', '<=', '<>', '=', '>', '<'].includes(text))
+              throw new GridError('TYPE', at);
+            take('&');
+            args.push({ kind: 'literal', text, operand: cell(take()) });
+          } else args.push({ kind: 'literal', text });
+        } else if (['TRUE', 'FALSE'].includes(peek().value)) {
+          args.push({ kind: 'number', value: take().value === 'TRUE' ? '1' : '0' });
+        } else {
+          const arg = expression(depth + 1);
+          if (arg.test) throw new GridError('TYPE', at);
+          nested.push(arg);
+          args.push(arg.expr as CellExpr);
+        }
+        if (peek().value !== ',') break;
+        take(',');
+      }
+      take(')');
+      const n = args.length;
+      if (
+        !(op === 'sumifs'
+          ? n >= 3 && n % 2 === 1
+          : op === 'xlookup'
+            ? n >= 3 && n <= 6
+            : op === 'vlookup'
+              ? n === 3 || n === 4
+              : n === 2 || n === 3)
+      )
+        throw new GridError('ARGUMENTS', at);
+      return node({ kind: 'lookup', op, args }, at, nested);
+    }
     const op = reductions.find((name) => name.toUpperCase() === value);
     if (op) {
       const startToken = take();
@@ -205,6 +276,26 @@ export function formulaText(expr: Expr, grid?: Coordinates) {
         return 'ABS(' + show(n.value) + ')';
       case 'round':
         return 'ROUND(' + show(n.value) + ',' + n.scale + ')';
+      case 'lookup':
+        return (
+          n.op.toUpperCase() +
+          '(' +
+          n.args
+            .map((arg) =>
+              arg.kind === 'omitted'
+                ? ''
+                : arg.kind === 'literal'
+                  ? '"' +
+                    arg.text.replaceAll('"', '""') +
+                    '"' +
+                    (arg.operand ? '&' + grid!.display(arg.operand) : '')
+                  : arg.kind === 'range'
+                    ? grid!.display(arg.start) + ':' + grid!.owner(arg.end.cell).display(arg.end)
+                    : show(arg),
+            )
+            .join(',') +
+          ')'
+        );
       case 'reduce': {
         if (!grid) throw new GridError('METRIC_ONLY');
         const over = n.over;
@@ -222,6 +313,21 @@ export function formulaText(expr: Expr, grid?: Coordinates) {
 export function mapRefs(expr: CellExpr, fn: (ref: CellRef) => CellRef): CellExpr {
   const map = (e: CellExpr) => mapRefs(e, fn);
   switch (expr.kind) {
+    case 'lookup':
+      return {
+        ...expr,
+        args: expr.args.map((a) =>
+          a.kind === 'omitted'
+            ? a
+            : a.kind === 'literal'
+              ? a.operand
+                ? { ...a, operand: fn(a.operand) }
+                : a
+              : a.kind === 'range'
+                ? { kind: 'range', start: fn(a.start), end: fn(a.end) }
+                : map(a),
+        ),
+      };
     case 'cell':
       return fn(expr);
     case 'number':

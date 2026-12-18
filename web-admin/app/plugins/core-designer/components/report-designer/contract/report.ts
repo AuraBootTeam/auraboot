@@ -308,6 +308,26 @@ export type CellExpr =
       kind: 'reduce';
       op: 'sum' | 'avg' | 'min' | 'max' | 'count';
       over: CellSet;
+    }
+  | {
+      kind: 'lookup';
+      op: 'vlookup' | 'xlookup' | 'sumifs' | 'index' | 'match';
+      args: Array<
+        | CellExpr
+        | {
+            kind: 'range';
+            start: CellRef;
+            end: CellRef;
+          }
+        | {
+            kind: 'literal';
+            text: string;
+            operand?: CellRef;
+          }
+        | {
+            kind: 'omitted';
+          }
+      >;
     };
 
 export type Measure =

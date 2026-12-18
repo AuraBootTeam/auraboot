@@ -220,7 +220,13 @@ public final class ReportCompiler {
             var n = c.path("content");
             String id = str(c, "id");
             int row = tracks.indexOf(str(c, "row"));
-            var deps = new ArrayList<>(List.of(master));
+            var deps =
+                    new ArrayList<>(
+                            List.of(
+                                    "read/"
+                                            + l.path("cellSources")
+                                                    .path(id)
+                                                    .asText(str(l, "dataset"))));
             for (var axis : a.path("axes")) deps.add("axis/" + str(axis, "id"));
             for (var b : a.path("bands"))
                 if (row >= tracks.indexOf(str(b, "firstRow"))

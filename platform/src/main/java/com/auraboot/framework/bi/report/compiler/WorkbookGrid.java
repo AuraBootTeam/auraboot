@@ -48,10 +48,9 @@ public final class WorkbookGrid {
                             && names.add(name.toUpperCase(Locale.ROOT)),
                     "SHEET_NAME",
                     "/layout/sheet");
-            require(
-                    local.path("dataset").equals(layout.path("dataset")),
-                    "SHEET_DATASET",
-                    "/layout/tabs");
+            String binding = str(local, "dataset");
+            for (var cell : local.path("cells"))
+                grid.withObject("/cellSources").put(str(cell, "id"), binding);
             var rowIds = new HashSet<String>();
             var colIds = new HashSet<String>();
             for (var r : local.path("rows")) rowIds.add(str(r, "id"));
@@ -115,6 +114,14 @@ public final class WorkbookGrid {
                         "/layout/merges");
         }
         grid.put("repeatHeaderRows", 0);
+        // The active tab is an editor preference, never a runtime join key.
+        var driver =
+                sheets.stream()
+                        .map(t -> t.path("layout"))
+                        .filter(t -> t.has("analytics") && !t.path("analytics").isEmpty())
+                        .findFirst()
+                        .orElse(sheets.getFirst().path("layout"));
+        grid.put("dataset", str(driver, "dataset"));
         return out;
     }
 }

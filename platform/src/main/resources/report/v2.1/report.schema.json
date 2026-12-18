@@ -1268,6 +1268,93 @@
             "over"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "lookup"
+            },
+            "op": {
+              "enum": [
+                "vlookup",
+                "xlookup",
+                "sumifs",
+                "index",
+                "match"
+              ]
+            },
+            "args": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 33,
+              "items": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/CellExpr"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "range"
+                      },
+                      "start": {
+                        "$ref": "#/$defs/CellRef"
+                      },
+                      "end": {
+                        "$ref": "#/$defs/CellRef"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "start",
+                      "end"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "literal"
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 1024
+                      },
+                      "operand": {
+                        "$ref": "#/$defs/CellRef"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "omitted"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "op",
+            "args"
+          ],
+          "additionalProperties": false
         }
       ]
     },

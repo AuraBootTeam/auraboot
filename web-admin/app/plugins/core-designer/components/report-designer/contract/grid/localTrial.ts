@@ -2,9 +2,11 @@ import Decimal from 'decimal.js';
 import type { CellExpr, CellGridReport } from '../report';
 import { Coordinates, GridError } from './coordinates';
 
-type Value = Decimal | boolean | null;
+import { lookup, type Scalar } from './lookup';
+type Value = Scalar | boolean;
 export type LocalValue =
   | { kind: 'number'; value: string | null }
+  | { kind: 'text'; value: string }
   | { kind: 'source' }
   | { kind: 'error'; code: string; origin: string };
 type Memo = {
@@ -22,7 +24,7 @@ export type Snapshot = {
 };
 
 function number(value: Value) {
-  if (typeof value === 'boolean') throw new GridError('TYPE');
+  if (typeof value === 'boolean' || typeof value === 'string') throw new GridError('TYPE');
   return value;
 }
 
@@ -35,10 +37,25 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
   const active = new Set<string>();
   const result: Snapshot = { values: new Map(), memo: new Map(), evaluated: 0, reused: 0 };
   let budget = 250000;
-  function evaluate(expr: CellExpr, read: (id: string) => Decimal | null): Value {
+  function evaluate(expr: CellExpr, read: (id: string) => Scalar): Value {
     if (--budget < 0) throw new GridError('LIMIT');
     const num = (node: CellExpr) => number(evaluate(node, read));
     switch (expr.kind) {
+      case 'lookup':
+        return lookup(
+          expr,
+          idx,
+          (node) => {
+            const v = evaluate(node, read);
+            if (typeof v === 'boolean') throw new GridError('TYPE');
+            return v;
+          },
+          read,
+          (n) => {
+            if ((budget -= n) < 0) throw new GridError('LIMIT');
+          },
+          D,
+        );
       case 'number':
         return new D(expr.value);
       case 'cell':
@@ -96,7 +113,7 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
           over.kind === 'cell'
             ? [over.cell]
             : idx.range(over.start.cell, over.end.cell).map((c) => c.id);
-        const values = ids.map(read).filter((v): v is Decimal => v !== null);
+        const values = ids.map(read).filter((v): v is Decimal => Decimal.isDecimal(v));
         if (expr.op === 'count') return new D(values.length);
         if (!values.length) return null;
         if (expr.op === 'min') return values.reduce((a, b) => (a.lt(b) ? a : b));
@@ -114,6 +131,7 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
     const cell = idx.byId(id);
     const n = cell.content;
     if (n.kind === 'number') return { kind: 'number', value: n.value };
+    if (n.kind === 'text') return { kind: 'text', value: n.text };
     if (n.kind !== 'formula') return { kind: 'source' };
     active.add(id);
     let answer: LocalValue;
@@ -121,7 +139,16 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
       const prior = previous?.memo.get(id);
       const groups: string[][] = [];
       function collect(expr: CellExpr) {
-        if (expr.kind === 'reduce' && expr.over.kind === 'range') {
+        if (expr.kind === 'lookup') {
+          for (const arg of expr.args) {
+            if (arg.kind === 'range') {
+              const owner = idx.owner(arg.start.cell);
+              const cells = idx.range(arg.start.cell, arg.end.cell);
+              if ((budget -= cells.length) < 0) throw new GridError('LIMIT');
+              groups.push(cells.map((c) => JSON.stringify([c.id, owner.point(c.id)])));
+            } else if (arg.kind !== 'literal' && arg.kind !== 'omitted') collect(arg);
+          }
+        } else if (expr.kind === 'reduce' && expr.over.kind === 'range') {
           const members = idx.range(expr.over.start.cell, expr.over.end.cell).map((c) => c.id);
           if ((budget -= members.length) < 0) throw new GridError('LIMIT');
           groups.push(members);
@@ -143,6 +170,7 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
         if (value.kind === 'source') throw new GridError('SOURCE');
         if (value.kind === 'error') throw new GridError(value.code, 0, value.origin);
         inputs.push(ref);
+        if (value.kind === 'text') return value.value;
         return value.value === null ? null : new D(value.value);
       };
       // Inserting a new anchor inside a range changes its membership. Only reuse a
@@ -154,7 +182,11 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
         prior.inputs.every((ref) => {
           const old = previous?.values.get(ref);
           const current = calculate(ref);
-          return old?.kind === 'number' && current.kind === 'number' && old.value === current.value;
+          return (
+            (old?.kind === 'number' || old?.kind === 'text') &&
+            current.kind === old.kind &&
+            current.value === old.value
+          );
         }) &&
         prior.members === members
       ) {
@@ -163,8 +195,11 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
         result.memo.set(id, prior);
       } else {
         result.evaluated++;
-        const v = number(evaluate(n.expr, read));
-        answer = { kind: 'number', value: v?.toFixed() ?? null };
+        const v = evaluate(n.expr, read);
+        answer =
+          typeof v === 'string'
+            ? { kind: 'text', value: v }
+            : { kind: 'number', value: number(v)?.toFixed() ?? null };
         result.memo.set(id, { members, expr: n.expr, policy, inputs, result: answer });
       }
     } catch (e) {
@@ -181,6 +216,7 @@ export function localTrial(doc: CellGridReport, idx: Coordinates, previous?: Sna
   }
   for (const id of idx.owners.keys()) {
     const c = idx.byId(id);
+    if (c.content.kind === 'text') result.values.set(id, { kind: 'text', value: c.content.text });
     if (c.content.kind === 'number')
       result.values.set(c.id, { kind: 'number', value: c.content.value });
   }

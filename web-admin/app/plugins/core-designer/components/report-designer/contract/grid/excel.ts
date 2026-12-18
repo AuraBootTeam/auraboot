@@ -97,7 +97,19 @@ function pageSettings(xml: Document): Page {
   };
 }
 function formula(source: string, idx: Coordinates) {
-  return parseFormula('=' + source.replace(/^=/, '').replace(/\bAVERAGE\s*\(/gi, 'AVG('), idx).expr;
+  return parseFormula(
+    '=' +
+      source
+        .replace(/^=/, '')
+        .replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'|\b(?:_xlfn[.]XLOOKUP|AVERAGE)\s*\(/gi, (token) =>
+          token.endsWith('(')
+            ? token.toUpperCase().startsWith('_XLFN')
+              ? 'XLOOKUP('
+              : 'AVG('
+            : token,
+        ),
+    idx,
+  ).expr;
 }
 export async function importWorkbook(file: File, doc: CellGridReport) {
   const read = await openPackage(file);

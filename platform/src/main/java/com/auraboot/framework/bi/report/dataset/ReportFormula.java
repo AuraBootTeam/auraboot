@@ -15,12 +15,18 @@ public final class ReportFormula {
 
         List<BigDecimal> resolve(JsonNode selection);
 
+        default Lookup.Table table(JsonNode selection) {
+            throw new IllegalArgumentException("GRID_REQUIRED");
+        }
+
         default void trace(String pointer, String operator, Object value) {}
     }
 
     private record Node(boolean predicate, Function<Scope, Object> run) {
         BigDecimal number(Scope s) {
-            return (BigDecimal) run.apply(s);
+            var v = run.apply(s);
+            check(v == null || v instanceof BigDecimal, "NUMERIC_REQUIRED");
+            return (BigDecimal) v;
         }
     }
 
@@ -30,6 +36,12 @@ public final class ReportFormula {
     private int size;
     private final List<JsonNode> selections = new ArrayList<>();
     private final Map<JsonNode, Integer> indices = new IdentityHashMap<>();
+
+    private final Set<JsonNode> matrices = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    boolean matrix(JsonNode ref) {
+        return matrices.contains(ref);
+    }
 
     int index(JsonNode ref) {
         return indices.get(ref);
@@ -63,6 +75,14 @@ public final class ReportFormula {
         check(root.predicate == condition, condition ? "CONDITION_TYPE" : "RESULT_TYPE");
     }
 
+    Object cellValue(Scope scope) {
+        return root.run.apply(scope);
+    }
+
+    public static void validateCell(JsonNode expr) {
+        new ReportFormula(expr, expr);
+    }
+
     BigDecimal evaluate(Scope scope) {
         return root.number(scope);
     }
@@ -89,6 +109,78 @@ public final class ReportFormula {
         check(depth <= 64 && ++size <= 2048, "FORMULA_LIMIT");
         String op = expr.path("op").asText();
         return switch (expr.path("kind").asText()) {
+            case "lookup" -> {
+                var args = expr.path("args");
+                Lookup.validate(op, args.size());
+                var nodes = new ArrayList<Node>();
+                for (int i = 0; i < args.size(); i++) {
+                    var arg = args.get(i);
+                    var kind = arg.path("kind").asText();
+                    if (Lookup.array(op, i) || kind.equals("cell")) {
+                        check(kind.equals("range") || kind.equals("cell"), "LOOKUP_RANGE");
+                        indices.put(arg, selections.size());
+                        selections.add(arg);
+                        boolean array = Lookup.array(op, i);
+                        if (array) matrices.add(arg);
+                        nodes.add(
+                                new Node(
+                                        false,
+                                        s -> {
+                                            var table = s.table(arg);
+                                            if (array) return table;
+                                            check(
+                                                    table.values().size() <= 1,
+                                                    "MULTIPLE_CELL_VALUES");
+                                            return table.values().isEmpty()
+                                                    ? null
+                                                    : table.values().getFirst();
+                                        }));
+                    } else if (kind.equals("omitted")) {
+                        check(op.equals("xlookup") && (i == 3 || i == 4), "LOOKUP_ARGUMENT");
+                        if (i == 4) nodes.add(new Node(false, s -> BigDecimal.ZERO));
+                        else
+                            nodes.add(
+                                    new Node(
+                                            false,
+                                            s -> {
+                                                check(false, "NOT_FOUND");
+                                                return null;
+                                            }));
+                    } else if (kind.equals("literal") && arg.has("operand")) {
+                        String prefix = arg.path("text").asText();
+                        check(
+                                op.equals("sumifs")
+                                        && i % 2 == 0
+                                        && Set.of(">", ">=", "<", "<=", "=", "<>").contains(prefix),
+                                "LOOKUP_ARGUMENT");
+                        var ref = arg.path("operand");
+                        indices.put(ref, selections.size());
+                        selections.add(ref);
+                        nodes.add(
+                                new Node(
+                                        false,
+                                        s -> {
+                                            var values = s.table(ref).values();
+                                            check(values.size() <= 1, "MULTIPLE_CELL_VALUES");
+                                            Object value =
+                                                    values.isEmpty() ? null : values.getFirst();
+                                            return prefix
+                                                    + (value instanceof BigDecimal decimal
+                                                            ? decimal.toPlainString()
+                                                            : Objects.toString(value, ""));
+                                        }));
+                    } else if (kind.equals("literal"))
+                        nodes.add(new Node(false, s -> arg.path("text").asText()));
+                    else {
+                        var child = compile(arg, depth + 1, pointer + "/args/" + i);
+                        check(!child.predicate, "LOOKUP_ARGUMENT");
+                        nodes.add(child);
+                    }
+                }
+                yield new Node(
+                        false,
+                        s -> Lookup.apply(op, nodes.size(), i -> nodes.get(i).run.apply(s), math));
+            }
             case "number" -> {
                 var literal = new BigDecimal(expr.path("value").asText());
                 check(

@@ -53,10 +53,16 @@ public final class ReportInstances {
             relations = new HashMap<>();
     private final Map<String, Shape> shapes = new HashMap<>();
     private final Map<String, List<Map<String, Object>>> facts = new HashMap<>();
-    private final Map<String, Map<List<Object>, BigDecimal>> computed = new HashMap<>();
+    private final Map<String, Map<List<Object>, Object>> computed = new HashMap<>();
     private final List<Cell> output = new ArrayList<>();
     private final DatasetReducer reducer;
     private final String master;
+    private final JsonNode bindings;
+
+    private String source(String cell) {
+        return bindings.path(cell).asText(master);
+    }
+
     private final List<String> rows;
     private final GridIndex grid;
     private final JsonNode policy;
@@ -70,6 +76,7 @@ public final class ReportInstances {
         this.reducer = reducer;
         this.params = params;
         var root = plan.steps().getLast().spec();
+        bindings = root.at("/layout/cellSources");
         master = root.at("/layout/dataset").asText();
         policy = root.path("policy");
         rows = names(root.at("/layout/rows"), "id");
@@ -95,7 +102,8 @@ public final class ReportInstances {
                 String field = content.path("field").asText();
                 String order = content.path("order").asText("source");
                 if (!"source".equals(order)) {
-                    String existing = orders.putIfAbsent(field, order);
+                    String existing =
+                            orders.putIfAbsent(source(c.path("id").asText()) + "/" + field, order);
                     check(existing == null || existing.equals(order), "ORDER_CONFLICT");
                 }
             }
@@ -174,12 +182,13 @@ public final class ReportInstances {
         return shape;
     }
 
-    private Set<List<Object>> domain(List<Map<String, Object>> data, List<String> fields) {
+    private Set<List<Object>> domain(
+            String source, List<Map<String, Object>> data, List<String> fields) {
         if (fields.isEmpty()) return Set.of(List.of());
         spend(data.size());
         var out = new LinkedHashSet<List<Object>>();
         for (var row : data) out.add(DatasetReducer.key(row, fields));
-        if (fields.stream().noneMatch(orders::containsKey)) return out;
+        if (fields.stream().noneMatch(f -> orders.containsKey(source + "/" + f))) return out;
         // Sort siblings within each parent, preserving source order at other levels.
         List<Map<List<Object>, Integer>> positions = new ArrayList<>();
         for (int i = 1; i <= fields.size(); i++) {
@@ -192,7 +201,7 @@ public final class ReportInstances {
                 (a, b) -> {
                     for (int i = 0; i < fields.size(); i++) {
                         if (a.get(i).equals(b.get(i))) continue;
-                        String order = orders.get(fields.get(i));
+                        String order = orders.get(source + "/" + fields.get(i));
                         if (order == null)
                             return Integer.compare(
                                     positions.get(i).get(a.subList(0, i + 1)),
@@ -213,10 +222,10 @@ public final class ReportInstances {
     private final Map<String, Map<List<Object>, Map<String, BigDecimal>>> subtotals =
             new HashMap<>();
 
-    private Map<List<Object>, Map<String, BigDecimal>> summarize(Shape shape) {
+    private Map<List<Object>, Map<String, BigDecimal>> summarize(String master, Shape shape) {
         var fields = shape.fields();
         return subtotals.computeIfAbsent(
-                String.join("/", fields),
+                master + "/" + String.join("/", fields),
                 ignored -> {
                     Map<List<Object>, DatasetReducer.Bucket> grouped = new LinkedHashMap<>();
                     var measures = reducer.measures(master);
@@ -238,16 +247,60 @@ public final class ReportInstances {
                 });
     }
 
-    private List<BigDecimal> project(JsonNode ref, Map<String, Object> context) {
-        if ("range".equals(ref.path("kind").asText())) {
-            var out = new ArrayList<BigDecimal>();
-            for (String id : grid.range(ref, "/layout/cells")) out.addAll(projectId(id, context));
-            return out;
+    private Lookup.Table project(
+            JsonNode ref, Map<String, Object> context, String owner, boolean matrix) {
+        if (!"range".equals(ref.path("kind").asText())) {
+            String id = ref.path("cell").asText();
+            var values = projectId(id, source(id).equals(source(owner)) ? context : Map.of());
+            return new Lookup.Table(values.size(), 1, values);
         }
-        return projectId(ref.path("cell").asText(), context);
+        var ids = grid.range(ref, "/layout/cells");
+        if (!matrix) {
+            var out = new ArrayList<Object>();
+            for (String id : ids)
+                out.addAll(projectId(id, source(id).equals(source(owner)) ? context : Map.of()));
+            return new Lookup.Table(out.size(), 1, out);
+        }
+        // A rectangular reference selects whole expanded tracks, not a scalar projection.
+        String a = ref.at("/start/cell").asText(), b = ref.at("/end/cell").asText();
+        int y = Math.min(grid.row(a), grid.row(b)), x = Math.min(grid.column(a), grid.column(b));
+        int h = Math.abs(grid.row(a) - grid.row(b)) + 1,
+                w = Math.abs(grid.column(a) - grid.column(b)) + 1;
+        spend((long) h * w);
+        check((long) h * w <= 250000, "ARRAY_LIMIT");
+        var heights = new int[h];
+        var widths = new int[w];
+        Arrays.fill(heights, 1);
+        Arrays.fill(widths, 1);
+        var tiles = new ArrayList<List<Object>>();
+        for (String id : ids) {
+            var values = projectId(id, Map.of());
+            tiles.add(values);
+            if (values.size() <= 1) continue;
+            var shape = shape(id);
+            check(shape.across.isEmpty() || shape.down.isEmpty(), "ARRAY_SHAPE");
+            int r = grid.row(id) - y, c = grid.column(id) - x;
+            if (shape.across.isEmpty()) heights[r] = Math.max(heights[r], values.size());
+            else widths[c] = Math.max(widths[c], values.size());
+        }
+        int rows = Arrays.stream(heights).sum(), cols = Arrays.stream(widths).sum();
+        check((long) rows * cols <= 250000, "ARRAY_LIMIT");
+        spend((long) rows * cols);
+        var flat = new ArrayList<Object>(Collections.nCopies(rows * cols, null));
+        Arrays.parallelPrefix(heights, Integer::sum);
+        Arrays.parallelPrefix(widths, Integer::sum);
+        for (int i = 0; i < ids.size(); i++) {
+            var id = ids.get(i);
+            int r = grid.row(id) - y, c = grid.column(id) - x;
+            int offset = (r == 0 ? 0 : heights[r - 1]) * cols + (c == 0 ? 0 : widths[c - 1]);
+            var tile = tiles.get(i);
+            int stride = shape(id).across.isEmpty() ? cols : 1;
+            for (int j = 0; j < tile.size(); j++) flat.set(offset + j * stride, tile.get(j));
+        }
+        return new Lookup.Table(rows, cols, flat);
     }
 
-    private List<BigDecimal> projectId(String id, Map<String, Object> context) {
+    private List<Object> projectId(String id, Map<String, Object> context) {
         check(computed.containsKey(id), "UNBOUND_REFERENCE");
         var target = computed.get(id);
         var dims = shape(id).fields();
@@ -256,7 +309,7 @@ public final class ReportInstances {
             return Collections.singletonList(target.get(DatasetReducer.key(context, dims)));
         }
         spend(target.size());
-        var out = new ArrayList<BigDecimal>();
+        var out = new ArrayList<Object>();
         outer:
         for (var entry : target.entrySet()) {
             for (int i = 0; i < dims.size(); i++) {
@@ -309,9 +362,12 @@ public final class ReportInstances {
             }
             var shape = shape(id);
             var fields = shape.fields();
-            var data = facts.getOrDefault(master, List.of());
+            String binding = source(id);
+            var data = facts.getOrDefault(binding, List.of());
             Map<List<Object>, Map<String, Object>> lines = new HashMap<>();
-            if (!reducer.subtotalKeys(master).containsAll(shape.down) && !bands.isEmpty()) {
+            if (binding.equals(master)
+                    && !reducer.subtotalKeys(master).containsAll(shape.down)
+                    && !bands.isEmpty()) {
                 var relation = relations.get(n.path("relation").asText());
                 if (relation == null)
                     for (var b : bands.values())
@@ -330,9 +386,11 @@ public final class ReportInstances {
                     lines.put(DatasetReducer.key(row, shape.down), row);
                 }
             }
-            var down = domain(data, shape.down);
-            var across = domain(data, shape.across);
-            if (shape.across.size() == 1 && domains.containsKey(shape.across.getFirst())) {
+            var down = domain(binding, data, shape.down);
+            var across = domain(binding, data, shape.across);
+            if (binding.equals(master)
+                    && shape.across.size() == 1
+                    && domains.containsKey(shape.across.getFirst())) {
                 across = new LinkedHashSet<>();
                 for (var month : domains.get(shape.across.getFirst())) {
                     var day = month;
@@ -348,7 +406,7 @@ public final class ReportInstances {
                     expression == null || run == null
                             ? null
                             : FormulaRun.signature(n.path("expr"), policy, fields);
-            Map<List<Object>, BigDecimal> values = new LinkedHashMap<>();
+            Map<List<Object>, Object> values = new LinkedHashMap<>();
             for (var row : down)
                 for (var col : across) {
                     var key = new ArrayList<Object>(row);
@@ -381,7 +439,7 @@ public final class ReportInstances {
                                 case "detailAggregate" ->
                                         detail.get(row).get(n.path("measure").asText());
                                 case "measure" ->
-                                        summarize(shape)
+                                        summarize(binding, shape)
                                                 .getOrDefault(key, Map.of())
                                                 .get(n.path("measure").asText());
                                 case "window" -> {
@@ -400,14 +458,20 @@ public final class ReportInstances {
                                 }
                                 case "formula" ->
                                         run != null
-                                                ? run.evaluate(
+                                                ? run.evaluateValue(
                                                         id,
                                                         row,
                                                         col,
                                                         signature,
                                                         expression,
-                                                        selection -> project(selection, context))
-                                                : expression.evaluate(
+                                                        selection ->
+                                                                project(
+                                                                        selection,
+                                                                        context,
+                                                                        id,
+                                                                        expression.matrix(
+                                                                                selection)))
+                                                : expression.cellValue(
                                                         new ReportFormula.Scope() {
                                                             public BigDecimal measure(
                                                                     String metric) {
@@ -416,14 +480,24 @@ public final class ReportInstances {
 
                                                             public List<BigDecimal> resolve(
                                                                     JsonNode selection) {
-                                                                return project(selection, context);
+                                                                return table(selection).numbers();
+                                                            }
+
+                                                            public Lookup.Table table(
+                                                                    JsonNode selection) {
+                                                                return project(
+                                                                        selection,
+                                                                        context,
+                                                                        id,
+                                                                        expression.matrix(
+                                                                                selection));
                                                             }
                                                         });
                                 default -> throw new IllegalArgumentException("CELL_KIND");
                             };
                     BigDecimal number =
                             value instanceof Number ? (BigDecimal) typed(value, "decimal") : null;
-                    values.put(key, number);
+                    values.put(key, number == null ? value : number);
                     output.add(
                             new Cell(
                                     id,
@@ -469,7 +543,11 @@ public final class ReportInstances {
                         }
 
                         public List<BigDecimal> resolve(JsonNode selection) {
-                            return project(selection, context);
+                            return project(selection, context, v.id(), false).numbers();
+                        }
+
+                        public Lookup.Table table(JsonNode selection) {
+                            return project(selection, context, v.id(), true);
                         }
                     };
             int mask = 0;

@@ -57,6 +57,14 @@ public final class GridIndex {
         return entry == null ? "" : entry.getValue();
     }
 
+    public int row(String id) {
+        return slots.get(id).row;
+    }
+
+    public int column(String id) {
+        return slots.get(id).column;
+    }
+
     public List<String> range(JsonNode ref, String pointer) {
         var first = ref.at("/start/cell").asText();
         var last = ref.at("/end/cell").asText();

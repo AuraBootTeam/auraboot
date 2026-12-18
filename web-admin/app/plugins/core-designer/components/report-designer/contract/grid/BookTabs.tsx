@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { CellGridReport } from '../report';
 import { tabs, manage } from './workbook';
-import { address, Coordinates } from './coordinates';
+import { uid } from './commands';
+import { address, Coordinates, GridError } from './coordinates';
 import { buttonClass as button, inputClass as input, useLabel } from './GridSetup';
 import { ExcelImport } from './ExcelImport';
 export function BookTabs({
@@ -39,7 +40,10 @@ export function BookTabs({
   return (
     <section className="border-b bg-slate-50 px-3 pt-2 text-sm" data-testid="workbook">
       <div className="flex flex-wrap items-center gap-2">
-        <div role="tablist" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+        <div
+          role="tablist"
+          className="flex min-w-0 basis-full gap-1 overflow-x-auto border-b border-slate-200"
+        >
           {list.map(({ layout }, i) => (
             <button
               type="button"
@@ -95,6 +99,91 @@ export function BookTabs({
             })}
           </select>
         )}
+        <label className="flex items-center gap-1 text-xs">
+          {t('工作表数据集', 'Sheet dataset')}
+          <select
+            aria-label={t('工作表数据集', 'Sheet dataset')}
+            value={doc.layout.dataset}
+            className={input + ' max-w-48'}
+            disabled={editing}
+            onChange={(e) => {
+              const dataset = e.target.value;
+              apply(() => {
+                const target = doc.datasets.find((d) => d.id === dataset)!;
+                const layout = structuredClone(doc.layout);
+                if (
+                  layout.analytics &&
+                  Object.values(layout.analytics).some((v) => (Array.isArray(v) ? v.length : !!v))
+                )
+                  throw new GridError('REBIND');
+                const measures = [...doc.measures];
+                for (const c of layout.cells) {
+                  const n = c.content;
+                  if (n.kind === 'dimension') {
+                    const old = doc.datasets
+                      .find((d) => d.id === doc.layout.dataset)
+                      ?.fields.find((f) => f.id === n.field);
+                    if (!target.fields.some((f) => f.id === n.field && f.type === old?.type))
+                      throw new GridError('REBIND');
+                  } else if (n.kind === 'measure') {
+                    const m = doc.measures.find((m) => m.id === n.measure);
+                    if (
+                      !m ||
+                      m.kind !== 'aggregate' ||
+                      !target.fields.some(
+                        (f) =>
+                          f.id === m.field &&
+                          f.type ===
+                            doc.datasets
+                              .find((d) => d.id === m.dataset)
+                              ?.fields.find((v) => v.id === m.field)?.type,
+                      )
+                    )
+                      throw new GridError('REBIND');
+                    let next = measures.find(
+                      (v) =>
+                        v.dataset === dataset &&
+                        v.kind === 'aggregate' &&
+                        v.field === m.field &&
+                        v.op === m.op,
+                    );
+                    if (!next) {
+                      next = { ...m, id: uid(), dataset };
+                      measures.push(next);
+                    }
+                    n.measure = next.id;
+                  } else if (!['text', 'number', 'formula', 'parameter'].includes(n.kind))
+                    throw new GridError('REBIND');
+                }
+                layout.dataset = dataset;
+                return { ...doc, layout, measures };
+              });
+            }}
+          >
+            {doc.datasets.map((ds, i) => (
+              <option key={ds.id} value={ds.id}>
+                {t('数据集', 'Dataset')} {i + 1} ·{' '}
+                {ds.source.kind === 'model'
+                  ? t('业务模型', 'Model')
+                  : ds.source.kind === 'namedQuery'
+                    ? t('命名查询', 'Named query')
+                    : ds.source.kind === 'semantic'
+                      ? t('语义指标', 'Semantic metric')
+                      : t('共享数据集', 'Shared dataset')}{' '}
+                ·{' '}
+                {ds.fields
+                  .map((f) => f.label)
+                  .slice(0, 3)
+                  .join(' / ')}
+                {doc.measures
+                  .filter((m) => m.dataset === ds.id)
+                  .map((m) => ' · ' + m.label)
+                  .slice(0, 2)
+                  .join('')}
+              </option>
+            ))}
+          </select>
+        </label>
         <fieldset disabled={editing} className="flex flex-wrap items-center gap-1">
           {(['add', 'duplicate', 'rename', 'delete'] as const).map((mode) => (
             <button

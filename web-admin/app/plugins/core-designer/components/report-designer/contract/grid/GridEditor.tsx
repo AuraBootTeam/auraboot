@@ -80,7 +80,10 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
   const composing = useRef(false);
   const drag = useRef(false);
   const palette = useMemo(() => bindings(doc), [doc]);
-  const fields = doc.datasets.flatMap((ds) => ds.fields);
+  const fields = [
+    ...doc.datasets.find((ds) => ds.id === doc.layout.dataset)!.fields,
+    ...doc.datasets.flatMap((ds) => ds.fields),
+  ];
   const styleMap = new Map(doc.styles.map((style) => [style.id, style]));
   const anchor = slots.get(address(p));
   const nextPosition = (d: CellGridReport) => ({
@@ -278,6 +281,11 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
       '区域边界无效。请避开重复表头、重复带和其他区域，父格与合并格不得跨区。多行分栏需独占所在行，最多 32 行。',
       'Invalid region. Avoid headers, bands, overlap and crossing parents or merges. Multi-row lanes need exclusive rows (up to 32).',
     ),
+    REBIND: t(
+      '字段或分组不兼容，请先调整绑定或新建工作表',
+      'Incompatible fields or groups. Adjust bindings or create a new sheet.',
+    ),
+    ARGUMENTS: t('函数参数数量不正确', 'Incorrect argument count'),
     AXIS: t('行列扩展路径不能重复使用同一字段', 'Choose different expansion fields'),
     BOUNDS: t('操作超出表格范围', 'Outside the grid'),
     EMPTY: t('请先填写引用的单元格', 'Fill the referenced cell first'),
@@ -511,7 +519,9 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
           data-testid="quick-calc"
         >
           <span>{t('即时试算', 'Quick check')}</span>
-          {output.kind === 'number' ? (
+          {output.kind === 'text' ? (
+            <strong>{output.value}</strong>
+          ) : output.kind === 'number' ? (
             <strong className="break-all tabular-nums">
               {formatDecimal(output.value, cell.format, doc.policy.rounding)}
             </strong>
@@ -519,15 +529,53 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
             <span>{t('依赖数据源，请运行增量试算', 'Run a trial to evaluate data bindings.')}</span>
           ) : (
             <span className="text-red-700">
-              {output.code === 'DIV_ZERO'
-                ? t('分母为零', 'Zero denominator')
-                : t('计算错误', 'Calculation error')}{' '}
+              {output.code === 'NOT_FOUND'
+                ? t('未找到匹配项', 'No match')
+                : output.code === 'ARRAY_SHAPE'
+                  ? t('区域大小不一致', 'Array sizes differ')
+                  : output.code === 'INDEX_BOUNDS'
+                    ? t('索引越界', 'Index out of bounds')
+                    : output.code === 'DIV_ZERO'
+                      ? t('分母为零', 'Zero denominator')
+                      : t('计算错误', 'Calculation error')}{' '}
               · {idx.label(output.origin)}
             </span>
           )}
           <span className="ml-auto text-xs">
             {t('计算', 'Evaluated')} {local.evaluated} · {t('复用', 'Reused')} {local.reused}
           </span>
+        </div>
+      )}
+      {editing && /\b(VLOOKUP|XLOOKUP|SUMIFS|INDEX|MATCH)\(/i.test(value) && (
+        <div className="px-3 py-1 text-xs text-blue-800" data-testid="lookup-help">
+          {Array.from(value.matchAll(/\b(VLOOKUP|XLOOKUP|SUMIFS|INDEX|MATCH)\(/gi))
+            .at(-1)?.[1]
+            .toUpperCase()}{' '}
+          ·{' '}
+          {
+            (
+              {
+                VLOOKUP: t(
+                  '查找值, 区域, 返回列, 0 精确 / 1 近似',
+                  'Value, table, column, 0 exact / 1 approximate',
+                ),
+                XLOOKUP: t(
+                  '查找值, 查找区域, 返回区域, [未找到时], [匹配方式], [搜索方向]',
+                  'Value, lookup range, return range, [fallback], [mode], [direction]',
+                ),
+                SUMIFS: t('求和区域, 条件区域, 条件, …', 'Sum range, criteria range, criterion, …'),
+                INDEX: t('区域, 行号, [列号]', 'Range, row, [column]'),
+                MATCH: t(
+                  '查找值, 区域, 0 精确 / 1 升序 / -1 降序',
+                  'Value, range, 0 exact / 1 ascending / -1 descending',
+                ),
+              } as Record<string, string>
+            )[
+              Array.from(value.matchAll(/\b(VLOOKUP|XLOOKUP|SUMIFS|INDEX|MATCH)\(/gi))
+                .at(-1)![1]
+                .toUpperCase()
+            ]
+          }
         </div>
       )}
       {prefix && (
@@ -846,7 +894,10 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                                   item.format,
                                   doc.policy.rounding,
                                 )
-                              : caption(item)}
+                              : item?.content.kind === 'formula' &&
+                                  local.values.get(item.id)?.kind === 'text'
+                                ? (local.values.get(item.id) as { value: string }).value
+                                : caption(item)}
                             {arrow}
                           </div>
                           {r === range.bottom &&

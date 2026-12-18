@@ -52,12 +52,29 @@ public final class BookLayout {
         }
     }
 
+    // A repeated A1:A1 template can be exported if all of its instances form one
+    // contiguous track. Other expanded rectangles may contain unrelated instances.
+    private static boolean singleTrackRanges(JsonNode n) {
+        if ("range".equals(n.path("kind").asText()))
+            return n.at("/start/cell").equals(n.at("/end/cell"));
+        for (var child : n) if (!singleTrackRanges(child)) return false;
+        return true;
+    }
+
     static Plan render(JsonNode doc, List<Cell> values, String digest, Options options) {
         var pages = new ArrayList<Page>();
         var occupied = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         var sheets = WorkbookGrid.ordered(doc);
         for (var tab : sheets) occupied.add(tab.at("/layout/sheet/name").asText());
         // Excel must not recalculate a reduced range from a different set of visible cells.
+        boolean straightTracks =
+                sheets.stream()
+                        .map(tab -> tab.path("layout"))
+                        .noneMatch(
+                                grid ->
+                                        !grid.findValues("hide").isEmpty()
+                                                || !grid.path("regions").isEmpty()
+                                                || !grid.path("analytics").isEmpty());
         boolean stableRanges =
                 sheets.stream()
                         .noneMatch(
@@ -83,6 +100,7 @@ public final class BookLayout {
                 if (c.at("/content/kind").asText().equals("formula")) {
                     var expr = c.at("/content/expr");
                     if (stableRanges
+                            || (straightTracks && singleTrackRanges(expr))
                             || expr.findValuesAsText("kind").stream().noneMatch("range"::equals))
                         expressions.put(id, expr);
                 }

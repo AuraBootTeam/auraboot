@@ -38,7 +38,7 @@ public final class FormulaRun {
 
     record Owner(Long tenant, Long user, Long member, String code) {}
 
-    private record Entry(String signature, List<Integer> reads, String inputs, BigDecimal result) {}
+    private record Entry(String signature, List<Integer> reads, String inputs, Object result) {}
 
     private record Snapshot(Owner owner, long expires, Map<String, Entry> entries) {}
 
@@ -145,14 +145,34 @@ public final class FormulaRun {
             String signature,
             ReportFormula formula,
             Function<JsonNode, List<BigDecimal>> project) {
+        return (BigDecimal)
+                evaluateValue(
+                        id,
+                        row,
+                        column,
+                        signature,
+                        formula,
+                        ref -> {
+                            var values = project.apply(ref);
+                            return new Lookup.Table(values.size(), 1, new ArrayList<>(values));
+                        });
+    }
+
+    Object evaluateValue(
+            String id,
+            List<Object> row,
+            List<Object> column,
+            String signature,
+            ReportFormula formula,
+            Function<JsonNode, Lookup.Table> project) {
         String key = hash(id + "|" + typedKey(row) + "|" + typedKey(column));
         var last = prior.get(key);
         if (last != null) matched++;
         boolean debug = id.equals(target) && traces.size() < 100 && events < 4096;
         if (id.equals(target) && !debug) truncated = true;
         var reads = new LinkedHashSet<Integer>();
-        var values = new HashMap<Integer, List<BigDecimal>>();
-        Function<Integer, List<BigDecimal>> current =
+        var values = new HashMap<Integer, Lookup.Table>();
+        Function<Integer, Lookup.Table> current =
                 i -> values.computeIfAbsent(i, k -> project.apply(formula.selection(k)));
         if (last != null
                 && signature.equals(last.signature)
@@ -164,13 +184,17 @@ public final class FormulaRun {
         }
         var steps = new ArrayList<Event>();
         var result =
-                formula.evaluate(
+                formula.cellValue(
                         new ReportFormula.Scope() {
                             public BigDecimal measure(String metric) {
                                 throw new IllegalStateException("Unexpected metric");
                             }
 
                             public List<BigDecimal> resolve(JsonNode selection) {
+                                return table(selection).numbers();
+                            }
+
+                            public Lookup.Table table(JsonNode selection) {
                                 int i = formula.index(selection);
                                 reads.add(i);
                                 return current.apply(i);
@@ -212,12 +236,16 @@ public final class FormulaRun {
     }
 
     private static String inputHash(
-            Collection<Integer> reads, Function<Integer, List<BigDecimal>> current) {
+            Collection<Integer> reads, Function<Integer, Lookup.Table> current) {
         var parts = new StringBuilder();
         for (int i : reads) {
             parts.append(i).append(':');
-            for (var value : current.apply(i))
-                parts.append(value == null ? "_" : value.toString()).append(',');
+            var t = current.apply(i);
+            parts.append(t.rows())
+                    .append('x')
+                    .append(t.columns())
+                    .append(':')
+                    .append(typedKey(t.values()));
             parts.append(';');
         }
         return hash(parts.toString());

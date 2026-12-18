@@ -8,22 +8,78 @@ import org.apache.poi.xssf.usermodel.XSSFCell;
 
 import java.util.*;
 
-/** Only emit closed, numeric expressions whose references have a unique exported address. */
+/** Only emit closed expressions whose references have a unique exported address. */
 final class WorkbookFormulas {
-    private final Map<String, XSSFCell> cells = new HashMap<>();
-    private final Set<String> repeated = new HashSet<>();
-    private final Map<String, JsonNode> expressions = new HashMap<>();
+    private record Instance(String id, List<Object> row, List<Object> column) {}
+
+    private static final class Track {
+        XSSFCell first, last;
+        boolean contiguous = true;
+
+        void append(XSSFCell cell) {
+            if (first == null) first = cell;
+            else
+                contiguous &=
+                        first.getSheet() == cell.getSheet()
+                                && (cell.getColumnIndex() == first.getColumnIndex()
+                                                && cell.getRowIndex() == last.getRowIndex() + 1
+                                        || cell.getRowIndex() == first.getRowIndex()
+                                                && cell.getColumnIndex()
+                                                        == last.getColumnIndex() + 1);
+            last = cell;
+        }
+    }
+
+    private final Map<String, Track> tracks = new HashMap<>();
+    private final Map<XSSFCell, Instance> instances = new IdentityHashMap<>();
+    private final Map<Instance, XSSFCell> addresses = new HashMap<>();
+    private final Set<Instance> ambiguous = new HashSet<>();
+    private final Map<XSSFCell, JsonNode> expressions = new IdentityHashMap<>();
 
     void register(BookLayout.Frame frame, PaperLayout.Box box, XSSFCell cell) {
-        if (cells.putIfAbsent(box.id(), cell) != null) repeated.add(box.id());
+        var instance = new Instance(box.id(), box.row(), box.column());
+        instances.put(cell, instance);
+        if (addresses.putIfAbsent(instance, cell) != null) ambiguous.add(instance);
+        tracks.computeIfAbsent(box.id(), k -> new Track()).append(cell);
         var expr = frame.formulas().get(box.id());
-        if (expr != null) expressions.put(box.id(), expr);
+        if (expr != null) expressions.put(cell, expr);
     }
 
     private String ref(JsonNode node, XSSFCell owner, boolean qualify) {
         String id = node.path("cell").asText();
-        var c = cells.get(id);
-        if (c == null || repeated.contains(id) || c.getCellType() != CellType.NUMERIC) return null;
+        var track = tracks.get(id);
+        if (track == null) return null;
+        var target = track.first;
+        if (track.first != track.last) {
+            var key = instances.get(owner);
+            var aligned = new Instance(id, key.row(), key.column());
+            target = addresses.get(aligned);
+            if (target == null
+                    || target.getSheet() != owner.getSheet()
+                    || ambiguous.contains(aligned)) return null;
+        }
+        return address(node, owner, qualify, target);
+    }
+
+    private String range(JsonNode node, XSSFCell owner, boolean reduction) {
+        var a = node.path("start");
+        var b = node.path("end");
+        var left = tracks.get(a.path("cell").asText());
+        var right = tracks.get(b.path("cell").asText());
+        if (left == null || right == null || left.first.getSheet() != right.last.getSheet())
+            return null;
+        if (left.first != left.last || right.first != right.last) {
+            if (left != right || !left.contiguous) return null;
+            var key = instances.get(owner);
+            if (reduction && (!key.row().isEmpty() || !key.column().isEmpty())) return null;
+        }
+        String start = address(a, owner, true, left.first),
+                end = address(b, owner, false, right.last);
+        return start == null || end == null ? null : start + ":" + end;
+    }
+
+    private String address(JsonNode node, XSSFCell owner, boolean qualify, XSSFCell c) {
+        if (c.getCellType() == CellType.BLANK) return null;
         var prefix =
                 qualify && owner.getSheet() != c.getSheet()
                         ? "'" + c.getSheet().getSheetName().replace("'", "''") + "'!"
@@ -40,6 +96,26 @@ final class WorkbookFormulas {
     private String render(JsonNode n, XSSFCell owner) {
         String op = n.path("op").asText();
         return switch (n.path("kind").asText()) {
+            case "omitted" -> "";
+            case "literal" -> {
+                String literal = "\"" + n.path("text").asText().replace("\"", "\"\"") + "\"";
+                if (!n.has("operand")) yield literal;
+                String address = ref(n.path("operand"), owner, true);
+                yield address == null ? null : literal + "&" + address;
+            }
+            case "range" -> range(n, owner, false);
+            case "lookup" -> {
+                var args = new ArrayList<String>();
+                for (var arg : n.path("args")) {
+                    var str = render(arg, owner);
+                    if (str == null) yield null;
+                    args.add(str);
+                }
+                yield ("xlookup".equals(op) ? "_xlfn.XLOOKUP" : op.toUpperCase(Locale.ROOT))
+                        + "("
+                        + String.join(",", args)
+                        + ")";
+            }
             case "number" -> n.path("value").asText();
             case "cell" -> ref(n, owner, true);
             case "binary" -> {
@@ -78,18 +154,7 @@ final class WorkbookFormulas {
             }
             case "reduce" -> {
                 var over = n.path("over");
-                String arg;
-                if (over.has("start")) {
-                    var a = over.path("start");
-                    var b = over.path("end");
-                    var x = ref(a, owner, true);
-                    var y = ref(b, owner, false);
-                    if (x == null
-                            || y == null
-                            || cells.get(a.path("cell").asText()).getSheet()
-                                    != cells.get(b.path("cell").asText()).getSheet()) yield null;
-                    arg = x + ":" + y;
-                } else arg = ref(over, owner, true);
+                String arg = over.has("start") ? range(over, owner, true) : ref(over, owner, true);
                 yield arg == null
                         ? null
                         : ("avg".equals(op) ? "AVERAGE" : op.toUpperCase(Locale.ROOT))
@@ -104,14 +169,23 @@ final class WorkbookFormulas {
     void write() {
         var pending = new HashMap<XSSFCell, String>();
         expressions.forEach(
-                (id, expr) -> {
-                    var c = cells.get(id);
-                    if (repeated.contains(id) || c.getCellType() != CellType.NUMERIC) return;
+                (c, expr) -> {
+                    if (ambiguous.contains(instances.get(c))
+                            || (c.getCellType() != CellType.NUMERIC
+                                    && !(c.getCellType() == CellType.STRING
+                                            && "lookup".equals(expr.path("kind").asText()))))
+                        return;
                     var formula = render(expr, c);
                     if (formula != null && formula.length() <= 8192) pending.put(c, formula);
                 });
         pending.forEach(
                 (c, formula) -> {
+                    if (c.getCellType() == CellType.STRING) {
+                        String text = c.getStringCellValue();
+                        c.setCellFormula(formula);
+                        c.setCellValue(text);
+                        return;
+                    }
                     double cached = c.getNumericCellValue();
                     c.setCellFormula(formula);
                     c.setCellValue(cached);

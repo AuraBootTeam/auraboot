@@ -99,6 +99,15 @@ export function dependencies(
     case 'cell':
       refs.add(expr.cell);
       break;
+    case 'lookup':
+      for (const arg of expr.args) {
+        if (arg.kind === 'range')
+          for (const c of index.range(arg.start.cell, arg.end.cell)) refs.add(c.id);
+        else if (arg.kind === 'literal') {
+          if (arg.operand) refs.add(arg.operand.cell);
+        } else if (arg.kind !== 'omitted') dependencies(arg, index, refs);
+      }
+      break;
     case 'reduce':
       if (expr.over.kind === 'cell') refs.add(expr.over.cell);
       else for (const c of index.range(expr.over.start.cell, expr.over.end.cell)) refs.add(c.id);

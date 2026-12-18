@@ -83,6 +83,7 @@ final class PrintMetrics {
         var raw = placed.value().value();
         boolean numeric =
                 raw != null
+                        && (!"formula".equals(kind) || raw.matches("-?[0-9]+(?:[.][0-9]+)?"))
                         && Set.of("number", "measure", "formula", "window", "detailAggregate")
                                 .contains(kind);
         var fmt =

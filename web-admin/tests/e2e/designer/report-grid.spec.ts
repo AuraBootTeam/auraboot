@@ -1167,3 +1167,170 @@ test('WB03 reject unsupported Excel formulas without altering the draft', async 
   await expect(slot(page, 'A1')).toContainText('Keep my draft');
   await expect(book.getByTestId('excel-review')).toHaveCount(0);
 });
+
+test('LK01 import advanced lookup formulas and reopen exported values', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  const book = page.getByTestId('workbook');
+  await book
+    .getByLabel(/Excel 工作簿文件|Excel workbook file/)
+    .setInputFiles('tests/e2e/designer/fixtures/lookup.xlsx');
+  await expect(book.getByTestId('excel-review')).toContainText('6');
+  await book.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
+  const expected = [325, 295, 620, 185, '待核对', 805];
+  for (const [i, v] of expected.entries())
+    await expect(slot(page, 'B' + (i + 2))).toHaveText(String(v));
+  await slot(page, 'B4').click();
+  await snap(page, 'LK01');
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').first().click();
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  const sheet = panel.getByTestId('paper-sheet').first();
+  await expect(sheet).toContainText('805');
+  await expect(sheet).toContainText('待核对');
+  await sheet.screenshot({ path: test.info().outputPath('summary.png') });
+  const pending = page.waitForEvent('download');
+  await panel.getByRole('button', { name: /下载 Excel|Download Excel/ }).click();
+  const path = test.info().outputPath('lookup.xlsx');
+  await (await pending).saveAs(path);
+  const x = await import('xlsx');
+  const wb = x.read(readFileSync(path), { type: 'buffer' });
+  const result = wb.Sheets['经营核算'];
+  for (const [i, v] of expected.entries()) {
+    const c = result['B' + (i + 2)];
+    expect(c.v).toEqual(v);
+    expect(c.f).toBeTruthy();
+  }
+  expect(result.B3.f).toContain('XLOOKUP');
+  expect(result.B4.f).toContain('SUMIFS');
+  expect(result.B5.f).toContain('MATCH');
+  await book.getByLabel(/Excel 工作簿文件|Excel workbook file/).setInputFiles(path);
+  await expect(book.getByTestId('excel-review')).toContainText('6');
+  await book.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
+  await expect(slot(page, 'B7')).toHaveText('805');
+});
+
+test('LK02 calculate two independently filtered sheets and reuse unaffected instances', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request),
+    detail = code + 'target';
+  for (const [region, amount] of [
+    ['East', 400],
+    ['West', 310],
+  ]) {
+    const response = await request.post('/api/dynamic/e2et_order/create', {
+      data: {
+        e2et_order_title: detail,
+        e2et_order_remark: region,
+        e2et_order_amount: amount,
+        e2et_order_urgent: false,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+      },
+    });
+    expect((await response.json()).data).toBeTruthy();
+  }
+  await modelGrid(page, code);
+  const book = page.getByTestId('workbook'),
+    editor = page.getByTestId('grid-editor');
+  async function bind() {
+    await editor.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'A1'));
+    await editor.locator('[data-binding="field:e2et_order_amount"]').dragTo(slot(page, 'B1'));
+    await editor.getByLabel(/数据展示|Display/).selectOption('sum');
+    await editor.getByLabel(/左父格|Left parent/).selectOption({ label: 'A1' });
+  }
+  await bind();
+  const data = await addRegional(page, detail, false);
+  await data.locator('summary').click();
+  await book.getByRole('button', { name: /新增工作表|Add sheet/ }).click();
+  await book.getByLabel(/工作表名称|Sheet name/).fill('Targets');
+  await book.getByRole('button', { name: /确认操作|Confirm action/ }).click();
+  const select = book.getByLabel(/工作表数据集|Sheet dataset/);
+  await select.selectOption('regional');
+  await expect(select).toHaveValue('regional');
+  await bind();
+  await book.getByRole('tab', { name: 'Sheet1' }).click();
+  await expect(select).toHaveValue('main');
+  await enter(page, 'C1', '=XLOOKUP(A1,Targets!A1:A1,Targets!B1:B1,0)');
+  await enter(page, 'D1', '=C1-B1');
+  await enter(page, 'B3', '=SUM(Targets!B1:B1)');
+  await enter(page, 'A4', '5');
+  await enter(page, 'B4', '=A4+B3');
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  await expect(select).toHaveValue('main', { timeout: 20000 });
+  const compute = async (name: RegExp) => {
+    const pending = page.waitForResponse(
+      (r) => r.url().endsWith('/report-definitions/calculate') && r.request().method() === 'POST',
+    );
+    await action(page, name).click();
+    const json = await (await pending).json();
+    expect(json.data?.calculation, JSON.stringify(json).slice(0, 200)).toBeDefined();
+    return json.data;
+  };
+  const base = await compute(/全量重算|Full calculation/);
+  expect(base.preview.instances.map((x: { value: string }) => x.value)).toEqual(
+    expect.arrayContaining(['325', '285', '400', '310', '75', '25', '710', '715']),
+  );
+  await enter(page, 'A4', '15');
+  const next = await compute(/增量试算|Recalculate/);
+  expect(next.calculation).toMatchObject({ resumed: true, evaluated: 1, reused: 5 });
+  expect(next.preview.instances.map((x: { value: string }) => x.value)).toContain('725');
+  const full = await compute(/全量重算|Full calculation/);
+  expect(full.preview.instances).toEqual(next.preview.instances);
+  const inserted = await request.post('/api/dynamic/e2et_order/create', {
+    data: {
+      e2et_order_title: detail,
+      e2et_order_remark: 'North',
+      e2et_order_amount: 100,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    },
+  });
+  expect((await inserted.json()).data).toBeTruthy();
+  const refresh = await compute(/增量试算|Recalculate/);
+  expect(refresh.calculation).toMatchObject({ resumed: true, evaluated: 4, reused: 2 });
+  expect(refresh.preview.instances.map((x: { value: string }) => x.value)).toEqual(
+    expect.arrayContaining(['810', '825']),
+  );
+  expect((await compute(/全量重算|Full calculation/)).preview.instances).toEqual(
+    refresh.preview.instances,
+  );
+  await snap(page, 'LK02');
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await expect(page.getByTestId('report-runtime')).toBeVisible();
+  const paper = page.getByTestId('paper-panel');
+  await paper.locator('summary').first().click();
+  await paper.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  await expect(paper.getByTestId('paper-sheet').first()).toContainText('825');
+  const pending = page.waitForEvent('download');
+  await paper.getByRole('button', { name: /下载 Excel|Download Excel/ }).click();
+  const file = test.info().outputPath('expanded.xlsx');
+  await (await pending).saveAs(file);
+  const x = await import('xlsx');
+  const workbook = x.read(readFileSync(file), { type: 'buffer' });
+  const first = workbook.Sheets.Sheet1;
+  expect(first.C1.f).toContain("XLOOKUP(A1,'Targets'!A1:A3,'Targets'!B1:B3");
+  expect(first.C2.f).toContain("XLOOKUP(A2,'Targets'!A1:A3,'Targets'!B1:B3");
+  expect(first.D1.f).toBe('(C1-B1)');
+  expect(first.D2.f).toBe('(C2-B2)');
+  expect(first.B4.f).toBe("SUM('Targets'!B1:B3)");
+  expect(first.B5.v).toBe(825);
+  await paper.locator('summary').first().click();
+  const runtime = page.getByTestId('report-runtime');
+  await runtime.locator('summary').click();
+  await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  await expect(runtime.getByTestId('sealed-preview')).toContainText('75', { timeout: 15000 });
+});

@@ -301,6 +301,16 @@ final class GridBindings {
                 require("month".equals(top.at("/content/level").asText()), "MEASURE_LEVEL", p);
         }
         switch (str(n, "kind")) {
+            case "formula" -> {
+                if (n.path("expr").findValuesAsText("kind").contains("lookup")) {
+                    try {
+                        com.auraboot.framework.bi.report.dataset.ReportFormula.validateCell(
+                                n.path("expr"));
+                    } catch (RuntimeException e) {
+                        require(false, "LOOKUP_ARGUMENT", p + "/expr");
+                    }
+                }
+            }
             case "dimension" -> field(master, str(n, "field"), p);
             case "bandMember" ->
                     require(
