@@ -33,6 +33,9 @@ public final class GridArtwork {
             List<String> categories,
             List<PaperLayout.PlotSeries> series,
             String stack,
+            String threshold,
+            String rightThreshold,
+            boolean labels,
             List<Hit> hits,
             String png) {}
 
@@ -158,6 +161,9 @@ public final class GridArtwork {
                 labels,
                 series,
                 stack,
+                cfg.path("threshold").asText(null),
+                cfg.path("rightThreshold").asText(null),
+                cfg.path("labels").asBoolean(),
                 raster.hits(),
                 raster.png());
     }
@@ -205,11 +211,13 @@ public final class GridArtwork {
                 totals = new double[4][n];
         double[] min = {0, 0}, max = {0, 0};
         int bars = 0;
-        boolean right = false;
+        boolean right = cfg.has("rightThreshold");
+        var barAxes = new TreeSet<String>();
         for (var s : series) {
             if (s.axis().equals("right")) right = true;
             if (!s.mark().equals("bar")) continue;
             bars++;
+            barAxes.add(s.axis());
             for (int i = 0; i < n; i++)
                 if (s.values().get(i) != null) {
                     double v = number(s.values().get(i));
@@ -234,9 +242,15 @@ public final class GridArtwork {
                     min[a] = Math.min(min[a], top[j][i]);
                 }
         }
-        double threshold = cfg.has("threshold") ? number(cfg.path("threshold").asText()) : 0;
-        max[0] = Math.max(max[0], threshold);
-        min[0] = Math.min(min[0], threshold);
+        String[] limits = {
+            cfg.path("threshold").asText(null), cfg.path("rightThreshold").asText(null)
+        };
+        for (int a = 0; a < 2; a++)
+            if (limits[a] != null) {
+                double v = number(limits[a]);
+                min[a] = Math.min(min[a], v);
+                max[a] = Math.max(max[a], v);
+            }
         for (int a = 0; a < 2; a++) if (min[a] == max[a]) max[a] = 1;
         g.setFont(g.getFont().deriveFont(13f));
         for (int i = 0; i <= 4; i++) {
@@ -247,14 +261,11 @@ public final class GridArtwork {
             for (int a = 0; a < (right ? 2 : 1); a++)
                 g.drawString(tick(min[a] + (max[a] - min[a]) * i / 4), a == 0 ? 3 : 720, h + 5);
         }
-        if (cfg.has("threshold")) {
-            int h = y(threshold, min[0], max[0]);
-            g.setColor(Color.RED);
-            g.drawLine(84, h, 716, h);
-        }
+        var captions = new ArrayList<Caption>();
         double step = 632.0 / n;
         for (int i = 0; i < n; i += Math.max(1, (int) Math.ceil(70 / step))) {
-            String label = labels.get(i);
+            String label =
+                    fit(g, labels.get(i), Math.min(116, (int) (step * Math.ceil(70 / step)) - 4));
             g.setColor(Color.DARK_GRAY);
             g.drawString(
                     label,
@@ -268,7 +279,10 @@ public final class GridArtwork {
             boolean bar = s.mark().equals("bar");
             g.setColor(Color.decode(s.color()));
             g.setStroke(new BasicStroke(3));
-            g.drawString(s.label() + (a == 1 ? " (R)" : ""), 16 + j % 6 * 130, 44 + j / 6 * 16);
+            g.drawString(
+                    fit(g, s.label(), 98) + (a == 1 ? " (R)" : ""),
+                    16 + j % 6 * 130,
+                    44 + j / 6 * 16);
             int last = -1;
             for (int i = 0; i < n; i++) {
                 if (s.values().get(i) == null) {
@@ -277,9 +291,9 @@ public final class GridArtwork {
                 }
                 int x = (int) (84 + (i + .5) * step), h = y(top[j][i], min[a], max[a]);
                 if (bar) {
-                    double w = step * .75 / (stacked ? 1 : bars);
-                    int l = (int) (x - step * .375 + (stacked ? 0 : ordinal * w)),
-                            b = y(base[j][i], min[a], max[a]);
+                    double w = step * .75 / (stacked ? barAxes.size() : bars);
+                    int slot = stacked ? (a == 1 && barAxes.contains("left") ? 1 : 0) : ordinal;
+                    int l = (int) (x - step * .375 + slot * w), b = y(base[j][i], min[a], max[a]);
                     int height = Math.abs(b - h), width = Math.max(1, (int) w);
                     g.fillRect(l, Math.min(h, b), width, height);
                     hits.add(new Hit(j, i, l, Math.min(h, b), width, Math.max(3, height)));
@@ -290,9 +304,79 @@ public final class GridArtwork {
                     last = h;
                     hits.add(new Hit(j, i, x - 7, h - 7, 14, 14));
                 }
-                if (cfg.path("labels").asBoolean()) g.drawString(s.values().get(i), x - 8, h - 6);
+                if (cfg.path("labels").asBoolean())
+                    captions.add(new Caption(s.values().get(i), x, h, g.getColor()));
             }
             if (bar) ordinal++;
         }
+
+        // Draw limits over the marks. Opposite ends remain legible for coincident limits.
+        var occupied = new ArrayList<Rectangle>();
+        for (int a = 0; a < 2; a++)
+            if (limits[a] != null) {
+                int h = y(number(limits[a]), min[a], max[a]);
+                Color color = Color.decode(a == 0 ? "#be123c" : "#7e22ce");
+                g.setColor(color);
+                g.setStroke(
+                        new BasicStroke(
+                                2,
+                                BasicStroke.CAP_BUTT,
+                                BasicStroke.JOIN_MITER,
+                                10,
+                                new float[] {7, 7},
+                                a * 7));
+                g.drawLine(84, h, 716, h);
+                String text = (a == 0 ? "L " : "R ") + fit(g, limits[a], 230);
+                int w = g.getFontMetrics().stringWidth(text) + 10;
+                Rectangle badge = new Rectangle(a == 0 ? 84 : 716 - w, h - 10, w, 20);
+                occupied.add(badge);
+                g.fillRoundRect(badge.x, badge.y, w, 20, 5, 5);
+                g.setColor(Color.WHITE);
+                g.drawString(text, badge.x + 5, h + 5);
+            }
+        for (var hit : hits)
+            if (series.get(hit.series()).mark().equals("line"))
+                occupied.add(new Rectangle(hit.x(), hit.y(), hit.w(), hit.h()));
+        for (var c : captions) {
+            var box =
+                    place(
+                            c.x,
+                            c.y,
+                            g.getFontMetrics().stringWidth(c.value) + 6,
+                            c.value.startsWith("-"),
+                            occupied);
+            if (box == null) continue;
+            occupied.add(box);
+            g.setColor(new Color(255, 255, 255, 225));
+            g.fillRoundRect(box.x, box.y, box.width, box.height, 4, 4);
+            g.setColor(c.color.darker());
+            g.drawString(c.value, box.x + 3, box.y + 14);
+        }
+    }
+
+    private record Caption(String value, int x, int y, Color color) {}
+
+    static Rectangle place(int x, int y, int width, boolean negative, List<Rectangle> occupied) {
+        if (width > 632) return null;
+        int left = Math.clamp(x - width / 2, 84, 716 - width);
+        for (int distance : new int[] {18, -18, 39, -39}) {
+            int top = y + (negative ? distance : -distance) - 10;
+            if (top < 65 || top + 20 > 362) continue;
+            var rect = new Rectangle(left, top, width, 20);
+            if (occupied.stream().noneMatch(rect::intersects)) return rect;
+        }
+        return null;
+    }
+
+    private static String fit(Graphics2D g, String value, int width) {
+        var metrics = g.getFontMetrics();
+        if (metrics.stringWidth(value) <= width) return value;
+        int end = 0;
+        while (end < value.length()) {
+            int next = value.offsetByCodePoints(end, 1);
+            if (metrics.stringWidth(value.substring(0, next) + "…") > width) break;
+            end = next;
+        }
+        return value.substring(0, end) + "…";
     }
 }

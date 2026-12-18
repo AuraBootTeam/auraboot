@@ -1823,6 +1823,13 @@ test('GC01 build and seal a floating dual-axis chart from a blank grid', async (
   await editor.getByRole('button', { name: /追加系列|Add series/ }).click();
   await field(/取值起点|Value start/, 'C1', 1);
   await field(/取值终点|Value end/, 'C2', 1);
+  const leftLimit = editor.getByLabel(/左轴预警线|Left threshold/);
+  const rightLimit = editor.getByLabel(/右轴预警线|Right threshold/);
+  await leftLimit.fill('1e9');
+  await expect(editor.getByTestId('apply-grid-chart')).toBeDisabled();
+  await leftLimit.fill('200');
+  await rightLimit.fill('-100.5');
+  await editor.getByLabel(/数据标签|Data labels/).check();
   await editor.getByLabel(/浮动|Float/).check();
   await editor.getByTestId('apply-grid-chart').click();
   await expect(slot(page, 'A4')).toContainText('区域趋势');
@@ -1840,6 +1847,8 @@ test('GC01 build and seal a floating dual-axis chart from a blank grid', async (
   await expect(page.getByTestId('report-runtime')).toBeVisible();
   await page.reload();
   await expect(slot(page, 'B5')).toContainText('区域趋势', { timeout: 30000 });
+  const limits = slot(page, 'B5').getByTestId('grid-chart-limit');
+  await expect(limits).toHaveText(['L 200', 'R -100.5']);
   const panel = page.getByTestId('paper-panel');
   await panel.locator('summary').first().click();
   await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
@@ -1865,6 +1874,9 @@ test('GC01 build and seal a floating dual-axis chart from a blank grid', async (
   await slot(page, 'B5').click();
   await editor.locator('summary').click();
   await expect(editor.getByTestId('grid-series')).toHaveCount(2);
+  await expect(leftLimit).toHaveValue('200');
+  await expect(rightLimit).toHaveValue('-100.5');
+  await expect(editor.getByLabel(/数据标签|Data labels/)).toBeChecked();
   await expect(editor.getByLabel(/坐标轴|Axis/).last()).toHaveValue('right');
   await expect(editor.getByLabel(/图形|Mark/).last()).toHaveValue('line');
   await expect(
@@ -2500,4 +2512,71 @@ test('GC06 select a covered chart, change stacking and persist the actual paint 
   await grid.getByRole('button', { name: /置顶|Bring to front/ }).click();
   await expect.poll(topTitle).toBe('预算');
   await grid.screenshot({ path: test.info().outputPath('GC06.png') });
+});
+
+test('GC07 dense signed stacks keep per-axis targets clickable at equal percentages', async ({
+  page,
+  request,
+  context,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const rows = Array.from({ length: 12 }, (_, i) =>
+    ['区域' + (i + 1), i === 2 ? 0 : i % 2 ? -25 : 75, i === 2 ? 0 : i % 2 ? -900 : 850].join('\t'),
+  );
+  await page.evaluate((text) => navigator.clipboard.writeText(text), rows.join('\n'));
+  await slot(page, 'A1').click();
+  await page.getByTestId('grid-editor').getByRole('grid').focus();
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(slot(page, 'C12')).toContainText('-900');
+  await slot(page, 'D2').click();
+  const editor = page.getByTestId('grid-chart-editor');
+  await editor.locator('summary').click();
+  await editor.getByLabel(/^标题$|^Title$/).fill('区域达成');
+  const choose = async (label: RegExp, addr: string, i = 0) => {
+    const control = editor.getByLabel(label).nth(i);
+    const value = await control
+      .locator('option')
+      .filter({ hasText: addr + ' ·' })
+      .getAttribute('value');
+    await control.selectOption(value!);
+  };
+  await choose(/分类起点|Category start/, 'A1');
+  await choose(/分类终点|Category end/, 'A12');
+  await choose(/取值起点|Value start/, 'B1');
+  await choose(/取值终点|Value end/, 'B12');
+  await editor.getByRole('button', { name: /追加系列|Add series/ }).click();
+  await choose(/取值起点|Value start/, 'C1', 1);
+  await choose(/取值终点|Value end/, 'C12', 1);
+  await editor
+    .getByLabel(/图形|Mark/)
+    .last()
+    .selectOption('bar');
+  await editor
+    .getByLabel(/系列名|Series name/)
+    .first()
+    .fill('实际');
+  await editor
+    .getByLabel(/系列名|Series name/)
+    .last()
+    .fill('预算');
+  await editor.getByLabel(/堆叠|Stack/).selectOption('percent');
+  await editor.getByLabel(/左轴预警线|Left threshold/).fill('50');
+  await editor.getByLabel(/右轴预警线|Right threshold/).fill('50');
+  await editor.getByLabel(/数据标签|Data labels/).check();
+  await editor.getByLabel(/浮动|Float/).check();
+  await editor.getByTestId('apply-grid-chart').click();
+  await expect(slot(page, 'D2').getByTestId('grid-chart-limit')).toHaveText(['L 50', 'R 50']);
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').first().click();
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  const fig = panel.getByTestId('paper-grid-chart');
+  await expect(fig.getByRole('button')).toHaveCount(24);
+  for (const name of [/区域2.*实际.*-25/, /区域2.*预算.*-900/, /区域3.*预算.*0/]) {
+    await fig.getByRole('button', { name }).click();
+    await expect(panel.getByRole('button', { name: /定位模板格|Locate template cell/ })).toHaveText(
+      name,
+    );
+  }
+  await fig.screenshot({ path: test.info().outputPath('GC07.png') });
 });

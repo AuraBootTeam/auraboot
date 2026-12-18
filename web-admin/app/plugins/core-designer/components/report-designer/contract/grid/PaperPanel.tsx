@@ -209,7 +209,7 @@ export function Sheet({
 }: {
   plan: Plan;
   page: Segment;
-  inspect?: (box: Box, line: number) => void;
+  inspect?: (box: Box, line: number, pointLabel?: string) => void;
   triggers?: import('./AnalysisPanel').Inspect[];
 }) {
   const t = useLabel();
@@ -443,7 +443,7 @@ export function Sheet({
                         }}
                         onClick={() => {
                           if (picks.has(b.id)) pick(b.id, category);
-                          else inspect?.(b, y);
+                          else inspect?.(b, y, label);
                         }}
                       />
                     );
@@ -545,7 +545,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
   const [repeat, setRepeat] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [selected, pick] = useState<{ box: Box; line: number }>();
+  const [selected, pick] = useState<{ box: Box; line: number; pointLabel?: string }>();
   const [continuous, setContinuous] = useState(false);
   const serial = useRef(0);
   const lastPreview = useRef<{ code: string; run: string } | undefined>(undefined);
@@ -1032,8 +1032,9 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
                   onClick={() => select(idx.point(selected.box.id))}
                 >
                   {address({ r: selected.line, c: selected.box.x })} ← {idx.label(selected.box.id)}{' '}
-                  · {[...selected.box.row, ...selected.box.column].join(' / ')} ·{' '}
-                  {t('定位模板格', 'Locate template cell')}
+                  ·{' '}
+                  {selected.pointLabel ?? [...selected.box.row, ...selected.box.column].join(' / ')}{' '}
+                  · {t('定位模板格', 'Locate template cell')}
                 </button>
               )}
               {plan.pages.some((p) => p.frame) && (
@@ -1087,9 +1088,9 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
                       key={p.number}
                       plan={plan}
                       page={p}
-                      inspect={(box, line) => {
+                      inspect={(box, line, pointLabel) => {
                         setIndex(p.number - 1);
-                        pick({ box, line });
+                        pick({ box, line, pointLabel });
                       }}
                     />
                   ))}

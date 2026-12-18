@@ -81,7 +81,9 @@ final class WorkbookCharts {
                             f.categories().toArray(String[]::new), refs.getFirst());
             var axis = chart.createCategoryAxis(AxisPosition.BOTTOM);
             for (String side : List.of("left", "right")) {
-                if (f.series().stream().noneMatch(s -> s.axis().equals(side))) continue;
+                String limit = side.equals("left") ? f.threshold() : f.rightThreshold();
+                if (limit == null && f.series().stream().noneMatch(s -> s.axis().equals(side)))
+                    continue;
                 boolean right = side.equals("right");
                 var vertical =
                         chart.createValueAxis(right ? AxisPosition.RIGHT : AxisPosition.LEFT);
@@ -130,7 +132,55 @@ final class WorkbookCharts {
                         } else style.setFillProperties(fill);
                         entry.setShapeProperties(style);
                     }
-                    if (data != null) chart.plot(data);
+                    if (data != null) {
+                        chart.plot(data);
+                        if (f.labels()) {
+                            var plot = chart.getCTChart().getPlotArea();
+                            if (mark.equals("line"))
+                                plot.getLineChartArray(plot.sizeOfLineChartArray() - 1)
+                                        .addNewDLbls()
+                                        .addNewShowVal()
+                                        .setVal(true);
+                            else
+                                plot.getBarChartArray(plot.sizeOfBarChartArray() - 1)
+                                        .addNewDLbls()
+                                        .addNewShowVal()
+                                        .setVal(true);
+                        }
+                    }
+                }
+                if (limit != null) {
+                    var guide =
+                            (XDDFLineChartData) chart.createData(ChartTypes.LINE, axis, vertical);
+                    boolean percent =
+                            f.stack().equals("percent")
+                                    && f.series().stream()
+                                            .anyMatch(
+                                                    s ->
+                                                            s.axis().equals(side)
+                                                                    && s.mark().equals("bar"));
+                    double value = Double.parseDouble(limit) / (percent ? 100 : 1);
+                    var entry =
+                            (XDDFLineChartData.Series)
+                                    guide.addSeries(
+                                            categories,
+                                            XDDFDataSourcesFactory.fromArray(
+                                                    Collections.nCopies(
+                                                                    f.categories().size(), value)
+                                                            .toArray(Double[]::new)));
+                    entry.setTitle((right ? "R · " : "L · ") + limit, null);
+                    entry.setMarkerStyle(
+                            f.categories().size() == 1 ? MarkerStyle.DASH : MarkerStyle.NONE);
+                    var line = new XDDFLineProperties();
+                    line.setFillProperties(
+                            new XDDFSolidFillProperties(
+                                    XDDFColor.from(
+                                            HexFormat.of().parseHex(right ? "7e22ce" : "be123c"))));
+                    line.setPresetDash(new XDDFPresetLineDash(PresetLineDash.DASH));
+                    var style = new XDDFShapeProperties();
+                    style.setLineProperties(line);
+                    entry.setShapeProperties(style);
+                    chart.plot(guide);
                 }
             }
         }

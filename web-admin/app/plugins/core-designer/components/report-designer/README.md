@@ -35,3 +35,11 @@ Open **Pagination and printing → Paper preview**. Expand **Charts drawn** to i
 The designer sends the last successful preview's `chartPreview.run` as `trial.previous` on the next preview of that report. The server evaluates authorized data and layout again. A continuation can reuse formula results through the formula engine's read-set checks. A separate cache indexes chart images by tenant, user, member, report, run and anchor coordinates. Reuse requires a SHA-256 match over chart configuration, resolved title, category labels and ordered series. Source addresses are always resolved again. There is no cache lookup for sealed runs or exports.
 
 The local chart cache has a five-minute lifetime and 32 MiB weight limit. On eviction or a different worker, preview draws again. GC03 changes a linked sheet's East target, checks that only East redraws, repeats unchanged, adds a North sales group without a matching target, then removes it. ChartPreviewTest also compares cold and incremental output for empty groups, visual edits and disappearing values.
+
+## Dual-axis thresholds and stacked labels
+
+CellGrid stores the left limit in `threshold` and the right limit in `rightThreshold`. Both use decimal strings. A blank input hides that guide. Use percentage points for a percent-stacked axis. The plot expands the corresponding scale to include its limit. Red L and violet R badges stay at opposite ends even when the guides coincide.
+
+Bar stacks have separate lanes per axis and separate totals for positive and negative values. An all-zero stack stays at zero. Missing points do not generate hit regions. In the designer and paper renderer, numeric captions try several positions and may be omitted to avoid collisions. The paper preview retains all point targets and identifies the clicked category, series and raw value. GC07 exercises 24 targets including negative and zero values.
+
+GC01 verifies native Excel round-trip for a bar/line pair, label visibility and both guides. A guide is a constant line series with an axis-prefixed title and numeric literals. Import checks the axis, category range and values. Excel controls its own label layout. The image fallback for unresolved or non-contiguous sources remains static. Independent edits by third-party spreadsheet software have not been verified.

@@ -1095,6 +1095,7 @@ export type GridChart = {
   titleCell?: SymbolId;
   labels?: boolean;
   threshold?: DecimalText;
+  rightThreshold?: DecimalText;
   stack?: 'none' | 'stacked' | 'percent';
   floating?: {
     rows: number;
