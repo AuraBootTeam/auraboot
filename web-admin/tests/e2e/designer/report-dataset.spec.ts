@@ -5750,6 +5750,14 @@ test('PO06 choose directory audiences, reload names and recheck favorites in a f
     await pick(tag, '华东分部');
     await expect(chosen).toContainText('销售中心' + tag + ' / 华东分部');
     await grant(team.pid);
+    await kind.selectOption('department_tree');
+    await expect(apply).toBeDisabled();
+    await pick(tag, '华东分部');
+    await grant(team.pid);
+    await load();
+    await expect(kind).toHaveValue('department_tree');
+    await expect(chosen).toContainText('销售中心' + tag + ' / 华东分部');
+    await picker.screenshot({ path: test.info().outputPath('subtree.png') });
     expect(await library(reader.page)).toEqual([]);
     await kind.selectOption('role');
     await pick(reader.roleCode, 'Dataset ' + reader.roleCode);
@@ -5818,7 +5826,15 @@ test('PO03 personal and department audiences follow live membership and parent g
     const pid = cmd.pid;
     const create = (model: string, data: Record<string, unknown>) =>
       post(request, '/api/dynamic/' + model + '/create', data);
-    const dept = await create('org_department', { org_dept_code: folder, org_dept_name: folder });
+    const root = await create('org_department', {
+      org_dept_code: folder + 'r',
+      org_dept_name: folder + 'r',
+    });
+    const dept = await create('org_department', {
+      org_dept_code: folder,
+      org_dept_name: folder,
+      org_dept_parent_id: root.pid,
+    });
     const other = await create('org_department', {
       org_dept_code: folder + 'b',
       org_dept_name: folder + 'b',
@@ -5849,7 +5865,7 @@ test('PO03 personal and department audiences follow live membership and parent g
       folder,
       revision: 0,
       kind: 'department',
-      subject: other.pid,
+      subject: root.pid,
       print: true,
       share: true,
       export: true,
@@ -5858,7 +5874,7 @@ test('PO03 personal and department audiences follow live membership and parent g
     };
     await post(request, adminApi, policy);
     expect(await list()).toEqual([]);
-    await post(request, adminApi, { ...policy, revision: 1, subject: dept.pid });
+    await post(request, adminApi, { ...policy, revision: 1, kind: 'department_tree' });
     expect(await list()).toHaveLength(1);
     await post(request, adminApi, {
       ...policy,
@@ -5918,6 +5934,19 @@ test('PO03 personal and department audiences follow live membership and parent g
       });
       expect(String((await result.json()).code)).toMatch(/^(0|200)$/);
     };
+    const reorganize = async (parent: string) => {
+      const result = await request.put('/api/dynamic/org_department/' + dept.pid, {
+        data: { org_dept_parent_id: parent },
+      });
+      expect(String((await result.json()).code)).toMatch(/^(0|200)$/);
+    };
+    await reorganize(other.pid);
+    expect(await list()).toEqual([]);
+    expect((await submit()).status()).toBe(403);
+    for (const route of routes) expect((await client.get(route)).status()).toBe(403);
+    await reorganize(root.pid);
+    expect(await list()).toHaveLength(1);
+    for (const route of routes) expect((await client.get(route)).status()).toBe(200);
     await transfer(other.pid, alternative.pid);
     expect(await list()).toEqual([]);
     expect((await submit()).status()).toBe(403);

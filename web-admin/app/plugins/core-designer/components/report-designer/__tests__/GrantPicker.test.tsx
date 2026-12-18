@@ -59,3 +59,25 @@ describe('Portal audience selection', () => {
     expect(screen.getByText('Selected 20 / 20')).toBeVisible();
   });
 });
+
+vi.mock('~/shared/services/organizationService', () => ({
+  organizationService: {
+    getDepartmentTree: async () => ({
+      data: [{ pid: 'north', name: 'North', children: [{pid:'west', name:'West', children:[]}]}],
+    }),
+  },
+}));
+
+it.each(['department', 'department_tree'])('selects only the parent identifier for %s', async (kind) => {
+  const save = vi.fn();
+  const view = render(<GrantPicker kind={kind} subject="" onChange={save} />);
+  try {
+    const items = await screen.findAllByRole('checkbox');
+    expect(items).toHaveLength(2);
+    fireEvent.click(items[0]);
+    expect(save).toHaveBeenCalledWith('north');
+    expect(screen.getByText('North / West')).toBeInTheDocument();
+  } finally {
+    view.unmount();
+  }
+});

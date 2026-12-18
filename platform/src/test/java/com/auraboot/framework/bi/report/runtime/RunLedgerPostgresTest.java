@@ -513,4 +513,35 @@ create table ab_semantic_metric(id bigint,tenant_id bigint,semantic_model_pid te
                             db.queryForObject("select outcome from ab_report_attempt", String.class));
                 });
     }
+
+    @Test
+    void subtreeRequiresCompleteLiveTenantPathsAndHonorsPinnedEmployment() {
+        db.execute("""
+create table ab_tenant_member(tenant_id bigint,id bigint,pid text,status text,deleted_flag boolean,employee_id bigint);
+create table mt_org_employee(tenant_id bigint,id bigint,org_emp_member_id text,org_emp_dept_id text,org_emp_status text,deleted_flag boolean);
+create table mt_org_department(tenant_id bigint,pid text,org_dept_parent_id text,org_dept_status text,deleted_flag boolean);
+insert into ab_tenant_member values(1,1,'m','active',false,null);
+insert into mt_org_employee values(1,1,'m','a','active',false),(1,2,'m','b','on_job',false),(1,3,'m','x','inactive',false);
+insert into mt_org_department values(1,'a','p','active',false),(1,'p','r','active',false),(1,'r',null,'active',false),
+(1,'b',null,'active',false),(1,'x',null,'active',false),(2,'p',null,'active',false);
+""");
+        var actor = new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    String tree = "department_tree";
+                    assertEquals(Set.of("a", "b"), ReportDirectory.subjects(db, "department"));
+                    assertEquals(Set.of("a", "p", "r", "b"), ReportDirectory.subjects(db, tree));
+                    db.update("update mt_org_department set org_dept_parent_id='a' where pid='r'");
+                    assertEquals(Set.of("b"), ReportDirectory.subjects(db, tree));
+                    db.update("update ab_tenant_member set employee_id=1");
+                    db.update("update mt_org_department set org_dept_parent_id='b' where pid='a'");
+                    assertEquals(Set.of("a", "b"), ReportDirectory.subjects(db, tree));
+                    db.update("update mt_org_department set deleted_flag=true where pid='b'");
+                    assertTrue(ReportDirectory.subjects(db, tree).isEmpty());
+                    db.update("update mt_org_department set org_dept_parent_id='p' where pid='a'");
+                    db.update("update mt_org_department set org_dept_status='inactive' where tenant_id=1 and pid='p'");
+                    assertTrue(ReportDirectory.subjects(db, tree).isEmpty());
+                });
+    }
 }

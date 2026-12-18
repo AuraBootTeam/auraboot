@@ -67,7 +67,7 @@ export function GrantPicker({
   const [result, show] = useState<Options & { key: string }>(),
     [error, fail] = useState('');
   const key = JSON.stringify([kind, term, page, attempt]);
-  const dept = kind === 'department';
+  const dept = kind === 'department' || kind === 'department_tree';
   useEffect(() => {
     let live = true;
     async function load() {

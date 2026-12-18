@@ -345,8 +345,16 @@ but must still match the publication audience and each restricted ancestor.
 Choose **Inherit audience** to remove the additional audience filter.
 Clearing the selection alone cannot grant access.
 
-Departments show their full paths. A department grant covers the current
-department, without automatically including descendant departments.
+Departments show their full paths. Choose **Direct department only** to
+match a current assignment exactly. Choose **Department and descendants**
+to include its active subtree. The policy stores only selected department
+IDs. At access time the server walks up from each eligible employment within
+the tenant. An explicit employee link pins the assignment. Without one, active
+employee records linked to that member contribute independently. A cycle,
+missing or inactive ancestor, or a path exceeding 128 departments excludes
+that path. Moving a team out of scope revokes access to existing preview,
+print and download links. This option does not widen subscription delivery
+or change row-level data permissions.
 User grants reference the public user identity, distinct from membership
 identity. The member search also accepts an exact public user PID to resolve
 previously saved selections within the active tenant. Unresolved selections
