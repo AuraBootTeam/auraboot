@@ -94,9 +94,9 @@ async function seed(
   }
   const order = load('orderList.block');
   order.datasets[0].source.queryCode = key + 'orders';
-  await save(request, child, order);
+  const childReport = await save(request, child, order);
   doc.layout.cells.find((c: { id: string }) => c.id === 'orderDetail').content.reportCode = child;
-  return { key, doc };
+  return { key, doc, childPid: childReport.pid as string };
 }
 
 test('R06 three scoped named queries join at seller grain without fan-out', async ({
@@ -6150,6 +6150,185 @@ test('RV01 request review in designer, require a separate authorized reviewer, s
     expect(await reader()).toEqual([]);
   } finally {
     await designer.context.close();
+    await peer.context.close();
+  }
+});
+
+test('RV02 transfer a release across environments, review it and enforce the target audience', async ({
+  page,
+  request,
+  browser,
+}) => {
+  test.setTimeout(200000);
+  const env = id();
+  await post(request, '/api/admin/environments', {
+    code: env,
+    name: 'Report ' + env,
+    isDefault: false,
+    sortOrder: 0,
+  });
+  const { doc, childPid, key } = await seed(request, request, true);
+  const { pid } = await save(request, id(), doc);
+  const release = '/api/report-publications/' + pid;
+  const api = '/api/report-reviews/' + pid;
+  const library = '/api/report-library?pid=' + pid;
+  const target = { 'X-Environment': env };
+  const peer = await actor(page, browser, [
+    'model.e2et_order.read',
+    'e2et.order.read',
+    'report.publication.review',
+  ]);
+  const outsider = await actor(
+    page,
+    browser,
+    ['model.e2et_order.read', 'e2et.order.read'],
+    'all',
+    false,
+  );
+  const list = async (client: APIRequestContext, inTarget = true) => {
+    const response = await client.get(library, { headers: inTarget ? target : {} });
+    expect(response.status()).toBe(200);
+    return (await response.json()).data;
+  };
+  const open = async (p: Page, selected = pid) => {
+    await p.goto('/report-designer/' + selected);
+    const panel = p.getByTestId('publication');
+    await panel.locator('summary').first().click({ timeout: 35000 });
+    const review = panel.getByTestId('review');
+    await review.locator('summary').first().click();
+    await expect(review.getByLabel(/复核说明|Review note/)).toBeEnabled();
+    return { panel, review };
+  };
+  try {
+    await post(request, release, { action: 'PUBLISH', revision: 1, expected: 0, role: '*' });
+    expect(await list(outsider.page.request, false)).toHaveLength(1);
+    expect(await list(outsider.page.request)).toEqual([]);
+    const downstream = async (live: boolean) => {
+      const child = (await open(page, childPid)).review;
+      const impact = child.getByTestId('review-impact');
+      await impact.locator('summary').click();
+      const link = impact.locator('a[href="/report-designer/' + pid + '"]');
+      const stage = impact.getByLabel(/引用版本|Reference stage/);
+      await stage.selectOption('draft');
+      await expect(link).toHaveCount(1);
+      await stage.selectOption('published');
+      await expect(link).toHaveCount(live ? 1 : 0);
+      if (live) {
+        await expect(impact).toContainText(/子报表引用|Subreport/);
+        await impact.screenshot({ path: test.info().outputPath('downstream.png') });
+      }
+    };
+    await downstream(true);
+    const source = await open(page);
+    await source.review.getByText(/跨环境交接|Environment transfer/, { exact: true }).click();
+    await source.review.getByRole('button', { name: /生成交接码|Issue transfer code/ }).click();
+    const code = await source.review.locator('code').innerText({ timeout: 15000 });
+    expect(code).toMatch(/^[a-f0-9-]{36}$/);
+    const proposal = {
+      action: 'REQUEST',
+      expected: 0,
+      revision: 1,
+      role: peer.roleCode,
+      note: 'Target release',
+      id: code,
+    };
+    expect((await request.post(api, { data: { ...proposal, expected: 1 } })).status()).toBe(409);
+    const query = (
+      await (await request.get('/api/meta/named-queries/by-code/' + key + 'orders')).json()
+    ).data;
+    const changeStatus = async (status: string) => {
+      const response = await request.put('/api/meta/named-queries/' + query.pid + '/status', {
+        data: { status },
+      });
+      expect(String((await response.json()).code)).toMatch(/^(0|200)$/);
+    };
+    await page.setExtraHTTPHeaders(target);
+    await downstream(false);
+    const destination = await open(page);
+    await expect(
+      destination.panel.getByRole('button', { name: /发布当前版本|Publish revision/ }),
+    ).toBeVisible();
+    await destination.panel.getByLabel(/可读角色编码|Reader role code/).fill(peer.roleCode);
+    await destination.review.getByText(/跨环境交接|Environment transfer/, { exact: true }).click();
+    await destination.review.getByPlaceholder(/源环境交接码|Source transfer code/).fill(code);
+    await destination.review.getByLabel(/复核说明|Review note/).fill(proposal.note);
+    await changeStatus('deprecated');
+    try {
+      const attempted = page.waitForResponse(
+        (r) => r.url().endsWith(api) && r.request().method() === 'POST',
+      );
+      await destination.review.getByRole('button', { name: /送审发布|Request approval/ }).click();
+      const unavailable = await attempted;
+      expect(unavailable.status(), await unavailable.text()).toBe(409);
+      expect(await unavailable.text()).toContain('PROMOTION_DEPENDENCY');
+      await expect(destination.review.getByRole('alert')).toContainText(
+        /目标环境缺少可用的数据依赖|dependency is unavailable/,
+      );
+      await expect(
+        destination.review.getByPlaceholder(/源环境交接码|Source transfer code/),
+      ).toHaveValue(code);
+      expect((await (await request.get(api, { headers: target })).json()).data.reviews).toEqual([]);
+    } finally {
+      await changeStatus('published');
+    }
+    const sent = page.waitForResponse(
+      (r) => r.url().endsWith(api) && r.request().method() === 'POST',
+    );
+    await destination.review.getByRole('button', { name: /送审发布|Request approval/ }).click();
+    const submitted = await sent;
+    expect(submitted.status(), await submitted.text()).toBe(200);
+    const pending = (await submitted.json()).data;
+    expect(await list(peer.page.request)).toEqual([]);
+    expect((await (await request.get(api)).json()).data.reviews).toEqual([]);
+    await peer.page.setExtraHTTPHeaders(target);
+    const decision = (await open(peer.page)).review;
+    await expect(
+      decision.getByRole('button', { name: /批准并发布|Approve and publish/ }),
+    ).toBeEnabled();
+    await expect(decision.getByText(/跨环境送审|Environment transfer request/)).toBeVisible();
+    await decision.screenshot({ path: test.info().outputPath('target-review.png') });
+    const approved = peer.page.waitForResponse(
+      (r) => r.url().endsWith(api) && r.request().method() === 'POST',
+    );
+    await decision.getByRole('button', { name: /批准并发布|Approve and publish/ }).click();
+    expect((await approved).status()).toBe(200);
+    expect((await list(peer.page.request))[0]).toMatchObject({ generation: 1, revision: 1 });
+    expect(await list(outsider.page.request)).toEqual([]);
+    const targetReview = (await (await request.get(api, { headers: target })).json()).data
+      .reviews[0];
+    expect(targetReview).toMatchObject({
+      id: pending,
+      state: 'APPROVED',
+      audience: peer.roleCode,
+      origin: code,
+    });
+    const replay = await request.post(api, { headers: target, data: { ...proposal, expected: 1 } });
+    expect(replay.status()).toBe(409);
+    expect(await replay.text()).toContain('PROMOTION_INVALID');
+    const next = await post(request, api, { action: 'PACKAGE', expected: 1 });
+    const stale = await post(request, api + '?env=' + env, { ...proposal, expected: 1, id: next });
+    await post(request, release, { action: 'WITHDRAW', expected: 1 });
+    const blocked = await peer.page.request.post(api, {
+      headers: target,
+      data: { action: 'APPROVE', id: stale },
+    });
+    expect(blocked.status()).toBe(409);
+    expect(await blocked.text()).toContain('PROMOTION_STALE');
+    await post(request, api + '?env=' + env, { action: 'CANCEL', id: stale });
+    expect(await list(outsider.page.request, false)).toEqual([]);
+    expect(await list(peer.page.request)).toHaveLength(1);
+    await downstream(true);
+    await peer.page.goto('/reports/view/' + pid + '?jobs=1');
+    await peer.page
+      .getByRole('button', { name: /运行并封存|Run and seal/ })
+      .click({ timeout: 30000 });
+    await expect(peer.page.getByTestId('sealed-preview')).toBeVisible({ timeout: 30000 });
+    await post(request, release + '?env=' + env, { action: 'WITHDRAW', expected: 1 });
+    await downstream(false);
+    expect(await list(peer.page.request)).toEqual([]);
+  } finally {
+    await page.setExtraHTTPHeaders({});
+    await outsider.context.close();
     await peer.context.close();
   }
 });

@@ -473,3 +473,30 @@ employee. The second assignment restores access while the first remains outside
 the authorized team. Moving both out removes the portal card and denies sealed
 pages, print copies and existing exports. RV01 uses separate accounts for the
 requester, another designer and an authorized reviewer.
+
+### Review downstream impact and transfer a release
+
+Open **Publication → Review → Downstream impact**. A row points from a report
+to a consumer that embeds it as a subreport or jumps to it. Select the draft or
+live graph, search either title, or restrict results to direct references.
+The consumer title opens its designer. Drafts belong to the tenant. The live
+graph uses the latest generation in this environment and excludes withdrawals.
+The two graphs are traversed independently, including additional workbook tabs.
+A cyclic path terminates when the same report and stage are reached again.
+
+Runtime counts include the selected report and its live downstream reports.
+They count distinct current published pages containing report embeds, unpaused
+subscriptions, unfinished export jobs and draft, pending or rejected entries.
+Changing the display filters does not change these totals. The list shows up to
+200 references, direct first. Counts use the complete graph. The review reads
+a fresh database snapshot. This describes potential dependencies and does not
+republish or rerun consumers.
+
+For a transfer, issue a code on the source release. Open the same template in
+the target environment and supply the local audience, review note and code.
+A missing published data dependency leaves the code available for retry within
+its validity window. A withdrawn or superseded source must be transferred again.
+A target that has already been approved remains independent of later source
+withdrawal. RV02 uses the platform's X-Environment request header for browser
+environment selection. It covers a second environment in the same database,
+not replication between installations.

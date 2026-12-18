@@ -129,6 +129,8 @@ where r.tenant_id=? and r.env_id=? and r.report_pid=? order by r.created_at desc
                         env(a),
                         pid);
         return Map.of(
+                "impact",
+                ReportImpact.read(db, security, a.tenantId(), env(a), pid),
                 "canReview",
                 permissions.hasPermission(a.userId(), REPORT_PUBLICATION_REVIEW),
                 "changes",

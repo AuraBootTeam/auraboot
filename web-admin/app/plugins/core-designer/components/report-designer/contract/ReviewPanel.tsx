@@ -1,3 +1,4 @@
+import { ReviewImpact, type Impact } from './ReviewImpact';
 import { useState, useEffect } from 'react';
 import { request } from '../services/reportDesignerService';
 import { useLabel, inputClass, buttonClass } from './grid/GridSetup';
@@ -16,6 +17,7 @@ type Row = {
   origin?: string;
 };
 type Info = {
+  impact?: Impact;
   canReview: boolean;
   reviews: Row[];
   changes: { path: string; kind: string }[];
@@ -105,8 +107,49 @@ export function ReviewPanel({
       set(undefined);
       bump((n) => n + 1);
       await refresh();
-    } catch {
-      feedback(failure);
+    } catch (error) {
+      const messages = new Map([
+        [
+          'PROMOTION_DEPENDENCY',
+          t(
+            '目标环境缺少可用的数据依赖。请检查命名查询、模型和指标的发布状态，恢复后可使用原交接码重试。',
+            'A data dependency is unavailable in the target environment. Check published queries, models and metrics, then retry with the same code.',
+          ),
+        ],
+        [
+          'PROMOTION_INVALID',
+          t(
+            '交接码不可用。请核对源版本和目标草稿是否一致，并确认交接码未过期、未使用且来自另一环境。',
+            'Check that the target draft matches the source release and the code is unused, unexpired and from a different environment.',
+          ),
+        ],
+        [
+          'PROMOTION_STALE',
+          t(
+            '源版本已变更或撤回。请驳回本次申请，再从有效版本重新交接。',
+            'The source release has changed or was withdrawn. Reject this request and transfer the current version.',
+          ),
+        ],
+        [
+          'REVIEW_CHANGED',
+          t(
+            '送审后内容或依赖已变更，请重新送审。',
+            'The content or dependencies changed after submission. Request a new review.',
+          ),
+        ],
+        [
+          'REVIEW_PERMISSION',
+          t(
+            '当前账号无发布复核权限，请联系管理员。',
+            'Contact an administrator for publication review permission.',
+          ),
+        ],
+      ]);
+      feedback(
+        error instanceof Error
+          ? (messages.get(error.message) ?? messages.get(error.name) ?? failure)
+          : failure,
+      );
     } finally {
       wait(false);
     }
@@ -193,6 +236,7 @@ export function ReviewPanel({
             {info?.subscriptions}
           </span>
         </div>
+        {info?.impact && <ReviewImpact impact={info.impact} />}
         <div className="flex flex-wrap gap-2" data-testid="change-sections">
           {Array.from(counts, ([section, count]) => (
             <span className="rounded border bg-white px-2 py-1 text-xs" key={section}>
@@ -277,6 +321,9 @@ export function ReviewPanel({
         </div>
         {pending && (
           <p>
+            {pending.origin && (
+              <strong>{t('跨环境送审', 'Environment transfer request')} · </strong>
+            )}
             {t('待审目标', 'Pending target')}{' '}
             {pending.restore ? '#' + pending.restore : 'v' + pending.revision} ·{' '}
             {pending.audience === '*'
