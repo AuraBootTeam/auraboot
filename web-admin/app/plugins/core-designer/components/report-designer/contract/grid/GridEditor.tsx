@@ -1,3 +1,6 @@
+import { ChartAnchor } from './ChartAnchor';
+import { GridChartEditor } from './GridChartEditor';
+import { mountChart } from './gridChart';
 import { ChartDesigner } from '../charts/ChartDesigner';
 import { PanelDesigner } from '../panel/PanelDesigner';
 import { AnalysisSetup } from './AnalysisPanel';
@@ -352,6 +355,12 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
               Object.assign(d, patch);
             })
           }
+        />
+        <GridChartEditor
+          key={idx.name + address(p) + idx.owners.size + JSON.stringify(cell?.chart)}
+          p={p}
+          idx={idx}
+          run={run}
         />
         <AnalysisSetup key={idx.name} doc={doc} idx={idx} run={run} />
         <DataModel
@@ -889,11 +898,36 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                           onDragOver={(e) => e.preventDefault()}
                           onDrop={(e) => {
                             e.preventDefault();
+                            const move = e.dataTransfer.getData('application/x-grid-chart');
+                            if (!editing && move) {
+                              const source = grid.cells.find((v) => v.id === move.slice(1));
+                              if (!source?.chart?.floating) return;
+                              const old = idx.point(source.id),
+                                chart = source.chart;
+                              if (move[0] === 'm') {
+                                if (run((d) => mountChart(d.layout, q, chart, old)))
+                                  single(selection(q));
+                              } else if (q.r >= old.r && q.c >= old.c) {
+                                run((d) =>
+                                  mountChart(d.layout, old, {
+                                    ...chart,
+                                    floating: {
+                                      layer: chart.floating!.layer,
+                                      rows: Math.min(64, q.r - old.r + 1),
+                                      columns: Math.min(64, q.c - old.c + 1),
+                                    },
+                                  }),
+                                );
+                              }
+                              return;
+                            }
                             if (!editing)
                               bind(e.dataTransfer.getData('application/x-report-binding'), q);
                           }}
                           className="cursor-cell border-r border-b border-slate-200 px-1.5 text-xs outline-none"
                           style={{
+                            minHeight: item?.chart && !item.chart.floating ? '32mm' : undefined,
+                            height: item?.chart && !item.chart.floating ? '32mm' : undefined,
                             width: width + 'mm',
                             maxWidth: width + 'mm',
                             position: 'relative',
@@ -928,6 +962,15 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
                                       : undefined,
                           }}
                         >
+                          {item?.chart && (
+                            <ChartAnchor
+                              idx={idx}
+                              p={q}
+                              local={local}
+                              chart={item.chart}
+                              id={item.id}
+                            />
+                          )}
                           {!!item?.rules?.length && (
                             <span
                               title={t('条件格式', 'Conditional formatting')}

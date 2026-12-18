@@ -30,6 +30,20 @@ class ChartContractTest {
         }
     }
 
+    @Test
+    void gridVectors() throws Exception {
+        try (var in = getClass().getResourceAsStream("/report/v2.1/figures.cellgrid.json")) {
+            var doc = (ObjectNode) JSON.readTree(in);
+            compile(doc);
+            var chart = (ObjectNode) doc.at("/layout/cells/7/chart");
+            chart.put("categoryEnd", doc.at("/layout/tabs/0/layout/cells/0/id").asText());
+            reject(doc, "CHART_RANGE");
+            chart.remove("categoryEnd");
+            chart.put("titleCell", "gone");
+            reject(doc, "CHART_TITLE");
+        }
+    }
+
     private void reject(ObjectNode d, String msg) {
         assertEquals(msg, assertThrows(Failure.class, () -> compile(d)).getMessage());
     }

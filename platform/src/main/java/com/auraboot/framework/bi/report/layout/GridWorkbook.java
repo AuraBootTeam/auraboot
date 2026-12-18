@@ -138,6 +138,7 @@ public final class GridWorkbook {
             Map<Style, XSSFCellStyle> styles = new HashMap<>();
             var pages = new ArrayList<>(bookPlan.pages());
             var formulas = new WorkbookFormulas();
+            var charts = new WorkbookCharts();
             for (int pageIndex = 0; pageIndex < pages.size(); pageIndex++) {
                 var page = pages.get(pageIndex);
                 var plan = BookLayout.paper(bookPlan, page);
@@ -188,6 +189,7 @@ public final class GridWorkbook {
                             pages.add(box.child().pages().getFirst());
                         }
                         var cell = row.createCell(box.x());
+                        charts.register(box, cell);
                         var ink = box.ink();
                         if (ink.marks() != null) {
                             double width = 0, height = 0;
@@ -242,6 +244,7 @@ public final class GridWorkbook {
                     }
                     i++;
                 }
+                charts.collect(sheet, page);
                 if (page.overlay() != null)
                     picture(book, sheet, page.overlay(), 0, i, page.widths().size());
                 if (page.subtotal() != null) {
@@ -261,6 +264,7 @@ public final class GridWorkbook {
                 book.setPrintArea(pageIndex, 0, page.widths().size() - 1, 0, Math.max(0, i - 1));
             }
             formulas.write(book);
+            charts.write(book);
             book.write(bytes);
             return bytes.toByteArray();
         }

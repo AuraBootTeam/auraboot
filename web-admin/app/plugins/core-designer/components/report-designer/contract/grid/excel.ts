@@ -3,6 +3,7 @@ import { uid, validateGrid } from './commands';
 import { GridError, Coordinates, address, type Point } from './coordinates';
 import { mapRefs, parseFormula } from './language';
 import { assemble, newGrid, type Tab } from './workbook';
+import { decodeChart, readCharts } from './excelCharts';
 import { openPackage } from './xlsxPackage';
 
 const all = (node: ParentNode | undefined, selector: string) =>
@@ -115,6 +116,14 @@ function formula(source: string, idx: Coordinates) {
 }
 export async function importWorkbook(file: File, doc: CellGridReport) {
   const read = await openPackage(file);
+  const charts: {
+    tab: number;
+    cell: Cell;
+    start: Point;
+    end: Point;
+    chart: Document;
+    layer: number;
+  }[] = [];
   const book = await read('xl/workbook.xml'),
     rels = await read('xl/_rels/workbook.xml.rels');
   const shared = all(await read('xl/sharedStrings.xml', true), 'si').map((si) =>
@@ -199,6 +208,11 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
       const p = area(attr(item, item.localName === 'c' ? 'r' : 'ref')).end;
       height = Math.max(height, p.r + 1);
       width = Math.max(width, p.c + 1);
+    }
+    const figures = await readCharts(read, path, xml, warnings);
+    for (const f of figures) {
+      height = Math.max(height, f.end.r);
+      width = Math.max(width, f.end.c);
     }
     const spills = new Set<string>();
     for (const cell of cells) {
@@ -447,11 +461,22 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
           }
       }
     }
-    if (xml.querySelector('drawing,extLst,autoFilter,colBreaks,[hidden="1"]'))
+    for (const [j, f] of figures.entries())
+      charts.push({ ...f, tab: i, cell: ensure(f.start), layer: j + 1 });
+    if (xml.querySelector('extLst,autoFilter,colBreaks,[hidden="1"]'))
       warnings.add(name + ' · objects');
   }
   const next = assemble({ ...doc, styles }, list, 0);
   const indices = list.map((_, i) => new Coordinates(assemble(next, list, i).layout));
+  for (const f of charts) {
+    try {
+      if (f.cell.chart) throw new GridError('SLOT');
+      f.cell.chart = decodeChart(indices[f.tab], f.chart, f.start, f.end, f.layer);
+    } catch (e) {
+      if (!(e instanceof GridError)) throw e;
+      warnings.add(indices[f.tab].name + '!' + address(f.start) + ' · chart');
+    }
+  }
   for (const f of pending) {
     try {
       const idx = indices[f.tab],

@@ -1,3 +1,4 @@
+import { validateChart } from './chartVector';
 import { validateFrames, inside } from './regions';
 import { produce } from 'immer';
 import type { CellGridReport, Cell, Content, Dataset, GridLayout, CellExpr } from '../report';
@@ -159,6 +160,7 @@ export function validateGrid(grid: GridLayout) {
   let budget = 250000;
   function visit(cell: Cell) {
     if (done.has(cell.id)) return;
+    if (cell.chart) validateChart(idx, cell.chart);
     const owner = idx.owner(cell.id);
     const p = owner.point(cell.id);
     if (active.has(cell.id)) throw new GridError('CYCLE', 0, address(p));

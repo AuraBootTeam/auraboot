@@ -598,6 +598,7 @@ export type Cell = {
   format?: Format;
   drill?: Drill;
   rules?: Array<CellRule>;
+  chart?: GridChart;
 };
 
 export type Merge = {
@@ -1009,4 +1010,29 @@ export type NativeChart = {
   mark: 'bar' | 'line' | 'area' | 'horizontalBar' | 'pie' | 'donut';
   color: Color;
   group: SymbolId;
+};
+
+export type GridSeries = {
+  source: SymbolId;
+  end?: SymbolId;
+  label: string;
+  axis: 'left' | 'right';
+  mark: 'bar' | 'line';
+  color: string;
+};
+
+export type GridChart = {
+  category: SymbolId;
+  categoryEnd?: SymbolId;
+  title?: string;
+  titleCell?: SymbolId;
+  labels?: boolean;
+  threshold?: DecimalText;
+  stack?: 'none' | 'stacked' | 'percent';
+  floating?: {
+    rows: number;
+    columns: number;
+    layer: number;
+  };
+  series: Array<GridSeries>;
 };

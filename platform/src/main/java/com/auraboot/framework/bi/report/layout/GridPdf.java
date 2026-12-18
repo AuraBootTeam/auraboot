@@ -233,6 +233,19 @@ public final class GridPdf {
                         ink.color());
             }
         }
+        for (var item : GridArtwork.ordered(page)) {
+            int i = item.row(), x = item.col();
+            var f = item.figure();
+            var image =
+                    org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject.createFromByteArray(
+                            doc, Base64.getDecoder().decode(f.png()), "grid");
+            stream.drawImage(
+                    image,
+                    pt(left + xs[x]),
+                    pt(plan.height() - y - ys[i + f.rows()]),
+                    pt(xs[x + f.columns()] - xs[x]),
+                    pt(ys[i + f.rows()] - ys[i]));
+        }
     }
 
     private void picture(

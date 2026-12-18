@@ -20,7 +20,7 @@ import javax.imageio.ImageIO;
 final class BlockGraphics {
     private int budget = 24000000;
 
-    private String draw(int w, int h, Consumer<Graphics2D> painter) {
+    String draw(int w, int h, Consumer<Graphics2D> painter) {
         require(
                 w > 0 && h > 0 && w <= 4096 && h <= 4096 && (budget -= w * h) >= 0,
                 "GRAPHICS_LIMIT");

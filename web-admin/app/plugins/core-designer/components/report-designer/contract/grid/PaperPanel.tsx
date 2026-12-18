@@ -15,6 +15,16 @@ import { buttonClass, inputClass, useLabel } from './GridSetup';
 
 type Label = { text: string; align: 'center' | 'left' | 'right' };
 type Box = {
+  figure?: {
+    png: string;
+    title: string;
+    rows: number;
+    columns: number;
+    layer: number;
+    categories: string[];
+    series: Series[];
+    hits: { series: number; index: number; x: number; y: number; w: number; h: number }[];
+  };
   child?: Plan;
   id: string;
   row: unknown[];
@@ -377,6 +387,61 @@ export function Sheet({
                     <Decorated ink={ink} />
                   )}
                 </button>
+              );
+            }),
+          )}
+          {page.lines.flatMap((line, y) =>
+            line.boxes.map((b) => {
+              const f = b.figure;
+              if (!f) return null;
+              return (
+                <div
+                  key={'chart' + y + ':' + b.x}
+                  className="relative min-h-0 min-w-0"
+                  data-testid="paper-grid-chart"
+                  data-source={b.id}
+                  style={{
+                    gridColumn: b.x + 1 + ' / span ' + f.columns,
+                    gridRow: y + 1 + ' / span ' + f.rows,
+                    zIndex: 20 + f.layer,
+                  }}
+                >
+                  <img
+                    className="absolute inset-0 h-full w-full"
+                    alt={f.title || t('图表', 'Chart')}
+                    src={'data:image/png;base64,' + f.png}
+                  />
+                  {f.hits.map((h) => {
+                    const s = f.series[h.series],
+                      category = f.categories[h.index];
+                    const label = [
+                      ...b.row,
+                      ...b.column,
+                      category,
+                      s.label,
+                      s.values[h.index],
+                    ].join(' · ');
+                    return (
+                      <button
+                        key={h.series + ':' + h.index}
+                        type="button"
+                        aria-label={label}
+                        title={label}
+                        className="absolute hover:bg-blue-400/25 hover:ring-1 hover:ring-blue-500 print:hidden"
+                        style={{
+                          left: h.x / 8 + '%',
+                          top: h.y / 4 + '%',
+                          width: h.w / 8 + '%',
+                          height: h.h / 4 + '%',
+                        }}
+                        onClick={() => {
+                          if (picks.has(b.id)) pick(b.id, category);
+                          else inspect?.(b, y);
+                        }}
+                      />
+                    );
+                  })}
+                </div>
               );
             }),
           )}

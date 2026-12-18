@@ -20,7 +20,8 @@ public final class PaperLayout {
             int rowspan,
             String raw,
             PrintMetrics.Ink ink,
-            Plan child) {
+            Plan child,
+            GridArtwork.Figure figure) {
         public Box(
                 String id,
                 List<Object> row,
@@ -30,7 +31,7 @@ public final class PaperLayout {
                 int rowspan,
                 String raw,
                 PrintMetrics.Ink ink) {
-            this(id, row, column, x, colspan, rowspan, raw, ink, null);
+            this(id, row, column, x, colspan, rowspan, raw, ink, null, null);
         }
     }
 
@@ -193,7 +194,12 @@ public final class PaperLayout {
                 "PAGE_POLICY");
         if (doc.at("/layout").has("sheet"))
             return BookLayout.render(doc, instances, digest, setting);
-        return new PaperLayout(doc, instances, setting).plan(digest, instances);
+        return sheet(doc, instances, setting, digest, new GridArtwork(doc, instances));
+    }
+
+    static Plan sheet(
+            JsonNode doc, List<Cell> instances, Options setting, String digest, GridArtwork art) {
+        return new PaperLayout(doc, instances, setting, art).plan(digest, instances);
     }
 
     static double[] dimensions(JsonNode paper) {
@@ -210,7 +216,7 @@ public final class PaperLayout {
         };
     }
 
-    private PaperLayout(JsonNode doc, List<Cell> instances, Options settings) {
+    private PaperLayout(JsonNode doc, List<Cell> instances, Options settings, GridArtwork art) {
         this.doc = doc;
         options = settings;
         page = doc.path("page");
@@ -246,7 +252,7 @@ public final class PaperLayout {
         heights = new double[tracks.rows.size() + 1];
         locked = new boolean[heights.length];
         forced = new boolean[heights.length];
-        measure(instances);
+        measure(instances, art);
         body =
                 height
                         - top
@@ -261,7 +267,7 @@ public final class PaperLayout {
             require(!forced[i] || !locked[i], "BREAK_CONFLICT");
     }
 
-    private void measure(List<Cell> instances) {
+    private void measure(List<Cell> instances, GridArtwork art) {
         var metrics = new PrintMetrics(doc, instances);
         int[] cover = new int[offsets.length];
         boolean[] unsafe = new boolean[offsets.length];
@@ -292,6 +298,22 @@ public final class PaperLayout {
                     require(zoom >= 0.25, "CHILD_WIDTH");
                     measured = nested.lines().stream().mapToDouble(Line::height).sum() * zoom;
                 }
+                GridArtwork.Figure figure = null;
+                if (p.template().has("chart")) {
+                    var cfg = p.template().path("chart");
+                    int rows = cfg.at("/floating/rows").asInt(p.height()),
+                            cols = cfg.at("/floating/columns").asInt(p.width());
+                    require(
+                            i + rows <= tracks.rows.size()
+                                    && x + cols < offsets.length
+                                    && (i >= repeat || i + rows <= repeat)
+                                    && p.value().child() == null,
+                            "CHART_SPAN");
+                    for (int k = i + 1; k < i + rows; k++) locked[k] = true;
+                    for (int k = x + 1; k < x + cols; k++) unsafe[k] = true;
+                    figure = art.paint(cfg, p.value(), rows, cols);
+                    if (!cfg.has("floating")) measured = Math.max(measured, 32 * scale);
+                }
                 if (p.height() == 1) h = Math.max(h, measured);
                 else {
                     int last = i + p.height() - 1;
@@ -320,7 +342,8 @@ public final class PaperLayout {
                                 p.height(),
                                 v.value(),
                                 ink,
-                                v.child()));
+                                v.child(),
+                                figure));
             }
             h = Math.max(h, pending[i] - heights[i]);
             heights[i + 1] = heights[i] + h;
@@ -465,7 +488,7 @@ public final class PaperLayout {
                         cells.add(
                                 new Box(
                                         b.id, b.row, b.column, pos, b.colspan, b.rowspan, b.raw,
-                                        b.ink, b.child));
+                                        b.ink, b.child, b.figure));
                     }
                     part.add(new Line(line.index, line.track, line.height, cells));
                 }

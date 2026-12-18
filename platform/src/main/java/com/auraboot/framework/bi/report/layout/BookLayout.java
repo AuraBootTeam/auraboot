@@ -65,6 +65,7 @@ public final class BookLayout {
         var pages = new ArrayList<Page>();
         var occupied = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         var sheets = WorkbookGrid.ordered(doc);
+        var art = new GridArtwork(doc, values);
         for (var tab : sheets) occupied.add(tab.at("/layout/sheet/name").asText());
         // Excel must not recalculate a reduced range from a different set of visible cells.
         boolean straightTracks =
@@ -112,11 +113,12 @@ public final class BookLayout {
                             Math.min(options.repeatColumns(), g.path("columns").size() - 1),
                             ids.contains(options.contribution()) ? options.contribution() : null);
             var plan =
-                    PaperLayout.render(
+                    PaperLayout.sheet(
                             local,
                             values.stream().filter(v -> ids.contains(v.id())).toList(),
+                            setting,
                             digest,
-                            setting);
+                            art);
             int index = 0;
             for (var p : plan.pages()) {
                 String label = pageName(name, ++index, occupied);

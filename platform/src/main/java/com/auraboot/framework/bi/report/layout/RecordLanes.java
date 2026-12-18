@@ -61,7 +61,8 @@ record RecordLanes(int top, int left, int width, int count, int lanes, int depth
                                         box.rowspan(),
                                         box.raw(),
                                         box.ink(),
-                                        box.child()));
+                                        box.child(),
+                                        box.figure()));
             }
         for (int i = a; i < b; i++) {
             var l = lines.get(i);

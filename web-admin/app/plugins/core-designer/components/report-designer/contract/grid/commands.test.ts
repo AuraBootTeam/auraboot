@@ -211,3 +211,44 @@ describe('post-calculation formatting', () => {
     }
   });
 });
+
+describe('grid chart anchors', () => {
+  it('rejects mismatched and dangling references and preserves values on move', async () => {
+    const { mountChart } = await import('./gridChart');
+    const d = change(doc, (d) => paste(d, start, 'A\t1\nB\t2'));
+    const [a, b, c, e] = ['A1', 'A2', 'B1', 'B2'].map(
+      (k) => new Coordinates(d.layout).ref(k, 0).cell,
+    );
+    const chart = {
+      category: a,
+      categoryEnd: b,
+      floating: { rows: 2, columns: 2, layer: 2 },
+      series: [
+        {
+          source: c,
+          end: e,
+          label: 'Sales',
+          mark: 'bar' as const,
+          axis: 'left' as const,
+          color: '#123456',
+        },
+      ],
+    };
+    expect(() =>
+      change(d, (d) => mountChart(d.layout, end, { ...chart, categoryEnd: a })),
+    ).toThrow();
+    const base = change(d, (d) => mountChart(d.layout, start, chart));
+    const moved = change(base, (d) => mountChart(d.layout, end, chart, start));
+    expect(atCell(moved, a).content).toEqual({ kind: 'text', text: 'A' });
+    expect(atCell(moved, a).chart).toBeUndefined();
+    expect(new Coordinates(moved.layout).get(end)?.chart).toEqual(chart);
+    expect(() =>
+      change(moved, (d) => {
+        d.layout.cells = d.layout.cells.filter((x) => x.id !== e);
+      }),
+    ).toThrow();
+    function atCell(grid: CellGridReport, id: string) {
+      return new Coordinates(grid.layout).byId(id);
+    }
+  });
+});
