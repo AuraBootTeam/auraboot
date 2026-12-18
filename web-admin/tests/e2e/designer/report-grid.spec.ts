@@ -24,6 +24,7 @@ async function modelGrid(
   calendar = false,
   block = false,
   summary = false,
+  teamGrain = false,
 ) {
   await page.goto('/report-designer');
   await action(page, /导入报表模板|Import report template/).click({ timeout: 45000 });
@@ -43,7 +44,7 @@ async function modelGrid(
   ]) {
     const check = page.locator('input[type=checkbox][value="e2et_order_' + field + '"]');
     await check.check();
-    if (field === 'remark' || field === 'date')
+    if (field === 'remark' || field === 'date' || (teamGrain && field === 'desc'))
       await check.locator('../..').getByRole('checkbox').last().check();
   }
   await page.getByLabel(/筛选字段|Filter field/).selectOption('e2et_order_title');
@@ -1491,4 +1492,140 @@ test('DA04 isolate relation bindings and detail totals on two sheets', async ({
   await page
     .getByTestId('trial-panel')
     .screenshot({ path: test.info().outputPath('RPT-DA04.png') });
+});
+
+test('IA01 configure a live hierarchy, cascade, drill, inspect, and open a mapped publication', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  const saveAndPublish = async () => {
+    await action(page, /重新编译|Recompile/).click();
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await action(page, /保存报表|Save report/).click();
+    await page.waitForURL(/report-designer\/[^/]+$/);
+    const pid = page.url().split('/').pop()!;
+    const res = await request.post('/api/report-publications/' + pid, {
+      data: { action: 'PUBLISH', revision: 1, expected: 0, role: '*' },
+    });
+    expect((await res.json()).data).toBeTruthy();
+    return pid;
+  };
+  await modelGrid(page, code);
+  const model = page.getByTestId('data-model');
+  await model.locator('summary').click();
+  await model.getByRole('button', { name: /参数筛选|Filters/ }).click();
+  await model.getByLabel(/条件字段|Condition field/).selectOption('e2et_order_remark');
+  await model.getByLabel(/参数名称|Parameter name/).fill('业务区域');
+  await model.getByLabel(/参数默认值|Default value/).fill('West');
+  await model.getByRole('button', { name: /应用筛选|Apply filter/ }).click();
+  await model.locator('summary').click();
+  const bind = (field: string, pos: string) =>
+    page.locator('[data-binding="field:e2et_order_' + field + '"]').dragTo(slot(page, pos));
+  await bind('remark', 'A1');
+  await bind('amount', 'B1');
+  const target = await saveAndPublish();
+  const source = 'ia' + randomUUID().replaceAll('-', '').slice(0, 10);
+  for (const [region, team, amount] of [
+    ['East', 'Retail', 155],
+    ['East', 'Online', 170],
+    ['West', 'Direct', 285],
+  ]) {
+    const res = await request.post('/api/dynamic/e2et_order/create', {
+      data: {
+        e2et_order_title: source,
+        e2et_order_remark: region,
+        e2et_order_desc: team,
+        e2et_order_amount: amount,
+        e2et_order_type: 'normal',
+        e2et_order_status: 'draft',
+        e2et_order_urgent: false,
+      },
+    });
+    expect((await res.json()).data).toBeTruthy();
+  }
+  await modelGrid(page, source, false, false, true, true);
+  await bind('remark', 'A1');
+  await bind('amount', 'B1');
+  await page
+    .getByTestId('grid-editor')
+    .getByLabel(/数据展示|Display/)
+    .selectOption('sum');
+  const setup = page.getByTestId('analysis-setup');
+  await setup.locator('summary').click();
+  await setup.getByLabel(/启用实时钻取|Enable live/).check();
+  await setup.getByLabel(/钻取层级1|Drill level1/).selectOption('e2et_order_remark');
+  await setup.getByRole('button', { name: /添加层级|Add level/ }).click();
+  await setup.getByLabel(/钻取层级2|Drill level2/).selectOption('e2et_order_desc');
+  await setup.getByLabel(/汇总值|Summary/).selectOption('e2et_order_amount');
+  await setup.getByLabel(/钻取入口|Drill cell/).selectOption({ index: 1 });
+  for (const f of ['desc', 'amount'])
+    await setup.locator('input[value="e2et_order_' + f + '"]').check();
+  await setup.getByLabel(/跳转报表|Linked report/).selectOption(target);
+  await setup.getByLabel(/映射到业务区域|Map to业务区域/).selectOption('e2et_order_remark');
+  await setup.screenshot({ path: test.info().outputPath('setup.png') });
+  const pid = await saveAndPublish();
+  await page.goto('/reports/view/' + pid);
+  const run = page.getByTestId('report-runtime');
+  await run.locator('summary').click();
+  await run.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  const live = run.getByTestId('live-analysis'),
+    tree = live.getByTestId('analysis-tree'),
+    total = live.getByTestId('analysis-total');
+  await run.getByTestId('analysis-tabs').getByRole('button').click({ timeout: 18000 });
+  await expect(total).toContainText('610');
+  await expect(tree.getByText('Retail')).toHaveCount(0);
+  await tree.getByRole('button', { name: /展开East|Expand East/ }).click();
+  await expect(tree.getByText('Retail')).toBeVisible();
+  await live.screenshot({ path: test.info().outputPath('expanded.png') });
+  await tree.getByRole('button', { name: /折叠East|Collapse East/ }).click();
+  await expect(tree.getByText('Retail')).toHaveCount(0);
+  await tree.getByRole('button', { name: 'East', exact: true }).click();
+  await expect(total).toContainText('325');
+  const level = (i: number) => live.getByLabel(new RegExp('级联参数' + i + '|Cascade ' + i));
+  await expect(level(2).locator('option')).toHaveCount(3);
+  await expect(level(2)).not.toContainText('Direct');
+  await level(2).selectOption({ label: 'Retail' });
+  await expect(total).toContainText('155');
+  await level(1).selectOption({ label: 'West' });
+  await expect(total).toContainText('285');
+  await expect(level(2)).toHaveValue('');
+  await expect(level(2)).toContainText('Direct');
+  await live.getByLabel(/最小值|Minimum/).fill('160');
+  await live.getByRole('button', { name: /应用范围|Apply range/ }).click();
+  await expect(total).toContainText('455');
+  await tree
+    .getByRole('row')
+    .filter({ hasText: 'East' })
+    .getByRole('button', { name: /穿透明细|Drill through/ })
+    .click();
+  const lines = live.getByTestId('analysis-details');
+  await expect(lines).toContainText('Online');
+  await expect(lines).not.toContainText('Retail');
+  await expect(lines.getByRole('columnheader')).toHaveCount(2);
+  await live.screenshot({ path: test.info().outputPath('details.png') });
+  await live.getByRole('button', { name: /打开报表|Open report/ }).click();
+  const linked = run.getByTestId('linked-report');
+  await expect(linked).toContainText('325', { timeout: 18000 });
+  await expect(linked).not.toContainText('West');
+  await linked.screenshot({ path: test.info().outputPath('linked.png') });
+  await linked.getByRole('button', { name: /返回分析|Back to analysis/ }).click();
+  await expect(total).toContainText('170');
+  await run.locator('[data-drill=true]').filter({ hasText: 'West' }).first().click();
+  await expect(total).toContainText('285');
+  await live.getByRole('button', { name: /上钻|Drill up/ }).click();
+  await expect(total).toContainText('610');
+  const withdrawn = await request.post('/api/report-publications/' + target, {
+    data: { action: 'WITHDRAW', expected: 1 },
+  });
+  expect(withdrawn.ok()).toBeTruthy();
+  await tree.getByRole('button', { name: 'East', exact: true }).click();
+  await expect(total).toContainText('325');
+  await expect(live.getByRole('button', { name: /打开报表|Open report/ })).toHaveCount(0);
+  await live.getByLabel(/最小值|Minimum/).fill('1000');
+  await live.getByRole('button', { name: /应用范围|Apply range/ }).click();
+  await expect(live).toContainText(/当前条件下没有记录|No matching records/);
+  await expect(tree).toHaveCount(0);
+  await live.getByRole('button', { name: /重置分析|Reset analysis/ }).click();
+  await expect(total).toContainText('610');
 });

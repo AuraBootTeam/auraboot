@@ -185,7 +185,7 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
         return run;
     }
 
-    void access(View v, boolean export) {
+    Envelope access(View v, boolean export) {
         require(!v.revoked() && v.expiresAt().isAfter(Instant.now()), 410, "EXPIRED");
         var a = actor();
         var row =
@@ -208,6 +208,7 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 security.scope(input.input(), export, v.subscriptionId() != null).equals(saved),
                 403,
                 "SCOPE_CHANGED");
+        return input;
     }
 
     Seal read(long t, UUID run) {

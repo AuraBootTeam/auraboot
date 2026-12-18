@@ -2785,6 +2785,9 @@
             "lastColumn"
           ],
           "additionalProperties": false
+        },
+        "analysis": {
+          "$ref": "#/$defs/GridAnalysis"
         }
       },
       "required": [
@@ -3924,6 +3927,76 @@
           ],
           "additionalProperties": false
         }
+      ]
+    },
+    "GridAnalysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolId"
+          },
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolId"
+          },
+          "minItems": 0,
+          "maxItems": 20,
+          "uniqueItems": true
+        },
+        "amount": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "trigger": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "jump": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pid": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9]{26}$"
+            },
+            "mapping": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "field": {
+                    "$ref": "#/$defs/SymbolId"
+                  },
+                  "parameter": {
+                    "$ref": "#/$defs/SymbolId"
+                  }
+                },
+                "required": [
+                  "field",
+                  "parameter"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 6,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "pid",
+            "mapping"
+          ]
+        }
+      },
+      "required": [
+        "levels",
+        "details"
       ]
     }
   }

@@ -79,6 +79,7 @@ export function duplicate(tab: Tab, name: string): Tab {
           'firstColumn',
           'lastColumn',
           'anchor',
+          'trigger',
           'input',
           'axis',
           'parentBand',

@@ -222,6 +222,44 @@ public class DatasetEngine {
                         .toList());
     }
 
+    public GridAnalysis.Result analyze(
+            String code, JsonNode doc, Map<String, JsonNode> supplied, GridAnalysis.Query query) {
+        var tenant = MetaContext.getCurrentTenantId();
+        var plan =
+                ReportCompilation.bindDocument(code, doc, k -> storage.findByCode(tenant, k))
+                        .plan();
+        var params = parameters(doc.path("parameters"), supplied == null ? Map.of() : supplied);
+        var sheets = SheetExecution.split(plan, params, DatasetReader.ROW_CAP);
+        int index = query.sheet();
+        check(index >= 0 && index < sheets.size(), "ANALYSIS_SHEET");
+        var layout =
+                com.auraboot.framework.bi.report.compiler.WorkbookGrid.ordered(doc)
+                        .get(index)
+                        .path("layout");
+        check(layout.has("analysis"), "ANALYSIS_DISABLED");
+        var ds =
+                sheets.get(index).plan.steps().stream()
+                        .filter(
+                                s ->
+                                        s.op() == ReportCompiler.Op.READ
+                                                && s.spec()
+                                                        .path("id")
+                                                        .equals(layout.path("dataset")))
+                        .findFirst()
+                        .orElseThrow()
+                        .spec();
+        check(!"semantic".equals(ds.at("/source/kind").asText()), "NO_DETAIL_FALLBACK");
+        var output = new GridAnalysis(ds, layout.path("analysis"), query);
+        var batch = batches.open(doc);
+        int limit =
+                Math.min(
+                        doc.at("/execution/maxStored").asInt(DatasetReader.ROW_CAP),
+                        Math.min(DatasetReader.ROW_CAP, 1000000 / ds.path("fields").size()));
+        reader.read(ds, List.of(), params, sheets.get(index).reducer, batch, limit, output::accept);
+        if (batch != null) batch.valid();
+        return output.result();
+    }
+
     record Definition(JsonNode doc, ReportCompilation.Bound binding, int revision) {}
 
     Definition definition(String pid) {

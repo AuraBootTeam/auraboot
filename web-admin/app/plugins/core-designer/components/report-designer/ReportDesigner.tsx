@@ -45,7 +45,7 @@ function ReaderView({ report: r }: { report: Reader }) {
             parameters: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '')),
             options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
           }}
-          render={(plan: Plan) => <Sheet plan={plan} page={plan.pages[0]} />}
+          render={(plan: Plan,triggers) => <Sheet triggers={triggers} plan={plan} page={plan.pages[0]} />}
         />
       </div>
     </main>

@@ -33,11 +33,47 @@ final class GridBindings {
         rows = List.copyOf(index(grid.path("rows"), "/layout/rows").keySet());
         columns = List.copyOf(index(grid.path("columns"), "/layout/columns").keySet());
         cells = index(grid.path("cells"), "/layout/cells");
+        if (grid.has("analysis")) validateAnalysis(grid.path("analysis"));
         relations = index(grid.at("/analytics/relations"), "/layout/analytics/relations");
         axes = index(grid.at("/analytics/axes"), "/layout/analytics/axes");
         bands =
                 new ArrayList<>(
                         index(grid.at("/analytics/bands"), "/layout/analytics/bands").values());
+    }
+
+    private void validateAnalysis(JsonNode spec) {
+        String path = "/layout/analysis";
+        var keys = new LinkedHashSet<String>();
+        for (var level : spec.path("levels")) {
+            field(master, level.asText(), path + "/levels");
+            require(keys.add(level.asText()), "ANALYSIS_LEVEL", path);
+        }
+        for (var detail : spec.path("details")) field(master, detail.asText(), path + "/details");
+        if (spec.has("amount"))
+            require(
+                    Set.of("decimal", "integer")
+                            .contains(
+                                    str(
+                                            field(master, str(spec, "amount"), path + "/amount"),
+                                            "type")),
+                    "ANALYSIS_NUMBER",
+                    path);
+        if (spec.has("trigger")) {
+            var cell = cells.get(str(spec, "trigger"));
+            require(
+                    cell != null
+                            && cell.at("/content/kind").asText().equals("dimension")
+                            && !cell.path("content").has("relation")
+                            && cell.at("/content/field").equals(spec.at("/levels/0")),
+                    "ANALYSIS_TRIGGER",
+                    path);
+        }
+        Set<String> params = new HashSet<>();
+        for (var pair : spec.at("/jump/mapping"))
+            require(
+                    keys.contains(str(pair, "field")) && params.add(str(pair, "parameter")),
+                    "ANALYSIS_MAPPING",
+                    path);
     }
 
     private JsonNode field(String ds, String id, String ptr) {

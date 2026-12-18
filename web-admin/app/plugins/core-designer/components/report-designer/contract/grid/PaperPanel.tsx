@@ -172,6 +172,7 @@ function Nested({ plan, space }: { plan: Plan; space: number }) {
   );
 }
 export function Sheet({
+  triggers,
   plan,
   page,
   inspect,
@@ -179,6 +180,7 @@ export function Sheet({
   plan: Plan;
   page: Segment;
   inspect?: (box: Box, line: number) => void;
+  triggers?: import('./AnalysisPanel').Inspect[];
 }) {
   const t = useLabel();
   plan = page.frame?.paper ?? plan;
@@ -277,16 +279,20 @@ export function Sheet({
         )}
         {page.lines.flatMap((line, y) =>
           line.boxes.map((b) => {
+            const trigger = triggers?.find((t) => t.id === b.id);
             const ink = b.ink;
             return (
               <button
                 key={line.index + ':' + b.x}
                 data-source={b.id}
                 data-physical={address({ r: y, c: b.x })}
-                disabled={!inspect}
-                onClick={() => inspect?.(b, y)}
+                disabled={!inspect && !trigger}
+                data-drill={trigger ? 'true' : undefined}
+                title={trigger ? t('点击钻取', 'Drill down') : undefined}
+                onClick={() => (trigger ? trigger.click(b.raw) : inspect?.(b, y))}
                 className="relative whitespace-pre hover:z-10 hover:outline hover:outline-2 hover:outline-blue-600"
                 style={{
+                  textDecoration: trigger ? 'underline' : undefined,
                   gridColumn: b.x + 1 + ' / span ' + b.colspan,
                   gridRow: y + 1 + ' / span ' + b.rowspan,
                   boxShadow: 'inset 0 0 0 .15mm #b2bdcb',
@@ -781,9 +787,10 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
         <RuntimePanel
           key={stored.pid + stored.revision}
           input={{ ...stored, parameters: payload.trial.parameters, options: payload.options }}
-          render={(plan: Plan) => (
+          render={(plan: Plan, triggers) => (
             <Sheet
               plan={plan}
+              triggers={triggers}
               page={plan.pages[0]}
               inspect={(b) => {
                 if (idx.owners.get(b.id) === idx) select(idx.point(b.id));

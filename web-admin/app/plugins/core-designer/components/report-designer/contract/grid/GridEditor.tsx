@@ -1,3 +1,4 @@
+import { AnalysisSetup } from './AnalysisPanel';
 import { BookTabs } from './BookTabs';
 import { view } from './workbook';
 import { SheetTools } from './SheetTools';
@@ -334,6 +335,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
         }}
       />
       <fieldset disabled={editing}>
+        <AnalysisSetup key={idx.name} doc={doc} idx={idx} run={run} />
         <DataModel
           doc={doc}
           apply={(patch) =>

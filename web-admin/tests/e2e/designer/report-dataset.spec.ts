@@ -3487,3 +3487,83 @@ test('CP03 nested CellGrid keeps correlated rows, typed amounts and formulas thr
     '325',
   );
 });
+
+test('IA02 reader scope applies to choices, totals, detail, ownership and revoked runs', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const reader = await actor(
+    page,
+    browser,
+    ['model.e2et_order.create', 'model.e2et_order.read', 'e2et.order.read', 'e2et.order.manage'],
+    'self',
+    false,
+  );
+  try {
+    const self = reader.page.request,
+      key = id();
+    expect(reader.permissions).not.toContain('report.definition.manage');
+    async function record(client: APIRequestContext, area: string, team: string, amount: number) {
+      await post(client, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: key,
+        e2et_order_remark: area,
+        e2et_order_desc: team,
+        e2et_order_amount: amount,
+        e2et_order_type: 'normal',
+        e2et_order_status: 'draft',
+        e2et_order_urgent: false,
+      });
+    }
+    await record(request, 'West', 'HiddenChannel', 500);
+    await record(self, 'East', 'Retail', 125);
+    const d = load('interactive.cellgrid');
+    d.datasets[0].filters[0].value.value = key;
+    const { pid } = await save(request, id(), d);
+    const pub = '/api/report-publications/' + pid;
+    await post(request, pub, { action: 'PUBLISH', revision: 1, expected: 0, role: '*' });
+    const seal = async (client: APIRequestContext) => {
+      const response = await client.post('/api/report-runs', {
+        headers: { 'Idempotency-Key': id() },
+        data: {
+          pid,
+          revision: 1,
+          publication: 1,
+          parameters: {},
+          options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
+        },
+      });
+      const job = (await response.json()).data;
+      expect(job?.state).toBe('SUCCEEDED');
+      return '/api/report-runs/' + job.runId;
+    };
+    const mine = await seal(self),
+      all = await seal(request);
+    const query = { sheet: 0, path: [], page: 0, details: true };
+    const result = await post(self, mine + '/analysis', query);
+    expect(result.data.total).toBe('125');
+    expect(result.data.options).toEqual([['East'], ['Retail']]);
+    expect(result.data.rows).toEqual([['Retail', '125']]);
+    expect(JSON.stringify(result)).not.toContain('HiddenChannel');
+    expect(JSON.stringify(result)).not.toContain(key);
+    expect((await post(request, all + '/analysis', query)).data.total).toBe('625');
+    expect((await self.post(all + '/analysis', { data: query })).status()).toBe(404);
+    expect((await request.post(mine + '/analysis', { data: query })).status()).toBe(404);
+    expect(
+      (await self.post(mine + '/analysis', { data: { ...query, path: ['West'] } })).status(),
+    ).toBe(400);
+    expect((await self.post(mine + '/analysis', { data: { ...query, sheet: 1 } })).status()).toBe(
+      422,
+    );
+    await record(self, 'East', 'Online', 25);
+    expect((await post(self, mine + '/analysis', query)).data.total).toBe('150');
+    const frozen = await (await self.get(mine + '/pages/1')).json();
+    expect(JSON.stringify(frozen.data)).toContain('125');
+    await post(self, mine + '/revoke', {});
+    expect((await self.post(mine + '/analysis', { data: query })).status()).toBe(410);
+    await post(request, pub, { action: 'WITHDRAW', expected: 1 });
+    expect((await request.post(all + '/analysis', { data: query })).status()).toBe(403);
+  } finally {
+    await reader.context.close();
+  }
+});

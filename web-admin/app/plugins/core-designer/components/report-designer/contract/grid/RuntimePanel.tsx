@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { LiveAnalysis, type Inspect } from './AnalysisPanel';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Archive, Inbox, RefreshCw } from 'lucide-react';
 import { usePermission } from '~/contexts/AuthContext';
 import { request } from '../../services/reportDesignerService';
@@ -55,7 +56,7 @@ export function RuntimePanel<Plan>({
     parameters: unknown;
     options: unknown;
   };
-  render: (plan: Plan) => ReactNode;
+  render: (plan: Plan, inspect?: Inspect[]) => ReactNode;
 }) {
   const t = useLabel();
   const exportable = usePermission('report.export.execute');
@@ -87,7 +88,7 @@ export function RuntimePanel<Plan>({
     '结果不可用，请检查报表版本、权限与有效期后重新运行。',
     'Check revision, access and expiry before running again.',
   );
-  async function refresh() {
+  const refresh = useCallback(async () => {
     const n = ++serial.current;
     const [list, saved] = await Promise.all([
       request<Task[]>(api + suffix),
@@ -99,9 +100,12 @@ export function RuntimePanel<Plan>({
     show((old) =>
       old && list.some((j) => j.jobId === old.job.jobId && available(j)) ? old : undefined,
     );
-  }
+  }, [suffix, subscribe]);
   useEffect(() => {
     if (!open) return;
+    const invalidate = () => {
+      serial.current++;
+    };
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
@@ -120,10 +124,10 @@ export function RuntimePanel<Plan>({
     void poll();
     return () => {
       live = false;
-      serial.current++;
+      invalidate();
       clearTimeout(timer);
     };
-  }, [open, suffix, subscribe, unavailable]);
+  }, [open, refresh, unavailable]);
   async function act(action: () => Promise<unknown>) {
     setBusy(true);
     setError('');
@@ -231,11 +235,12 @@ export function RuntimePanel<Plan>({
                 </button>
                 {outputs(shown.job)}
               </div>
-              <div className="overflow-auto">
-                <div className="mx-auto w-max" style={{ zoom: 0.7 }}>
-                  {render(shown.plan)}
-                </div>
-              </div>
+              <LiveAnalysis
+                key={shown.job.runId}
+                id={shown.job.runId}
+                plan={shown.plan}
+                render={render}
+              />
             </section>
           )}
           {subscribe && (

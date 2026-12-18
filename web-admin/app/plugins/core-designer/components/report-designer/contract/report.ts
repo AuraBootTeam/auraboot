@@ -666,6 +666,7 @@ export type GridLayout = {
     firstColumn: SymbolId;
     lastColumn: SymbolId;
   };
+  analysis?: GridAnalysis;
 };
 
 export type Policy = {
@@ -904,3 +905,17 @@ export type ArrayExpr =
       order?: 1 | -1;
       byColumn?: boolean;
     };
+
+export type GridAnalysis = {
+  levels: Array<SymbolId>;
+  details: Array<SymbolId>;
+  amount?: SymbolId;
+  trigger?: SymbolId;
+  jump?: {
+    pid: string;
+    mapping: Array<{
+      field: SymbolId;
+      parameter: SymbolId;
+    }>;
+  };
+};

@@ -18,7 +18,19 @@ import java.util.*;
 @RestController
 @RequiredArgsConstructor
 public class ReportRuntimeController {
+    private final RunAnalysis analysis;
     private final RunLedger ledger;
+
+    @PostMapping("/api/report-runs/{id}/analysis")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<RunAnalysis.Output>> analyze(
+            @PathVariable UUID id,
+            @RequestBody com.auraboot.framework.bi.report.dataset.GridAnalysis.Query query) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.query(id, query)));
+    }
+
     private final RuntimeWorker worker;
     private final ReportPublications publications;
 

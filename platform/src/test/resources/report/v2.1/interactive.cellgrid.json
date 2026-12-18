@@ -1,0 +1,308 @@
+{
+  "page": {
+    "fit": "width",
+    "paper": {
+      "kind": "standard",
+      "size": "A4"
+    },
+    "marginMm": {
+      "top": 14,
+      "left": 12,
+      "right": 12,
+      "bottom": 14
+    },
+    "keepGroup": true,
+    "keepTotal": true,
+    "maxDataRows": 0,
+    "orientation": "landscape"
+  },
+  "bands": {
+    "footer": {
+      "items": [
+        {
+          "kind": "token",
+          "align": "right",
+          "token": "pageNumber"
+        }
+      ],
+      "heightMm": 8
+    }
+  },
+  "title": "区域与渠道联动",
+  "layout": {
+    "kind": "cellGrid",
+    "rows": [
+      {
+        "id": "r1",
+        "heightMm": 9
+      },
+      {
+        "id": "r2",
+        "heightMm": 9
+      },
+      {
+        "id": "r3",
+        "heightMm": 9
+      },
+      {
+        "id": "r4",
+        "heightMm": 9
+      },
+      {
+        "id": "r5",
+        "heightMm": 9
+      },
+      {
+        "id": "r6",
+        "heightMm": 9
+      },
+      {
+        "id": "r7",
+        "heightMm": 9
+      },
+      {
+        "id": "r8",
+        "heightMm": 9
+      },
+      {
+        "id": "r9",
+        "heightMm": 9
+      },
+      {
+        "id": "r10",
+        "heightMm": 9
+      },
+      {
+        "id": "r11",
+        "heightMm": 9
+      },
+      {
+        "id": "r12",
+        "heightMm": 9
+      },
+      {
+        "id": "r13",
+        "heightMm": 9
+      },
+      {
+        "id": "r14",
+        "heightMm": 9
+      },
+      {
+        "id": "r15",
+        "heightMm": 9
+      },
+      {
+        "id": "r16",
+        "heightMm": 9
+      }
+    ],
+    "cells": [
+      {
+        "id": "g69224556c8034a368e6b3a52f8a16216",
+        "row": "r1",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "column": "c1",
+        "content": {
+          "kind": "dimension",
+          "field": "e2et_order_remark",
+          "order": "source",
+          "expand": "down"
+        }
+      },
+      {
+        "id": "g47bea26f3b294191ab1434a3f2f8ea99",
+        "row": "r1",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "column": "c2",
+        "content": {
+          "kind": "measure",
+          "measure": "gbb52c4c6a1fa45809b8c77ef8110565e"
+        }
+      }
+    ],
+    "freeze": {
+      "rows": 0,
+      "columns": 0
+    },
+    "merges": [],
+    "columns": [
+      {
+        "id": "c1",
+        "widthMm": 28
+      },
+      {
+        "id": "c2",
+        "widthMm": 28
+      },
+      {
+        "id": "c3",
+        "widthMm": 28
+      },
+      {
+        "id": "c4",
+        "widthMm": 28
+      },
+      {
+        "id": "c5",
+        "widthMm": 28
+      },
+      {
+        "id": "c6",
+        "widthMm": 28
+      },
+      {
+        "id": "c7",
+        "widthMm": 28
+      },
+      {
+        "id": "c8",
+        "widthMm": 28
+      },
+      {
+        "id": "c9",
+        "widthMm": 28
+      },
+      {
+        "id": "c10",
+        "widthMm": 28
+      }
+    ],
+    "dataset": "main",
+    "analysis": {
+      "amount": "e2et_order_amount",
+      "levels": [
+        "e2et_order_remark",
+        "e2et_order_desc"
+      ],
+      "details": [
+        "e2et_order_desc",
+        "e2et_order_amount"
+      ],
+      "trigger": "g69224556c8034a368e6b3a52f8a16216"
+    },
+    "repeatHeaderRows": 0
+  },
+  "policy": {
+    "locale": "zh-CN",
+    "formats": [
+      "pdf",
+      "html",
+      "xlsx",
+      "json"
+    ],
+    "currency": "CNY",
+    "rounding": "halfUp",
+    "snapshot": "required",
+    "timeZone": "Asia/Shanghai",
+    "divisionByZero": "null"
+  },
+  "styles": [
+    {
+      "id": "title",
+      "bold": true,
+      "fill": "#203D68",
+      "align": "center",
+      "color": "#FFFFFF",
+      "fontPt": 16
+    },
+    {
+      "id": "header",
+      "bold": true,
+      "fill": "#EAF1FF",
+      "align": "center",
+      "color": "#274B7C",
+      "border": "all",
+      "fontPt": 10
+    },
+    {
+      "id": "total",
+      "bold": true,
+      "fill": "#DBEAFE",
+      "color": "#16419A",
+      "border": "top"
+    }
+  ],
+  "$schema": "auraboot://schemas/report/v2.1",
+  "version": "2.1.0",
+  "datasets": [
+    {
+      "id": "main",
+      "grain": [
+        "e2et_order_remark",
+        "e2et_order_desc"
+      ],
+      "fields": [
+        {
+          "id": "e2et_order_title",
+          "type": "string",
+          "label": "订单标题",
+          "nullable": true
+        },
+        {
+          "id": "e2et_order_remark",
+          "type": "string",
+          "label": "备注",
+          "nullable": false
+        },
+        {
+          "id": "e2et_order_amount",
+          "type": "decimal",
+          "label": "订单总额",
+          "nullable": true
+        },
+        {
+          "id": "e2et_order_desc",
+          "type": "string",
+          "label": "订单描述",
+          "nullable": false
+        }
+      ],
+      "source": {
+        "kind": "model",
+        "modelCode": "e2et_order"
+      },
+      "filters": [
+        {
+          "field": "e2et_order_title",
+          "value": {
+            "kind": "literal",
+            "value": "interactive_sales"
+          },
+          "missing": "reject",
+          "operator": "eq"
+        }
+      ],
+      "orderBy": []
+    }
+  ],
+  "measures": [
+    {
+      "id": "gbb52c4c6a1fa45809b8c77ef8110565e",
+      "op": "sum",
+      "kind": "aggregate",
+      "field": "e2et_order_amount",
+      "label": "订单总额 · SUM",
+      "format": {
+        "kind": "number",
+        "scale": 2
+      },
+      "dataset": "main"
+    }
+  ],
+  "parameters": []
+}
