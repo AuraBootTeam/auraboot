@@ -28,8 +28,8 @@ dependencies {
     annotationProcessor 'org.projectlombok:lombok:1.18.48'
 
     // Spring conditional
-    compileOnly 'org.springframework.boot:spring-boot-autoconfigure:4.1.2'
-    compileOnly 'org.springframework:spring-context:7.0.10'
+    compileOnly 'org.springframework.boot:spring-boot-autoconfigure:4.2.0'
+    compileOnly 'org.springframework:spring-context:7.1.0'
 
     // Test — depend on root project classes only (no transitive deps)
     testImplementation(project(':')) {
@@ -38,9 +38,9 @@ dependencies {
     testImplementation(project(':platform-plugin-api')) {
         transitive = false
     }
-    testImplementation 'org.springframework:spring-beans:7.0.10'  // DisposableBean
-    testImplementation 'org.springframework.boot:spring-boot-autoconfigure:4.1.2'  // @ConditionalOnProperty
-    testImplementation 'org.springframework:spring-context:7.0.10'  // @Component
+    testImplementation 'org.springframework:spring-beans:7.1.0'  // DisposableBean
+    testImplementation 'org.springframework.boot:spring-boot-autoconfigure:4.2.0'  // @ConditionalOnProperty
+    testImplementation 'org.springframework:spring-context:7.1.0'  // @Component
     testImplementation 'com.baomidou:mybatis-plus-annotation:3.5.18'  // @EnumValue
     testImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.22'  // @JsonValue
     testImplementation 'org.projectlombok:lombok:1.18.48'
