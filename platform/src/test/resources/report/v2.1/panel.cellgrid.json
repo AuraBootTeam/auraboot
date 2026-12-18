@@ -1,0 +1,539 @@
+{
+  "page": {
+    "fit": "width",
+    "paper": {
+      "kind": "standard",
+      "size": "A4"
+    },
+    "marginMm": {
+      "top": 14,
+      "left": 12,
+      "right": 12,
+      "bottom": 14
+    },
+    "keepGroup": true,
+    "keepTotal": true,
+    "maxDataRows": 0,
+    "orientation": "landscape"
+  },
+  "bands": {
+    "footer": {
+      "items": [
+        {
+          "kind": "token",
+          "align": "right",
+          "token": "pageNumber"
+        }
+      ],
+      "heightMm": 8
+    }
+  },
+  "panel": {
+    "rules": [
+      {
+        "event": "pick",
+        "source": "g06e808ac7b1c4b91bbae1f4d0953c200",
+        "actions": [
+          {
+            "kind": "set",
+            "value": {
+              "fromKind": "event"
+            },
+            "parameter": "g8a6891413040484da1c132e937802eb2"
+          }
+        ],
+        "conditions": []
+      },
+      {
+        "event": "change",
+        "source": "g8a6891413040484da1c132e937802eb2",
+        "actions": [
+          {
+            "kind": "refresh"
+          }
+        ],
+        "conditions": [
+          {
+            "op": "filled",
+            "left": {
+              "fromKind": "event"
+            },
+            "right": {
+              "text": "",
+              "fromKind": "literal"
+            }
+          }
+        ]
+      }
+    ],
+    "columns": 2,
+    "controls": [
+      {
+        "span": 1,
+        "widget": "chips",
+        "choices": [
+          {
+            "label": "East",
+            "value": "East"
+          },
+          {
+            "label": "West",
+            "value": "West"
+          }
+        ],
+        "parameter": "g8a6891413040484da1c132e937802eb2"
+      }
+    ]
+  },
+  "title": "双表区域查询",
+  "layout": {
+    "kind": "cellGrid",
+    "rows": [
+      {
+        "id": "g65fb9734553c4d88baed47f40609679b",
+        "heightMm": 9
+      },
+      {
+        "id": "g9083a7c6953b47f4a95901c3d315aec1",
+        "heightMm": 9
+      },
+      {
+        "id": "ged77ba9290a14eb4a93ef07785f56b71",
+        "heightMm": 9
+      },
+      {
+        "id": "g6a3efad1862a4ba7aa22eea7279cb928",
+        "heightMm": 9
+      },
+      {
+        "id": "g141f12fe373940b69bd55b9d530e8fd2",
+        "heightMm": 9
+      },
+      {
+        "id": "gd798435e218149bd98f168b9492f4c58",
+        "heightMm": 9
+      },
+      {
+        "id": "g249bd445d1904ed6a2a0dc2de6220533",
+        "heightMm": 9
+      },
+      {
+        "id": "g68b4813b7f8243d4bc897477a56c33f6",
+        "heightMm": 9
+      },
+      {
+        "id": "g99b4a96181ad4e2d8462fa6f5a98db3e",
+        "heightMm": 9
+      },
+      {
+        "id": "g3f402dfcd1eb4cbabb066d52aeedfbe6",
+        "heightMm": 9
+      },
+      {
+        "id": "gc53dd4493f3a4a5b909453a7f8f0f99d",
+        "heightMm": 9
+      },
+      {
+        "id": "gb86059c2ab4448af80ce30e72d6f481a",
+        "heightMm": 9
+      },
+      {
+        "id": "g8823a711bd774495a3e7e649d7dce4ff",
+        "heightMm": 9
+      },
+      {
+        "id": "gb2e0084da43e4eef809706beba9d7104",
+        "heightMm": 9
+      },
+      {
+        "id": "g68fd200324ff43048b00debe8f266869",
+        "heightMm": 9
+      },
+      {
+        "id": "gdf209bde044742c0b17a4d7da2ac2e72",
+        "heightMm": 9
+      }
+    ],
+    "tabs": [
+      {
+        "page": {
+          "fit": "width",
+          "paper": {
+            "kind": "standard",
+            "size": "A4"
+          },
+          "marginMm": {
+            "top": 14,
+            "left": 12,
+            "right": 12,
+            "bottom": 14
+          },
+          "keepGroup": true,
+          "keepTotal": true,
+          "maxDataRows": 0,
+          "orientation": "landscape"
+        },
+        "layout": {
+          "kind": "cellGrid",
+          "rows": [
+            {
+              "id": "r1",
+              "heightMm": 9
+            },
+            {
+              "id": "r2",
+              "heightMm": 9
+            },
+            {
+              "id": "r3",
+              "heightMm": 9
+            },
+            {
+              "id": "r4",
+              "heightMm": 9
+            },
+            {
+              "id": "r5",
+              "heightMm": 9
+            },
+            {
+              "id": "r6",
+              "heightMm": 9
+            },
+            {
+              "id": "r7",
+              "heightMm": 9
+            },
+            {
+              "id": "r8",
+              "heightMm": 9
+            },
+            {
+              "id": "r9",
+              "heightMm": 9
+            },
+            {
+              "id": "r10",
+              "heightMm": 9
+            },
+            {
+              "id": "r11",
+              "heightMm": 9
+            },
+            {
+              "id": "r12",
+              "heightMm": 9
+            },
+            {
+              "id": "r13",
+              "heightMm": 9
+            },
+            {
+              "id": "r14",
+              "heightMm": 9
+            },
+            {
+              "id": "r15",
+              "heightMm": 9
+            },
+            {
+              "id": "r16",
+              "heightMm": 9
+            }
+          ],
+          "cells": [
+            {
+              "id": "g06e808ac7b1c4b91bbae1f4d0953c200",
+              "row": "r1",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "column": "c1",
+              "content": {
+                "kind": "dimension",
+                "field": "e2et_order_remark",
+                "order": "source",
+                "expand": "down"
+              }
+            },
+            {
+              "id": "g189ebc223b4e4b6ab3b8488250d74262",
+              "row": "r1",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "column": "c2",
+              "content": {
+                "kind": "dimension",
+                "field": "e2et_order_amount",
+                "order": "source",
+                "expand": "down"
+              }
+            }
+          ],
+          "sheet": {
+            "name": "Sheet1",
+            "position": 0
+          },
+          "freeze": {
+            "rows": 0,
+            "columns": 0
+          },
+          "merges": [],
+          "columns": [
+            {
+              "id": "c1",
+              "widthMm": 28
+            },
+            {
+              "id": "c2",
+              "widthMm": 28
+            },
+            {
+              "id": "c3",
+              "widthMm": 28
+            },
+            {
+              "id": "c4",
+              "widthMm": 28
+            },
+            {
+              "id": "c5",
+              "widthMm": 28
+            },
+            {
+              "id": "c6",
+              "widthMm": 28
+            },
+            {
+              "id": "c7",
+              "widthMm": 28
+            },
+            {
+              "id": "c8",
+              "widthMm": 28
+            },
+            {
+              "id": "c9",
+              "widthMm": 28
+            },
+            {
+              "id": "c10",
+              "widthMm": 28
+            }
+          ],
+          "dataset": "main",
+          "repeatHeaderRows": 0
+        }
+      }
+    ],
+    "cells": [
+      {
+        "id": "g8f4c82f171704dbc92d324537433bbc6",
+        "row": "g65fb9734553c4d88baed47f40609679b",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "column": "g0641197560534a96ba6ca88b4aae96e3",
+        "content": {
+          "kind": "dimension",
+          "field": "e2et_order_remark",
+          "order": "source",
+          "expand": "down"
+        }
+      },
+      {
+        "id": "g1f3b19ab734946989643c19e26308edc",
+        "row": "g65fb9734553c4d88baed47f40609679b",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "column": "g6f0bb4df3100455bb2e3f77a69b9207d",
+        "content": {
+          "kind": "dimension",
+          "field": "e2et_order_amount",
+          "order": "source",
+          "expand": "down"
+        }
+      }
+    ],
+    "sheet": {
+      "name": "Summary",
+      "position": 1
+    },
+    "freeze": {
+      "rows": 0,
+      "columns": 0
+    },
+    "merges": [],
+    "columns": [
+      {
+        "id": "g0641197560534a96ba6ca88b4aae96e3",
+        "widthMm": 28
+      },
+      {
+        "id": "g6f0bb4df3100455bb2e3f77a69b9207d",
+        "widthMm": 28
+      },
+      {
+        "id": "g5915cbb80ab84a23996a1d826159d62a",
+        "widthMm": 28
+      },
+      {
+        "id": "g8077acab07c5445e9e70f6fc8b10c011",
+        "widthMm": 28
+      },
+      {
+        "id": "g881c2f587b9c4599826b654a86cdaa32",
+        "widthMm": 28
+      },
+      {
+        "id": "gfd0611c1e66f45b4bc7f8ca74a77181f",
+        "widthMm": 28
+      },
+      {
+        "id": "gc2386bd238564a09911570f667ebec67",
+        "widthMm": 28
+      },
+      {
+        "id": "g1bd5f8a1903b4083992e92bb6fa3463d",
+        "widthMm": 28
+      },
+      {
+        "id": "g23bf242cff464bfcb2ec889dfd58d47e",
+        "widthMm": 28
+      },
+      {
+        "id": "g5ea88d3707da4928a3c4284d940ef7f2",
+        "widthMm": 28
+      }
+    ],
+    "dataset": "main",
+    "repeatHeaderRows": 0
+  },
+  "policy": {
+    "locale": "zh-CN",
+    "formats": [
+      "pdf",
+      "html",
+      "xlsx",
+      "json"
+    ],
+    "currency": "CNY",
+    "rounding": "halfUp",
+    "snapshot": "required",
+    "timeZone": "Asia/Shanghai",
+    "divisionByZero": "null"
+  },
+  "styles": [
+    {
+      "id": "title",
+      "bold": true,
+      "fill": "#203D68",
+      "align": "center",
+      "color": "#FFFFFF",
+      "fontPt": 16
+    },
+    {
+      "id": "header",
+      "bold": true,
+      "fill": "#EAF1FF",
+      "align": "center",
+      "color": "#274B7C",
+      "border": "all",
+      "fontPt": 10
+    },
+    {
+      "id": "total",
+      "bold": true,
+      "fill": "#DBEAFE",
+      "color": "#16419A",
+      "border": "top"
+    }
+  ],
+  "$schema": "auraboot://schemas/report/v2.1",
+  "version": "2.1.0",
+  "datasets": [
+    {
+      "id": "main",
+      "grain": [
+        "e2et_order_remark"
+      ],
+      "fields": [
+        {
+          "id": "e2et_order_title",
+          "type": "string",
+          "label": "订单标题",
+          "nullable": true
+        },
+        {
+          "id": "e2et_order_remark",
+          "type": "string",
+          "label": "备注",
+          "nullable": false
+        },
+        {
+          "id": "e2et_order_amount",
+          "type": "decimal",
+          "label": "订单总额",
+          "nullable": true
+        }
+      ],
+      "source": {
+        "kind": "model",
+        "modelCode": "e2et_order"
+      },
+      "filters": [
+        {
+          "field": "e2et_order_title",
+          "value": {
+            "kind": "literal",
+            "value": "panel_sales"
+          },
+          "missing": "reject",
+          "operator": "eq"
+        },
+        {
+          "field": "e2et_order_remark",
+          "value": {
+            "kind": "param",
+            "param": "g8a6891413040484da1c132e937802eb2"
+          },
+          "missing": "omit",
+          "operator": "eq"
+        }
+      ],
+      "orderBy": []
+    }
+  ],
+  "measures": [],
+  "parameters": [
+    {
+      "id": "g8a6891413040484da1c132e937802eb2",
+      "kind": "text",
+      "input": "user",
+      "label": "销售区域",
+      "required": false
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+import { useEffect, useState } from 'react';
+import { request } from '../services/reportDesignerService';
+import { buttonClass, inputClass, useLabel } from './grid/GridSetup';
+import { ReviewPanel } from './ReviewPanel';
+type Entry = {
+  generation: number;
+  revision: number;
+  role: string;
+  title: string;
+  action: 'PUBLISH' | 'ROLLBACK' | 'WITHDRAW';
+  created: string;
+  restoredFrom?: number;
+};
+export function PublicationPanel({ pid, revision }: { pid: string; revision: number }) {
+  const api = '/api/report-publications/' + encodeURIComponent(pid);
+  const [managed, lock] = useState(false);
+  const [entries, set] = useState<Entry[]>();
+  const [busy, wait] = useState(false),
+    [error, fail] = useState(false),
+    [role, grant] = useState('');
+  const t = useLabel();
+  useEffect(() => {
+    let live = true;
+    request<Entry[]>(api)
+      .then((list) => {
+        if (live) {
+          set(list);
+          grant(list[0]?.role ?? '');
+        }
+      })
+      .catch(() => {
+        if (live) fail(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  const head = entries?.[0],
+    active = head && head.action !== 'WITHDRAW';
+  const names = {
+    PUBLISH: t('发布', 'Publish'),
+    ROLLBACK: t('回滚', 'Rollback'),
+    WITHDRAW: t('撤回', 'Withdraw'),
+  };
+  async function change(action: Entry['action'], restore?: number) {
+    if (!entries || busy) return;
+    wait(true);
+    fail(false);
+    try {
+      const item = await request<Entry>(api, {
+        method: 'POST',
+        body: JSON.stringify({
+          action,
+          expected: head?.generation ?? 0,
+          revision,
+          restore,
+          role: role.trim(),
+        }),
+      });
+      set([item, ...entries]);
+      grant(item.role);
+    } catch {
+      fail(true);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <details data-testid="publication" className="rounded-lg border bg-white p-4">
+      <summary className="cursor-pointer font-semibold">
+        {t('发布与授权', 'Publication and access')} ·{' '}
+        {active ? 'v' + head.revision : t('未发布', 'Offline')}
+      </summary>
+      <fieldset disabled={busy || !entries} className="mt-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <label>
+            {t('可读角色编码', 'Reader role code')}{' '}
+            <input className={inputClass} value={role} onChange={(e) => grant(e.target.value)} />
+          </label>
+          <button
+            className={buttonClass}
+            disabled={managed || !role.trim()}
+            onClick={() => change('PUBLISH')}
+          >
+            {t('发布当前版本', 'Publish revision')} v{revision}
+          </button>
+          {active && (
+            <>
+              <a className="text-blue-700 underline" href={'/reports/view/' + pid}>
+                {t('打开阅读器', 'Open reader')}
+              </a>
+              <button className={buttonClass} onClick={() => change('WITHDRAW')}>
+                {t('撤回发布', 'Withdraw release')}
+              </button>
+            </>
+          )}
+        </div>
+        <p className="text-slate-600">
+          {t(
+            '填写角色编码限制阅读范围。输入 * 向本租户所有具备查看权限的成员开放。回滚仅恢复内容，保留当前授权。',
+            'Enter a role code or * for all viewers in this tenant. Rollback keeps current access.',
+          )}
+        </p>
+        {entries?.map((e) => (
+          <div key={e.generation} className="flex flex-wrap items-center gap-4 border-t py-2">
+            <strong>
+              #{e.generation} · {names[e.action]} v{e.revision}
+            </strong>
+            <span>{e.title}</span>
+            <span>{e.role}</span>
+            <time>{new Date(e.created).toLocaleString()}</time>
+            {!managed && active && e !== head && e.action !== 'WITHDRAW' && (
+              <button className={buttonClass} onClick={() => change('ROLLBACK', e.generation)}>
+                {t('恢复发布', 'Restore release')} #{e.generation}
+              </button>
+            )}
+          </div>
+        ))}
+        {entries && (
+          <ReviewPanel
+            pid={pid}
+            role={role}
+            revision={revision}
+            entries={entries}
+            lock={lock}
+            refresh={async () => {
+              const list = await request<Entry[]>(api);
+              set(list);
+              grant(list[0]?.role ?? role);
+            }}
+          />
+        )}
+      </fieldset>
+      {error && (
+        <p role="alert">
+          {t(
+            '请核对角色编码、依赖和版本，刷新后重试。',
+            'Check role, dependencies and revision, then reload.',
+          )}
+        </p>
+      )}
+    </details>
+  );
+}

@@ -37,6 +37,7 @@ export interface SmartFilterFieldConfig {
 }
 
 export interface SmartFilterBarProps {
+  linkageFilters?: FilterConfig[];
   /** Filter field definitions */
   filterFields?: SmartFilterFieldConfig[];
   /** Linkage group this bar emits into (same contract as charts) */
@@ -76,6 +77,7 @@ function isEmpty(v: unknown): boolean {
  * of every linked widget on the dashboard.
  */
 export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
+  linkageFilters,
   filterFields = [],
   linkage,
   onLinkageEmit,
@@ -83,7 +85,28 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
   className,
   style,
 }) => {
-  const [values, setValues] = useState<FieldValues>({});
+  const [local, setValues] = useState<FieldValues>({});
+  const values = useMemo(() => {
+    if (!linkageFilters) return local;
+    const next = { ...local };
+    for (const f of filterFields) {
+      if (f.type === 'date-range') continue;
+      if (f.type === 'multi-select') {
+        const selected = linkageFilters.find(
+          (x) => x.field === f.field && (x.operator === 'in' || x.operator === 'eq'),
+        );
+        next[f.id] = Array.isArray(selected?.value)
+          ? selected.value.map(String)
+          : selected
+            ? [String(selected.value)]
+            : [];
+        continue;
+      }
+      const v = linkageFilters.find((x) => x.field === f.field && x.operator === 'eq');
+      next[f.id] = String(v?.value ?? '');
+    }
+    return next;
+  }, [local, filterFields, linkageFilters]);
 
   const buildFilters = useCallback(
     (current: FieldValues): FilterConfig[] => {
@@ -95,7 +118,8 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
           filters.push({ field: fieldDef.field, operator: 'in', value: v as string[] });
         } else if (fieldDef.type === 'date-range') {
           const range = v as { from?: string; to?: string };
-          if (range.from) filters.push({ field: fieldDef.field, operator: 'gte', value: range.from });
+          if (range.from)
+            filters.push({ field: fieldDef.field, operator: 'gte', value: range.from });
           if (range.to) filters.push({ field: fieldDef.field, operator: 'lte', value: range.to });
         } else {
           filters.push({ field: fieldDef.field, operator: 'eq', value: v as string });
@@ -117,15 +141,12 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
 
   const update = useCallback(
     (id: string, value: string | string[] | { from?: string; to?: string }) => {
-      setValues((prev) => {
-        const next = { ...prev, [id]: value };
-        emit(next);
-        return next;
-      });
+      const next = { ...values, [id]: value };
+      setValues(next);
+      emit(next);
     },
-    [emit],
+    [emit, values],
   );
-
   const reset = useCallback(() => {
     setValues({});
     emit({});
@@ -142,7 +163,10 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
         const lbl = labelOf(f.label, f.id);
         if (f.type === 'select') {
           return (
-            <label key={f.id} className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+            <label
+              key={f.id}
+              className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400"
+            >
               <span>{lbl}</span>
               <select
                 className={inputCls}
@@ -162,7 +186,12 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
         if (f.type === 'multi-select') {
           const selected = Array.isArray(v) ? v : [];
           return (
-            <label key={f.id} className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+            <div
+              role="group"
+              aria-label={lbl}
+              key={f.id}
+              className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400"
+            >
               <span>{lbl}</span>
               <div className="flex flex-wrap gap-1">
                 {(f.options ?? []).map((o) => {
@@ -170,6 +199,7 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
                   return (
                     <button
                       key={o.value}
+                      aria-pressed={active}
                       type="button"
                       onClick={() =>
                         update(
@@ -188,13 +218,16 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
                   );
                 })}
               </div>
-            </label>
+            </div>
           );
         }
         if (f.type === 'date-range') {
           const range = (v as { from?: string; to?: string }) ?? {};
           return (
-            <label key={f.id} className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+            <label
+              key={f.id}
+              className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400"
+            >
               <span>{lbl}</span>
               <span className="flex items-center gap-1">
                 <input
@@ -215,7 +248,10 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
           );
         }
         return (
-          <label key={f.id} className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+          <label
+            key={f.id}
+            className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400"
+          >
             <span>{lbl}</span>
             <input
               type="text"

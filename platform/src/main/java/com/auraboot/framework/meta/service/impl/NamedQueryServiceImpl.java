@@ -808,8 +808,11 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
             sql.append(" WHERE ").append(String.join(" AND ", whereClauses));
         }
 
-        // 9. Add ORDER BY
-        if (request.getOrderConditions() != null) {
+        // The outer rollup orders by its unique grouping keys.
+        if (request.getReportRollup() != null) {
+            if (request.getPublishedOutputFields() == null || !maskedAliases.isEmpty())
+                throw new AccessDeniedException("Report rollup requires unmasked output fields");
+        } else if (request.getOrderConditions() != null) {
             String orderClause = NamedQueryQueryParseUtils.parseOrderConditions(request.getOrderConditions(), fieldMap);
             if (!orderClause.isEmpty()) {
                 sql.append(" ORDER BY ").append(orderClause);
@@ -830,6 +833,11 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
 
         fieldProtection.validateMachineSql(protection, sql.toString());
         sql = new StringBuilder(fieldProtection.rewrite(protection, sql.toString()));
+
+        if (request.getReportRollup() != null) {
+            sql = new StringBuilder(request.getReportRollup().wrap(
+                    sql.toString(), request.getPublishedOutputFields(), maskedAliases));
+        }
 
         // Count total
         // The shared source rewrite already applies tenant and row scopes before counting.
@@ -1082,6 +1090,33 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
      */
     private ExportProjection executeAuthorizedProjection(NamedQuery query, List<NamedQueryField> allFields, String code,
             NamedQueryDataExportRequest request) {
+        return executeAuthorizedProjection(query, allFields, code, request, null);
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public JsonNode streamReport(String code, NamedQueryDataExportRequest request, ReportStream stream) {
+        var definition = readDefinition(code);
+        if (definition == null || stream == null || stream.sink() == null || stream.grain().isEmpty())
+            throw new AccessDeniedException("Missing report source");
+        var query = definition.query();
+        var fields = readFields(definition);
+        String current = com.auraboot.framework.meta.util.NamedQueryDefinitionFingerprint.of(executionDTO(query, fields));
+        if (!current.equals(stream.fingerprint()) || query.isConnectorType() || !query.isExecutable()
+                || !"published".equalsIgnoreCase(query.getStatus())
+                || query.getResourceCode() == null || query.getResourceCode().isBlank()
+                || query.getActionCode() == null || query.getActionCode().isBlank())
+            throw new AccessDeniedException("Report source changed");
+        authorizeDeclaredResource(query);
+        var policy = query.getPolicy() == null ? new NamedQueryPolicy() : query.getPolicy();
+        if (policy.isRateLimitEnabled() && !rateLimiter.tryAcquire(getCurrentTenantId(), code, policy.getRateLimitPerMinute()))
+            throw new com.auraboot.framework.meta.exception.NamedQueryRateLimitException(code, policy.getRateLimitPerMinute());
+        var projection = executeAuthorizedProjection(query,fields,code,request,stream);
+        return NamedQueryExportDefinition.capture(query,fields,projection.scopeClauses(),projection.protection().evidence());
+    }
+
+    private ExportProjection executeAuthorizedProjection(NamedQuery query, List<NamedQueryField> allFields, String code,
+            NamedQueryDataExportRequest request, ReportStream stream) {
         Long tenantId = getCurrentTenantId();
         NamedQueryQueryParseUtils.validatePublicOutputAliases(allFields);
         Map<String, NamedQueryField> fieldMap = allFields.stream()
@@ -1156,7 +1191,16 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
             sql.append(" WHERE ").append(String.join(" AND ", whereClauses));
         }
 
-        if (request.getOrderConditions() != null) {
+        if (stream != null) {
+            if (!protection.protections().isEmpty() || !exportFieldCodes.containsAll(stream.grain()))
+                throw new AccessDeniedException("Report projection is protected or incomplete");
+            for (String key : stream.grain()) {
+                if (!Boolean.TRUE.equals(fieldMap.get(key).getSortable()))
+                    throw new AccessDeniedException("Unsortable report grain");
+            }
+            sql.append(" ORDER BY ").append(stream.grain().stream()
+                    .map(NamedQueryQueryParseUtils::quotedIdentifier).collect(Collectors.joining(", ")));
+        } else if (request.getOrderConditions() != null) {
             String orderClause = NamedQueryQueryParseUtils.parseOrderConditions(request.getOrderConditions(), fieldMap);
             if (!orderClause.isEmpty()) {
                 sql.append(" ORDER BY ").append(orderClause);
@@ -1171,6 +1215,34 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
         NamedQueryPolicy exportPolicy = query.getPolicy() != null ? query.getPolicy() : new NamedQueryPolicy();
         int policyExportMax = exportPolicy.getExportMaxRows() != null ? exportPolicy.getExportMaxRows() : 50000;
         int limit = request.getLimit() != null ? Math.min(request.getLimit(), policyExportMax) : Math.min(10000, policyExportMax);
+        if (stream != null) {
+            if (limit <= 0 || limit > 2000000) throw new MetaServiceException("Invalid report export limit");
+            sql.append(" LIMIT ").append(limit + 1);
+            fieldProtection.validateMachineSql(protection, sql.toString());
+            String scoped = fieldProtection.rewrite(protection, sql.toString());
+            if (stream.partials() != null) {
+                if (!stream.grain().equals(List.of(stream.partials().grain())))
+                    throw new MetaServiceException("Report grain mismatch");
+                scoped = stream.partials().wrap(scoped, exportFieldCodes);
+            }
+            long start = System.nanoTime();
+            int count = 0;
+            try (var cursor = dynamicDataMapper.streamAuthorizedReport(scoped, params)) {
+                for (var row : cursor) {
+                    count += stream.partials() == null ? 1 : ((Number) row.get("nrows")).intValue();
+                    if (count > limit) {
+                        if (stream.partials() != null) throw new NamedQueryPartials.SourceLimit();
+                        throw new MetaServiceException("Report export exceeds the source limit");
+                    }
+                    if (java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) > exportPolicy.getEffectiveTimeoutMs())
+                        throw new MetaServiceException("Report source timeout");
+                    stream.sink().accept(row);
+                }
+            } catch (java.io.IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
+            }
+            return new ExportProjection(allFields,exportFieldCodes,exportScope,protection,List.of());
+        }
         sql.append(" LIMIT ").append(limit);
 
         // Physical source scopes already enforce tenant isolation, including CTE bodies.

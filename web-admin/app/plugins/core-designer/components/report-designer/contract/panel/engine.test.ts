@@ -1,0 +1,284 @@
+import { describe, expect, it } from 'vitest';
+import { restoreQuery, dispatch, initialize, submitValues } from './engine';
+import type { ParameterPanel, PanelRule, Parameter } from '../report';
+const common = { label: '输入', required: false, input: 'user' } as const;
+const parameters: Parameter[] = [
+  { ...common, id: 'area', kind: 'text', default: 'East' },
+  { ...common, id: 'price', kind: 'number' },
+  { ...common, id: 'period', kind: 'dateRange' },
+  { ...common, id: 'first', kind: 'date' },
+  { ...common, id: 'choice', kind: 'select', options: [{ value: 'A', label: '一' }] },
+  { ...common, id: 'fixed', kind: 'text', input: 'route', default: 'private' },
+];
+function config(...rules: PanelRule[]): ParameterPanel {
+  return {
+    columns: 2,
+    controls: [{ parameter: 'price', widget: 'slider', span: 1, hidden: true }],
+    rules,
+  };
+}
+describe('report parameter transactions', () => {
+  it('evaluates conditions in order, cascades changes and coalesces refresh', () => {
+    const panel = config(
+      {
+        event: 'pick',
+        source: 'sales',
+        conditions: [
+          { left: { fromKind: 'event' }, op: 'gt', right: { fromKind: 'literal', text: '0.09' } },
+        ],
+        actions: [
+          {
+            kind: 'set',
+            parameter: 'price',
+            value: { fromKind: 'event', transform: 'multiply', operand: '3' },
+          },
+          { kind: 'refresh' },
+        ],
+      },
+      {
+        event: 'change',
+        source: 'price',
+        conditions: [],
+        actions: [
+          { kind: 'show', parameter: 'price' },
+          { kind: 'disable', parameter: 'area' },
+          { kind: 'refresh' },
+        ],
+      },
+    );
+    const start = initialize(panel, parameters);
+    const state = dispatch(panel, parameters, start, {
+      event: 'pick',
+      source: 'sales',
+      value: '0.1',
+    });
+    expect(state).toMatchObject({
+      refresh: 1,
+      trace: [1, 2],
+      hidden: { price: false },
+      disabled: { area: true },
+      values: { price: '0.3' },
+    });
+    expect(start.hidden.price).toBe(true);
+    expect(
+      dispatch(panel, parameters, start, { event: 'pick', source: 'sales', value: '0.09' }),
+    ).toEqual({ ...start, diagnostics: [{ index: 1, matched: false, actions: 0 }] });
+  });
+  it('stops oscillations and rolls back every preceding action', () => {
+    const panel = config(
+      ...['East', 'West'].map(
+        (v, i): PanelRule => ({
+          event: 'change',
+          source: 'area',
+          conditions: [
+            { left: { fromKind: 'event' }, op: 'eq', right: { fromKind: 'literal', text: v } },
+          ],
+          actions: [
+            { kind: 'show', parameter: 'price' },
+            { kind: 'refresh' },
+            {
+              kind: 'set',
+              parameter: 'area',
+              value: { fromKind: 'literal', text: i ? 'East' : 'West' },
+            },
+          ],
+        }),
+      ),
+    );
+    const start = initialize(panel, parameters);
+    expect(
+      dispatch(panel, parameters, start, { event: 'change', source: 'area', value: 'West' }),
+    ).toEqual({
+      ...start,
+      error: 'CYCLE',
+      diagnostics: [
+        { index: 1, matched: false, actions: 0 },
+        { index: 2, matched: true, actions: 3 },
+        { index: 1, matched: true, actions: 3 },
+        { index: 2, matched: false, actions: 0 },
+      ],
+    });
+  });
+  it('bounds growing cascades without a repeated state', () => {
+    const panel = config({
+      event: 'change',
+      source: 'price',
+      conditions: [],
+      actions: [
+        {
+          kind: 'set',
+          parameter: 'price',
+          value: { fromKind: 'event', transform: 'add', operand: '1' },
+        },
+      ],
+    });
+    expect(
+      dispatch(panel, parameters, initialize(panel, parameters), {
+        event: 'change',
+        source: 'price',
+        value: '1',
+      }).error,
+    ).toBe('CYCLE');
+  });
+  it('maps dashboard events, ignores repeated values and clears optional defaults explicitly', () => {
+    const panel = config(
+      { event: 'change', source: 'area', conditions: [], actions: [{ kind: 'refresh' }] },
+      {
+        event: 'click',
+        label: '清空',
+        conditions: [],
+        actions: [{ kind: 'clear', parameter: 'area' }],
+      },
+    );
+    panel.dashboard = { group: 'sales', field: 'name', pid: 'demo', parameter: 'area' };
+    const next = dispatch(panel, parameters, initialize(panel, parameters), {
+      event: 'dashboard',
+      value: 'West',
+    });
+    expect(next.values).toEqual({ area: 'West' });
+    expect(dispatch(panel, parameters, next, { event: 'dashboard', value: 'West' }).refresh).toBe(
+      1,
+    );
+    expect(
+      submitValues(dispatch(panel, parameters, next, { event: 'click', index: 1 }).values, panel),
+    ).toEqual({ area: null });
+  });
+  it('extracts range boundaries and rejects invalid dates', () => {
+    const panel = config({
+      event: 'change',
+      source: 'period',
+      conditions: [],
+      actions: [
+        {
+          kind: 'set',
+          parameter: 'first',
+          value: { fromKind: 'parameter', parameter: 'period', transform: 'start' },
+        },
+      ],
+    });
+    const start = initialize(panel, parameters);
+    const run = (end: string) =>
+      dispatch(panel, parameters, start, {
+        event: 'change',
+        source: 'period',
+        value: { start: '2024-02-01', end },
+      });
+    expect(run('2024-02-29').values.first).toBe('2024-02-01');
+    expect(run('2024-02-30').error).toBe('TYPE');
+    expect(run('2024-01-30').error).toBe('TYPE');
+  });
+  it('evaluates load, any and reset, keeps route inputs outside the context', () => {
+    const panel = config(
+      {
+        event: 'load',
+        match: 'any',
+        conditions: ['West', 'East'].map((text) => ({
+          left: { fromKind: 'parameter', parameter: 'area' },
+          op: 'eq',
+          right: { fromKind: 'literal', text },
+        })),
+        actions: [{ kind: 'clear', parameter: 'area' }],
+      },
+      {
+        event: 'click',
+        label: '重置',
+        conditions: [],
+        actions: [{ kind: 'reset', parameter: 'area' }],
+      },
+    );
+    const start = initialize(panel, parameters);
+    expect(start.values).toEqual({ area: '' });
+    expect(dispatch(panel, parameters, start, { event: 'click', index: 1 }).values).toEqual({
+      area: 'East',
+    });
+    for (const source of ['choice', 'fixed', 'price', 'missing'])
+      expect(
+        dispatch(panel, parameters, start, { event: 'change', source, value: 'B' }).error,
+      ).toBe('TYPE');
+  });
+});
+
+describe('calendar and fiscal presets', () => {
+  it('computes inclusive periods across leap day and fiscal years', async () => {
+    const { periodRange, periodName } = await import('./period');
+    expect(periodRange('2024-02-20', 'month')).toEqual({ start: '2024-02-01', end: '2024-02-29' });
+    expect(periodRange('2024-01-01', 'fiscalQuarter', 11)).toEqual({
+      start: '2023-11-01',
+      end: '2024-01-31',
+    });
+    expect(periodRange('2025-03-01', 'fiscalYear', 4, -1)).toEqual({
+      start: '2023-04-01',
+      end: '2024-03-31',
+    });
+    expect(periodName({ unit: 'fiscalQuarter', firstMonth: 11 }, '2023-11-01')).toBe('FY2023 Q1');
+    expect(() => periodRange('2023-02-29', 'year')).toThrow();
+  });
+  it('keeps read-only periods fixed through events', () => {
+    const p: Parameter = {
+      ...common,
+      id: 'f',
+      kind: 'dateRange',
+      readOnly: true,
+      period: { unit: 'quarter', anchor: '2026-01-05', firstMonth: 1, offset: -1 },
+    };
+    const state = initialize(config(), [p]);
+    expect(state.values.f).toEqual({ start: '2025-10-01', end: '2025-12-31' });
+    expect(dispatch(config(), [p], state, { event: 'change', source: 'f', value: '' }).error).toBe(
+      'READ_ONLY',
+    );
+  });
+});
+
+it('restores only writable inputs and rolls back invalid personal values', () => {
+  const panel = config(),
+    state = initialize(panel, parameters);
+  const applied = restoreQuery(panel, parameters, state, {
+    area: 'West',
+    fixed: 'ignored',
+    price: '10',
+  });
+  expect(applied.values).toEqual({ area: 'West' });
+  expect(applied.refresh).toBe(1);
+  const rejected = restoreQuery(panel, parameters, applied, {
+    area: 'East',
+    choice: 'not-a-choice',
+  });
+  expect(rejected.values).toEqual(applied.values);
+  expect(rejected.error).toBe('TYPE');
+});
+it('clears the dependent chain when a multiselect parent changes and preserves explicit empty sets', () => {
+  const params: Parameter[] = Array.from({ length: 5 }, (_, i) => ({
+    ...common,
+    kind: 'text',
+    id: 'p' + i,
+    multiple: i === 0,
+  }));
+  const panel = config();
+  panel.controls = params.map((p, i) => ({
+    parameter: p.id,
+    widget: 'lookup',
+    span: 1,
+    lookup: {
+      dataset: 'main',
+      labelField: 'name',
+      valueField: 'id',
+      ...(i ? { dependsOn: 'p' + (i - 1), filterField: 'parent' } : {}),
+    },
+  }));
+  const loaded = restoreQuery(panel, params, initialize(panel, params), {
+    p0: ['a', 'b'],
+    p1: 'c',
+    p2: 'd',
+    p3: 'e',
+    p4: 'f',
+  });
+  expect(loaded.values.p4).toBe('f');
+  const refresh = dispatch(panel, params, loaded, { event: 'change', source: 'p0', value: [] });
+  expect(submitValues(refresh.values, panel)).toEqual({
+    p0: [],
+    p1: null,
+    p2: null,
+    p3: null,
+    p4: null,
+  });
+});

@@ -1,0 +1,931 @@
+{
+  "page": {
+    "fit": "width",
+    "paper": {
+      "kind": "standard",
+      "size": "A4"
+    },
+    "marginMm": {
+      "top": 19.1,
+      "left": 17.8,
+      "right": 17.8,
+      "bottom": 19.1
+    },
+    "keepGroup": true,
+    "keepTotal": true,
+    "maxDataRows": 0,
+    "orientation": "portrait"
+  },
+  "bands": {
+    "footer": {
+      "items": [
+        {
+          "kind": "token",
+          "align": "right",
+          "token": "pageNumber"
+        }
+      ],
+      "heightMm": 8
+    }
+  },
+  "title": "跨表动态销售看板",
+  "layout": {
+    "kind": "cellGrid",
+    "rows": [
+      {
+        "id": "gb12d16ee618d4f619dfd3cf8c90b8dcf",
+        "heightMm": 8.47
+      },
+      {
+        "id": "g92d7c1e488084a48adae21b76c2ce7fb",
+        "heightMm": 8.47
+      },
+      {
+        "id": "g40aa3017b7ec488a84ab1866b9b54b30",
+        "heightMm": 8.47
+      },
+      {
+        "id": "g44e5393db3c4442ca12636b63387eeeb",
+        "heightMm": 8.47
+      },
+      {
+        "id": "g3018796d7f8c4eaaaa5d8cd8787610c3",
+        "heightMm": 8.47
+      },
+      {
+        "id": "g08636e5aaebc4c5bac24a4fe250215b0",
+        "heightMm": 8.47
+      },
+      {
+        "id": "gf631cf99ef95495584cc5fbe360e0345",
+        "heightMm": 8.47
+      },
+      {
+        "id": "g29e7df756f8749879c528144c50de205",
+        "heightMm": 8.47
+      }
+    ],
+    "tabs": [
+      {
+        "page": {
+          "fit": "width",
+          "paper": {
+            "kind": "standard",
+            "size": "A4"
+          },
+          "marginMm": {
+            "top": 19.1,
+            "left": 17.8,
+            "right": 17.8,
+            "bottom": 19.1
+          },
+          "keepGroup": true,
+          "keepTotal": true,
+          "maxDataRows": 0,
+          "orientation": "portrait"
+        },
+        "layout": {
+          "kind": "cellGrid",
+          "rows": [
+            {
+              "id": "g7f6d55df6b504d28a4166dce4b6a4532",
+              "heightMm": 8.47
+            },
+            {
+              "id": "g33dfb549b63d40398d137f0602febfbc",
+              "heightMm": 8.47
+            },
+            {
+              "id": "g7b4941b66cf44b599ec6dd35748e4e20",
+              "heightMm": 8.47
+            },
+            {
+              "id": "g151f84124ad54e8f96f0f584834d4092",
+              "heightMm": 8.47
+            },
+            {
+              "id": "gda9dbfdc74b6452aae93863510e42bb8",
+              "heightMm": 8.47
+            },
+            {
+              "id": "g73c63212ebb54a6899f819ee8c8ec847",
+              "heightMm": 8.47
+            }
+          ],
+          "cells": [
+            {
+              "id": "g6c00355eac694c5f91c6fa68dddedc4e",
+              "row": "g7f6d55df6b504d28a4166dce4b6a4532",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "g274a0a96f4444d2d9d6ce9818161cb5d",
+              "column": "gccf821ce6db341d49c1b8081b4f2e750",
+              "content": {
+                "kind": "text",
+                "text": "区域"
+              }
+            },
+            {
+              "id": "g653efdb3be31483a82b290ee068f4672",
+              "row": "g7f6d55df6b504d28a4166dce4b6a4532",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "g274a0a96f4444d2d9d6ce9818161cb5d",
+              "column": "g7d2e9bbd2ec74dd087cc059001a6582f",
+              "content": {
+                "kind": "text",
+                "text": "销售额"
+              }
+            },
+            {
+              "id": "gd74a00032bda4a50807b718148eb3107",
+              "row": "g33dfb549b63d40398d137f0602febfbc",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "gccf821ce6db341d49c1b8081b4f2e750",
+              "content": {
+                "kind": "text",
+                "text": "华东"
+              }
+            },
+            {
+              "id": "ge20f3fff97744757974f16fc1adcb4f8",
+              "row": "g33dfb549b63d40398d137f0602febfbc",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "g7d2e9bbd2ec74dd087cc059001a6582f",
+              "content": {
+                "kind": "number",
+                "value": "325"
+              }
+            },
+            {
+              "id": "g3ec1a6ccc1f041a188f9ca8df93cf65b",
+              "row": "g7b4941b66cf44b599ec6dd35748e4e20",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "gccf821ce6db341d49c1b8081b4f2e750",
+              "content": {
+                "kind": "text",
+                "text": "华南"
+              }
+            },
+            {
+              "id": "gbefc98f7b7aa4e00952e93afa80c93b5",
+              "row": "g7b4941b66cf44b599ec6dd35748e4e20",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "g7d2e9bbd2ec74dd087cc059001a6582f",
+              "content": {
+                "kind": "number",
+                "value": "180"
+              }
+            },
+            {
+              "id": "gdd799289d3c342518e33334080cdb1d0",
+              "row": "g151f84124ad54e8f96f0f584834d4092",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "gccf821ce6db341d49c1b8081b4f2e750",
+              "content": {
+                "kind": "text",
+                "text": "华东"
+              }
+            },
+            {
+              "id": "g0059d7645a7741d7bd8aa76cc75c2a60",
+              "row": "g151f84124ad54e8f96f0f584834d4092",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "g7d2e9bbd2ec74dd087cc059001a6582f",
+              "content": {
+                "kind": "number",
+                "value": "260"
+              }
+            },
+            {
+              "id": "g514bf581c97842768a0f393e32560b42",
+              "row": "gda9dbfdc74b6452aae93863510e42bb8",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "gccf821ce6db341d49c1b8081b4f2e750",
+              "content": {
+                "kind": "text",
+                "text": "华北"
+              }
+            },
+            {
+              "id": "g56948f3a5a2849cfa480dac984953b73",
+              "row": "gda9dbfdc74b6452aae93863510e42bb8",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "g7d2e9bbd2ec74dd087cc059001a6582f",
+              "content": {
+                "kind": "number",
+                "value": "410"
+              }
+            },
+            {
+              "id": "g21bb7034da674979b0fdaead1ded9ba3",
+              "row": "g73c63212ebb54a6899f819ee8c8ec847",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "gccf821ce6db341d49c1b8081b4f2e750",
+              "content": {
+                "kind": "text",
+                "text": "华西"
+              }
+            },
+            {
+              "id": "gec061ff91b1247e09f2df736921ee38f",
+              "row": "g73c63212ebb54a6899f819ee8c8ec847",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "g7d2e9bbd2ec74dd087cc059001a6582f",
+              "content": {
+                "kind": "number",
+                "value": "130"
+              }
+            }
+          ],
+          "sheet": {
+            "name": "销售明细",
+            "position": 1
+          },
+          "freeze": {
+            "rows": 1,
+            "columns": 0
+          },
+          "merges": [],
+          "columns": [
+            {
+              "id": "gccf821ce6db341d49c1b8081b4f2e750",
+              "widthMm": 38.36
+            },
+            {
+              "id": "g7d2e9bbd2ec74dd087cc059001a6582f",
+              "widthMm": 38.36
+            }
+          ],
+          "dataset": "main",
+          "repeatHeaderRows": 0
+        }
+      },
+      {
+        "page": {
+          "fit": "width",
+          "paper": {
+            "kind": "standard",
+            "size": "A4"
+          },
+          "marginMm": {
+            "top": 19.1,
+            "left": 17.8,
+            "right": 17.8,
+            "bottom": 19.1
+          },
+          "keepGroup": true,
+          "keepTotal": true,
+          "maxDataRows": 0,
+          "orientation": "portrait"
+        },
+        "layout": {
+          "kind": "cellGrid",
+          "rows": [
+            {
+              "id": "gc1fbf9c60751412092e66c9099d8aaba",
+              "heightMm": 8.47
+            },
+            {
+              "id": "gd54ed267d61845c0a37521f2f483080b",
+              "heightMm": 8.47
+            },
+            {
+              "id": "g7cb95b365c724310a1179a335ce37a24",
+              "heightMm": 8.47
+            },
+            {
+              "id": "g1d00ad3890fc4f4caaee20679397af7e",
+              "heightMm": 8.47
+            },
+            {
+              "id": "gf3da828846704d5c9d191f88839d0a78",
+              "heightMm": 8.47
+            },
+            {
+              "id": "g5386714afce242b9936ef9818f66a1f5",
+              "heightMm": 8.47
+            },
+            {
+              "id": "g3c80dd71213a4907b2bcc41b11e690d2",
+              "heightMm": 8.47
+            },
+            {
+              "id": "gb94d14c15b3b44d39874691372b10bca",
+              "heightMm": 8.47
+            }
+          ],
+          "cells": [
+            {
+              "id": "gf2926e1b3dc04c3bae6a7cd5b1baee2e",
+              "row": "gc1fbf9c60751412092e66c9099d8aaba",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "g274a0a96f4444d2d9d6ce9818161cb5d",
+              "column": "gbdc90b24c4094e03bdf1bd424f589622",
+              "content": {
+                "kind": "text",
+                "text": "达标区域"
+              }
+            },
+            {
+              "id": "gc4f41e39a8e7409ba562b945c596ab49",
+              "row": "gc1fbf9c60751412092e66c9099d8aaba",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "g274a0a96f4444d2d9d6ce9818161cb5d",
+              "column": "g56ffbcbe7ed04526a1ca79076d8e7cb0",
+              "content": {
+                "kind": "text",
+                "text": "首位金额"
+              }
+            },
+            {
+              "id": "g5356949ca3314d238f291116ba4711d2",
+              "row": "gd54ed267d61845c0a37521f2f483080b",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+              "column": "gbdc90b24c4094e03bdf1bd424f589622",
+              "content": {
+                "expr": {
+                  "op": "unique",
+                  "kind": "array",
+                  "once": false,
+                  "input": {
+                    "op": "filter",
+                    "kind": "array",
+                    "input": {
+                      "end": {
+                        "cell": "g21bb7034da674979b0fdaead1ded9ba3",
+                        "kind": "cell",
+                        "rowMode": "relative",
+                        "columnMode": "relative"
+                      },
+                      "kind": "range",
+                      "start": {
+                        "cell": "gd74a00032bda4a50807b718148eb3107",
+                        "kind": "cell",
+                        "rowMode": "relative",
+                        "columnMode": "relative"
+                      }
+                    },
+                    "compare": "ge",
+                    "include": {
+                      "end": {
+                        "cell": "gec061ff91b1247e09f2df736921ee38f",
+                        "kind": "cell",
+                        "rowMode": "relative",
+                        "columnMode": "relative"
+                      },
+                      "kind": "range",
+                      "start": {
+                        "cell": "ge20f3fff97744757974f16fc1adcb4f8",
+                        "kind": "cell",
+                        "rowMode": "relative",
+                        "columnMode": "relative"
+                      }
+                    },
+                    "criterion": {
+                      "cell": "g1ffb84bca70d4938afecc276539be0d7",
+                      "kind": "cell",
+                      "rowMode": "relative",
+                      "columnMode": "relative"
+                    }
+                  },
+                  "byColumn": false
+                },
+                "kind": "formula"
+              }
+            },
+            {
+              "id": "g38f7846534384a38970a4b8d6a33e635",
+              "row": "gd54ed267d61845c0a37521f2f483080b",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "g102ac0ea5cd349c9b46d6a19c37a6fb0",
+              "column": "g56ffbcbe7ed04526a1ca79076d8e7cb0",
+              "format": {
+                "kind": "number",
+                "scale": 2,
+                "grouping": true
+              },
+              "content": {
+                "expr": {
+                  "op": "index",
+                  "args": [
+                    {
+                      "cell": "gfb6bc417c8104c62ae7eb671776beecc",
+                      "kind": "cell",
+                      "spill": true,
+                      "rowMode": "relative",
+                      "columnMode": "relative"
+                    },
+                    {
+                      "kind": "number",
+                      "value": "1"
+                    },
+                    {
+                      "kind": "number",
+                      "value": "2"
+                    }
+                  ],
+                  "kind": "lookup"
+                },
+                "kind": "formula"
+              }
+            },
+            {
+              "id": "g55e572bf4b804e358951d4f885f085a6",
+              "row": "gb94d14c15b3b44d39874691372b10bca",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "style": "g274a0a96f4444d2d9d6ce9818161cb5d",
+              "column": "gd8e359e8ea1742f18adcc282d2db2f36",
+              "content": {
+                "kind": "text",
+                "text": "经营分析"
+              }
+            }
+          ],
+          "sheet": {
+            "name": "区域分析",
+            "position": 2
+          },
+          "freeze": {
+            "rows": 1,
+            "columns": 0
+          },
+          "merges": [],
+          "columns": [
+            {
+              "id": "gbdc90b24c4094e03bdf1bd424f589622",
+              "widthMm": 38.36
+            },
+            {
+              "id": "g56ffbcbe7ed04526a1ca79076d8e7cb0",
+              "widthMm": 38.36
+            },
+            {
+              "id": "g9c880e6d742042428dc747c5ec155ee9",
+              "widthMm": 18.52
+            },
+            {
+              "id": "gd8e359e8ea1742f18adcc282d2db2f36",
+              "widthMm": 18.52
+            }
+          ],
+          "dataset": "main",
+          "repeatHeaderRows": 0
+        }
+      }
+    ],
+    "cells": [
+      {
+        "id": "g1bfdc67697b64f1cb7e6d822ae4aed97",
+        "row": "gb12d16ee618d4f619dfd3cf8c90b8dcf",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "style": "g274a0a96f4444d2d9d6ce9818161cb5d",
+        "column": "gbe3a65e838fb48bbb41e6d85bb0e5597",
+        "content": {
+          "kind": "text",
+          "text": "区域"
+        }
+      },
+      {
+        "id": "g81f4afb6f4d240b0aa94f54fe6028255",
+        "row": "gb12d16ee618d4f619dfd3cf8c90b8dcf",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "style": "g274a0a96f4444d2d9d6ce9818161cb5d",
+        "column": "ga3881a370fb44f87a4ec38fd4744ba0f",
+        "content": {
+          "kind": "text",
+          "text": "达标销售额"
+        }
+      },
+      {
+        "id": "g812d080ef0884b74a8f5ecf3686f3721",
+        "row": "gb12d16ee618d4f619dfd3cf8c90b8dcf",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "style": "g274a0a96f4444d2d9d6ce9818161cb5d",
+        "column": "g36ec1852cd7d4bc187cf68d0061050fb",
+        "content": {
+          "kind": "text",
+          "text": "门槛"
+        }
+      },
+      {
+        "id": "g270ae02b5a664451932e96ab224998e3",
+        "row": "gb12d16ee618d4f619dfd3cf8c90b8dcf",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "style": "g274a0a96f4444d2d9d6ce9818161cb5d",
+        "column": "g6553a47477864398bad93ecec1384f31",
+        "content": {
+          "kind": "text",
+          "text": "达标合计"
+        }
+      },
+      {
+        "id": "gfb6bc417c8104c62ae7eb671776beecc",
+        "row": "g92d7c1e488084a48adae21b76c2ce7fb",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "style": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+        "column": "gbe3a65e838fb48bbb41e6d85bb0e5597",
+        "content": {
+          "expr": {
+            "op": "sort",
+            "kind": "array",
+            "index": 2,
+            "input": {
+              "op": "filter",
+              "kind": "array",
+              "input": {
+                "end": {
+                  "cell": "gec061ff91b1247e09f2df736921ee38f",
+                  "kind": "cell",
+                  "rowMode": "relative",
+                  "columnMode": "relative"
+                },
+                "kind": "range",
+                "start": {
+                  "cell": "gd74a00032bda4a50807b718148eb3107",
+                  "kind": "cell",
+                  "rowMode": "relative",
+                  "columnMode": "relative"
+                }
+              },
+              "compare": "ge",
+              "include": {
+                "end": {
+                  "cell": "gec061ff91b1247e09f2df736921ee38f",
+                  "kind": "cell",
+                  "rowMode": "relative",
+                  "columnMode": "relative"
+                },
+                "kind": "range",
+                "start": {
+                  "cell": "ge20f3fff97744757974f16fc1adcb4f8",
+                  "kind": "cell",
+                  "rowMode": "relative",
+                  "columnMode": "relative"
+                }
+              },
+              "criterion": {
+                "cell": "g1ffb84bca70d4938afecc276539be0d7",
+                "kind": "cell",
+                "rowMode": "relative",
+                "columnMode": "relative"
+              }
+            },
+            "order": -1,
+            "byColumn": false
+          },
+          "kind": "formula"
+        }
+      },
+      {
+        "id": "g1ffb84bca70d4938afecc276539be0d7",
+        "row": "g92d7c1e488084a48adae21b76c2ce7fb",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "style": "g102ac0ea5cd349c9b46d6a19c37a6fb0",
+        "column": "g36ec1852cd7d4bc187cf68d0061050fb",
+        "format": {
+          "kind": "number",
+          "scale": 2,
+          "grouping": true
+        },
+        "content": {
+          "kind": "number",
+          "value": "200"
+        }
+      },
+      {
+        "id": "g71ebd1da26b14bd0ac90e7a00a0816ef",
+        "row": "g92d7c1e488084a48adae21b76c2ce7fb",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "style": "g102ac0ea5cd349c9b46d6a19c37a6fb0",
+        "column": "g6553a47477864398bad93ecec1384f31",
+        "format": {
+          "kind": "number",
+          "scale": 2,
+          "grouping": true
+        },
+        "content": {
+          "expr": {
+            "op": "sum",
+            "kind": "reduce",
+            "over": {
+              "cell": "gfb6bc417c8104c62ae7eb671776beecc",
+              "kind": "cell",
+              "spill": true,
+              "rowMode": "relative",
+              "columnMode": "relative"
+            }
+          },
+          "kind": "formula"
+        }
+      },
+      {
+        "id": "g759c8b74e84d42db8f1967eae7e8f636",
+        "row": "g29e7df756f8749879c528144c50de205",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "style": "g274a0a96f4444d2d9d6ce9818161cb5d",
+        "column": "g6553a47477864398bad93ecec1384f31",
+        "content": {
+          "kind": "text",
+          "text": "经营分析"
+        }
+      }
+    ],
+    "sheet": {
+      "name": "经营看板",
+      "position": 0
+    },
+    "freeze": {
+      "rows": 1,
+      "columns": 0
+    },
+    "merges": [],
+    "columns": [
+      {
+        "id": "gbe3a65e838fb48bbb41e6d85bb0e5597",
+        "widthMm": 38.36
+      },
+      {
+        "id": "ga3881a370fb44f87a4ec38fd4744ba0f",
+        "widthMm": 38.36
+      },
+      {
+        "id": "g36ec1852cd7d4bc187cf68d0061050fb",
+        "widthMm": 38.36
+      },
+      {
+        "id": "g6553a47477864398bad93ecec1384f31",
+        "widthMm": 38.36
+      }
+    ],
+    "dataset": "main",
+    "repeatHeaderRows": 0
+  },
+  "policy": {
+    "locale": "zh-CN",
+    "formats": [
+      "pdf",
+      "html",
+      "xlsx",
+      "json"
+    ],
+    "currency": "CNY",
+    "rounding": "halfUp",
+    "snapshot": "required",
+    "timeZone": "Asia/Shanghai",
+    "divisionByZero": "null"
+  },
+  "styles": [
+    {
+      "id": "ga90e2cb9335f4bf4b8e9b4f07c9a8dcd",
+      "fontPt": 11
+    },
+    {
+      "id": "g274a0a96f4444d2d9d6ce9818161cb5d",
+      "bold": true,
+      "fill": "#163960",
+      "align": "center",
+      "color": "#FFFFFF",
+      "fontPt": 11
+    },
+    {
+      "id": "g102ac0ea5cd349c9b46d6a19c37a6fb0",
+      "bold": true,
+      "fill": "#D6F2ED",
+      "color": "#096956",
+      "fontPt": 11
+    }
+  ],
+  "$schema": "auraboot://schemas/report/v2.1",
+  "version": "2.1.0",
+  "datasets": [
+    {
+      "id": "main",
+      "grain": [
+        "e2et_order_remark"
+      ],
+      "fields": [
+        {
+          "id": "e2et_order_title",
+          "type": "string",
+          "label": "订单标题",
+          "nullable": true
+        },
+        {
+          "id": "e2et_order_remark",
+          "type": "string",
+          "label": "备注",
+          "nullable": false
+        },
+        {
+          "id": "e2et_order_amount",
+          "type": "decimal",
+          "label": "订单总额",
+          "nullable": true
+        }
+      ],
+      "source": {
+        "kind": "model",
+        "modelCode": "e2et_order"
+      },
+      "filters": [
+        {
+          "field": "e2et_order_title",
+          "value": {
+            "kind": "literal",
+            "value": "array_sales"
+          },
+          "missing": "reject",
+          "operator": "eq"
+        }
+      ],
+      "orderBy": []
+    }
+  ],
+  "measures": [],
+  "parameters": []
+}

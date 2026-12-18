@@ -222,6 +222,13 @@ public interface DynamicDataMapper {
     @InterceptorIgnore(tenantLine = "true")
     List<Map<String, Object>> selectByQueryWithoutTenant(@Param("sql") String sql, @Param("params") Map<String, Object> params);
 
+    /** Stream an already tenant- and permission-scoped projection inside the caller transaction. */
+    @SelectProvider(type = DynamicSqlProvider.class, method = "selectByQuery")
+    @InterceptorIgnore(tenantLine = "true")
+    @Options(fetchSize = 1024, useCache = false, resultSetType = org.apache.ibatis.mapping.ResultSetType.FORWARD_ONLY)
+    org.apache.ibatis.cursor.Cursor<Map<String,Object>> streamAuthorizedReport(
+            @Param("sql") String sql, @Param("params") Map<String, Object> params);
+
     /**
      * Count query bypassing tenant interceptor.
      * Same security model as selectByQueryWithoutTenant — tenant isolation must be in the SQL.

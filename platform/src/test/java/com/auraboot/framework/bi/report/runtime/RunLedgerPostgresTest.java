@@ -1,0 +1,451 @@
+package com.auraboot.framework.bi.report.runtime;
+
+import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.auraboot.framework.application.tenant.MetaContext;
+
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+
+@EnabledIfEnvironmentVariable(
+        named = "REPORT_RUNTIME_TEST_URL",
+        matches = "jdbc:postgresql://localhost:[0-9]+/rpt_[a-z0-9_]+")
+class RunLedgerPostgresTest {
+    private final String schema = "rt_" + UUID.randomUUID().toString().replace("-", "");
+    private final String url = System.getenv("REPORT_RUNTIME_TEST_URL");
+    private final UUID id = UUID.randomUUID();
+    private final Ticket key = new Ticket(1, id);
+    private JdbcTemplate db, admin;
+    private RuntimeWorker first, second;
+
+    @BeforeEach
+    void prepare() throws Exception {
+        admin = new JdbcTemplate(new DriverManagerDataSource(url));
+        admin.execute("create schema " + schema);
+        var ds = new DriverManagerDataSource(url + "?currentSchema=" + schema);
+        db = new JdbcTemplate(ds);
+        try (var input =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261217130000__report_runtime.sql")) {
+            db.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        try (var input =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261218141000__report_calendar.sql")) {
+            db.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        try (var input =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261218143000__report_delivery.sql")) {
+            db.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        try (var input =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261218145000__report_reuse.sql")) {
+            db.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        try (var sql =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261218162000__report_schedule_dependencies.sql")) {
+            db.execute(new String(sql.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        db.update(
+                "insert into"
+                    + " ab_report_run(tenant_id,member_id,user_id,env_id,id,report_pid,revision,request_key,fingerprint,scope_hash,request_body,expires_at)"
+                    + " values(1,1,1,0,?,'test',1,'k','f','s','e',now()+interval '1 day')",
+                id);
+        db.update(
+                "insert into ab_report_job(tenant_id,id,run_id,format,request_key)"
+                        + " values(1,?,?,'pdf','base')",
+                id,
+                id);
+        first =
+                new RuntimeWorker(
+                        db,
+                        new TransactionTemplate(new DataSourceTransactionManager(ds)),
+                        null,
+                        null,
+                        null,
+                        null);
+        second =
+                new RuntimeWorker(
+                        db,
+                        new TransactionTemplate(new DataSourceTransactionManager(ds)),
+                        null,
+                        null,
+                        null,
+                        null);
+    }
+
+    @AfterEach
+    void cleanup() {
+        if (first != null) first.close();
+        if (second != null) second.close();
+        if (admin != null) admin.execute("drop schema if exists " + schema + " cascade");
+    }
+
+    @Test
+    void concurrentClaimsAndRecoveryFenceLatePublish() throws Exception {
+        var gate = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a =
+                    pool.submit(
+                            () -> {
+                                gate.await();
+                                return first.claim(key);
+                            });
+            var b =
+                    pool.submit(
+                            () -> {
+                                gate.await();
+                                return second.claim(key);
+                            });
+            var left = a.get(10, TimeUnit.SECONDS);
+            var right = b.get(10, TimeUnit.SECONDS);
+            assertTrue((left == null) ^ (right == null));
+            var old = left == null ? right : left;
+            assertEquals(1, old.fence());
+            assertNull(second.claim(new Ticket(2, id)));
+            db.update("update ab_report_job set lease_until=now()-interval '1 second'");
+            assertThrows(Problem.class, () -> first.publish(old, "late", "late", 1L));
+            var replacement = (left == null ? first : second).claim(key);
+            assertEquals(2, replacement.fence());
+            assertThrows(Problem.class, () -> first.publish(old, "late", "late", 1L));
+            second.publish(replacement, "sealed", "valid", 6L);
+            assertThrows(
+                    Problem.class, () -> second.publish(replacement, "duplicate", "duplicate", 1L));
+            assertEquals(
+                    "sealed",
+                    db.queryForObject("select artifact from ab_report_job", String.class));
+            assertEquals(
+                    List.of("LEASE_LOST", "SUCCEEDED"),
+                    db.queryForList(
+                            "select outcome from ab_report_attempt order by fence", String.class));
+        }
+    }
+
+    @Test
+    void cancelledAttemptCannotDeliver() {
+        var attempt = first.claim(key);
+        db.update("update ab_report_job set state='CANCELLED',finished_at=now()");
+        assertThrows(Problem.class, () -> first.publish(attempt, "late", "late", 1L));
+        assertNull(second.claim(key));
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "select count(*) from ab_report_job where artifact is not null or"
+                                + " delivered_at is not null",
+                        Integer.class));
+    }
+
+    @Test
+    void expiryBetweenRenderingAndCommitBlocksPublication() {
+        var attempt = first.claim(key);
+        db.update("update ab_report_run set expires_at=clock_timestamp()-interval '1 second'");
+        assertEquals(
+                410,
+                assertThrows(Problem.class, () -> first.publish(attempt, "late", "late", 1L))
+                        .status);
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "select count(*) from ab_report_job where artifact is not null",
+                        Integer.class));
+    }
+
+    @Test
+    void cancellationAfterSealingRemovesTheUnpublishedCheckpoint() {
+        var attempt = first.claim(key);
+        db.update(
+                "update ab_report_run set"
+                        + " checkpoint='staged',digest='unpublished',pages=2,sealed_at=now()");
+        var ledger = new RunLedger(db, null);
+        var actor =
+                new com.auraboot.framework.application.tenant.MetaContext.Snapshot(
+                        1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        com.auraboot.framework.application.tenant.MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    var tx =
+                            new TransactionTemplate(
+                                    new DataSourceTransactionManager(db.getDataSource()));
+                    tx.executeWithoutResult(
+                            s ->
+                                    assertEquals(
+                                            "CANCELLED",
+                                            ledger.cancel(id, attempt.fence()).state()));
+                    assertNull(ledger.status(id).digest());
+                });
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "select count(*) from ab_report_run where checkpoint is not null",
+                        Integer.class));
+    }
+
+    @Test
+    void replayOfAcknowledgedOccurrenceMovesCursorWithoutNewJob() {
+        var crypto = new com.auraboot.framework.common.crypto.FieldEncryptionService();
+        byte[] k = new byte[32];
+        new java.security.SecureRandom().nextBytes(k);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                crypto, "base64Key", Base64.getEncoder().encodeToString(k));
+        crypto.init();
+        var sec =
+                new RunSecurity(
+                        db, null, crypto, new com.fasterxml.jackson.databind.ObjectMapper());
+        var ledger = new RunLedger(db, sec);
+        var actor =
+                new com.auraboot.framework.application.tenant.MetaContext.Snapshot(
+                        1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        var input =
+                new Envelope(
+                        actor,
+                        new Command("test", 1, Map.of(), null, null),
+                        "pdf",
+                        Map.of(),
+                        "stamp");
+        var body = sec.protect(1, id, "schedule", sec.encode(input));
+        db.update(
+                "insert into"
+                    + " ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at)"
+                    + " values(1,1,1,0,?,'test','k','f',1,'s',?,'pdf','UTC','0 0 8 * *"
+                    + " *',now()-interval '1 day')",
+                id,
+                body);
+        db.update(
+                "update ab_report_job set subscription_id=?,scheduled_at=(select next_at from"
+                    + " ab_report_subscription),state='SUCCEEDED',finished_at=now(),delivered_at=now()",
+                id);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        tx.executeWithoutResult(s -> assertTrue(ledger.tick()));
+        assertFalse(ledger.tick());
+        assertEquals(1, db.queryForObject("select count(*) from ab_report_job", Integer.class));
+        assertTrue(
+                db.queryForObject(
+                        "select next_at>now() from ab_report_subscription", Boolean.class));
+    }
+
+    @Test
+    void blocksFailuresAndRejectsWrongBusinessDayEvenWhenCurrentDeliveryExists() {
+        UUID parent = UUID.randomUUID();
+        db.update(
+                "insert into"
+                    + " ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at)"
+                    + " values(1,1,1,0,?,'test','parent','f',1,'s','stub','pdf','America/New_York','0"
+                    + " 0 8 * * *',now())",
+                parent);
+        db.update(
+                "insert into"
+                    + " ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,upstream_ids)"
+                    + " values(1,1,1,0,?,'test','child','f',1,'s','stub','pdf','America/New_York','0"
+                    + " 0 8 * * *','2026-03-08 10:00:00+00',ARRAY[?]::uuid[])",
+                id,
+                parent);
+        var query = "select " + RunLedger.READY + " from ab_report_subscription s where id=?";
+        db.update(
+                "update ab_report_job set"
+                    + " subscription_id=?,state='SUCCEEDED',scheduled_at='2026-03-09"
+                    + " 04:00:00+00',delivered_at=now(),finished_at=now()",
+                parent);
+        assertFalse(db.queryForObject(query, Boolean.class, id));
+        db.update("update ab_report_job set scheduled_at='2026-03-09 03:58:00+00'");
+        assertTrue(db.queryForObject(query, Boolean.class, id));
+        db.update(
+                "insert into"
+                    + " ab_report_job(tenant_id,id,run_id,format,request_key,subscription_id,scheduled_at,state,finished_at)"
+                    + " values(1,?,?,'pdf','failure',?,'2026-03-09 03:59:00+00','FAILED',now())",
+                UUID.randomUUID(),
+                id,
+                parent);
+        assertFalse(db.queryForObject(query, Boolean.class, id));
+        db.update(
+                "update ab_report_job set state='SUCCEEDED',delivered_at=now() where"
+                    + " request_key='failure'");
+        assertTrue(db.queryForObject(query, Boolean.class, id));
+        db.update("update ab_report_run set revoked=true");
+        assertFalse(db.queryForObject(query, Boolean.class, id));
+        assertThrows(Problem.class, () -> RunLedger.dependencies(List.of(id, id)));
+        assertThrows(
+                Problem.class, () -> RunLedger.dependencies(java.util.Collections.nCopies(9, id)));
+    }
+
+    @Test
+    void directorySegmentsAreBoundedAndUnambiguous() {
+        assertTrue(ReportPortal.valid("销售/2026 Q1/华东-一部"));
+        for (String p :
+                List.of("", "A/B/", "/A", "A//B", "../a", "A/ B", "A/B/C/D/E/F", "A".repeat(51)))
+            assertFalse(ReportPortal.valid(p));
+    }
+
+    @Test
+    void supersededSealsRequireUnbrokenAccessInTheSameEnvironment() throws Exception {
+        try (var in =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261218133000__report_directory.sql")) {
+            db.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        try (var in =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261218150500__report_folder_operations.sql")) {
+            db.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        try (var in =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261217155500__report_publication.sql")) {
+            db.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        db.execute(
+                "create table ab_role(id bigint,tenant_id bigint,status text,deleted_flag"
+                        + " boolean)");
+        db.execute(
+                "create table ab_user_role(member_id bigint,tenant_id bigint,role_id"
+                        + " bigint,deleted_flag boolean,status text,effective_date date,expiry_date"
+                        + " date)");
+        db.execute("insert into ab_role values(9,1,'active',false)");
+        db.execute("insert into ab_user_role values(1,1,9,false,'active',null,null)");
+        var actor =
+                new com.auraboot.framework.application.tenant.MetaContext.Snapshot(
+                        1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        com.auraboot.framework.application.tenant.MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    String insert =
+                            "insert into"
+                                + " ab_report_publication(tenant_id,env_id,report_pid,generation,action,revision,actor_id,title,dsl,digest,source_stamp,audience)"
+                                + " values(1,?,'test',?,'PUBLISH',1,1,'name','{}','hash','stamp',?)";
+                    Command c = new Command("test", 1, Map.of(), null, 1);
+                    db.update(insert, 1, 1, 9);
+                    assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, true));
+                    db.update(insert, 0, 1, 9);
+                    assertNotNull(ReportPublications.resolve(db, c, true));
+                    db.update("insert into ab_report_directory values(1,0,'test','North/A',1)");
+                    db.update(
+                            "insert into ab_report_folder"
+                                + " values(1,0,'North','all','',false,true,true,1),(1,0,'North/A','all','',true,true,false,1),(1,1,'North','all','',false,false,false,1)");
+                    var first = ReportDirectory.load(db, "test").get("test");
+                    assertEquals(
+                            new ReportDirectory.Place(
+                                    "North/A", 1, false, true, false, false, false),
+                            first.place());
+                    db.update(
+                            "update ab_report_folder set revision=2 where env_id=0 and"
+                                    + " folder='North'");
+                    assertNotEquals(
+                            first.stamp(), ReportDirectory.load(db, "test").get("test").stamp());
+                    db.update(insert, 0, 2, 9);
+                    assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, true));
+                    assertNotNull(ReportPublications.resolve(db, c, false));
+                    db.update("update ab_user_role set expiry_date=current_date-1");
+                    assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, false));
+                    db.update("update ab_user_role set expiry_date=null");
+                    db.update(insert, 0, 3, null);
+                    db.update(insert, 0, 4, 9);
+                    assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, false));
+                });
+    }
+
+    @Test
+    void targetRevalidatesDependenciesBeforeAcceptingOneTimePromotion() throws Exception {
+        for (String name :
+                List.of("20261217155500__report_publication", "20261218134500__report_review")) {
+            try (var in = getClass().getResourceAsStream("/db/migration/core/V" + name + ".sql")) {
+                db.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        db.execute(
+                """
+create table ab_role(id bigint,tenant_id bigint,code text);
+create table ab_report(id bigint,tenant_id bigint,pid text,code text,status text,deleted_flag boolean,version integer,dsl jsonb);
+create table ab_named_query(id bigint,tenant_id bigint,code text,status text);
+create table ab_named_query_field(id bigint,tenant_id bigint,query_code text);
+create table ab_meta_model(id bigint,tenant_id bigint,code text,status text,version int,row_version int,deleted_flag boolean);
+create table ab_semantic_model(id bigint,pid text,tenant_id bigint,code text,status text,version int,yaml_sha text,deleted_flag boolean);
+create table ab_semantic_metric(id bigint,tenant_id bigint,semantic_model_pid text)
+""");
+        try (var in = getClass().getResourceAsStream("/report/v2.1/orderList.block.json")) {
+            db.update(
+                    "insert into ab_report values(1,1,'r','orders','draft',false,1,?::jsonb)",
+                    new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        var security =
+                new RunSecurity(db, null, null, new com.fasterxml.jackson.databind.ObjectMapper());
+        var releases = new ReportPublications(db, security, null);
+        var reviews = new ReportReview(db, security, releases);
+        var ticket = new UUID[2];
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        MetaContext.runWithSnapshot(
+                new MetaContext.Snapshot(1L, 1L, "one", "user", Set.of(), 1L, 1L, null, null),
+                () ->
+                        tx.executeWithoutResult(
+                                status -> {
+                                    releases.change(
+                                            "r",
+                                            new ReportPublications.Change(
+                                                    0, "PUBLISH", 1, null, "*"));
+                                    ticket[0] =
+                                            reviews.execute(
+                                                    "r",
+                                                    new ReportReview.Action(
+                                                            "PACKAGE", 1, null, null, null, null,
+                                                            null));
+                                }));
+        MetaContext.runWithSnapshot(
+                new MetaContext.Snapshot(1L, 1L, "one", "user", Set.of(), 1L, 2L, null, null),
+                () -> {
+                    var request =
+                            new ReportReview.Action(
+                                    "REQUEST", 0, 1, null, "*", ticket[0], "target");
+                    assertEquals(
+                            "PROMOTION_DEPENDENCY",
+                            assertThrows(
+                                            Problem.class,
+                                            () ->
+                                                    tx.executeWithoutResult(
+                                                            s -> reviews.execute("r", request)))
+                                    .getMessage());
+                    db.update(
+                            "insert into ab_named_query values(1,1,'ordersInPeriod','published')");
+                    ticket[1] = tx.execute(s -> reviews.execute("r", request));
+                    assertEquals(
+                            "PROMOTION_INVALID",
+                            assertThrows(
+                                            Problem.class,
+                                            () ->
+                                                    tx.executeWithoutResult(
+                                                            s -> reviews.execute("r", request)))
+                                    .getMessage());
+                    assertTrue(releases.history("r").isEmpty());
+                });
+        MetaContext.runWithSnapshot(
+                new MetaContext.Snapshot(1L, 2L, "two", "review", Set.of(), 2L, 2L, null, null),
+                () -> {
+                    tx.executeWithoutResult(
+                            s ->
+                                    reviews.execute(
+                                            "r",
+                                            new ReportReview.Action(
+                                                    "APPROVE", 0, null, null, null, ticket[1],
+                                                    "checked")));
+                    assertEquals(1, releases.history("r").size());
+                });
+    }
+}

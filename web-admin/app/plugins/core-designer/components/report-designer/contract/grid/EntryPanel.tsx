@@ -1,0 +1,579 @@
+import { BudgetPanel, type Budget, type Dispatch } from './BudgetPanel';
+import { useEffect, useRef, useState } from 'react';
+import { usePermission } from '~/contexts/AuthContext';
+import { request } from '../../services/reportDesignerService';
+import type { EntryTable } from '../report';
+import { type Form, type Rows, evaluate, paste, fresh, readEntries } from './entry';
+import { useLabel, buttonClass as btn, inputClass as input } from './GridSetup';
+type Item = { id: string; state: string; own: boolean; revision: number; updated: string };
+type Result = {
+  budget?: Budget;
+  archives: { version: number; totals: Budget['totals'] }[];
+  workflowInstance?: string;
+  reviewComment?: string;
+  form: Form;
+  submit: boolean;
+  review: boolean;
+  locked: boolean;
+  current?: Item;
+  items: Item[];
+  rows: Rows;
+  history: { action: string; revision: number; time: string }[];
+};
+type Target = { pid: string; generation: number; revision: number };
+export function EntryPanel({ target }: { target: Target }) {
+  const t = useLabel(),
+    submit = usePermission('report.fill.submit'),
+    review = usePermission('report.fill.review');
+  const [annual, yearly] = useState(false);
+  const [period, month] = useState(() => new Date().toISOString().slice(0, 7));
+  const [view, show] = useState<Result>(),
+    [rows, edit] = useState<Rows>({}),
+    [busy, wait] = useState(false),
+    [error, warn] = useState(''),
+    [dirty, mark] = useState(false);
+  const execute = usePermission('bpm.process.execute');
+  const [comment, reasonText] = useState(''),
+    [taskId, assign] = useState<string>();
+  const invalid = useRef<string | null>(null);
+  useEffect(() => {
+    if (!busy && error && invalid.current) {
+      document.getElementById(invalid.current)?.focus();
+      invalid.current = null;
+    }
+  }, [busy, error]);
+  if (!submit && !review) return null;
+  const item = view?.current,
+    own = item?.own ?? true,
+    editable =
+      !!view?.submit &&
+      (!annual || view.budget?.assigned) &&
+      own &&
+      !view?.locked &&
+      (!item || ['DRAFT', 'REJECTED'].includes(item.state));
+  const labels: Record<string, string> = {
+    DISPATCH: t('下发年度预算', 'Dispatch budget'),
+    REMIND: t('催报未完成任务', 'Remind outstanding owners'),
+    SEAL: t('封存预算', 'Seal budget'),
+    NEW: t('未填写', 'New'),
+    DRAFT: t('草稿', 'Draft'),
+    SAVE: t('暂存', 'Save draft'),
+    SUBMIT: t('提交填报', 'Submit entry'),
+    PENDING: t('待复核', 'Pending'),
+    APPROVED: t('待入账', 'Approved'),
+    REJECTED: t('已驳回', 'Rejected'),
+    POSTED: t('已入账', 'Posted'),
+    REOPEN: t('修订填报', 'Revise entry'),
+    POST: t('确认入账', 'Post entry'),
+    REJECT: t('驳回', 'Reject'),
+    APPROVE: t('复核通过', 'Approve'),
+    WITHDRAW: t('撤回填报', 'Withdraw entry'),
+    LOCK: t('锁定期间', 'Lock period'),
+    UNLOCK: t('解锁期间', 'Unlock period'),
+  };
+  async function send(action: string, id?: string, dispatch?: Dispatch) {
+    if (busy) return;
+    if (dirty && action === 'OPEN' && !confirm(t('放弃未暂存的修改？', 'Discard unsaved changes?')))
+      return;
+    wait(true);
+    warn('');
+    try {
+      const data = await request<Result>('/api/report-entries', {
+        method: 'POST',
+        body: JSON.stringify({
+          pid: target.pid,
+          revision: target.revision,
+          generation: target.generation,
+          period: annual ? period.slice(0, 4) : period,
+          dispatch,
+          action,
+          id,
+          expected:
+            annual && ['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK'].includes(action)
+              ? (view?.budget?.version ?? 0)
+              : (item?.revision ?? 0),
+          ...(['APPROVE', 'REJECT'].includes(action) && view?.workflowInstance
+            ? { taskId, comment }
+            : {}),
+          requestId: crypto.randomUUID(),
+          rows: ['SAVE', 'SUBMIT'].includes(action) ? rows : undefined,
+        }),
+      });
+      if (view && ['LOCK', 'UNLOCK'].includes(action)) {
+        show({
+          ...view,
+          locked: data.locked,
+          items: data.items,
+          budget: data.budget,
+          archives: data.archives,
+          history: data.history,
+        });
+        return;
+      }
+      reasonText('');
+      assign(undefined);
+      if (
+        execute &&
+        data.workflowInstance &&
+        data.review &&
+        data.current?.own === false &&
+        data.current.state === 'PENDING'
+      ) {
+        try {
+          const tasks =
+            await request<{ taskId: string; processInstanceId: string }[]>('/api/bpm/tasks/todo');
+          assign(tasks.find((x) => x.processInstanceId === data.workflowInstance)?.taskId);
+        } catch {
+          warn(t('无法读取审批待办，请检查权限并重新加载。', 'Check task access and reload.'));
+        }
+      }
+      const next = data.rows;
+      for (const table of data.form.config.tables) next[table.dataset] ??= [fresh(table)];
+      edit(evaluate(data.form, next));
+      show(data);
+      mark(false);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '',
+        loc = message.match(/([A-Z_]+)\/(\d+)\/(\d+)\/(\d+)/);
+      const reason: Record<string, string> = {
+        RANGE: t('超出上下限', 'Out of range'),
+        REQUIRED: t('必填', 'Required'),
+        DUPLICATE: t('值重复', 'Duplicate'),
+        DIV_ZERO: t('除数不能为零', 'Zero divisor'),
+        TYPE: t('格式错误', 'Invalid type'),
+        CHOICE: t('不在候选项中', 'Invalid choice'),
+        LINK: t('缺少主表值', 'Missing master value'),
+      };
+      const business = message.match(/ENTRY_BUSINESS\/(\d+)\/(\d+)/);
+      if (message.includes('ENTRY_WORKFLOW'))
+        warn(
+          t(
+            '审批未完成，请核对流程、待办与驳回原因后重新加载。',
+            'Check workflow, task and rejection reason, then reload.',
+          ),
+        );
+      else if (message.includes('BUDGET_'))
+        warn(
+          t(
+            '请检查员工归属、汇总字段和入账进度，再重新加载。',
+            'Check staff assignments, sum field and posting progress, then reload.',
+          ),
+        );
+      else if (business && view) {
+        const table = view.form.config.tables[Number(business[1]) - 1];
+        warn(
+          table.title +
+            ' · ' +
+            t('第 ', 'Row ') +
+            business[2] +
+            t(' 行未通过业务校验，整批未写入', ' failed business validation. No changes saved.'),
+        );
+      } else if (loc && view) {
+        const table = view.form.config.tables[Number(loc[2]) - 1],
+          column = table.columns[Number(loc[4]) - 1];
+        warn(
+          [
+            table.title,
+            t('第 ', 'Row ') + loc[3] + t(' 行', ''),
+            view.form.fields[table.dataset][column.field].label,
+            reason[loc[1]] ?? t('请检查输入', 'Check value'),
+          ].join(' · '),
+        );
+        invalid.current = 'entry-' + loc.slice(2).join('-');
+      } else
+        warn(
+          /ENTRY_REVISION|ENTRY_CHANGED/.test(message)
+            ? t(
+                '记录已变化，请先保留修改再重新加载。',
+                'Record changed. Keep your changes and reload.',
+              )
+            : t(
+                '填报操作失败，请检查权限、期间、主从关系及字段值。',
+                'Check access, period, linked records and values.',
+              ),
+        );
+    } finally {
+      wait(false);
+    }
+  }
+  function replace(t: EntryTable, data: Rows[string]) {
+    if (view) {
+      edit(evaluate(view.form, { ...rows, [t.dataset]: data }));
+      mark(true);
+      warn('');
+    }
+  }
+  function insert(table: EntryTable, matrix: string[][], i: number, j: number) {
+    try {
+      replace(table, paste(table, rows[table.dataset], matrix, i, j));
+    } catch {
+      warn(t('超出填报区域，请核对列数及行数。', 'Selection exceeds the entry area.'));
+    }
+  }
+  const visible = !annual || view?.budget?.assigned || item ? view : undefined;
+  const action = (name: string) => (
+    <button
+      type="button"
+      className={btn}
+      key={name}
+      disabled={
+        (!!view?.locked && name !== 'UNLOCK') ||
+        (!!view?.form.config.workflowKey &&
+          ((!execute && ['SUBMIT', 'WITHDRAW', 'APPROVE', 'REJECT'].includes(name)) ||
+            (name === 'APPROVE' && !taskId) ||
+            (name === 'REJECT' && !comment.trim())))
+      }
+      onClick={() => send(name, ['LOCK', 'UNLOCK'].includes(name) ? undefined : item?.id)}
+    >
+      {labels[name]}
+    </button>
+  );
+  return (
+    <fieldset
+      disabled={busy}
+      className="min-w-0 space-y-3 rounded-xl border bg-white p-3 md:p-4 max-md:[&_button]:min-h-11 max-md:[&_input]:min-h-11 max-md:[&_input]:text-base max-md:[&_select]:min-h-11 max-md:[&_select]:text-base"
+      data-testid="report-entry"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <strong>{t('数据填报', 'Data entry')}</strong>
+        <label>
+          <input
+            type="checkbox"
+            checked={annual}
+            onChange={(e) => {
+              if (dirty && !confirm(t('放弃未暂存的修改？', 'Discard unsaved changes?'))) return;
+              yearly(e.target.checked);
+              show(undefined);
+              edit({});
+              mark(false);
+              warn('');
+            }}
+          />{' '}
+          {t('按年填报', 'Annual entry')}
+        </label>
+        <input
+          type={annual ? 'number' : 'month'}
+          aria-label={t('填报期间', 'Entry period')}
+          className={input}
+          value={annual ? period.slice(0, 4) : period}
+          onChange={(e) => {
+            if (!dirty || confirm(t('放弃未暂存的修改？', 'Discard unsaved changes?'))) {
+              month(annual ? e.target.value + '-01' : e.target.value);
+              show(undefined);
+              edit({});
+              mark(false);
+              warn('');
+            }
+          }}
+        />
+        <button type="button" className={btn} onClick={() => send('OPEN')}>
+          {view ? t('重新加载填报', 'Reload entry') : t('打开填报', 'Open entry')}
+        </button>
+        {view && (
+          <>
+            <span role="status">
+              {view.locked ? t('已锁定', 'Locked') : labels[item?.state ?? 'NEW']} · v
+              {item?.revision ?? 0} {dirty && t('未暂存', 'Unsaved')}
+            </span>
+            {editable && (
+              <>
+                {action('SAVE')}
+                {action('SUBMIT')}
+              </>
+            )}
+            {own && item?.state === 'PENDING' && action('WITHDRAW')}
+            {own && item?.state === 'APPROVED' && action('POST')}
+            {own && item?.state === 'POSTED' && action('REOPEN')}
+            {!own && view.review && item?.state === 'PENDING' && (
+              <>
+                {action('REJECT')}
+                {action('APPROVE')}
+              </>
+            )}
+            {view.review && !dirty && action(view.locked ? 'UNLOCK' : 'LOCK')}
+          </>
+        )}
+      </div>
+      {annual && view && (
+        <BudgetPanel
+          form={view.form}
+          budget={view.budget}
+          review={view.review}
+          disabled={dirty || view.locked}
+          send={send}
+          labels={labels}
+        />
+      )}
+      {annual &&
+        view?.review &&
+        view.archives.map((a) => (
+          <details data-testid="budget-archive" key={a.version}>
+            <summary>
+              {t('封存记录', 'Sealed snapshot')} · v{a.version} · {a.totals[0].amount}
+            </summary>
+            {a.totals.map((r, i) => (
+              <p key={i}>
+                {r.departments.join(' / ') || t('全部部门', 'All departments')} · {r.posted} /{' '}
+                {r.expected} · {r.amount}
+              </p>
+            ))}
+          </details>
+        ))}
+      {view?.form.config.workflowKey && (
+        <div className="space-y-2 rounded-md bg-slate-50 p-2">
+          <strong>{t('流程审批', 'Workflow approval')}</strong>
+          {!execute && (
+            <p>{t('提交和审批需要流程执行权限。', 'Workflow execution permission required.')}</p>
+          )}
+          {view.reviewComment && (
+            <p>
+              {t('上次审批意见', 'Last review')} · {view.reviewComment}
+            </p>
+          )}
+          {!own && view.review && execute && item?.state === 'PENDING' && (
+            <>
+              <p>
+                {taskId
+                  ? t('待你审批', 'Assigned to you')
+                  : t(
+                      '没有匹配的待办。仅已结束的流程可以退回修订。',
+                      'No matching task. Only finished workflows can be returned for revision.',
+                    )}
+              </p>
+              <label>
+                {t('审批意见（驳回必填）', 'Review comment (required to reject)')}
+                <textarea
+                  className={input}
+                  value={comment}
+                  maxLength={500}
+                  onChange={(e) => reasonText(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+        </div>
+      )}
+      {error && (
+        <p className="text-red-700" role="alert">
+          {error}
+        </p>
+      )}
+      {view?.review && (
+        <nav className="flex flex-wrap gap-2">
+          {view.items.map((x, i) => (
+            <button key={x.id} className={btn} onClick={() => send('OPEN', x.id)}>
+              {x.own ? t('本人', 'Mine') : t('填报单 ', 'Entry ') + (i + 1)} · {labels[x.state]} ·{' '}
+              {new Date(x.updated).toLocaleString()}
+            </button>
+          ))}
+        </nav>
+      )}
+      {visible?.form.config.tables.map((table, ti) => {
+        const ds = table.dataset,
+          fields = visible.form.fields[ds],
+          list = rows[ds];
+        const headers = table.columns.map((c) => fields[c.field].label);
+        return (
+          <section className="space-y-2" key={ds}>
+            <h3 className="font-medium">{table.title}</h3>
+            <div className="overflow-auto">
+              <table className="w-full text-sm max-md:block">
+                <thead className="max-md:sr-only">
+                  <tr className="bg-slate-100 text-left">
+                    <th>#</th>
+                    {table.columns.map((c, j) => (
+                      <th className="p-2 whitespace-nowrap" key={c.field}>
+                        {headers[j]}
+                        {c.required ? ' *' : ''}
+                        {c.formula ? ' ƒ' : ''}
+                      </th>
+                    ))}
+                    <th />
+                  </tr>
+                </thead>
+                <tbody className="max-md:block max-md:space-y-3">
+                  {list.map((row, i) => (
+                    <tr
+                      key={row.key}
+                      className="max-md:block max-md:rounded-lg max-md:border max-md:bg-slate-50 max-md:p-2 max-md:[&_td]:block"
+                    >
+                      <td className="max-md:font-semibold">
+                        <span className="md:hidden">{t('明细', 'Row')} </span>
+                        {i + 1}
+                      </td>
+                      {table.columns.map((c, j) => {
+                        const f = fields[c.field],
+                          value = String(row.values[c.field] ?? ''),
+                          locked = !editable || !!c.formula || c.field === table.link?.detail;
+                        const common = {
+                          className: input + ' w-full min-w-32',
+                          id: 'entry-' + [ti + 1, i + 1, j + 1].join('-'),
+                          'aria-label': f.label + ' ' + (i + 1),
+                          value,
+                          disabled: locked,
+                          onChange: (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) =>
+                            replace(
+                              table,
+                              list.map((x) =>
+                                x === row
+                                  ? { ...x, values: { ...x.values, [c.field]: e.target.value } }
+                                  : x,
+                              ),
+                            ),
+                        };
+                        return (
+                          <td
+                            className="p-1"
+                            key={c.field}
+                            onPaste={(e) => {
+                              const data = e.clipboardData.getData('text/plain');
+                              if (!locked && /[\t\n]/.test(data)) {
+                                e.preventDefault();
+                                insert(
+                                  table,
+                                  data
+                                    .replace(/\r/g, '')
+                                    .replace(/\n$/, '')
+                                    .split('\n')
+                                    .map((s) => s.split('\t')),
+                                  i,
+                                  j,
+                                );
+                              }
+                            }}
+                          >
+                            <label
+                              htmlFor={common.id}
+                              className="mb-1 block text-slate-600 md:hidden"
+                            >
+                              {f.label}
+                              {c.required && <span className="text-red-700"> *</span>}
+                            </label>
+                            {c.choices || f.type === 'boolean' ? (
+                              <select {...common}>
+                                <option value="" />
+                                {(c.choices ?? ['true', 'false']).map((x) => (
+                                  <option value={x} key={x}>
+                                    {f.type === 'boolean'
+                                      ? x === 'true'
+                                        ? t('是', 'Yes')
+                                        : t('否', 'No')
+                                      : x}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                {...common}
+                                type={
+                                  f.type === 'date'
+                                    ? 'date'
+                                    : ['decimal', 'integer'].includes(f.type)
+                                      ? 'number'
+                                      : 'text'
+                                }
+                                inputMode={
+                                  f.type === 'decimal'
+                                    ? 'decimal'
+                                    : f.type === 'integer'
+                                      ? 'numeric'
+                                      : undefined
+                                }
+                                onFocus={(e) => {
+                                  if (window.matchMedia('(pointer: coarse)').matches)
+                                    e.currentTarget.scrollIntoView({ block: 'center' });
+                                }}
+                                step={f.type === 'integer' ? 1 : 'any'}
+                              />
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td>
+                        {editable && !table.single && (
+                          <button
+                            type="button"
+                            className={btn + ' whitespace-nowrap'}
+                            onClick={() =>
+                              replace(
+                                table,
+                                list.filter((x) => x !== row),
+                              )
+                            }
+                          >
+                            {t('删行', 'Remove row')}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {editable && (
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                {!table.single && (
+                  <button
+                    type="button"
+                    className={btn}
+                    onClick={() => replace(table, [...list, fresh(table)])}
+                  >
+                    {t('新增明细行', 'Add detail row')}
+                  </button>
+                )}
+                <label>
+                  {t('Excel 导入', 'Import Excel')}{' '}
+                  <input
+                    type="file"
+                    accept=".xlsx"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      wait(true);
+                      try {
+                        const data = await readEntries(file, headers);
+                        insert(
+                          table,
+                          data,
+                          table.single
+                            ? 0
+                            : list.length === 1 && Object.values(list[0].values).every((v) => !v)
+                              ? 0
+                              : list.length,
+                          0,
+                        );
+                      } catch {
+                        warn(
+                          t(
+                            '请按表头顺序导入纯值工作簿，日期使用年-月-日文本。',
+                            'Use matching headers and values only. Enter dates as ISO text.',
+                          ),
+                        );
+                      } finally {
+                        wait(false);
+                      }
+                    }}
+                  />
+                </label>
+                <span>{t('支持从 Excel 粘贴多行', 'Paste multiple rows from Excel')}</span>
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {view && (
+        <details>
+          <summary>
+            {t('填报记录', 'Entry history')} · {view.history.length}
+          </summary>
+          {view.history.map((e, i) => (
+            <p key={i}>
+              {new Date(e.time).toLocaleString()} · {labels[e.action]} · v{e.revision}
+            </p>
+          ))}
+        </details>
+      )}
+    </fieldset>
+  );
+}

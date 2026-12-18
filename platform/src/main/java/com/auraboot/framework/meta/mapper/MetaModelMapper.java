@@ -17,6 +17,26 @@ import java.util.List;
 @Mapper
 public interface MetaModelMapper extends BaseMapper<Model> {
 
+    /** Retain command and audit history. A future first write allocates a new command version. */
+    @Update("""
+        UPDATE ab_command_definition
+           SET status = 'archived', is_current = false,
+               row_version = row_version + 1, updated_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = #{tenantId} AND model_code = #{modelCode}
+           AND is_current = true AND deleted_flag = false AND status = 'published'
+           AND plugin_pid IS NULL
+           AND extension ->> 'platformSeed' = 'dynamicWrite'
+           AND execution_config ->> 'handler' IN
+               ('dynamic.create', 'dynamic.update', 'dynamic.delete',
+                'dynamic.batch_create', 'dynamic.batch_update', 'dynamic.batch_delete')
+           AND code = concat(execution_config ->> 'handler', '.', model_code)
+           AND NOT EXISTS (
+                SELECT 1 FROM ab_meta_model m
+                 WHERE m.tenant_id = #{tenantId} AND m.code = #{modelCode}
+                   AND m.is_current = true AND m.deleted_flag = false AND m.status = 'published')
+        """)
+    int retireDynamicWrites(@Param("tenantId") Long tenantId, @Param("modelCode") String modelCode);
+
     @Select("SELECT * FROM ab_meta_model WHERE tenant_id = #{tenantId} AND is_current = TRUE AND deleted_flag = false")
     List<Model> findCurrentForTenant(@Param("tenantId") Long tenantId);
 

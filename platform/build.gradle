@@ -402,6 +402,7 @@ dependencies {
     implementation 'org.apache.poi:poi:5.5.1'
     implementation 'org.apache.poi:poi-ooxml:5.5.1'
     implementation 'org.apache.pdfbox:pdfbox:2.0.37'
+    implementation 'com.google.zxing:core:3.5.2'
 
     // Legacy binary Office formats (.ppt / .xls) for RAG ingestion — HSLF / HSSF live here,
     // not in poi-ooxml. Users have decks that predate OOXML and uploading them used to be refused.

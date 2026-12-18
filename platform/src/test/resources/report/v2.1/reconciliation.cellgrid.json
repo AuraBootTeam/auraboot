@@ -1,0 +1,1314 @@
+{
+  "$schema": "auraboot://schemas/report/v2.1",
+  "version": "2.1.0",
+  "title": "销售与回款对账表",
+  "description": "按区域和人员核对期间订单与回款，金额单位为万元。",
+  "policy": {
+    "locale": "zh-CN",
+    "timeZone": "Asia/Shanghai",
+    "currency": "CNY",
+    "rounding": "halfUp",
+    "divisionByZero": "null",
+    "snapshot": "required",
+    "formats": [
+      "pdf",
+      "xlsx",
+      "html",
+      "json"
+    ]
+  },
+  "page": {
+    "paper": {
+      "kind": "standard",
+      "size": "A4"
+    },
+    "orientation": "landscape",
+    "marginMm": {
+      "top": 14,
+      "bottom": 14,
+      "left": 12,
+      "right": 12
+    },
+    "fit": "width",
+    "maxDataRows": 12,
+    "keepGroup": true,
+    "keepTotal": true
+  },
+  "bands": {
+    "header": {
+      "heightMm": 9,
+      "items": [
+        {
+          "kind": "token",
+          "token": "title",
+          "align": "left"
+        },
+        {
+          "kind": "token",
+          "token": "runDate",
+          "align": "right"
+        }
+      ]
+    },
+    "footer": {
+      "heightMm": 8,
+      "items": [
+        {
+          "kind": "text",
+          "text": "销售管理部 · 内部资料",
+          "align": "left"
+        },
+        {
+          "kind": "token",
+          "token": "pageNumber",
+          "align": "center"
+        },
+        {
+          "kind": "token",
+          "token": "pageCount",
+          "align": "right"
+        }
+      ]
+    }
+  },
+  "parameters": [
+    {
+      "id": "period",
+      "kind": "dateRange",
+      "label": "确认月份",
+      "required": true,
+      "input": "user",
+      "default": {
+        "start": "2026-09-01",
+        "end": "2026-11-30"
+      }
+    },
+    {
+      "id": "region",
+      "kind": "select",
+      "label": "区域",
+      "required": false,
+      "input": "user",
+      "options": [
+        {
+          "value": "R1",
+          "label": "华东"
+        },
+        {
+          "value": "R2",
+          "label": "华南"
+        },
+        {
+          "value": "R3",
+          "label": "华北"
+        },
+        {
+          "value": "R4",
+          "label": "西南"
+        },
+        {
+          "value": "R5",
+          "label": "华中"
+        },
+        {
+          "value": "R6",
+          "label": "东北"
+        },
+        {
+          "value": "R7",
+          "label": "西北"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "id": "sales",
+      "source": {
+        "kind": "namedQuery",
+        "queryCode": "confirmedMonthlySales",
+        "args": []
+      },
+      "grain": [
+        "regionId",
+        "sellerId",
+        "month"
+      ],
+      "fields": [
+        {
+          "id": "regionId",
+          "label": "区域编码",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "sellerId",
+          "label": "销售员编码",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "month",
+          "label": "月份",
+          "type": "date",
+          "nullable": false
+        },
+        {
+          "id": "actual",
+          "label": "销售额",
+          "type": "decimal",
+          "nullable": false
+        }
+      ],
+      "filters": [
+        {
+          "field": "month",
+          "operator": "between",
+          "value": {
+            "kind": "param",
+            "param": "period"
+          },
+          "missing": "reject"
+        },
+        {
+          "field": "regionId",
+          "operator": "eq",
+          "value": {
+            "kind": "param",
+            "param": "region"
+          },
+          "missing": "omit"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": "regionId",
+          "direction": "asc"
+        },
+        {
+          "field": "sellerId",
+          "direction": "asc"
+        },
+        {
+          "field": "month",
+          "direction": "asc"
+        }
+      ]
+    },
+    {
+      "id": "orders",
+      "source": {
+        "kind": "namedQuery",
+        "queryCode": "ordersInPeriod",
+        "args": [
+          {
+            "name": "period",
+            "value": {
+              "kind": "param",
+              "param": "period"
+            }
+          }
+        ]
+      },
+      "fields": [
+        {
+          "id": "regionId",
+          "label": "regionId",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "sellerId",
+          "label": "sellerId",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "orderId",
+          "label": "orderId",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "amount",
+          "label": "amount",
+          "type": "decimal",
+          "nullable": false
+        }
+      ],
+      "grain": [
+        "orderId"
+      ],
+      "filters": [
+        {
+          "field": "regionId",
+          "operator": "eq",
+          "value": {
+            "kind": "param",
+            "param": "region"
+          },
+          "missing": "omit"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": "orderId",
+          "direction": "asc"
+        }
+      ]
+    },
+    {
+      "id": "receipts",
+      "source": {
+        "kind": "namedQuery",
+        "queryCode": "receiptsInPeriod",
+        "args": [
+          {
+            "name": "period",
+            "value": {
+              "kind": "param",
+              "param": "period"
+            }
+          }
+        ]
+      },
+      "fields": [
+        {
+          "id": "regionId",
+          "label": "regionId",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "sellerId",
+          "label": "sellerId",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "receiptId",
+          "label": "receiptId",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "paid",
+          "label": "paid",
+          "type": "decimal",
+          "nullable": false
+        }
+      ],
+      "grain": [
+        "receiptId"
+      ],
+      "filters": [
+        {
+          "field": "regionId",
+          "operator": "eq",
+          "value": {
+            "kind": "param",
+            "param": "region"
+          },
+          "missing": "omit"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": "receiptId",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "measures": [
+    {
+      "id": "actual",
+      "label": "销售额",
+      "dataset": "sales",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      },
+      "kind": "aggregate",
+      "op": "sum",
+      "field": "actual"
+    },
+    {
+      "id": "amount",
+      "kind": "aggregate",
+      "dataset": "orders",
+      "label": "订单",
+      "field": "amount",
+      "op": "sum",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      }
+    },
+    {
+      "id": "paid",
+      "kind": "aggregate",
+      "dataset": "receipts",
+      "label": "回款",
+      "field": "paid",
+      "op": "sum",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      }
+    }
+  ],
+  "styles": [
+    {
+      "id": "title",
+      "bold": true,
+      "fontPt": 16,
+      "fill": "#203D68",
+      "color": "#FFFFFF",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "header",
+      "bold": true,
+      "fontPt": 10,
+      "fill": "#EAF1FF",
+      "color": "#274B7C",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "total",
+      "bold": true,
+      "fontPt": 10,
+      "fill": "#DBEAFE",
+      "color": "#16419A",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "money",
+      "align": "right",
+      "border": "all"
+    },
+    {
+      "id": "note",
+      "color": "#52657A",
+      "wrap": true
+    },
+    {
+      "id": "belowBudget",
+      "color": "#B73C1C",
+      "fill": "#FFF3EA",
+      "bold": true
+    }
+  ],
+  "layout": {
+    "kind": "cellGrid",
+    "dataset": "sales",
+    "rows": [
+      {
+        "id": "quarterHead",
+        "heightMm": 8
+      },
+      {
+        "id": "header",
+        "heightMm": 8
+      },
+      {
+        "id": "areaHead",
+        "heightMm": 8
+      },
+      {
+        "id": "agentHead",
+        "heightMm": 8
+      },
+      {
+        "id": "paymentLine",
+        "heightMm": 8
+      },
+      {
+        "id": "agentTotal",
+        "heightMm": 8
+      },
+      {
+        "id": "areaTotal",
+        "heightMm": 8
+      }
+    ],
+    "columns": [
+      {
+        "id": "col1",
+        "widthMm": 18
+      },
+      {
+        "id": "col2",
+        "widthMm": 18
+      },
+      {
+        "id": "col3",
+        "widthMm": 18
+      },
+      {
+        "id": "col4",
+        "widthMm": 22
+      },
+      {
+        "id": "col5",
+        "widthMm": 18
+      },
+      {
+        "id": "col6",
+        "widthMm": 18
+      },
+      {
+        "id": "col7",
+        "widthMm": 18
+      },
+      {
+        "id": "col8",
+        "widthMm": 18
+      },
+      {
+        "id": "col9",
+        "widthMm": 18
+      },
+      {
+        "id": "col10",
+        "widthMm": 18
+      },
+      {
+        "id": "col11",
+        "widthMm": 18
+      },
+      {
+        "id": "col12",
+        "widthMm": 18
+      },
+      {
+        "id": "col13",
+        "widthMm": 18
+      }
+    ],
+    "cells": [
+      {
+        "id": "label1",
+        "row": "header",
+        "column": "col1",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "区域"
+        }
+      },
+      {
+        "id": "label2",
+        "row": "header",
+        "column": "col2",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "人员"
+        }
+      },
+      {
+        "id": "label3",
+        "row": "header",
+        "column": "col3",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "流水"
+        }
+      },
+      {
+        "id": "label5",
+        "row": "header",
+        "column": "col5",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "首月"
+        }
+      },
+      {
+        "id": "label6",
+        "row": "header",
+        "column": "col6",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "上次"
+        }
+      },
+      {
+        "id": "label7",
+        "row": "header",
+        "column": "col7",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "环比"
+        }
+      },
+      {
+        "id": "label8",
+        "row": "header",
+        "column": "col8",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "同比"
+        }
+      },
+      {
+        "id": "label9",
+        "row": "header",
+        "column": "col9",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "累计"
+        }
+      },
+      {
+        "id": "label10",
+        "row": "header",
+        "column": "col10",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "名次"
+        }
+      },
+      {
+        "id": "label11",
+        "row": "header",
+        "column": "col11",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "订单"
+        }
+      },
+      {
+        "id": "label12",
+        "row": "header",
+        "column": "col12",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "回款"
+        }
+      },
+      {
+        "id": "label13",
+        "row": "header",
+        "column": "col13",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "未收"
+        }
+      },
+      {
+        "id": "title",
+        "row": "quarterHead",
+        "column": "col1",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "销售与回款对账表"
+        }
+      },
+      {
+        "id": "quarter",
+        "row": "quarterHead",
+        "column": "col4",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "axisMember",
+          "axis": "calendar",
+          "level": "quarter"
+        }
+      },
+      {
+        "id": "month",
+        "row": "header",
+        "column": "col4",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "explicit",
+            "cell": "quarter"
+          }
+        },
+        "content": {
+          "kind": "axisMember",
+          "axis": "calendar",
+          "level": "month"
+        }
+      },
+      {
+        "id": "areaKey",
+        "row": "areaHead",
+        "column": "col1",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "bandMember",
+          "field": "regionId"
+        }
+      },
+      {
+        "id": "agentKey",
+        "row": "agentHead",
+        "column": "col2",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "bandMember",
+          "field": "sellerId"
+        }
+      },
+      {
+        "id": "paymentKey",
+        "row": "paymentLine",
+        "column": "col3",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "bandMember",
+          "field": "receiptId"
+        }
+      },
+      {
+        "id": "salesValue",
+        "row": "agentHead",
+        "column": "col4",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "explicit",
+            "cell": "month"
+          }
+        },
+        "content": {
+          "kind": "measure",
+          "measure": "actual"
+        }
+      },
+      {
+        "id": "areaSales",
+        "row": "areaTotal",
+        "column": "col4",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "explicit",
+            "cell": "month"
+          }
+        },
+        "content": {
+          "kind": "measure",
+          "measure": "actual"
+        }
+      },
+      {
+        "id": "subtotal",
+        "row": "areaTotal",
+        "column": "col2",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "区域小计"
+        }
+      },
+      {
+        "id": "personTotal",
+        "row": "agentTotal",
+        "column": "col2",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "text",
+          "text": "人员对账"
+        }
+      },
+      {
+        "id": "first",
+        "row": "agentHead",
+        "column": "col5",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "window",
+          "input": "salesValue",
+          "axis": "calendar",
+          "partitionBy": [
+            "regionId",
+            "sellerId"
+          ],
+          "orderBy": "month",
+          "at": "lastPeriod",
+          "operation": {
+            "op": "nth",
+            "index": 1
+          }
+        },
+        "format": {
+          "kind": "currency",
+          "scale": 0,
+          "grouping": true,
+          "unit": "万元"
+        }
+      },
+      {
+        "id": "priorVisible",
+        "row": "agentHead",
+        "column": "col6",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "window",
+          "input": "salesValue",
+          "axis": "calendar",
+          "partitionBy": [
+            "regionId",
+            "sellerId"
+          ],
+          "orderBy": "month",
+          "at": "lastPeriod",
+          "operation": {
+            "op": "lag",
+            "offset": 1,
+            "skipNulls": true
+          }
+        },
+        "format": {
+          "kind": "currency",
+          "scale": 0,
+          "grouping": true,
+          "unit": "万元"
+        }
+      },
+      {
+        "id": "mom",
+        "row": "agentHead",
+        "column": "col7",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "window",
+          "input": "salesValue",
+          "axis": "calendar",
+          "partitionBy": [
+            "regionId",
+            "sellerId"
+          ],
+          "orderBy": "month",
+          "at": "lastPeriod",
+          "operation": {
+            "op": "growth",
+            "months": 1,
+            "missing": "null"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 2
+        }
+      },
+      {
+        "id": "yoy",
+        "row": "agentHead",
+        "column": "col8",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "window",
+          "input": "salesValue",
+          "axis": "calendar",
+          "partitionBy": [
+            "regionId",
+            "sellerId"
+          ],
+          "orderBy": "month",
+          "at": "lastPeriod",
+          "operation": {
+            "op": "growth",
+            "months": 12,
+            "missing": "null"
+          }
+        },
+        "format": {
+          "kind": "percent",
+          "scale": 2
+        }
+      },
+      {
+        "id": "running",
+        "row": "agentHead",
+        "column": "col9",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "window",
+          "input": "salesValue",
+          "axis": "calendar",
+          "partitionBy": [
+            "regionId",
+            "sellerId"
+          ],
+          "orderBy": "month",
+          "at": "lastPeriod",
+          "operation": {
+            "op": "runningSum",
+            "frame": "unboundedToCurrent"
+          }
+        },
+        "format": {
+          "kind": "currency",
+          "scale": 0,
+          "grouping": true,
+          "unit": "万元"
+        }
+      },
+      {
+        "id": "position",
+        "row": "agentHead",
+        "column": "col10",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "window",
+          "input": "salesValue",
+          "axis": "calendar",
+          "partitionBy": [
+            "regionId",
+            "month"
+          ],
+          "orderBy": "salesValue",
+          "at": "lastPeriod",
+          "operation": {
+            "op": "rank",
+            "ties": "competition",
+            "direction": "desc"
+          }
+        },
+        "format": {
+          "kind": "number",
+          "scale": 0
+        }
+      },
+      {
+        "id": "ordersSum",
+        "row": "agentTotal",
+        "column": "col11",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "detailAggregate",
+          "relation": "orders",
+          "measure": "amount"
+        }
+      },
+      {
+        "id": "receiptsSum",
+        "row": "agentTotal",
+        "column": "col12",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "detailAggregate",
+          "relation": "receipts",
+          "measure": "paid"
+        }
+      },
+      {
+        "id": "orderDetail",
+        "row": "agentTotal",
+        "column": "col3",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "subreport",
+          "reportCode": "orderList",
+          "revision": 1,
+          "relation": "orders",
+          "bindings": [
+            {
+              "parameter": "period",
+              "param": "period"
+            },
+            {
+              "parameter": "region",
+              "field": "regionId"
+            },
+            {
+              "parameter": "seller",
+              "field": "sellerId"
+            }
+          ]
+        }
+      },
+      {
+        "id": "paidLine",
+        "row": "paymentLine",
+        "column": "col12",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "detailField",
+          "relation": "receipts",
+          "field": "paid"
+        },
+        "format": {
+          "kind": "currency",
+          "scale": 0,
+          "grouping": true,
+          "unit": "万元"
+        }
+      },
+      {
+        "id": "balance",
+        "row": "agentTotal",
+        "column": "col13",
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "sub",
+            "left": {
+              "kind": "cell",
+              "cell": "ordersSum",
+              "rowMode": "relative",
+              "columnMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "receiptsSum",
+              "rowMode": "relative",
+              "columnMode": "relative"
+            }
+          }
+        },
+        "format": {
+          "kind": "currency",
+          "scale": 0,
+          "grouping": true,
+          "unit": "万元"
+        }
+      }
+    ],
+    "merges": [
+      {
+        "anchor": "title",
+        "rowSpan": 1,
+        "columnSpan": 3
+      }
+    ],
+    "repeatHeaderRows": 2,
+    "freeze": {
+      "rows": 2,
+      "columns": 2
+    },
+    "analytics": {
+      "bands": [
+        {
+          "id": "area",
+          "firstRow": "areaHead",
+          "lastRow": "areaTotal",
+          "anchor": "areaKey",
+          "empty": "omit",
+          "keepTogether": true
+        },
+        {
+          "id": "agent",
+          "firstRow": "agentHead",
+          "lastRow": "agentTotal",
+          "anchor": "agentKey",
+          "parentBand": "area",
+          "empty": "omit",
+          "keepTogether": true
+        },
+        {
+          "id": "payment",
+          "firstRow": "paymentLine",
+          "lastRow": "paymentLine",
+          "anchor": "paymentKey",
+          "parentBand": "agent",
+          "relation": "receipts",
+          "empty": "omit",
+          "keepTogether": true
+        }
+      ],
+      "axes": [
+        {
+          "id": "calendar",
+          "field": "month",
+          "period": "period",
+          "levels": [
+            "quarter",
+            "month"
+          ],
+          "domain": "calendar",
+          "direction": "asc"
+        }
+      ],
+      "relations": [
+        {
+          "id": "orders",
+          "dataset": "orders",
+          "keys": [
+            {
+              "master": "regionId",
+              "detail": "regionId"
+            },
+            {
+              "master": "sellerId",
+              "detail": "sellerId"
+            }
+          ],
+          "cardinality": "oneToMany",
+          "orphans": "reject",
+          "empty": "zero"
+        },
+        {
+          "id": "receipts",
+          "dataset": "receipts",
+          "keys": [
+            {
+              "master": "regionId",
+              "detail": "regionId"
+            },
+            {
+              "master": "sellerId",
+              "detail": "sellerId"
+            }
+          ],
+          "cardinality": "oneToMany",
+          "orphans": "reject",
+          "empty": "zero"
+        }
+      ]
+    }
+  },
+  "execution": {
+    "storage": "sparse",
+    "refresh": "incrementalPreferred",
+    "maxLogical": 150000000,
+    "maxStored": 120000,
+    "maxWindow": 4096,
+    "maxExport": 2000000
+  }
+}

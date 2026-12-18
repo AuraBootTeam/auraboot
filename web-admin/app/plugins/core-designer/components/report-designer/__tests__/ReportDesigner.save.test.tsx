@@ -1,135 +1,206 @@
 import { renderToString } from 'react-dom/server';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReportDesigner } from '../ReportDesigner';
-import { createEmptyReport } from '../types';
-import { useReportStore } from '../store/useReportStore';
 
-const mocks = vi.hoisted(() => ({ save: vi.fn(), load: vi.fn(), error: vi.fn(), canManage: true }));
-vi.mock('~/utils/i18n', () => ({ useSmartText: () => (value: { en: string }) => value.en }));
-vi.mock('~/contexts/AuthContext', () => ({ usePermission: () => mocks.canManage }));
-vi.mock('~/contexts/ToastContext', () => ({ useToastContext: () => ({ showErrorToast: mocks.error }) }));
-vi.mock('~/shared/versioning', () => ({
-  useVersioning: () => ({ versions: [] }), VersionHistoryPanel: () => null,
+const mock = vi.hoisted(() => ({ manage: true, request: vi.fn() }));
+vi.mock('~/utils/i18n', () => ({ useSmartText: () => (v: { en: string }) => v.en }));
+vi.mock('~/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { pid: 'editor', tenantId: 'tenant' } }),
+  usePermission: (code: string) => code === 'report.definition.manage' && mock.manage,
 }));
-vi.mock('~/shared/versioning/versionService', () => ({ reportVersionService: {} }));
-vi.mock('../services/reportDesignerService', () => ({ reportDesignerService: { save: mocks.save, loadByPid: mocks.load } }));
-vi.mock('../services/useReportQuery', () => ({ useReportQuery: () => ({ data: {}, canExport: false }) }));
-vi.mock('../components/BlockPalette', () => ({ BlockPalette: () => null }));
-vi.mock('../components/BlockPropertyPanel', () => ({ BlockPropertyPanel: () => null }));
-vi.mock('../components/ReportCanvas', () => ({ ReportCanvas: () => null }));
-vi.mock('../components/ReportTemplateActions', () => ({ ReportTemplateActions: () => null }));
-vi.mock('../components/ReportToolbar', async () => {
-  const { useReportDocument } = await import('../state/ReportDocumentProvider');
-  return { ReportToolbar: ({ onSave, readOnly }: { onSave: () => void; readOnly?: boolean }) => {
-    const document = useReportDocument();
-    return <>
-      <input aria-label="Title" value={document.report?.title ?? ''}
-        onChange={event => document.updateTitle(event.target.value)} />
-      <output data-testid="dirty">{String(document.isDirty)}</output>
-      <button disabled={readOnly} onClick={onSave}>Save</button>
-    </>;
-  } };
+vi.mock('../services/reportDesignerService', () => ({
+  request: mock.request,
+  reportDesignerService: { save: (doc: unknown, target: unknown) => mock.request(doc, target) },
+}));
+vi.mock('../contract/grid/GridSetup', () => ({
+  GridSetup: () => null,
+  inputClass: '',
+  buttonClass: '',
+  useLabel: () => (_: string, en: string) => en,
+}));
+vi.mock('../contract/DatasetPreview', () => ({ DatasetPreview: () => null }));
+const doc = {
+  title: 'Brief',
+  page: { orientation: 'portrait' },
+  parameters: [],
+  measures: [],
+  version: '2.1.0',
+  layout: { kind: 'block', blocks: [] },
+  datasets: [],
+};
+const saved = (pid: string) => ({ pid, code: pid, version: 1, dsl: { ...doc, title: pid } });
+describe('Report workspace', () => {
+  beforeEach(() => {
+    mock.manage = true;
+    mock.request
+      .mockReset()
+      .mockImplementation(async (url) =>
+        String(url).startsWith('/api/report-reviews/')
+          ? { reviews: [], changes: [], sources: [], subscriptions: 0, truncated: false }
+          : [],
+      );
+  });
+  afterEach(cleanup);
+  it('does not expose a server placeholder as editable', () => {
+    expect(renderToString(<ReportDesigner reportId="first" />)).not.toContain('Save report');
+  });
+  it('only enables creation when the catalog is ready', async () => {
+    render(<ReportDesigner />);
+    const create = screen.getByRole('button', { name: /Import report template/ });
+    expect(create).toBeDisabled();
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    expect(screen.getByLabelText('Report code')).toBeVisible();
+  });
+  it('ignores superseded task searches and hides file-only categories from readers', async () => {
+    mock.manage = false;
+    let finish!: (result: unknown) => void;
+    const activity = {
+      pid: 'one',
+      title: 'Most recent',
+      revision: 1,
+      state: 'SUCCEEDED',
+      format: 'view',
+      createdAt: '2026-12-18T00:00:00Z',
+    };
+    mock.request.mockImplementation(async (url: string) => {
+      if (!url.startsWith('/api/report-portal/tasks')) return [];
+      if (url.includes('query=North')) return { items: [activity], more: false };
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    render(<ReportDesigner />);
+    const header = await screen.findByText('My report tasks');
+    fireEvent.click(header);
+    const filter = await screen.findByLabelText('Find report tasks');
+    expect(screen.queryByRole('option', { name: 'Exports' })).toBeNull();
+    await waitFor(() => expect(finish).toBeDefined());
+    fireEvent.change(filter, { target: { value: 'North' } });
+    const link = await screen.findByRole('link', { name: 'Most recent' });
+    expect(link).toHaveAttribute('href', '/reports/view/one?jobs=1');
+    await act(async () => finish({ items: [{ ...activity, title: 'Older' }], more: true }));
+    expect(screen.queryByText('Older')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
+  });
+  it('ignores late results when changing drafts', async () => {
+    let done!: (v: unknown) => void;
+    mock.request
+      .mockReturnValueOnce(
+        new Promise((r) => {
+          done = r;
+        }),
+      )
+      .mockResolvedValueOnce(saved('second'));
+    const host = render(<ReportDesigner reportId="first" />);
+    expect(screen.queryByText('Save report')).toBeNull();
+    host.rerender(<ReportDesigner reportId="second" />);
+    await screen.findByText('second');
+    await act(async () => done(saved('first')));
+    expect(screen.getByText('second')).toBeVisible();
+  });
+  it('rejects non-current documents without falling back to an editor', async () => {
+    mock.request.mockResolvedValueOnce({ pid: 'old', dsl: { version: '1.0.0' } });
+    render(<ReportDesigner reportId="old" />);
+    await screen.findByRole('alert');
+    expect(screen.queryByLabelText('Report code')).toBeNull();
+  });
+  it('requests only published metadata for a reader', async () => {
+    mock.manage = false;
+    render(<ReportDesigner reportId="private" />);
+    await screen.findByRole('alert');
+    expect(mock.request).toHaveBeenCalledExactlyOnceWith('/api/report-library?pid=private');
+  });
+  it('shows published reports without author actions', async () => {
+    mock.manage = false;
+    mock.request
+      .mockResolvedValueOnce([
+        {
+          pid: 'one',
+          revision: 1,
+          title: 'Public',
+          place: { folder: 'East/Orders', revision: 1, entry: true, schedule: false, export: true },
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    render(<ReportDesigner />);
+    expect(await screen.findByRole('link')).toHaveAttribute('href', '/reports/view/one');
+    expect(screen.queryByRole('button', { name: /Import report template/ })).toBeNull();
+    expect(screen.queryByText('Folders and readership')).toBeNull();
+    expect(screen.getByRole('option', { name: 'East' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'All reports' }));
+    mock.request.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Favorite report' }));
+    await screen.findByRole('button', { name: 'Unfavorite' });
+    fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/reports/view/one');
+  });
+  it('retains the compiled draft on failure and only notifies the host after persistence', async () => {
+    const complete = vi.fn();
+    render(<ReportDesigner onSaveComplete={complete} />);
+    const create = screen.getByRole('button', { name: /Import report template/ });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    fireEvent.change(screen.getByLabelText('Report code'), { target: { value: 'brief' } });
+    mock.request.mockResolvedValueOnce({ steps: 1, edges: 0, stages: 1, digest: 'compiled' });
+    fireEvent.change(screen.getByLabelText('Template file'), {
+      target: { files: [{ text: async () => JSON.stringify(doc) }] },
+    });
+    await screen.findByText('Brief');
+    const button = screen.getByRole('button', { name: 'Save report' });
+    mock.request.mockRejectedValueOnce(Error('failed'));
+    fireEvent.click(button);
+    await screen.findByRole('alert');
+    expect(complete).not.toHaveBeenCalled();
+    expect(screen.getByText('Brief')).toBeVisible();
+    let resolve!: (v: unknown) => void;
+    mock.request.mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(complete).not.toHaveBeenCalled();
+    await act(async () => resolve({ pid: 'one', version: 1 }));
+    expect(complete).toHaveBeenCalledExactlyOnceWith('one');
+    expect(mock.request).toHaveBeenLastCalledWith(doc, { code: 'brief' });
+  });
 });
 
-describe('report save completion (hermetic component)', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.clearAllMocks();
-    mocks.canManage = true;
-    useReportStore.getState().reset();
-    mocks.save.mockResolvedValue('saved-report-pid');
-  });
-  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
-
-  it('does not expose an editable server placeholder before the requested report loads', () => {
-    const html=renderToString(<ReportDesigner reportId="requested-report" />);
-    expect(html).toContain('Loading report...');
-    expect(html).not.toContain('aria-label="Title"');
-  });
-
-  it('blocks saving a placeholder until the requested report has loaded', async () => {
-    let resolve!: (value:any)=>void;
-    mocks.load.mockReturnValue(new Promise(done=>{resolve=done;}));
-    render(<ReportDesigner reportId="requested-report" />);
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
-    await act(async()=>{fireEvent.keyDown(window,{key:'s',ctrlKey:true});});
-    expect(mocks.save).not.toHaveBeenCalled();
-    await act(async()=>{resolve({pid:'requested-report',dsl:createEmptyReport('Loaded report')});});
-    fireEvent.change(screen.getByLabelText('Title'),{target:{value:'Reviewed report'}});
-    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Save'}));});
-    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({title:'Reviewed report'}),'requested-report');
-  });
-
-  it('ignores a late result from the previously selected report', async () => {
-    let first!: (value:any)=>void, second!: (value:any)=>void;
-    mocks.load.mockReturnValueOnce(new Promise(done=>{first=done;}))
-      .mockReturnValueOnce(new Promise(done=>{second=done;}));
-    const host=render(<ReportDesigner reportId="first" />);
-    host.rerender(<ReportDesigner reportId="second" />);
-    await act(async()=>{second({pid:'second',dsl:createEmptyReport('Current report')});});
-    expect(screen.getByLabelText('Title')).toHaveValue('Current report');
-    await act(async()=>{first({pid:'first',dsl:createEmptyReport('Stale report')});});
-    expect(screen.getByLabelText('Title')).toHaveValue('Current report');
-    expect(useReportStore.getState().pageId).toBe('second');
-  });
-
-  it.each(['button', 'keyboard', 'auto-save'])('notifies the host after a successful %s save', async trigger => {
-    const completed = vi.fn();
-    const props = { initialTitle: 'Delivery brief', onSaveComplete: completed };
-    render(<ReportDesigner {...props} />);
-    if (trigger === 'auto-save') await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    else await act(async () => {
-      if (trigger === 'button') fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      else fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+describe('tab recovery', () => {
+  it('offers a draft only for the active tenant and editor', async () => {
+    const backup = JSON.stringify({
+      version: 1,
+      code: 'first',
+      doc: { ...doc, title: 'Local draft' },
+      updated: 1,
     });
-    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Delivery brief' }), undefined);
-    expect(completed).toHaveBeenCalledExactlyOnceWith('saved-report-pid');
-    expect(useReportStore.getState().pageId).toBe('saved-report-pid');
-    expect(screen.getByTestId('dirty')).toHaveTextContent('false');
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Updated brief' } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    expect(mocks.save).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Updated brief' }), 'saved-report-pid');
-  });
-
-  it('keeps an in-flight save unpublished until persistence succeeds', async () => {
-    let resolve!: (pid: string) => void;
-    mocks.save.mockReturnValue(new Promise<string>(done => { resolve = done; }));
-    const completed = vi.fn();
-    render(<ReportDesigner {...{ initialTitle: 'Pending brief', onSaveComplete: completed }} />);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    expect(completed).not.toHaveBeenCalled();
-    expect(useReportStore.getState().pageId).toBeNull();
-    expect(useReportStore.getState().isSaving).toBe(true);
-    expect(screen.getByTestId('dirty')).toHaveTextContent('true');
-    await act(async () => { resolve('persisted-pid'); });
-    expect(completed).toHaveBeenCalledExactlyOnceWith('persisted-pid');
-  });
-
-  it('preserves a failed draft and never notifies the host of a nonexistent report', async () => {
-    mocks.save.mockRejectedValue(new Error('Save rejected'));
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const completed = vi.fn();
-    render(<ReportDesigner {...{ initialTitle: 'Keep my draft', onSaveComplete: completed }} />);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    expect(completed).not.toHaveBeenCalled();
-    expect(useReportStore.getState().pageId).toBeNull();
-    expect(useReportStore.getState().isSaving).toBe(false);
-    expect(screen.getByLabelText('Title')).toHaveValue('Keep my draft');
-    expect(screen.getByTestId('dirty')).toHaveTextContent('true');
-    expect(mocks.error).toHaveBeenCalledOnce();
-  });
-
-  it('does not persist or notify for a read-only host', async () => {
-    mocks.canManage = false;
-    const completed = vi.fn();
-    render(<ReportDesigner {...{ initialTitle: 'Read only', onSaveComplete: completed }} />);
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    await act(async () => {
-      fireEvent.keyDown(window, { key: 's', ctrlKey: true });
-      await vi.advanceTimersByTimeAsync(31_000);
-    });
-    expect(mocks.save).not.toHaveBeenCalled();
-    expect(completed).not.toHaveBeenCalled();
+    sessionStorage.setItem('report.draft.' + JSON.stringify(['other', 'editor', 'first']), backup);
+    sessionStorage.setItem('report.draft.' + JSON.stringify(['tenant', 'other', 'first']), backup);
+    mock.request
+      .mockReset()
+      .mockImplementation(async (url: string) =>
+        url === '/api/report-definitions/first'
+          ? saved('first')
+          : String(url).startsWith('/api/report-reviews/')
+            ? { reviews: [], changes: [], sources: [], subscriptions: 0, truncated: false }
+            : [],
+      );
+    mock.manage = true;
+    const host = render(<ReportDesigner reportId="first" />);
+    await screen.findByText('first');
+    expect(screen.queryByTestId('draft-offer')).toBeNull();
+    host.unmount();
+    sessionStorage.setItem('report.draft.' + JSON.stringify(['tenant', 'editor', 'first']), backup);
+    render(<ReportDesigner reportId="first" />);
+    await screen.findByTestId('draft-offer');
+    fireEvent.click(screen.getByText('Restore draft'));
+    expect(screen.getByRole('heading', { name: 'Local draft' })).toBeVisible();
+    cleanup();
+    sessionStorage.clear();
   });
 });

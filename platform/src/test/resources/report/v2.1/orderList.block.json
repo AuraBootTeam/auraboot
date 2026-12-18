@@ -1,0 +1,262 @@
+{
+  "$schema": "auraboot://schemas/report/v2.1",
+  "version": "2.1.0",
+  "title": "期间订单明细",
+  "description": "按区域、人员、期间查询已确认订单，金额单位为万元。",
+  "policy": {
+    "locale": "zh-CN",
+    "timeZone": "Asia/Shanghai",
+    "currency": "CNY",
+    "rounding": "halfUp",
+    "divisionByZero": "null",
+    "snapshot": "required",
+    "formats": [
+      "pdf",
+      "xlsx",
+      "html",
+      "json"
+    ]
+  },
+  "page": {
+    "paper": {
+      "kind": "standard",
+      "size": "A4"
+    },
+    "orientation": "landscape",
+    "marginMm": {
+      "top": 14,
+      "bottom": 14,
+      "left": 12,
+      "right": 12
+    },
+    "fit": "width",
+    "maxDataRows": 12,
+    "keepGroup": true,
+    "keepTotal": true
+  },
+  "bands": {
+    "header": {
+      "heightMm": 9,
+      "items": [
+        {
+          "kind": "token",
+          "token": "title",
+          "align": "left"
+        },
+        {
+          "kind": "token",
+          "token": "runDate",
+          "align": "right"
+        }
+      ]
+    },
+    "footer": {
+      "heightMm": 8,
+      "items": [
+        {
+          "kind": "text",
+          "text": "销售管理部 · 内部资料",
+          "align": "left"
+        },
+        {
+          "kind": "token",
+          "token": "pageNumber",
+          "align": "center"
+        },
+        {
+          "kind": "token",
+          "token": "pageCount",
+          "align": "right"
+        }
+      ]
+    }
+  },
+  "parameters": [
+    {
+      "id": "region",
+      "kind": "text",
+      "label": "区域",
+      "required": true,
+      "input": "route"
+    },
+    {
+      "id": "seller",
+      "kind": "text",
+      "label": "人员",
+      "required": true,
+      "input": "route"
+    },
+    {
+      "id": "period",
+      "kind": "dateRange",
+      "required": true,
+      "input": "route",
+      "label": "期间"
+    }
+  ],
+  "datasets": [
+    {
+      "id": "orders",
+      "source": {
+        "kind": "namedQuery",
+        "queryCode": "ordersInPeriod",
+        "args": [
+          {
+            "name": "period",
+            "value": {
+              "kind": "param",
+              "param": "period"
+            }
+          }
+        ]
+      },
+      "fields": [
+        {
+          "id": "regionId",
+          "label": "regionId",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "sellerId",
+          "label": "sellerId",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "orderId",
+          "label": "orderId",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "amount",
+          "label": "amount",
+          "type": "decimal",
+          "nullable": false
+        }
+      ],
+      "grain": [
+        "orderId"
+      ],
+      "filters": [
+        {
+          "field": "regionId",
+          "operator": "eq",
+          "value": {
+            "kind": "param",
+            "param": "region"
+          },
+          "missing": "reject"
+        },
+        {
+          "field": "sellerId",
+          "operator": "eq",
+          "value": {
+            "kind": "param",
+            "param": "seller"
+          },
+          "missing": "reject"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": "orderId",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "measures": [
+    {
+      "id": "amount",
+      "kind": "aggregate",
+      "dataset": "orders",
+      "label": "订单",
+      "field": "amount",
+      "op": "sum",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      }
+    }
+  ],
+  "styles": [
+    {
+      "id": "title",
+      "bold": true,
+      "fontPt": 16,
+      "fill": "#203D68",
+      "color": "#FFFFFF",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "header",
+      "bold": true,
+      "fontPt": 10,
+      "fill": "#EAF1FF",
+      "color": "#274B7C",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "total",
+      "bold": true,
+      "fontPt": 10,
+      "fill": "#DBEAFE",
+      "color": "#16419A",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "money",
+      "align": "right",
+      "border": "all"
+    },
+    {
+      "id": "note",
+      "color": "#52657A",
+      "wrap": true
+    },
+    {
+      "id": "belowBudget",
+      "color": "#B73C1C",
+      "fill": "#FFF3EA",
+      "bold": true
+    }
+  ],
+  "layout": {
+    "kind": "block",
+    "blocks": [
+      {
+        "kind": "table",
+        "id": "lines",
+        "dataset": "orders",
+        "repeatHeader": true,
+        "grandTotal": true,
+        "columns": [
+          {
+            "field": "orderId",
+            "label": "订单号"
+          },
+          {
+            "field": "amount",
+            "label": "金额",
+            "format": {
+              "kind": "currency",
+              "scale": 0,
+              "grouping": true,
+              "unit": "万元"
+            }
+          }
+        ],
+        "totals": [
+          "amount"
+        ]
+      }
+    ]
+  }
+}
