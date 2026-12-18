@@ -22,6 +22,17 @@ class ReportCompilerTest {
         }
     }
 
+    @Test
+    void projectDeliverySeedPassesDefinitionWriteValidation() throws IOException {
+        var path = java.nio.file.Path.of(
+                "../plugins/project-management/examples/customer-delivery-brief.report-template.json");
+        var template = JSON.readTree(path.toFile());
+        var report = new ReportEntity();
+        report.setCode("customer_delivery_brief");
+        report.setDsl(template.required("dsl").toString());
+        ReportCompilation.validateWrite(report, null, code -> null);
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
