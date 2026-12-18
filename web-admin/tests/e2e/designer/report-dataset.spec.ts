@@ -3567,3 +3567,254 @@ test('IA02 reader scope applies to choices, totals, detail, ownership and revoke
     await reader.context.close();
   }
 });
+
+test('UP02 bidirectional dashboard filters and chart and table picks use one published panel', async ({
+  page,
+  request,
+}) => {
+  const code = id(),
+    doc = load('panel.block');
+  for (const [region, amount] of [
+    ['East', 325],
+    ['West', 285],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: '合计',
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  doc.datasets[0].filters[0].value.value = code;
+  const field = 'e2et_order_remark',
+    group = 'sales';
+  const dash = await post(request, '/api/dashboards', {
+    title: '区域联动 ' + code,
+    scope: 'personal',
+    layoutConfig: { columns: 12, rowHeight: 60 },
+    widgets: [
+      {
+        id: 'w1',
+        type: 'smart-filter-bar',
+        x: 0,
+        y: 0,
+        w: 12,
+        h: 2,
+        title: '门店看板',
+        config: {
+          title: '门店看板',
+          linkage: { enabled: true, groupId: group, emitFilter: true, receiveFilter: true },
+          filterFields: [
+            {
+              id: 'region',
+              field,
+              type: 'select',
+              label: '区域联动',
+              options: doc.panel.controls[0].choices,
+            },
+          ],
+        },
+      },
+    ],
+  });
+  await post(request, '/api/dashboards/' + dash.pid + '/publish', {});
+  doc.panel.dashboard = { pid: dash.pid, group, field, parameter: 'region' };
+  const { pid } = await save(request, code, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  await sealBlock(page);
+  const panel = page.getByTestId('global-panel'),
+    bar = panel.getByTestId('linked-dashboard').locator('select'),
+    view = page.getByTestId('sealed-preview'),
+    chart = view.getByTestId('chart-choices');
+  await expect(view.getByTestId('block-art')).toBeVisible();
+  await chart.getByRole('button', { name: 'East' }).click({ timeout: 10000 });
+  await expect(bar).toBeInViewport();
+  await expect(bar).toHaveValue('East');
+  await expect(view).toContainText('325', { timeout: 15000 });
+  await expect(view).not.toContainText('West');
+  await bar.selectOption('West');
+  await expect(panel.getByRole('button', { name: 'West' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(view).toContainText('285', { timeout: 15000 });
+  await expect(view).not.toContainText('East');
+  await panel.getByRole('button', { name: '所有区域' }).click();
+  await expect(bar).toHaveValue('');
+  await expect(chart).toContainText('East', { timeout: 15000 });
+  await view
+    .locator('[data-panel-pick]')
+    .filter({ hasText: 'East' })
+    .first()
+    .click({ timeout: 8000 });
+  await expect(bar).toBeInViewport();
+  await expect(bar).toHaveValue('East');
+  await expect(view).toContainText('325', { timeout: 15000 });
+  await expect(view).not.toContainText('West');
+  await page.screenshot({ path: test.info().outputPath('panel-dashboard.png'), fullPage: true });
+});
+
+test('UP03 compose and reorder Block inputs, derive an amount and restore the published layout', async ({
+  page,
+  request,
+}) => {
+  const doc = load('panel.block');
+  doc.panel.rules = [];
+  const { pid } = await save(request, id(), doc);
+  await page.goto('/report-designer/' + pid);
+  const setup = page.getByTestId('panel-designer'),
+    panel = page.getByTestId('global-panel');
+  await setup.locator('summary').first().click({ timeout: 25000 });
+  for (const [kind, name, widget] of [
+    ['number', '金额', 'slider'],
+    ['dateRange', '期间', 'monthRange'],
+  ]) {
+    await setup.getByLabel(/参数类型|Input type/).selectOption(kind);
+    await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+    await setup.getByLabel(/控件标题|Control label/).fill(name);
+    await setup.getByLabel(/控件样式|Widget/).selectOption(widget);
+  }
+  await setup.getByLabel(/占用列数|Span/).selectOption('2');
+  await setup
+    .getByRole('button', { name: /期间/ })
+    .dragTo(setup.getByRole('button', { name: /销售区域/ }));
+  await expect(panel.locator('fieldset').first()).toContainText('期间');
+  await setup.getByRole('button', { name: /销售区域/ }).click();
+  await setup.getByRole('button', { name: /添加规则|Add rule/ }).click();
+  const rule = setup.getByTestId('panel-rule');
+  await rule.getByRole('button', { name: /添加条件|Add condition/ }).click();
+  await rule.getByLabel(/常量值|Constant/).fill('East');
+  await rule.getByLabel(/^动作$|^Action$/).selectOption('set');
+  await rule.getByLabel(/目标参数|Target/).selectOption({ label: '金额' });
+  await rule
+    .getByLabel(/^取值$|^Value$/)
+    .last()
+    .selectOption('literal');
+  await rule
+    .getByLabel(/常量值|Constant/)
+    .last()
+    .fill('12.5');
+  await rule
+    .getByLabel(/^函数$|^Transform$/)
+    .last()
+    .selectOption('multiply');
+  await rule.getByLabel(/运算数|Operand/).fill('2');
+  await rule.getByRole('button', { name: /添加动作|Add action/ }).click();
+  await rule
+    .getByLabel(/^动作$|^Action$/)
+    .last()
+    .selectOption('disable');
+  await rule
+    .getByLabel(/目标参数|Target/)
+    .last()
+    .selectOption({ label: '期间' });
+  await setup.locator('summary').first().click();
+  await command(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  const updated = page.waitForResponse(
+    (r) =>
+      r.url().includes('/api/report-definitions/' + pid) &&
+      ['PUT', 'POST'].includes(r.request().method()),
+    { timeout: 12000 },
+  );
+  await command(page, /保存报表|Save report/).click();
+  expect((await updated).ok()).toBeTruthy();
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 2,
+    expected: 0,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  await expect(panel.locator('fieldset').first()).toContainText('期间');
+  await panel.locator('input[type=month]').fill('2024-02');
+  await expect(panel.locator('input[type=date]').last()).toHaveValue('2024-02-29');
+  await panel.getByRole('button', { name: 'West' }).click();
+  await expect(panel.locator('input[type=number]')).toHaveValue('');
+  await panel.getByRole('button', { name: 'East' }).click();
+  await expect(panel.locator('input[type=range]')).toHaveValue('25');
+  await expect(panel.locator('input[type=number]')).toHaveValue('25');
+  await expect(panel.locator('input[type=month]')).toBeDisabled();
+  await panel.screenshot({ path: test.info().outputPath('panel-controls.png') });
+  await panel.getByRole('button', { name: /恢复默认值|Reset defaults/ }).click();
+  await expect(panel.locator('input[type=month]')).toBeEnabled();
+  await expect(panel.locator('input[type=number]')).toHaveValue('');
+});
+
+test('UP04 one reader selection filters independent sheet datasets under owner scope', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const reader = await actor(
+    page,
+    browser,
+    ['model.e2et_order.create', 'model.e2et_order.read', 'e2et.order.read', 'e2et.order.manage'],
+    'self',
+    false,
+  );
+  try {
+    const doc = load('panel.cellgrid'),
+      primary = doc.datasets[0],
+      secondary = structuredClone(primary);
+    secondary.id = 'summaryRows';
+    doc.datasets.push(secondary);
+    doc.layout.dataset = secondary.id;
+    for (const [ds, east, west] of [
+      [primary, 125, 255],
+      [secondary, 175, 355],
+    ] as const) {
+      const key = id();
+      ds.filters[0].value.value = key;
+      for (const [client, region, amount] of [
+        [reader.page.request, 'East', east],
+        [reader.page.request, 'West', west],
+        [request, 'East', 975],
+      ] as const) {
+        await post(client, '/api/dynamic/e2et_order/create', {
+          e2et_order_title: key,
+          e2et_order_remark: region,
+          e2et_order_desc: '按本人',
+          e2et_order_amount: amount,
+          e2et_order_urgent: false,
+          e2et_order_status: 'draft',
+          e2et_order_type: 'normal',
+        });
+      }
+    }
+    const { pid } = await save(request, id(), doc);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    const client = reader.page;
+    const catalog = await (await client.request.get('/api/report-library')).json();
+    expect(catalog.data.find((r: { pid: string }) => r.pid === pid).panel ?? null).toBeNull();
+    await client.goto('/reports/view/' + pid);
+    const panel = client.getByTestId('global-panel'),
+      view = client.getByTestId('sealed-preview');
+    for (const [area, first, second] of [
+      ['East', '125', '175'],
+      ['West', '255', '355'],
+    ]) {
+      await panel.getByRole('button', { name: area }).click({ timeout: 25000 });
+      await expect(view).toContainText(first, { timeout: 15000 });
+      await expect(view).not.toContainText('975');
+      await expect(view).not.toContainText(area === 'East' ? 'West' : 'East');
+      await view.getByRole('button', { name: /向后翻页|Forward/ }).click();
+      await expect(view).toContainText(second, { timeout: 15000 });
+      await expect(view).not.toContainText('975');
+      await expect(view).not.toContainText(area === 'East' ? 'West' : 'East');
+    }
+  } finally {
+    await reader.context.close();
+  }
+});

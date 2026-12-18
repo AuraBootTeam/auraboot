@@ -99,7 +99,8 @@ public final class BlockLayout {
                                         new ArrayList<>(data.values()),
                                         measures,
                                         space,
-                                        h));
+                                        h),
+                                labels);
                     }
                 }
                 case "barcode" -> {
@@ -145,8 +146,22 @@ public final class BlockLayout {
     }
 
     private void image(double h, String png) {
+        image(h, png, null);
+    }
+
+    private void image(double h, String png, List<String> labels) {
         require(h > 0 && h <= body, "BLOCK_HEIGHT");
-        frames.add(new Frame(new Line(index, index++, h, List.of(), png), false));
+        frames.add(
+                new Frame(
+                        new Line(
+                                index,
+                                index++,
+                                h,
+                                List.of(),
+                                png,
+                                labels == null ? null : id,
+                                labels),
+                        false));
     }
 
     private void flush() {
@@ -233,7 +248,17 @@ public final class BlockLayout {
             h = Math.max(h, ink.height());
         }
         require(h < 144, "ROW_HEIGHT");
-        frames.add(new Frame(new Line(index, index++, h, boxes), data));
+        frames.add(
+                new Frame(
+                        new Line(
+                                index,
+                                index++,
+                                h,
+                                boxes,
+                                null,
+                                data || (!head && !total) ? id : null,
+                                null),
+                        data));
     }
 
     private void header(List<Item> values) {

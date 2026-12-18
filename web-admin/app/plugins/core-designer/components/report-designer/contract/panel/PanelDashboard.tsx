@@ -1,0 +1,59 @@
+import { useEffect, useState } from 'react';
+import { DashboardViewer } from '~/plugins/core-dashboard/components/DashboardViewer';
+import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
+import type { Dashboard } from '~/plugins/core-dashboard/types';
+import type { PanelDashboard } from '../report';
+import type { Value } from './engine';
+import { useLabel } from '../grid/GridSetup';
+export default function BoundDashboard({
+  binding,
+  value,
+  emit,
+}: {
+  binding: PanelDashboard;
+  value?: Value;
+  emit: (v: string) => void;
+}) {
+  const t = useLabel();
+  const [dash, set] = useState<Dashboard | null>();
+  useEffect(() => {
+    let live = true;
+    set(undefined);
+    dashboardService
+      .findByPid(binding.pid)
+      .then((d) => {
+        if (live) set(d.status === 'published' ? d : null);
+      })
+      .catch(() => {
+        if (live) set(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [binding.pid]);
+  if (!dash || dash.pid !== binding.pid)
+    return (
+      <p>
+        {dash === null
+          ? t('仪表盘未发布或无权访问', 'Dashboard unavailable')
+          : t('正在加载仪表盘…', 'Loading dashboard…')}
+      </p>
+    );
+  return (
+    <div data-testid="linked-dashboard">
+      <h4 className="font-medium">{dash.title}</h4>
+      <DashboardViewer
+        hideWidgetActions
+        dashboardPid={binding.pid}
+        widgets={dash.widgets}
+        layoutConfig={{ ...dash.layoutConfig, gap: dash.layoutConfig.gap ?? 12 }}
+        reportLink={{
+          group: binding.group,
+          field: binding.field,
+          value: typeof value === 'string' ? value : '',
+          emit,
+        }}
+      />
+    </div>
+  );
+}

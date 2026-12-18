@@ -1629,3 +1629,77 @@ test('IA01 configure a live hierarchy, cascade, drill, inspect, and open a mappe
   await live.getByRole('button', { name: /重置分析|Reset analysis/ }).click();
   await expect(total).toContainText('610');
 });
+
+test('UP01 author panel, pick an expanded cell and refresh two sheets', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  const saveAndPublish = async () => {
+    await action(page, /重新编译|Recompile/).click();
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await action(page, /保存报表|Save report/).click();
+    await page.waitForURL(/report-designer\/[^/]+$/);
+    const pid = page.url().split('/').pop()!;
+    const res = await request.post('/api/report-publications/' + pid, {
+      data: { action: 'PUBLISH', revision: 1, expected: 0, role: '*' },
+    });
+    expect((await res.json()).data).toBeTruthy();
+    return pid;
+  };
+  await modelGrid(page, code);
+  const bind = (field: string, pos: string) =>
+    page.locator('[data-binding="field:e2et_order_' + field + '"]').dragTo(slot(page, pos));
+  await bind('remark', 'A1');
+  await bind('amount', 'B1');
+  const setup = page.getByTestId('panel-designer');
+  await setup.locator('summary').first().click();
+  await setup.getByLabel(/启用统一面板|Enable panel/).check();
+  await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+  await setup.getByLabel(/控件标题|Control label/).fill('销售区域');
+  await setup.getByLabel(/控件样式|Widget/).selectOption('chips');
+  await setup.getByLabel(/候选值|Choices/).fill('East,West');
+  await setup.getByLabel(/数据集 1|Dataset 1/).selectOption('e2et_order_remark');
+  const add = setup.getByRole('button', { name: /添加规则|Add rule/ });
+  await add.click();
+  const rule = setup.getByTestId('panel-rule').first();
+  await rule.getByLabel(/事件|Event/).selectOption('pick');
+  await rule.getByLabel(/来源|Source/).selectOption({ label: 'A1' });
+  await rule.getByLabel(/^动作$|^Action$/).selectOption('set');
+  await add.click();
+  const change = setup.getByTestId('panel-rule').nth(1);
+  await change.getByRole('button', { name: /添加条件|Add condition/ }).click();
+  await change.getByLabel(/比较|Compare/).selectOption('filled');
+  await page.setViewportSize({ width: 1500, height: 1560 });
+  await setup.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await setup.screenshot({ path: test.info().outputPath('panel-setup.png') });
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await setup.locator('summary').first().click();
+  const book = page.getByTestId('workbook');
+  await book.getByRole('button', { name: /复制工作表|Duplicate sheet/ }).click();
+  await book.getByLabel(/工作表名称|Sheet name/).fill('Summary');
+  await book.getByRole('button', { name: /确认操作|Confirm action/ }).click();
+  const pid = await saveAndPublish();
+  await page.goto('/reports/view/' + pid);
+  const run = page.getByTestId('report-runtime'),
+    panel = page.getByTestId('global-panel'),
+    sealed = run.getByTestId('sealed-preview');
+  await run.locator('summary').click();
+  await run.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  const east = sealed.locator('[data-panel-pick]').filter({ hasText: 'East' }).first();
+  await expect(sealed).toContainText('285', { timeout: 15000 });
+  await east.click();
+  await expect(panel.getByRole('button', { name: 'East' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByTestId('event-trace')).toContainText('1 → 2');
+  await expect(sealed).toContainText('325', { timeout: 15000 });
+  await expect(sealed).not.toContainText('West');
+  await sealed.getByRole('button', { name: /向后翻页|Forward/ }).click();
+  await expect(sealed).toContainText('2 / 2');
+  await expect(sealed).toContainText('325');
+  await expect(sealed).not.toContainText('West');
+  await panel.getByRole('button', { name: 'West' }).click();
+  await expect(sealed).toContainText('285', { timeout: 15000 });
+  await expect(sealed).not.toContainText('East');
+  await expect(sealed.getByText(/正在读取授权数据|Loading authorized/)).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('panel-reader.png') });
+});

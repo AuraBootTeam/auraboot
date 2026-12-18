@@ -1,3 +1,4 @@
+import { PanelDesigner } from '../panel/PanelDesigner';
 import { AnalysisSetup } from './AnalysisPanel';
 import { BookTabs } from './BookTabs';
 import { view } from './workbook';
@@ -335,6 +336,14 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
         }}
       />
       <fieldset disabled={editing}>
+        <PanelDesigner
+          doc={doc}
+          apply={(patch) =>
+            run((d) => {
+              Object.assign(d, patch);
+            })
+          }
+        />
         <AnalysisSetup key={idx.name} doc={doc} idx={idx} run={run} />
         <DataModel
           doc={doc}

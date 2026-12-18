@@ -34,7 +34,18 @@ public final class PaperLayout {
         }
     }
 
-    public record Line(int index, int track, double height, List<Box> boxes, String png) {
+    public record Line(
+            int index,
+            int track,
+            double height,
+            List<Box> boxes,
+            String png,
+            String component,
+            List<String> categories) {
+        public Line(int index, int track, double height, List<Box> boxes, String png) {
+            this(index, track, height, boxes, png, null, null);
+        }
+
         public Line(int index, int track, double height, List<Box> boxes) {
             this(index, track, height, boxes, null);
         }

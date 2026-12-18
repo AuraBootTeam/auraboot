@@ -693,6 +693,7 @@ export type BlockReport = {
   styles: Array<Style>;
   layout: BlockLayout;
   execution?: ExecutionPolicy;
+  panel?: ParameterPanel;
 };
 
 export type CellGridReport = {
@@ -709,6 +710,7 @@ export type CellGridReport = {
   styles: Array<Style>;
   layout: GridLayout;
   execution?: ExecutionPolicy;
+  panel?: ParameterPanel;
 };
 
 export type ReportDocument = BlockReport | CellGridReport;
@@ -918,4 +920,77 @@ export type GridAnalysis = {
       parameter: SymbolId;
     }>;
   };
+};
+
+export type PanelControl = {
+  parameter: SymbolId;
+  widget: 'auto' | 'chips' | 'search' | 'slider' | 'toggle' | 'monthRange';
+  span: number;
+  section?: string;
+  choices?: Array<Option>;
+  minimum?: string;
+  maximum?: string;
+  step?: string;
+  hidden?: boolean;
+  disabled?: boolean;
+};
+
+export type PanelValue = {
+  fromKind: 'event' | 'parameter' | 'literal';
+  parameter?: SymbolId;
+  text?: string;
+  transform?:
+    | 'identity'
+    | 'upper'
+    | 'lower'
+    | 'trim'
+    | 'year'
+    | 'start'
+    | 'end'
+    | 'add'
+    | 'multiply';
+  operand?: string;
+};
+
+export type PanelCondition = {
+  left: PanelValue;
+  op: 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'contains' | 'empty' | 'filled';
+  right: PanelValue;
+};
+
+export type PanelAction = {
+  kind:
+    | 'set'
+    | 'clear'
+    | 'reset'
+    | 'show'
+    | 'hide'
+    | 'enable'
+    | 'disable'
+    | 'refresh';
+  parameter?: SymbolId;
+  value?: PanelValue;
+};
+
+export type PanelRule = {
+  event: 'load' | 'change' | 'pick' | 'dashboard' | 'click';
+  source?: SymbolId;
+  label?: string;
+  match?: 'all' | 'any';
+  conditions: Array<PanelCondition>;
+  actions: Array<PanelAction>;
+};
+
+export type PanelDashboard = {
+  pid: string;
+  group: string;
+  field: SymbolId;
+  parameter: SymbolId;
+};
+
+export type ParameterPanel = {
+  columns: number;
+  controls: Array<PanelControl>;
+  rules: Array<PanelRule>;
+  dashboard?: PanelDashboard;
 };

@@ -1,3 +1,5 @@
+import { usePanel, PanelContext, PanelFields } from '../panel/Panel';
+import { submitValues } from '../panel/engine';
 import { PaperPanel } from './PaperPanel';
 import type { Edit } from './commands';
 import { useState, useRef, useEffect } from 'react';
@@ -162,7 +164,9 @@ export function TrialPanel({
   const t = useLabel();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [params, setParams] = useState<Params>({});
+  const ctx = usePanel(doc.panel, doc.parameters);
+  const [plain, setParams] = useState<Params>({});
+  const params = doc.panel ? ctx.state.values : plain;
   const [current, setCurrent] = useState<{ doc: CellGridReport; trial: Trial }>();
   const previous = useRef<string | undefined>(undefined);
   const serial = useRef(0);
@@ -183,7 +187,7 @@ export function TrialPanel({
         body: JSON.stringify({
           code,
           dsl: doc,
-          parameters: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '')),
+          parameters: submitValues(params, doc.panel),
           previous: mode === 'full' ? undefined : previous.current,
           trace: mode === 'trace' ? cell?.id : undefined,
         }),
@@ -222,68 +226,76 @@ export function TrialPanel({
     trial?.preview.calendar;
   const available = doc.parameters.filter((p) => p.input === 'user');
   return (
-    <section className="space-y-3 border-t bg-slate-50 p-3" data-testid="trial-panel">
-      {available.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-slate-700">
-            {t('试算参数', 'Trial parameters')}
-          </summary>
-          <ParameterFields available={available} params={params} setParams={setParams} />
-        </details>
-      )}
-      <fieldset
-        className="flex flex-wrap items-center gap-2"
-        disabled={disabled || pending || !doc.layout.cells.length || !code}
-      >
-        <button
-          className="flex items-center gap-2 rounded-md bg-blue-700 px-3 py-1.5 text-white disabled:opacity-50"
-          onClick={() => calculate('incremental')}
-        >
-          <Calculator size={16} />
-          {pending ? t('计算中…', 'Calculating…') : t('增量试算', 'Recalculate')}
-        </button>
-        <button className={buttonClass} onClick={() => calculate('full')}>
-          {t('全量重算', 'Full calculation')}
-        </button>
-        <button
-          className={buttonClass}
-          disabled={cell?.content.kind !== 'formula'}
-          onClick={() => calculate('trace')}
-        >
-          {t('调试公式', 'Debug formula')}
-        </button>
-        {stats && (
-          <span className="text-sm text-slate-700" role="status">
-            {stats.resumed ? t('增量', 'Incremental') : t('全量', 'Full')} ·{' '}
-            {t('计算', 'Evaluated')} {stats.evaluated} · {t('复用', 'Reused')} {stats.reused} ·{' '}
-            {t('移除', 'Removed')} {stats.removed}
-          </span>
+    <PanelContext.Provider value={doc.panel ? ctx : null}>
+      <section className="space-y-3 border-t bg-slate-50 p-3" data-testid="trial-panel">
+        {doc.panel ? (
+          <PanelFields ctx={ctx} />
+        ) : (
+          available.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-slate-700">
+                {t('试算参数', 'Trial parameters')}
+              </summary>
+              <ParameterFields available={available} params={params} setParams={setParams} />
+            </details>
+          )
         )}
-      </fieldset>
-      {error && (
-        <p role="alert" className="text-red-700">
-          {error}
-        </p>
-      )}
-      {stats && cell && stats.traces?.length > 0 && (
-        <TraceView key={stats.run} traces={stats.traces} cell={cell} idx={idx} select={select} />
-      )}
-      {stats?.traceTruncated && (
-        <p>
-          {t(
-            '仅显示前 100 个实例和最多 4096 步。',
-            'Trace limited to 100 instances and 4096 steps.',
+        <fieldset
+          className="flex flex-wrap items-center gap-2"
+          disabled={ctx.invalid || disabled || pending || !doc.layout.cells.length || !code}
+        >
+          <button
+            className="flex items-center gap-2 rounded-md bg-blue-700 px-3 py-1.5 text-white disabled:opacity-50"
+            onClick={() => calculate('incremental')}
+          >
+            <Calculator size={16} />
+            {pending ? t('计算中…', 'Calculating…') : t('增量试算', 'Recalculate')}
+          </button>
+          <button className={buttonClass} onClick={() => calculate('full')}>
+            {t('全量重算', 'Full calculation')}
+          </button>
+          <button
+            className={buttonClass}
+            disabled={cell?.content.kind !== 'formula'}
+            onClick={() => calculate('trace')}
+          >
+            {t('调试公式', 'Debug formula')}
+          </button>
+          {stats && (
+            <span className="text-sm text-slate-700" role="status">
+              {stats.resumed ? t('增量', 'Incremental') : t('全量', 'Full')} ·{' '}
+              {t('计算', 'Evaluated')} {stats.evaluated} · {t('复用', 'Reused')} {stats.reused} ·{' '}
+              {t('移除', 'Removed')} {stats.removed}
+            </span>
           )}
-        </p>
-      )}
-      {trial && (
-        <div className="space-y-4 rounded-lg border bg-white p-3">
-          <MatrixPreview doc={doc} instances={trial.preview.instances} />
-          {calendar && calendar.months.length > 0 && <CalendarPreview doc={doc} grid={calendar} />}
-        </div>
-      )}
-      <PaperPanel {...{ stored, doc, code, params, idx, select, run, disabled }} />
-    </section>
+        </fieldset>
+        {error && (
+          <p role="alert" className="text-red-700">
+            {error}
+          </p>
+        )}
+        {stats && cell && stats.traces?.length > 0 && (
+          <TraceView key={stats.run} traces={stats.traces} cell={cell} idx={idx} select={select} />
+        )}
+        {stats?.traceTruncated && (
+          <p>
+            {t(
+              '仅显示前 100 个实例和最多 4096 步。',
+              'Trace limited to 100 instances and 4096 steps.',
+            )}
+          </p>
+        )}
+        {trial && (
+          <div className="space-y-4 rounded-lg border bg-white p-3">
+            <MatrixPreview doc={doc} instances={trial.preview.instances} />
+            {calendar && calendar.months.length > 0 && (
+              <CalendarPreview doc={doc} grid={calendar} />
+            )}
+          </div>
+        )}
+        <PaperPanel {...{ stored, doc, code, params, idx, select, run, disabled }} />
+      </section>
+    </PanelContext.Provider>
   );
 }
 

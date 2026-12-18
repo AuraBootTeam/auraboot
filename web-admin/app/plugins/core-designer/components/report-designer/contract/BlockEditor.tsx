@@ -1,3 +1,6 @@
+import { PanelDesigner } from './panel/PanelDesigner';
+import { usePanel, PanelContext, PanelFields } from './panel/Panel';
+import { submitValues } from './panel/engine';
 import { DataModel } from './DataModel';
 import { useState } from 'react';
 import { buttonClass as btn, inputClass as input, useLabel } from './grid/GridSetup';
@@ -34,7 +37,9 @@ export function BlockEditor({
   const [selected, select] = useState(list[0]?.id);
   const [past, undo] = useState<BlockReport[]>([]);
   const [future, redo] = useState<BlockReport[]>([]);
-  const [params, setParams] = useState<Params>({});
+  const ctx = usePanel(doc.panel, doc.parameters);
+  const [plain, setParams] = useState<Params>({});
+  const params = doc.panel ? ctx.state.values : plain;
   const block = list.find((b) => b.id === selected) ?? list[0];
   const index = list.indexOf(block);
   function change(next: BlockReport) {
@@ -90,166 +95,172 @@ export function BlockEditor({
     return [...dims, ...metrics].join('    │    ');
   }
   return (
-    <>
-      <section
-        data-testid="block-editor"
-        className="overflow-hidden rounded-xl border bg-white text-sm text-slate-700"
-      >
-        <DataModel doc={doc} apply={(patch) => change({ ...doc, ...patch })} />
-        <div className="flex flex-wrap items-center gap-2 border-b p-3">
-          <strong className="mr-auto">
-            {t('区块设计', 'Block design')} · {list.length}
-          </strong>
-          <select
-            className={input}
-            aria-label={t('纸张方向', 'Orientation')}
-            value={doc.page.orientation}
-            onChange={(e) =>
-              change({
-                ...doc,
-                page: {
-                  ...doc.page,
-                  orientation: e.target.value === 'portrait' ? 'portrait' : 'landscape',
-                },
-              })
-            }
-          >
-            <option value="portrait">{t('纵向', 'Portrait')}</option>
-            <option value="landscape">{t('横向', 'Landscape')}</option>
-          </select>
-          <button
-            className={btn}
-            disabled={!past.length}
-            onClick={() => {
-              redo([doc, ...future]);
-              onEdit(past[past.length - 1]);
-              undo(past.slice(0, -1));
-            }}
-          >
-            {t('撤销', 'Undo')}
-          </button>
-          <button
-            className={btn}
-            disabled={!future.length}
-            onClick={() => {
-              undo([...past, doc]);
-              onEdit(future[0]);
-              redo(future.slice(1));
-            }}
-          >
-            {t('重做', 'Redo')}
-          </button>
-        </div>
-        <div className="grid lg:grid-cols-[140px_minmax(0,1fr)_280px]">
-          <div className="flex flex-wrap gap-2 p-3 lg:flex-col">
-            {(Object.keys(names) as Kind[]).map((k) => (
-              <button
-                key={k}
-                className={btn}
-                data-testid={'add-' + k}
-                disabled={k === 'watermark' && list.some((b) => b.kind === k)}
-                draggable
-                onDragStart={(e) => e.dataTransfer.setData('application/x-block-kind', k)}
-                onClick={() => place(makeBlock(doc, k), list.length)}
-              >
-                {names[k]}
-              </button>
-            ))}
+    <PanelContext.Provider value={doc.panel ? ctx : null}>
+      <>
+        <section
+          data-testid="block-editor"
+          className="overflow-hidden rounded-xl border bg-white text-sm text-slate-700"
+        >
+          <PanelDesigner doc={doc} apply={(patch) => change({ ...doc, ...patch })} />
+          {doc.panel && <PanelFields ctx={ctx} />}
+          <DataModel doc={doc} apply={(patch) => change({ ...doc, ...patch })} />
+          <div className="flex flex-wrap items-center gap-2 border-b p-3">
+            <strong className="mr-auto">
+              {t('区块设计', 'Block design')} · {list.length}
+            </strong>
+            <select
+              className={input}
+              aria-label={t('纸张方向', 'Orientation')}
+              value={doc.page.orientation}
+              onChange={(e) =>
+                change({
+                  ...doc,
+                  page: {
+                    ...doc.page,
+                    orientation: e.target.value === 'portrait' ? 'portrait' : 'landscape',
+                  },
+                })
+              }
+            >
+              <option value="portrait">{t('纵向', 'Portrait')}</option>
+              <option value="landscape">{t('横向', 'Landscape')}</option>
+            </select>
+            <button
+              className={btn}
+              disabled={!past.length}
+              onClick={() => {
+                redo([doc, ...future]);
+                onEdit(past[past.length - 1]);
+                undo(past.slice(0, -1));
+              }}
+            >
+              {t('撤销', 'Undo')}
+            </button>
+            <button
+              className={btn}
+              disabled={!future.length}
+              onClick={() => {
+                undo([...past, doc]);
+                onEdit(future[0]);
+                redo(future.slice(1));
+              }}
+            >
+              {t('重做', 'Redo')}
+            </button>
           </div>
-          <div
-            className="max-h-[650px] space-y-3 overflow-auto bg-slate-100 p-5"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => drop(e, list.length)}
-          >
-            {list.map((b, i) => (
-              <button
-                key={b.id}
-                data-testid={'canvas-' + b.kind}
-                aria-pressed={b === block}
-                className={
-                  'block w-full cursor-grab rounded-lg border bg-white p-4 text-left shadow-sm ' +
-                  (b === block ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200')
-                }
-                draggable
-                onDragStart={(e) => e.dataTransfer.setData('application/x-block-id', b.id)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => drop(e, i)}
-                onClick={() => select(b.id)}
-              >
-                <span className="text-xs font-medium text-blue-700">
-                  {String(i + 1).padStart(2, '0')}　{names[b.kind]}　{'title' in b && b.title}
-                </span>
-                <span className="mt-2 block font-medium break-words whitespace-pre-wrap">
-                  {summary(b)}
-                </span>
-              </button>
-            ))}
-            <p className="py-4 text-center text-xs text-slate-500">
-              {t(
-                '拖到区块上方插入，或点击左侧组件追加',
-                'Drop before a block or click a component to append',
-              )}
-            </p>
+          <div className="grid lg:grid-cols-[140px_minmax(0,1fr)_280px]">
+            <div className="flex flex-wrap gap-2 p-3 lg:flex-col">
+              {(Object.keys(names) as Kind[]).map((k) => (
+                <button
+                  key={k}
+                  className={btn}
+                  data-testid={'add-' + k}
+                  disabled={k === 'watermark' && list.some((b) => b.kind === k)}
+                  draggable
+                  onDragStart={(e) => e.dataTransfer.setData('application/x-block-kind', k)}
+                  onClick={() => place(makeBlock(doc, k), list.length)}
+                >
+                  {names[k]}
+                </button>
+              ))}
+            </div>
+            <div
+              className="max-h-[650px] space-y-3 overflow-auto bg-slate-100 p-5"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => drop(e, list.length)}
+            >
+              {list.map((b, i) => (
+                <button
+                  key={b.id}
+                  data-testid={'canvas-' + b.kind}
+                  aria-pressed={b === block}
+                  className={
+                    'block w-full cursor-grab rounded-lg border bg-white p-4 text-left shadow-sm ' +
+                    (b === block ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200')
+                  }
+                  draggable
+                  onDragStart={(e) => e.dataTransfer.setData('application/x-block-id', b.id)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => drop(e, i)}
+                  onClick={() => select(b.id)}
+                >
+                  <span className="text-xs font-medium text-blue-700">
+                    {String(i + 1).padStart(2, '0')}　{names[b.kind]}　{'title' in b && b.title}
+                  </span>
+                  <span className="mt-2 block font-medium break-words whitespace-pre-wrap">
+                    {summary(b)}
+                  </span>
+                </button>
+              ))}
+              <p className="py-4 text-center text-xs text-slate-500">
+                {t(
+                  '拖到区块上方插入，或点击左侧组件追加',
+                  'Drop before a block or click a component to append',
+                )}
+              </p>
+            </div>
+            {block && (
+              <aside className="max-h-[650px] space-y-3 overflow-auto p-3">
+                <div className="flex gap-1">
+                  <button className={btn} disabled={!index} onClick={() => place(block, index - 1)}>
+                    ↑
+                  </button>
+                  <button
+                    className={btn}
+                    disabled={index === list.length - 1}
+                    onClick={() => place(block, index + 1)}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    className={btn}
+                    disabled={block.kind === 'watermark'}
+                    onClick={() => place({ ...block, id: uid() }, index + 1)}
+                  >
+                    {t('复制', 'Copy')}
+                  </button>
+                  <button
+                    className={btn}
+                    disabled={list.length === 1}
+                    onClick={() => commit(list.filter((x) => x !== block))}
+                  >
+                    {t('删除', 'Delete')}
+                  </button>
+                </div>
+                <strong>{names[block.kind]}</strong>
+                <Inspector
+                  doc={doc}
+                  b={block}
+                  set={update}
+                  metric={(m) =>
+                    change({ ...doc, measures: doc.measures.map((x) => (x.id === m.id ? m : x)) })
+                  }
+                />
+              </aside>
+            )}
           </div>
-          {block && (
-            <aside className="max-h-[650px] space-y-3 overflow-auto p-3">
-              <div className="flex gap-1">
-                <button className={btn} disabled={!index} onClick={() => place(block, index - 1)}>
-                  ↑
-                </button>
-                <button
-                  className={btn}
-                  disabled={index === list.length - 1}
-                  onClick={() => place(block, index + 1)}
-                >
-                  ↓
-                </button>
-                <button
-                  className={btn}
-                  disabled={block.kind === 'watermark'}
-                  onClick={() => place({ ...block, id: uid() }, index + 1)}
-                >
-                  {t('复制', 'Copy')}
-                </button>
-                <button
-                  className={btn}
-                  disabled={list.length === 1}
-                  onClick={() => commit(list.filter((x) => x !== block))}
-                >
-                  {t('删除', 'Delete')}
-                </button>
-              </div>
-              <strong>{names[block.kind]}</strong>
-              <Inspector
-                doc={doc}
-                b={block}
-                set={update}
-                metric={(m) =>
-                  change({ ...doc, measures: doc.measures.map((x) => (x.id === m.id ? m : x)) })
-                }
+        </section>
+        {stored && (
+          <>
+            {!doc.panel && (
+              <ParameterFields
+                available={doc.parameters.filter((p) => p.input === 'user')}
+                params={params}
+                setParams={setParams}
               />
-            </aside>
-          )}
-        </div>
-      </section>
-      {stored && (
-        <>
-          <ParameterFields
-            available={doc.parameters.filter((p) => p.input === 'user')}
-            params={params}
-            setParams={setParams}
-          />
-          <RuntimePanel
-            input={{
-              ...stored,
-              parameters: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '')),
-              options: { version: 1, sliceMm: 0, repeatColumns: 0, contribution: null },
-            }}
-            render={(plan: Plan) => <Sheet plan={plan} page={plan.pages[0]} />}
-          />
-        </>
-      )}
-    </>
+            )}
+            <RuntimePanel
+              input={{
+                ...stored,
+                parameters: submitValues(params, doc.panel),
+                options: { version: 1, sliceMm: 0, repeatColumns: 0, contribution: null },
+              }}
+              render={(plan: Plan) => <Sheet plan={plan} page={plan.pages[0]} />}
+            />
+          </>
+        )}
+      </>
+    </PanelContext.Provider>
   );
 }
 

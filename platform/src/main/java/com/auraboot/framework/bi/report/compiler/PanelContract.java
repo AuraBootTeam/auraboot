@@ -1,0 +1,107 @@
+package com.auraboot.framework.bi.report.compiler;
+
+import static com.auraboot.framework.bi.report.compiler.ReportCompiler.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+/** Bind behavior only to end-user inputs and components in this report. */
+final class PanelContract {
+    private static BigDecimal decimal(String value, String path) {
+        require(value.matches("-?[0-9]{1,38}([.][0-9]{1,18})?"), "PANEL_NUMBER", path);
+        return new BigDecimal(value);
+    }
+
+    static void validate(JsonNode panel, Map<String, JsonNode> parameters, JsonNode layout) {
+        if (panel.isMissingNode()) return;
+        var user = new HashMap<String, String>();
+        parameters.forEach(
+                (id, p) -> {
+                    if ("user".equals(str(p, "input"))) user.put(id, str(p, "kind"));
+                });
+        var ids = new HashSet<String>();
+        for (var c : layout.path(layout.has("cells") ? "cells" : "blocks")) ids.add(str(c, "id"));
+        var seen = new HashSet<String>();
+        int i = 0;
+        for (var c : panel.path("controls")) {
+            String ptr = "/panel/controls/" + i++,
+                    key = str(c, "parameter"),
+                    widget = str(c, "widget");
+            require(user.containsKey(key) && seen.add(key), "PANEL_CONTROL", ptr);
+            String kind = user.get(key);
+            require(c.path("span").asInt() <= panel.path("columns").asInt(), "PANEL_WIDTH", ptr);
+            switch (widget) {
+                case "slider" -> {
+                    require(kind.equals("number"), "PANEL_TYPE", ptr);
+                    var min = decimal(c.path("minimum").asText("0"), ptr);
+                    var max = decimal(c.path("maximum").asText("100"), ptr);
+                    require(
+                            min.compareTo(max) < 0
+                                    && decimal(c.path("step").asText("1"), ptr).signum() > 0,
+                            "PANEL_RANGE",
+                            ptr);
+                }
+                case "monthRange" -> require(kind.equals("dateRange"), "PANEL_TYPE", ptr);
+                case "chips", "search", "toggle" -> {
+                    require(kind.equals("text") || kind.equals("select"), "PANEL_TYPE", ptr);
+                    var options =
+                            kind.equals("select")
+                                    ? parameters.get(key).path("options")
+                                    : c.path("choices");
+                    var distinct = new HashSet<String>();
+                    for (var o : options)
+                        require(
+                                !str(o, "value").isBlank() && distinct.add(str(o, "value")),
+                                "PANEL_CHOICE",
+                                ptr);
+                    require(widget.equals("search") || !distinct.isEmpty(), "PANEL_CHOICE", ptr);
+                    require(!widget.equals("toggle") || distinct.size() == 2, "PANEL_CHOICE", ptr);
+                }
+                default -> {}
+            }
+        }
+        var dash = panel.path("dashboard");
+        if (panel.has("dashboard"))
+            require(
+                    user.containsKey(str(dash, "parameter"))
+                            && !user.get(str(dash, "parameter")).equals("dateRange")
+                            && !str(dash, "group").isBlank(),
+                    "PANEL_DASHBOARD",
+                    "/panel/dashboard");
+        i = 0;
+        for (var rule : panel.path("rules")) {
+            String ptr = "/panel/rules/" + i++, src = rule.path("source").asText();
+            switch (str(rule, "event")) {
+                case "change" -> require(user.containsKey(src), "PANEL_SOURCE", ptr);
+                case "pick" -> require(ids.contains(src), "PANEL_SOURCE", ptr);
+                case "dashboard" -> require(panel.has("dashboard"), "PANEL_SOURCE", ptr);
+                case "click" ->
+                        require(!rule.path("label").asText("").isBlank(), "PANEL_LABEL", ptr);
+                default -> {}
+            }
+            for (var action : rule.path("actions")) {
+                String kind = str(action, "kind");
+                require(
+                        kind.equals("refresh")
+                                || user.containsKey(action.path("parameter").asText()),
+                        "PANEL_TARGET",
+                        ptr);
+                require(kind.equals("set") == action.has("value"), "PANEL_ASSIGNMENT", ptr);
+            }
+            ReportCompiler.visit(
+                    rule,
+                    node -> {
+                        if (!node.has("fromKind")) return;
+                        if (str(node, "fromKind").equals("parameter"))
+                            require(
+                                    user.containsKey(node.path("parameter").asText()),
+                                    "PANEL_PARAMETER",
+                                    ptr);
+                        if (Set.of("add", "multiply").contains(node.path("transform").asText()))
+                            decimal(node.path("operand").asText(""), ptr);
+                    });
+        }
+    }
+}

@@ -1,3 +1,4 @@
+import { useBus } from '../panel/Panel';
 import { LiveAnalysis, type Inspect } from './AnalysisPanel';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Archive, Inbox, RefreshCw } from 'lucide-react';
@@ -168,8 +169,30 @@ export function RuntimePanel<Plan>({
         ))}
       </>
     );
+  const ctx = useBus(),
+    handled = useRef(0),
+    root = useRef<HTMLDetailsElement>(null);
+  const execute = () =>
+    act(async () => {
+      show(undefined);
+      const j = await post<Task>(api, input);
+      if (j.state === 'SUCCEEDED') await preview(j);
+    });
+  useEffect(() => {
+    const pulse = ctx?.state.refresh ?? 0;
+    if (!pulse) {
+      handled.current = 0;
+      return;
+    }
+    if (busy || handled.current === pulse || !root.current) return;
+    handled.current = pulse;
+    if (ctx?.invalid) return;
+    root.current.open = true;
+    void execute();
+  });
   return (
     <details
+      ref={root}
       data-testid="report-runtime"
       onToggle={(e) => toggle(e.currentTarget.open)}
       className="rounded-lg border bg-white p-3 text-sm"
@@ -182,13 +205,8 @@ export function RuntimePanel<Plan>({
           <div className="flex flex-wrap items-center gap-3">
             <button
               className="flex items-center gap-1 rounded bg-blue-700 px-3 py-2 text-white"
-              onClick={() =>
-                act(async () => {
-                  show(undefined);
-                  const j = await post<Task>(api, input);
-                  if (j.state === 'SUCCEEDED') await preview(j);
-                })
-              }
+              disabled={ctx?.invalid}
+              onClick={execute}
             >
               <Archive size={16} />
               {t('运行并封存', 'Run and seal')}
@@ -287,7 +305,7 @@ export function RuntimePanel<Plan>({
                 </select>
                 <button
                   className={buttonClass}
-                  disabled={!once && !time}
+                  disabled={ctx?.invalid || (!once && !time)}
                   onClick={() =>
                     act(() =>
                       post(schedules, {

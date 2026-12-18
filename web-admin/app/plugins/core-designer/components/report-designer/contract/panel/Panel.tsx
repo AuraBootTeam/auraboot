@@ -1,0 +1,279 @@
+import { createContext, lazy, Suspense, useContext, useState, useId } from 'react';
+import type { ParameterPanel, Parameter, PanelControl } from '../report';
+import { inputClass as input, buttonClass as button, useLabel } from '../grid/GridSetup';
+import { dispatch, initialize, type Signal, type Value } from './engine';
+const Dashboard = lazy(() => import('./PanelDashboard'));
+const empty: ParameterPanel = { columns: 2, controls: [], rules: [] };
+export function usePanel(config: ParameterPanel | undefined, parameters: Parameter[]) {
+  const panel = config ?? empty;
+  const key = JSON.stringify([config, config ? parameters : null]);
+  const [store, save] = useState(() => ({
+    key,
+    state: initialize(panel, config ? parameters : []),
+  }));
+  const state = store.key === key ? store.state : initialize(panel, parameters);
+  if (store.key !== key) save({ key, state });
+  const send = (signal: Signal) =>
+    save((prev) => ({ key, state: dispatch(panel, parameters, prev.state, signal) }));
+  const reset = () =>
+    save({ key, state: { ...initialize(panel, parameters), refresh: state.refresh } });
+  const invalid =
+    !!config &&
+    parameters.some((p) => {
+      if (p.input !== 'user') return false;
+      const value = state.values[p.id];
+      if (typeof value === 'object') return !value.start || !value.end || value.start > value.end;
+      return p.required && !value;
+    });
+  return { state, send, reset, panel, parameters, invalid };
+}
+type Context = ReturnType<typeof usePanel>;
+export const PanelContext = createContext<Context | null>(null);
+export function useBus() {
+  return useContext(PanelContext);
+}
+function Control({ p, c, ctx }: { p: Parameter; c: PanelControl; ctx: Context }) {
+  const t = useLabel(),
+    id = useId(),
+    state = ctx.state;
+  const value = state.values[p.id] ?? '';
+  const update = (v: Value) => ctx.send({ event: 'change', source: p.id, value: v });
+  const choices = p.kind === 'select' ? p.options : (c.choices ?? []);
+  const v = typeof value === 'string' ? value : '';
+  if (p.kind === 'dateRange') {
+    const pair = typeof value === 'object' ? value : { start: '', end: '' };
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {(['start', 'end'] as const).map((k) => (
+          <input
+            className={input}
+            key={k}
+            type="date"
+            aria-label={p.label + (k === 'start' ? t('开始', ' start') : t('结束', ' end'))}
+            value={pair[k]}
+            onChange={(e) => {
+              const next = { ...pair, [k]: e.target.value };
+              update(next.start || next.end ? next : '');
+            }}
+          />
+        ))}
+        {c.widget === 'monthRange' && (
+          <input
+            className={input}
+            aria-label={p.label + t('整月', ' month')}
+            type="month"
+            value={
+              pair.start.endsWith('-01') &&
+              pair.start.slice(0, 7) === pair.end.slice(0, 7) &&
+              new Date(pair.end + 'T00:00:00Z').getUTCDate() ===
+                new Date(
+                  Number(pair.start.slice(0, 4)),
+                  Number(pair.start.slice(5, 7)),
+                  0,
+                ).getDate()
+                ? pair.start.slice(0, 7)
+                : ''
+            }
+            onChange={(e) => {
+              const s = e.target.value;
+              if (!s) {
+                update('');
+                return;
+              }
+              const [year, month] = s.split('-').map(Number);
+              update({ start: s + '-01', end: s + '-' + new Date(year, month, 0).getDate() });
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+  if (c.widget === 'chips' || c.widget === 'toggle')
+    return (
+      <div className="flex flex-wrap gap-1">
+        {choices.map((o) => (
+          <button
+            key={o.value}
+            className={v === o.value ? 'rounded-md bg-blue-700 px-3 py-1 text-white' : button}
+            aria-pressed={v === o.value}
+            onClick={() => update(v === o.value && !p.required ? '' : o.value)}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    );
+  if (p.kind === 'select' && c.widget !== 'search')
+    return (
+      <select
+        aria-label={p.label}
+        className={input}
+        value={v}
+        onChange={(e) => update(e.target.value)}
+      >
+        <option value="">{t('全部', 'All')}</option>
+        {choices.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    );
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      {c.widget === 'slider' && (
+        <input
+          className="min-w-0 flex-1"
+          aria-label={p.label + t('滑块', ' slider')}
+          type="range"
+          min={c.minimum ?? 0}
+          max={c.maximum ?? 100}
+          step={c.step ?? 1}
+          value={v || c.minimum || 0}
+          onChange={(e) => update(e.target.value)}
+        />
+      )}
+      {c.widget === 'search' ? (
+        <Search key={v} p={p} choices={choices} value={v} update={update} id={id} />
+      ) : (
+        <input
+          aria-label={p.label}
+          className={input + (c.widget === 'slider' ? ' w-24' : ' w-full')}
+          type={p.kind === 'number' ? 'number' : p.kind === 'date' ? 'date' : 'text'}
+          value={v}
+          onChange={(e) => update(e.target.value)}
+        />
+      )}
+    </div>
+  );
+}
+function Search({
+  p,
+  value,
+  choices,
+  update,
+  id,
+}: {
+  p: Parameter;
+  value: string;
+  choices: { value: string; label: string }[];
+  update: (v: string) => void;
+  id: string;
+}) {
+  const [draft, set] = useState(value);
+  const commit = () => {
+    if (p.kind !== 'select' || !draft || choices.some((o) => o.value === draft)) update(draft);
+    else set(value);
+  };
+  return (
+    <>
+      <input
+        className={input + ' w-full'}
+        type="search"
+        aria-label={p.label}
+        list={id}
+        value={draft}
+        onChange={(e) => set(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+      <datalist id={id}>
+        {choices.map((o) => (
+          <option value={o.value} key={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </datalist>
+    </>
+  );
+}
+export function PanelFields({ ctx }: { ctx: Context }) {
+  const t = useLabel(),
+    { panel, state, parameters, send, invalid } = ctx;
+  const controls = [
+    ...panel.controls,
+    ...parameters
+      .filter((p) => p.input === 'user' && !panel.controls.some((c) => c.parameter === p.id))
+      .map((p) => ({ parameter: p.id, widget: 'auto', span: 1 }) as PanelControl),
+  ];
+  const dash = panel.dashboard;
+  return (
+    <section
+      data-testid="global-panel"
+      className="space-y-3 rounded-xl border bg-white p-4 text-sm"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <strong>{t('全局参数', 'Global parameters')}</strong>
+        <button className={button + ' ml-auto'} onClick={ctx.reset}>
+          {t('恢复默认值', 'Reset defaults')}
+        </button>
+        {panel.rules.map(
+          (r, i) =>
+            r.event === 'click' && (
+              <button
+                className="rounded-md bg-blue-700 px-3 py-1.5 text-white"
+                key={i}
+                onClick={() => send({ event: 'click', index: i })}
+              >
+                {r.label}
+              </button>
+            ),
+        )}
+      </div>
+      <div
+        className="grid gap-3"
+        style={{ gridTemplateColumns: 'repeat(' + panel.columns + ',minmax(0,1fr))' }}
+      >
+        {controls.map((c, i) => {
+          const p = parameters.find((p) => p.input === 'user' && p.id === c.parameter);
+          if (!p || state.hidden[p.id]) return null;
+          return (
+            <fieldset
+              key={p.id}
+              disabled={state.disabled[p.id]}
+              className="min-w-0 space-y-1"
+              style={{ gridColumn: 'span ' + c.span }}
+            >
+              {c.section && c.section !== controls[i - 1]?.section && (
+                <div className="mb-1 font-semibold text-blue-800">{c.section}</div>
+              )}
+              <div className="text-xs text-slate-600">
+                {p.label}
+                {p.required ? ' *' : ''}
+              </div>
+              <Control p={p} c={c} ctx={ctx} />
+            </fieldset>
+          );
+        })}
+      </div>
+      {state.error ? (
+        <p role="alert" className="text-red-700">
+          {state.error === 'CYCLE'
+            ? t('事件循环或执行超限，已撤销本次更改', 'Event loop or limit. Changes reverted.')
+            : t('表达式与参数类型不匹配，请核对输入', 'Check expression types and inputs')}
+        </p>
+      ) : invalid ? (
+        <p className="text-amber-800">
+          {t('请填写必填项和完整日期范围', 'Complete required fields and date ranges')}
+        </p>
+      ) : (
+        state.trace.length > 0 && (
+          <p data-testid="event-trace" className="text-xs text-teal-800">
+            {t('已执行规则', 'Executed rules')} {state.trace.join(' → ')}
+          </p>
+        )
+      )}
+      {dash && (
+        <Suspense fallback={null}>
+          <Dashboard
+            binding={dash}
+            value={state.values[dash.parameter]}
+            emit={(value) => send({ event: 'dashboard', value })}
+          />
+        </Suspense>
+      )}
+    </section>
+  );
+}

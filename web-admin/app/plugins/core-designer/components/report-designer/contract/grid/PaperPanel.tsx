@@ -1,3 +1,5 @@
+import { useBus } from '../panel/Panel';
+import { submitValues, type Values } from '../panel/engine';
 import { ImprintEditor } from './ImprintEditor';
 import { RuntimePanel } from './RuntimePanel';
 import { useEffect, useRef, useState } from 'react';
@@ -76,7 +78,15 @@ function Decorated({ ink }: { ink: Box['ink'] }) {
     </>
   );
 }
-type Line = { png?: string; index: number; track: number; height: number; boxes: Box[] };
+type Line = {
+  component?: string;
+  categories?: string[];
+  png?: string;
+  index: number;
+  track: number;
+  height: number;
+  boxes: Box[];
+};
 type Segment = {
   frame?: { name: string; paper: Plan };
   overlay?: string;
@@ -184,6 +194,10 @@ export function Sheet({
 }) {
   const t = useLabel();
   plan = page.frame?.paper ?? plan;
+  const bus = useBus();
+  const components = new Set(page.lines.map((l) => l.component));
+  const picks = new Set(bus?.panel.rules.filter((r) => r.event === 'pick').map((r) => r.source));
+  const pick = (source: string, value: string) => bus?.send({ event: 'pick', source, value });
   if (plan.imprint)
     return (
       <article
@@ -232,112 +246,140 @@ export function Sheet({
     </div>
   );
   return (
-    <article
-      className="relative shrink-0 bg-white text-slate-800 shadow-md"
-      data-testid="paper-sheet"
-      style={{
-        width: mm(plan.width),
-        height: mm(plan.height),
-        padding: mm(plan.top) + ' ' + mm(plan.right) + ' ' + mm(plan.bottom) + ' ' + mm(plan.left),
-      }}
-    >
-      {page.overlay && (
-        <img
-          alt=""
-          className="pointer-events-none absolute z-10"
-          src={'data:image/png;base64,' + page.overlay}
-          style={{
-            top: mm(plan.top + plan.headerHeight),
-            left: mm(plan.left),
-            width: mm(sum),
-            height: mm(
-              plan.height - plan.top - plan.bottom - plan.headerHeight - plan.footerHeight,
-            ),
-          }}
-        />
+    <>
+      {page.lines.map((l) =>
+        l.component && picks.has(l.component) && l.categories?.length ? (
+          <div
+            key={l.index}
+            data-testid="chart-choices"
+            className="flex flex-wrap gap-2 bg-white p-2 print:hidden"
+          >
+            {[...new Set(l.categories)].map((c) => (
+              <button
+                key={c}
+                className="rounded border px-3 py-1 text-blue-700 hover:bg-blue-50"
+                onClick={() => pick(l.component!, c)}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        ) : null,
       )}
-      {band(page.header, plan.headerHeight)}
-      <div
+      <article
+        className="relative shrink-0 bg-white text-slate-800 shadow-md"
+        data-testid="paper-sheet"
         style={{
-          display: 'grid',
-          width: mm(sum),
-          gridTemplateColumns: page.widths.map(mm).join(' '),
-          gridTemplateRows: page.lines.map((l) => mm(l.height)).join(' '),
+          width: mm(plan.width),
+          height: mm(plan.height),
+          padding:
+            mm(plan.top) + ' ' + mm(plan.right) + ' ' + mm(plan.bottom) + ' ' + mm(plan.left),
         }}
       >
-        {page.lines.map((line, y) =>
-          line.png ? (
-            <img
-              alt={t('报表图形', 'Report graphic')}
-              data-testid="block-art"
-              key={'art' + y}
-              className="h-full w-full"
-              src={'data:image/png;base64,' + line.png}
-              style={{ gridColumn: '1 / -1', gridRow: y + 1 }}
-            />
-          ) : null,
+        {page.overlay && (
+          <img
+            alt=""
+            className="pointer-events-none absolute z-10"
+            src={'data:image/png;base64,' + page.overlay}
+            style={{
+              top: mm(plan.top + plan.headerHeight),
+              left: mm(plan.left),
+              width: mm(sum),
+              height: mm(
+                plan.height - plan.top - plan.bottom - plan.headerHeight - plan.footerHeight,
+              ),
+            }}
+          />
         )}
-        {page.lines.flatMap((line, y) =>
-          line.boxes.map((b) => {
-            const trigger = triggers?.find((t) => t.id === b.id);
-            const ink = b.ink;
-            return (
-              <button
-                key={line.index + ':' + b.x}
-                data-source={b.id}
-                data-physical={address({ r: y, c: b.x })}
-                disabled={!inspect && !trigger}
-                data-drill={trigger ? 'true' : undefined}
-                title={trigger ? t('点击钻取', 'Drill down') : undefined}
-                onClick={() => (trigger ? trigger.click(b.raw) : inspect?.(b, y))}
-                className="relative whitespace-pre hover:z-10 hover:outline hover:outline-2 hover:outline-blue-600"
-                style={{
-                  textDecoration: trigger ? 'underline' : undefined,
-                  gridColumn: b.x + 1 + ' / span ' + b.colspan,
-                  gridRow: y + 1 + ' / span ' + b.rowspan,
-                  boxShadow: 'inset 0 0 0 .15mm #b2bdcb',
-                  backgroundColor: ink.fill,
-                  color: ink.color,
-                  fontWeight: ink.bold ? 700 : 400,
-                  fontSize: ink.size + 'pt',
-                  lineHeight: 'max(4.5mm,1.3em)',
-                  textAlign: ink.align,
-                  padding: ink.marks?.icon ? '0 .9mm 0 4.9mm' : '0 .9mm',
-                }}
-              >
-                {b.child ? (
-                  <Nested
-                    plan={b.child}
-                    space={page.widths.slice(b.x, b.x + b.colspan).reduce((a, b) => a + b, 0)}
-                  />
-                ) : (
-                  <Decorated ink={ink} />
-                )}
-              </button>
-            );
-          }),
-        )}
-      </div>
-      {page.subtotal != null && (
+        {band(page.header, plan.headerHeight)}
         <div
-          style={{ width: mm(sum), fontSize: '9pt' }}
-          className="flex justify-end gap-6 py-2 font-bold text-slate-700"
+          style={{
+            display: 'grid',
+            width: mm(sum),
+            gridTemplateColumns: page.widths.map(mm).join(' '),
+            gridTemplateRows: page.lines.map((l) => mm(l.height)).join(' '),
+          }}
         >
-          <span>
-            {t('承前', 'Brought forward')} {page.brought}
-          </span>
-          <span>
-            {t('本页', 'Page total')} {page.subtotal}
-          </span>
-          <span>
-            {t('累计', 'Running total')} {page.cumulative}
-          </span>
+          {page.lines.map((line, y) =>
+            line.png ? (
+              <img
+                alt={t('报表图形', 'Report graphic')}
+                data-testid="block-art"
+                key={'art' + y}
+                className="h-full w-full"
+                src={'data:image/png;base64,' + line.png}
+                style={{ gridColumn: '1 / -1', gridRow: y + 1 }}
+              />
+            ) : null,
+          )}
+          {page.lines.flatMap((line, y) =>
+            line.boxes.map((b) => {
+              const active = picks.has(b.id) && (line.component === b.id || !components.has(b.id));
+              const trigger = triggers?.find((t) => t.id === b.id);
+              const ink = b.ink;
+              return (
+                <button
+                  key={line.index + ':' + b.x}
+                  data-source={b.id}
+                  data-physical={address({ r: y, c: b.x })}
+                  data-panel-pick={active || undefined}
+                  disabled={!inspect && !trigger && !active}
+                  data-drill={trigger ? 'true' : undefined}
+                  title={trigger ? t('点击钻取', 'Drill down') : undefined}
+                  onClick={() => {
+                    if (active) pick(b.id, b.raw ?? '');
+                    if (trigger) trigger.click(b.raw);
+                    else if (!active) inspect?.(b, y);
+                  }}
+                  className="relative whitespace-pre hover:z-10 hover:outline hover:outline-2 hover:outline-blue-600"
+                  style={{
+                    textDecoration: trigger || active ? 'underline' : undefined,
+                    gridColumn: b.x + 1 + ' / span ' + b.colspan,
+                    gridRow: y + 1 + ' / span ' + b.rowspan,
+                    boxShadow: 'inset 0 0 0 .15mm #b2bdcb',
+                    backgroundColor: ink.fill,
+                    color: ink.color,
+                    fontWeight: ink.bold ? 700 : 400,
+                    fontSize: ink.size + 'pt',
+                    lineHeight: 'max(4.5mm,1.3em)',
+                    textAlign: ink.align,
+                    padding: ink.marks?.icon ? '0 .9mm 0 4.9mm' : '0 .9mm',
+                  }}
+                >
+                  {b.child ? (
+                    <Nested
+                      plan={b.child}
+                      space={page.widths.slice(b.x, b.x + b.colspan).reduce((a, b) => a + b, 0)}
+                    />
+                  ) : (
+                    <Decorated ink={ink} />
+                  )}
+                </button>
+              );
+            }),
+          )}
         </div>
-      )}
-      <div style={{ position: 'absolute', bottom: mm(plan.bottom) }}>
-        {band(page.footer, plan.footerHeight)}
-      </div>
-    </article>
+        {page.subtotal != null && (
+          <div
+            style={{ width: mm(sum), fontSize: '9pt' }}
+            className="flex justify-end gap-6 py-2 font-bold text-slate-700"
+          >
+            <span>
+              {t('承前', 'Brought forward')} {page.brought}
+            </span>
+            <span>
+              {t('本页', 'Page total')} {page.subtotal}
+            </span>
+            <span>
+              {t('累计', 'Running total')} {page.cumulative}
+            </span>
+          </div>
+        )}
+        <div style={{ position: 'absolute', bottom: mm(plan.bottom) }}>
+          {band(page.footer, plan.footerHeight)}
+        </div>
+      </article>
+    </>
   );
 }
 
@@ -345,7 +387,7 @@ type Props = {
   stored?: { pid: string; revision: number };
   doc: CellGridReport;
   code: string;
-  params: Record<string, unknown>;
+  params: Values;
   run: (edit: Edit) => void;
   select: (q: Point) => void;
   idx: Coordinates;
@@ -353,6 +395,7 @@ type Props = {
 };
 export function PaperPanel({ stored, doc, code, params, run, select, idx, disabled }: Props) {
   const t = useLabel();
+  const panel = useBus();
   const canExport = usePermission('report.export.execute');
   const [plan, setPlan] = useState<Plan>();
   const [index, setIndex] = useState(0);
@@ -378,7 +421,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
     trial: {
       code,
       dsl: doc,
-      parameters: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '')),
+      parameters: submitValues(params, doc.panel),
     },
     options: {
       version: 1,
@@ -544,7 +587,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
         <summary className="cursor-pointer font-semibold">
           {t('分页与打印', 'Pagination and printing')}
         </summary>
-        <fieldset disabled={busy || disabled} className="mt-3 space-y-3">
+        <fieldset disabled={busy || disabled || panel?.invalid} className="mt-3 space-y-3">
           <ImprintEditor {...{ doc, idx, run }} />
           <div className="flex flex-wrap items-end gap-3">
             <label className="grid gap-1 text-xs">

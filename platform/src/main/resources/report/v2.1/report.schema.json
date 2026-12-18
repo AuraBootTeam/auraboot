@@ -2925,6 +2925,9 @@
         },
         "execution": {
           "$ref": "#/$defs/ExecutionPolicy"
+        },
+        "panel": {
+          "$ref": "#/$defs/ParameterPanel"
         }
       },
       "required": [
@@ -3007,6 +3010,9 @@
         },
         "execution": {
           "$ref": "#/$defs/ExecutionPolicy"
+        },
+        "panel": {
+          "$ref": "#/$defs/ParameterPanel"
         }
       },
       "required": [
@@ -3998,6 +4004,279 @@
         "levels",
         "details"
       ]
+    },
+    "PanelControl": {
+      "type": "object",
+      "properties": {
+        "parameter": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "widget": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "chips",
+            "search",
+            "slider",
+            "toggle",
+            "monthRange"
+          ]
+        },
+        "span": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "minItems": 0,
+          "maxItems": 100
+        },
+        "minimum": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "maximum": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "step": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "parameter",
+        "widget",
+        "span"
+      ],
+      "additionalProperties": false
+    },
+    "PanelValue": {
+      "type": "object",
+      "properties": {
+        "fromKind": {
+          "type": "string",
+          "enum": [
+            "event",
+            "parameter",
+            "literal"
+          ]
+        },
+        "parameter": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "transform": {
+          "type": "string",
+          "enum": [
+            "identity",
+            "upper",
+            "lower",
+            "trim",
+            "year",
+            "start",
+            "end",
+            "add",
+            "multiply"
+          ]
+        },
+        "operand": {
+          "type": "string",
+          "maxLength": 48
+        }
+      },
+      "required": [
+        "fromKind"
+      ],
+      "additionalProperties": false
+    },
+    "PanelCondition": {
+      "type": "object",
+      "properties": {
+        "left": {
+          "$ref": "#/$defs/PanelValue"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "eq",
+            "ne",
+            "lt",
+            "le",
+            "gt",
+            "ge",
+            "contains",
+            "empty",
+            "filled"
+          ]
+        },
+        "right": {
+          "$ref": "#/$defs/PanelValue"
+        }
+      },
+      "required": [
+        "left",
+        "op",
+        "right"
+      ],
+      "additionalProperties": false
+    },
+    "PanelAction": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "set",
+            "clear",
+            "reset",
+            "show",
+            "hide",
+            "enable",
+            "disable",
+            "refresh"
+          ]
+        },
+        "parameter": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "value": {
+          "$ref": "#/$defs/PanelValue"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "PanelRule": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "enum": [
+            "load",
+            "change",
+            "pick",
+            "dashboard",
+            "click"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "match": {
+          "type": "string",
+          "enum": [
+            "all",
+            "any"
+          ]
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PanelCondition"
+          },
+          "minItems": 0,
+          "maxItems": 8
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PanelAction"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "event",
+        "conditions",
+        "actions"
+      ],
+      "additionalProperties": false
+    },
+    "PanelDashboard": {
+      "type": "object",
+      "properties": {
+        "pid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "group": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "field": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "parameter": {
+          "$ref": "#/$defs/SymbolId"
+        }
+      },
+      "required": [
+        "pid",
+        "group",
+        "field",
+        "parameter"
+      ],
+      "additionalProperties": false
+    },
+    "ParameterPanel": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PanelControl"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PanelRule"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "dashboard": {
+          "$ref": "#/$defs/PanelDashboard"
+        }
+      },
+      "required": [
+        "columns",
+        "controls",
+        "rules"
+      ],
+      "additionalProperties": false
     }
   }
 }

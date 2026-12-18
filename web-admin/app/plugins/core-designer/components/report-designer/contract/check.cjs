@@ -23,7 +23,7 @@ const schema = read('report.schema.json');
 const current = ajv.compile(schema);
 const template = ajv.compile(read('template.schema.json'));
 process.chdir(__dirname);
-const names = ['operations.block', 'budget.cellgrid', 'reconciliation.cellgrid'];
+const names = ['operations.block', 'budget.cellgrid', 'reconciliation.cellgrid', 'panel.block', 'panel.cellgrid'];
 const docs = names.map((n) => read('examples/' + n + '.json'));
 const child = read('examples/orderList.block.json');
 const modes = ['block', 'cellgrid'].map((k) => ajv.compile(read(k + '.schema.json')));
@@ -77,7 +77,9 @@ try {
  const grid = ${JSON.stringify(docs[1], null, 2)} satisfies CellGridReport;
  const advanced = ${JSON.stringify(docs[2], null, 2)} satisfies CellGridReport;
  const child = ${JSON.stringify(child)} satisfies BlockReport;
- const both: ReportDocument[] = [block, grid, advanced, child];
+ const panelBlock = ${JSON.stringify(docs[3])} satisfies BlockReport;
+ const panelGrid = ${JSON.stringify(docs[4])} satisfies CellGridReport;
+ const both: ReportDocument[] = [block, grid, advanced, child, panelBlock, panelGrid];
  import type { WindowOperation, Content, ReportTemplate } from './report';
  const wrapped: ReportTemplate = {format:'auraboot.report-template',version:2,dsl:advanced};
  // @ts-expect-error Growth needs a time interval.

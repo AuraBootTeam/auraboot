@@ -1,3 +1,5 @@
+import { usePanel, PanelContext, PanelFields } from './contract/panel/Panel';
+import { submitValues } from './contract/panel/engine';
 import { DatasetStudio } from './contract/DatasetStudio';
 import { useEffect, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
@@ -14,6 +16,7 @@ type Reader = {
   title: string;
   generation: number;
   revision: number;
+  panel?: CellGridReport['panel'];
   parameters: CellGridReport['parameters'];
 };
 type Props = { reportId?: string; onSaveComplete?: (pid: string) => void; read?: boolean };
@@ -22,33 +25,43 @@ const base = '/report-designer';
 const wrap = 'flex-1 overflow-auto bg-slate-50 px-6 py-8 text-slate-800';
 function ReaderView({ report: r }: { report: Reader }) {
   const t = useLabel();
-  const [params, setParams] = useState<Params>({});
+  const ctx = usePanel(r.panel, r.parameters);
+  const [plain, setParams] = useState<Params>({});
+  const params = r.panel ? ctx.state.values : plain;
   return (
-    <main className={wrap}>
-      <div className="mx-auto max-w-screen-xl space-y-5">
-        <a href={base} className="text-blue-700">
-          {t('返回目录', 'Back to library')}
-        </a>
-        <h1 className="text-2xl font-semibold">
-          {r.title} · v{r.revision}
-        </h1>
-        <ParameterFields
-          available={r.parameters.filter((p) => p.input === 'user')}
-          params={params}
-          setParams={setParams}
-        />
-        <RuntimePanel
-          input={{
-            pid: r.pid,
-            revision: r.revision,
-            publication: r.generation,
-            parameters: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '')),
-            options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
-          }}
-          render={(plan: Plan,triggers) => <Sheet triggers={triggers} plan={plan} page={plan.pages[0]} />}
-        />
-      </div>
-    </main>
+    <PanelContext.Provider value={r.panel ? ctx : null}>
+      <main className={wrap}>
+        <div className="mx-auto max-w-screen-xl space-y-5">
+          <a href={base} className="text-blue-700">
+            {t('返回目录', 'Back to library')}
+          </a>
+          <h1 className="text-2xl font-semibold">
+            {r.title} · v{r.revision}
+          </h1>
+          {r.panel ? (
+            <PanelFields ctx={ctx} />
+          ) : (
+            <ParameterFields
+              available={r.parameters.filter((p) => p.input === 'user')}
+              params={params}
+              setParams={setParams}
+            />
+          )}
+          <RuntimePanel
+            input={{
+              pid: r.pid,
+              revision: r.revision,
+              publication: r.generation,
+              parameters: submitValues(params, r.panel),
+              options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
+            }}
+            render={(plan: Plan, triggers) => (
+              <Sheet triggers={triggers} plan={plan} page={plan.pages[0]} />
+            )}
+          />
+        </div>
+      </main>
+    </PanelContext.Provider>
   );
 }
 

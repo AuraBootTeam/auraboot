@@ -1,3 +1,4 @@
+import { PanelContext } from '../panel/Panel';
 import { useCallback, useState, useEffect, useRef, type ReactNode } from 'react';
 import type { CellGridReport, GridAnalysis, Parameter } from '../report';
 import type { Edit } from './commands';
@@ -450,7 +451,9 @@ export function LiveAnalysis<Plan>({
               ›
             </button>
           </div>
-          <div className="overflow-auto">{render(linked.plan)}</div>
+          <div className="overflow-auto">
+            <PanelContext.Provider value={null}>{render(linked.plan)}</PanelContext.Provider>
+          </div>
         </div>
       ) : (
         <>
