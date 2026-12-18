@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-const Reader = lazy(() => import('../ReportDesigner').then((m) => ({ default: m.ReportEmbed })));
+export const ReportReader = lazy(() => import('../ReportDesigner').then((m) => ({ default: m.ReportEmbed })));
 type Mount = { pid: string; source: string; signal: AbortSignal; notify: (state: string) => void };
 export function ReportHost() {
   const [items, set] = useState<Map<HTMLElement, Mount>>(() => new Map());
@@ -38,7 +38,7 @@ export function ReportHost() {
       {Array.from(items, ([target, config]) =>
         createPortal(
           <Suspense fallback={null}>
-            <Reader {...config} />
+            <ReportReader {...config} />
           </Suspense>,
           target,
         ),

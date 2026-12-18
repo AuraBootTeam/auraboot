@@ -351,3 +351,34 @@ User grants reference the public user identity, distinct from membership
 identity. The member search also accepts an exact public user PID to resolve
 previously saved selections within the active tenant. Unresolved selections
 remain removable. The picker never silently drops them when saving a policy.
+
+### Embed a published report in a record page
+
+Add a block to the detail page (including a tab) or the form page. For example,
+a report with two text parameters declared as route inputs can use this block.
+
+```json
+{
+  "id": "relatedSales",
+  "blockType": "report-embed",
+  "props": {
+    "reportPid": "REPLACE_WITH_REPORT_PID",
+    "bindings": { "orderKey": "$pid", "region": "sales_region" }
+  }
+}
+```
+
+Bindings map report parameter IDs to exact record field names. Use an empty
+object for no arguments. The reserved value `$pid` reads the page record ID
+and requires a saved record. A form uses the current field values without
+saving. Only nonblank strings, booleans and finite numbers are forwarded as
+text. Missing values suspend the reader. The published route contract checks
+names, types and required inputs. Use normal block visibility and permission
+rules in addition to publication and data permissions. A filter is never a
+permission grant.
+
+Changing the record, mapped values or signed-in identity discards the previous
+reader. Focus, visibility and periodic session checks remove a withdrawn
+publication. The Retry button requests fresh authorization. Form reports render
+after the edit form so reader actions cannot submit that form. EM02 covers
+detail navigation, live edits, clearing and withdrawal on the test order pages.

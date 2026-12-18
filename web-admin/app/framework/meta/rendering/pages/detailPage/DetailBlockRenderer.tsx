@@ -1,3 +1,4 @@
+import { RecordReport } from '../RecordReport';
 import { WorkspaceRecordSection } from '../detail/WorkspaceRecordSection';
 import { useCallback } from 'react';
 import { BlockRenderer } from '@auraboot/runtime-kernel';
@@ -94,6 +95,8 @@ export function DetailBlockRenderer({
     return null;
   }
 
+  if (block.blockType === 'report-embed')
+    return <RecordReport block={block} record={recordData} recordPid={recordPid} locale={locale} />;
   if (block.blockType === 'form-section' || block.blockType === 'detail-section') {
     // dataPath binds this section to a nested object of the raw payload (e.g. a license's
     // latestHeartbeat); without it the section uses the unwrapped master record.

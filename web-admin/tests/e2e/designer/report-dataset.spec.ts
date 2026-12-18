@@ -8785,3 +8785,93 @@ test('DS07 allocate two payments by distinct bridge owners and reconcile both pu
   const history = (await (await request.get(catalogApi + '?code=' + code)).json()).data;
   expect(history.map((entry: { revision: number }) => entry.revision)).toEqual([1]);
 });
+test('EM02 bind a published report on order detail and edit pages', async ({
+  request,
+  page,
+}, testInfo) => {
+  const first = id(),
+    second = id(),
+    doc = orderEntry(first);
+  delete doc.fill;
+  doc.parameters = [
+    { id: 'recordKey', kind: 'text', input: 'route', required: true, label: '记录' },
+  ];
+  doc.datasets[0].filters[0].value = { kind: 'param', param: 'recordKey' };
+  const records = [];
+  for (const [key, area] of [
+    [first, 'South'],
+    [second, 'North'],
+  ]) {
+    records.push(
+      await post(request, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: key,
+        e2et_order_remark: area,
+        e2et_order_amount: 24,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+        e2et_order_urgent: false,
+      }),
+    );
+  }
+  const { pid } = await save(request, first, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const block = {
+    id: 'sales',
+    blockType: 'report-embed',
+    props: { reportPid: pid, bindings: { recordKey: 'e2et_order_title' } },
+  };
+  const frame = page.getByTestId('record-report-sales');
+  const run = async (expected: string) => {
+    await frame.getByRole('button', { name: /运行并封存|Run and seal/ }).click({ timeout: 30000 });
+    await expect(frame.getByTestId('sealed-preview')).toContainText(expected, { timeout: 20000 });
+  };
+  for (const kind of ['detail', 'form']) {
+    const key = 'e2et_order_' + kind;
+    const response = await request.get('/api/pages/key/' + key);
+    expect(response.status()).toBe(200);
+    const { data: snap } = await response.json();
+    const change = async (blocks: unknown[]) => {
+      const { pageKey, name, title, modelCode, layout, extension } = snap;
+      const res = await request.put('/api/pages/' + snap.pid, {
+        data: { pageKey, name, title, modelCode, kind, layout, extension, blocks },
+      });
+      expect(res.status(), (await res.text()).slice(0, 220)).toBe(200);
+    };
+    try {
+      await change([...snap.blocks, block]);
+      await page.goto(
+        '/p/e2et_order/' + (kind === 'detail' ? 'view' : 'edit') + '/' + records[0].pid,
+      );
+      await run('South');
+      await frame.screenshot({ path: testInfo.outputPath(kind + '.png') });
+      if (kind === 'detail') {
+        await page.goto('/p/e2et_order/view/' + records[1].pid);
+      } else {
+        const input = page.getByTestId('form-field-e2et_order_title').locator('input');
+        await input.fill('');
+        await expect(frame).toHaveCount(0);
+        await input.fill(second);
+      }
+      await run('North');
+      await expect(frame.getByTestId('sealed-preview')).not.toContainText('South');
+      if (kind === 'form') {
+        await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 1 });
+        await page.bringToFront();
+        await expect(frame.getByRole('alert')).toContainText(/报表暂不可用|Report unavailable/, {
+          timeout: 24000,
+        });
+        await expect(frame.getByTestId('sealed-preview')).toHaveCount(0);
+        await expect(frame.getByRole('button', { name: /重试|Retry/ })).toBeVisible();
+      }
+    } finally {
+      await change(snap.blocks);
+      const restored = await request.get('/api/pages/key/' + key);
+      expect((await restored.json()).data.blocks).toEqual(snap.blocks);
+    }
+  }
+});
