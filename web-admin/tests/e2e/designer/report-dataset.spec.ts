@@ -6848,7 +6848,12 @@ test('AC03 import coded administrative levels, publish, drill and reconcile unma
     role: '*',
   });
   await page.goto('/reports/view/' + pid);
-  await sealBlock(page);
+  const keyWarnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' && message.text().includes('same key'))
+      keyWarnings.push(message.text());
+  });
+  const run = await sealBlock(page);
   const area = page.getByTestId('native-board').getByTestId('native-chart').first();
   const marks = area.locator('[data-mark]');
   await expect(marks).toHaveCount(1);
@@ -6885,6 +6890,107 @@ test('AC03 import coded administrative levels, publish, drill and reconcile unma
   await expect(marks).toHaveCount(1);
   await expect(marks.first()).toContainText('杭州市');
   await expect(area.getByTestId('missing-boundaries')).toHaveCount(0);
+  expect(keyWarnings.filter((message) => message.includes(run.runId))).toEqual([]);
+});
+
+test('AC04 configure a sparse heatmap, brush exact pairs, drill and export the visible tile', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1560, height: 1100 });
+  const code = id(),
+    doc = load('charts.block');
+  doc.datasets[0].filters[0].value.value = code;
+  doc.panel.rules = [];
+  for (const [region, channel, value] of [
+    ['East', 'Direct', 10],
+    ['East', 'Store', 90],
+    ['North', 'Direct', 20],
+    ['North', 'Store', 30],
+    ['West', 'Web', 0],
+    ['Z1', 'Z1', 5],
+    ['Z2', 'Z2', 1],
+    ['Z3', 'Z3', 2],
+    ['Z4', 'Z4', 500],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: channel,
+      e2et_order_amount: value,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  const { pid } = await save(request, code, doc);
+  await page.goto('/report-designer/' + pid);
+  const setup = page.getByTestId('chart-designer');
+  await setup.locator('summary').first().click({ timeout: 30000 });
+  await setup.getByRole('button', { name: /热力图|Heat map/ }).click();
+  await expect(setup.getByTestId('heat-matrix')).toBeVisible();
+  await expect(setup.getByLabel(/热力行|Heatmap rows/)).toHaveValue('e2et_order_remark');
+  await expect(setup.getByLabel(/热力列|Heatmap columns/)).toHaveValue('e2et_order_desc');
+  await page.getByRole('button', { name: /重新编译|Recompile/ }).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await page.getByRole('button', { name: /保存报表|Save report/ }).click();
+  await expect
+    .poll(
+      async () => (await (await request.get('/api/report-definitions/' + pid)).json()).data.version,
+    )
+    .toBe(2);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    expected: 0,
+    revision: 2,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  await sealBlock(page);
+  const board = page.getByTestId('native-board'),
+    tiles = board.getByTestId('native-chart');
+  const heat = tiles.first(),
+    matrix = heat.getByTestId('heat-matrix'),
+    peer = tiles.last().locator('[data-mark]');
+  await expect(matrix).toBeVisible();
+  await expect(matrix.locator('[data-mark]')).toHaveCount(8);
+  await expect(matrix.locator('[data-empty]')).toHaveCount(28);
+  await expect(matrix.getByRole('button', { name: /West \/ Web.* 0$/ })).toBeVisible();
+  await heat.screenshot({ path: test.info().outputPath('heatmap.png') });
+  const east = matrix.getByRole('button', { name: /East \/ Direct.* 10$/ }),
+    north = matrix.getByRole('button', { name: /North \/ Direct.* 20$/ });
+  await east.click();
+  await expect(peer).toHaveCount(1);
+  await expect(peer).toHaveAccessibleName(/East.* 10$/);
+  await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+  await heat.scrollIntoViewIfNeeded();
+  const a = (await east.locator('rect').boundingBox())!,
+    b = (await north.locator('rect').boundingBox())!;
+  await page.mouse.move(a.x + 5, a.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width - 5, b.y + b.height - 5, { steps: 8 });
+  await page.mouse.up();
+  await expect(peer).toHaveCount(2);
+  await expect(peer.nth(0)).toHaveAccessibleName(/East.* 10$/);
+  await expect(peer.nth(1)).toHaveAccessibleName(/North.* 20$/);
+  await expect(matrix.locator('[aria-pressed=true]')).toHaveCount(2);
+  await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+  await heat.getByRole('button', { name: /行下一页|Rows next/ }).click();
+  await expect(matrix.locator('[data-mark]')).toHaveCount(0);
+  await heat.getByRole('button', { name: /列下一页|Columns next/ }).click();
+  await expect(matrix.getByRole('button', { name: /Z4 \/ Z4.* 500$/ })).toBeVisible();
+  const file = page.waitForEvent('download');
+  await heat.getByRole('button', { name: /导出图形 SVG|Export SVG/ }).click();
+  const svg = readFileSync(await (await file).path(), 'utf8');
+  expect(svg).toContain('Z4 / Z4');
+  expect(svg).not.toContain('East / Direct');
+  await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+  await heat.getByRole('button', { name: /下钻|Drill down/ }).click();
+  await east.click();
+  await expect(heat.locator('[data-mark]')).toHaveCount(2);
+  await expect(heat.getByRole('button', { name: /Store.* 90$/ })).toBeVisible();
+  await heat.getByRole('button', { name: /返回全部|All levels/ }).click();
+  await expect(east).toBeVisible();
 });
 
 test('SC01 arrange and group chart tiles, rotate, pause, refresh and reflow on a phone', async ({

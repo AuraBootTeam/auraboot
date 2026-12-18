@@ -20,6 +20,20 @@ The shared `ReportDocumentProvider` uses the Unified Designer history kernel. No
 
 The customer fixture is `web-admin/tests/e2e/showcase/fixtures/customer-analysis.report-template.json`. It references `tpm_customer.tpm_cu_name` and `tpm_cu_contact`; import the project-management plugin before previewing its data. The browser journey enters through Metadata Management → Reports → New report and verifies the downloaded template and saved-definition readback.
 
+## Heatmap rows and columns
+
+Choose Heat map and add two drill dimensions. The first dimension supplies
+rows and the second supplies columns. A third dimension is aggregated until
+you drill into a row. A single remaining dimension uses grouped tiles.
+Averages use the sum and count of contributing observations.
+
+The two axes page independently in groups of six. The scale uses the maximum
+absolute value across filtered cells. Gray gaps have no record. A dashed
+outline identifies a null measure. Zeros retain their numeric label.
+Click or brush to filter peer charts by exact row and column pairs. Peers
+with one dimension and dashboard region controls receive row keys.
+Export SVG includes only the current viewport.
+
 ## Geographic chart coordinates
 
 Region boundaries, point maps, ordered tracks and flow arrows use longitude

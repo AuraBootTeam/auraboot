@@ -96,6 +96,7 @@ export function ChartDesigner({
     chart && boundary?.id === chart.id && chart.levels.includes(boundary.level)
       ? boundary.level
       : chart?.levels[0];
+  const heat = chart?.mark === 'heatmap' && chart.levels.length > 1;
   const previewRegions = chart?.regions?.length
     ? layer(chart.regions, chart.levels, boundaryLevel)
     : undefined;
@@ -345,10 +346,27 @@ export function ChartDesigner({
                       </label>
                     )}
                   </div>
+                  {chart.mark === 'heatmap' && (
+                    <p className="text-xs text-slate-600">
+                      {heat
+                        ? t(
+                            '前两层组成行列矩阵。下钻进入所选行的下一层。',
+                            'The first two levels define the matrix. Drill into a row for its next level.',
+                          )
+                        : t(
+                            '添加第二个维度后显示二维热力图。',
+                            'Add a second dimension for a heatmap matrix.',
+                          )}
+                    </p>
+                  )}
                   {chart.levels.map((level, i) => (
                     <div key={level} className={group}>
                       <label>
-                        {t('钻取维度', 'Dimension') + ' ' + (i + 1)}
+                        {heat && i < 2
+                          ? i === 0
+                            ? t('热力行', 'Heatmap rows')
+                            : t('热力列', 'Heatmap columns')
+                          : t('钻取维度', 'Dimension') + ' ' + (i + 1)}
                         <select
                           className={input}
                           value={level}
@@ -416,7 +434,23 @@ export function ChartDesigner({
               <strong>{chart.title}</strong>
               <div className="aspect-[600/286]">
                 <Plot
-                  labels={previewKeys}
+                  matrix={
+                    heat
+                      ? {
+                          rows: ['A', 'B'],
+                          columns: ['X', 'Y', 'Z'],
+                          positions: [
+                            [0, 0],
+                            [0, 1],
+                            [0, 2],
+                            [1, 0],
+                            [1, 2],
+                          ],
+                          limit: '80',
+                        }
+                      : undefined
+                  }
+                  labels={heat ? ['A / X', 'A / Y', 'A / Z', 'B / X', 'B / Z'] : previewKeys}
                   regions={previewRegions}
                   shape={chart.mark}
                   goal={chart.goal}
