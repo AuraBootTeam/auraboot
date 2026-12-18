@@ -31,6 +31,17 @@ public class ReliableOutboxDispatchListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onReady(ReliableOutboxReady event) {
+        submit();
+    }
+
+    // Global polls normally run outside a transaction. If called inside one, wait for
+    // commit just as for the original enqueue. The single pending slot coalesces wakeups.
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onOrderedProgress(OutboxWorkerImpl.OrderedBatchAdvanced event) {
+        submit();
+    }
+
+    private void submit() {
         try {
             executor.execute(() -> contexts.runCleared(() -> {
                 metrics.record("commit_dispatch_started");

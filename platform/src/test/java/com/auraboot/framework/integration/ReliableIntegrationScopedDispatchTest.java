@@ -36,7 +36,8 @@ class ReliableIntegrationScopedDispatchTest {
     private final ReliableIntegrationMetrics metrics = mock(ReliableIntegrationMetrics.class);
     private final ReliableIntegrationClaimService claims = mock(ReliableIntegrationClaimService.class);
     private final ReliableEventConsumerExtension consumer = mock(ReliableEventConsumerExtension.class);
-    private final OutboxWorkerImpl worker = new OutboxWorkerImpl(mapper, mock(ApplicationEventPublisher.class),
+    private final ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+    private final OutboxWorkerImpl worker = new OutboxWorkerImpl(mapper, publisher,
             new ObjectMapper(), mock(WebhookDispatcher.class), registry, executor, state, metrics, claims);
 
     @BeforeEach
@@ -182,14 +183,36 @@ class ReliableIntegrationScopedDispatchTest {
         }).iterator();
         when(registry.consumersFor(anyString())).thenReturn(List.of(consumer));
         when(claims.claimGlobal(eq(50), anyString(), anyString(), any()))
-                .thenAnswer(call -> List.of(successors.next()));
+                .thenAnswer(call -> successors.hasNext() ? List.of(successors.next()) : List.of());
         when(state.markDelivered(any(), anyString())).thenReturn(true);
 
         worker.pollAndDispatch();
 
         verify(claims, times(8)).claimGlobal(eq(50), anyString(), anyString(), any());
         verify(state, times(8)).markDelivered(any(), anyString());
-        assertThat(successors.next().getEventId()).isEqualTo("trace-9");
+        verify(publisher).publishEvent(new OutboxWorkerImpl.OrderedBatchAdvanced());
+        worker.pollAndDispatch();
+        verify(state, times(9)).markDelivered(any(), anyString());
+        verify(claims, times(10)).claimGlobal(eq(50), anyString(), anyString(), any());
+        verifyNoMoreInteractions(publisher);
+    }
+
+    @Test
+    void lostLeaseAtTheBoundaryDoesNotScheduleAnotherClaim() {
+        MetaContext.clear();
+        var rows = IntStream.rangeClosed(1, 8).mapToObj(n -> {
+            var row = event(n, "ordered-" + n);
+            row.setOrderingKey("receipt");
+            row.setEventSequence((long) n);
+            return row;
+        }).iterator();
+        when(registry.consumersFor(anyString())).thenReturn(List.of(consumer));
+        when(claims.claimGlobal(eq(50), anyString(), anyString(), any()))
+                .thenAnswer(call -> List.of(rows.next()));
+        when(state.markDelivered(any(), anyString())).thenReturn(true, true, true, true, true, true, true, false);
+        worker.pollAndDispatch();
+        verify(claims, times(8)).claimGlobal(eq(50), anyString(), anyString(), any());
+        verifyNoInteractions(publisher);
     }
 
     @Test
