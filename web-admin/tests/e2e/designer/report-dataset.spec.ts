@@ -7362,3 +7362,119 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
       await request.delete(api + '/' + key);
     }
   });
+
+test('PP09 page distinct named-query options within the reader scope above the storage budget', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const user = await actor(
+    page,
+    browser,
+    ['model.e2et_order.create', 'model.e2et_order.read', 'e2et.order.read', 'e2et.order.manage'],
+    'self',
+    false,
+  );
+  try {
+    const self = user.page.request,
+      marker = id(),
+      code = id(),
+      doc = load('charts.cellgrid');
+    async function add(client: APIRequestContext, key: string, label: string) {
+      await post(client, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: marker,
+        e2et_order_remark: label,
+        e2et_order_desc: key,
+        e2et_order_amount: 1,
+        e2et_order_urgent: false,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+      });
+    }
+    await add(request, 'PrivateChannel', 'Hidden');
+    for (let i = 0; i < 23; i++) await add(self, 'Store' + String(i).padStart(2, '0'), '门店');
+    const ds = doc.datasets[0];
+    await post(request, '/api/meta/named-queries', {
+      code,
+      title: code,
+      status: 'published',
+      resourceCode: 'e2et_order',
+      actionCode: 'read',
+      fromSql:
+        "SELECT pid,e2et_order_title,e2et_order_remark,e2et_order_amount,e2et_order_desc FROM mt_e2et_order CROSS JOIN generate_series(1,4) AS copies(i) WHERE e2et_order_title = '" +
+        marker +
+        "'",
+      fields: ds.fields.map((f: { id: string; type: string }) => ({
+        fieldCode: f.id,
+        columnExpr: f.id,
+        dataType: f.type === 'decimal' ? 'number' : 'string',
+        sortable: true,
+        operators: ['eq'],
+      })),
+    });
+    ds.source = { kind: 'namedQuery', queryCode: code, args: [] };
+    ds.filters[0].value.value = marker;
+    doc.execution = { ...load('reconciliation.cellgrid').execution, maxStored: 30 };
+    doc.parameters.push({
+      id: 'shops',
+      kind: 'text',
+      input: 'user',
+      required: false,
+      label: '门店',
+    });
+    doc.panel.controls.push({
+      parameter: 'shops',
+      widget: 'lookup',
+      span: 1,
+      lookup: { dataset: 'main', valueField: 'e2et_order_desc', labelField: 'e2et_order_remark' },
+    });
+    const { pid } = await save(request, id(), doc);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    const endpoint = '/api/report-library/options';
+    const report = { pid, revision: 1, publication: 1 };
+    const query = { parameter: 'shops', parents: [], search: '', page: 0 };
+    const first = await post(self, endpoint, { report, query });
+    expect(first.rows.map((r: { value: string }) => r.value)).toEqual(
+      Array.from({ length: 20 }, (_, i) => 'Store' + String(i).padStart(2, '0')),
+    );
+    expect(first.more).toBe(true);
+    const after = { value: 'Store19', label: '门店' };
+    await add(self, 'Earlier', 'Before');
+    const next = await post(self, endpoint, { report, query: { ...query, page: 1, after } });
+    expect(next.rows.map((r: { value: string }) => r.value)).toEqual([
+      'Store20',
+      'Store21',
+      'Store22',
+    ]);
+    expect(next.more).toBe(false);
+    const search = async (client: APIRequestContext, term: string) =>
+      (await post(client, endpoint, { report, query: { ...query, search: term } })).rows;
+    expect(await search(self, 'privatechannel')).toEqual([]);
+    expect(await search(request, 'privatechannel')).toMatchObject([{ value: 'PrivateChannel' }]);
+    expect(await search(self, '门店 STORE21')).toMatchObject([{ value: 'Store21' }]);
+    await user.page.goto('/reports/view/' + pid);
+    const picker = user.page.getByTestId('global-panel').getByTestId('option-picker');
+    await expect(picker.getByRole('radio')).toHaveCount(20, { timeout: 20000 });
+    await picker.getByRole('button', { name: /下一页|Next/ }).click();
+    await expect(picker.getByRole('radio')).toHaveCount(4);
+    await picker.getByRole('searchbox').fill('store22');
+    await expect(picker.getByRole('radio')).toHaveCount(1);
+    await picker.getByRole('radio').check();
+    await expect(picker.getByRole('radio')).toBeChecked();
+    await picker.screenshot({ path: test.info().outputPath('PP09.png') });
+    await add(self, 'Store00', 'Conflicting');
+    const ambiguous = await self.post(endpoint, {
+      data: { report, query: { ...query, page: 1, after } },
+    });
+    expect(await ambiguous.text()).toContain('LOOKUP_AMBIGUOUS');
+    await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 1 });
+    expect((await self.post(endpoint, { data: { report, query } })).status()).toBe(403);
+  } finally {
+    await user.context.close();
+  }
+});
