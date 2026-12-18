@@ -27,6 +27,7 @@ type Result = {
     differences: { departments: string[]; previous?: string; current?: string; delta: string }[];
   }[];
   workflowInstance?: string;
+  workflowPhase?: 'RUNNING' | 'ENDED' | 'UNKNOWN';
   reviewComment?: string;
   form: Form;
   submit: boolean;
@@ -86,6 +87,7 @@ export function EntryPanel({ target }: { target: Target }) {
     POST: t('确认入账', 'Post entry'),
     REJECT: t('驳回', 'Reject'),
     APPROVE: t('复核通过', 'Approve'),
+    RECOVER: t('恢复草稿', 'Recover draft'),
     WITHDRAW: t('撤回填报', 'Withdraw entry'),
     LOCK: t('锁定期间', 'Lock period'),
     UNLOCK: t('解锁期间', 'Unlock period'),
@@ -116,9 +118,10 @@ export function EntryPanel({ target }: { target: Target }) {
       });
       const executeCommand = (payload: string) =>
         request<Result>('/api/report-entries', { method: 'POST', body: payload });
-      const data = decision
-        ? await recoverDecision(body, executeCommand)
-        : await executeCommand(body);
+      const data =
+        decision || action === 'RECOVER'
+          ? await recoverDecision(body, executeCommand)
+          : await executeCommand(body);
       if (view && ['LOCK', 'UNLOCK'].includes(action)) {
         show({
           ...view,
@@ -252,7 +255,7 @@ export function EntryPanel({ target }: { target: Target }) {
       disabled={
         (!!view?.locked && name !== 'UNLOCK') ||
         (!!view?.form.config.workflowKey &&
-          ((!execute && ['SUBMIT', 'WITHDRAW', 'APPROVE', 'REJECT'].includes(name)) ||
+          ((!execute && ['RECOVER', 'SUBMIT', 'WITHDRAW', 'APPROVE', 'REJECT'].includes(name)) ||
             (name === 'APPROVE' && !taskId) ||
             (name === 'REJECT' && !comment.trim())))
       }
@@ -314,7 +317,28 @@ export function EntryPanel({ target }: { target: Target }) {
                 {action('SUBMIT')}
               </>
             )}
-            {own && item?.state === 'PENDING' && action('WITHDRAW')}
+            {own &&
+              item?.state === 'PENDING' &&
+              (view.workflowPhase === 'ENDED' ? (
+                <>
+                  {action('RECOVER')}
+                  <span>
+                    {t(
+                      '流程已在填报外结束，未确认审批结果。恢复草稿会保留原数据，需重新提交审批。',
+                      'The workflow ended externally. Recover the original data and resubmit for approval.',
+                    )}
+                  </span>
+                </>
+              ) : view.workflowPhase === 'UNKNOWN' ? (
+                <span>
+                  {t(
+                    '无法确认流程状态，请重新打开填报。',
+                    'Workflow status unavailable. Reopen the entry.',
+                  )}
+                </span>
+              ) : (
+                action('WITHDRAW')
+              ))}
             {own && item?.state === 'APPROVED' && action('POST')}
             {own && item?.state === 'POSTED' && action('REOPEN')}
             {!own && view.review && item?.state === 'PENDING' && (
@@ -388,7 +412,7 @@ export function EntryPanel({ target }: { target: Target }) {
             <p data-testid="entry-approvals">
               {t('本次提交已通过的审批节点', 'Approvals since submission')} ·{' '}
               {approvals ?? t('仅显示最近记录', 'Partial history')}
-              {item?.state === 'PENDING' && !taskId && approvals
+              {item?.state === 'PENDING' && !taskId && view.workflowPhase !== 'ENDED' && approvals
                 ? t(' · 等待后续审批，尚未入账', ' · Awaiting further approval before posting')
                 : null}
             </p>

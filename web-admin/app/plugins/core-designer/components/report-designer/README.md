@@ -282,3 +282,10 @@ the same tenant, environment, report and year. It requires the same source
 stamp, datasets, entry tables, currency and selected amount field.
 Withdrawals and changes of audience break continuity. No comparison is
 returned to submitters without review access.
+
+If a workflow ends outside the report, the original submitter can recover
+the pending entry as a draft in an open period. Recovery checks the live
+instance again, preserves the server's rows and targets, and requires a new
+approval before posting. An unknown process state blocks recovery.
+Annual assignments also require the original active employee and department
+path, including all ancestor IDs, to match the current organization.

@@ -72,6 +72,30 @@ public class EntryWorkflow {
         return Objects.toString(state.get("status"), "");
     }
 
+    enum Phase {
+        RUNNING,
+        ENDED,
+        UNKNOWN
+    }
+
+    // A terminal BPM status alone is not proof of a report approval.
+    Phase phase(Binding binding) {
+        try {
+            return switch (status(binding)) {
+                case "running" -> Phase.RUNNING;
+                case "completed", "approved", "rejected", "terminated", "cancelled", "withdrawn" ->
+                        Phase.ENDED;
+                default -> Phase.UNKNOWN;
+            };
+        } catch (Problem unavailable) {
+            return Phase.UNKNOWN;
+        }
+    }
+
+    void recover(Binding binding) {
+        require(phase(binding) == Phase.ENDED, 409, "ENTRY_WORKFLOW_NOT_ENDED");
+    }
+
     void withdraw(Binding binding) {
         var state = status(binding);
         if ("running".equals(state)) {

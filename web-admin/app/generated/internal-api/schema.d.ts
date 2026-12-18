@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: dd96c5f66e058b0552a221651bc1cfc39d95235c6bbf959af0b1e98b47fd2a09
+ * Contract SHA-256: 5d9dc5d4c390883ef96daab9935141af9df7d49022d4289db7427f87c846e889
  */
 export interface paths {
     "/api/activities": {
@@ -41560,6 +41560,8 @@ export interface components {
             };
             submit?: boolean;
             workflowInstance?: string;
+            /** @enum {string} */
+            workflowPhase?: "RUNNING" | "ENDED" | "UNKNOWN";
         };
         ReportExportRequest: {
             parameters?: {

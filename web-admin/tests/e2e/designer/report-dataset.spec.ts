@@ -7005,6 +7005,73 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
       expect(
         (await post(request, preview(pid), {})).instances.map((x: { value: string }) => x.value),
       ).toEqual(['华东']);
+      const period = '2026-11';
+      const outside = await post(request, entryApi, { ...send('SUBMIT', 0), period });
+      expect(outside.workflowPhase).toBe('RUNNING');
+      const externalId = outside.current.id;
+      const recover = {
+        pid,
+        revision: 2,
+        generation: 1,
+        period,
+        action: 'RECOVER',
+        expected: 1,
+        id: externalId,
+        requestId: randomUUID(),
+      };
+      expect((await request.post(entryApi, { data: recover })).status()).toBe(409);
+      await post(client, '/api/bpm/tasks/' + (await todo(outside.workflowInstance)) + '/approve', {
+        comment: 'External decision',
+        variables: {},
+      });
+      expect(
+        (
+          await request.post(entryApi, { data: { ...send('POST', 1, externalId), period } })
+        ).status(),
+      ).toBe(409);
+      expect((await client.post(entryApi, { data: recover })).status()).toBe(403);
+      expect(
+        (await request.post(entryApi, { data: { ...recover, rows: outside.rows } })).status(),
+      ).toBe(422);
+      expect((await request.post(entryApi, { data: { ...recover, expected: 0 } })).status()).toBe(
+        409,
+      );
+      await page.goto('/reports/view/' + pid);
+      const reader = page.getByTestId('report-entry');
+      await reader.getByLabel(/填报期间|Entry period/).fill(period, { timeout: 25000 });
+      await reader.getByRole('button', { name: /打开填报|Open entry/ }).click();
+      await expect(reader.getByText(/流程已在填报外结束|workflow ended externally/)).toBeVisible();
+      await reader.screenshot({ path: test.info().outputPath('recovery.png') });
+      const sent = page.waitForRequest(
+        (r) =>
+          r.url().endsWith(entryApi) &&
+          r.method() === 'POST' &&
+          r.postDataJSON().action === 'RECOVER',
+      );
+      await reader.getByRole('button', { name: /恢复草稿|Recover draft/ }).click();
+      await expect(reader.getByRole('status')).toContainText(/草稿|Draft/);
+      const replay = await post(request, entryApi, (await sent).postDataJSON());
+      expect(replay.current).toMatchObject({ state: 'DRAFT', revision: 2 });
+      expect(replay.rows).toEqual(outside.rows);
+      expect(replay.workflowInstance).toBeFalsy();
+      expect(replay.history.map((h: { action: string }) => h.action)).toEqual([
+        'RECOVER',
+        'SUBMIT',
+      ]);
+      const again = await post(request, entryApi, {
+        ...send('SUBMIT', 2, externalId),
+        period,
+        rows: replay.rows,
+      });
+      expect(again.workflowInstance).not.toBe(outside.workflowInstance);
+      await post(client, entryApi, {
+        ...send('APPROVE', 3, externalId),
+        period,
+        taskId: await todo(again.workflowInstance),
+      });
+      expect(
+        (await post(request, entryApi, { ...send('POST', 4, externalId), period })).current.state,
+      ).toBe('POSTED');
       await post(request, root + '/' + process.pid + '/undeploy', {});
       expect((await request.delete(root + '/' + process.pid)).ok()).toBeTruthy();
     } finally {

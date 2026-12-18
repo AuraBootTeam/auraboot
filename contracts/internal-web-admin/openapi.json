@@ -48869,6 +48869,14 @@
           },
           "workflowInstance": {
             "type": "string"
+          },
+          "workflowPhase": {
+            "enum": [
+              "RUNNING",
+              "ENDED",
+              "UNKNOWN"
+            ],
+            "type": "string"
           }
         },
         "type": "object"

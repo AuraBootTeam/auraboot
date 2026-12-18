@@ -73,6 +73,9 @@ class EntryRowsTest {
 
     @Test
     void cannotSkipReviewOrReviseAfterPostingWithoutReopening() {
+        assertEquals("DRAFT", transition("PENDING", "RECOVER", true));
+        assertThrows(RunProtocol.Problem.class, () -> transition("APPROVED", "RECOVER", true));
+        assertThrows(RunProtocol.Problem.class, () -> transition("PENDING", "RECOVER", false));
         assertEquals("PENDING", transition("DRAFT", "SUBMIT", true));
         assertEquals("POSTED", transition("NEW", "SUBMIT", false));
         assertThrows(RunProtocol.Problem.class, () -> transition("PENDING", "POST", true));

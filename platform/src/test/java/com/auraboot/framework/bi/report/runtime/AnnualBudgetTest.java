@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 class AnnualBudgetTest {
     @Test
@@ -72,5 +73,15 @@ class AnnualBudgetTest {
         assertEquals("-1.53", diff.getFirst().delta());
         assertNull(diff.get(1).current());
         assertEquals("0.02", diff.get(2).delta());
+    }
+
+    @Test
+    void ancestorIdentityCannotBeReplacedOrTruncated() {
+        var path = List.of(new Department("A", "Sales"), new Department("B", "East"));
+        Map<String, Object> leaf = Map.of("pid", "B", "parent", "A");
+        assertTrue(matchesPath(path, List.of(Map.of("pid", "A"), leaf)));
+        assertFalse(matchesPath(path, List.of(Map.of("pid", "C"), leaf)));
+        assertFalse(matchesPath(path, List.of(Map.of("pid", "A", "parent", "C"), leaf)));
+        assertFalse(matchesPath(path, List.of(leaf)));
     }
 }

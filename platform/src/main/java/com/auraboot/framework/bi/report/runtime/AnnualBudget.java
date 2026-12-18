@@ -217,18 +217,55 @@ order by e.generation desc,e.revision desc limit 10
                 path);
     }
 
+    private final Map<Long, Boolean> active = new HashMap<>();
+
     private boolean assigned(long member) {
         if (latest == null) return false;
-        for (var o : latest.assignment.owners)
-            if (o.member == member)
-                return !db.queryForList(
-                                PEOPLE + " and m.id=? and e.pid=? and d.pid=?",
-                                tenant,
-                                member,
-                                o.employee,
-                                o.path.getLast().pid)
-                        .isEmpty();
+        return active.computeIfAbsent(member, this::checkAssignment);
+    }
+
+    private boolean checkAssignment(long member) {
+        for (var owner : latest.assignment.owners) {
+            if (owner.member != member) continue;
+            var path = owner.path;
+            if (path.isEmpty() || path.size() > 16) return false;
+            var rows =
+                    db.queryForList(
+                            """
+with recursive chain as (
+  select d.pid,d.org_dept_parent_id as parent,1 as depth
+  from mt_org_department d
+  where d.tenant_id=? and d.pid=? and not d.deleted_flag
+    and coalesce(lower(d.org_dept_status),'active')='active'
+  union all
+  select d.pid,d.org_dept_parent_id,c.depth+1 from chain c
+  join mt_org_department d on d.pid=c.parent and d.tenant_id=?
+  where not d.deleted_flag and coalesce(lower(d.org_dept_status),'active')='active' and c.depth<16
+)
+select pid,parent from chain order by depth desc
+""",
+                            tenant,
+                            path.getLast().pid,
+                            tenant);
+            if (!matchesPath(path, rows)) return false;
+            return !db.queryForList(
+                            PEOPLE + " and m.id=? and e.pid=? and d.pid=?",
+                            tenant,
+                            member,
+                            owner.employee,
+                            path.getLast().pid)
+                    .isEmpty();
+        }
         return false;
+    }
+
+    static boolean matchesPath(List<Department> path, List<Map<String, Object>> rows) {
+        if (path.isEmpty()
+                || path.size() != rows.size()
+                || !Objects.toString(rows.getFirst().get("parent"), "").isBlank()) return false;
+        for (int i = 0; i < path.size(); i++)
+            if (!path.get(i).pid.equals(rows.get(i).get("pid"))) return false;
+        return true;
     }
 
     void authorize(long member) {
