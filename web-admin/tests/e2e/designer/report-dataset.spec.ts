@@ -5808,11 +5808,12 @@ test('PO06 choose directory audiences, reload names and recheck favorites in a f
   }
 });
 
-test('PO03 personal and department audiences follow live membership and parent grants', async ({
+test('PO03 personal and department audiences follow concurrent assignments and team moves', async ({
   page,
   browser,
   request,
 }) => {
+  test.setTimeout(145000);
   const reader = await actor(
     page,
     browser,
@@ -5955,6 +5956,37 @@ test('PO03 personal and department audiences follow live membership and parent g
       expect(denied.status()).toBe(403);
       expect((await denied.json()).data).toBeFalsy();
     }
+    // The first assignment stays outside the subtree while the second grants access.
+    const secondary = await create('org_employee', {
+      org_emp_code: folder + 's',
+      org_emp_name: 'Report reader secondary',
+      org_emp_dept_id: dept.pid,
+      org_emp_position_id: position.pid,
+      org_emp_status: 'active',
+      org_emp_type: 'human',
+      org_emp_member_id: reader.memberPid,
+      org_emp_user_id: reader.userPid,
+    });
+    expect(secondary.pid).not.toBe(employee.pid);
+    expect((await list())[0].place).toMatchObject({ print: true, share: false });
+    await reader.page.goto('/report-designer');
+    await reader.page.getByLabel(/业务目录|Folder/, { exact: true }).selectOption(folder);
+    const card = reader.page.getByTestId('portal-' + pid);
+    await expect(card).toBeVisible({ timeout: 25000 });
+    await card.screenshot({ path: test.info().outputPath('secondary.png') });
+    for (const route of routes) expect((await client.get(route)).status()).toBe(200);
+    const moveSecondary = await request.put('/api/dynamic/org_employee/' + secondary.pid, {
+      data: { org_emp_dept_id: other.pid, org_emp_position_id: alternative.pid },
+    });
+    expect(String((await moveSecondary.json()).code)).toMatch(/^(0|200)$/);
+    expect(await list()).toEqual([]);
+    expect((await submit()).status()).toBe(403);
+    for (const route of routes) expect((await client.get(route)).status()).toBe(403);
+    await reader.page.reload();
+    const folders = reader.page.getByLabel(/业务目录|Folder/, { exact: true });
+    await expect(folders).toBeVisible({ timeout: 25000 });
+    await expect(folders.locator('option').filter({ hasText: folder })).toHaveCount(0);
+    await expect(card).toHaveCount(0);
     await transfer(dept.pid, position.pid);
     expect((await list())[0].place).toMatchObject({ print: true, share: false });
     expect((await (await submit()).json()).data.state).toBe('SUCCEEDED');
@@ -5965,16 +5997,19 @@ test('PO03 personal and department audiences follow live membership and parent g
   }
 });
 
-test('RV01 request review in designer, require second manager, stamp approved exports and review rollback', async ({
+test('RV01 request review in designer, require a separate authorized reviewer, stamp approved exports and review rollback', async ({
   page,
   browser,
   request,
 }) => {
+  test.setTimeout(190000);
   const { doc } = await seed(request, request, true);
   const { pid } = await save(request, id(), doc);
   const api = '/api/report-reviews/' + pid,
     pub = '/api/report-publications/' + pid;
-  const peer = await actor(page, browser, ['model.e2et_order.read', 'e2et.order.read']);
+  const grants = ['model.e2et_order.read', 'e2et.order.read'];
+  const peer = await actor(page, browser, [...grants, 'report.publication.review']);
+  const designer = await actor(page, browser, grants);
   try {
     const other = peer.page.request;
     await page.goto('/report-designer/' + pid);
@@ -6000,7 +6035,48 @@ test('RV01 request review in designer, require second manager, stamp approved ex
         })
       ).status(),
     ).toBe(409);
-    await post(other, api, { action: 'APPROVE', id: first.id, note: '同意' });
+    const openReview = async (p: Page) => {
+      await p.goto('/report-designer/' + pid);
+      const publication = p.getByTestId('publication');
+      await publication.locator('summary').first().click({ timeout: 35000 });
+      const view = publication.getByTestId('review');
+      await view.locator('summary').first().click();
+      return view;
+    };
+    expect(designer.permissions).not.toContain('report.publication.review');
+    const restricted = await openReview(designer.page);
+    await expect(restricted.getByRole('status')).toContainText(
+      /发布复核权限|publication review permission/,
+    );
+    await expect(
+      restricted.getByRole('button', {
+        name: /批准并发布|驳回变更|Approve and publish|Reject change/,
+      }),
+    ).toHaveCount(0);
+    for (const action of ['APPROVE', 'REJECT', 'CANCEL']) {
+      const denied = await designer.page.request.post(api, {
+        data: { action, id: first.id, note: '核对' },
+      });
+      expect(denied.status()).toBe(403);
+    }
+    expect((await overview()).reviews[0]).toMatchObject({ id: first.id, state: 'PENDING' });
+    const decision = await openReview(peer.page);
+    await decision.getByLabel(/复核说明|Review note/).fill('同意');
+    await expect(decision.getByTestId('change-sections')).toContainText(/数据集|Datasets/);
+    await expect(decision.getByText(/新增 \/datasets|Added \/datasets/)).not.toBeVisible();
+    await decision.screenshot({ path: test.info().outputPath('decision.png') });
+    const approved = peer.page.waitForResponse(
+      (r) => r.url().endsWith(api) && r.request().method() === 'POST',
+    );
+    await decision.getByRole('button', { name: /批准并发布|Approve and publish/ }).click();
+    expect((await approved).status()).toBe(200);
+    expect((await overview()).reviews[0]).toMatchObject({
+      id: first.id,
+      state: 'APPROVED',
+      author: expect.stringMatching(/\D/),
+      reviewer: expect.stringMatching(/\D/),
+      decision: '同意',
+    });
     expect((await other.post(api, { data: { action: 'APPROVE', id: first.id } })).status()).toBe(
       409,
     );
@@ -6073,6 +6149,7 @@ test('RV01 request review in designer, require second manager, stamp approved ex
     await post(request, pub, { action: 'WITHDRAW', expected: 3 });
     expect(await reader()).toEqual([]);
   } finally {
+    await designer.context.close();
     await peer.context.close();
   }
 });

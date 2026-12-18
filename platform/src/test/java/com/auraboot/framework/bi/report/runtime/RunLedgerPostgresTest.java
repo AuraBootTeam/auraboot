@@ -5,6 +5,7 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.permission.service.UserPermissionService;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -389,7 +390,8 @@ create table ab_semantic_metric(id bigint,tenant_id bigint,semantic_model_pid te
         var security =
                 new RunSecurity(db, null, null, new com.fasterxml.jackson.databind.ObjectMapper());
         var releases = new ReportPublications(db, security, null);
-        var reviews = new ReportReview(db, security, releases);
+        var permissions = org.mockito.Mockito.mock(UserPermissionService.class);
+        var reviews = new ReportReview(db, security, releases, permissions);
         var ticket = new UUID[2];
         var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
         MetaContext.runWithSnapshot(
@@ -438,6 +440,20 @@ create table ab_semantic_metric(id bigint,tenant_id bigint,semantic_model_pid te
         MetaContext.runWithSnapshot(
                 new MetaContext.Snapshot(1L, 2L, "two", "review", Set.of(), 2L, 2L, null, null),
                 () -> {
+                    for (String verb : List.of("APPROVE", "REJECT")) {
+                        var denied =
+                                new ReportReview.Action(
+                                        verb, 0, null, null, null, ticket[1], "checked");
+                        var failure =
+                                assertThrows(
+                                        Problem.class,
+                                        () -> tx.executeWithoutResult(s -> reviews.execute("r", denied)));
+                        assertEquals("REVIEW_PERMISSION", failure.getMessage());
+                        assertTrue(releases.history("r").isEmpty());
+                    }
+                    org.mockito.Mockito.when(
+                                    permissions.hasPermission(2L, "report.publication.review"))
+                            .thenReturn(true);
                     tx.executeWithoutResult(
                             s ->
                                     reviews.execute(

@@ -1155,6 +1155,16 @@
       "resourceType": "function"
     },
     {
+      "code": "report.publication.review",
+      "name": "Report publication review",
+      "description": "Approve or reject report publication and rollback requests",
+      "type": "function",
+      "module": "report",
+      "resource": "report:publication",
+      "action": "review",
+      "resourceType": "function"
+    },
+    {
       "code": "report.fill.review",
       "name": "Report entry review",
       "description": "Report entry review",

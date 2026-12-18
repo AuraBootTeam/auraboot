@@ -452,3 +452,24 @@ and refresh after a network or storage failure. A prior item may have committed.
 PO08 places delayed export fixtures on a real sealed report in the isolated
 PostgreSQL test database. It exercises a concurrent cancellation, retry through
 the normal worker, PDF download, audit readback and reader denial.
+
+### Publication review permissions
+
+The first review request for a report and environment makes subsequent publication
+and rollback subject to review. Withdrawal remains immediate. Managers can request
+a decision or cancel their own pending request. A different manager needs both
+`report.definition.manage` and `report.publication.review` to approve or reject.
+Assign the second permission explicitly to the reviewers' role before enabling
+review. The database migration registers the permission without granting it to
+every designer. Entry review uses a separate permission.
+
+The panel groups changes by section. Expand **Show sources and change paths**
+for source references and exact JSON pointers. The history displays names while
+the audit records retain user identities. The server rechecks the decision
+permission after locking the pending request. A denied action leaves it pending.
+
+PO03 exercises two active employee records linked to a member without a pinned
+employee. The second assignment restores access while the first remains outside
+the authorized team. Moving both out removes the portal card and denies sealed
+pages, print copies and existing exports. RV01 uses separate accounts for the
+requester, another designer and an authorized reviewer.

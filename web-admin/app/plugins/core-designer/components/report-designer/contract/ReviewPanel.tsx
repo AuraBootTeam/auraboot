@@ -9,13 +9,14 @@ type Row = {
   audience: string;
   state: string;
   mine: boolean;
-  author: string;
+  author?: string;
   reviewer?: string;
   note: string;
   decision?: string;
   origin?: string;
 };
 type Info = {
+  canReview: boolean;
   reviews: Row[];
   changes: { path: string; kind: string }[];
   truncated: boolean;
@@ -57,6 +58,7 @@ export function ReviewPanel({
   );
   useEffect(() => {
     let live = true;
+    set(undefined);
     const query = new URLSearchParams();
     if (from) query.set('from', from);
     if (to) query.set('to', to);
@@ -118,6 +120,31 @@ export function ReviewPanel({
     CHANGE: t('变更', 'Changed'),
     REMOVE: t('移除', 'Removed'),
   };
+  const sections = new Map([
+    ['$schema', t('格式规范', 'Schema')],
+    ['version', t('版本', 'Version')],
+    ['mode', t('设计模式', 'Design mode')],
+    ['id', t('标识', 'Identity')],
+    ['title', t('标题', 'Title')],
+    ['bands', t('报表区段', 'Bands')],
+    ['datasets', t('数据集', 'Datasets')],
+    ['layout', t('布局', 'Layout')],
+    ['execution', t('执行设置', 'Execution')],
+    ['parameters', t('参数', 'Parameters')],
+    ['measures', t('指标', 'Measures')],
+    ['page', t('页面', 'Page')],
+    ['options', t('运行选项', 'Options')],
+    ['sheets', t('工作表', 'Sheets')],
+    ['styles', t('样式', 'Styles')],
+    ['grid', t('单元格', 'Cells')],
+    ['blocks', t('组件', 'Blocks')],
+    ['metadata', t('基本信息', 'Metadata')],
+  ]);
+  const counts = new Map<string, number>();
+  for (const change of info?.changes ?? []) {
+    const section = sections.get(change.path.split('/')[1]) ?? t('其他设置', 'Other settings');
+    counts.set(section, (counts.get(section) ?? 0) + 1);
+  }
   const versions = entries
     .filter((e) => e.action !== 'WITHDRAW')
     .map((e) => (
@@ -134,8 +161,8 @@ export function ReviewPanel({
       <fieldset disabled={busy || !info} className="mt-3 min-w-0 space-y-3">
         <p>
           {t(
-            '首次送审后，此环境的发布和回滚永久启用双人复核。可直接撤回。获批版本的导出带成员及任务标记。',
-            'First request permanently requires a second manager for publication and rollback here. Withdrawal remains immediate. Approved exports identify the member and job.',
+            '首次送审后，此环境的发布和回滚须由另一位有发布复核权限的管理员审批。可直接撤回。获批版本的导出带成员及任务标记。',
+            'First request permanently requires a second manager with review permission for publication and rollback here. Withdrawal remains immediate. Approved exports identify the member and job.',
           )}
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -166,16 +193,29 @@ export function ReviewPanel({
             {info?.subscriptions}
           </span>
         </div>
-        <p className="break-all">
-          {t('数据源', 'Sources')} · {info?.sources.join(' · ') || '—'}
-        </p>
-        <ul className="max-h-36 overflow-auto font-mono text-xs">
-          {info?.changes.map((c) => (
-            <li key={c.path} className="break-all">
-              {labels[c.kind]} {c.path}
-            </li>
+        <div className="flex flex-wrap gap-2" data-testid="change-sections">
+          {Array.from(counts, ([section, count]) => (
+            <span className="rounded border bg-white px-2 py-1 text-xs" key={section}>
+              {section} · {count}
+            </span>
           ))}
-        </ul>
+        </div>
+        <details>
+          <summary className="cursor-pointer">
+            {t('查看数据源与变更路径', 'Show sources and change paths')} (
+            {info?.sources.length ?? 0})
+          </summary>
+          <p className="break-all">
+            {t('数据源', 'Sources')} · {info?.sources.join(' · ') || '—'}
+          </p>
+          <ul className="max-h-36 overflow-auto font-mono text-xs">
+            {info?.changes.map((c) => (
+              <li key={c.path} className="break-all">
+                {labels[c.kind]} {c.path}
+              </li>
+            ))}
+          </ul>
+        </details>
         <div className="flex flex-wrap gap-2">
           <input
             className={inputClass + ' flex-1'}
@@ -190,6 +230,13 @@ export function ReviewPanel({
               <button className={buttonClass} onClick={() => void act('CANCEL')}>
                 {t('取消送审', 'Cancel request')}
               </button>
+            ) : !info?.canReview ? (
+              <p role="status">
+                {t(
+                  '仅具有发布复核权限的其他管理员可批准或驳回。',
+                  'Only another manager with publication review permission can approve or reject.',
+                )}
+              </p>
             ) : (
               <>
                 <button
@@ -232,7 +279,10 @@ export function ReviewPanel({
           <p>
             {t('待审目标', 'Pending target')}{' '}
             {pending.restore ? '#' + pending.restore : 'v' + pending.revision} ·{' '}
-            {pending.audience || t('沿用当前授权', 'Keep audience')} · {pending.note}
+            {pending.audience === '*'
+              ? t('全部读者', 'All readers')
+              : pending.audience || t('沿用当前授权', 'Keep audience')}{' '}
+            · {pending.note}
           </p>
         )}
         <details>
@@ -261,8 +311,9 @@ export function ReviewPanel({
         <ol className="max-h-48 overflow-auto">
           {info?.reviews.map((r) => (
             <li key={r.id} className="border-t py-1 break-all">
-              v{r.revision} · {labels[r.state]} · {r.author} → {r.reviewer ?? '—'} · {r.note}{' '}
-              {r.decision}
+              v{r.revision} · {labels[r.state]} ·{' '}
+              {r.mine ? t('我', 'Me') : r.author || t('原申请人', 'Former requester')}{' '}
+              {r.reviewer && <>→ {r.reviewer}</>} · {r.note} {r.decision}
             </li>
           ))}
         </ol>
