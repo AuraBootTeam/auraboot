@@ -35,6 +35,26 @@ class MetaModelServiceDatabaseReadTest {
         verify(mapper,times(1)).updateById(model);
     }
 
+    @Test void inlineStorageRequiresAPersistentBusinessField() {
+        var service = new MetaModelServiceImpl(mock(MetaModelMapper.class), mock(MetaFieldMapper.class),
+                mock(QueryBuilderService.class), mock(MetaModelFieldBindingMapper.class),
+                mock(AutoPermissionAssignmentService.class), mock(MetaDefinitionCacheService.class),
+                mock(ApplicationEventPublisher.class), mock(ApplicationRuntimeDefinitionCatalog.class));
+        ReflectionTestUtils.setField(service, "objectMapper", new com.fasterxml.jackson.databind.ObjectMapper());
+        var model = new com.auraboot.framework.meta.entity.Model();
+        assertThat(service.hasDeclaredPhysicalField(model)).isFalse();
+        var extension = new com.auraboot.framework.meta.entity.payload.ExtensionBean();
+        model.setExtension(extension);
+        extension.setExtension(java.util.Map.of("fields", java.util.List.of(
+                java.util.Map.of("code", "pid", "dataType", "string"),
+                java.util.Map.of("code", "label"),
+                java.util.Map.of("code", "temporary", "dataType", "string", "virtualType", "transient"))));
+        assertThat(service.hasDeclaredPhysicalField(model)).isFalse();
+        extension.setExtension(java.util.Map.of("fields", java.util.List.of(
+                java.util.Map.of("code", "amount", "dataType", "decimal"))));
+        assertThat(service.hasDeclaredPhysicalField(model)).isTrue();
+    }
+
     @AfterEach void clear() { MetaContext.clear(); }
 
     @Test void explicitDatabaseReadBypassesAValidButOlderRuntimeReleaseSnapshot() {

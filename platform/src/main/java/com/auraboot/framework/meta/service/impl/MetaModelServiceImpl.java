@@ -1527,14 +1527,15 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
                     logSafe(pid), logSafe(model.getCode()),
                     externalSource ? "external source" : model.isViewType() ? "VIEW model" : "skipTableCreation=true");
         } else {
-            // Validate: must have at least one field binding
+            // saveDefinition also persists inline fields, independently of tenant system bindings.
             List<ModelFieldBinding> bindings = fieldBindingMapper.findByModelId(model.getId());
             if (bindings == null || bindings.isEmpty()) {
-                throw new MetaServiceException("Model must have at least one field bound before publishing");
+                if (!hasDeclaredPhysicalField(model)) {
+                    throw new MetaServiceException("Model must have at least one field bound before publishing");
+                }
+            } else {
+                autoMarkSearchableFields(model.getId(), bindings);
             }
-
-            // Keep the keyword surface at a sensible minimum (additive; explicit marks win)
-            autoMarkSearchableFields(model.getId(), bindings);
 
             // Expand MONEY type fields (auto-create _base fields, currency headers, binding rules)
             // moneyFieldTypeHandler is provided by the enterprise finance module; absent in core-only deploys.
@@ -1750,6 +1751,17 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
 
     private void recordModelPublishAcknowledgement(Model model, ModelPublishGovernanceDTO governance, String note) {
         publishGovernanceSupport().recordModelPublishAcknowledgement(model, governance, note);
+    }
+
+    boolean hasDeclaredPhysicalField(Model model) {
+        if (model.getExtension() == null) {
+            return false;
+        }
+        var definition = ModelDefinition.builder().extension(model.getExtension().getExtension()).build();
+        return mergeDeclaredExtensionFields(definition, List.of()).stream()
+                .anyMatch(field -> !SystemFieldConstants.isSystemField(field.getCode())
+                        && StringUtils.hasText(field.getDataType())
+                        && !field.isTransientField() && !field.isVirtual());
     }
 
     private ModelFieldDefinitionAssembler fieldDefinitionAssembler() {
