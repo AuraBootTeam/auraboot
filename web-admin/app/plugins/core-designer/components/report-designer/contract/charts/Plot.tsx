@@ -331,12 +331,12 @@ export function Plot({
       data-testid="native-plot"
       data-shape={shape}
       viewBox={'0 0 ' + width + ' ' + height}
-      className="block h-full w-full touch-none text-slate-700 select-none"
+      className="block h-full w-full touch-pan-y text-slate-700 select-none"
       fill="currentColor"
       fontSize={13}
       onPointerDown={(e) => {
         suppress.current = false;
-        if (e.button === 0 && onBrush) {
+        if (e.button === 0 && onBrush && e.pointerType !== 'touch') {
           start.current = point(e);
           setHover(undefined);
         }

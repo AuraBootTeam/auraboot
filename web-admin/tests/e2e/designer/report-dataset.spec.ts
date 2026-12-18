@@ -3937,45 +3937,7 @@ test('NC02 drag brush, drill down, refresh live values and keep the original sea
   request,
 }) => {
   await page.setViewportSize({ width: 1630, height: 1100 });
-  const code = id(),
-    doc = load('charts.block');
-  async function order(region: string, team: string, amount: number) {
-    await post(request, '/api/dynamic/e2et_order/create', {
-      e2et_order_title: code,
-      e2et_order_remark: region,
-      e2et_order_desc: team,
-      e2et_order_amount: amount,
-      e2et_order_urgent: false,
-      e2et_order_status: 'draft',
-      e2et_order_type: 'normal',
-    });
-  }
-  await order('East', 'Retail', 125);
-  await order('East', 'Online', 200);
-  await order('West', 'Stores', 285);
-  await order('North', 'Online', 410);
-  doc.datasets[0].filters[0].value.value = code;
-  doc.panel.rules.push(
-    {
-      event: 'brush',
-      source: 'regional',
-      conditions: [],
-      actions: [{ kind: 'disable', parameter: 'region' }],
-    },
-    {
-      event: 'drill',
-      source: 'regional',
-      conditions: [],
-      actions: [{ kind: 'enable', parameter: 'region' }],
-    },
-  );
-  const { pid } = await save(request, code, doc);
-  await post(request, '/api/report-publications/' + pid, {
-    action: 'PUBLISH',
-    revision: 1,
-    expected: 0,
-    role: '*',
-  });
+  const { pid, order } = await regionalChart(request);
   await page.goto('/reports/view/' + pid);
   await sealBlock(page);
   const board = page.getByTestId('native-board'),
@@ -5591,4 +5553,121 @@ test('PF01 reuse is opt-in, scoped, idempotent and invalidated on a directory ch
   expect(await click()).toBe(before);
   await page.getByTestId('my-stats').getByRole('button').first().click();
   await expect(page.getByTestId('reuse-count')).toHaveText(/^[2-9]$/);
+});
+
+async function regionalChart(request: APIRequestContext) {
+  const code = id(),
+    doc = load('charts.block');
+  async function order(region: string, team: string, amount: number) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: team,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  await order('East', 'Retail', 125);
+  await order('East', 'Online', 200);
+  await order('West', 'Stores', 285);
+  await order('North', 'Online', 410);
+  doc.datasets[0].filters[0].value.value = code;
+  doc.panel.rules.push(
+    {
+      event: 'brush',
+      source: 'regional',
+      conditions: [],
+      actions: [{ kind: 'disable', parameter: 'region' }],
+    },
+    {
+      event: 'drill',
+      source: 'regional',
+      conditions: [],
+      actions: [{ kind: 'enable', parameter: 'region' }],
+    },
+  );
+  const { pid } = await save(request, code, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  return { pid, order };
+}
+test.describe('Mobile reader', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test('MB01 touch input, validation, landscape recovery and posting', async ({
+    page,
+    request,
+  }) => {
+    const {
+      cmd: { pid },
+    } = await publishEntry(request);
+    await page.goto('/reports/view/' + pid);
+    const seal = async (contribution: string | null) => {
+      const result = await request.post('/api/report-runs', {
+        headers: { 'Idempotency-Key': id() },
+        data: {
+          pid,
+          revision: 1,
+          publication: 1,
+          parameters: {},
+          options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution },
+        },
+      });
+      return (await result.json()).data;
+    };
+    expect((await seal(null)).state).toEqual('SUCCEEDED');
+    expect((await seal('balance')).state).toEqual('FAILED');
+    const entry = page.getByTestId('report-entry');
+    const open = async () => {
+      await entry.getByLabel(/填报期间|Entry period/).fill('2026-11', { timeout: 30000 });
+      await entry.getByRole('button', { name: /打开填报|Open entry/ }).tap();
+      await expect(entry).toContainText('订单明细');
+    };
+    await open();
+    const amount = entry.getByLabel('订单总额 1');
+    await entry.getByLabel('区域 1').fill('西北');
+    await expect(amount).toHaveAttribute('inputmode', /decimal|numeric/);
+    await amount.tap();
+    await amount.fill('-5');
+    const submit = entry.getByRole('button', { name: /提交填报|Submit entry/ });
+    await submit.tap();
+    await expect(entry.getByRole('alert')).toContainText('订单总额');
+    await expect(amount).toBeFocused();
+    await amount.fill('92');
+    await expect
+      .poll(() => entry.evaluate((e) => e.scrollWidth - e.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await entry.screenshot({ path: test.info().outputPath('phone-entry.png') });
+    await entry.getByRole('button', { name: /暂存|Save draft/ }).tap();
+    await expect(entry.getByRole('status')).toContainText('v1');
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.reload();
+    await open();
+    await expect(amount).toHaveValue('92');
+    await submit.tap();
+    await expect(entry.getByRole('status')).toContainText(/已入账|Posted/);
+    await expect(entry).toContainText('v2');
+    expect(
+      (await post(request, preview(pid), {})).instances.map((x: { value: string }) => x.value),
+    ).toEqual(['西北']);
+  });
+  test('MB02 tap marks, rotate and return to all levels', async ({ page, request }) => {
+    const { pid } = await regionalChart(request);
+    await page.goto('/reports/view/' + pid);
+    await sealBlock(page);
+    const board = page.getByTestId('native-board'),
+      bars = board.getByTestId('native-chart').first();
+    await bars.getByRole('button', { name: /下钻|Drill down/ }).tap();
+    await bars.getByRole('button', { name: /East.*325/ }).tap();
+    await expect(board.getByRole('button', { name: /Retail.*125/ }).first()).toBeVisible();
+    await board.screenshot({ path: test.info().outputPath('phone-drill.png') });
+    await page.setViewportSize({ width: 844, height: 390 });
+    await bars.getByRole('button', { name: /返回全部|All levels/ }).tap();
+    await expect(bars.getByRole('button', { name: /East.*325/ })).toBeVisible();
+  });
 });

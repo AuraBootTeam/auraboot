@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
 import { request } from '../../services/reportDesignerService';
 import type { EntryTable } from '../report';
@@ -26,6 +26,13 @@ export function EntryPanel({ target }: { target: Target }) {
     [busy, wait] = useState(false),
     [error, warn] = useState(''),
     [dirty, mark] = useState(false);
+  const invalid = useRef<string | null>(null);
+  useEffect(() => {
+    if (!busy && error && invalid.current) {
+      document.getElementById(invalid.current)?.focus();
+      invalid.current = null;
+    }
+  }, [busy, error]);
   if (!submit && !review) return null;
   const item = view?.current,
     own = item?.own ?? true,
@@ -114,9 +121,7 @@ export function EntryPanel({ target }: { target: Target }) {
             reason[loc[1]] ?? t('请检查输入', 'Check value'),
           ].join(' · '),
         );
-        requestAnimationFrame(() =>
-          document.getElementById('entry-' + loc.slice(2).join('-'))?.focus(),
-        );
+        invalid.current = 'entry-' + loc.slice(2).join('-');
       } else
         warn(
           /ENTRY_REVISION|ENTRY_CHANGED/.test(message)
@@ -161,7 +166,7 @@ export function EntryPanel({ target }: { target: Target }) {
   return (
     <fieldset
       disabled={busy}
-      className="min-w-0 space-y-3 rounded-xl border bg-white p-4"
+      className="min-w-0 space-y-3 rounded-xl border bg-white p-3 md:p-4 max-md:[&_button]:min-h-11 max-md:[&_input]:min-h-11 max-md:[&_input]:text-base max-md:[&_select]:min-h-11 max-md:[&_select]:text-base"
       data-testid="report-entry"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -233,8 +238,8 @@ export function EntryPanel({ target }: { target: Target }) {
           <section className="space-y-2" key={ds}>
             <h3 className="font-medium">{table.title}</h3>
             <div className="overflow-auto">
-              <table className="w-full text-sm">
-                <thead>
+              <table className="w-full text-sm max-md:block">
+                <thead className="max-md:sr-only">
                   <tr className="bg-slate-100 text-left">
                     <th>#</th>
                     {table.columns.map((c, j) => (
@@ -247,10 +252,16 @@ export function EntryPanel({ target }: { target: Target }) {
                     <th />
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="max-md:block max-md:space-y-3">
                   {list.map((row, i) => (
-                    <tr key={row.key}>
-                      <td>{i + 1}</td>
+                    <tr
+                      key={row.key}
+                      className="max-md:block max-md:rounded-lg max-md:border max-md:bg-slate-50 max-md:p-2 max-md:[&_td]:block"
+                    >
+                      <td className="max-md:font-semibold">
+                        <span className="md:hidden">{t('明细', 'Row')} </span>
+                        {i + 1}
+                      </td>
                       {table.columns.map((c, j) => {
                         const f = fields[c.field],
                           value = String(row.values[c.field] ?? ''),
@@ -292,6 +303,13 @@ export function EntryPanel({ target }: { target: Target }) {
                               }
                             }}
                           >
+                            <label
+                              htmlFor={common.id}
+                              className="mb-1 block text-slate-600 md:hidden"
+                            >
+                              {f.label}
+                              {c.required && <span className="text-red-700"> *</span>}
+                            </label>
                             {c.choices || f.type === 'boolean' ? (
                               <select {...common}>
                                 <option value="" />
@@ -315,6 +333,17 @@ export function EntryPanel({ target }: { target: Target }) {
                                       ? 'number'
                                       : 'text'
                                 }
+                                inputMode={
+                                  f.type === 'decimal'
+                                    ? 'decimal'
+                                    : f.type === 'integer'
+                                      ? 'numeric'
+                                      : undefined
+                                }
+                                onFocus={(e) => {
+                                  if (window.matchMedia('(pointer: coarse)').matches)
+                                    e.currentTarget.scrollIntoView({ block: 'center' });
+                                }}
                                 step={f.type === 'integer' ? 1 : 'any'}
                               />
                             )}
