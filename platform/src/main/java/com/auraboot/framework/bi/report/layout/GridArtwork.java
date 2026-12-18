@@ -52,7 +52,14 @@ public final class GridArtwork {
     private final ChartRanges ranges;
     private int remaining = 4000000;
 
+    private final ChartPreview preview;
+
     GridArtwork(JsonNode doc, List<Cell> values) {
+        this(doc, values, null);
+    }
+
+    GridArtwork(JsonNode doc, List<Cell> values, ChartPreview preview) {
+        this.preview = preview;
         if (doc.path("layout").findValues("chart").isEmpty()) {
             ranges = null;
             return;
@@ -125,10 +132,23 @@ public final class GridArtwork {
                             s.path("axis").asText(),
                             values));
         }
-        var hits = new ArrayList<Hit>();
+
         var stack = cfg.path("stack").asText("none");
         String heading = title;
-        var png = graphics.draw(800, 400, g -> draw(g, heading, labels, series, stack, cfg, hits));
+        java.util.function.Supplier<ChartPreview.Raster> paint =
+                () -> {
+                    var hits = new ArrayList<Hit>();
+                    var png =
+                            graphics.draw(
+                                    800,
+                                    400,
+                                    g -> draw(g, heading, labels, series, stack, cfg, hits));
+                    return new ChartPreview.Raster(png, List.copyOf(hits));
+                };
+        var raster =
+                preview == null
+                        ? paint.get()
+                        : preview.render(anchor, List.of(cfg, heading, labels, series), paint);
         return new Figure(
                 sources,
                 rows,
@@ -138,8 +158,8 @@ public final class GridArtwork {
                 labels,
                 series,
                 stack,
-                hits,
-                png);
+                raster.hits(),
+                raster.png());
     }
 
     private static double number(String s) {

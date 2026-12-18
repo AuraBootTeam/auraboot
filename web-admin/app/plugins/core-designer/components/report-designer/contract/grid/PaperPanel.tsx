@@ -116,6 +116,13 @@ type Segment = {
   reason: string;
 };
 export type Plan = {
+  chartPreview?: {
+    run: string;
+    drawn: number;
+    reused: number;
+    removed: number;
+    instances: { cell: string; row: unknown[]; column: unknown[]; reused: boolean }[];
+  };
   imprint?: {
     png?: string;
     printImage: boolean;
@@ -541,6 +548,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
   const [selected, pick] = useState<{ box: Box; line: number }>();
   const [continuous, setContinuous] = useState(false);
   const serial = useRef(0);
+  const lastPreview = useRef<{ code: string; run: string } | undefined>(undefined);
   const page = doc.page;
   const current = plan?.pages[index];
   useEffect(() => {
@@ -574,9 +582,16 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
     setPlan(undefined);
     pick(undefined);
     try {
-      const result = await request<Plan>(api, { method: 'POST', body: JSON.stringify(payload) });
+      const previous = lastPreview.current?.code === code ? lastPreview.current.run : undefined;
+      const result = await request<Plan>(api, {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, trial: { ...payload.trial, previous } }),
+      });
       if (token === serial.current) {
         setIndex(0);
+        lastPreview.current = result.chartPreview
+          ? { code, run: result.chartPreview.run }
+          : undefined;
         setPlan(result);
       }
     } catch (e) {
@@ -845,6 +860,40 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
             <p className="text-red-700" role="alert">
               {err}
             </p>
+          )}
+          {plan?.chartPreview && (
+            <details
+              className="rounded border bg-slate-50 px-3 py-2 text-xs"
+              data-testid="chart-preview-stats"
+            >
+              <summary className="cursor-pointer font-medium">
+                {t('图表重绘', 'Charts drawn')} {plan.chartPreview.drawn} · {t('复用', 'Reused')}{' '}
+                {plan.chartPreview.reused} · {t('移除', 'Removed')} {plan.chartPreview.removed}
+              </summary>
+              <ul className="mt-2 max-h-44 overflow-auto">
+                {plan.chartPreview.instances.map((item, i) => {
+                  const sheet = idx.owners.get(item.cell);
+                  const name = sheet?.grid.sheet?.name;
+                  return (
+                    <li className="flex justify-between gap-3" key={i}>
+                      <span>
+                        {[
+                          name,
+                          sheet
+                            ? address(sheet.point(item.cell))
+                            : t('动态实例', 'Dynamic instance'),
+                          ...item.row,
+                          ...item.column,
+                        ]
+                          .filter((v) => v != null)
+                          .join(' · ')}
+                      </span>
+                      <span>{item.reused ? t('复用', 'Reused') : t('重绘', 'Drawn')}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
           )}
           {plan && current && (
             <>

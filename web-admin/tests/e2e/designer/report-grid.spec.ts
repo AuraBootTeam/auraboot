@@ -1978,6 +1978,20 @@ test('GC03 split the same chart by parent key and recalculate after a target cha
   await expect(east.getByRole('button')).toHaveCount(3);
   await expect(west.getByRole('button')).toHaveCount(3);
   await expect(east.getByRole('button', { name: /差额.*75/ })).toBeVisible();
+  const stats = panel.getByTestId('chart-preview-stats');
+  const assertCounts = async (drawn: number, reused: number, removed: number) => {
+    await expect(stats.locator('summary')).toHaveText(
+      new RegExp(
+        '(?:图表重绘|Charts drawn) ' +
+          drawn +
+          ' · (?:复用|Reused) ' +
+          reused +
+          ' · (?:移除|Removed) ' +
+          removed,
+      ),
+    );
+  };
+  await assertCounts(2, 0, 0);
   const unchanged = await west.getByRole('img').getAttribute('src');
   await panel.locator('summary').first().click();
   await calculateBook(page, /全量重算|Full calculation/);
@@ -2001,6 +2015,43 @@ test('GC03 split the same chart by parent key and recalculate after a target cha
   await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
   await expect(east.getByRole('button', { name: /差额.*125/ })).toBeVisible();
   expect(await west.getByRole('img').getAttribute('src')).toBe(unchanged);
+  await assertCounts(1, 1, 0);
+  await stats.locator('summary').click();
+  await expect(stats.getByRole('listitem').filter({ hasText: 'East' })).toContainText(/重绘|Drawn/);
+  await expect(stats.getByRole('listitem').filter({ hasText: 'West' })).toContainText(
+    /复用|Reused/,
+  );
+  const refresh = () => panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  await refresh();
+  await assertCounts(0, 2, 0);
+  // Add a sales parent with no matching row on the targets sheet.
+  const created = await request.post('/api/dynamic/e2et_order/create', {
+    data: {
+      e2et_order_title: code,
+      e2et_order_remark: 'North',
+      e2et_order_amount: 125,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    },
+  });
+  const pid = (await created.json()).data.pid;
+  expect(pid).toBeTruthy();
+  try {
+    await refresh();
+    await expect(chart).toHaveCount(3);
+    await assertCounts(1, 2, 0);
+    await expect(panel.getByRole('img', { name: /区域达成North/ })).toBeVisible();
+  } finally {
+    const removed = await request.delete('/api/dynamic/e2et_order/' + pid);
+    expect(removed.ok()).toBeTruthy();
+  }
+  await refresh();
+  await expect(chart).toHaveCount(2);
+  await assertCounts(0, 2, 1);
+  await expect(west.getByRole('img')).toHaveAttribute('src', unchanged!);
+  await stats.locator('summary').click();
+  await stats.screenshot({ path: test.info().outputPath('GC03-reuse.png') });
 });
 
 test('GC04 merged chart follows row and column sizing, zoom, undo and a page break', async ({

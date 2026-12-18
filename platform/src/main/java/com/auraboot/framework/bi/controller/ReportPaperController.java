@@ -43,11 +43,12 @@ public class ReportPaperController {
     @Schema(name = "ReportPaperRequest")
     public record Request(DatasetEngine.Trial trial, PaperLayout.Options options, String digest) {}
 
-    private PaperLayout.Plan plan(Request input) throws IOException {
+    private PaperLayout.Plan plan(Request input, boolean preview) throws IOException {
         if (input == null || input.trial() == null)
             throw new BusinessException(ResponseCode.BadParam, "PAPER_INPUT");
         var trial = input.trial();
-        var data = engine.calculate(trial).preview();
+        var calculation = engine.calculate(trial);
+        var data = calculation.preview();
         var digest =
                 sha(
                         json.writeValueAsBytes(
@@ -56,13 +57,21 @@ public class ReportPaperController {
                                         data.sources(),
                                         data.instances(),
                                         input.options())));
-        return PaperLayout.render(trial.dsl(), data.instances(), digest, input.options());
+        return PaperLayout.render(
+                trial.dsl(),
+                data.instances(),
+                digest,
+                input.options(),
+                preview
+                        ? ChartPreview.open(
+                                trial.code(), trial.previous(), calculation.calculation().run())
+                        : null);
     }
 
     @PostMapping
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<PaperLayout.Plan> preview(@RequestBody Request input) throws IOException {
-        return ApiResponse.success(plan(input));
+        return ApiResponse.success(plan(input, true));
     }
 
     @PostMapping("/batch")
@@ -110,7 +119,7 @@ public class ReportPaperController {
         if (!permissions.hasPermission(
                 MetaContext.getCurrentUserId(), MetaPermission.REPORT_DEFINITION_MANAGE))
             throw new AccessDeniedException("Report management required");
-        var plan = plan(input);
+        var plan = plan(input, false);
         boolean allowed = false;
         for (var value : input.trial.dsl().at("/policy/formats"))
             if (format.equals(value.asText())) allowed = true;

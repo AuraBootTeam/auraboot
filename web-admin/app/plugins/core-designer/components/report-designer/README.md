@@ -27,3 +27,11 @@ When a sheet contains multiple floating charts, use **Select floating chart** to
 **Bring forward** and **Send backward** move each selected block past one adjacent unselected chart. **Bring to front** and **Send to back** move the selection as a group. Both preserve relative order within each group. The editor reuses existing layer numbers when possible, resolving ties within the DSL range of 1–99. If the requested order cannot fit, the editor rejects the operation atomically. Undo and redo each apply to the entire move.
 
 The commands affect the active sheet only. They leave cell contents, anchors, sizes and source references unchanged. GC05 exercises group positioning and GC06 checks the visible title at an overlap before and after saving and reopening.
+
+## CellGrid paper preview recalculation
+
+Open **Pagination and printing → Paper preview**. Expand **Charts drawn** to inspect each visible chart by sheet, cell, row group and column group. A redraw means the server called the painter. A reuse means it skipped rasterization and reused the image and hit rectangles. Removed counts include only anchors absent from the new plan. Per-instance details only describe the current authorized result.
+
+The designer sends the last successful preview's `chartPreview.run` as `trial.previous` on the next preview of that report. The server evaluates authorized data and layout again. A continuation can reuse formula results through the formula engine's read-set checks. A separate cache indexes chart images by tenant, user, member, report, run and anchor coordinates. Reuse requires a SHA-256 match over chart configuration, resolved title, category labels and ordered series. Source addresses are always resolved again. There is no cache lookup for sealed runs or exports.
+
+The local chart cache has a five-minute lifetime and 32 MiB weight limit. On eviction or a different worker, preview draws again. GC03 changes a linked sheet's East target, checks that only East redraws, repeats unchanged, adds a North sales group without a matching target, then removes it. ChartPreviewTest also compares cold and incremental output for empty groups, visual edits and disappearing values.
