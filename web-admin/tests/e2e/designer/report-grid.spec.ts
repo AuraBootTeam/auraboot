@@ -1591,6 +1591,20 @@ test('DA03 separate calendar periods and window state per sheet', async ({ page,
   const grid = await calendarBook(page, request);
   await duplicatePlan(page);
   const original = await calculateBook(page, /全量重算|Full calculation/);
+  const reads = grid.getByTestId('trial-reads');
+  await reads.locator('summary').click();
+  expect(original.preview).not.toHaveProperty('reads');
+  const current = original.reads.filter((r: { history: boolean }) => !r.history);
+  expect(current.map((r: { sheet: string }) => r.sheet)).toEqual(
+    original.preview.sheets.map((s: { name: string }) => s.name),
+  );
+  for (const read of current) {
+    expect(read.scanned).toBeGreaterThan(0);
+    expect(read.elapsedMicros).toBeGreaterThanOrEqual(0);
+  }
+  await expect(reads.locator('tbody tr')).toHaveCount(original.reads.length);
+  await expect(reads).toContainText('December');
+  await reads.screenshot({ path: test.info().outputPath('DA03-reads.png') });
   expect(
     original.preview.sheets.map(
       (s: { calendar: { months: string[] } }) => s.calendar.months.length,
@@ -4076,4 +4090,43 @@ test('PV05 keyboard model setup through published charts, private pivot and a fr
   await expect(pivot.getByTestId('comparison-total')).toHaveText(['1', '325']);
   await pivot.getByRole('button', { name: /删除方案|Delete view/ }).click();
   await expect(view).toHaveCount(0);
+});
+
+test('WS11 repair nested condition and action operands in order', async ({ page, request }) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '42');
+  const panel = page.getByTestId('panel-designer');
+  const toggle = panel.locator('summary').first();
+  await toggle.click();
+  await panel.getByLabel(/启用统一面板|Enable panel/).check();
+  await panel.getByRole('button', { name: /添加参数|Add input/ }).click();
+  await panel.getByRole('button', { name: /添加规则|Add rule/ }).click();
+  const rule = panel.getByTestId('panel-rule');
+  await rule.getByRole('button', { name: /添加条件|Add condition/ }).click();
+  await rule.getByRole('button', { name: /添加动作|Add action/ }).click();
+  await rule
+    .getByLabel(/^动作$|^Action$/)
+    .nth(1)
+    .selectOption('set');
+  const transforms = rule.getByLabel(/^函数$|^Transform$/);
+  await transforms.nth(0).selectOption('add');
+  await transforms.nth(1).selectOption('multiply');
+  await transforms.nth(2).selectOption('add');
+  const operands = rule.getByLabel(/^运算数$|^Operand$/);
+  await operands.nth(1).fill('bad');
+  await operands.nth(2).fill('1.2.3');
+  for (const [index, label] of [
+    [1, /条件 1|Condition 1/],
+    [2, /动作 2|Action 2/],
+  ] as const) {
+    await toggle.click();
+    await action(page, /重新编译|Recompile/).click();
+    const alert = page.getByRole('alert').filter({ hasText: /有效数字|Enter a number/ });
+    await alert.getByRole('button', { name: label }).click();
+    await expect(operands.nth(index)).toBeFocused();
+    await expect(operands.nth(index)).toBeInViewport();
+    await operands.nth(index).fill(index === 1 ? '2' : '-0.5');
+  }
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
 });

@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 236652179378c35cdd1856d1559432deb786092578d0ab171677dca3eb3cf30f
+ * Contract SHA-256: 2e2757a59c7c5ee7dbb9a300c8ebe5277d34d954e5409c13854a6e843bea4a1c
  */
 export interface paths {
     "/api/activities": {
@@ -31583,6 +31583,7 @@ export interface components {
         Calculation: {
             calculation?: components["schemas"]["FormulaRunStats"];
             preview?: components["schemas"]["DatasetEnginePreview"];
+            reads?: components["schemas"]["ReportReadTiming"][];
         };
         CalendarEntry: {
             /** Format: date */
@@ -41760,6 +41761,15 @@ export interface components {
             revision?: number;
             role?: string;
             title?: string;
+        };
+        ReportReadTiming: {
+            dataset?: string;
+            /** Format: int64 */
+            elapsedMicros?: number;
+            history?: boolean;
+            /** Format: int64 */
+            scanned?: number;
+            sheet?: string;
         };
         ReportScheduleRequest: {
             enabled?: boolean;

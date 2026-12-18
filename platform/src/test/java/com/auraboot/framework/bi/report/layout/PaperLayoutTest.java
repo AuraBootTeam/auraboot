@@ -281,4 +281,33 @@ class PaperLayoutTest {
                 "A".repeat(26) + " (2)",
                 BookLayout.pageName("A".repeat(26) + "📄XYZ", 2, reserved));
     }
+
+    @Test
+    void oversizedNestedPaymentsKeepEveryReceiptAndTotal() throws Exception {
+        ((ObjectNode) doc.path("page")).put("maxDataRows", 6);
+        for (int j = 2; j < 39; j++)
+            add("paymentKey", List.of("R1", "S01", j), "P" + j);
+        var plan = PaperLayout.render(doc, cells, "hash", amount);
+        assertEquals(9, plan.pages().size());
+        var payments = new ArrayList<Integer>();
+        var amounts = new ArrayList<String>();
+        for (var page : plan.pages()) {
+            var ids = new ArrayList<String>();
+            for (var line : page.lines()) {
+                for (var box : line.boxes()) {
+                    ids.add(box.id());
+                    if (box.id().equals("paymentKey") && box.row().contains("S01"))
+                        payments.add((Integer) box.row().getLast());
+                    if (box.id().equals("balance")) amounts.add(box.raw());
+                }
+            }
+            assertEquals("title", ids.getFirst());
+            if (page.number() == 7) {
+                assertTrue(ids.containsAll(List.of("orderDetail", "personTotal", "balance")));
+                assertEquals(5, Collections.frequency(ids, "paymentKey"));
+            }
+        }
+        assertEquals(java.util.stream.IntStream.range(0, 39).boxed().toList(), payments);
+        assertEquals(List.of("75", "40", "198", "15"), amounts);
+    }
 }

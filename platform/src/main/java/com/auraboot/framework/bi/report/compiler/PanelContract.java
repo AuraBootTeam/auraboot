@@ -191,28 +191,35 @@ final class PanelContract {
                         require(!rule.path("label").asText("").isBlank(), "PANEL_LABEL", ptr);
                 default -> {}
             }
+            int index = 0;
             for (var action : rule.path("actions")) {
+                String target = ptr + "/actions/" + index++;
                 String kind = str(action, "kind");
                 require(
                         kind.equals("refresh")
                                 || user.containsKey(action.path("parameter").asText()),
                         "PANEL_TARGET",
-                        ptr);
-                require(kind.equals("set") == action.has("value"), "PANEL_ASSIGNMENT", ptr);
+                        target + "/parameter");
+                require(kind.equals("set") == action.has("value"), "PANEL_ASSIGNMENT", target + "/kind");
             }
-            ReportCompiler.visit(
-                    rule,
-                    node -> {
-                        if (!node.has("fromKind")) return;
-                        if (str(node, "fromKind").equals("parameter"))
-                            require(
-                                    user.containsKey(node.path("parameter").asText()),
-                                    "PANEL_PARAMETER",
-                                    ptr);
-                        if (Set.of("add", "multiply").contains(node.path("transform").asText()))
-                            decimal(node.path("operand").asText(""), ptr);
-                    });
+            index = 0;
+            for (var condition : rule.path("conditions")) {
+                String path = ptr + "/conditions/" + index++;
+                validateValue(condition.path("left"), path + "/left", user.keySet());
+                validateValue(condition.path("right"), path + "/right", user.keySet());
+            }
+            index = 0;
+            for (var action : rule.path("actions")) {
+                validateValue(action.path("value"), ptr + "/actions/" + index++ + "/value", user.keySet());
+            }
         }
+    }
+
+    private static void validateValue(JsonNode value, String path, Set<String> parameters) {
+        if (str(value, "fromKind").equals("parameter"))
+            require(parameters.contains(value.path("parameter").asText()), "PANEL_PARAMETER", path + "/parameter");
+        if (Set.of("add", "multiply").contains(str(value, "transform")))
+            decimal(value.path("operand").asText(""), path + "/operand");
     }
 
     static void stage(JsonNode stage, JsonNode charts) {
