@@ -1021,11 +1021,22 @@ public class HandlerPhase implements CommandPhase {
                 // Meta services can wrap mapper failures. Inspect typed causes rather
                 // than diagnostic text, preserving rollback/conflict transport semantics.
                 java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+                org.springframework.dao.DataAccessException persistenceFailure = null;
                 for (Throwable cause = e; cause != null && seen.add(cause); cause = cause.getCause()) {
-                    if (cause instanceof org.springframework.dao.DataAccessException persistenceFailure) {
-                        throw persistenceFailure;
+                    if (cause instanceof org.springframework.dao.CannotSerializeTransactionException conflict) {
+                        throw conflict;
+                    }
+                    // A subsequent JDBC operation can report 25P02 while the original
+                    // serialization failure is deeper in the PostgreSQL cause chain.
+                    if (cause instanceof java.sql.SQLException sql && "40001".equals(sql.getSQLState())) {
+                        throw new org.springframework.dao.CannotSerializeTransactionException(
+                                "Command transaction conflicted", e);
+                    }
+                    if (persistenceFailure == null && cause instanceof org.springframework.dao.DataAccessException failure) {
+                        persistenceFailure = failure;
                     }
                 }
+                if (persistenceFailure != null) throw persistenceFailure;
                 if (e instanceof com.auraboot.framework.plugin.extension.DocumentCurrencyAccessor.Unavailable unavailable) {
                     throw new BusinessException(ResponseCode.BadParam,
                             "$i18n:currency.error.document_snapshot_unavailable", unavailable);
