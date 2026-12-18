@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 
@@ -34,7 +35,18 @@ public class SharedDatasets {
             boolean unique,
             boolean rejectOrphans,
             boolean fillZero,
-            String parent) {
+            String parent,
+            boolean splitEqually) {
+        public Join(
+                String dataset,
+                List<Key> keys,
+                boolean unique,
+                boolean rejectOrphans,
+                boolean fillZero,
+                String parent) {
+            this(dataset, keys, unique, rejectOrphans, fillZero, parent, false);
+        }
+
         public Join(
                 String dataset,
                 List<Key> keys,
@@ -48,6 +60,9 @@ public class SharedDatasets {
     public record Point(int x, int y) {}
 
     public record Ratio(String id, String label, String numerator, String denominator) {}
+
+    public record Summary(
+            String id, String label, String dataset, String field, String op, String basis) {}
 
     public record Distinct(String id, String label, String dataset, String field) {}
 
@@ -66,16 +81,18 @@ public class SharedDatasets {
             Map<String, Point> positions,
             List<Ratio> ratios,
             List<Distinct> distincts,
+            List<Summary> summaries,
             List<JsonNode> steps,
             boolean distributed) {
         public Recipe(JsonNode doc, List<Join> joins) {
-            this(doc, joins, null, null, null, null, false);
+            this(doc, joins, null, null, null, null, null, false);
         }
 
         public Recipe {
             if (steps == null) steps = List.of();
             if (ratios == null) ratios = List.of();
             if (distincts == null) distincts = List.of();
+            if (summaries == null) summaries = List.of();
         }
     }
 
@@ -315,11 +332,16 @@ public class SharedDatasets {
             for (var m : doc.path("measures"))
                 require(!id.equals(m.path("dataset").asText()), 422, "PREP_MEASURE");
             require(
-                    recipe.distincts.stream().noneMatch(d -> d == null || id.equals(d.dataset)),
+                    recipe.distincts.stream().noneMatch(d -> d == null || id.equals(d.dataset))
+                            && recipe.summaries.stream()
+                                    .noneMatch(d -> d == null || id.equals(d.dataset)),
                     422,
                     "PREP_MEASURE");
         }
-        require(recipe.ratios.size() + recipe.distincts.size() <= 32, 422, "CALC_LIMIT");
+        require(
+                recipe.ratios.size() + recipe.distincts.size() + recipe.summaries.size() <= 32,
+                422,
+                "CALC_LIMIT");
         if (recipe.positions != null)
             require(
                     recipe.positions.size() <= 8
@@ -380,6 +402,34 @@ public class SharedDatasets {
         throw new Problem(422, "JOIN_KEY");
     }
 
+    // Give residual minor units to the first owners in business-key order.
+    static BigDecimal share(BigDecimal amount, int owners, int rank) {
+        if (owners == 1) return amount;
+        int scale = Math.max(2, amount.scale());
+        var qr =
+                amount.setScale(scale)
+                        .unscaledValue()
+                        .divideAndRemainder(java.math.BigInteger.valueOf(owners));
+        return new BigDecimal(
+                rank < qr[1].abs().intValueExact()
+                        ? qr[0].add(java.math.BigInteger.valueOf(amount.signum()))
+                        : qr[0],
+                scale);
+    }
+
+    private static Comparator<Integer> ownerOrder(
+            List<Map<String, Object>> rows, List<String> grain) {
+        return (a, b) -> {
+            for (var field : grain) {
+                int cmp =
+                        String.valueOf(rows.get(a).get(field))
+                                .compareTo(String.valueOf(rows.get(b).get(field)));
+                if (cmp != 0) return cmp;
+            }
+            return Integer.compare(a, b);
+        };
+    }
+
     static Quality inspect(
             Join j,
             List<Map<String, Object>> master,
@@ -400,7 +450,7 @@ public class SharedDatasets {
         var keys = new HashSet<List<Object>>();
         for (var row : master) keys.add(tuple(row, left));
         boolean many = keys.size() != master.size();
-        if (many) issues.add("MASTER_DUPLICATE");
+        if (many && !j.splitEqually) issues.add("MASTER_DUPLICATE");
         var seen = new HashSet<List<Object>>();
         int orphans = 0, duplicates = 0;
         for (var row : detail) {
@@ -491,6 +541,7 @@ public class SharedDatasets {
                             && recipe.joins.isEmpty()
                             && recipe.ratios.isEmpty()
                             && recipe.distincts.isEmpty()
+                            && recipe.summaries.isEmpty()
                             && (through == null || through == 0 || through == 1),
                     422,
                     "PREP_SCALE_SHAPE");
@@ -578,6 +629,30 @@ public class SharedDatasets {
                     "DISTINCT_FIELD");
             output(fields, names, d.id, d.label);
         }
+        Map<String, Summary> summaries = new HashMap<>();
+        for (var summary : recipe.summaries) {
+            require(
+                    summary != null
+                            && summary.dataset != null
+                            && sources.containsKey(summary.dataset)
+                            && summary.op != null
+                            && Set.of("opening", "closing", "weighted").contains(summary.op),
+                    422,
+                    "SUMMARY_INPUT");
+            var types = new HashMap<String, String>();
+            for (var f : sources.get(summary.dataset).path("fields"))
+                types.put(f.path("id").asText(), f.path("type").asText());
+            var numbers = Set.of("decimal", "integer");
+            require(
+                    numbers.contains(types.getOrDefault(summary.field, ""))
+                            && ("weighted".equals(summary.op)
+                                    ? numbers.contains(types.getOrDefault(summary.basis, ""))
+                                    : "date".equals(types.get(summary.basis))),
+                    422,
+                    "SUMMARY_FIELD");
+            output(fields, names, summary.id, summary.label);
+            summaries.put(summary.id, summary);
+        }
         var additive = new HashSet<String>();
         for (var f : root.path("fields"))
             if (Set.of("decimal", "integer").contains(f.path("type").asText()))
@@ -619,6 +694,13 @@ public class SharedDatasets {
                     ((SharedRow) row).bind(d.id, part, false);
                 }
             }
+        for (var summary : recipe.summaries)
+            if (main.equals(summary.dataset))
+                for (var row : rows) {
+                    var part = new SharedRow.Part(summary.op);
+                    part.observe(row.get(summary.field), row.get(summary.basis));
+                    ((SharedRow) row).bind(summary.id, part, false);
+                }
         long budget = 2500000;
         var extra = new HashMap<String, Preparation.Table>();
         for (String id : appended(recipe)) {
@@ -648,6 +730,11 @@ public class SharedDatasets {
                     ops.put(d.id, "distinct");
                     inputs.put(d.id, d.field);
                 }
+            for (var summary : recipe.summaries)
+                if (id.equals(summary.dataset)) {
+                    ops.put(summary.id, summary.op);
+                    inputs.put(summary.id, summary.field);
+                }
             require(
                     !ops.isEmpty() || recipe.joins.stream().anyMatch(e -> id.equals(e.parent)),
                     422,
@@ -658,26 +745,52 @@ public class SharedDatasets {
             require(budget >= 0, 413, "OUTPUT_BUDGET");
             quality.add(
                     inspect(j, parents, children, sources.get(parent), sources.get(id), issues));
-            var index = new HashMap<List<Object>, Integer>();
-            for (int i = 0; i < parents.size(); i++)
-                index.put(tuple(parents.get(i), left), owners.get(parent).get(i));
+            if (j.splitEqually)
+                require(
+                        !j.unique
+                                && recipe.joins.stream().noneMatch(e -> id.equals(e.parent))
+                                && ops.values().stream().allMatch("sum"::equals),
+                        422,
+                        "BRIDGE_SUM_LEAF");
+            var index = new HashMap<List<Object>, Set<Integer>>();
+            var order = ownerOrder(rows, ids(root.path("grain")));
+            for (int i = 0; i < parents.size(); i++) {
+                int owner = owners.get(parent).get(i);
+                if (owner < 0) continue;
+                index.computeIfAbsent(tuple(parents.get(i), left), k -> new TreeSet<>(order))
+                        .add(owner);
+            }
             var links = new ArrayList<Integer>();
             owners.put(id, links);
             var groups = new HashMap<Integer, Map<String, SharedRow.Part>>();
             int linked = 0;
             for (var row : children) {
-                int owner = index.getOrDefault(tuple(row, right), -1);
-                links.add(owner);
-                if (owner < 0) continue;
+                var recipients = index.getOrDefault(tuple(row, right), Set.of());
+                links.add(recipients.size() == 1 ? recipients.iterator().next() : -1);
+                if (recipients.isEmpty() || (!j.splitEqually && recipients.size() > 1)) continue;
                 linked++;
-                var parts = groups.computeIfAbsent(owner, k -> new HashMap<>());
-                for (var entry : ops.entrySet()) {
-                    var key = entry.getKey();
-                    var op = entry.getValue();
+                budget -= (long) (recipients.size() - 1) * ops.size();
+                require(budget >= 0, 413, "OUTPUT_BUDGET");
+                int rank = 0;
+                for (var owner : recipients) {
+                    var parts = groups.computeIfAbsent(owner, k -> new HashMap<>());
+                    for (var entry : ops.entrySet()) {
+                        var key = entry.getKey();
+                        var op = entry.getValue();
 
-                    var part = parts.computeIfAbsent(key, k -> new SharedRow.Part(op));
-                    Object v = row.get(inputs.get(key));
-                    part.add(op.equals("countRows") || op.equals("count") && v != null ? 1 : v);
+                        var part = parts.computeIfAbsent(key, k -> new SharedRow.Part(op));
+                        Object v = row.get(inputs.get(key));
+                        if (j.splitEqually && v != null)
+                            v = share(new BigDecimal(v.toString()), recipients.size(), rank);
+                        if (summaries.containsKey(key))
+                            part.observe(v, row.get(summaries.get(key).basis));
+                        else
+                            part.add(
+                                    op.equals("countRows") || op.equals("count") && v != null
+                                            ? 1
+                                            : v);
+                    }
+                    rank++;
                 }
             }
             for (int i = 0; i < rows.size(); i++) {
@@ -692,7 +805,7 @@ public class SharedDatasets {
                                 parts == null
                                         ? new SharedRow.Part(entry.getValue())
                                         : parts.get(key),
-                                j.fillZero);
+                                j.fillZero && !summaries.containsKey(key));
                 }
             }
             plan.add(

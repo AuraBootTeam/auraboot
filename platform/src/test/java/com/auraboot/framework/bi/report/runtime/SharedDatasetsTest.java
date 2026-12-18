@@ -25,6 +25,18 @@ class SharedDatasetsTest {
         return ds;
     }
 
+    @Test
+    void signedResidualsConserveSourceAmount() {
+        for (var text : List.of("0.01", "-0.01", "10", "-100.002", "13.0012")) {
+            var n = new java.math.BigDecimal(text);
+            var sum = java.math.BigDecimal.ZERO;
+            for (int i = 0; i < 3; i++) sum = sum.add(share(n, 3, i));
+            assertEquals(0, n.compareTo(sum));
+        }
+        assertEquals("3.34", share(java.math.BigDecimal.TEN, 3, 0).toPlainString());
+        assertEquals("3.33", share(java.math.BigDecimal.TEN, 3, 1).toPlainString());
+    }
+
     Quality check(boolean unique, boolean reject) {
         return inspect(
                 new Join("sales", keys, unique, reject, true),

@@ -420,6 +420,7 @@ function StepForm({
         (!appended(recipe, d.id) || (original?.kind === 'append' && original.dataset === d.id)) &&
         !recipe.joins.some((j) => j.parent === d.id) &&
         !recipe.document.measures.some((m) => m.dataset === d.id) &&
+        !recipe.summaries?.some((x) => x.dataset === d.id) &&
         !recipe.distincts?.some((x) => x.dataset === d.id),
     );
   const agg = {

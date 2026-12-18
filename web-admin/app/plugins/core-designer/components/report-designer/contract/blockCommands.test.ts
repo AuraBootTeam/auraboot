@@ -54,3 +54,18 @@ it('respects the contract limit for a model with 256 numeric fields', () => {
   );
   expect(validate(doc), JSON.stringify(validate.errors)).toBe(true);
 });
+it('keeps every shared column across keyed continuation tables', () => {
+  const source = grid([
+    name,
+    ...Array.from({ length: 31 }, (_, i) => ({ ...amount, id: 'x' + i })),
+  ]);
+  source.datasets[0].source = { kind: 'shared', code: 'orders', version: 1 };
+  const doc = newBlockReport(source);
+  expect(validate(doc)).toBe(true);
+  const tables = doc.layout.blocks.filter((b) => b.kind === 'table');
+  expect(tables).toHaveLength(3);
+  expect(tables.every((b) => b.columns[0].field === 'region' && b.columns.length <= 12)).toBe(true);
+  expect(tables.flatMap((b) => b.columns.slice(1).map((c) => c.field))).toEqual(
+    source.datasets[0].fields.slice(1).map((f) => f.id),
+  );
+});

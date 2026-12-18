@@ -43,7 +43,9 @@ export function makeBlock(
       return {
         ...table,
         kind,
-        columns: ds.fields.slice(0, 8).map((f) => tableColumn(ds, f.id)),
+        columns: ds.fields
+          .slice(0, ds.source.kind === 'shared' ? 12 : 8)
+          .map((f) => tableColumn(ds, f.id)),
         totals: measures.slice(0, 3),
       };
     case 'chart':
@@ -119,5 +121,18 @@ export function newBlockReport(grid: CellGridReport): BlockReport {
     },
     makeBlock(doc, 'table'),
   );
+  if (ds.source.kind === 'shared') {
+    const key = ds.grain[0];
+    for (let start = 12; start < ds.fields.length; start += 11) {
+      const block = makeBlock(doc, 'table');
+      if (block.kind !== 'table') break;
+      const ids = ds.fields.slice(start, start + 11).map((f) => f.id);
+      if (key && !ids.includes(key)) ids.unshift(key);
+      block.columns = ids.map((id) => tableColumn(ds, id));
+      block.totals = [];
+      block.grandTotal = false;
+      doc.layout.blocks.push(block);
+    }
+  }
   return doc;
 }

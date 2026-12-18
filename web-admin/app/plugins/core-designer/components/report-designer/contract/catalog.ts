@@ -11,10 +11,19 @@ export type Recipe = {
   distributed?: boolean;
   positions?: Record<string, Point>;
   ratios?: { id: string; label: string; numerator: string; denominator: string }[];
+  summaries?: {
+    id: string;
+    label: string;
+    dataset: string;
+    field: string;
+    op: 'weighted' | 'opening' | 'closing';
+    basis: string;
+  }[];
   distincts?: { id: string; label: string; dataset: string; field: string }[];
 };
 export type Point = { x: number; y: number };
 export type Join = {
+  splitEqually?: boolean;
   parent?: string;
   dataset: string;
   keys: { master: string; detail: string }[];
@@ -155,7 +164,8 @@ export function ready(recipe: Recipe) {
         ) &&
         (recipe.document.measures.some((m) => m.dataset === ds.id) ||
           recipe.joins.some((e) => e.parent === ds.id) ||
-          recipe.distincts?.some((d) => d.dataset === ds.id) === true)
+          recipe.distincts?.some((d) => d.dataset === ds.id) === true ||
+          recipe.summaries?.some((d) => d.dataset === ds.id) === true)
       );
     })
   );

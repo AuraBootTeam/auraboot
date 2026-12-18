@@ -2102,12 +2102,14 @@ async function project(
   await command(page, /添加数据集|Add dataset/).click();
 }
 async function quality(page: Page, timeout?: number) {
-  const pending = page.waitForResponse(
-    (r) => r.url().endsWith(catalogApi + '/preflight') && r.request().method() === 'POST',
+  // Ignore responses from automatic checks that began before the last edit.
+  const pending = page.waitForRequest(
+    (r) => r.url().endsWith(catalogApi + '/preflight') && r.method() === 'POST',
     { timeout },
   );
   await command(page, /质量预检|Preflight/).click();
-  const res = await pending;
+  const res = await (await pending).response();
+  if (!res) throw new Error('Preflight request failed');
   expect(res.ok(), (await res.text()).slice(0, 270)).toBeTruthy();
   const body = await res.json();
   expect(body.data, body.message).toBeTruthy();
@@ -2412,6 +2414,7 @@ test('DS04 drag models, connect two hops, inspect cardinality and recompute rati
         e2et_order_title: code + (paid ? 'paid' : 'sale'),
         e2et_order_remark: paid ? code + index : code + customer,
         e2et_order_desc: code + index,
+        e2et_order_date: ['2025-12-31', '2026-02-01', '2026-02-01'][index],
         e2et_order_amount: (paid ? [1, 5, 44] : [10, 20, 70])[index],
         e2et_order_type: 'normal',
         e2et_order_status: 'draft',
@@ -2441,13 +2444,18 @@ test('DS04 drag models, connect two hops, inspect cardinality and recompute rati
     .first()
     .dragTo(board, { targetPosition: { x: 125, y: 165 } });
   expect((await first.boundingBox())!.y).toBeGreaterThan(before!.y + 35);
-  const fields = ['e2et_order_title', 'e2et_order_remark', 'e2et_order_amount'];
+  const fields = [
+    'e2et_order_title',
+    'e2et_order_remark',
+    'e2et_order_amount',
+    'e2et_order_status',
+  ];
   await project(
     page,
     'orders',
     'e2et_order',
-    [...fields, 'e2et_order_desc'],
-    ['e2et_order_remark', 'e2et_order_desc'],
+    [...fields, 'e2et_order_desc', 'e2et_order_date'],
+    ['e2et_order_remark', 'e2et_order_desc', 'e2et_order_status'],
     'e2et_order_title',
     code + 'sale',
   );
@@ -2460,7 +2468,7 @@ test('DS04 drag models, connect two hops, inspect cardinality and recompute rati
     'paid',
     'e2et_order',
     fields,
-    ['e2et_order_remark'],
+    ['e2et_order_remark', 'e2et_order_status'],
     'e2et_order_title',
     code + 'paid',
   );
@@ -2488,7 +2496,44 @@ test('DS04 drag models, connect two hops, inspect cardinality and recompute rati
   await page.getByLabel(/指标名称|Measure name/).fill('Titles');
   await page.getByLabel(/去重字段|Distinct field/).selectOption('orders.e2et_order_title');
   await command(page, /添加计算|Add calculation/).click();
+  for (const method of ['opening', 'closing', 'weighted']) {
+    await page.getByLabel(/计算方式|Calculation/).selectOption(method);
+    await page.getByLabel(/指标名称|Measure name/).fill(method);
+    await page.getByLabel(/计量字段|Measure field/).selectOption('orders.e2et_order_amount');
+    if (method === 'weighted')
+      await page.getByLabel(/权重字段|Weight field/).selectOption('e2et_order_amount');
+    else await page.getByLabel(/快照日期|Snapshot date/).selectOption('e2et_order_date');
+    await command(page, /添加计算|Add calculation/).click();
+  }
   const result = await quality(page);
+  if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const db = new Client(PG_CONN);
+    await db.connect();
+    try {
+      const check = await db.query(
+        'WITH a AS (SELECT e2et_order_date AS d,e2et_order_amount AS n FROM mt_e2et_order WHERE e2et_order_title=$1) SELECT sum(n) FILTER(WHERE d=(SELECT min(d) FROM a)) AS opening, sum(n) FILTER(WHERE d=(SELECT max(d) FROM a)) AS closing,sum(n*n)/nullif(sum(n),0) AS weighted FROM a',
+        [code + 'sale'],
+      );
+      expect(['opening', 'closing', 'weighted'].map((k) => Number(check.rows[0][k]))).toEqual([
+        10, 90, 54,
+      ]);
+    } finally {
+      await db.end();
+    }
+  }
+  const buyerA = result.sample.find((r: Record<string, string>) => r.e2et_cust_code === code + 'A');
+  for (const [label, value] of [
+    ['opening', 10],
+    ['closing', 20],
+    ['weighted', 500 / 30],
+  ] as const) {
+    const key = result.fields.find((f: { label: string }) => f.label === label).id;
+    expect(buyerA[key]).toBeCloseTo(value);
+  }
   expect(result.count).toBe(2);
   expect(result.plan.map((s: { dataset: string }) => s.dataset)).toEqual([
     'buyers',
@@ -2499,6 +2544,28 @@ test('DS04 drag models, connect two hops, inspect cardinality and recompute rati
   expect(
     result.sample.find((r: Record<string, string>) => r.e2et_cust_code === code + 'A')[ratio],
   ).toBeCloseTo(0.2);
+  const parentKey = page.getByLabel(/主表键|Master key/).last();
+  const detailKey = page.getByLabel(/明细键|Detail key/).last();
+  const split = page.getByLabel(/桥表均摊|Split by bridge/).last();
+  await parentKey.selectOption('e2et_order_status');
+  await detailKey.selectOption('e2et_order_status');
+  expect((await quality(page)).issues).toContain('MASTER_DUPLICATE');
+  await split.check();
+  const allocated = await quality(page);
+  expect(allocated.issues).toEqual([]);
+  await expect(page.getByTestId('execution-plan')).toContainText(
+    /归属去重与均摊|Deduplicate and split/,
+  );
+  const lineage = page.getByTestId('measure-lineage');
+  await lineage.locator('summary').click();
+  await expect(lineage).toContainText(/最晚有效日期合计|Sum on last valid date/);
+  expect(allocated.quality.at(-1).cardinality).toBe('N:N');
+  const paidField = allocated.plan.at(-1).outputs[0];
+  expect(allocated.sample.map((r: Record<string, number>) => r[paidField])).toEqual([25, 25]);
+  await split.uncheck();
+  await parentKey.selectOption('e2et_order_desc');
+  await detailKey.selectOption('e2et_order_remark');
+  expect((await quality(page)).issues).toEqual([]);
   await page.getByTestId('model-canvas').screenshot({ path: test.info().outputPath('canvas.png') });
   await page.getByTestId('quality').screenshot({ path: test.info().outputPath('plan.png') });
   await publishData(page, 1);
@@ -2522,6 +2589,9 @@ test('DS04 drag models, connect two hops, inspect cardinality and recompute rati
     for (const [label, value] of [
       ['PaidShare', 0.5],
       ['Titles', 1],
+      ['opening', 10],
+      ['closing', 90],
+      ['weighted', 54],
     ] as const) {
       const key = doc.measures.find((m: { label: string }) => m.label === label).id;
       expect(totals[key]).toBe(value);
@@ -4185,5 +4255,128 @@ test('PP03 personal queries stay private and five lookup levels use reader scope
     expect((await self.post('/api/report-library/options', { data })).status()).toBe(403);
   } finally {
     await user.context.close();
+  }
+});
+
+test('DS05 align five business facts with unequal grains before computing cost share in both layouts', async ({
+  page,
+  request,
+}) => {
+  const code = id();
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_amount: 1,
+    e2et_order_type: 'normal',
+    e2et_order_status: 'draft',
+    e2et_order_urgent: false,
+  });
+  const source = async (name: string, count: number, unit: number) => {
+    const queryCode = id();
+    const cols = ['seq', 'customer', 'amount'];
+    await post(request, '/api/meta/named-queries', {
+      code: queryCode,
+      title: name,
+      status: 'published',
+      resourceCode: 'e2et_order',
+      actionCode: 'read',
+      fromSql:
+        'SELECT pid,i AS seq,((i-1)%2+1) AS customer,e2et_order_amount * ' +
+        unit +
+        ' * i AS amount FROM mt_e2et_order CROSS JOIN generate_series(1,' +
+        count +
+        ") AS series(i) WHERE e2et_order_title = '" +
+        code +
+        "'",
+      fields: cols.map((fieldCode) => ({
+        fieldCode,
+        columnExpr: fieldCode,
+        dataType: 'number',
+        operators: ['eq'],
+        sortable: true,
+      })),
+    });
+    const d = block({ kind: 'namedQuery', queryCode, args: [] }, 'seq', 'amount');
+    d.datasets[0].fields = cols.map((id) => ({
+      id,
+      label: id === 'amount' ? name : id,
+      type: id === 'amount' ? 'decimal' : 'integer',
+      nullable: false,
+    }));
+    return d;
+  };
+  const document = await source('sales', 2, 100);
+  document.title = code;
+  const joins = [];
+  for (const [name, count, unit] of [
+    ['receipts', 4, 10],
+    ['budget', 2, 110],
+    ['inventory', 1, 5],
+    ['cost', 3, 20],
+  ] as const) {
+    const child = (await source(name, count, unit)).datasets[0];
+    child.id = name;
+    document.datasets.push(child);
+    document.measures.push({
+      ...document.measures[0],
+      id: name + 'Total',
+      label: name,
+      dataset: name,
+    });
+    joins.push({
+      dataset: name,
+      keys: [{ master: 'customer', detail: 'customer' }],
+      unique: count <= 2,
+      rejectOrphans: true,
+      fillZero: true,
+    });
+  }
+  const recipe = {
+    document,
+    joins,
+    ratios: [
+      { id: 'costShare', label: 'costShare', numerator: 'costTotal', denominator: 'amount' },
+    ],
+  };
+  const check = await post(request, catalogApi + '/preflight', recipe);
+  expect(check.issues).toEqual([]);
+  expect(check.count).toBe(2);
+  expect(check.plan.map((s: { input: number }) => s.input)).toEqual([2, 4, 2, 1, 3]);
+  expect(check.sample).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        customer: 1,
+        amount: 100,
+        receiptsTotal: 40,
+        budgetTotal: 110,
+        inventoryTotal: 5,
+        costTotal: 80,
+      }),
+      expect.objectContaining({
+        customer: 2,
+        amount: 200,
+        receiptsTotal: 60,
+        budgetTotal: 220,
+        inventoryTotal: 0,
+        costTotal: 40,
+      }),
+    ]),
+  );
+  await post(request, catalogApi, { code, expected: 0, action: 'PUBLISH', recipe });
+  for (const grid of [false, true]) {
+    const pid = await consumeData(page, request, code, grid, 1);
+    const doc = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+    const totals = (await post(request, preview(pid), {})).totals;
+    for (const [label, value] of Object.entries({
+      sales: 300,
+      receipts: 100,
+      budget: 330,
+      inventory: 5,
+      cost: 120,
+      costShare: 0.4,
+    })) {
+      const key = doc.measures.find((m: { label: string }) => m.label === label).id;
+      expect(totals[key], label).toBe(value);
+    }
+    await expect(page.getByTestId('sealed-preview')).toContainText('0.80');
   }
 });

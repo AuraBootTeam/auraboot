@@ -218,7 +218,7 @@ export function ModelCanvas({ recipe: r, change, result, pick, enabled }: Props)
                     q &&
                     ((q.duplicateKeys && j.unique) ||
                       (q.orphans && j.rejectOrphans) ||
-                      q.cardinality?.startsWith('N'));
+                      (!j.splitEqually && q.cardinality?.startsWith('N')));
                   const port = (id: string, key: string) => {
                     const index = fields(id).findIndex((f) => f.id === key);
                     return index < 0
@@ -374,24 +374,35 @@ export function Calculations({
   const [label, name] = useState(''),
     [left, a] = useState(''),
     [right, b] = useState(''),
-    [distinct, toggle] = useState(false);
-  const options = distinct
-    ? r.document.datasets.flatMap((d) =>
-        d.fields.map((f) => ({ id: d.id + '.' + f.id, label: d.id + ' · ' + f.label })),
-      )
-    : [
-        ...r.document.datasets[0].fields.filter((f) => ['decimal', 'integer'].includes(f.type)),
-        ...r.document.measures.filter(
-          (m) =>
-            m.kind === 'metric' ||
-            m.kind === 'countRows' ||
-            (m.kind === 'aggregate' && m.op === 'sum'),
-        ),
-      ];
+    [method, toggle] = useState<'ratio' | 'distinct' | 'weighted' | 'opening' | 'closing'>('ratio');
+  const distinct = method === 'distinct',
+    summary = !distinct && method !== 'ratio',
+    weighted = method === 'weighted';
+  const options =
+    method !== 'ratio'
+      ? r.document.datasets.flatMap((d) =>
+          d.fields
+            .filter((f) => distinct || ['decimal', 'integer'].includes(f.type))
+            .map((f) => ({ id: d.id + '.' + f.id, label: d.id + ' · ' + f.label })),
+        )
+      : [
+          ...r.document.datasets[0].fields.filter((f) => ['decimal', 'integer'].includes(f.type)),
+          ...r.document.measures.filter(
+            (m) =>
+              m.kind === 'metric' ||
+              m.kind === 'countRows' ||
+              (m.kind === 'aggregate' && m.op === 'sum'),
+          ),
+        ];
   const labelOf = (id: string) =>
     r.document.datasets[0].fields.find((f) => f.id === id)?.label ??
     r.document.measures.find((m) => m.id === id)?.label ??
     t('来源已变化', 'Source changed');
+  const dataset = r.document.datasets.find((d) => d.id === left.split('.')[0]);
+  const bases =
+    dataset?.fields.filter((f) =>
+      weighted ? ['decimal', 'integer'].includes(f.type) : f.type === 'date',
+    ) ?? [];
   const valid = (id: string) => options.some((o) => o.id === id);
   const select = (id: string, set: (s: string) => void, title: string) => (
     <select
@@ -415,14 +426,17 @@ export function Calculations({
         <select
           className={input}
           aria-label={t('计算方式', 'Calculation')}
-          value={distinct ? 'distinct' : 'ratio'}
+          value={method}
           onChange={(e) => {
-            toggle(e.target.value === 'distinct');
+            toggle(e.target.value as typeof method);
             a('');
             b('');
           }}
         >
           <option value="ratio">{t('合计比率', 'Ratio of sums')}</option>
+          <option value="weighted">{t('加权均值', 'Weighted average')}</option>
+          <option value="opening">{t('期初余额', 'Opening balance')}</option>
+          <option value="closing">{t('期末余额', 'Closing balance')}</option>
           <option value="distinct">{t('去重计数', 'Distinct count')}</option>
         </select>
         <input
@@ -433,19 +447,56 @@ export function Calculations({
           value={label}
           onChange={(e) => name(e.target.value)}
         />
-        {select(left, a, distinct ? t('去重字段', 'Distinct field') : t('分子', 'Numerator'))}
-        {!distinct && <>÷ {select(right, b, t('分母', 'Denominator'))}</>}
+        {select(
+          left,
+          (value) => {
+            a(value);
+            if (summary) b('');
+          },
+          summary
+            ? t('计量字段', 'Measure field')
+            : distinct
+              ? t('去重字段', 'Distinct field')
+              : t('分子', 'Numerator'),
+        )}
+        {summary && (
+          <select
+            aria-label={weighted ? t('权重字段', 'Weight field') : t('快照日期', 'Snapshot date')}
+            className={input}
+            value={right}
+            onChange={(e) => b(e.target.value)}
+          >
+            <option value="">
+              {weighted ? t('权重字段', 'Weight field') : t('快照日期', 'Snapshot date')}
+            </option>
+            {bases.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        )}
+        {method === 'ratio' && <>÷ {select(right, b, t('分母', 'Denominator'))}</>}
         <button
           className={btn}
           disabled={
             !label.trim() ||
             !valid(left) ||
-            (!distinct && !valid(right)) ||
-            (r.ratios?.length ?? 0) + (r.distincts?.length ?? 0) >= 32
+            (summary ? !bases.some((f) => f.id === right) : !distinct && !valid(right)) ||
+            (r.ratios?.length ?? 0) + (r.distincts?.length ?? 0) + (r.summaries?.length ?? 0) >= 32
           }
           onClick={() => {
             const base = { id: uid(), label: label.trim() };
-            if (distinct) {
+            if (method !== 'ratio' && method !== 'distinct') {
+              const [source, field] = left.split('.');
+              change({
+                ...r,
+                summaries: [
+                  ...(r.summaries ?? []),
+                  { ...base, dataset: source, field, basis: right, op: method },
+                ],
+              });
+            } else if (distinct) {
               const [dataset, field] = left.split('.');
               change({ ...r, distincts: [...(r.distincts ?? []), { ...base, dataset, field }] });
             } else
@@ -467,18 +518,44 @@ export function Calculations({
           'Recomputed per group. Zero divisors return null. Nulls are excluded from distinct counts.',
         )}
       </p>
-      {[...(r.ratios ?? []), ...(r.distincts ?? [])].map((m) => (
+      <p className="text-xs text-slate-500">
+        {t(
+          '期初和期末分别汇总分组内最早和最晚有效日期的金额。加权均值按原始权重重新计算。',
+          'Balances sum all values on the earliest or latest valid day in the group. Averages use original weights.',
+        )}
+      </p>
+      {[
+        ...(r.ratios ?? []),
+        ...(r.distincts ?? []).map((m) => ({ ...m, distinct: true })),
+        ...(r.summaries ?? []),
+      ].map((m) => (
         <div key={m.id} className="flex gap-2">
           {m.label} ·{' '}
-          {'field' in m
-            ? m.dataset + '.' + m.field
-            : [m.numerator, m.denominator].map(labelOf).join(' ÷ ')}
+          {'basis' in m
+            ? (m.op === 'weighted'
+                ? t('加权均值', 'Weighted average')
+                : m.op === 'opening'
+                  ? t('期初余额', 'Opening balance')
+                  : t('期末余额', 'Closing balance')) +
+              ' · ' +
+              [m.field, m.basis]
+                .map(
+                  (id) =>
+                    r.document.datasets
+                      .find((d) => d.id === m.dataset)
+                      ?.fields.find((f) => f.id === id)?.label ?? t('来源已变化', 'Source changed'),
+                )
+                .join(' / ')
+            : 'field' in m
+              ? m.dataset + '.' + m.field
+              : [m.numerator, m.denominator].map(labelOf).join(' ÷ ')}
           <button
             className="ml-auto text-blue-700"
             onClick={() =>
               change({
                 ...r,
                 ratios: r.ratios?.filter((x) => x.id !== m.id),
+                summaries: r.summaries?.filter((x) => x.id !== m.id),
                 distincts: r.distincts?.filter((x) => x.id !== m.id),
               })
             }

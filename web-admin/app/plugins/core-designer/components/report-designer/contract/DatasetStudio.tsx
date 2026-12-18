@@ -420,6 +420,7 @@ export function DatasetStudio() {
                                       ([id]) => id !== ds.id,
                                     ),
                                   ),
+                                  summaries: recipe.summaries?.filter((x) => x.dataset !== ds.id),
                                   distincts: recipe.distincts?.filter((x) => x.dataset !== ds.id),
                                   ratios: recipe.ratios?.filter(
                                     (x) =>
@@ -534,7 +535,7 @@ export function DatasetStudio() {
                 result={result}
               />
             )}
-            {result && <Results result={result} />}
+            {result && <Results result={result} recipe={recipe} />}
           </section>
           <aside className="space-y-3 rounded-xl border bg-white p-3">
             <strong>{t('版本记录', 'Versions')}</strong>
@@ -725,10 +726,27 @@ function JoinPanel({
         {t('增加关联键', 'Add key')}
       </button>
       <div className="flex flex-wrap gap-4">
+        <label>
+          <input
+            type="checkbox"
+            checked={!!join.splitEqually}
+            onChange={(e) => update({ splitEqually: e.target.checked, unique: false })}
+          />
+          {t('桥表均摊', 'Split by bridge')}
+        </label>
+        {join.splitEqually && (
+          <p className="basis-full text-xs text-blue-800">
+            {t(
+              '仅用于末级求和。相同归属只分一次，尾差按主表粒度键的文本顺序分配。',
+              'Leaf sums only. Duplicate owners count once. Residuals follow master keys in text order.',
+            )}
+          </p>
+        )}
         {(['unique', 'rejectOrphans', 'fillZero'] as const).map((key, i) => (
           <label key={key}>
             <input
               type="checkbox"
+              disabled={key === 'unique' && join.splitEqually}
               checked={join[key]}
               onChange={(e) => update({ [key]: e.target.checked })}
             />{' '}
@@ -827,7 +845,76 @@ function JoinPanel({
     </div>
   );
 }
-function Results({ result: r }: { result: Inspection }) {
+function Lineage({ recipe }: { recipe: Recipe }) {
+  const t = useLabel();
+  const field = (ds: string, id: string) =>
+    ds +
+    ' · ' +
+    (recipe.document.datasets.find((d) => d.id === ds)?.fields.find((f) => f.id === id)?.label ??
+      t('字段已移除', 'Removed field'));
+  const definitions = new Map<string, { title: string; description: string }>();
+  for (const d of recipe.document.datasets)
+    for (const f of d.fields)
+      if (d === recipe.document.datasets[0])
+        definitions.set(f.id, { title: f.label, description: field(d.id, f.id) });
+  for (const m of recipe.document.measures)
+    definitions.set(m.id, {
+      title: m.label,
+      description:
+        m.kind === 'aggregate'
+          ? m.op.toUpperCase() + ' (' + field(m.dataset, m.field) + ')'
+          : m.kind === 'metric'
+            ? m.metricCode + ' · ' + m.version
+            : m.dataset +
+              ' · ' +
+              (m.kind === 'countRows'
+                ? t('记录数', 'Row count')
+                : t('派生指标', 'Derived measure')),
+    });
+  for (const m of recipe.distincts ?? [])
+    definitions.set(m.id, {
+      title: m.label,
+      description: t('去重计数', 'Distinct count') + ' · ' + field(m.dataset, m.field),
+    });
+  for (const m of recipe.summaries ?? [])
+    definitions.set(m.id, {
+      title: m.label,
+      description:
+        (m.op === 'weighted'
+          ? t('加权均值', 'Weighted average')
+          : m.op === 'opening'
+            ? t('最早有效日期合计', 'Sum on first valid date')
+            : t('最晚有效日期合计', 'Sum on last valid date')) +
+        ' · ' +
+        field(m.dataset, m.field) +
+        ' / ' +
+        field(m.dataset, m.basis),
+    });
+  for (const m of recipe.ratios ?? [])
+    definitions.set(m.id, {
+      title: m.label,
+      description: [m.numerator, m.denominator]
+        .map((k) => definitions.get(k)?.description ?? t('来源已变化', 'Source changed'))
+        .join(' ÷ '),
+    });
+  return (
+    <details className="rounded border p-2" data-testid="measure-lineage">
+      <summary>
+        {t('加工前字段血缘与口径', 'Source fields and definitions before processing')}
+      </summary>
+      <dl className="grid grid-cols-[minmax(7rem,1fr)_3fr] gap-2 text-sm">
+        {[...definitions].map(([key, d]) => (
+          <div className="contents" key={key}>
+            <dt className="font-medium">{d.title}</dt>
+            <dd>{d.description}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+function Results({ result: r, recipe }: { result: Inspection; recipe?: Recipe | null }) {
   const t = useLabel();
   return (
     <section data-testid="quality" className="space-y-3 rounded-xl border bg-white p-4">
@@ -852,6 +939,7 @@ function Results({ result: r }: { result: Inspection }) {
             .join(' · ')}
         </p>
       )}
+      {recipe && <Lineage recipe={recipe} />}
       <div data-testid="execution-plan" className="space-y-2">
         <h3 className="font-semibold">{t('执行计划', 'Execution plan')}</h3>
         {r.plan?.map((step, i) => (
@@ -861,7 +949,11 @@ function Results({ result: r }: { result: Inspection }) {
           >
             <span className="rounded bg-blue-50 px-2 text-blue-800">
               {i + 1} ·{' '}
-              {i ? t('哈希匹配与归组', 'Hash match and group') : t('主表扫描', 'Root scan')}
+              {recipe?.joins.find((j) => j.dataset === step.dataset)?.splitEqually
+                ? t('归属去重与均摊', 'Deduplicate and split')
+                : i
+                  ? t('哈希匹配与归组', 'Hash match and group')
+                  : t('主表扫描', 'Root scan')}
             </span>
             <strong>
               {step.parent && step.parent + ' → '}

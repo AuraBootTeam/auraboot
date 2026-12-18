@@ -79,6 +79,7 @@ export function projection(recipe: Recipe, end: number) {
       .filter((m) => m.dataset !== root.id || m.kind === 'metric')
       .map((m) => column(m.id, m.label)),
     ...(recipe.distincts ?? []).map((m) => column(m.id, m.label)),
+    ...(recipe.summaries ?? []).map((m) => column(m.id, m.label)),
     ...(recipe.ratios ?? []).map((m) => column(m.id, m.label)),
   ];
   let grain = root.grain;
