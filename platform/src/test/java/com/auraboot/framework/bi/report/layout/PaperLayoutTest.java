@@ -176,6 +176,18 @@ class PaperLayoutTest {
                         .getLast()
                         .lines()
                         .size());
+        var detail = (ObjectNode) plain.at("/layout/rows/0");
+        detail.put("keepWithNext", true);
+        var options = new PaperLayout.Options(1, 0, 0, null);
+        var kept = PaperLayout.render(plain, values, "", options);
+        assertEquals(2, kept.pages().size());
+        assertEquals(1, kept.pages().getFirst().lines().size());
+        assertEquals(2, kept.pages().getLast().lines().size());
+        detail.put("breakAfter", true);
+        assertThrows(BusinessException.class, () -> PaperLayout.render(plain, values, "", options));
+        detail.remove("breakAfter");
+        ((ObjectNode) plain.path("page")).put("maxDataRows", 1);
+        assertThrows(BusinessException.class, () -> PaperLayout.render(plain, values, "", options));
         ((ObjectNode) plain.at("/layout/cells/1/content")).put("kind", "text");
         assertFalse(new GridTracks(plain.path("layout"), values).rows.getLast().total());
     }

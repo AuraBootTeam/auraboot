@@ -26,12 +26,14 @@ function choose<T extends string>(
   v: T,
   options: [T, string][],
   change: (v: T) => void,
+  diagnostic?: string,
 ) {
   return (
     <label className="grid min-w-0 gap-1 text-xs">
       {name}
       <select
         aria-label={name}
+        data-diagnostic={diagnostic}
         className={input + ' w-full min-w-0'}
         value={v}
         onChange={(e) => change(e.target.value as T)}
@@ -45,12 +47,18 @@ function choose<T extends string>(
     </label>
   );
 }
-function field(name: string, v: string | undefined, change: (v: string) => void) {
+function field(
+  name: string,
+  v: string | undefined,
+  change: (v: string) => void,
+  diagnostic?: string,
+) {
   return (
     <label className="grid min-w-0 gap-1 text-xs">
       {name}
       <input
         aria-label={name}
+        data-diagnostic={diagnostic}
         className={input + ' w-full min-w-0'}
         value={v ?? ''}
         onChange={(e) => change(e.target.value)}
@@ -805,10 +813,15 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                         save();
                       })}
                       {r.event === 'click' &&
-                        field(t('按钮标题', 'Button label'), r.label, (v) => {
-                          r.label = v;
-                          save();
-                        })}
+                        field(
+                          t('按钮标题', 'Button label'),
+                          r.label,
+                          (v) => {
+                            r.label = v;
+                            save();
+                          },
+                          'PANEL_LABEL',
+                        )}
                       {['change', 'pick', 'brush', 'drill'].includes(r.event) &&
                         choose(
                           t('来源', 'Source'),
@@ -822,9 +835,11 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                                 : chartSources),
                           ],
                           (v) => {
-                            r.source = v;
+                            if (v) r.source = v;
+                            else delete r.source;
                             save();
                           },
+                          'PANEL_SOURCE',
                         )}
                       <button
                         className={button}

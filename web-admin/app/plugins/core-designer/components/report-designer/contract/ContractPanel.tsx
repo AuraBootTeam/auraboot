@@ -1,6 +1,6 @@
 import { PlanInspector } from './PlanInspector';
 import { ModelFocus, ruleTarget, type Target, type Inspection } from './inspection';
-import { moveFocus } from './workbenchKeys';
+import { focusDiagnostic } from './workbenchKeys';
 import { useReportHistory, record, type Timeline } from './history';
 import { parentRepair } from './repair';
 import { Workbench, useRecovery } from './Workbench';
@@ -171,22 +171,14 @@ export function ContractPanel({
       if (at >= 0) return text({ zh: '区块', en: 'Block' }) + ' ' + (at + 1);
     }
   }
-  function inspectTarget(target: Target) {
+  function inspectTarget(target: Target, diagnostic?: string) {
     if (target.kind === 'canvas') return locate(target.id, target.rule);
     if (target.kind === 'model') return focusModel(target);
     const element = root.current?.querySelectorAll<HTMLElement>(
       '[data-testid="' + target.kind + '"]',
     )[target.index];
     if (!element) return;
-    for (let node: HTMLElement | null = element; node; node = node.parentElement) {
-      if (node instanceof HTMLDetailsElement) node.open = true;
-    }
-    if (element instanceof HTMLButtonElement) element.click();
-    moveFocus(
-      element instanceof HTMLButtonElement
-        ? element
-        : element.querySelector<HTMLElement>('select, input, button'),
-    );
+    focusDiagnostic(element, diagnostic);
   }
   function locate(id: string, rule?: number) {
     choose({ id, focus: true, rule });
@@ -587,7 +579,9 @@ export function ContractPanel({
                 type="button"
                 disabled={busy || editing}
                 onClick={() =>
-                  plan.target ? inspectTarget(plan.target) : locate(plan.sourceId!, plan.ruleNumber)
+                  plan.target
+                    ? inspectTarget(plan.target, plan.diagnostic?.code)
+                    : locate(plan.sourceId!, plan.ruleNumber)
                 }
               >
                 {text({ zh: '定位到', en: 'Go to' })} {plan.location}

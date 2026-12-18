@@ -333,6 +333,13 @@ public final class PaperLayout {
             var row = tracks.rows.get(i);
             var track = tracks.tracks.get(row.source());
             if (page.path("keepTotal").asBoolean() && row.total() && i > repeat) locked[i] = true;
+            // A repeated detail binds only its final instance to the next visible template row.
+            if (i >= repeat
+                    && track.path("keepWithNext").asBoolean()
+                    && i + 1 < tracks.rows.size()
+                    && tracks.rows.get(i + 1).source() != row.source()) {
+                locked[i + 1] = true;
+            }
             forced[i + 1] = track.path("breakAfter").asBoolean();
             double h = track.path("heightMm").asDouble() * scale;
             var boxes = new ArrayList<Box>();

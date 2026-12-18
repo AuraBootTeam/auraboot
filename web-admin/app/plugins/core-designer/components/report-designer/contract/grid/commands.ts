@@ -373,3 +373,21 @@ export function track(grid: GridLayout, axis: 'rows' | 'columns', at: number, re
   if (grid.freeze[axis] > at) grid.freeze[axis] += remove ? -1 : 1;
   if (rows && grid.repeatHeaderRows > at) grid.repeatHeaderRows += remove ? -1 : 1;
 }
+
+export function setRowPagination(
+  index: number,
+  mode: 'breakAfter' | 'keepWithNext',
+  enabled: boolean,
+): Edit {
+  return ({ layout }) => {
+    const row = layout.rows[index];
+    if (!enabled) {
+      delete row[mode];
+      return;
+    }
+    if (index < layout.repeatHeaderRows || index + 1 >= layout.rows.length) return;
+    delete row.breakAfter;
+    delete row.keepWithNext;
+    row[mode] = true;
+  };
+}

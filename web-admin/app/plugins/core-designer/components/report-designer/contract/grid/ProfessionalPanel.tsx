@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { BandItem, Cell, CellGridReport } from '../report';
 import { address, Coordinates, type Point } from './coordinates';
-import { type Edit } from './commands';
+import { type Edit, setRowPagination } from './commands';
 import { buttonClass, inputClass, useLabel } from './GridSetup';
 import { functions, parseFormula } from './language';
 import {
@@ -268,19 +268,27 @@ function PrintBands({ doc, p, run }: Context) {
         >
           {t('取消重复表头', 'Clear repeated rows')}
         </button>
-        <button
-          className={buttonClass}
-          disabled={p.r < doc.layout.repeatHeaderRows || p.r === doc.layout.rows.length - 1}
-          onClick={() =>
-            run((d) => {
-              d.layout.rows[p.r].breakAfter = !d.layout.rows[p.r].breakAfter;
-            })
-          }
-        >
-          {doc.layout.rows[p.r].breakAfter
-            ? t('移除分页符', 'Remove page break')
-            : t('行后分页', 'Break after row')}
-        </button>
+        {(['breakAfter', 'keepWithNext'] as const).map((mode) => {
+          const active = !!doc.layout.rows[p.r][mode];
+          return (
+            <button
+              key={mode}
+              type="button"
+              className={buttonClass + ' aria-pressed:bg-blue-100'}
+              aria-pressed={active}
+              disabled={
+                !active && (p.r < doc.layout.repeatHeaderRows || p.r === doc.layout.rows.length - 1)
+              }
+              onClick={() => run(setRowPagination(p.r, mode, !active))}
+            >
+              {mode === 'keepWithNext'
+                ? t('与下一行同页', 'Keep with next row')
+                : active
+                  ? t('移除分页符', 'Remove page break')
+                  : t('行后分页', 'Break after row')}
+            </button>
+          );
+        })}
         <span>
           {t('重复行数', 'Repeated rows')} {doc.layout.repeatHeaderRows} · {t('分页位置', 'Breaks')}{' '}
           {doc.layout.rows.flatMap((r, i) => (r.breakAfter ? [i + 1] : [])).join(', ') || '—'}

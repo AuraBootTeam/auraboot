@@ -674,6 +674,7 @@ export type GridLayout = {
   rows: Array<{
     id: SymbolId;
     heightMm: number;
+    keepWithNext?: boolean;
     breakAfter?: boolean;
   }>;
   columns: Array<{
