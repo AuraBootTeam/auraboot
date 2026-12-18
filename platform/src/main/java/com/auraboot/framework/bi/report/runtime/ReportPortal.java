@@ -28,7 +28,9 @@ public class ReportPortal {
             String subject,
             Boolean export,
             Boolean entry,
-            Boolean schedule) {}
+            Boolean schedule,
+            Boolean print,
+            Boolean share) {}
 
     public record Personal(String pid, boolean favorite, Instant seen) {}
 
@@ -62,7 +64,8 @@ public class ReportPortal {
                 "folders",
                 db.queryForList(
                         "select"
-                            + " folder,revision,kind,subject,allow_export,allow_entry,allow_schedule"
+                            + " folder,revision,kind,concat_ws(',',subject,nullif(array_to_string(additional_subjects,','),''))"
+                            + " subject,allow_export,allow_entry,allow_schedule,allow_print,allow_share"
                             + " from ab_report_folder where tenant_id=? and env_id=? order by"
                             + " folder",
                         a.tenantId(),
@@ -98,7 +101,12 @@ where h.tenant_id=? and not h.deleted_flag order by h.title,h.pid
                                 || "FAVORITE".equals(c.action()) && c.favorite() != null),
                 422,
                 "PORTAL_ACTION");
-        require(publications.catalog(c.pid()).size() == 1, 403, "PUBLICATION_UNAVAILABLE");
+        var catalog = publications.catalog(c.pid());
+        require(catalog.size() == 1, 403, "PUBLICATION_UNAVAILABLE");
+        require(
+                !"SHARE".equals(c.action()) || catalog.getFirst().place().share(),
+                403,
+                "DIRECTORY_DENIED");
         if (!"SHARE".equals(c.action())) {
             boolean open = "OPEN".equals(c.action());
             db.update(
@@ -165,8 +173,8 @@ last_seen=coalesce(excluded.last_seen,ab_report_personal.last_seen),opens=exclud
                                     folder)
                             : db.update(
                                     "update ab_report_directory set folder=?,revision=revision+1"
-                                        + " where tenant_id=? and env_id=? and report_pid=? and"
-                                        + " revision=?",
+                                            + " where tenant_id=? and env_id=? and report_pid=? and"
+                                            + " revision=?",
                                     folder,
                                     a.tenantId(),
                                     env(a),
@@ -178,7 +186,9 @@ last_seen=coalesce(excluded.last_seen,ab_report_personal.last_seen),opens=exclud
                             && c.pid() == null
                             && c.kind() != null
                             && c.subject() != null
-                            && c.subject().length() <= 100
+                            && c.subject().length() <= 2019
+                            && c.print() != null
+                            && c.share() != null
                             && c.export() != null
                             && c.entry() != null
                             && c.schedule() != null,
@@ -188,48 +198,70 @@ last_seen=coalesce(excluded.last_seen,ab_report_personal.last_seen),opens=exclud
                     switch (c.kind()) {
                         case "user" ->
                                 "select count(*) from ab_tenant_member m join ab_user u on"
-                                    + " u.id=m.user_id where m.tenant_id=? and u.pid=? and not"
-                                    + " u.deleted_flag and not m.deleted_flag and"
-                                    + " m.status='active'";
+                                        + " u.id=m.user_id where m.tenant_id=? and u.pid=? and not"
+                                        + " u.deleted_flag and not m.deleted_flag and"
+                                        + " m.status='active'";
                         case "role" ->
                                 "select count(*) from ab_role where tenant_id=? and code=? and not"
-                                    + " deleted_flag and status='active'";
+                                        + " deleted_flag and status='active'";
                         case "department" ->
                                 "select count(*) from mt_org_department where tenant_id=? and pid=?"
-                                    + " and not deleted_flag";
+                                        + " and not deleted_flag";
                         default -> null;
                     };
-            require(
-                    sql == null
-                            ? "all".equals(c.kind()) && c.subject().isEmpty()
-                            : db.queryForObject(sql, Integer.class, a.tenantId(), c.subject()) > 0,
-                    422,
-                    "SUBJECT");
+            String[] subjects = c.subject().split(",", -1);
+            require(subjects.length <= 20, 422, "SUBJECT");
+            var unique = new LinkedHashSet<String>();
+            for (String raw : subjects) {
+                String value = raw.strip();
+                require(
+                        unique.add(value)
+                                && value.length() <= 100
+                                && (sql == null
+                                        ? "all".equals(c.kind()) && value.isEmpty()
+                                        : !value.isEmpty()
+                                                && db.queryForObject(
+                                                                sql,
+                                                                Integer.class,
+                                                                a.tenantId(),
+                                                                value)
+                                                        > 0),
+                        422,
+                        "SUBJECT");
+            }
+            String first = unique.iterator().next();
+            String extra = String.join(",", unique.stream().skip(1).toList());
             updated =
                     c.revision() == 0
                             ? db.update(
                                     """
-insert into ab_report_folder(tenant_id,env_id,folder,kind,subject,allow_export,allow_entry,allow_schedule)
-values(?,?,?,?,?,?,?,?) on conflict do nothing
+insert into ab_report_folder(tenant_id,env_id,folder,kind,subject,allow_export,allow_entry,allow_schedule,allow_print,allow_share,additional_subjects)
+values(?,?,?,?,?,?,?,?,?,?,string_to_array(?,',')) on conflict do nothing
 """,
                                     a.tenantId(),
                                     env(a),
                                     folder,
                                     c.kind(),
-                                    c.subject(),
-                                    c.export(),
-                                    c.entry(),
-                                    c.schedule())
-                            : db.update(
-                                    """
-update ab_report_folder set kind=?,subject=?,allow_export=?,allow_entry=?,allow_schedule=?,revision=revision+1
-where tenant_id=? and env_id=? and folder=? and revision=?
-""",
-                                    c.kind(),
-                                    c.subject(),
+                                    first,
                                     c.export(),
                                     c.entry(),
                                     c.schedule(),
+                                    c.print(),
+                                    c.share(),
+                                    extra)
+                            : db.update(
+                                    """
+update ab_report_folder set kind=?,subject=?,allow_export=?,allow_entry=?,allow_schedule=?,allow_print=?,allow_share=?,additional_subjects=string_to_array(?,','),revision=revision+1
+where tenant_id=? and env_id=? and folder=? and revision=?
+""",
+                                    c.kind(),
+                                    first,
+                                    c.export(),
+                                    c.entry(),
+                                    c.schedule(),
+                                    c.print(),
+                                    c.share(),
+                                    extra,
                                     a.tenantId(),
                                     env(a),
                                     folder,

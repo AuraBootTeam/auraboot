@@ -8,6 +8,8 @@ export type Place = {
   export: boolean;
   entry: boolean;
   schedule: boolean;
+  print: boolean;
+  share: boolean;
 };
 type Item = { pid: string; place: Place; fill?: boolean };
 type Visit = { pid: string; favorite: boolean; seen?: string };
@@ -151,13 +153,15 @@ export function usePortal<T extends Item>(items?: T[]) {
         >
           <Star size={16} className={active ? 'fill-amber-400 text-amber-600' : ''} />
         </button>
-        <button
-          aria-label={t('复制分享链接', 'Copy link')}
-          className="rounded p-2 hover:bg-slate-100"
-          onClick={() => void share(r.pid)}
-        >
-          <Link2 size={16} />
-        </button>
+        {r.place.share && (
+          <button
+            aria-label={t('复制分享链接', 'Copy link')}
+            className="rounded p-2 hover:bg-slate-100"
+            onClick={() => void share(r.pid)}
+          >
+            <Link2 size={16} />
+          </button>
+        )}
       </div>
     );
   }
@@ -171,6 +175,8 @@ type Policy = {
   allow_export: boolean;
   allow_entry: boolean;
   allow_schedule: boolean;
+  allow_print: boolean;
+  allow_share: boolean;
 };
 type Admin = {
   reports: {
@@ -198,6 +204,8 @@ const initial = {
   allow_export: true,
   allow_entry: true,
   allow_schedule: true,
+  allow_print: false,
+  allow_share: false,
 };
 export function PortalAdmin() {
   const t = useLabel();
@@ -330,19 +338,37 @@ export function PortalAdmin() {
                 value={rule.subject}
                 aria-label={t('授权标识', 'Grant ID')}
                 placeholder={
-                  rule.kind === 'role' ? t('角色编码', 'Role code') : t('公开标识 PID', 'Public ID')
+                  rule.kind === 'role'
+                    ? t('角色编码，以英文逗号分隔，最多20项', 'Up to 20 comma-separated role codes')
+                    : t('公开标识，以英文逗号分隔，最多20项', 'Up to 20 comma-separated public IDs')
                 }
                 onChange={(e) => edit({ ...rule, subject: e.target.value })}
               />
             )}
-            {(['allow_export', 'allow_entry', 'allow_schedule'] as const).map((k, i) => (
+            {(
+              [
+                'allow_export',
+                'allow_entry',
+                'allow_schedule',
+                'allow_print',
+                'allow_share',
+              ] as const
+            ).map((k, i) => (
               <label key={k}>
                 <input
                   type="checkbox"
                   checked={rule[k]}
                   onChange={(e) => edit({ ...rule, [k]: e.target.checked })}
                 />{' '}
-                {[t('导出', 'Export'), t('填报', 'Entry'), t('订阅', 'Subscribe')][i]}
+                {
+                  [
+                    t('导出', 'Export'),
+                    t('填报', 'Entry'),
+                    t('订阅', 'Subscribe'),
+                    t('打印副本', 'Print copy'),
+                    t('分享链接', 'Share link'),
+                  ][i]
+                }
               </label>
             ))}
             <button
@@ -358,6 +384,8 @@ export function PortalAdmin() {
                   export: rule.allow_export,
                   entry: rule.allow_entry,
                   schedule: rule.allow_schedule,
+                  print: rule.allow_print,
+                  share: rule.allow_share,
                 })
               }
             >

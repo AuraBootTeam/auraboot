@@ -254,6 +254,12 @@ class RunLedgerPostgresTest {
         try (var in =
                 getClass()
                         .getResourceAsStream(
+                                "/db/migration/core/V20261218150500__report_folder_operations.sql")) {
+            db.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        try (var in =
+                getClass()
+                        .getResourceAsStream(
                                 "/db/migration/core/V20261217155500__report_publication.sql")) {
             db.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
@@ -287,7 +293,8 @@ class RunLedgerPostgresTest {
                                 + " values(1,0,'North','all','',false,true,true,1),(1,0,'North/A','all','',true,true,false,1),(1,1,'North','all','',false,false,false,1)");
                     var first = ReportDirectory.load(db, "test").get("test");
                     assertEquals(
-                            new ReportDirectory.Place("North/A", 1, false, true, false),
+                            new ReportDirectory.Place(
+                                    "North/A", 1, false, true, false, false, false),
                             first.place());
                     db.update(
                             "update ab_report_folder set revision=2 where env_id=0 and"

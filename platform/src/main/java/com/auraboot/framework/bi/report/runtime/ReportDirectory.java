@@ -11,11 +11,17 @@ public final class ReportDirectory {
     private ReportDirectory() {}
 
     public record Place(
-            String folder, int revision, boolean export, boolean entry, boolean schedule) {}
+            String folder,
+            int revision,
+            boolean export,
+            boolean entry,
+            boolean schedule,
+            boolean print,
+            boolean share) {}
 
     record Access(Place place, boolean visible, String stamp) {}
 
-    static final Access ROOT = new Access(new Place("", 0, true, true, true), true, "");
+    static final Access ROOT = new Access(new Place("", 0, true, true, true, true, true), true, "");
 
     static Map<String, Access> load(JdbcTemplate db, String pid) {
         var a = actor();
@@ -24,7 +30,7 @@ public final class ReportDirectory {
         db.query(
                 """
 select d.report_pid,d.folder,d.revision,f.folder ancestor,f.revision rule,f.kind,f.subject,
-f.allow_export,f.allow_entry,f.allow_schedule
+f.allow_export,f.allow_entry,f.allow_schedule,f.allow_print,f.allow_share,array_to_string(f.additional_subjects,',') extra
 from ab_report_directory d left join ab_report_folder f on d.tenant_id=f.tenant_id and d.env_id=f.env_id
 and (d.folder=f.folder or starts_with(d.folder,f.folder||'/'))
 where d.tenant_id=? and d.env_id=? and (?::text is null or d.report_pid=?)
@@ -40,7 +46,9 @@ order by d.report_pid,length(f.folder)
                                     rows.getOrDefault(
                                             id,
                                             new Access(
-                                                    new Place(folder, revision, true, true, true),
+                                                    new Place(
+                                                            folder, revision, true, true, true,
+                                                            true, true),
                                                     true,
                                                     "d" + revision));
                             if (kind == null) {
@@ -48,11 +56,19 @@ order by d.report_pid,length(f.folder)
                                 return;
                             }
                             var p = prev.place();
+                            var allowed =
+                                    kind.equals("all")
+                                            ? Set.<String>of()
+                                            : identities.computeIfAbsent(
+                                                    kind, k -> subjects(db, k));
+                            String extra = r.getString("extra");
                             boolean granted =
                                     kind.equals("all")
-                                            || identities
-                                                    .computeIfAbsent(kind, k -> subjects(db, k))
-                                                    .contains(r.getString("subject"));
+                                            || allowed.contains(r.getString("subject"))
+                                            || (extra != null
+                                                    && !extra.isEmpty()
+                                                    && Arrays.stream(extra.split(","))
+                                                            .anyMatch(allowed::contains));
                             rows.put(
                                     id,
                                     new Access(
@@ -61,7 +77,9 @@ order by d.report_pid,length(f.folder)
                                                     revision,
                                                     p.export() && r.getBoolean("allow_export"),
                                                     p.entry() && r.getBoolean("allow_entry"),
-                                                    p.schedule() && r.getBoolean("allow_schedule")),
+                                                    p.schedule() && r.getBoolean("allow_schedule"),
+                                                    p.print() && r.getBoolean("allow_print"),
+                                                    p.share() && r.getBoolean("allow_share")),
                                             prev.visible() && granted,
                                             prev.stamp()
                                                     + "/"

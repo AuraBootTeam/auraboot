@@ -66,7 +66,7 @@ export function RuntimePanel<Plan>({
   jobs: openJobs,
   render,
 }: {
-  permissions?: { export: boolean; schedule: boolean };
+  permissions?: { export: boolean; schedule: boolean; print: boolean };
   jobs?: boolean;
   input: {
     publication?: number;
@@ -78,7 +78,8 @@ export function RuntimePanel<Plan>({
   render: (plan: Plan, inspect?: Inspect[]) => ReactNode;
 }) {
   const t = useLabel();
-  const exportable = usePermission('report.export.execute') && permissions?.export !== false;
+  const fileAccess = usePermission('report.export.execute');
+  const exportable = fileAccess && permissions?.export !== false;
   const subscribe =
     usePermission('report.schedule.manage') && exportable && permissions?.schedule !== false;
   const rotation = useState({ index: 0, paused: false });
@@ -295,6 +296,23 @@ export function RuntimePanel<Plan>({
                   {t('向后翻页', 'Forward')}
                 </button>
                 {outputs(shown.job)}
+                {fileAccess &&
+                  permissions?.print &&
+                  input.publication &&
+                  ((shown.job.pages ?? 0) > 100 ? (
+                    <small>
+                      {t('打印副本上限为 100 页', 'Print copies are limited to 100 pages')}
+                    </small>
+                  ) : (
+                    <a
+                      className={buttonClass}
+                      href={api + '/' + shown.job.runId + '/print'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {t('打开带水印打印副本', 'Open watermarked print copy')}
+                    </a>
+                  ))}
               </div>
               <ChartArea
                 scope={input.pid + '.' + shown.job.revision}

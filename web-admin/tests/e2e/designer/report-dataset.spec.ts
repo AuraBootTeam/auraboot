@@ -584,7 +584,13 @@ async function actor(
   const snapshot = await fetchRoleSnapshot(session.page);
   expect(snapshot.roleCodes).toContain(code);
   expect(snapshot.permissionCodes).toEqual(expect.arrayContaining(grants));
-  return { ...session, roleCode: code, permissions: snapshot.permissionCodes };
+  return {
+    ...session,
+    memberPid: user.memberPid,
+    userPid: user.userPid,
+    roleCode: code,
+    permissions: snapshot.permissionCodes,
+  };
 }
 
 test('R06 manager reconciles authorized records and self scope excludes another owner', async ({
@@ -4893,6 +4899,8 @@ test('PO02 inherited audience and operation limits revoke old files and hide his
       revision: 0,
       kind: 'role',
       subject: reader.roleCode,
+      print: false,
+      share: false,
       export: true,
       entry: true,
       schedule: true,
@@ -4932,17 +4940,61 @@ test('PO02 inherited audience and operation limits revoke old files and hide his
       .toBe('SUCCEEDED');
     const url = '/api/report-artifacts/' + job + '/content';
     expect((await client.get(url)).ok()).toBeTruthy();
-    await post(request, adminApi, { ...policy, revision: 1, export: false });
+    const printCopy = (rid: string) => client.get('/api/report-runs/' + rid + '/print');
+    const share = () => client.post(portalApi, { data: { action: 'SHARE', pid } });
+    expect((await printCopy(run.runId)).status()).toBe(403);
+    expect((await share()).status()).toBe(403);
+    await reader.page.goto('/report-designer');
+    await reader.page.getByLabel(/业务目录|Folder/, { exact: true }).selectOption(folder);
+    const card = reader.page.getByTestId('portal-' + pid);
+    await expect(card).toBeVisible({ timeout: 25000 });
+    await expect(card.getByRole('button', { name: /复制分享链接|Copy link/ })).toHaveCount(0);
+    await post(request, adminApi, {
+      ...policy,
+      revision: 1,
+      export: false,
+      print: true,
+      share: true,
+    });
     expect((await list())[0].place.export).toBe(false);
     expect((await client.get(url)).ok()).toBeFalsy();
     const newRun = (await (await submit()).json()).data;
     expect(newRun.state).toBe('SUCCEEDED');
     expect((await exportFile(newRun.runId)).status()).toBe(403);
+    expect((await share()).ok()).toBeTruthy();
+    const printed = await printCopy(newRun.runId);
+    expect(printed.headers()['content-disposition']).toContain('inline');
+    expect(printed.headers()['cache-control']).toContain('no-store');
+    expect((await printed.body()).subarray(0, 5).toString()).toBe('%PDF-');
+    await reader.page.goto('/reports/view/' + pid + '?jobs=1');
+    await reader.page
+      .getByRole('button', { name: /运行并封存|Run and seal/ })
+      .click({ timeout: 20000 });
+    const sealed = reader.page.getByTestId('sealed-preview');
+    await expect(sealed.getByRole('link', { name: /打印副本|print copy/ })).toBeVisible();
+    await expect(sealed.getByRole('button', { name: /后台导出|Queue/ })).toHaveCount(0);
     await post(request, adminApi, { ...policy, revision: 2 });
+    expect((await printCopy(newRun.runId)).status()).toBe(403);
     expect((await client.get(url)).ok()).toBeFalsy();
     const other = await actor(page, browser, [], 'all', false);
     try {
-      await post(request, adminApi, { ...policy, revision: 3, subject: other.roleCode });
+      await post(request, adminApi, {
+        ...policy,
+        revision: 3,
+        subject: other.roleCode + ', ' + reader.roleCode,
+      });
+      expect((await list()).length).toBe(1);
+      expect(
+        (await (await other.page.request.get('/api/report-library?pid=' + pid)).json()).data.length,
+      ).toBe(1);
+      expect(
+        (
+          await request.post(adminApi, {
+            data: { ...policy, revision: 4, subject: reader.roleCode + ',missing_' + id() },
+          })
+        ).status(),
+      ).toBe(422);
+      await post(request, adminApi, { ...policy, revision: 4, subject: other.roleCode });
     } finally {
       await other.context.close();
     }
@@ -4951,6 +5003,75 @@ test('PO02 inherited audience and operation limits revoke old files and hide his
     expect((await (await client.get(portalApi)).json()).data).toEqual([]);
     expect((await submit()).status()).toBe(403);
     expect((await client.post(portalApi, { data: { action: 'SHARE', pid } })).status()).toBe(403);
+  } finally {
+    await reader.context.close();
+  }
+});
+
+test('PO03 personal and department audiences follow live membership and parent grants', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const reader = await actor(page, browser, [], 'all', false);
+  const folder = id();
+  try {
+    const { cmd } = await publishEntry(request);
+    const pid = cmd.pid;
+    const create = (model: string, data: Record<string, unknown>) =>
+      post(request, '/api/dynamic/' + model + '/create', data);
+    const dept = await create('org_department', { org_dept_code: folder, org_dept_name: folder });
+    const other = await create('org_department', {
+      org_dept_code: folder + 'b',
+      org_dept_name: folder + 'b',
+    });
+    const position = await create('org_position', {
+      org_pos_code: folder,
+      org_pos_name: folder,
+      org_pos_level: '1',
+      org_pos_dept_id: dept.pid,
+    });
+    await create('org_employee', {
+      org_emp_code: folder,
+      org_emp_name: 'Report reader',
+      org_emp_dept_id: dept.pid,
+      org_emp_position_id: position.pid,
+      org_emp_status: 'active',
+      org_emp_type: 'human',
+      org_emp_member_id: reader.memberPid,
+      org_emp_user_id: reader.userPid,
+    });
+    const list = async () =>
+      (await (await reader.page.request.get('/api/report-library?pid=' + pid)).json()).data;
+    expect(await list()).toHaveLength(1);
+    const target = folder + '/Orders';
+    await post(request, adminApi, { action: 'MOVE', pid, folder: target, revision: 0 });
+    const policy = {
+      action: 'POLICY',
+      folder,
+      revision: 0,
+      kind: 'department',
+      subject: other.pid,
+      print: true,
+      share: true,
+      export: true,
+      schedule: true,
+      entry: true,
+    };
+    await post(request, adminApi, policy);
+    expect(await list()).toEqual([]);
+    await post(request, adminApi, { ...policy, revision: 1, subject: dept.pid });
+    expect(await list()).toHaveLength(1);
+    await post(request, adminApi, {
+      ...policy,
+      folder: target,
+      kind: 'user',
+      subject: reader.userPid,
+      share: false,
+    });
+    expect((await list())[0].place).toMatchObject({ print: true, share: false });
+    await post(request, adminApi, { ...policy, revision: 2 });
+    expect(await list()).toEqual([]);
   } finally {
     await reader.context.close();
   }

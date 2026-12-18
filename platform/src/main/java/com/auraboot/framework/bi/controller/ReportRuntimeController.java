@@ -190,6 +190,16 @@ public class ReportRuntimeController {
                 .body(ApiResponse.success(ledger.page(id, number)));
     }
 
+    @GetMapping("/api/report-runs/{id}/print")
+    @RequirePermission(REPORT_EXPORT_EXECUTE)
+    public ResponseEntity<byte[]> print(@PathVariable UUID id) throws java.io.IOException {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=print-" + id + ".pdf")
+                .body(ledger.print(id));
+    }
+
     @PostMapping("/api/report-runs/{id}/exports")
     @RequirePermission(REPORT_EXPORT_EXECUTE)
     public ResponseEntity<ApiResponse<View>> export(

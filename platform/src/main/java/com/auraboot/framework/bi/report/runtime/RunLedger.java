@@ -270,6 +270,32 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
         return security.parse(data, Seal.class);
     }
 
+    /** Produce a marked print copy only for an authorized, bounded publication snapshot. */
+    public byte[] print(UUID run) throws java.io.IOException {
+        var v = status(run);
+        require(v.runId().equals(run), 404, "NOT_FOUND");
+        var command = access(v, v.subscriptionId() != null).input();
+        require(command.publication() != null, 403, "PUBLICATION_UNAVAILABLE");
+        var directory =
+                (ReportDirectory.Access)
+                        ReportPublications.resolve(db, command, false).get("directory");
+        require(directory.place().print(), 403, "DIRECTORY_DENIED");
+        require(
+                v.state().equals("SUCCEEDED") && v.pages() != null && v.pages() > 0,
+                409,
+                "NOT_SEALED");
+        require(v.pages() <= 100, 422, "PRINT_LIMIT");
+        String mark =
+                "AuraBoot M"
+                        + actor().memberId()
+                        + " R"
+                        + command.publication()
+                        + " "
+                        + run.toString().substring(0, 8);
+        return com.auraboot.framework.bi.report.layout.GridPdf.renderBatch(
+                List.of(read(actor().tenantId(), run).plan()), mark);
+    }
+
     public PaperLayout.Plan page(UUID run, int page) {
         var v = status(run);
         require(v.runId().equals(run), 404, "NOT_FOUND");
