@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 045796db35d5f905f30ea6c33ec4ab52eafdb9bd79a65802802b6f93e45614ea
+ * Contract SHA-256: b72c593b2bd634d2a5f394e01ca860a9fad511fa016abd73e7606e10b335d064
  */
 export interface paths {
     "/api/activities": {
@@ -35271,14 +35271,17 @@ export interface components {
             /** Format: int32 */
             columns?: number;
             hits?: components["schemas"]["Hit"][];
+            labels?: boolean;
             /** Format: int32 */
             layer?: number;
             png?: string;
+            rightThreshold?: string;
             /** Format: int32 */
             rows?: number;
             series?: components["schemas"]["PlotSeries"][];
             sources?: components["schemas"]["GridArtworkSource"][][];
             stack?: string;
+            threshold?: string;
             title?: string;
         };
         FileInfoRequestDTO: {

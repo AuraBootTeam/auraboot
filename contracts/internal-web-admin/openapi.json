@@ -31217,11 +31217,17 @@
             },
             "type": "array"
           },
+          "labels": {
+            "type": "boolean"
+          },
           "layer": {
             "format": "int32",
             "type": "integer"
           },
           "png": {
+            "type": "string"
+          },
+          "rightThreshold": {
             "type": "string"
           },
           "rows": {
@@ -31244,6 +31250,9 @@
             "type": "array"
           },
           "stack": {
+            "type": "string"
+          },
+          "threshold": {
             "type": "string"
           },
           "title": {
