@@ -39,7 +39,7 @@ function ReaderView({ report: r }: { report: Reader }) {
   const params = r.panel ? ctx.state.values : plain;
   return (
     <PanelContext.Provider value={r.panel ? ctx : null}>
-      <main className={wrap}>
+      <main className="flex-1 overflow-auto bg-slate-50 p-2 text-slate-800 max-md:fixed max-md:inset-0 max-md:z-50 md:px-6 md:py-8">
         <div className="mx-auto max-w-screen-xl space-y-5">
           <a href={base} className="text-blue-700">
             {t('返回目录', 'Back to library')}

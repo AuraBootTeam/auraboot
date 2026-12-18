@@ -5228,3 +5228,111 @@ test('AC01 configure and reopen advanced charts, exercise linked marks, geograph
   await area.locator('[data-mark]').first().click();
   await expect(charts.first().locator('[data-mark]')).toHaveCount(1);
 });
+
+test('SC01 arrange and group chart tiles, rotate, pause, refresh and reflow on a phone', async ({
+  page,
+  request,
+}) => {
+  const doc = load('charts.block'),
+    code = id();
+  doc.datasets[0].filters[0].value.value = code;
+  for (const [region, amount] of [
+    ['North', 100],
+    ['South', 200],
+  ])
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: 'A',
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  const { pid } = await save(request, code, doc);
+  await page.setViewportSize({ width: 1650, height: 1120 });
+  await page.goto('/report-designer/' + pid);
+  const designer = page.getByTestId('chart-designer');
+  await designer.locator('summary').click({ timeout: 30000 });
+  await designer.getByRole('button', { name: /设计大屏|Design screen/ }).click();
+  const editor = page.getByTestId('stage-editor'),
+    tiles = editor.locator('[data-frame]');
+  await expect(tiles).toHaveCount(3);
+  await editor.getByLabel(/轮播秒数|Interval/).fill('3');
+  await editor.getByLabel(/大屏主题|Screen theme/).selectOption('ocean');
+  await editor.getByLabel(/切换动效|Transition/).selectOption('slide');
+  await tiles.nth(2).scrollIntoViewIfNeeded();
+  const box = (await tiles.nth(2).boundingBox())!;
+  await page.mouse.move(box.x + 32, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.7 + 32, box.y + 20, { steps: 6 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => Number(await editor.getByLabel('X', { exact: true }).inputValue()))
+    .toBeGreaterThan(0);
+  await tiles.first().click();
+  await tiles.nth(1).click({ modifiers: ['Shift'] });
+  await editor.getByRole('button', { name: /组合组件|Group tiles/ }).click();
+  await editor.getByLabel(/移至页|Move to page/).selectOption('2');
+  await expect(tiles).toHaveCount(2);
+  await editor.screenshot({ path: test.info().outputPath('stage-editor.png') });
+  await page.getByRole('button', { name: /重新编译|Recompile/ }).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await page.getByRole('button', { name: /保存报表|Save report/ }).click();
+  await expect
+    .poll(
+      async () => (await (await request.get('/api/report-definitions/' + pid)).json()).data.version,
+    )
+    .toBe(2);
+  const saved = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl.stage;
+  expect(saved.items.map((r: { page: number }) => r.page)).toEqual([2, 2, 1]);
+  expect(saved.items[0].bundle).toBe(1);
+  expect(saved.items[1].bundle).toBe(1);
+  expect(saved.items[2].x).toBeGreaterThan(0);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 2,
+    expected: 0,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  await sealBlock(page);
+  const view = page.getByTestId('stage-view'),
+    cards = view.locator('[data-tile]');
+  await expect(view).toHaveAttribute('data-page', '1', { timeout: 18000 });
+  await expect(view).toHaveAttribute('data-page', '2', { timeout: 8500 });
+  await view.getByRole('button', { name: /暂停轮播|Pause rotation/ }).click();
+  await expect(cards).toHaveCount(2);
+  await expect
+    .poll(
+      async () => (await cards.nth(1).boundingBox())!.x - (await cards.first().boundingBox())!.x,
+    )
+    .toBeGreaterThan(200);
+  await view.screenshot({ path: test.info().outputPath('stage-wide.png') });
+  const linkedRun = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+  );
+  await cards.first().locator('[data-mark] rect').first().click();
+  expect((await linkedRun).ok()).toBeTruthy();
+  await expect(view.getByRole('button', { name: /恢复轮播|Resume rotation/ })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(cards.nth(1).locator('[data-mark]')).toHaveCount(1);
+  const refresh = page.waitForResponse((r) => r.url().endsWith('/charts') && r.ok());
+  await page.getByRole('button', { name: /刷新图表|Refresh charts/ }).click();
+  await refresh;
+  await expect(view).toHaveAttribute('data-page', '2');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(
+      async () => (await cards.nth(1).boundingBox())!.y - (await cards.first().boundingBox())!.y,
+    )
+    .toBeGreaterThan(100);
+  await expect
+    .poll(async () => view.evaluate((e) => e.scrollWidth - e.clientWidth))
+    .toBeLessThan(2);
+  await cards.first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('stage-mobile.png') });
+  await view.getByRole('button', { name: /恢复轮播|Resume rotation/ }).click();
+  await expect(view).toHaveAttribute('data-page', '1', { timeout: 8500 });
+});

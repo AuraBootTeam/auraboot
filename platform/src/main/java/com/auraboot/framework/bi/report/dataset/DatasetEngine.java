@@ -357,7 +357,7 @@ public class DatasetEngine {
     // One projection pass per referenced dataset, independent of the number of views.
     public ChartProjection.Board charts(String code, JsonNode doc, Map<String, JsonNode> supplied) {
         var specs = doc.path("charts");
-        if (specs.isEmpty()) return new ChartProjection.Board(0, List.of());
+        if (specs.isEmpty()) return new ChartProjection.Board(0, List.of(), null);
         var tenant = MetaContext.getCurrentTenantId();
         var plan =
                 ReportCompilation.bindDocument(code, doc, k -> storage.findByCode(tenant, k))
@@ -403,7 +403,8 @@ public class DatasetEngine {
             check(chart != null, "CHART_SOURCE");
             ordered.add(chart);
         }
-        return new ChartProjection.Board(doc.path("chartRefreshSeconds").asInt(0), ordered);
+        return new ChartProjection.Board(
+                doc.path("chartRefreshSeconds").asInt(0), ordered, doc.get("stage"));
     }
 
     record Definition(JsonNode doc, ReportCompilation.Bound binding, int revision) {}

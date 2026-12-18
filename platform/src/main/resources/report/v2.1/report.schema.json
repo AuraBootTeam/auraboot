@@ -3024,6 +3024,9 @@
           "type": "integer",
           "minimum": 5,
           "maximum": 3600
+        },
+        "stage": {
+          "$ref": "#/$defs/ReportStage"
         }
       },
       "required": [
@@ -3124,6 +3127,9 @@
         },
         "fill": {
           "$ref": "#/$defs/EntryForm"
+        },
+        "stage": {
+          "$ref": "#/$defs/ReportStage"
         }
       },
       "required": [
@@ -4844,6 +4850,91 @@
         "tables"
       ],
       "additionalProperties": false
+    },
+    "ReportStage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seconds",
+        "effect",
+        "items",
+        "theme"
+      ],
+      "properties": {
+        "seconds": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 120
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "paper",
+            "night",
+            "ocean"
+          ]
+        },
+        "effect": {
+          "type": "string",
+          "enum": [
+            "none",
+            "fade",
+            "slide"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "page",
+              "x",
+              "y",
+              "w",
+              "h"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/SymbolId"
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 12
+              },
+              "w": {
+                "type": "integer",
+                "minimum": 6,
+                "maximum": 24
+              },
+              "h": {
+                "type": "integer",
+                "minimum": 4,
+                "maximum": 16
+              },
+              "bundle": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

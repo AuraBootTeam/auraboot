@@ -9,7 +9,11 @@ export type Leaf = {
   channels?: Record<string, { total: string; count: number }>;
 };
 export type Chart = { spec: NativeChart; labels: string[]; leaves: Leaf[] };
-export type Board = { charts: Chart[]; refreshSeconds: number };
+export type Board = {
+  stage?: import('../report').ReportStage;
+  charts: Chart[];
+  refreshSeconds: number;
+};
 export type Selection = { source: string; group: string; keys: Key[]; prefix: Key[] };
 export type Series = {
   color: string;

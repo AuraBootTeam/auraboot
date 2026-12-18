@@ -6,6 +6,7 @@ import { Plot } from './Plot';
 import { project, type Chart, type Key, type Selection, type Board, type Series } from './model';
 import { RefreshCw, ChevronRight, MousePointer2, ArrowDownToLine, RotateCcw } from 'lucide-react';
 
+import { StageView, type Rotation } from './Stage';
 type Link = { selection?: Selection; choose: (s?: Selection) => void };
 const Frozen = createContext<Link | null>(null);
 const button = buttonClass + ' inline-flex items-center justify-center gap-1.5';
@@ -266,7 +267,15 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
   );
 }
 
-export function ChartArea({ id, children }: { id: string; children: ReactNode }) {
+export function ChartArea({
+  id,
+  children,
+  rotation,
+}: {
+  rotation: Rotation;
+  id: string;
+  children: ReactNode;
+}) {
   const { state, paused, pause, refresh } = useBoard(id);
   const t = useLabel(),
     bus = useBus();
@@ -334,11 +343,11 @@ export function ChartArea({ id, children }: { id: string; children: ReactNode })
                 {t('清除联动', 'Clear links')}
               </button>
             </div>
-            <div
-              className="grid gap-3"
-              style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,330px),1fr))' }}
-            >
-              {board.charts.map((c) => {
+            <StageView stage={board.stage} rotation={rotation}>
+              {(
+                board.stage?.items.map((f) => board.charts.find((c) => c.spec.id === f.id)!) ??
+                board.charts
+              ).map((c) => {
                 const group = c.spec.group;
                 const incoming = bus?.state.region;
                 const external =
@@ -357,7 +366,7 @@ export function ChartArea({ id, children }: { id: string; children: ReactNode })
                   />
                 );
               })}
-            </div>
+            </StageView>
           </section>
         )
       )}

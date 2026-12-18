@@ -68,6 +68,7 @@ export function RuntimePanel<Plan>({
   const exportable = usePermission('report.export.execute') && permissions?.export !== false;
   const subscribe =
     usePermission('report.schedule.manage') && exportable && permissions?.schedule !== false;
+  const rotation = useState({ index: 0, paused: false });
   const [open, toggle] = useState(!!openJobs);
   const [audit, inspect] = useState<{ id: string; list: Attempt[] }>();
   const [jobs, setJobs] = useState<Task[]>([]);
@@ -260,7 +261,7 @@ export function RuntimePanel<Plan>({
                 </button>
                 {outputs(shown.job)}
               </div>
-              <ChartArea key={shown.job.runId} id={shown.job.runId}>
+              <ChartArea rotation={rotation} key={shown.job.runId} id={shown.job.runId}>
                 <LiveAnalysis
                   key={shown.job.runId}
                   id={shown.job.runId}

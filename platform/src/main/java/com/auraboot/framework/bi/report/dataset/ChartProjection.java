@@ -19,7 +19,7 @@ public final class ChartProjection {
 
     public record Chart(JsonNode spec, List<String> labels, List<Leaf> leaves) {}
 
-    public record Board(int refreshSeconds, List<Chart> charts) {}
+    public record Board(int refreshSeconds, List<Chart> charts, JsonNode stage) {}
 
     private static final class Bucket {
         long count;

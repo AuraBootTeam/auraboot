@@ -714,6 +714,7 @@ export type BlockReport = {
   panel?: ParameterPanel;
   charts?: Array<NativeChart>;
   chartRefreshSeconds?: number;
+  stage?: ReportStage;
 };
 
 export type CellGridReport = {
@@ -734,6 +735,7 @@ export type CellGridReport = {
   charts?: Array<NativeChart>;
   chartRefreshSeconds?: number;
   fill?: EntryForm;
+  stage?: ReportStage;
 };
 
 export type ReportDocument = BlockReport | CellGridReport;
@@ -1145,4 +1147,19 @@ export type EntryTable = {
 export type EntryForm = {
   review: boolean;
   tables: Array<EntryTable>;
+};
+
+export type ReportStage = {
+  seconds: number;
+  theme: 'paper' | 'night' | 'ocean';
+  effect: 'none' | 'fade' | 'slide';
+  items: Array<{
+    id: SymbolId;
+    page: number;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    bundle?: number;
+  }>;
 };

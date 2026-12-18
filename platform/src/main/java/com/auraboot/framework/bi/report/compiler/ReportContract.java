@@ -130,6 +130,7 @@ final class ReportContract {
         }
         var layout = WorkbookGrid.flatten(d).path("layout");
         PanelContract.validate(d.path("panel"), params, layout, d.path("charts"), fields);
+        if (d.has("stage")) PanelContract.stage(d.get("stage"), d.path("charts"));
         if (layout.has("cells")) {
             var all = index(layout.path("cells"), "/layout/cells").keySet();
             if (d.has("fill")) EntryContract.validate(d.path("fill"), sources, fields, all);

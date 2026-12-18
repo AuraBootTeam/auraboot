@@ -80,6 +80,38 @@ class PanelContractTest {
         reject(other, "PANEL_CONTROL");
     }
 
+    @Test
+    void stageChecksOverlapBoundsAndMissingTiles() throws Exception {
+        try (var in = getClass().getResourceAsStream("/report/v2.1/charts.block.json")) {
+            var d = (ObjectNode) JSON.readTree(in);
+            var items =
+                    d.putObject("stage")
+                            .put("seconds", 5)
+                            .put("effect", "fade")
+                            .put("theme", "night")
+                            .putArray("items");
+            int i = 0;
+            for (var chart : d.path("charts"))
+                items.addObject()
+                        .put("id", chart.path("id").asText())
+                        .put("x", 8 * i++)
+                        .put("y", 0)
+                        .put("w", 8)
+                        .put("h", 8)
+                        .put("page", 1);
+            compile(d);
+            var second = (ObjectNode) items.get(1);
+            second.put("x", 1);
+            reject(d, "STAGE_OVERLAP");
+            second.put("page", 2);
+            compile(d);
+            second.put("x", 18);
+            reject(d, "STAGE_BOUNDS");
+            items.remove(1);
+            reject(d, "STAGE_INCOMPLETE");
+        }
+    }
+
     private void reject(ObjectNode d, String code) {
         assertEquals(code, assertThrows(Failure.class, () -> compile(d)).getMessage());
     }

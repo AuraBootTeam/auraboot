@@ -28,7 +28,9 @@ import {
 } from 'lucide-react';
 import { Channels, axes } from './Channels';
 import { Plot } from './Plot';
-type Patch = Pick<ReportDocument, 'charts' | 'chartRefreshSeconds'>;
+import { StageEditor } from './Stage';
+import { reconcile } from './stageLayout';
+type Patch = Pick<ReportDocument, 'charts' | 'chartRefreshSeconds' | 'stage'>;
 const numeric = (ds: Dataset) => ds.fields.filter((f) => ['decimal', 'integer'].includes(f.type));
 function defaults(ds: Dataset): Pick<NativeChart, 'levels' | 'aggregate' | 'field'> {
   const field = numeric(ds)[0]?.id;
@@ -42,11 +44,24 @@ const accents = ['#2563eb', '#0d9488', '#7c3aed', '#db6b23', '#be4274'];
 const button = buttonClass + ' inline-flex items-center justify-center gap-1.5';
 export function ChartDesigner({
   doc,
-  apply,
+  apply: patch,
 }: {
   doc: ReportDocument;
   apply: (patch: Patch) => void;
 }) {
+  const apply = (p: Patch) => {
+    if (p.charts && doc.stage)
+      patch({
+        ...p,
+        stage: p.charts.length
+          ? reconcile(
+              doc.stage,
+              p.charts.map((c) => c.id),
+            )
+          : undefined,
+      });
+    else patch(p);
+  };
   const t = useLabel();
   const [active, select] = useState('');
   const charts = doc.charts ?? [],
@@ -115,6 +130,7 @@ export function ChartDesigner({
           'Charts query authorized data at run time. Match dimensions by level within a group.',
         )}
       </p>
+      <StageEditor charts={charts} stage={doc.stage} onChange={(stage) => patch({ stage })} />
       <div className={group}>
         <button
           className={button}

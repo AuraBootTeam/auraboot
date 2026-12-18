@@ -199,4 +199,23 @@ final class PanelContract {
                     });
         }
     }
+
+    static void stage(JsonNode stage, JsonNode charts) {
+        Set<String> remaining = new HashSet<>();
+        for (var c : charts) remaining.add(str(c, "id"));
+        var used = new HashSet<Integer>();
+        for (var item : stage.path("items")) {
+            require(remaining.remove(str(item, "id")), "STAGE_CHART", "/stage/items");
+            int page = item.path("page").asInt(),
+                    x = item.path("x").asInt(),
+                    y = item.path("y").asInt(),
+                    right = x + item.path("w").asInt(),
+                    bottom = y + item.path("h").asInt();
+            require(right <= 24 && bottom <= 16, "STAGE_BOUNDS", "/stage/items");
+            for (int i = x; i < right; i++)
+                for (int j = y; j < bottom; j++)
+                    require(used.add(page * 384 + j * 24 + i), "STAGE_OVERLAP", "/stage/items");
+        }
+        require(remaining.isEmpty(), "STAGE_INCOMPLETE", "/stage/items");
+    }
 }
