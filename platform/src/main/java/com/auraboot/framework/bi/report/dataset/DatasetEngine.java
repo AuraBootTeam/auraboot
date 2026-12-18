@@ -156,12 +156,17 @@ public class DatasetEngine {
                 var grain = names(ds.path("grain"), null);
                 var width = ds.path("fields").size();
                 check(width > 0, "DATASET_SHAPE");
+                SemanticLevels projections = null;
+                if ("semantic".equals(ds.at("/source/kind").asText()))
+                    projections =
+                            facts != null ? facts.levels(id, grain) : instances.levels(id, grain);
                 var proof =
                         reader.read(
                                 ds,
                                 reducer.measures(id),
                                 params,
                                 reducer,
+                                projections,
                                 batch,
                                 (int) Math.min(budget, cells / width),
                                 row -> {

@@ -18,6 +18,11 @@ record DrillDimensions(
     private static final List<String> LEVELS = List.of("year", "quarter", "month", "week", "day");
 
     static DrillDimensions resolve(SemanticModelDTO definition, SemanticDrill.DrillRequest input) {
+        return resolve(definition, input, null);
+    }
+
+    static DrillDimensions resolve(
+            SemanticModelDTO definition, SemanticDrill.DrillRequest input, Set<String> visible) {
         var remaining = new HashMap<>(input.filters());
         var options = new ArrayList<String>();
         var filters = new ArrayList<FilterConfig>();
@@ -25,6 +30,7 @@ record DrillDimensions(
         boolean calendar = false;
         for (var dimension : definition.getDimensions()) {
             var code = dimension.getCode();
+            if (visible != null && !visible.contains(code)) continue;
             if ("categorical".equals(dimension.getType())) {
                 if (remaining.containsKey(code)) {
                     var v = remaining.remove(code);

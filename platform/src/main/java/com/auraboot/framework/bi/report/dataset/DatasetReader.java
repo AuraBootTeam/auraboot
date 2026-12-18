@@ -68,6 +68,18 @@ public class DatasetReader {
             ReportBatchCatalog.Batch batch,
             int budget,
             Consumer<Map<String, Object>> sink) {
+        return read(ds, measures, params, reducer, null, batch, budget, sink);
+    }
+
+    Read read(
+            JsonNode ds,
+            List<JsonNode> measures,
+            Map<String, Object> params,
+            DatasetReducer reducer,
+            SemanticLevels projections,
+            ReportBatchCatalog.Batch batch,
+            int budget,
+            Consumer<Map<String, Object>> sink) {
         boolean detail = reducer == null || reducer.detail(ds.path("id").asText());
         var source = ds.path("source");
         var grain = names(ds.path("grain"), null);
@@ -91,7 +103,7 @@ public class DatasetReader {
         String kind = source.path("kind").asText();
         if ("semantic".equals(kind)) {
             check(reducer != null, "NO_DETAIL_FALLBACK");
-            return semantic(ds, measures, grain, conditions, budget, sink, reducer);
+            return semantic(ds, measures, grain, conditions, budget, sink, reducer, projections);
         }
         check(measures.stream().noneMatch(m -> m.has("metricCode")), "NO_DETAIL_FALLBACK");
         if ("shared".equals(kind)) {
@@ -370,6 +382,26 @@ public class DatasetReader {
                 com.auraboot.framework.common.constant.ResponseCode.BadParam, "PAGE_LIMIT");
     }
 
+    static List<AggregateQueryRequest.FilterConfig> semanticFilters(
+            List<String> grain, List<Predicate> filters) {
+        return filters.stream()
+                .map(
+                        c -> {
+                            check(grain.contains(c.field()), "SEMANTIC_FILTER");
+                            var f = new AggregateQueryRequest.FilterConfig();
+                            f.setField(c.field());
+                            f.setOperator(
+                                    switch (c.op()) {
+                                        case "le" -> "lte";
+                                        case "ge" -> "gte";
+                                        default -> c.op();
+                                    });
+                            f.setValue(c.expected());
+                            return f;
+                        })
+                .toList();
+    }
+
     private Read semantic(
             JsonNode ds,
             List<JsonNode> measures,
@@ -377,7 +409,8 @@ public class DatasetReader {
             List<Predicate> filters,
             int budget,
             Consumer<Map<String, Object>> sink,
-            DatasetReducer reducer) {
+            DatasetReducer reducer,
+            SemanticLevels projections) {
         var source = ds.path("source");
         var types = new HashMap<String, String>();
         ds.path("fields").forEach(f -> types.put(f.path("id").asText(), f.path("type").asText()));
@@ -434,23 +467,7 @@ public class DatasetReader {
             requested.add(metric);
         }
         q.setMetrics(requested);
-        q.setFilters(
-                filters.stream()
-                        .map(
-                                c -> {
-                                    check(grain.contains(c.field()), "SEMANTIC_FILTER");
-                                    var f = new AggregateQueryRequest.FilterConfig();
-                                    f.setField(c.field());
-                                    f.setOperator(
-                                            switch (c.op()) {
-                                                case "le" -> "lte";
-                                                case "ge" -> "gte";
-                                                default -> c.op();
-                                            });
-                                    f.setValue(c.expected());
-                                    return f;
-                                })
-                        .toList());
+        q.setFilters(semanticFilters(grain, filters));
         var rows = aggregates.execute(q).getRows();
         check(rows.size() < GROUP_CAP && rows.size() <= budget, "INCOMPLETE_AGGREGATE");
         for (var raw : rows) {
@@ -464,6 +481,24 @@ public class DatasetReader {
             sink.accept(row);
         }
         int scanned = rows.size();
+        if (projections != null) {
+            for (var fields : projections.requested()) {
+                check(grain.containsAll(fields), "METRIC_GRAIN");
+                q.setDimensions(fields);
+                var groups = aggregates.execute(q).getRows();
+                scanned += groups.size();
+                check(groups.size() < GROUP_CAP && scanned <= budget, "INCOMPLETE_AGGREGATE");
+                var values = new LinkedHashMap<List<Object>, Map<String, BigDecimal>>();
+                for (var row : groups) {
+                    check(row.keySet().containsAll(fields), "SEMANTIC_DIMENSION");
+                    var tuple = fields.stream().map(k -> typed(row.get(k), types.get(k))).toList();
+                    check(
+                            values.putIfAbsent(tuple, metricValues(row, measures)) == null,
+                            "METRIC_GROUP");
+                }
+                projections.bind(fields, values);
+            }
+        }
         if (needsLevels) {
             String id = ds.path("id").asText();
             var keys = reducer.subtotalKeys(id);

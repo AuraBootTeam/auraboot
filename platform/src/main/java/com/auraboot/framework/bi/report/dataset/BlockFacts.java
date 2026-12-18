@@ -14,6 +14,40 @@ public final class BlockFacts {
     private final DatasetReducer reducer;
     private final List<JsonNode> blocks = new ArrayList<>();
     private final Map<String, Object> params;
+
+    private final Map<String, SemanticLevels> exact = new HashMap<>();
+
+    SemanticLevels levels(String dataset, List<String> grain) {
+        var levels = projections(blocks, dataset, grain);
+        exact.put(dataset, levels);
+        return levels;
+    }
+
+    static SemanticLevels projections(List<JsonNode> blocks, String dataset, List<String> grain) {
+        var levels = new LinkedHashSet<List<String>>();
+        for (var block : blocks) {
+            if (!dataset.equals(block.path("dataset").asText())) continue;
+            switch (block.path("kind").asText()) {
+                case "groupedTable" -> {
+                    var keys = names(block.path("groups"), "field");
+                    for (int i = 1; i <= keys.size(); i++)
+                        levels.add(List.copyOf(keys.subList(0, i)));
+                }
+                case "crossTab" -> {
+                    var rows = names(block.path("rows"), null);
+                    var cols = names(block.path("columns"), null);
+                    levels.add(rows);
+                    levels.add(cols);
+                    var both = new ArrayList<>(rows);
+                    both.addAll(cols);
+                    levels.add(both);
+                }
+                case "chart" -> levels.add(List.of(block.path("category").asText()));
+            }
+        }
+        return new SemanticLevels(levels, grain);
+    }
+
     private int work = 2500000;
     private DatasetEngine.Preview preview;
 
@@ -71,14 +105,18 @@ public final class BlockFacts {
             buckets.computeIfAbsent(key, k -> new DatasetReducer.Bucket(measures)).add(row);
             check(buckets.size() <= DatasetReader.GROUP_CAP, "GROUP_LIMIT");
         }
+        var levels = exact.get(id);
+        var projection = levels == null ? null : levels.resolve(fields, buckets.keySet());
         var output = new LinkedHashMap<List<Object>, Map<String, BigDecimal>>();
         buckets.forEach(
                 (key, b) -> {
+                    if (projection != null) b.exact = projection.get(key);
                     var values = b.finish();
                     if (preview != null && fields.isEmpty()) values.putAll(preview.totals());
                     else {
                         check(
-                                b.rows <= 1
+                                projection != null
+                                        || b.rows <= 1
                                         || measures.stream().noneMatch(m -> m.has("metricCode")),
                                 "METRIC_GRAIN");
                         reducer.calculate(values, false);

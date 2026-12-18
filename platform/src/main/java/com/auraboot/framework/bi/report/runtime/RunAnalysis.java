@@ -6,6 +6,7 @@ import com.auraboot.framework.bi.report.compiler.WorkbookGrid;
 import com.auraboot.framework.bi.report.dataset.ChartProjection;
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.bi.report.dataset.GridAnalysis;
+import com.auraboot.framework.bi.report.dataset.RunDrill;
 import com.auraboot.framework.bi.service.ReportStorageService;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -22,7 +23,20 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class RunAnalysis {
+    private final RunDrill drill;
     private final RunLedger ledger;
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public List<RunDrill.RunMetric> metrics(UUID id) {
+        return drill.catalog(resolve(id).doc());
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public RunDrill.RunDrillResult drill(UUID id, RunDrill.RunDrillQuery query) {
+        var scope = resolve(id);
+        return drill.query(scope.doc(), scope.cmd().parameters(), query);
+    }
+
     private final RunSecurity security;
     private final ReportStorageService storage;
     private final DatasetEngine engine;

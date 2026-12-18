@@ -4,6 +4,7 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 import static com.auraboot.framework.permission.constants.MetaPermission.*;
 
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.dataset.RunDrill;
 import com.auraboot.framework.bi.report.layout.PaperLayout;
 import com.auraboot.framework.bi.report.runtime.*;
 import com.auraboot.framework.common.dto.ApiResponse;
@@ -85,6 +86,24 @@ public class ReportRuntimeController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success(analysis.query(id, query)));
+    }
+
+    @GetMapping("/api/report-runs/{id}/metrics")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<java.util.List<RunDrill.RunMetric>>> runMetrics(
+            @PathVariable UUID id) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.metrics(id)));
+    }
+
+    @PostMapping("/api/report-runs/{id}/metrics/drill")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<RunDrill.RunDrillResult>> drillMetric(
+            @PathVariable UUID id, @RequestBody RunDrill.RunDrillQuery query) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.drill(id, query)));
     }
 
     @GetMapping("/api/report-runs/{id}/charts")

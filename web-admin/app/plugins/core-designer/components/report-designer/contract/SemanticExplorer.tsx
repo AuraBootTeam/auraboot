@@ -1,3 +1,4 @@
+import { request } from '../services/reportDesignerService';
 import { useState } from 'react';
 import { post, type Recipe } from './catalog';
 import { buttonClass, useLabel } from './grid/GridSetup';
@@ -5,11 +6,12 @@ import type { Dataset } from './report';
 
 type Step = { field: string; value: string };
 type Level = {
-  modelRef: string;
+  modelRef?: string;
+  labels?: Record<string, string>;
   dimensions?: Record<string, Record<string, string>>;
   metricLabel?: Record<string, string>;
-  components: { measure: string; aggregation: string; field?: string }[];
-  filtered: boolean;
+  components?: { measure: string; aggregation: string; field?: string }[];
+  filtered?: boolean;
   available: string[];
   expandable: boolean;
   dimension?: string;
@@ -62,27 +64,84 @@ export function SemanticExplorers({ recipe }: { recipe: Recipe }) {
   });
 }
 
-function Explorer({
-  dataset,
-  model,
-  version,
-  metric,
-  metricVersion,
-  label,
-}: {
-  dataset: Dataset;
-  model: string;
-  version: string;
-  metric: string;
-  metricVersion: string;
-  label: string;
-}) {
+export function RunExplorers({ runId }: { runId: string }) {
+  const t = useLabel();
+  const [metrics, setMetrics] = useState<{ id: string; label: string }[]>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const url = '/api/report-runs/' + runId + '/metrics';
+  async function toggle() {
+    if (metrics) {
+      setMetrics(undefined);
+      return;
+    }
+    setBusy(true);
+    setFailed(false);
+    try {
+      setMetrics(await request<{ id: string; label: string }[]>(url));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="space-y-2" data-testid="run-metrics">
+      <button
+        type="button"
+        className={buttonClass}
+        aria-expanded={!!metrics}
+        disabled={busy}
+        onClick={toggle}
+      >
+        {metrics
+          ? t('收起实时指标', 'Hide live metrics')
+          : t('实时指标下钻', 'Explore live metrics')}
+      </button>
+      {failed && (
+        <p role="alert">
+          {t(
+            '无法读取指标，请检查运行状态和权限。',
+            'Cannot load metrics. Check run status and access.',
+          )}
+        </p>
+      )}
+      {metrics &&
+        (metrics.length === 0 ? (
+          <p>
+            {t(
+              '当前版面没有可下钻的语义指标。',
+              'No semantic metrics are available in this layout.',
+            )}
+          </p>
+        ) : (
+          <>
+            <p className="text-xs text-slate-600">
+              {t(
+                '沿用本次运行的参数和筛选条件，按当前权限实时查询。结果可能与封存预览不同。',
+                'Live queries use the original parameters and filters with current permissions. Values may differ from the sealed preview.',
+              )}
+            </p>
+            {metrics.map((m) => (
+              <Explorer key={m.id} runUrl={url} metric={m.id} label={m.label} />
+            ))}
+          </>
+        ))}
+    </section>
+  );
+}
+
+type Source = { metric: string; label: string } & (
+  | { runUrl: string; dataset?: never; model?: never; version?: never; metricVersion?: never }
+  | { runUrl?: never; dataset: Dataset; model: string; version: string; metricVersion: string }
+);
+function Explorer({ dataset, model, version, metric, metricVersion, label, runUrl }: Source) {
   const t = useLabel();
   const [level, setLevel] = useState<Level>();
   const [path, setPath] = useState<Step[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const scope = fixedScope(dataset.filters);
+  const scope = dataset ? fixedScope(dataset.filters) : {};
   const grains: Record<string, string> = {
     year: t('年', 'Year'),
     quarter: t('季度', 'Quarter'),
@@ -92,7 +151,7 @@ function Explorer({
   };
   const field = (key: string) => {
     const [base, grain] = key.split('__');
-    const name = dataset.fields.find((f) => f.id === base)?.label;
+    const name = level?.labels?.[base] ?? dataset?.fields.find((f) => f.id === base)?.label;
     const title = name && name !== base ? name : businessName(level?.dimensions?.[base], base, t);
     return grains[grain] ? title + ' · ' + grains[grain] : title;
   };
@@ -113,14 +172,19 @@ function Explorer({
     setError('');
     try {
       const filters = { ...scope, ...Object.fromEntries(next.map((s) => [s.field, s.value])) };
-      const result = await post<Level>('/semantic/drill', {
-        model,
-        version,
-        metric,
-        metricVersion,
-        filters,
-        dimension,
-      });
+      const result = runUrl
+        ? await request<Level>(runUrl + '/drill', {
+            method: 'POST',
+            body: JSON.stringify({ measure: metric, filters, dimension }),
+          })
+        : await post<Level>('/semantic/drill', {
+            model,
+            version,
+            metric,
+            metricVersion,
+            filters,
+            dimension,
+          });
       setPath(next);
       setLevel(result);
     } catch (e) {
@@ -165,36 +229,38 @@ function Explorer({
       {error && <p role="alert">{error}</p>}
       {level && (
         <>
-          <details className="rounded bg-white p-2">
-            <summary className="cursor-pointer">
-              {t('指标口径与字段血缘', 'Definition and source fields')}
-            </summary>
-            <p className="mt-2 break-all">
-              {t('加工前指标', 'Source metric')} · {model} v{version} / {metric} v{metricVersion}
-            </p>
-            <div data-testid="semantic-definition" className="grid gap-1 break-all">
-              {level.components.map((c, i) => (
-                <p key={i}>
-                  {level.components.length === 2
-                    ? i === 0
-                      ? t('分子', 'Numerator')
-                      : t('分母', 'Denominator')
-                    : t('度量', 'Measure')}{' '}
-                  · {c.measure} = {c.aggregation}(
-                  {c.field ? level.modelRef + '.' + c.field : t('计算字段', 'Expression')})
-                </p>
-              ))}
-              {level.components.length === 2 && (
-                <p>
-                  {t(
-                    '分子除以分母，分母为零时返回空值。',
-                    'Divide the numerator by the denominator. Zero denominators return null.',
-                  )}
-                </p>
-              )}
-              {level.filtered && <p>{t('含指标筛选', 'Filtered metric')}</p>}
-            </div>
-          </details>
+          {!runUrl && level.components && (
+            <details className="rounded bg-white p-2">
+              <summary className="cursor-pointer">
+                {t('指标口径与字段血缘', 'Definition and source fields')}
+              </summary>
+              <p className="mt-2 break-all">
+                {t('加工前指标', 'Source metric')} · {model} v{version} / {metric} v{metricVersion}
+              </p>
+              <div data-testid="semantic-definition" className="grid gap-1 break-all">
+                {level.components.map((c, i) => (
+                  <p key={i}>
+                    {level.components?.length === 2
+                      ? i === 0
+                        ? t('分子', 'Numerator')
+                        : t('分母', 'Denominator')
+                      : t('度量', 'Measure')}{' '}
+                    · {c.measure} = {c.aggregation}(
+                    {c.field ? level.modelRef + '.' + c.field : t('计算字段', 'Expression')})
+                  </p>
+                ))}
+                {level.components?.length === 2 && (
+                  <p>
+                    {t(
+                      '分子除以分母，分母为零时返回空值。',
+                      'Divide the numerator by the denominator. Zero denominators return null.',
+                    )}
+                  </p>
+                )}
+                {level.filtered && <p>{t('含指标筛选', 'Filtered metric')}</p>}
+              </div>
+            </details>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {Object.entries(scope ?? {}).map(([k, v]) => (
               <span key={k}>

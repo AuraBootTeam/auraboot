@@ -205,3 +205,36 @@ join keys and allocation weights. Pass numbers are shown only when returned
 by execution. This is field-level dependency information, not a per-record
 audit. References stop at the declared model, named query, metric or pinned
 dataset boundary.
+
+### Live metric queries from a sealed preview
+
+Open **Explore live metrics** in the preview. The catalog at
+`GET /api/report-runs/{id}/metrics` lists direct semantic measures in the
+layout. Send a measure ID, an optional dimension and a map of selected
+members to `POST /api/report-runs/{id}/metrics/drill`. For example:
+
+```json
+{"measure":"perSeller","dimension":"seller","filters":{"region":"R1"}}
+```
+
+The server resolves the run, actor, draft revision or publication on every
+call. It binds the original parameters and typed dataset predicates using
+the same conversion as the dataset read. Member selections are additional
+restrictions. The response omits source names, field expressions and
+unexposed dimensions. Only layout dimensions in the dataset grain qualify.
+Equality-bound dimensions cannot be selected again. Each action reads
+current data under current permissions. It never updates the sealed pages.
+
+Grouped tables request each group prefix from the semantic service.
+Cross tabs request both axes and their intersection. Charts request the
+category. Identical projections share a result within the dataset read.
+Full-grain projections reuse leaf rows. Up to 32 additional projections
+per dataset share the existing row budget. A key mismatch or a truncated
+result aborts rendering. For sales of 20 and 40 to two sellers in R1 and
+120 to the first seller in R2, sales per seller are 30 and 120 by region,
+and 90 overall.
+
+CellGrid derives projection keys from each measure cell's inherited row
+and column dimensions within its sheet. The reader validates those keys
+against the source grain. The grid and Block engines check the complete
+group key set before using a projected value.

@@ -859,6 +859,135 @@ metrics:
       await db.end();
     }
   }
+  const live = structuredClone(doc);
+  const source = live.datasets[0];
+  source.fields.push({ id: 'seller', label: 'Seller', type: 'string', nullable: false });
+  source.grain.push('seller');
+  source.fields[0].label = 'Region';
+  live.parameters = [
+    { id: 'batch', kind: 'text', label: 'Batch', required: true, input: 'user', default: code },
+  ];
+  source.filters[0].value = { kind: 'param', param: 'batch' };
+  live.measures[2].label = 'Sales per seller';
+  live.layout.blocks = [
+    {
+      kind: 'groupedTable',
+      id: 'grouped',
+      dataset: source.id,
+      repeatHeader: true,
+      grandTotal: true,
+      groups: ['region', 'seller'].map((field) => ({ field, subtotal: true })),
+      measures: ['perSeller'],
+    },
+  ];
+  const savedLive = await save(request, id(), live);
+  expect((await post(request, preview(savedLive.pid), {})).totals.perSeller).toBe(90);
+  await page.goto('/report-designer/' + savedLive.pid);
+  const run = await sealBlock(page);
+  const panel = page.getByTestId('run-metrics');
+  await panel.getByRole('button', { name: /实时指标下钻|Explore live metrics/ }).click();
+  await panel.getByRole('button', { name: /Sales per seller/ }).click();
+  await expect(panel.getByTestId('semantic-total')).toContainText('90');
+  await expect(panel.getByTestId('semantic-definition')).toHaveCount(0);
+  await panel.getByRole('button', { name: /· Region$/ }).click();
+  await panel.getByRole('button', { name: /· R1$/ }).click();
+  await panel.getByRole('button', { name: /· Seller$/ }).click();
+  await expect(panel.getByTestId('semantic-total')).toContainText('30');
+  await expect(panel.getByRole('row').filter({ hasText: 'B' }).getByRole('cell').last()).toHaveText(
+    '40',
+  );
+  await panel.screenshot({ path: test.info().outputPath('live-drill.png') });
+  const metricsUrl = '/api/report-runs/' + run.runId + '/metrics';
+  const sealedPage = async () =>
+    (await (await request.get('/api/report-runs/' + run.runId + '/pages/1')).json()).data.pages[0];
+  const originalPage = await sealedPage();
+  const printed = originalPage.lines.map((line: { boxes: { raw: string }[] }) =>
+    line.boxes.map((b) => b.raw),
+  );
+  expect(
+    printed.some(
+      ([region, note, amount]: string[]) =>
+        region === 'R1' && note === '小计' && Number(amount) === 30,
+    ),
+  ).toBe(true);
+  expect(
+    printed.some(([, note, amount]: string[]) => note === '合计' && Number(amount) === 90),
+  ).toBe(true);
+  const menu = await request.get(metricsUrl);
+  expect(menu.headers()['cache-control']).toContain('no-store');
+  expect((await menu.json()).data).toEqual([{ id: 'perSeller', label: 'Sales per seller' }]);
+  const drillUrl = metricsUrl + '/drill';
+  const baseQuery = { measure: 'perSeller', filters: {} };
+  const level = await post(request, drillUrl, baseQuery);
+  expect(level.available.sort()).toEqual(['region', 'seller']);
+  expect(JSON.stringify(level)).not.toMatch(/e2et_order|fixture|per_seller/);
+  for (const change of [
+    { measure: 'sellers' },
+    { filters: { fixture: 'other' } },
+    { dimension: 'posted__year' },
+  ]) {
+    expect((await request.post(drillUrl, { data: { ...baseQuery, ...change } })).status()).toBe(
+      422,
+    );
+  }
+  const gridLive = structuredClone(live);
+  const none = { mode: 'none' };
+  const cell = (id: string, row: string, column: string, content: object, left?: string) => ({
+    id,
+    row,
+    column,
+    content,
+    scope: { left: left ? { mode: 'explicit', cell: left } : none, top: none },
+  });
+  gridLive.layout = {
+    kind: 'cellGrid',
+    dataset: source.id,
+    rows: ['header', 'groups', 'total'].map((id) => ({ id, heightMm: 8 })),
+    columns: ['area', 'sales'].map((id) => ({ id, widthMm: 45 })),
+    freeze: { rows: 1, columns: 0 },
+    repeatHeaderRows: 1,
+    merges: [],
+    cells: [
+      cell('areaLabel', 'header', 'area', { kind: 'text', text: 'Region' }),
+      cell('salesLabel', 'header', 'sales', { kind: 'text', text: 'Sales per seller' }),
+      cell('areaMember', 'groups', 'area', {
+        kind: 'dimension',
+        field: 'region',
+        expand: 'down',
+        order: 'asc',
+      }),
+      cell('areaValue', 'groups', 'sales', { kind: 'measure', measure: 'perSeller' }, 'areaMember'),
+      cell('allLabel', 'total', 'area', { kind: 'text', text: 'Overall' }),
+      cell('allValue', 'total', 'sales', { kind: 'measure', measure: 'perSeller' }),
+    ],
+  };
+  const savedGrid = await save(request, id(), gridLive);
+  await page.goto('/report-designer/' + savedGrid.pid);
+  const gridRun = await sealBlock(page);
+  const gridPage = (
+    await (await request.get('/api/report-runs/' + gridRun.runId + '/pages/1')).json()
+  ).data.pages[0];
+  const gridRows = gridPage.lines.map((line: { boxes: { raw: string }[] }) =>
+    line.boxes.map((b) => b.raw),
+  );
+  for (const [name, value] of [
+    ['R1', 30],
+    ['R2', 120],
+    ['Overall', 90],
+  ]) {
+    expect(
+      gridRows.some(([label, amount]: string[]) => label === name && Number(amount) === value),
+      JSON.stringify(gridRows),
+    ).toBe(true);
+  }
+  await panel.getByRole('button', { name: /实时指标下钻|Explore live metrics/ }).click();
+  await panel.getByRole('button', { name: /Sales per seller/ }).click();
+  await panel.getByRole('button', { name: /· Region$/ }).click();
+  await expect(
+    panel.getByRole('row').filter({ hasText: 'R1' }).getByRole('cell').last(),
+  ).toHaveText('30');
+  await expect(panel.getByRole('button', { name: /· Seller$/ })).toHaveCount(0);
+  await panel.screenshot({ path: test.info().outputPath('live-grid.png') });
   await studio(page, code);
   await command(page, /语义指标|Semantic metric/).click();
   await page.getByLabel(/语义模型|Semantic model/).selectOption(code, { timeout: 15000 });
@@ -937,14 +1066,35 @@ metrics:
     const response = await request.post(endpoint, { data: { ...payload, ...change } });
     expect(response.status()).toBe(status);
   }
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_remark: 'R1',
+    e2et_order_desc: 'A',
+    e2et_order_amount: 20,
+    e2et_order_date: '2026-01-01',
+    e2et_order_urgent: false,
+    e2et_order_status: 'draft',
+    e2et_order_type: 'normal',
+  });
+  expect((await post(request, drillUrl, baseQuery)).total).toBe('100');
+  expect(await sealedPage()).toEqual(originalPage);
   const denied = await actor(page, browser, ['model.e2et_order.read', 'e2et.order.read']);
   try {
+    const blocked = await denied.page.request.post(drillUrl, { data: baseQuery });
+    expect([403, 404]).toContain(blocked.status());
+    expect(await blocked.text()).not.toContain('perSeller');
     const response = await denied.page.request.post(endpoint, { data: payload });
     expect(response.status()).toBe(403);
     expect(await response.text()).not.toContain('e2et_order_amount');
   } finally {
     await denied.context.close();
   }
+  const edit = await request.put('/api/report-definitions/' + savedLive.pid, {
+    data: { revision: 1, title: 'Revised', dsl: { ...live, title: 'Revised' } },
+  });
+  expect(edit.ok()).toBeTruthy();
+  expect((await request.get(metricsUrl)).status()).toBe(409);
+  expect((await request.post(drillUrl, { data: baseQuery })).status()).toBe(409);
 });
 
 // Only enable on the dedicated, serial report sandbox. No pre-existing rule is modified.

@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: f142cee2a661105d2d56bf5a6e73863525bd9186af4c82e07337b046f7f53c71
+ * Contract SHA-256: 9112e4e3c423056de18c7aabb55db30e368bf0ff5af4dfd92a579027a74fd69e
  */
 export interface paths {
     "/api/activities": {
@@ -21783,6 +21783,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-runs/{id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["runMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-runs/{id}/metrics/drill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["drillMetric"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-runs/{id}/pages/{number}": {
         parameters: {
             query?: never;
@@ -28483,6 +28515,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseListRunMetric: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["RunMetric"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListRunProtocolView: {
             code?: string;
             context?: unknown;
@@ -30068,6 +30108,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["RunAnalysisOutput"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseRunDrillResult: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["RunDrillResult"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -42490,6 +42538,27 @@ export interface components {
             /** Format: int32 */
             revision?: number;
             title?: string;
+        };
+        RunDrillQuery: {
+            dimension?: string;
+            filters?: {
+                [key: string]: string;
+            };
+            measure?: string;
+        };
+        RunDrillResult: {
+            available?: string[];
+            dimension?: string;
+            expandable?: boolean;
+            groups?: components["schemas"]["DrillGroup"][];
+            labels?: {
+                [key: string]: string;
+            };
+            total?: string;
+        };
+        RunMetric: {
+            id?: string;
+            label?: string;
         };
         RunProtocolView: {
             /** Format: int32 */
@@ -81351,6 +81420,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseRunProtocolView"];
+                };
+            };
+        };
+    };
+    runMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListRunMetric"];
+                };
+            };
+        };
+    };
+    drillMetric: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunDrillQuery"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRunDrillResult"];
                 };
             };
         };

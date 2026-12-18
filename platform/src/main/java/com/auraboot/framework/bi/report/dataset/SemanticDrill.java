@@ -56,6 +56,13 @@ public class SemanticDrill {
     // The governed query writes an audit record for each aggregation.
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public DrillResult explore(DrillRequest input) {
+        return aggregate(input, null, List.of());
+    }
+
+    DrillResult aggregate(
+            DrillRequest input,
+            Set<String> visible,
+            List<AggregateQueryRequest.FilterConfig> fixed) {
         require(
                 input != null
                         && input.model() != null
@@ -99,12 +106,14 @@ public class SemanticDrill {
                 409,
                 "METRIC_REVISION");
         var components = components(definition, declared.getType(), declared.getTypeParams());
-        var levels = DrillDimensions.resolve(definition, input);
+        var levels = DrillDimensions.resolve(definition, input, visible);
         var requested = new MetricConfig();
         requested.setField(input.metric());
         requested.setAlias(input.metric());
         q.setMetrics(List.of(requested));
-        q.setFilters(levels.predicates());
+        var predicates = new ArrayList<>(fixed);
+        predicates.addAll(levels.predicates());
+        q.setFilters(predicates);
         q.setDimensions(List.of());
         var totals = aggregates.execute(q).getRows();
         require(totals.size() == 1, 422, "INCOMPLETE_AGGREGATE");
