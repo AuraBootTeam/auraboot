@@ -1885,7 +1885,9 @@ test('C05 C06 R08 R16 authorized child and reconciliation paper layout', async (
   const paginate = panel.getByRole('button', { name: /分页预览|Paper preview/ });
   await limit.fill('1');
   await paginate.click();
-  await expect(panel.getByRole('alert')).toContainText(/单行或合并区域过高|Adjust row heights/);
+  await expect(panel.getByRole('alert')).toHaveText(
+    /^(同页内容超出页面，请调整行高、列宽、每页行数或同页设置。|Adjust row heights, column widths, the row limit or keep settings\.)$/,
+  );
   await expect(sheet).toHaveCount(0);
   await panel.screenshot({ path: test.info().outputPath('RPT-C06-N-boundary.png') });
   await limit.fill('12');
