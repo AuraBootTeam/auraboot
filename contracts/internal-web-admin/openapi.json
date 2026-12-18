@@ -48312,6 +48312,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "inspection": {
+            "$ref": "#/components/schemas/ReportPlanInspection"
+          },
           "ir": {
             "type": "string"
           },
@@ -48616,6 +48619,58 @@
           },
           "trial": {
             "$ref": "#/components/schemas/Trial"
+          }
+        },
+        "type": "object"
+      },
+      "ReportPlanInspection": {
+        "properties": {
+          "bindMicros": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ReportPlanNode"
+            },
+            "type": "array"
+          },
+          "scheduleMicros": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "widths": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ReportPlanNode": {
+        "properties": {
+          "inputs": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "sourceIndex": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "stage": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "type": "object"

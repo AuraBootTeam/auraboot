@@ -175,6 +175,7 @@ export function ChartDesigner({
             {charts.map((c, i) => (
               <button
                 key={c.id}
+                data-testid="report-chart"
                 aria-pressed={index === i}
                 className={
                   'flex items-center gap-1 rounded-md border px-2 py-1.5 ' +

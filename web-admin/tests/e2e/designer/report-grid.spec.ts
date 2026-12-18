@@ -3355,3 +3355,24 @@ test('WS07 competing tabs reject a stale save and keep the local history exporta
     await other.close();
   }
 });
+
+test('WS09 follows a formula dependency in both directions and focuses its source', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '28');
+  await enter(page, 'B1', '=A1+14');
+  await enter(page, 'C1', '=B1+1');
+  await action(page, /重新编译|Recompile/).click();
+  const inspector = page.getByTestId('plan-inspector');
+  await inspector.locator('summary').click();
+  await inspector.getByRole('searchbox').fill('B1');
+  const step = inspector.getByTestId('plan-step');
+  await expect(step.getByTestId('plan-inputs')).toContainText('A1');
+  await step.getByTestId('plan-outputs').getByRole('button', { name: /C1/ }).click();
+  await step.getByTestId('plan-inputs').getByRole('button', { name: /B1/ }).click();
+  await inspector.screenshot({ path: test.info().outputPath('WS09.png') });
+  await step.getByRole('button', { name: /定位来源|Locate source/ }).click();
+  await expect(slot(page, 'B1')).toBeFocused();
+});

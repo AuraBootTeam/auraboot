@@ -244,3 +244,32 @@ test('AI02 review unique parent change, undo, recompile and save', async ({ page
   ).data;
   expect(result.dsl).toEqual(doc);
 });
+
+test('WS08 locates a cross-sheet step and its invalid condition without replacing the valid document', async ({
+  page,
+}) => {
+  await start(page, key());
+  const doc = fixture('arrays.cellgrid');
+  const cell = doc.layout.tabs[0].layout.cells[0];
+  cell.rules = [{ op: 'always', visual: 'bar', minimum: '0', maximum: '100' }];
+  const plan = await upload(page, doc);
+  expect(plan.inspection.nodes).toHaveLength(plan.steps);
+  expect(plan.inspection.nodes.flatMap((n: { inputs: number[] }) => n.inputs)).toHaveLength(
+    plan.edges,
+  );
+  expect(JSON.stringify(plan.inspection)).not.toContain(cell.id);
+  const inspector = page.getByTestId('plan-inspector');
+  await inspector.locator('summary').click();
+  await inspector.getByRole('searchbox').fill('销售明细!A1');
+  const step = inspector.getByTestId('plan-step');
+  await expect(step).toContainText('销售明细!A1');
+  await step.getByRole('button', { name: /定位来源|Locate source/ }).click();
+  await expect(page.locator('[data-slot="A1"]')).toBeFocused();
+  cell.rules[0].minimum = '110';
+  const invalid = await upload(page, doc);
+  expect(invalid.sourceId).toBe(cell.id);
+  expect(invalid.diagnostic.code).toBe('RULE_DOMAIN');
+  const alert = page.getByRole('alert').filter({ hasText: '销售明细!A1' });
+  await alert.getByRole('button').click();
+  await expect(page.getByTestId('condition-rule').first().locator('button').first()).toBeFocused();
+});

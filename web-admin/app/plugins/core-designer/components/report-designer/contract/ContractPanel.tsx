@@ -1,3 +1,6 @@
+import { PlanInspector } from './PlanInspector';
+import { ModelFocus, ruleTarget, type Target, type Inspection } from './inspection';
+import { moveFocus } from './workbenchKeys';
 import { useReportHistory, record, type Timeline } from './history';
 import { parentRepair } from './repair';
 import { Workbench, useRecovery } from './Workbench';
@@ -21,6 +24,10 @@ type Preview = {
   edges: number;
   stages: number;
   location?: string;
+  sourceLocation?: string;
+  ruleNumber?: number;
+  inspection?: Inspection;
+  target?: Target;
   sourceId?: string;
   diagnostic?: { code: string; pointer: string };
 };
@@ -98,9 +105,15 @@ export function ContractPanel({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [selection, choose] = useState({ id: '', focus: false });
+  const [selection, choose] = useState<{ id: string; focus: boolean; rule?: number }>({
+    id: '',
+    focus: false,
+  });
+  const [modelFocus, focusModel] = useState<Extract<Target, { kind: 'model' }>>();
+  const root = React.useRef<HTMLElement>(null);
   const selected = selection.id;
   function setSelected(id: string) {
+    focusModel(undefined);
     choose({ id, focus: false });
   }
   const [revision, setRevision] = useState(initial.version);
@@ -158,8 +171,25 @@ export function ContractPanel({
       if (at >= 0) return text({ zh: '区块', en: 'Block' }) + ' ' + (at + 1);
     }
   }
-  function locate(id: string) {
-    choose({ id, focus: true });
+  function inspectTarget(target: Target) {
+    if (target.kind === 'canvas') return locate(target.id, target.rule);
+    if (target.kind === 'model') return focusModel(target);
+    const element = root.current?.querySelectorAll<HTMLElement>(
+      '[data-testid="' + target.kind + '"]',
+    )[target.index];
+    if (!element) return;
+    for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+      if (node instanceof HTMLDetailsElement) node.open = true;
+    }
+    if (element instanceof HTMLButtonElement) element.click();
+    moveFocus(
+      element instanceof HTMLButtonElement
+        ? element
+        : element.querySelector<HTMLElement>('select, input, button'),
+    );
+  }
+  function locate(id: string, rule?: number) {
+    choose({ id, focus: true, rule });
     if (layout?.kind === 'block') {
       const target = document.getElementById('block-source-' + id);
       target?.click();
@@ -170,8 +200,8 @@ export function ContractPanel({
     plan?.sourceId &&
     plan.location &&
     doc &&
-    items.some((i) => i.id === plan.sourceId) &&
-    location(doc, plan.sourceId) === plan.location;
+    (cellLabels?.owners.has(plan.sourceId) || items.some((i) => i.id === plan.sourceId)) &&
+    location(doc, plan.sourceId) === plan.sourceLocation;
   const repairLabel = (id: string) =>
     (fix && location(fix.updated, id)) ?? text({ zh: '无效引用', en: 'Invalid reference' });
 
@@ -200,7 +230,34 @@ export function ContractPanel({
       }
       duration(Math.round(performance.now() - started));
       const label = result.diagnostic ? location(candidate, result.sourceId) : undefined;
-      setPlan({ ...result, location: label });
+      const pointer = result.diagnostic?.pointer ?? '';
+      const tr = (zh: string, en: string) => text({ zh, en });
+      const rule = /\/cells\/\d+\/rules\/(\d+)/.exec(pointer);
+      const indexed = ruleTarget(pointer, candidate, tr);
+      const live = doc && ruleTarget(pointer, doc, tr);
+      const ruleNumber = rule ? Number(rule[1]) : undefined;
+      const target =
+        indexed &&
+        live &&
+        (!file ||
+          (!!result.sourceId &&
+            result.sourceId ===
+              (live.target.kind === 'report-chart'
+                ? doc?.charts?.[live.target.index]?.id
+                : undefined)))
+          ? live.target
+          : undefined;
+      setPlan({
+        ...result,
+        target,
+        location:
+          indexed?.label ??
+          (label && ruleNumber !== undefined
+            ? label + ' · ' + tr('条件规则', 'Condition') + ' ' + (ruleNumber + 1)
+            : label),
+        sourceLocation: label,
+        ruleNumber,
+      });
       if (result.sourceId && label && doc && location(doc, result.sourceId) === label)
         setSelected(result.sourceId);
     } catch {
@@ -259,6 +316,7 @@ export function ContractPanel({
 
   return (
     <main
+      ref={root}
       data-focus={wide || undefined}
       className={
         (wide ? 'fixed inset-0 z-50 ' : 'flex-1 ') +
@@ -492,6 +550,27 @@ export function ContractPanel({
                     zh: '子报表循环引用，请移除指向上级报表的引用。',
                     en: 'Remove the recursive child reference.',
                   },
+                  RULE_DOMAIN: {
+                    zh: '条件格式的上限必须大于下限。',
+                    en: 'Set the upper bound above the lower bound.',
+                  },
+                  RULE_EFFECT: {
+                    zh: '请为条件规则设置样式、显隐或可视效果。',
+                    en: 'Choose a style, visibility setting or visual effect.',
+                  },
+                  RULE_REFERENCE: {
+                    zh: '条件规则引用的单元格不存在。',
+                    en: 'The rule references a missing cell.',
+                  },
+                  PANEL_TARGET: {
+                    zh: '动作目标已失效，请重新选择参数。',
+                    en: 'Select an available action target.',
+                  },
+                  PANEL_SOURCE: {
+                    zh: '事件来源已失效，请重新绑定。',
+                    en: 'Select an available event source.',
+                  },
+                  PANEL_LABEL: { zh: '请输入操作按钮的标题。', en: 'Enter a button label.' },
                   SCHEMA: {
                     zh: '模板结构不符合 2.1 契约，请核对版本及字段。',
                     en: 'Check template version and fields.',
@@ -502,12 +581,14 @@ export function ContractPanel({
                 en: 'Check template references.',
               },
             )}
-            {canLocate ? (
+            {canLocate || plan.target ? (
               <button
                 className={secondary + ' ml-2'}
                 type="button"
                 disabled={busy || editing}
-                onClick={() => locate(plan.sourceId!)}
+                onClick={() =>
+                  plan.target ? inspectTarget(plan.target) : locate(plan.sourceId!, plan.ruleNumber)
+                }
               >
                 {text({ zh: '定位到', en: 'Go to' })} {plan.location}
               </button>
@@ -523,7 +604,16 @@ export function ContractPanel({
           >
             {text({ zh: '编译成功', en: 'Compiled' })} · {plan.steps}{' '}
             {text({ zh: '步骤', en: 'steps' })} · {plan.edges} {text({ zh: '依赖', en: 'edges' })} ·{' '}
-            {plan.stages} {text({ zh: '阶段', en: 'stages' })} · {elapsed} ms
+            {plan.stages} {text({ zh: '阶段', en: 'stages' })} ·{' '}
+            {text({ zh: '请求往返', en: 'Round trip' })} {elapsed} ms
+            {doc && plan.inspection && (
+              <PlanInspector
+                doc={doc}
+                info={plan.inspection}
+                locate={inspectTarget}
+                disabled={busy || editing}
+              />
+            )}
           </section>
         )}
         {!recover.entry && manage && !doc && !busy && (
@@ -534,25 +624,31 @@ export function ContractPanel({
         )}
         {!recover.entry && manage && doc?.layout.kind === 'block' && (
           <fieldset disabled={busy} className="min-w-0">
-            <BlockEditor
-              key={generation}
-              doc={doc as BlockReport}
-              journal={journal}
-              stored={initial.pid && revision && saved ? { pid: initial.pid, revision } : undefined}
-            />
+            <ModelFocus.Provider value={modelFocus}>
+              <BlockEditor
+                key={generation}
+                doc={doc as BlockReport}
+                journal={journal}
+                stored={
+                  initial.pid && revision && saved ? { pid: initial.pid, revision } : undefined
+                }
+              />
+            </ModelFocus.Provider>
           </fieldset>
         )}
         {!recover.entry && manage && doc?.layout.kind === 'cellGrid' && (
-          <GridEditor
-            stored={initial.pid && revision && saved ? { pid: initial.pid, revision } : undefined}
-            key={generation}
-            doc={doc as CellGridReport}
-            busy={busy}
-            onDraft={setEditing}
-            journal={journal}
-            focusRequest={selection}
-            code={code}
-          />
+          <ModelFocus.Provider value={modelFocus}>
+            <GridEditor
+              stored={initial.pid && revision && saved ? { pid: initial.pid, revision } : undefined}
+              key={generation}
+              doc={doc as CellGridReport}
+              busy={busy}
+              onDraft={setEditing}
+              journal={journal}
+              focusRequest={selection}
+              code={code}
+            />
+          </ModelFocus.Provider>
         )}
         {!recover.entry && manage && saved && initial.pid && doc && !busy && (
           <DatasetPreview pid={initial.pid} doc={doc} />

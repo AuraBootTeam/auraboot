@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: b72c593b2bd634d2a5f394e01ca860a9fad511fa016abd73e7606e10b335d064
+ * Contract SHA-256: de930a2c3640607117a9e412c92316d6cdb8553e6cb82df1a6d8295755dc1e29
  */
 export interface paths {
     "/api/activities": {
@@ -41319,6 +41319,7 @@ export interface components {
             digest?: string;
             /** Format: int32 */
             edges?: number;
+            inspection?: components["schemas"]["ReportPlanInspection"];
             ir?: string;
             mode?: string;
             sourceId?: string;
@@ -41430,6 +41431,23 @@ export interface components {
             digest?: string;
             options?: components["schemas"]["PaperLayoutOptions"];
             trial?: components["schemas"]["Trial"];
+        };
+        ReportPlanInspection: {
+            /** Format: int64 */
+            bindMicros?: number;
+            nodes?: components["schemas"]["ReportPlanNode"][];
+            /** Format: int64 */
+            scheduleMicros?: number;
+            truncated?: boolean;
+            widths?: number[];
+        };
+        ReportPlanNode: {
+            inputs?: number[];
+            operation?: string;
+            /** Format: int32 */
+            sourceIndex?: number;
+            /** Format: int32 */
+            stage?: number;
         };
         ReportPortalChange: {
             action?: string;

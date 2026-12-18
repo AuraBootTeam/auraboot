@@ -138,9 +138,22 @@ final class ReportContract {
                 new ChartRanges(d).validate(layout.path("cells"));
             index(layout.path("rows"), "/layout/rows");
             index(layout.path("columns"), "/layout/columns");
-            for (var tab : WorkbookGrid.ordered(d))
-                new GridBindings(d.path("datasets"), tab.path("layout"), fields, params, metrics)
-                        .validate(all);
+            for (var tab : WorkbookGrid.ordered(d)) {
+                try {
+                    new GridBindings(d.path("datasets"), tab.path("layout"), fields, params, metrics)
+                            .validate(all);
+                } catch (Failure failure) {
+                    var error = failure.error;
+                    if (tab != d && error.pointer().startsWith("/layout/")) {
+                        var tabs = d.at("/layout/tabs");
+                        for (int t = 0; t < tabs.size(); t++)
+                            if (tabs.get(t) == tab)
+                                throw new Failure(error.code(), error.phase(),
+                                        "/layout/tabs/" + t + error.pointer(), error.path());
+                    }
+                    throw failure;
+                }
+            }
         } else {
             i = 0;
             for (var b : layout.path("blocks")) {

@@ -51,7 +51,7 @@ type Props = {
   busy: boolean;
   onDraft: (editing: boolean) => void;
   journal: Journal;
-  focusRequest: { id: string; focus: boolean };
+  focusRequest: { id: string; focus: boolean; rule?: number };
   code: string;
 };
 const origin = { r: 0, c: 0 };
@@ -302,15 +302,37 @@ export function GridEditor({
       window.removeEventListener('pointercancel', stop);
     };
   }, []);
+  const handled = useRef<typeof focusRequest | undefined>(undefined);
   useEffect(() => {
-    const { id, focus } = focusRequest;
+    const { id, focus, rule } = focusRequest;
+    if (handled.current === focusRequest) return;
+    if (focus && id && idx.owners.has(id) && idx.owner(id) !== idx) {
+      setPosition(idx.owner(id).grid.sheet?.position);
+      return;
+    }
     if (!id || !grid.cells.some((c) => c.id === id)) return;
     const point = idx.point(id);
     single(selection(point));
     if (focus) {
-      const frame = requestAnimationFrame(() =>
-        table.current?.querySelector<HTMLElement>('[data-slot="' + address(point) + '"]')?.focus(),
-      );
+      const frame = requestAnimationFrame(() => {
+        handled.current = focusRequest;
+        const gridRoot = table.current?.closest('[data-testid="grid-editor"]');
+        const button =
+          rule === undefined
+            ? undefined
+            : gridRoot?.querySelectorAll<HTMLButtonElement>(
+                '[data-testid="condition-rule"] > button:first-child',
+              )[rule];
+        if (button) {
+          const panel = button.closest('details');
+          if (panel) panel.open = true;
+          button.click();
+          button.focus();
+        } else
+          table.current
+            ?.querySelector<HTMLElement>('[data-slot="' + address(point) + '"]')
+            ?.focus();
+      });
       return () => cancelAnimationFrame(frame);
     }
   }, [focusRequest, idx, grid]);

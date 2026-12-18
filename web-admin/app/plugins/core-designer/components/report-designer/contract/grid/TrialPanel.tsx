@@ -167,7 +167,7 @@ export function TrialPanel({
   const ctx = usePanel(doc.panel, doc.parameters, stored);
   const [plain, setParams] = useState<Params>({});
   const params = doc.panel ? ctx.state.values : plain;
-  const [current, setCurrent] = useState<{ doc: CellGridReport; trial: Trial }>();
+  const [current, setCurrent] = useState<{ doc: CellGridReport; trial: Trial; elapsed: number }>();
   const previous = useRef<string | undefined>(undefined);
   const serial = useRef(0);
   useEffect(() => {
@@ -182,6 +182,7 @@ export function TrialPanel({
     setError('');
     setCurrent(undefined);
     try {
+      const start = performance.now();
       const trial = await request<Trial>('/api/report-definitions/calculate', {
         method: 'POST',
         body: JSON.stringify({
@@ -194,7 +195,7 @@ export function TrialPanel({
       });
       if (token !== serial.current) return;
       previous.current = trial.calculation.run;
-      setCurrent({ doc, trial });
+      setCurrent({ doc, trial, elapsed: Math.round(performance.now() - start) });
     } catch (e) {
       if (token !== serial.current) return;
       previous.current = undefined;
@@ -265,7 +266,8 @@ export function TrialPanel({
             <span className="text-sm text-slate-700" role="status">
               {stats.resumed ? t('增量', 'Incremental') : t('全量', 'Full')} ·{' '}
               {t('计算', 'Evaluated')} {stats.evaluated} · {t('复用', 'Reused')} {stats.reused} ·{' '}
-              {t('移除', 'Removed')} {stats.removed}
+              {t('移除', 'Removed')} {stats.removed} · {t('试算往返', 'Trial round trip')}{' '}
+              {current?.elapsed} ms
             </span>
           )}
         </fieldset>

@@ -305,6 +305,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
             {panel.controls.map((x, i) => (
               <button
                 key={x.parameter}
+                data-testid="panel-control"
                 draggable
                 style={{ gridColumn: 'span ' + x.span }}
                 onDragStart={(e) => e.dataTransfer.setData('application/x-panel', x.parameter)}
