@@ -74,4 +74,38 @@ class WorkbookRunTest {
         assertEquals(run(doc, null).cells(), edited.cells());
         assertTrue(edited.cells().stream().anyMatch(c -> "2024".equals(c.value())));
     }
+
+    @Test
+    void coldExecutionAndDesignerAgreeOnCrossSheetTextAliases() throws Exception {
+        JsonNode doc;
+        try (var in = getClass().getResourceAsStream("/report/v2.1/quarterly.cellgrid.json")) {
+            doc = new ObjectMapper().readTree(in);
+        }
+        var src = doc.at("/layout/cells/5");
+        var dst = (ObjectNode) doc.at("/layout/tabs/0/layout/cells/5");
+        dst.putObject("content")
+                .put("kind", "formula")
+                .putObject("expr")
+                .put("kind", "cell")
+                .put("cell", src.path("id").asText())
+                .put("rowMode", "absolute")
+                .put("columnMode", "absolute");
+        var plan = ReportCompiler.compile(doc);
+        var reducer = new DatasetReducer(plan, 1000);
+        var cells =
+                new ReportInstances(plan, reducer, Map.of())
+                        .finish(
+                                reducer.finish(),
+                                new ReportCalendar.Grid(List.of(), List.of()),
+                                null,
+                                null);
+        assertEquals(
+                "杭州",
+                cells.stream()
+                        .filter(c -> c.id().equals(dst.path("id").asText()))
+                        .findFirst()
+                        .orElseThrow()
+                        .value());
+        assertEquals(cells, run(doc, null).cells());
+    }
 }

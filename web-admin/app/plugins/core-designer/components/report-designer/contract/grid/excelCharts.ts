@@ -96,17 +96,48 @@ export function decodeChart(
     series: [],
     floating: { rows: end.r - start.r, columns: end.c - start.c, layer },
   };
+  const limits: {
+    key: 'threshold' | 'rightThreshold';
+    raw: string;
+    value: number;
+    cat: ReturnType<typeof refs>;
+  }[] = [];
   for (const s of all(doc, 'ser')) {
     const parent = s.parentElement!;
     if (
       !['barChart', 'lineChart'].includes(parent.localName) ||
-      result.series.length >= 12 ||
       !first(s, 'cat') ||
       !first(s, 'val')
     )
       throw new GridError('REF');
-    const cat = refs(first(s, 'cat')),
-      vals = refs(first(s, 'val'));
+    const cat = refs(first(s, 'cat'));
+    const isRight = all(parent, 'axId').some((n) => right.has(n.getAttribute('val') ?? ''));
+    const literal = first(first(s, 'val'), 'numLit');
+    if (literal && parent.localName === 'lineChart') {
+      const title = first(s, 'tx') ? text(first(s, 'tx'), 'v') : '';
+      const prefix = isRight ? 'R · ' : 'L · ';
+      const raw = title.slice(prefix.length);
+      const key = isRight ? 'rightThreshold' : 'threshold';
+      const points = all(literal, 'pt');
+      if (
+        !title.startsWith(prefix) ||
+        raw.length > 48 ||
+        !/^-?(0|[1-9][0-9]*)([.][0-9]+)?$/.test(raw) ||
+        result[key] !== undefined ||
+        points.length !== cat.ids.length ||
+        !points.every(
+          (pt) =>
+            text(pt, 'v').trim() !== '' && Number(text(pt, 'v')) === Number(text(points[0], 'v')),
+        )
+      )
+        throw new GridError('REF');
+      limits.push({ key, raw, value: Number(text(points[0], 'v')), cat });
+      result[key] = raw;
+      continue;
+    }
+    if (result.series.length >= 12) throw new GridError('LIMIT');
+    if (['1', 'true'].includes(value(parent, 'showVal'))) result.labels = true;
+    const vals = refs(first(s, 'val'));
     if (result.category && (result.category !== cat.from || cat.to !== result.categoryEnd))
       throw new GridError('REF');
     if (cat.ids.length !== vals.ids.length) throw new GridError('REF');
@@ -120,9 +151,7 @@ export function decodeChart(
         (first(s, 'tx') ? text(first(s, 'tx'), 'v') : '').slice(0, 60) ||
         'S' + (result.series.length + 1),
       mark,
-      axis: all(parent, 'axId').some((n) => right.has(n.getAttribute('val') ?? ''))
-        ? 'right'
-        : 'left',
+      axis: isRight ? 'right' : 'left',
       color: /^[0-9a-f]{6}$/i.test(value(s, 'srgbClr')) ? '#' + value(s, 'srgbClr') : '#2563eb',
     });
     if (mark === 'bar') {
@@ -130,6 +159,17 @@ export function decodeChart(
       result.stack =
         mode === 'percentStacked' ? 'percent' : mode === 'stacked' ? 'stacked' : 'none';
     }
+  }
+  for (const { key, raw, value, cat } of limits) {
+    const axis = key === 'threshold' ? 'left' : 'right';
+    const percent =
+      result.stack === 'percent' && result.series.some((s) => s.mark === 'bar' && s.axis === axis);
+    if (
+      cat.from !== result.category ||
+      cat.to !== result.categoryEnd ||
+      value !== Number(raw) / (percent ? 100 : 1)
+    )
+      throw new GridError('REF');
   }
   if (!result.series.length) throw new GridError('REF');
   return result;

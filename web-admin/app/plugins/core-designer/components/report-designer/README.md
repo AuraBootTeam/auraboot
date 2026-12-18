@@ -19,3 +19,35 @@ The report designer exchanges **definitions**, separately from PDF/Excel/JSON re
 The shared `ReportDocumentProvider` uses the Unified Designer history kernel. No additional canvas or history store is introduced.
 
 The customer fixture is `web-admin/tests/e2e/showcase/fixtures/customer-analysis.report-template.json`. It references `tpm_customer.tpm_cu_name` and `tpm_cu_contact`; import the project-management plugin before previewing its data. The browser journey enters through Metadata Management → Reports → New report and verifies the downloaded template and saved-definition readback.
+
+## CellGrid floating chart layers
+
+When a sheet contains multiple floating charts, use **Select floating chart** to select a covered title by anchor address. The list runs from front to back. Equal layer numbers follow grid paint order, with later rows and then later columns on top. Ctrl-click or ⌘-click other chart titles to extend the selection.
+
+**Bring forward** and **Send backward** move each selected block past one adjacent unselected chart. **Bring to front** and **Send to back** move the selection as a group. Both preserve relative order within each group. The editor reuses existing layer numbers when possible, resolving ties within the DSL range of 1–99. If the requested order cannot fit, the editor rejects the operation atomically. Undo and redo each apply to the entire move.
+
+The commands affect the active sheet only. They leave cell contents, anchors, sizes and source references unchanged. GC05 exercises group positioning and GC06 checks the visible title at an overlap before and after saving and reopening.
+
+## CellGrid paper preview recalculation
+
+Open **Pagination and printing → Paper preview**. Expand **Charts drawn** to inspect each visible chart by sheet, cell, row group and column group. A redraw means the server called the painter. A reuse means it skipped rasterization and reused the image and hit rectangles. Removed counts include only anchors absent from the new plan. Per-instance details only describe the current authorized result.
+
+The designer sends the last successful preview's `chartPreview.run` as `trial.previous` on the next preview of that report. The server evaluates authorized data and layout again. A continuation can reuse formula results through the formula engine's read-set checks. A separate cache indexes chart images by tenant, user, member, report, run and anchor coordinates. Reuse requires a SHA-256 match over chart configuration, resolved title, category labels and ordered series. Source addresses are always resolved again. There is no cache lookup for sealed runs or exports.
+
+The local chart cache has a five-minute lifetime and 32 MiB weight limit. On eviction or a different worker, preview draws again. GC03 changes a linked sheet's East target, checks that only East redraws, repeats unchanged, adds a North sales group without a matching target, then removes it. ChartPreviewTest also compares cold and incremental output for empty groups, visual edits and disappearing values.
+
+## Dual-axis thresholds and stacked labels
+
+CellGrid stores the left limit in `threshold` and the right limit in `rightThreshold`. Both use decimal strings. A blank input hides that guide. Use percentage points for a percent-stacked axis. The plot expands the corresponding scale to include its limit. Red L and violet R badges stay at opposite ends even when the guides coincide.
+
+Bar stacks have separate lanes per axis and separate totals for positive and negative values. An all-zero stack stays at zero. Missing points do not generate hit regions. In the designer and paper renderer, numeric captions try several positions and may be omitted to avoid collisions. The paper preview retains all point targets and identifies the clicked category, series and raw value. GC07 exercises 24 targets including negative and zero values.
+
+GC01 verifies native Excel round-trip for a bar/line pair, label visibility and both guides. A guide is a constant line series with an axis-prefixed title and numeric literals. Import checks the axis, category range and values. Excel controls its own label layout.
+
+## Multi-page Excel chart sources
+
+Continuous source vectors bind directly to their exported cells. A vector split across pages, reordered, repeated or missing some values gets a contiguous helper column on the chart sheet. The column is hidden and outside the print area. Native charts explicitly include hidden data. A unique physical source produces an absolute formula with a cached result. An ambiguous or absent address uses only the value in the authorized figure, without an editable link. A missing measurement stays blank and a real zero stays numeric. An entirely empty category vector still uses the original image placeholder.
+
+Import includes empty rows and columns inside the print area when enforcing the existing grid budget. It preserves helper formulas as ordinary cell references. They can be inspected in the designer outside the print rectangle. A subsequent export resolves direct aliases back to their visible sources. This does not flatten arbitrary formulas or remove the workbook size limits.
+
+GC08 checks the two-page case in Chromium. It compares the preview with chart pixels extracted from both the downloaded PDF and the print iframe document. The workbook binds all four categories, Sales and Units across both pages. Editing the first page updates the second-page chart after two round trips. Run with `REPORT_CHART_ROUNDTRIP=1` to include a LibreOffice Calc headless resave before the first import. This path requires `soffice` in addition to `pdfimages` and `unzip`. Browser printing checks the generated document only.

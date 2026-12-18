@@ -206,6 +206,10 @@ public final class FormulaRun {
                                 return table(selection).numbers();
                             }
 
+                            public List<?> directValues(JsonNode selection) {
+                                return table(selection).values();
+                            }
+
                             public Lookup.Table table(JsonNode selection) {
                                 int i = formula.index(selection);
                                 reads.add(i);

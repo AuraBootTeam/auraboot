@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 04b8fb19ac41bbdd05efbfc23fd9148f44f581035daff14f5649abf67e58a72e
+ * Contract SHA-256: b72c593b2bd634d2a5f394e01ca860a9fad511fa016abd73e7606e10b335d064
  */
 export interface paths {
     "/api/activities": {
@@ -31851,6 +31851,22 @@ export interface components {
             leaves?: components["schemas"]["Leaf"][];
             spec?: components["schemas"]["JsonNode"];
         };
+        ChartPreviewInstance: {
+            cell?: string;
+            column?: unknown[];
+            reused?: boolean;
+            row?: unknown[];
+        };
+        ChartPreviewStats: {
+            /** Format: int32 */
+            drawn?: number;
+            instances?: components["schemas"]["ChartPreviewInstance"][];
+            /** Format: int32 */
+            removed?: number;
+            /** Format: int32 */
+            reused?: number;
+            run?: string;
+        };
         ChatMessage: {
             content?: string;
             role?: string;
@@ -35255,14 +35271,17 @@ export interface components {
             /** Format: int32 */
             columns?: number;
             hits?: components["schemas"]["Hit"][];
+            labels?: boolean;
             /** Format: int32 */
             layer?: number;
             png?: string;
+            rightThreshold?: string;
             /** Format: int32 */
             rows?: number;
             series?: components["schemas"]["PlotSeries"][];
             sources?: components["schemas"]["GridArtworkSource"][][];
             stack?: string;
+            threshold?: string;
             title?: string;
         };
         FileInfoRequestDTO: {
@@ -39470,6 +39489,7 @@ export interface components {
         PaperLayoutPlan: {
             /** Format: double */
             bottom?: number;
+            chartPreview?: components["schemas"]["ChartPreviewStats"];
             digest?: string;
             /** Format: double */
             footerHeight?: number;

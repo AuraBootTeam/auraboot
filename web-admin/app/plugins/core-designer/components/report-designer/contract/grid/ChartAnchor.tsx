@@ -1,4 +1,4 @@
-import { Plot } from '../charts/Plot';
+import { GridPlot } from './GridPlot';
 import { chartVector } from './chartVector';
 import type { Snapshot } from './localTrial';
 import type { GridChart } from '../report';
@@ -37,8 +37,7 @@ export function ChartAnchor({
   }));
   const drawable =
     series.every((s) => s.values.every((v) => v == null || Number.isFinite(Number(v)))) &&
-    series.some((s) => s.values.some((v) => v != null)) &&
-    (!chart.stack || chart.stack === 'none');
+    series.some((s) => s.values.some((v) => v != null));
   const width = f
     ? idx.grid.columns.slice(p.c, p.c + f.columns).reduce((sum, c) => sum + c.widthMm, 0) + 'mm'
     : '100%';
@@ -96,7 +95,7 @@ export function ChartAnchor({
       </div>
       <div className="min-h-0 flex-1">
         {drawable ? (
-          <Plot labels={labels} series={series} shape="cartesian" legend />
+          <GridPlot chart={chart} labels={labels} series={series} />
         ) : (
           <div className="flex h-full flex-wrap items-center justify-center gap-2 text-slate-500">
             {chart.series.map((s, i) => (

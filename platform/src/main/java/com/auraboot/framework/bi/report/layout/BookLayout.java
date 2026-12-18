@@ -37,7 +37,8 @@ public final class BookLayout {
                 p.repeat(),
                 p.digest(),
                 pages,
-                p.imprint());
+                p.imprint(),
+                null);
     }
 
     public static Plan paper(Plan plan, Page page) {
@@ -64,11 +65,12 @@ public final class BookLayout {
         return true;
     }
 
-    static Plan render(JsonNode doc, List<Cell> values, String digest, Options options) {
+    static Plan render(
+            JsonNode doc, List<Cell> values, String digest, Options options, GridArtwork art) {
         var pages = new ArrayList<Page>();
         var occupied = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         var sheets = WorkbookGrid.ordered(doc);
-        var art = new GridArtwork(doc, values);
+
         for (var tab : sheets) occupied.add(tab.at("/layout/sheet/name").asText());
         // Excel must not recalculate a reduced range from a different set of visible cells.
         boolean straightTracks =

@@ -15,6 +15,12 @@ public final class ReportFormula {
 
         List<BigDecimal> resolve(JsonNode selection);
 
+        // A direct cell alias can carry a text category across sheets. Numeric
+        // operations and reductions still use the numeric projection.
+        default List<?> directValues(JsonNode selection) {
+            return resolve(selection);
+        }
+
         default Lookup.Table table(JsonNode selection) {
             throw new IllegalArgumentException("GRID_REQUIRED");
         }
@@ -245,7 +251,8 @@ public final class ReportFormula {
                             : new Node(
                                     false,
                                     s -> {
-                                        var values = s.resolve(expr);
+                                        var values =
+                                                depth == 0 ? s.directValues(expr) : s.resolve(expr);
                                         check(values.size() <= 1, "MULTIPLE_CELL_VALUES");
                                         return values.isEmpty() ? null : values.getFirst();
                                     });

@@ -33,6 +33,10 @@ export function GridChartEditor({ p, idx, run }: Props) {
   );
   const patch = (v: Partial<GridChart>) => set({ ...draft, ...v });
   const f = draft.floating;
+  const decimal = /^-?(0|[1-9][0-9]*)([.][0-9]+)?$/;
+  const invalidLimit = [draft.threshold, draft.rightThreshold].some(
+    (v) => v != null && !decimal.test(v),
+  );
   function select(
     name: string,
     value: string | undefined,
@@ -103,15 +107,28 @@ export function GridChartEditor({ p, idx, run }: Props) {
                 <option value="percent">100%</option>
               </select>
             </label>
-            <label>
-              {t('预警线', 'Threshold')}
-              <input
-                type="number"
-                className={inputClass}
-                value={draft.threshold ?? ''}
-                onChange={(e) => patch({ threshold: e.target.value || undefined })}
-              />
-            </label>
+            {(['threshold', 'rightThreshold'] as const).map((key, i) => (
+              <label key={key} className="flex items-center gap-1">
+                <span className={i ? 'text-purple-700' : 'text-rose-700'}>
+                  {i ? t('右轴预警线', 'Right threshold') : t('左轴预警线', 'Left threshold')}
+                </span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className={inputClass + ' w-24'}
+                  maxLength={48}
+                  aria-invalid={!!draft[key] && !decimal.test(draft[key])}
+                  placeholder={t('不显示', 'Off')}
+                  value={draft[key] ?? ''}
+                  onChange={(e) => patch({ [key]: e.target.value || undefined })}
+                />
+              </label>
+            ))}
+            {invalidLimit && (
+              <span role="alert" className="text-rose-700">
+                {t('请输入整数或小数，例如 -12.5', 'Enter a decimal such as -12.5')}
+              </span>
+            )}
             <label>
               <input
                 type="checkbox"
@@ -233,7 +250,11 @@ export function GridChartEditor({ p, idx, run }: Props) {
               type="button"
               data-testid="apply-grid-chart"
               className={buttonClass}
-              disabled={!draft.category || draft.series.some((s) => !s.label.trim() || !s.source)}
+              disabled={
+                invalidLimit ||
+                !draft.category ||
+                draft.series.some((s) => !s.label.trim() || !s.source)
+              }
               onClick={() => run((d) => mountChart(d.layout, p, draft))}
             >
               {t('应用图表', 'Apply chart')}

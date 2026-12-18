@@ -132,7 +132,28 @@ public final class PaperLayout {
             int repeat,
             String digest,
             List<Page> pages,
-            Imprint imprint) {}
+            Imprint imprint,
+            @com.fasterxml.jackson.annotation.JsonInclude(
+                            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                    ChartPreview.Stats chartPreview) {
+        Plan withStats(ChartPreview.Stats stats) {
+            return new Plan(
+                    width,
+                    height,
+                    left,
+                    right,
+                    top,
+                    bottom,
+                    headerHeight,
+                    footerHeight,
+                    scale,
+                    repeat,
+                    digest,
+                    pages,
+                    imprint,
+                    stats);
+        }
+    }
 
     @Schema(name = "PaperLayoutOptions")
     public record Options(int version, double sliceMm, int repeatColumns, String contribution) {}
@@ -167,6 +188,15 @@ public final class PaperLayout {
     }
 
     public static Plan render(JsonNode doc, List<Cell> instances, String digest, Options options) {
+        return render(doc, instances, digest, options, null);
+    }
+
+    public static Plan render(
+            JsonNode doc,
+            List<Cell> instances,
+            String digest,
+            Options options,
+            ChartPreview preview) {
         if (!doc.at("/layout/materialized").asBoolean()
                 && instances.stream().anyMatch(v -> v.id().contains("#"))) {
             doc = com.auraboot.framework.bi.report.dataset.SpillGrid.materialize(doc, instances);
@@ -197,9 +227,12 @@ public final class PaperLayout {
                         && setting.sliceMm >= 0
                         && Double.isFinite(setting.sliceMm),
                 "PAGE_POLICY");
-        if (doc.at("/layout").has("sheet"))
-            return BookLayout.render(doc, instances, digest, setting);
-        return sheet(doc, instances, setting, digest, new GridArtwork(doc, instances));
+        var art = new GridArtwork(doc, instances, preview);
+        var result =
+                doc.at("/layout").has("sheet")
+                        ? BookLayout.render(doc, instances, digest, setting, art)
+                        : sheet(doc, instances, setting, digest, art);
+        return preview == null ? result : result.withStats(preview.finish());
     }
 
     static Plan sheet(
@@ -555,6 +588,7 @@ public final class PaperLayout {
                 repeat,
                 digest,
                 pages,
-                Imprint.resolve(doc, width, height, pages, instances));
+                Imprint.resolve(doc, width, height, pages, instances),
+                null);
     }
 }

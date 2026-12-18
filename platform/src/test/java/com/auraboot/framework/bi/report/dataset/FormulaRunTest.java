@@ -80,4 +80,26 @@ class FormulaRunTest {
             assertFalse(denied.finish().resumed());
         }
     }
+
+    @Test
+    void directTextReferencesTrackGroupLabelsAcrossRuns() throws Exception {
+        JsonNode alias = mapper.readTree("{\"kind\":\"cell\",\"cell\":\"region\"}");
+        var formula = new ReportFormula(alias, alias);
+        String previous = null;
+        for (String region : List.of("East", "East", "North")) {
+            var run = new FormulaRun(store, owner, previous, null);
+            assertEquals(
+                    region,
+                    run.evaluateValue(
+                            "caption",
+                            List.of(),
+                            List.of(),
+                            "same",
+                            formula,
+                            ref -> new Lookup.Table(1, 1, List.of(region))));
+            var stats = run.finish();
+            assertEquals(previous != null && region.equals("East") ? 1 : 0, stats.reused());
+            previous = stats.run();
+        }
+    }
 }

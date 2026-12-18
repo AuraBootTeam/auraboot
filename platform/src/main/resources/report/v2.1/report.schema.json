@@ -4645,6 +4645,9 @@
         "threshold": {
           "$ref": "#/$defs/DecimalText"
         },
+        "rightThreshold": {
+          "$ref": "#/$defs/DecimalText"
+        },
         "stack": {
           "type": "string",
           "enum": [

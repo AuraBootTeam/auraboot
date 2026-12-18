@@ -160,7 +160,7 @@ public final class BlockLayout {
                             i == 1 || repeatMark ? overlay : null));
         }
         return new Plan(
-                width, height, left, right, top, bottom, header, footer, 1, 0, digest, output,
+                width, height, left, right, top, bottom, header, footer, 1, 0, digest, output, null,
                 null);
     }
 

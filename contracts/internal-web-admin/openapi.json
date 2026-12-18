@@ -21348,6 +21348,51 @@
         },
         "type": "object"
       },
+      "ChartPreviewInstance": {
+        "properties": {
+          "cell": {
+            "type": "string"
+          },
+          "column": {
+            "items": {},
+            "type": "array"
+          },
+          "reused": {
+            "type": "boolean"
+          },
+          "row": {
+            "items": {},
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ChartPreviewStats": {
+        "properties": {
+          "drawn": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "instances": {
+            "items": {
+              "$ref": "#/components/schemas/ChartPreviewInstance"
+            },
+            "type": "array"
+          },
+          "removed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reused": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "run": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ChatMessage": {
         "properties": {
           "content": {
@@ -31172,11 +31217,17 @@
             },
             "type": "array"
           },
+          "labels": {
+            "type": "boolean"
+          },
           "layer": {
             "format": "int32",
             "type": "integer"
           },
           "png": {
+            "type": "string"
+          },
+          "rightThreshold": {
             "type": "string"
           },
           "rows": {
@@ -31199,6 +31250,9 @@
             "type": "array"
           },
           "stack": {
+            "type": "string"
+          },
+          "threshold": {
             "type": "string"
           },
           "title": {
@@ -43132,6 +43186,9 @@
           "bottom": {
             "format": "double",
             "type": "number"
+          },
+          "chartPreview": {
+            "$ref": "#/components/schemas/ChartPreviewStats"
           },
           "digest": {
             "type": "string"
