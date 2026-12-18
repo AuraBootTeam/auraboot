@@ -684,26 +684,43 @@ if (process.env.REPORT_MULTITENANT_TEST === '1')
       const { runId, state } = (await run.json()).data;
       expect(state).toBe('SUCCEEDED');
       const path = '/api/report-runs/' + runId;
-      const job = await request.post(path + '/exports?format=pdf', { headers: headers() });
-      expect(job.ok()).toBeTruthy();
-      const { jobId } = (await job.json()).data;
-      const status = '/api/report-jobs/' + jobId;
-      await expect
-        .poll(async () => (await (await request.get(status)).json()).data.state, { timeout: 25000 })
-        .toBe('SUCCEEDED');
-      for (const route of [
-        status,
-        path + '/pages/1',
-        path + '/print',
-        '/api/report-artifacts/' + jobId + '/content',
-      ]) {
+      const readOwn = async (route: string) => {
         const own = await request.get(route);
         expect(own.status()).toBe(200);
-        if (route.endsWith('/print') || route.endsWith('/content'))
-          expect((await own.body()).subarray(0, 5).toString()).toBe('%PDF-');
         const denied = await other.get(route);
         expect(denied.status()).toBe(404);
         expect((await denied.json()).data).toBeFalsy();
+        return own;
+      };
+      await readOwn(path + '/pages/1');
+      expect((await (await readOwn(path + '/print')).body()).subarray(0, 5).toString()).toBe(
+        '%PDF-',
+      );
+      for (const format of ['pdf', 'xlsx']) {
+        const url = path + '/exports?format=' + format;
+        const foreign = await other.post(url, { headers: headers() });
+        expect(foreign.status()).toBe(404);
+        expect((await foreign.json()).data).toBeFalsy();
+        const job = await request.post(url, { headers: headers() });
+        expect(job.ok()).toBeTruthy();
+        const { jobId } = (await job.json()).data;
+        const status = '/api/report-jobs/' + jobId;
+        await expect
+          .poll(async () => (await (await request.get(status)).json()).data.state, {
+            timeout: 25000,
+          })
+          .toBe('SUCCEEDED');
+        await readOwn(status);
+        const bytes = await (await readOwn('/api/report-artifacts/' + jobId + '/content')).body();
+        if (format === 'pdf') expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+        else {
+          const XLSX = await import('xlsx');
+          const book = XLSX.read(bytes, { type: 'buffer' });
+          const values = book.SheetNames.flatMap((n) =>
+            Object.values(book.Sheets[n]).map((c) => c.v),
+          );
+          expect(values).toEqual(expect.arrayContaining(['S01', 325]));
+        }
       }
       expect((await (await other.get('/api/report-library?pid=' + pid)).json()).data).toEqual([]);
       expect((await (await other.get('/api/report-runs?pid=' + pid)).json()).data).toEqual([]);
