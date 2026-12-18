@@ -182,7 +182,6 @@ export const SubTableViewer: React.FC<SubTableViewerProps> = ({
     toolbarBlock,
     hasActions,
     isSortable,
-    totalCols,
     extraColCount,
     emptyStateTitle,
     emptyStateDescription,
@@ -197,7 +196,6 @@ export const SubTableViewer: React.FC<SubTableViewerProps> = ({
     parentRecordPid,
     isEditable,
     canInlineEdit,
-    effectiveColumns,
     locale,
     t,
     rows,
@@ -264,7 +262,6 @@ export const SubTableViewer: React.FC<SubTableViewerProps> = ({
     addErrors,
     handleAddRow,
     saving,
-    totalCols,
     rows,
   });
 };

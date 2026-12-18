@@ -62,7 +62,6 @@ type RenderSubTableViewArgs = Pick<
     | 'dndItems'
     | 'handleDragEnd'
     | 'toggleExpand'
-    | 'totalCols'
   > &
   Pick<
     ReturnType<typeof useSubTableColumns>,
@@ -147,7 +146,6 @@ export function renderSubTableView({
   addErrors,
   handleAddRow,
   saving,
-  totalCols,
   rows,
 }: RenderSubTableViewArgs) {
   if (loading || columnMetaLoading) {
@@ -720,28 +718,6 @@ export function renderSubTableView({
                 </td>
               </tr>
             )}
-            {addErrors._form && (
-              <tr>
-                <td
-                  colSpan={totalCols}
-                  className="text-status-red px-4 py-2 text-sm"
-                  data-testid="subtable-form-error"
-                >
-                  {addErrors._form}
-                </td>
-              </tr>
-            )}
-            {editErrors._form && (
-              <tr>
-                <td
-                  colSpan={totalCols}
-                  className="text-status-red px-4 py-2 text-sm"
-                  data-testid="subtable-edit-form-error"
-                >
-                  {editErrors._form}
-                </td>
-              </tr>
-            )}
           </tbody>
 
           {/* Summary row — reactive during inline editing */}
@@ -762,6 +738,20 @@ export function renderSubTableView({
             />
           )}
         </table>
+      )}
+
+      {/* Keep feedback in the visible part of wide tables after a row action scrolls right. */}
+      {addErrors._form && (
+        <div role="alert" data-testid="subtable-form-error"
+          className="text-status-red sticky left-0 w-full px-4 py-2 text-sm break-words">
+          {addErrors._form}
+        </div>
+      )}
+      {editErrors._form && (
+        <div role="alert" data-testid="subtable-edit-form-error"
+          className="text-status-red sticky left-0 w-full px-4 py-2 text-sm break-words">
+          {editErrors._form}
+        </div>
       )}
 
       {/* Add Line button */}
