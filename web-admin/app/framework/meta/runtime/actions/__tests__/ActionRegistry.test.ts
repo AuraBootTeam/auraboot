@@ -2232,6 +2232,27 @@ describe('ActionRegistry governed command choices', () => {
   const field = { field: 'connectionPid', type: 'select', required: true,
     dataSource: { type: 'command', commandCode: 'example:connection_options' } };
   const items = [{ value: 'connection-a', label: 'Sandbox' }];
+  it('applies loaded options to the select in each repeatable row', async () => {
+    const descriptors = [
+      { field: 'connectionPid', type: 'select' },
+      { field: 'quantity', type: 'text' },
+    ];
+    const fetchResult = vi.fn().mockResolvedValue({ code: '0', data: {
+      phaseReached: 'completed', data: { items, total: 1 },
+    } });
+    const dialog = vi.fn((event: Event) => (event as CustomEvent).detail.onCancel());
+    window.addEventListener('dialog:form', dialog);
+    try {
+      await expect(promptInputForm([{
+        ...field, field: 'connections', type: 'record-list',
+        props: { optionsField: 'connectionPid', fields: descriptors },
+      }], 'Choose', fetchResult)).rejects.toBeInstanceOf(ActionCancelledError);
+      expect((dialog.mock.calls[0][0] as CustomEvent).detail.fields[0].props.fields).toEqual([
+        { ...descriptors[0], options: items }, descriptors[1],
+      ]);
+      expect(descriptors[0]).not.toHaveProperty('options');
+    } finally { window.removeEventListener('dialog:form', dialog); }
+  });
   it('binds static choice parameters to the selected record before loading options', async () => {
     const fetchResult = vi.fn().mockResolvedValue({ code: '0', data: {
       phaseReached: 'completed', data: { items, total: 1 },

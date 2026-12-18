@@ -1102,6 +1102,9 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
                     .changes(changes)
                     .snapshotAfter(createdRecord)
                     .build());
+        } catch (org.springframework.dao.CannotSerializeTransactionException conflict) {
+            // PostgreSQL has aborted the enclosing transaction. Propagate the original conflict.
+            throw conflict;
         } catch (Exception e) {
             log.error("Failed to record change log for create: model={}, id={}: {}",
                     logSafe(modelCode), logSafe(recordIdValue), logSafe(e.getMessage()), e);

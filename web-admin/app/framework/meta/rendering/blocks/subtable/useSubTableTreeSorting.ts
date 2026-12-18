@@ -14,7 +14,7 @@ type UseSubTableTreeSortingArgs = Pick<
   ResolvedSubTableViewerProps,
   'config' | 'parentRecordData' | 'parentRecordPid' | 'isEditable' | 'locale' | 't' | 'token'
 > &
-  Pick<ReturnType<typeof useSubTableColumns>, 'canInlineEdit' | 'effectiveColumns'> &
+  Pick<ReturnType<typeof useSubTableColumns>, 'canInlineEdit'> &
   Pick<ReturnType<typeof useSubTableState>, 'rows' | 'setRows'> &
   Pick<ReturnType<typeof useSubTableData>, 'reloadRows'>;
 
@@ -24,7 +24,6 @@ export function useSubTableTreeSorting({
   parentRecordPid,
   isEditable,
   canInlineEdit,
-  effectiveColumns,
   locale,
   t,
   rows,
@@ -55,7 +54,6 @@ export function useSubTableTreeSorting({
     (isEditable && (config.commands?.create || config.commands?.delete || canInlineEdit));
   const isSortable = config.sortable && isEditable;
   const sortField = config.sortField || 'sort_order';
-  const totalCols = effectiveColumns.length + (hasActions ? 1 : 0) + (isSortable ? 1 : 0);
   const extraColCount = (hasActions ? 1 : 0) + (isSortable ? 1 : 0);
   const emptyStateTitle = config.emptyState?.title
     ? getLocalizedText(config.emptyState.title, locale, t)
@@ -138,7 +136,6 @@ export function useSubTableTreeSorting({
     toolbarBlock,
     hasActions,
     isSortable,
-    totalCols,
     extraColCount,
     emptyStateTitle,
     emptyStateDescription,

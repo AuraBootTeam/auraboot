@@ -1,7 +1,11 @@
 package com.auraboot.framework.meta.mapper;
 
 import com.auraboot.framework.meta.entity.OutboxEvent;
+import com.auraboot.framework.plugin.extension.integration.ReliableIntegrationAccessor.ProductionReturnReceipt;
+import com.auraboot.framework.plugin.extension.integration.ReliableIntegrationAccessor.PurchaseReceiptHandoff;
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
+import org.apache.ibatis.annotations.Arg;
+import org.apache.ibatis.annotations.ConstructorArgs;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -23,6 +27,82 @@ import java.util.Map;
 @Mapper
 @InterceptorIgnore(tenantLine = "true")
 public interface OutboxEventMapper {
+
+    @Select("""
+            SELECT o.status AS transport_state, r.applied_at,
+                   CASE WHEN r.applied_at IS NOT NULL THEN (o.payload->'lines')::text END AS applied_lines
+            FROM ab_outbox o
+            LEFT JOIN ab_integration_receipt r
+              ON r.tenant_id = o.tenant_id AND r.event_id = o.event_id
+              AND r.consumer_code = 'manufacturing.material-return-receipt.v1' AND r.status = 'applied'
+            WHERE o.tenant_id = #{tenantId} AND o.event_id = #{eventId}
+              AND o.event_type = 'inventory.production_material.returned.v1'
+              AND o.event_source = 'inventory' AND o.event_sequence = #{version}
+              AND o.subject = CONCAT('inv_material_return/', #{returnId})
+              AND o.payload->>'warehouseId' = #{warehouseId}
+            """)
+    @ConstructorArgs({
+            @Arg(column = "transport_state", javaType = String.class),
+            @Arg(column = "applied_at", javaType = Instant.class),
+            @Arg(column = "applied_lines", javaType = String.class)
+    })
+    ProductionReturnReceipt readProductionReturnReceipt(@Param("tenantId") long tenantId,
+            @Param("returnId") String returnId, @Param("warehouseId") String warehouseId,
+            @Param("eventId") String eventId, @Param("version") int version);
+
+    @Select("""
+            <script>
+            WITH origin AS (
+                SELECT o.tenant_id, o.event_id, o.status
+                FROM ab_outbox o
+                WHERE o.tenant_id = #{tenantId} AND o.event_id = #{eventId}
+                  AND o.event_type = 'inventory.receipt.confirmed.v1' AND o.event_source = 'inventory'
+                  AND o.event_sequence = #{version} AND o.subject = CONCAT('inv_inbound/', #{receiptId})
+                  AND o.payload->>'sourceType' = 'procurement.purchase_receipt'
+                  AND o.payload->>'warehouseId' = #{warehouseId}
+            )
+            SELECT o.status AS receipt_transport_state, p.applied_at AS procurement_applied_at,
+                   i.applied_at AS inspection_intake_applied_at,
+                   q.payload->>'inventoryReceiptLinePid' AS line_id, q.payload->>'inspectionPid' AS inspection_id,
+                   q.status AS feedback_transport_state, w.applied_at AS inventory_applied_at
+            FROM origin o
+            LEFT JOIN ab_integration_receipt p ON p.tenant_id = o.tenant_id AND p.event_id = o.event_id
+              AND p.consumer_code = 'procurement.confirmed-receipt-counter.v1' AND p.status = 'applied'
+            LEFT JOIN ab_integration_receipt i ON i.tenant_id = o.tenant_id AND i.event_id = o.event_id
+              AND i.consumer_code = 'quality.incoming-receipt-inspection.v1' AND i.status = 'applied'
+            LEFT JOIN ab_outbox q ON q.tenant_id = o.tenant_id AND q.causation_id = o.event_id
+              AND q.event_type = 'quality.incoming-inspection.completed.v1' AND q.event_source = 'quality'
+              AND q.event_sequence = 1
+              <choose>
+                <when test="!feedbackEventIds.isEmpty()">
+                  AND q.event_id IN
+                  <foreach collection="feedbackEventIds" item="feedbackId" open="(" separator="," close=")">
+                    #{feedbackId}
+                  </foreach>
+                </when>
+                <otherwise>AND FALSE</otherwise>
+              </choose>
+              AND q.subject = CONCAT('qc_iqc_order/', q.payload->>'inspectionPid')
+              AND q.payload->>'inventoryReceiptEventId' = o.event_id
+              AND q.payload->>'inventoryReceiptPid' = #{receiptId}
+              AND q.payload->>'inventoryReceiptVersion' = CAST(#{version} AS text)
+            LEFT JOIN ab_integration_receipt w ON w.tenant_id = q.tenant_id AND w.event_id = q.event_id
+              AND w.consumer_code = 'inventory.incoming-inspection-result.v1' AND w.status = 'applied'
+            </script>
+            """)
+    @ConstructorArgs({
+            @Arg(column = "receipt_transport_state", javaType = String.class),
+            @Arg(column = "procurement_applied_at", javaType = Instant.class),
+            @Arg(column = "inspection_intake_applied_at", javaType = Instant.class),
+            @Arg(column = "line_id", javaType = String.class),
+            @Arg(column = "inspection_id", javaType = String.class),
+            @Arg(column = "feedback_transport_state", javaType = String.class),
+            @Arg(column = "inventory_applied_at", javaType = Instant.class)
+    })
+    List<PurchaseReceiptHandoff> readPurchaseReceiptHandoff(@Param("tenantId") long tenantId,
+            @Param("receiptId") String receiptId, @Param("warehouseId") String warehouseId,
+            @Param("eventId") String eventId, @Param("version") int version,
+            @Param("feedbackEventIds") List<String> feedbackEventIds);
 
     /** External document numbers belong to one installation; local domain publishers retain aggregate-wide ordering. */
     String ORDERING_NAMESPACE_MATCH =
