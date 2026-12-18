@@ -49,12 +49,20 @@ type Props = {
   busy: boolean;
   onDraft: (editing: boolean) => void;
   onEdit: (d: CellGridReport) => void;
-  focusId: string;
+  focusRequest: { id: string; focus: boolean };
   code: string;
 };
 const origin = { r: 0, c: 0 };
 
-export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId, code }: Props) {
+export function GridEditor({
+  stored,
+  doc: source,
+  busy,
+  onDraft,
+  onEdit,
+  focusRequest,
+  code,
+}: Props) {
   const t = useLabel();
   const [position, setPosition] = useState<number>();
   const doc = useMemo(() => view(source, position), [source, position]);
@@ -299,8 +307,17 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
     };
   }, []);
   useEffect(() => {
-    if (focusId && grid.cells.some((c) => c.id === focusId)) single(selection(idx.point(focusId)));
-  }, [focusId, idx, grid]);
+    const { id, focus } = focusRequest;
+    if (!id || !grid.cells.some((c) => c.id === id)) return;
+    const point = idx.point(id);
+    single(selection(point));
+    if (focus) {
+      const frame = requestAnimationFrame(() =>
+        table.current?.querySelector<HTMLElement>('[data-slot="' + address(point) + '"]')?.focus(),
+      );
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [focusRequest, idx, grid]);
   const errors: Record<string, string> = {
     SHEET_NAME: t(
       '工作表名称无效或重复，最多 31 个字符',

@@ -2974,3 +2974,220 @@ test('PP08 require approval for large amounts in the East or flagged urgent', as
   const rejected = await page.request.post(req.url(), { data });
   expect(JSON.stringify(await rejected.json())).toContain('PARAMETER_REQUIRED');
 });
+
+async function setupByKeyboard(page: Page, code: string, block: boolean) {
+  const press = (key: string) => page.keyboard.press(key);
+  // Observe focus only. Every move must work with the actual page tab order.
+  async function tabTo(target: import('@playwright/test').Locator) {
+    await expect(target).toBeEnabled({ timeout: 30000 });
+    for (let i = 0; i < 120; i++) {
+      if (await target.evaluate((el) => el === document.activeElement)) return;
+      await press('Tab');
+    }
+    await expect(target).toBeFocused();
+  }
+  async function pick(label: RegExp, value: string) {
+    const control = page.getByLabel(label);
+    await tabTo(control);
+    const option = control.locator('option[value="' + value + '"]');
+    await expect(option).toHaveCount(1);
+    // Chromium on macOS opens a system popup for arrow keys. Send the visible
+    // option name through native type-ahead, including non-Latin key events.
+    const optionName = await option.innerText();
+    const input = await page.context().newCDPSession(page);
+    try {
+      for (const key of optionName) {
+        await input.send('Input.dispatchKeyEvent', {
+          type: 'keyDown',
+          key,
+          text: key,
+          unmodifiedText: key,
+        });
+        await input.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+      }
+    } finally {
+      await input.detach();
+    }
+    await expect(control).toHaveValue(value);
+  }
+  await page.goto('/report-designer');
+  await tabTo(action(page, /导入报表模板|Import report template/));
+  await press('Enter');
+  await tabTo(page.getByLabel(/报表编码|Report code/));
+  await page.keyboard.insertText(code);
+  await tabTo(
+    action(page, block ? /新建区块报表|New block report/ : /新建空白表格|New blank grid/),
+  );
+  await press('Enter');
+  await tabTo(page.getByLabel(/报表标题|Report title/));
+  await page.keyboard.insertText('区域销售核算');
+  await pick(/业务模型|Business model/, 'e2et_order');
+  const fields = page.locator(
+    'input[type=checkbox]:is([value="e2et_order_title"],[value="e2et_order_remark"],[value="e2et_order_amount"])',
+  );
+  await expect(fields).toHaveCount(3);
+  for (const field of await fields.all()) {
+    await tabTo(field);
+    await press('Space');
+    await expect(field).toBeChecked();
+    if ((await field.inputValue()) === 'e2et_order_remark') {
+      const key = field.locator('../..').getByRole('checkbox').last();
+      await tabTo(key);
+      await press('Space');
+      await expect(key).toBeChecked();
+    }
+  }
+  await pick(/筛选字段|Filter field/, 'e2et_order_title');
+  await tabTo(page.getByLabel(/等于|Equals/));
+  await page.keyboard.insertText(code);
+  await tabTo(action(page, /开始设计|Start designing/));
+  await press('Enter');
+}
+
+for (const block of [false, true]) {
+  test(`WS03 keyboard workbench from blank ${block ? 'Block' : 'CellGrid'} canvas to publication`, async ({
+    page,
+    request,
+  }) => {
+    await setupByKeyboard(page, await seedModel(request), block);
+    const bar = page.getByTestId('report-workbench');
+    const canvas = bar.getByRole('button', { name: /设计画布|Design canvas/ });
+    const press = (key: string) => page.keyboard.press(key);
+    const home = async () => {
+      await press('Alt+F10');
+      await expect(canvas).toBeFocused();
+    };
+    await expect(bar).toBeVisible();
+    await home();
+    await press('ArrowRight');
+    await press('ArrowRight');
+    await press('Enter');
+    await expect(page.getByTestId('data-model').locator('summary').first()).toBeFocused();
+    await home();
+    await press('ArrowLeft');
+    await expect(bar.getByRole('button', { name: /专注模式|Focus mode/ })).toBeFocused();
+    await press('Enter');
+    await press('Home');
+    await press('ArrowRight');
+    await press('Enter');
+    await expect(bar.getByRole('searchbox')).toBeFocused();
+    await press('Escape');
+    await expect(bar.locator('summary').first()).toBeFocused();
+    await expect(page.locator('main[data-focus=true]')).toBeVisible();
+    await press('Escape');
+    await expect(page.locator('main[data-focus=true]')).toHaveCount(0);
+    await home();
+    for (let i = 0; i < 3; i++) await press('ArrowRight');
+    await press('Enter');
+    if (block) {
+      await expect(page.getByTestId('block-library').getByRole('button').first()).toBeFocused();
+      await press('Enter');
+      await home();
+      await press('F6');
+      await expect(page.locator('button[id^="block-source-"][aria-pressed="true"]')).toBeFocused();
+    } else {
+      await expect(page.locator('[data-report-tool="templates"]')).toBeFocused();
+      await home();
+      await press('F6');
+      await expect(slot(page, 'A1')).toBeFocused();
+      await press('ArrowRight');
+      await press('ArrowDown');
+      await expect(slot(page, 'B2')).toBeFocused();
+      await press('F2');
+      await page.keyboard.insertText('键盘验收');
+      await press('Enter');
+      await expect(slot(page, 'B2')).toHaveText('键盘验收');
+      for (let n = 0; n < 2; n++) {
+        await home();
+        await press('ArrowRight');
+        await press('Enter');
+        await expect(bar.getByRole('searchbox')).toBeFocused();
+        await page.keyboard.insertText('键盘验收');
+        await press('ArrowDown');
+        await expect(bar.getByRole('button', { name: /B2.*键盘验收/ })).toBeFocused();
+        await press('Enter');
+        await expect(slot(page, 'B2')).toBeFocused();
+        if (!n) {
+          await press('ArrowRight');
+          await expect(slot(page, 'C2')).toBeFocused();
+        }
+      }
+    }
+    await press('F6');
+    await expect(page.getByTestId('report-properties').locator(':focus')).toHaveCount(1);
+    await press('Shift+F6');
+    await expect(
+      block ? page.locator('button[id^="block-source-"][aria-pressed="true"]') : slot(page, 'B2'),
+    ).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath('WS03.png') });
+    await press('Control+Enter');
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await press('Control+s');
+    await page.waitForURL(/report-designer\/[^/]+$/);
+    const publication = page.getByTestId('publication');
+    await expect(publication).toBeVisible();
+    await home();
+    await press('End');
+    await press('ArrowLeft');
+    await press('ArrowLeft');
+    await expect(
+      bar.getByRole('button', { name: /发布与授权|Publication and access/ }),
+    ).toBeFocused();
+    await press('Enter');
+    await expect(publication.locator(':scope > summary')).toBeFocused();
+    const reader = publication.getByLabel(/可读角色编码|Reader role code/);
+    await expect(reader).toBeEnabled();
+    await press('Tab');
+    await expect(reader).toBeFocused();
+    await page.keyboard.insertText('*');
+    await press('Tab');
+    await expect(
+      publication.getByRole('button', { name: /发布当前版本|Publish revision/ }),
+    ).toBeFocused();
+    await press('Enter');
+    await expect(publication.getByRole('link', { name: /打开阅读器|Open reader/ })).toBeVisible();
+  });
+}
+
+test('WS04 keyboard pages past one hundred cells and filters the outline in narrow focus mode', async ({
+  page,
+  context,
+}) => {
+  await modelGrid(page, 'grid' + randomUUID().replaceAll('-', '').slice(0, 12));
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const matrix = Array.from({ length: 11 }, (_, r) =>
+    Array.from({ length: 10 }, (_, c) => '明细' + (10 * r + c + 1)).join('\t'),
+  ).join('\n');
+  await page.evaluate((text) => navigator.clipboard.writeText(text), matrix);
+  const bar = page.getByTestId('report-workbench');
+  const press = (key: string) => page.keyboard.press(key);
+  await slot(page, 'A1').click();
+  await press('ControlOrMeta+v');
+  await expect(slot(page, 'J11')).toHaveText('明细110');
+  await bar.getByRole('button', { name: /专注模式|Focus mode/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await press('Alt+F10');
+  await press('ArrowRight');
+  await press('Enter');
+  const search = bar.getByRole('searchbox');
+  await expect(search).toBeFocused();
+  const items = bar.locator('[data-outline-item]');
+  await expect(items).toHaveCount(100);
+  await press('ArrowUp');
+  await expect(bar.getByRole('button', { name: /下一页|Next/ })).toBeFocused();
+  await press('Enter');
+  await expect(items).toHaveCount(10);
+  await expect(items.first()).toBeFocused();
+  await expect(items.first()).toContainText('A11');
+  await press('ArrowUp');
+  await expect(search).toBeFocused();
+  await page.keyboard.insertText('明细110');
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText('J11');
+  await expect(items.first()).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('WS04.png') });
+  await press('Enter');
+  await expect(slot(page, 'J11')).toBeFocused();
+  await expect(slot(page, 'J11')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('report-properties')).toContainText('J11');
+});

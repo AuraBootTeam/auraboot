@@ -19,7 +19,7 @@ type Preview = {
   steps: number;
   edges: number;
   stages: number;
-  digest: string;
+  location?: string;
   sourceId?: string;
   diagnostic?: { code: string; pointer: string };
 };
@@ -95,7 +95,11 @@ export function ContractPanel({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState('');
+  const [selection, choose] = useState({ id: '', focus: false });
+  const selected = selection.id;
+  function setSelected(id: string) {
+    choose({ id, focus: false });
+  }
   const [revision, setRevision] = useState(initial.version);
   const [saved, setSaved] = useState(Boolean(initial.pid));
   const [generation, remount] = useState(0);
@@ -133,7 +137,38 @@ export function ContractPanel({
     () => (layout?.kind === 'cellGrid' ? new Coordinates(layout) : undefined),
     [layout],
   );
-  const source = items.find((i) => i.id === selected);
+  function location(candidate: ReportDocument, id?: string) {
+    if (!id) return;
+    const layout = candidate.layout;
+    if (layout?.kind === 'cellGrid') {
+      try {
+        const index = new Coordinates(layout);
+        if (index.owners.has(id)) return index.label(id);
+      } catch {
+        // An invalid imported grid can have duplicate or missing axes.
+        return;
+      }
+    } else if (layout?.kind === 'block' && Array.isArray(layout.blocks)) {
+      const at = layout.blocks.findIndex((b) => b?.id === id);
+      if (at >= 0) return text({ zh: '区块', en: 'Block' }) + ' ' + (at + 1);
+    }
+  }
+  function locate(id: string) {
+    choose({ id, focus: true });
+    if (layout?.kind === 'block') {
+      const target = document.getElementById('block-source-' + id);
+      target?.click();
+      target?.focus();
+    }
+  }
+  const canLocate =
+    plan?.sourceId &&
+    plan.location &&
+    doc &&
+    items.some((i) => i.id === plan.sourceId) &&
+    location(doc, plan.sourceId) === plan.location;
+  const repairLabel = (id: string) =>
+    (fix && location(fix.updated, id)) ?? text({ zh: '无效引用', en: 'Invalid reference' });
 
   async function compile(file?: File) {
     remember(undefined);
@@ -158,8 +193,10 @@ export function ContractPanel({
         setSaved(false);
       }
       duration(Math.round(performance.now() - started));
-      setPlan(result);
-      if (result.sourceId) setSelected(result.sourceId);
+      const label = result.diagnostic ? location(candidate, result.sourceId) : undefined;
+      setPlan({ ...result, location: label });
+      if (result.sourceId && label && doc && location(doc, result.sourceId) === label)
+        setSelected(result.sourceId);
     } catch {
       setError(
         text({
@@ -210,9 +247,9 @@ export function ContractPanel({
   }
 
   useEffect(() => {
-    if (selected)
+    if (selected && !selection.focus && !plan?.diagnostic)
       document.getElementById('report-source-' + selected)?.scrollIntoView({ block: 'nearest' });
-  }, [selected, plan]);
+  }, [selected, selection.focus, plan]);
 
   return (
     <main
@@ -278,19 +315,7 @@ export function ContractPanel({
             disabled={busy || editing}
             wide={wide}
             toggle={() => full((v) => !v)}
-            select={(id) => {
-              setSelected(id);
-              requestAnimationFrame(() => {
-                const target =
-                  doc?.layout.kind === 'block'
-                    ? document.getElementById('block-source-' + id)
-                    : document.querySelector<HTMLElement>(
-                        '[data-testid="grid-editor"] [data-slot][tabindex="0"]',
-                      );
-                if (doc?.layout.kind === 'block') target?.click();
-                target?.scrollIntoView({ block: 'center' });
-              });
-            }}
+            select={locate}
             restore={(draft) => {
               if (!initial.pid) setCode(draft.code);
               lock(draft.version !== revision);
@@ -404,11 +429,11 @@ export function ContractPanel({
               })}
             </h3>
             <p>
-              {fix.id} ·{' '}
+              {repairLabel(fix.id)} ·{' '}
               {fix.side === 'left'
                 ? text({ zh: '左父格', en: 'Left parent' })
                 : text({ zh: '上父格', en: 'Top parent' })}{' '}
-              · <del>{fix.from}</del> → <ins>{fix.to}</ins>
+              · <del>{repairLabel(fix.from)}</del> → <ins>{repairLabel(fix.to)}</ins>
             </p>
             <button
               className="rounded border bg-white p-2"
@@ -469,18 +494,18 @@ export function ContractPanel({
                 en: 'Check template references.',
               },
             )}
-            <span>
-              {' '}
-              {plan.sourceId &&
-              cellLabels?.owners.has(plan.sourceId) &&
-              /^g[0-9a-f]{24,}$/i.test(plan.sourceId)
-                ? cellLabels.label(plan.sourceId)
-                : plan.sourceId}
-            </span>
-            <details>
-              <summary>{text({ zh: '诊断详情', en: 'Diagnostic details' })}</summary>
-              {plan.diagnostic.code} · {plan.diagnostic.pointer}
-            </details>
+            {canLocate ? (
+              <button
+                className={secondary + ' ml-2'}
+                type="button"
+                disabled={busy || editing}
+                onClick={() => locate(plan.sourceId!)}
+              >
+                {text({ zh: '定位到', en: 'Go to' })} {plan.location}
+              </button>
+            ) : (
+              plan.location && <span> · {plan.location}</span>
+            )}
           </div>
         )}
         {plan && !plan.diagnostic && (
@@ -491,7 +516,6 @@ export function ContractPanel({
             {text({ zh: '编译成功', en: 'Compiled' })} · {plan.steps}{' '}
             {text({ zh: '步骤', en: 'steps' })} · {plan.edges} {text({ zh: '依赖', en: 'edges' })} ·{' '}
             {plan.stages} {text({ zh: '阶段', en: 'stages' })} · {elapsed} ms
-            <p className="mt-2 font-mono text-xs break-all">{plan.digest}</p>
           </section>
         )}
         {manage && !doc && !busy && (
@@ -516,7 +540,7 @@ export function ContractPanel({
             busy={busy}
             onDraft={setEditing}
             onEdit={edit}
-            focusId={selected}
+            focusRequest={selection}
             code={code}
           />
         )}
@@ -529,11 +553,6 @@ export function ContractPanel({
               {layout.kind === 'cellGrid' ? 'CellGrid' : 'Block'} · {items.length}{' '}
               {saved && text({ zh: ' · 已保存', en: ' · Saved' })}
             </h2>
-            {source && 'row' in source && (
-              <p className="mb-3">
-                {layout.kind === 'cellGrid' ? new Coordinates(layout).label(source.id) : ''}
-              </p>
-            )}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {items.map((i, n) => (
                 <button
@@ -541,13 +560,11 @@ export function ContractPanel({
                   id={'report-source-' + i.id}
                   aria-pressed={selected === i.id}
                   className="truncate rounded-md border p-3 text-left aria-pressed:border-blue-600 aria-pressed:bg-blue-50"
-                  onClick={() => setSelected(i.id)}
+                  onClick={() => locate(i.id)}
                 >
-                  {/^(?:g[0-9a-f]{24,}|[0-9a-f]{32})$/i.test(i.id)
-                    ? layout.kind === 'cellGrid'
-                      ? cellLabels?.label(i.id)
-                      : text({ zh: '区块', en: 'Block' }) + ' ' + (n + 1)
-                    : i.id}
+                  {layout.kind === 'cellGrid'
+                    ? cellLabels?.label(i.id)
+                    : text({ zh: '区块', en: 'Block' }) + ' ' + (n + 1)}
                 </button>
               ))}
             </div>

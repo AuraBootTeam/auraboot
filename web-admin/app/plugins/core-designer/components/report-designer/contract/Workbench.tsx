@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
 import type { ReportDocument } from './report';
 import { useLabel, buttonClass } from './grid/GridSetup';
+import { cycleRegion, focusRegion, moveFocus, navigateBar } from './workbenchKeys';
 import { Coordinates } from './grid/coordinates';
 
 type Draft = { code: string; version?: number; doc: ReportDocument; updated: number };
@@ -122,17 +123,35 @@ export function Workbench({
   const t = useLabel(),
     [search, find] = useState('');
   const draft = recover.entry;
+  const bar = useRef<HTMLElement>(null);
+  const [page, go] = useState(0);
   function jump(target: string) {
-    const node = document.querySelector<HTMLElement>('[data-testid="' + target + '"]');
-    if (!node) return;
-    if (node instanceof HTMLDetailsElement) node.open = true;
-    node.tabIndex = -1;
-    node.focus({ preventScroll: true });
-    node.scrollIntoView({ block: 'center' });
+    const root = bar.current?.closest('main');
+    if (root) focusRegion(root, target);
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const keyboard = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
+      const nav = bar.current;
+      const root = nav?.closest('main');
+      if (e.defaultPrevented || e.isComposing || !nav || !root || !doc) return;
+      if (e.target instanceof Element && e.target.closest('dialog, [role="dialog"]')) return;
+      if (e.altKey && e.key === 'F10' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        focusRegion(root, 'report-workbench');
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === 'F6' && !disabled) {
+          e.preventDefault();
+          cycleRegion(nav, e.target, e.shiftKey);
+          return;
+        }
+        if (!e.shiftKey && navigateBar(nav, e)) {
+          e.preventDefault();
+          return;
+        }
+      }
+      if (e.altKey) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') e.preventDefault();
       if (disabled && e.key !== 'Escape') return;
       if (e.key === 'Escape' && wide) {
@@ -161,16 +180,18 @@ export function Workbench({
       )
         return;
       e.preventDefault();
-      document.querySelector<HTMLButtonElement>('[data-report-command="' + command + '"]')?.click();
+      root.querySelector<HTMLButtonElement>('[data-report-command="' + command + '"]')?.click();
     };
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
   }, [wide, toggle, disabled, doc]);
   const [expanded, expand] = useState(false);
   function tool(action: string) {
-    const el = document.querySelector<HTMLButtonElement>('[data-report-tool="' + action + '"]');
+    const el = bar.current
+      ?.closest('main')
+      ?.querySelector<HTMLButtonElement>('[data-report-tool="' + action + '"]');
     if (el?.getAttribute('aria-expanded') !== 'true') el?.click();
-    el?.scrollIntoView({ block: 'center' });
+    moveFocus(el);
   }
 
   const grid = doc?.layout.kind === 'cellGrid';
@@ -198,6 +219,11 @@ export function Workbench({
                 : t('数据', 'Data'))),
     }));
   };
+  const matches = expanded
+    ? outline().filter((x) => x.label.toLowerCase().includes(search.trim().toLowerCase()))
+    : [];
+  const lastPage = Math.max(0, Math.ceil(matches.length / 100) - 1);
+  const currentPage = Math.min(page, lastPage);
   return (
     <>
       {draft && (
@@ -232,8 +258,16 @@ export function Workbench({
       )}
       {doc && (
         <nav
+          ref={bar}
+          onBlur={(e) => {
+            const menu = e.target.closest('details');
+            if (menu?.open && e.relatedTarget instanceof Node && !menu.contains(e.relatedTarget))
+              menu.open = false;
+          }}
+          aria-label={t('报表工作台', 'Report workbench')}
+          aria-keyshortcuts="Alt+F10 F6 Shift+F6"
           data-testid="report-workbench"
-          className="flex flex-wrap items-center gap-2 rounded-xl border bg-white p-2 text-xs shadow-sm"
+          className="relative flex flex-wrap items-center gap-2 rounded-xl border bg-white p-2 text-xs shadow-sm"
         >
           <button
             className={buttonClass}
@@ -243,40 +277,74 @@ export function Workbench({
             {t('设计画布', 'Design canvas')}
           </button>
           <details
-            className="relative"
+            className="sm:relative"
             onToggle={(e) => {
               expand(e.currentTarget.open);
-              if (!e.currentTarget.open) find('');
+              if (e.currentTarget.open) moveFocus(e.currentTarget.querySelector('input'));
+              else {
+                find('');
+                go(0);
+              }
             }}
           >
             <summary className="cursor-pointer px-2 font-semibold">
               {t('报表结构', 'Report structure')}
             </summary>
-            <div className="absolute top-7 left-0 z-50 max-h-72 w-60 overflow-auto rounded-lg border bg-white p-2 shadow-lg">
+            <div className="absolute top-10 left-0 z-50 max-h-72 w-60 max-w-full overflow-auto rounded-lg border bg-white p-2 shadow-lg sm:top-7">
               <input
                 type="search"
                 className="w-full rounded border p-2"
                 aria-label={t('查找组件', 'Find component')}
                 value={search}
-                onChange={(e) => find(e.target.value)}
+                onChange={(e) => {
+                  find(e.target.value);
+                  go(0);
+                }}
               />
-              {expanded &&
-                outline()
-                  .filter((x) => x.label.toLowerCase().includes(search.toLowerCase()))
-                  .slice(0, 100)
-                  .map((x) => (
+              <div className="py-1 text-xs text-slate-600" role="status">
+                {matches.length} {t('项', 'items')}
+                {lastPage > 0 && (
+                  <>
+                    {' '}
+                    · {currentPage + 1} / {lastPage + 1}
+                  </>
+                )}
+              </div>
+              {matches.slice(currentPage * 100, (currentPage + 1) * 100).map((x) => (
+                <button
+                  type="button"
+                  key={x.id}
+                  data-outline-item=""
+                  className="block w-full truncate p-2 text-left hover:bg-blue-50"
+                  onClick={(e) => {
+                    select(x.id);
+                    e.currentTarget.closest('details')!.open = false;
+                  }}
+                >
+                  {x.label}
+                </button>
+              ))}
+              {lastPage > 0 && (
+                <div className="flex justify-between">
+                  {[-1, 1].map((step) => (
                     <button
+                      key={step}
                       type="button"
-                      key={x.id}
-                      className="block w-full truncate p-2 text-left hover:bg-blue-50"
-                      onClick={(e) => {
-                        select(x.id);
-                        e.currentTarget.closest('details')!.open = false;
+                      className={buttonClass}
+                      disabled={step < 0 ? !currentPage : currentPage === lastPage}
+                      onClick={(event) => {
+                        go(currentPage + step);
+                        const menu = event.currentTarget.closest('details');
+                        requestAnimationFrame(() =>
+                          moveFocus(menu?.querySelector<HTMLElement>('[data-outline-item]')),
+                        );
                       }}
                     >
-                      {x.label}
+                      {step < 0 ? t('上一页', 'Previous') : t('下一页', 'Next')}
                     </button>
                   ))}
+                </div>
+              )}
             </div>
           </details>
           <button type="button" className={buttonClass} onClick={() => jump('data-model')}>
@@ -321,9 +389,18 @@ export function Workbench({
           >
             {t('运行中心', 'Run center')}
           </button>
-          <details className="relative">
+          {revision && !dirty && (
+            <button type="button" className={buttonClass} onClick={() => jump('publication')}>
+              {t('发布与授权', 'Publication and access')}
+            </button>
+          )}
+          <details className="sm:relative">
             <summary className="cursor-pointer text-slate-600">{t('快捷键', 'Keys')}</summary>
-            <div className="absolute top-6 right-0 z-50 w-60 rounded border bg-white p-3 shadow-lg">
+            <div className="absolute top-full right-0 z-50 w-60 max-w-full rounded border bg-white p-3 shadow-lg sm:top-6">
+              <p>Alt + F10 · {t('返回工作台', 'Focus workbench')}</p>
+              <p>F6 / Shift + F6 · {t('切换区域', 'Cycle regions')}</p>
+              <p>← → / Home / End · {t('选择工具', 'Navigate commands')}</p>
+              <p>↑ ↓ / Enter · {t('选择结构项', 'Select outline item')}</p>
               <p>Ctrl / ⌘ + Enter · {t('编译', 'Compile')}</p>
               <p>Ctrl / ⌘ + S · {t('保存已编译的报表', 'Save compiled report')}</p>
               <p>Ctrl / ⌘ + Z · {t('撤销当前操作', 'Undo action')}</p>

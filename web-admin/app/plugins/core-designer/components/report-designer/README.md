@@ -93,3 +93,11 @@ The organization service reads both department and employee records in batches o
 The panel refreshes the authorized tree on search, displays 20 choices per page and resolves selected names only from that response. Paging through those matches does not request another tree. Department controls exclude roots. The browser still receives the entire authorized tree. Member controls use a separate paged API.
 
 PP04 and PP10 share a browser scenario. A reader selects a department on page two, returns to page one, changes the search, checks the retained name and seals the report with the intended organization, department and member. Java and TypeScript tests separately exercise the 500-record boundary.
+
+## Keyboard workbench and diagnostic locations
+
+Use Alt+F10 to return to the report workbench. Left and Right wrap between available commands. Home and End jump to the first and last command. F6 and Shift+F6 move between the workbench, selected cell or block, inspector, publication and runtime as available. The structure search covers all components in pages of 100. Use Up and Down to choose an item, Enter to locate it and Escape to close the list before leaving focus mode.
+
+The designer resolves compiler sources against the candidate document. It offers a jump when the current document contains the same source at the same location. Parent repairs show cell addresses. The compiler response retains the digest and diagnostic identifiers for API verification.
+
+WS03 uses keyboard navigation from the library through source setup, editing, compilation, save and publication in both modes. WS04 pastes 110 values and checks narrow-screen paging and focus on J11. The Chromium tests use native character events for select type-ahead. Screen-reader announcements and other browser engines still need independent checks.

@@ -12,11 +12,20 @@ const fixture = (name: string) =>
 const key = () => 'r' + randomUUID().replaceAll('-', '').slice(0, 12);
 
 async function upload(page: Page, input: unknown) {
+  const compiled = waitForCompile(page);
   await page.getByLabel(/模板文件|Template file/).setInputFiles({
     name: 'template.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(input)),
   });
+  return compiled;
+}
+async function waitForCompile(page: Page) {
+  const response = await page.waitForResponse(
+    (r) => r.url().includes('/api/report-definitions/compile?') && r.request().method() === 'POST',
+  );
+  expect(response.status()).toBe(200);
+  return (await response.json()).data;
 }
 async function start(page: Page, code: string) {
   await page.goto('/report-designer');
@@ -33,16 +42,20 @@ async function create(
   edges: number,
 ) {
   await start(page, code);
-  await upload(page, { format: 'auraboot.report-template', version: 2, dsl: doc });
+  const compiled = await upload(page, { format: 'auraboot.report-template', version: 2, dsl: doc });
   const plan = page.getByTestId('report-plan');
   await expect(plan).toContainText(new RegExp(steps + ' .*' + edges + ' '));
-  const digest = await plan.locator('p').innerText();
+  expect(compiled.digest).toMatch(/^[a-f0-9]{64}$/);
+  await expect(plan).not.toContainText(compiled.digest);
   await page.getByRole('button', { name: /保存报表|Save report/ }).click();
   await page.waitForURL(/report-designer\/[^/]+$/);
   await page.reload();
   await expect(page.getByRole('heading', { name: doc.title, exact: true })).toBeVisible();
+  const recompiled = waitForCompile(page);
   await page.getByRole('button', { name: /重新编译|Recompile/ }).click();
-  await expect(plan).toContainText(digest);
+  expect((await recompiled).digest).toBe(compiled.digest);
+  await expect(plan).toBeVisible();
+  await expect(plan).not.toContainText(compiled.digest);
   const pid = page.url().split('/').pop();
   const response = await page.request.get('/api/report-definitions/' + pid);
   expect((await response.json()).data).toMatchObject({ code, version: 1, dsl: doc });
@@ -70,12 +83,16 @@ test('R01 and R03 CellGrid rejects invalid left parent and locates the cell', as
   const doc = fixture('budget.cellgrid');
   await create(page, doc, key(), 30, 81);
   doc.layout.cells.find((c: { id: string }) => c.id === 'person').scope.left.cell = 'person';
-  await upload(page, doc);
-  await expect(page.getByRole('alert').filter({ hasText: 'LEFT_PARENT' })).toContainText('person');
-  await expect(page.getByRole('button', { name: 'person', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  expect(await upload(page, doc)).toMatchObject({
+    diagnostic: { code: 'LEFT_PARENT' },
+    sourceId: 'person',
+  });
+  const alert = page.getByRole('alert').filter({ hasText: /左父格|downward expanding/ });
+  await expect(alert).not.toContainText(/LEFT_PARENT|person/);
+  await expect(page.locator('#report-source-person')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#report-source-person')).toHaveText('B3');
+  await alert.getByRole('button', { name: /B3/ }).click();
+  await expect(page.locator('[data-slot="B3"]')).toBeFocused();
   await expect(page.getByRole('button', { name: /保存报表|Save report/ })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath('parent.png') });
 });
@@ -90,20 +107,23 @@ test('R03 compiles child and reconciliation and rejects revision drift and recur
   ref.reportCode = child;
   await create(page, doc, root, 46, 179);
   ref.revision = 2;
-  await upload(page, doc);
-  await expect(page.getByRole('alert').filter({ hasText: 'CHILD_REVISION' })).toContainText(
-    'orderDetail',
-  );
+  expect(await upload(page, doc)).toMatchObject({
+    diagnostic: { code: 'CHILD_REVISION' },
+    sourceId: 'orderDetail',
+  });
+  await expect(
+    page.getByRole('alert').filter({ hasText: /指定版本|referenced child/ }),
+  ).toContainText('C6');
   ref.revision = 1;
   ref.reportCode = root;
-  await upload(page, doc);
-  await expect(page.getByRole('alert').filter({ hasText: 'CHILD_CYCLE' })).toContainText(
-    'orderDetail',
-  );
-  await page
-    .getByRole('alert')
-    .filter({ hasText: 'CHILD_CYCLE' })
-    .screenshot({ path: test.info().outputPath('RPT-C05-N-boundary.png') });
+  expect(await upload(page, doc)).toMatchObject({
+    diagnostic: { code: 'CHILD_CYCLE' },
+    sourceId: 'orderDetail',
+  });
+  const cycle = page.getByRole('alert').filter({ hasText: /循环引用|recursive child/ });
+  await expect(cycle).toContainText('C6');
+  await expect(cycle).not.toContainText(/CHILD_CYCLE|orderDetail/);
+  await cycle.screenshot({ path: test.info().outputPath('RPT-C05-N-boundary.png') });
 });
 
 test('R03 server rejects all frozen invalid documents and exposes only plan summaries', async ({
@@ -207,8 +227,8 @@ test('AI02 review unique parent change, undo, recompile and save', async ({ page
   person.scope.left.cell = 'person';
   await upload(page, doc);
   const delta = page.getByTestId('repair-diff');
-  await expect(delta.locator('del')).toHaveText('person');
-  await expect(delta.locator('ins')).toHaveText('region');
+  await expect(delta.locator('del')).toHaveText('B3');
+  await expect(delta.locator('ins')).toHaveText('A3');
   const apply = delta.getByRole('button', { name: /应用修复并编译|Apply fix and compile/ });
   await apply.click();
   await expect(page.getByTestId('report-plan')).toBeVisible();
