@@ -94,6 +94,30 @@ class ReliableOutboxDispatchListenerTest {
         verify(metrics).record("commit_dispatch_started");
     }
 
+    @Test void orderedProgressSchedulesAnotherBoundedPollWithoutInlineDispatch() {
+        context.publishEvent(new OutboxWorkerImpl.OrderedBatchAdvanced());
+        assertThat(queued).hasSize(1);
+        verifyNoInteractions(worker);
+        queued.remove().run();
+        verify(worker).pollAndDispatch();
+    }
+
+    @Test void rolledBackOrderedProgressCannotWakeTheWorker() {
+        transaction.executeWithoutResult(status -> {
+            context.publishEvent(new OutboxWorkerImpl.OrderedBatchAdvanced());
+            status.setRollbackOnly();
+        });
+        assertThat(queued).isEmpty();
+        verifyNoInteractions(worker);
+    }
+
+    @Test void saturatedOrderedContinuationLeavesRecoveryToTheScheduler() {
+        reject = true;
+        context.publishEvent(new OutboxWorkerImpl.OrderedBatchAdvanced());
+        verify(metrics).record("commit_dispatch_deferred");
+        verifyNoInteractions(worker);
+    }
+
     @Test void rollbackNeverSchedulesOrCountsAnEnqueuedEvent() {
         transaction.executeWithoutResult(status -> { accessor.enqueue(event); status.setRollbackOnly(); });
         assertThat(queued).isEmpty();

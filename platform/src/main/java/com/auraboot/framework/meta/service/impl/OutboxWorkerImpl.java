@@ -42,6 +42,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
 
+    /** A committed ordered head may have unblocked its successor at the poll boundary. */
+    public record OrderedBatchAdvanced() {}
+
     private static final int BATCH_SIZE = 50;
     private static final int MAX_BATCHES_PER_POLL = 8;
     private static final Duration LEASE_DURATION = Duration.ofSeconds(30);
@@ -72,6 +75,11 @@ public class OutboxWorkerImpl implements ReliableIntegrationDispatcher {
             // An ordered claim exposes only the head. Once that head is delivered its successor
             // can be ready immediately, even if the previous batch did not fill all claim slots.
             if (dispatched.result().claimed() < BATCH_SIZE && !dispatched.advancedOrderedGroup()) return;
+            // Yield at the existing batch limit. Only a fenced, successful delivery can
+            // schedule a fresh global claim. No tenant data or lease crosses the boundary.
+            if (batch + 1 == MAX_BATCHES_PER_POLL && dispatched.advancedOrderedGroup()) {
+                applicationEventPublisher.publishEvent(new OrderedBatchAdvanced());
+            }
         }
     }
 
