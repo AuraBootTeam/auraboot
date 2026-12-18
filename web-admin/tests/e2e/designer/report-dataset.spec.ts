@@ -3239,7 +3239,7 @@ test('CGP01 processed shared data expands two levels on each axis and prints act
   await page.getByTestId('grid-editor').screenshot({ path: test.info().outputPath('parents.png') });
   await slot('D5').click();
   await command(page, /公式助手|Formula assistant/).click();
-  await pro.getByRole('button', { name: /^SUM/ }).click();
+  await pro.getByRole('button', { name: /^SUM\b/ }).click();
   const bar = page.getByLabel(/公式栏|Formula bar/);
   await expect(bar).toHaveValue('=SUM()');
   await slot('C4').click();
@@ -3386,7 +3386,10 @@ test('CGP02 ledger and budget templates preserve bindings, guard zero and repeat
   await command(page, /公式助手|Formula assistant/).click();
   const bar = page.getByLabel(/公式栏|Formula bar/);
   await bar.fill('=');
-  await page.getByTestId('formula-help').getByRole('button', { name: /^SUM/ }).click();
+  await page
+    .getByTestId('formula-help')
+    .getByRole('button', { name: /^SUM\b/ })
+    .click();
   await slot('B3').click();
   await slot('C3').click({ modifiers: ['Shift'] });
   await expect(bar).toHaveValue('=SUM(B3:C3)');
@@ -5971,3 +5974,89 @@ test('AI01 match sheet headers, reject unknown fields, confirm a trial and trace
   await sealBlock(page);
   await expect(page.getByTestId('sealed-preview')).toContainText('24.4');
 });
+
+if (process.env.REPORT_BLUEPRINT_TEST === '1') {
+  test('AP01 model, process, approval and report draft lifecycle on a BPM-enabled host', async ({
+    page,
+    request,
+    browser,
+  }) => {
+    const app = page.getByTestId('report-app');
+    const open = async () => {
+      await page.goto('/report-designer');
+      await app
+        .getByRole('button', { name: /报表应用向导|Report application wizard/ })
+        .click({ timeout: 30000 });
+    };
+    await open();
+    await app.getByLabel(/应用名称|App name/).fill('费用核对');
+    await app.getByLabel(/分组名称|Group label/).fill('成本中心');
+    await app.getByLabel(/指标名称|Metric label/).fill('金额');
+    await app.getByRole('button', { name: /预览依赖|Preview dependencies/ }).click();
+    const code = (await app.getByTestId('application-code').textContent())!.trim();
+    const step = app.getByTestId('app-step');
+    const advance = async (path: string) => {
+      const done = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith(path) && r.request().method() === 'POST',
+        { timeout: 20000 },
+      );
+      await step.click();
+      const response = await done;
+      expect(response.ok(), (await response.text()).slice(0, 160)).toBeTruthy();
+      const body = await response.json();
+      expect(String(body.code), body.message).toBe('0');
+      return body.data;
+    };
+    const model = await advance('/api/meta/models');
+    expect(model.status).toBe('draft');
+    const process = await advance('/api/bpm/process-definitions');
+    expect(process.status).toBe('draft');
+    page.once('dialog', (d) => d.dismiss());
+    await step.click();
+    await expect(step).toContainText(/发布业务模型|Publish business model/);
+    page.once('dialog', (d) => d.accept());
+    expect((await advance('/publish')).status).toBe('published');
+    page.once('dialog', (d) => d.accept());
+    expect((await advance('/deploy')).status).toBe('deployed');
+    const draft = await advance('/api/report-definitions');
+    expect(draft.code).toBe(code + '_report');
+    const row = await post(request, '/api/dynamic/' + code + '/create', {
+      [code + '_name']: 'Operations',
+      [code + '_amount']: 725,
+    });
+    const trial = await post(request, preview(draft.pid), {});
+    expect(trial.totals.total).toBe(725);
+    const instance = await advance('/api/bpm/process-instances');
+    expect(instance.status).toBe('running');
+    await advance('/approve');
+    await expect(app.getByRole('status')).toContainText(/复核完成|Review completed/);
+    const other = await actor(page, browser, [], 'all', false);
+    try {
+      expect(
+        (await other.page.request.post('/api/bpm/process-definitions', { data: {} })).ok(),
+      ).toBeFalsy();
+      expect((await other.page.request.get('/api/report-definitions/' + draft.pid)).status()).toBe(
+        403,
+      );
+    } finally {
+      await other.context.close();
+    }
+    await open();
+    await expect(app.getByRole('status')).toContainText(/复核完成|Review completed/);
+    await app.screenshot({ path: test.info().outputPath('reviewed.png') });
+    const history = await (await request.get('/api/report-publications/' + draft.pid)).json();
+    expect(history.data).toEqual([]);
+    expect((await request.delete('/api/dynamic/' + code + '/' + row.pid)).ok()).toBeTruthy();
+    page.once('dialog', (d) => d.accept());
+    await app.getByRole('button', { name: /卸载应用|Uninstall app/ }).click();
+    await expect(app.getByLabel(/应用名称|App name/)).toBeVisible({ timeout: 15000 });
+    expect((await request.get('/api/report-definitions/' + draft.pid)).ok()).toBeFalsy();
+    const modelAfter = await request.get('/api/meta/models/' + model.pid);
+    expect((await modelAfter.json()).data.status).toBe('archived');
+    const removed = await (await request.get('/api/bpm/process-definitions/' + process.pid)).json();
+    expect(removed).toMatchObject({
+      code: '1',
+      message: 'Process definition not found: ' + process.pid,
+    });
+  });
+}

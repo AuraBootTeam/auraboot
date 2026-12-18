@@ -1,3 +1,4 @@
+import { ReportApp } from './contract/ReportApp';
 import { EmbeddedReader } from './contract/EmbeddedReader';
 import { Operations } from './contract/Operations';
 import { usePanel, PanelContext, PanelFields } from './contract/panel/Panel';
@@ -288,6 +289,7 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
         {manage && library && (
           <>
             <PortalAdmin />
+            <ReportApp />
             <Operations />
           </>
         )}

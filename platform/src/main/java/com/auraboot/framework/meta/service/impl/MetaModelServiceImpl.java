@@ -1698,8 +1698,8 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
             throw new MetaServiceException("Only PUBLISHED models can be unpublished, current status: " + model.getStatus());
         }
 
-        // Update status to DEPRECATED, keep the table (preserve data)
-        model.setStatus(StatusConstants.DEPRECATED);
+        // Update status to ARCHIVED, keep the table (preserve data)
+        model.setStatus(StatusConstants.ARCHIVED);
         model.setIsCurrent(false);
         model.setUpdatedAt(Instant.now());
         metaModelMapper.updateById(model);

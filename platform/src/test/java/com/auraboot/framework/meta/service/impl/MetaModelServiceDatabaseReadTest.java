@@ -15,6 +15,26 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class MetaModelServiceDatabaseReadTest {
+    @Test void unpublishArchivesModelAndRetainsItsTable() {
+        MetaContext.setContext(1L,7L,null,"system");
+        var mapper=mock(MetaModelMapper.class);
+        var service=new MetaModelServiceImpl(mapper,mock(MetaFieldMapper.class),mock(QueryBuilderService.class),
+            mock(MetaModelFieldBindingMapper.class),mock(AutoPermissionAssignmentService.class),mock(MetaDefinitionCacheService.class),
+            mock(ApplicationEventPublisher.class),mock(ApplicationRuntimeDefinitionCatalog.class));
+        var model=new com.auraboot.framework.meta.entity.Model();
+        model.setTenantId(1L);
+        model.setPid("model1");
+        model.setCode("report_lines");
+        model.setStatus("published");
+        model.setIsCurrent(true);
+        when(mapper.findByPid("model1")).thenReturn(model);
+        service.unpublish("model1");
+        assertThat(model.getStatus()).isEqualTo("archived");
+        assertThat(model.isCurrentVersion()).isFalse();
+        assertThatThrownBy(()->service.unpublish("model1")).isInstanceOf(RuntimeException.class);
+        verify(mapper,times(1)).updateById(model);
+    }
+
     @AfterEach void clear() { MetaContext.clear(); }
 
     @Test void explicitDatabaseReadBypassesAValidButOlderRuntimeReleaseSnapshot() {
