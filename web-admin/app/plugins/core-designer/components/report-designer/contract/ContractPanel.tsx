@@ -178,7 +178,11 @@ export function ContractPanel({
       '[data-testid="' + target.kind + '"]',
     )[target.index];
     if (!element) return;
-    focusDiagnostic(element, diagnostic);
+    const nested =
+      target.kind === 'panel-rule' && target.field
+        ? element.querySelector<HTMLElement>('[data-rule-field="' + target.field + '"]')
+        : null;
+    focusDiagnostic(nested ?? element, diagnostic);
   }
   function locate(id: string, rule?: number) {
     choose({ id, focus: true, rule });
@@ -553,6 +557,18 @@ export function ContractPanel({
                   RULE_REFERENCE: {
                     zh: '条件规则引用的单元格不存在。',
                     en: 'The rule references a missing cell.',
+                  },
+                  PANEL_NUMBER: {
+                    zh: '请输入有效数字，整数最多 38 位，小数最多 18 位。',
+                    en: 'Enter a number with up to 38 integer digits and 18 decimal places.',
+                  },
+                  PANEL_PARAMETER: {
+                    zh: '引用参数已失效，请重新选择。',
+                    en: 'Select a valid parameter reference.',
+                  },
+                  PANEL_ASSIGNMENT: {
+                    zh: '动作和赋值内容不匹配，请重新选择动作。',
+                    en: 'Select an action matching the assigned value.',
                   },
                   PANEL_TARGET: {
                     zh: '动作目标已失效，请重新选择参数。',

@@ -8,7 +8,7 @@ export type Inspection = components['schemas']['ReportPlanInspection'];
 export type Target =
   | { kind: 'canvas'; id: string; rule?: number }
   | { kind: 'model'; dataset: string; measure?: string }
-  | { kind: 'panel-rule' | 'panel-control' | 'report-chart'; index: number };
+  | { kind: 'panel-rule' | 'panel-control' | 'report-chart'; index: number; field?: string };
 export type Label = (zh: string, en: string) => string;
 
 export function buildGraph(doc: ReportDocument, info: Inspection, t: Label) {
@@ -75,11 +75,20 @@ export function ruleTarget(
   const index = Number(match[2]);
   switch (match[1]) {
     case 'panel/rules':
-      if (doc.panel?.rules[index])
+      if (doc.panel?.rules[index]) {
+        const nested =
+          /^\/panel\/rules\/\d+\/(actions|conditions)\/(\d+)\/(?:(left|right|value)\/)?(parameter|operand|kind)$/.exec(
+            pointer,
+          );
+        const label = t('事件规则', 'Event rule') + ' ' + (index + 1);
+        if (!nested) return { label, target: { kind: 'panel-rule', index } };
+        const [, group, at, side] = nested;
+        const part = group === 'actions' ? t('动作', 'Action') : t('条件', 'Condition');
         return {
-          label: t('事件规则', 'Event rule') + ' ' + (index + 1),
-          target: { kind: 'panel-rule', index },
+          label: label + ' · ' + part + ' ' + (Number(at) + 1),
+          target: { kind: 'panel-rule', index, field: [group, at, side].filter(Boolean).join('/') },
         };
+      }
       break;
     case 'charts':
       if (doc.charts?.[index])

@@ -112,6 +112,32 @@ class PanelContractTest {
         }
     }
 
+    @Test
+    void locatesEachNestedField() throws Exception {
+        var d = sample();
+        var rule = (ObjectNode) d.at("/panel/rules/0");
+        var actions = rule.withArray("actions");
+        var second = actions.addObject().put("kind", "set").put("parameter", "lost");
+        var value = second.putObject("value").put("fromKind", "parameter").put("parameter", "lost");
+        assertPointer(d, "PANEL_TARGET", "actions/1/parameter");
+        second.put("parameter", "inputA");
+        assertPointer(d, "PANEL_PARAMETER", "actions/1/value/parameter");
+        value.put("parameter", "inputA").put("transform", "multiply").put("operand", "-");
+        assertPointer(d, "PANEL_NUMBER", "actions/1/value/operand");
+        value.put("operand", "2");
+        var condition = rule.withArray("conditions").addObject().put("op", "gt");
+        condition.putObject("left").put("fromKind", "event");
+        condition.putObject("right").put("fromKind", "literal").put("text", "1")
+                .put("transform", "add").put("operand", "bad");
+        assertPointer(d, "PANEL_NUMBER", "conditions/0/right/operand");
+    }
+
+    private void assertPointer(ObjectNode d, String code, String field) {
+        var error = assertThrows(Failure.class, () -> compile(d)).error;
+        assertEquals(code, error.code());
+        assertEquals("/panel/rules/0/" + field, error.pointer());
+    }
+
     private void reject(ObjectNode d, String code) {
         assertEquals(code, assertThrows(Failure.class, () -> compile(d)).getMessage());
     }

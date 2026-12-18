@@ -173,9 +173,9 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
     const idx = new Coordinates(doc.layout);
     return [...idx.owners.keys()].map((id) => [id, idx.label(id)]);
   }
-  function expression(x: PanelValue) {
+  function expression(x: PanelValue, path: string) {
     return (
-      <div className={row + ' rounded bg-slate-100 p-2'}>
+      <div data-rule-field={path} className={row + ' rounded bg-slate-100 p-2'}>
         {choose(
           t('取值', 'Value'),
           x.fromKind,
@@ -194,10 +194,16 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
           },
         )}
         {x.fromKind === 'parameter' &&
-          choose(t('引用参数', 'Reference'), x.parameter ?? '', params, (v) => {
-            x.parameter = v;
-            save();
-          })}
+          choose(
+            t('引用参数', 'Reference'),
+            x.parameter ?? '',
+            params,
+            (v) => {
+              x.parameter = v;
+              save();
+            },
+            'PANEL_PARAMETER',
+          )}
         {x.fromKind === 'literal' &&
           field(t('常量值', 'Constant'), x.text, (v) => {
             x.text = v;
@@ -225,10 +231,15 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
           },
         )}
         {(x.transform === 'add' || x.transform === 'multiply') &&
-          field(t('运算数', 'Operand'), x.operand, (v) => {
-            x.operand = v;
-            save();
-          })}
+          field(
+            t('运算数', 'Operand'),
+            x.operand,
+            (v) => {
+              x.operand = v;
+              save();
+            },
+            'PANEL_NUMBER',
+          )}
       </div>
     );
   }
@@ -881,7 +892,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                     </div>
                     {r.conditions.map((x, j) => (
                       <div key={j} className={row}>
-                        {expression(x.left)}
+                        {expression(x.left, 'conditions/' + j + '/left')}
                         {choose(
                           t('比较', 'Compare'),
                           x.op,
@@ -901,7 +912,8 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                             save();
                           },
                         )}
-                        {!['empty', 'filled'].includes(x.op) && expression(x.right)}
+                        {!['empty', 'filled'].includes(x.op) &&
+                          expression(x.right, 'conditions/' + j + '/right')}
                         <button
                           aria-label={t('删除条件', 'Remove condition')}
                           className={button}
@@ -915,7 +927,11 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                       </div>
                     ))}
                     {r.actions.map((a, j) => (
-                      <div key={j} className={row + ' border-t pt-2'}>
+                      <div
+                        data-rule-field={'actions/' + j}
+                        key={j}
+                        className={row + ' border-t pt-2'}
+                      >
                         {choose(
                           t('动作', 'Action'),
                           a.kind,
@@ -935,11 +951,17 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                           },
                         )}
                         {a.kind !== 'refresh' &&
-                          choose(t('目标参数', 'Target'), a.parameter ?? '', params, (v) => {
-                            a.parameter = v;
-                            save();
-                          })}
-                        {a.value && expression(a.value)}
+                          choose(
+                            t('目标参数', 'Target'),
+                            a.parameter ?? '',
+                            params,
+                            (v) => {
+                              a.parameter = v;
+                              save();
+                            },
+                            'PANEL_TARGET',
+                          )}
+                        {a.value && expression(a.value, 'actions/' + j + '/value')}
                         {j > 0 && (
                           <button
                             className={button}
