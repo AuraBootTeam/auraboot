@@ -6,6 +6,8 @@ import com.auraboot.framework.bi.report.compiler.ChartRanges;
 import com.auraboot.framework.bi.report.dataset.ReportInstances.Cell;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.awt.*;
 import java.math.BigDecimal;
 import java.util.*;
@@ -15,6 +17,7 @@ import java.util.List;
 public final class GridArtwork {
     public record Hit(int series, int index, int x, int y, int w, int h) {}
 
+    @Schema(name = "GridArtworkSource")
     public record Source(String id, List<Object> row, List<Object> col) {
         static Source of(Cell v) {
             return new Source(v.id(), v.row(), v.column());

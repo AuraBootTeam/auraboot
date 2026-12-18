@@ -7,6 +7,8 @@ import com.auraboot.framework.exception.BusinessException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.Predicate;
@@ -16,6 +18,7 @@ public final class Preparation {
     public record Table(
             List<JsonNode> fields, List<String> grain, List<Map<String, Object>> rows) {}
 
+    @Schema(name = "PreparationStage")
     public record Stage(
             int index,
             String kind,

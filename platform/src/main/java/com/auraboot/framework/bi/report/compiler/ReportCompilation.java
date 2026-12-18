@@ -8,11 +8,14 @@ import com.auraboot.framework.exception.BusinessException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.util.*;
 import java.util.function.Function;
 
 /** Structural compilation only. The client never receives data sources or executable specs. */
 public final class ReportCompilation {
+    @Schema(name = "ReportCompilationPreview")
     public record Preview(
             String mode,
             String digest,

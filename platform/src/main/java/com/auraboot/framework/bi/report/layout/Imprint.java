@@ -5,6 +5,8 @@ import static com.auraboot.framework.bi.report.layout.PaperLayout.require;
 import com.auraboot.framework.bi.report.dataset.ReportInstances.Cell;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.io.*;
 import java.util.*;
 
@@ -12,6 +14,7 @@ import javax.imageio.ImageIO;
 
 /** The contract stores tenths of a millimetre. The sealed plan contains sheet coordinates in mm. */
 public record Imprint(String png, boolean printImage, List<Field> fields) {
+    @Schema(name = "ImprintField")
     public record Field(
             String cell, double x, double y, double width, double height, PrintMetrics.Ink ink) {}
 

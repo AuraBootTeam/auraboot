@@ -6,6 +6,8 @@ import com.auraboot.framework.bi.report.dataset.Preparation.*;
 import com.auraboot.framework.bi.report.dataset.PreparationExchange.*;
 import com.auraboot.framework.bi.report.runtime.PreparationQueue.*;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.stereotype.Component;
@@ -19,6 +21,7 @@ public class DistributedPreparation {
     private final PreparationQueue queue;
     private final RunSecurity security;
 
+    @Schema(name = "DistributedPreparationStats")
     public record Stats(
             int partitions,
             int reused,

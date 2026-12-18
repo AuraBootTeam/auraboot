@@ -17,6 +17,8 @@ import com.auraboot.framework.semantic.mapper.AbSemanticMetricMapper;
 import com.auraboot.framework.semantic.mapper.AbSemanticModelMapper;
 import com.auraboot.framework.semantic.parser.SemanticYamlParser;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.*;
@@ -95,6 +97,7 @@ public class SharedDatasetController {
 
     public record Metric(String code, String version) {}
 
+    @Schema(name = "SharedDatasetSource")
     public record Source(
             String code, String title, String version, List<Column> fields, List<Metric> metrics) {}
 

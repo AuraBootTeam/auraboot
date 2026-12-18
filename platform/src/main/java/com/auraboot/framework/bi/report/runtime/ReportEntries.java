@@ -11,6 +11,8 @@ import com.auraboot.framework.permission.service.FieldPermissionService;
 import com.auraboot.framework.permission.service.UserPermissionService;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -33,6 +35,7 @@ public class ReportEntries {
     private final DataPermissionEngine policies;
     private final FieldPermissionService fields;
 
+    @Schema(name = "ReportEntriesRequest")
     public record Request(
             String pid,
             int generation,
@@ -47,10 +50,13 @@ public class ReportEntries {
             String comment,
             AnnualBudget.Dispatch dispatch) {}
 
+    @Schema(name = "ReportEntriesItem")
     public record Item(UUID id, int revision, String state, boolean own, Instant updated) {}
 
+    @Schema(name = "ReportEntriesEvent")
     public record Event(String action, int revision, Instant time) {}
 
+    @Schema(name = "ReportEntriesView")
     public record View(
             Form form,
             boolean submit,

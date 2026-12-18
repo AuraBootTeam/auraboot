@@ -5,6 +5,8 @@ import static com.auraboot.framework.bi.report.dataset.DatasetValues.*;
 import com.auraboot.framework.bi.report.compiler.ReportCompiler;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.*;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
@@ -12,6 +14,7 @@ import java.util.*;
 
 /** Sparse calendar. Only current rows create members. History is never returned to clients. */
 public final class ReportCalendar {
+    @Schema(name = "ReportCalendarSeries")
     public record Series(
             List<Object> key, List<String> values, Map<String, List<String>> windows) {}
 

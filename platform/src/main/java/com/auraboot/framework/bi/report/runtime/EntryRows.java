@@ -4,6 +4,8 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.*;
 import java.time.*;
 import java.util.*;
@@ -15,6 +17,7 @@ import java.util.*;
 public final class EntryRows {
     private EntryRows() {}
 
+    @Schema(name = "EntryRowsRow")
     public record Row(String key, Map<String, Object> values) {}
 
     public record Form(JsonNode config, Map<String, Map<String, JsonNode>> fields) {}

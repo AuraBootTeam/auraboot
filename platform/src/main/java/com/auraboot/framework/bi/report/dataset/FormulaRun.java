@@ -5,6 +5,8 @@ import static com.auraboot.framework.bi.report.dataset.DatasetValues.check;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -18,6 +20,7 @@ import java.util.function.Function;
  * same branches and result for this pure expression.
  */
 public final class FormulaRun {
+    @Schema(name = "FormulaRunEvent")
     public record Event(String pointer, String operator, String value) {}
 
     public record Trace(
@@ -27,6 +30,7 @@ public final class FormulaRun {
             boolean reused,
             List<Event> steps) {}
 
+    @Schema(name = "FormulaRunStats")
     public record Stats(
             String run,
             boolean resumed,

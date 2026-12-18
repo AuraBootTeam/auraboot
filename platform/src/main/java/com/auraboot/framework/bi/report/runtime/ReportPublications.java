@@ -6,6 +6,8 @@ import com.auraboot.framework.bi.report.compiler.ReportCompilation;
 import com.auraboot.framework.bi.service.ReportStorageService;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,9 +24,11 @@ public class ReportPublications {
     private final RunSecurity security;
     private final ReportStorageService reports;
 
+    @Schema(name = "ReportPublicationsChange")
     public record Change(
             int expected, String action, Integer revision, Integer restore, String role) {}
 
+    @Schema(name = "ReportPublicationsEntry")
     public record Entry(
             String pid,
             int generation,

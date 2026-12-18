@@ -5,6 +5,8 @@ import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.exception.BusinessException;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
@@ -71,6 +73,7 @@ public final class PaperLayout {
 
     public record Label(String text, String align) {}
 
+    @Schema(name = "PaperLayoutPage")
     public record Page(
             int number,
             int segment,
@@ -115,6 +118,7 @@ public final class PaperLayout {
         }
     }
 
+    @Schema(name = "PaperLayoutPlan")
     public record Plan(
             double width,
             double height,
@@ -130,6 +134,7 @@ public final class PaperLayout {
             List<Page> pages,
             Imprint imprint) {}
 
+    @Schema(name = "PaperLayoutOptions")
     public record Options(int version, double sliceMm, int repeatColumns, String contribution) {}
 
     private record Segment(int first, int end, String reason) {}

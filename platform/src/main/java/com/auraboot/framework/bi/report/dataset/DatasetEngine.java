@@ -12,6 +12,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.stereotype.Service;
@@ -39,12 +41,15 @@ public class DatasetEngine {
         return reader.grouped(doc, step, preview, through);
     }
 
+    @Schema(name = "DatasetEngineSource")
     public record Source(String id, String strategy, long rows, String resource) {}
 
+    @Schema(name = "DatasetEngineRow")
     public record Row(List<Object> key, Map<String, BigDecimal> values) {}
 
     public record SheetPreview(String name, List<Row> groups, ReportCalendar.Grid calendar) {}
 
+    @Schema(name = "DatasetEnginePreview")
     public record Preview(
             String digest,
             int revision,
@@ -265,8 +270,10 @@ public class DatasetEngine {
     public record Lookup(
             String parameter, List<String> parents, String search, int page, Cursor after) {}
 
+    @Schema(name = "DatasetEngineChoice")
     public record Choice(String value, String label, String parent) {}
 
+    @Schema(name = "DatasetEngineOptions")
     public record Options(List<Choice> rows, boolean more) {}
 
     public Options options(String code, JsonNode doc, Lookup q) {

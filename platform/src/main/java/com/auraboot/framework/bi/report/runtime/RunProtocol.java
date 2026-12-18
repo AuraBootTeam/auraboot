@@ -4,6 +4,8 @@ import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.bi.report.layout.PaperLayout;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import org.springframework.scheduling.support.CronExpression;
 
 import java.nio.charset.StandardCharsets;
@@ -47,6 +49,7 @@ public final class RunProtocol {
 
     public record Seal(PaperLayout.Plan plan, List<String> formats) {}
 
+    @Schema(name = "RunProtocolView")
     public record View(
             UUID runId,
             UUID jobId,

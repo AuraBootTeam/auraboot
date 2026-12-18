@@ -9,6 +9,8 @@ import com.auraboot.framework.bi.report.dataset.GridAnalysis;
 import com.auraboot.framework.bi.service.ReportStorageService;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,6 +50,7 @@ public class RunAnalysis {
         return engine.options(entity.getCode(), doc, query);
     }
 
+    @Schema(name = "RunAnalysisTarget")
     public record Target(
             String title,
             String pid,
@@ -55,6 +58,7 @@ public class RunAnalysis {
             int publication,
             Map<String, String> parameters) {}
 
+    @Schema(name = "RunAnalysisOutput")
     public record Output(
             List<GridAnalysis.Tab> tabs, GridAnalysis.Result data, Target target, String metric) {}
 

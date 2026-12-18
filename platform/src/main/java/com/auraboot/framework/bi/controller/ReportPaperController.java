@@ -11,6 +11,8 @@ import com.auraboot.framework.permission.constants.MetaPermission;
 import com.auraboot.framework.permission.service.UserPermissionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.*;
@@ -38,6 +40,7 @@ public class ReportPaperController {
         }
     }
 
+    @Schema(name = "ReportPaperRequest")
     public record Request(DatasetEngine.Trial trial, PaperLayout.Options options, String digest) {}
 
     private PaperLayout.Plan plan(Request input) throws IOException {

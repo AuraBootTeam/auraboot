@@ -9,6 +9,8 @@ import com.auraboot.framework.bi.report.dataset.SharedRow;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -57,15 +59,18 @@ public class SharedDatasets {
         }
     }
 
+    @Schema(name = "SharedDatasetsPoint")
     public record Point(int x, int y) {}
 
     public record Ratio(String id, String label, String numerator, String denominator) {}
 
+    @Schema(name = "SharedDatasetsSummary")
     public record Summary(
             String id, String label, String dataset, String field, String op, String basis) {}
 
     public record Distinct(String id, String label, String dataset, String field) {}
 
+    @Schema(name = "SharedDatasetsStep")
     public record Step(
             String parent,
             String dataset,
@@ -96,9 +101,11 @@ public class SharedDatasets {
         }
     }
 
+    @Schema(name = "SharedDatasetsChange")
     public record Change(
             String code, int expected, String action, Integer restore, Recipe recipe) {}
 
+    @Schema(name = "SharedDatasetsEntry")
     public record Entry(
             String code,
             int revision,
@@ -108,6 +115,7 @@ public class SharedDatasets {
             long author,
             Instant created) {}
 
+    @Schema(name = "SharedDatasetsQuality")
     public record Quality(
             String dataset,
             int rows,

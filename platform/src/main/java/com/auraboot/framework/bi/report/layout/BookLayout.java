@@ -7,12 +7,15 @@ import com.auraboot.framework.bi.report.dataset.ReportInstances.Cell;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.util.*;
 
 /** Split the computed graph back into independent paper plans. */
 public final class BookLayout {
     private BookLayout() {}
 
+    @Schema(name = "BookLayoutFrame")
     public record Frame(
             String name,
             Plan paper,

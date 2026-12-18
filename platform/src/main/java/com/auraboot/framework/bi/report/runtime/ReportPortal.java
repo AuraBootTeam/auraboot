@@ -5,6 +5,8 @@ import static com.auraboot.framework.permission.constants.MetaPermission.*;
 
 import com.auraboot.framework.permission.service.UserPermissionService;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,6 +24,7 @@ public class ReportPortal {
     private final RunSecurity security;
     private final UserPermissionService permissions;
 
+    @Schema(name = "ReportPortalTask")
     public record Task(
             String pid,
             String title,
@@ -104,6 +107,7 @@ order by 5 desc,
         return new Tasks(items.stream().limit(20).toList(), items.size() > 20);
     }
 
+    @Schema(name = "ReportPortalChange")
     public record Change(
             String action,
             String pid,

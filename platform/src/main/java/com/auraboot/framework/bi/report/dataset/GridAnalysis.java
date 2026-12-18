@@ -4,6 +4,8 @@ import static com.auraboot.framework.bi.report.dataset.DatasetValues.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.util.*;
 
@@ -19,8 +21,10 @@ public final class GridAnalysis {
 
     public record Tab(int index, String label, String trigger) {}
 
+    @Schema(name = "GridAnalysisGroup")
     public record Group(List<String> path, long count, String total) {}
 
+    @Schema(name = "GridAnalysisResult")
     public record Result(
             List<String> labels,
             List<List<String>> options,
