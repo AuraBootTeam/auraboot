@@ -6,7 +6,7 @@ import { usePanel, PanelContext, PanelFields } from './contract/panel/Panel';
 import { submitValues, type Values } from './contract/panel/engine';
 import { DatasetStudio } from './contract/DatasetStudio';
 import { useEffect, useState } from 'react';
-import { usePermission } from '~/contexts/AuthContext';
+import { useAuth, usePermission } from '~/contexts/AuthContext';
 import { request } from './services/reportDesignerService';
 import { ContractPanel, type Definition } from './contract/ContractPanel';
 import { useLabel, inputClass } from './contract/grid/GridSetup';
@@ -126,10 +126,18 @@ export function ReportEmbed({
 }
 
 export function ReportDesigner(props: Props) {
+  const { user, impersonation } = useAuth();
   const manage = usePermission('report.definition.manage');
   return (
     <Workspace
-      key={JSON.stringify([props.reportId, props.read, manage])}
+      key={JSON.stringify([
+        props.reportId,
+        props.read,
+        manage,
+        user?.tenantId,
+        user?.pid ?? user?.id,
+        !!impersonation,
+      ])}
       {...props}
       manage={manage}
     />

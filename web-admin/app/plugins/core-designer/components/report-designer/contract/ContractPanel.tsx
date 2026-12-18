@@ -1,3 +1,4 @@
+import { useReportHistory, record, type Timeline } from './history';
 import { parentRepair } from './repair';
 import { Workbench, useRecovery } from './Workbench';
 import { Coordinates } from './grid/coordinates';
@@ -63,6 +64,7 @@ export function ContractPanel({
     plan: Preview;
     fix: NonNullable<typeof fix>;
     saved: boolean;
+    log: Timeline;
   }>();
   async function applyRepair() {
     if (!fix || !plan || busy) return;
@@ -74,7 +76,8 @@ export function ContractPanel({
         body: JSON.stringify(fix.updated),
       });
       if (verified.diagnostic) throw Error();
-      remember({ doc, plan, fix, saved });
+      remember({ doc, plan, fix, saved, log: journal.log });
+      if (doc) journal.replace(record(journal.log, doc, fix.updated, 'repair'));
       setDoc(fix.updated);
       remount((g) => g + 1);
       setSaved(false);
@@ -105,7 +108,9 @@ export function ContractPanel({
   const [generation, remount] = useState(0);
   const [wide, full] = useState(false);
   const [conflict, lock] = useState(false);
+  const journal = useReportHistory(edit);
   const recover = useRecovery({
+    log: journal.log,
     pid: initial.pid,
     version: revision,
     code,
@@ -188,6 +193,7 @@ export function ContractPanel({
       if (result.diagnostic)
         offer(parentRepair(candidate, result.sourceId, result.diagnostic.code));
       if (file && !result.diagnostic) {
+        if (doc) journal.replace(record(journal.log, doc, candidate, 'import'));
         setDoc(candidate);
         remount((g) => g + 1);
         setSaved(false);
@@ -225,7 +231,7 @@ export function ContractPanel({
       setSaved(true);
       onSave?.(result.pid);
     } catch (e) {
-      if (e instanceof Error && e.message === 'STALE_DRAFT') {
+      if (e instanceof Error && (e.message === 'STALE_DRAFT' || e.name === 'STALE_DRAFT')) {
         lock(true);
         setError(
           text({
@@ -308,7 +314,7 @@ export function ContractPanel({
         </header>
         {manage && (
           <Workbench
-            doc={doc}
+            doc={recover.entry ? undefined : doc}
             dirty={!saved}
             revision={revision}
             recover={recover}
@@ -320,6 +326,7 @@ export function ContractPanel({
               if (!initial.pid) setCode(draft.code);
               lock(draft.version !== revision);
               setRevision(draft.version);
+              journal.replace(draft.log);
               edit(draft.doc);
               recover.accept();
               remount((g) => g + 1);
@@ -337,7 +344,7 @@ export function ContractPanel({
             })}
           </div>
         )}
-        {manage && saved && initial.pid && revision && doc && (
+        {!recover.entry && manage && saved && initial.pid && revision && doc && (
           <PublicationPanel key={initial.pid + revision} pid={initial.pid} revision={revision} />
         )}
         {published && templates && manage && (
@@ -350,7 +357,7 @@ export function ContractPanel({
             </ul>
           </section>
         )}
-        {manage && (
+        {!recover.entry && manage && (
           <section className="flex flex-wrap items-end gap-4 rounded-xl border bg-white p-5">
             <label className="grid gap-2">
               {text({ zh: '报表编码', en: 'Report code' })}
@@ -452,6 +459,7 @@ export function ContractPanel({
             className="rounded border p-2"
             disabled={busy || editing}
             onClick={() => {
+              journal.replace(undoFix.log);
               setDoc(undoFix.doc);
               setPlan(undoFix.plan);
               offer(undoFix.fix);
@@ -518,36 +526,38 @@ export function ContractPanel({
             {plan.stages} {text({ zh: '阶段', en: 'stages' })} · {elapsed} ms
           </section>
         )}
-        {manage && !doc && !busy && (
+        {!recover.entry && manage && !doc && !busy && (
           <>
             <GridSetup create={edit} />
             <SharedPicker create={edit} choose={(v, r, g) => edit(reportFrom(v, r, g))} />
           </>
         )}
-        {manage && doc?.layout.kind === 'block' && (
-          <BlockEditor
-            key={generation}
-            doc={doc as BlockReport}
-            onEdit={edit}
-            stored={initial.pid && revision && saved ? { pid: initial.pid, revision } : undefined}
-          />
+        {!recover.entry && manage && doc?.layout.kind === 'block' && (
+          <fieldset disabled={busy} className="min-w-0">
+            <BlockEditor
+              key={generation}
+              doc={doc as BlockReport}
+              journal={journal}
+              stored={initial.pid && revision && saved ? { pid: initial.pid, revision } : undefined}
+            />
+          </fieldset>
         )}
-        {manage && doc?.layout.kind === 'cellGrid' && (
+        {!recover.entry && manage && doc?.layout.kind === 'cellGrid' && (
           <GridEditor
             stored={initial.pid && revision && saved ? { pid: initial.pid, revision } : undefined}
             key={generation}
             doc={doc as CellGridReport}
             busy={busy}
             onDraft={setEditing}
-            onEdit={edit}
+            journal={journal}
             focusRequest={selection}
             code={code}
           />
         )}
-        {manage && saved && initial.pid && doc && !busy && (
+        {!recover.entry && manage && saved && initial.pid && doc && !busy && (
           <DatasetPreview pid={initial.pid} doc={doc} />
         )}
-        {layout ? (
+        {recover.entry ? null : layout ? (
           <section className="rounded-xl border bg-white p-5">
             <h2 className="mb-4 font-semibold">
               {layout.kind === 'cellGrid' ? 'CellGrid' : 'Block'} · {items.length}{' '}

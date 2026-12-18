@@ -3191,3 +3191,167 @@ test('WS04 keyboard pages past one hundred cells and filters the outline in narr
   await expect(slot(page, 'J11')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('report-properties')).toContainText('J11');
 });
+
+test('WS05 recover both sides of a multi-step history across formulas, inputs and charts', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  const history = page.getByTestId('report-history');
+  const panel = page.getByTestId('panel-designer');
+  const enabled = panel.getByLabel(/启用统一面板|Enable panel/);
+  const charts = page.getByTestId('chart-designer');
+  await enter(page, 'A1', '28');
+  await enter(page, 'B1', '=A1+14');
+  await panel.locator('summary').first().click();
+  await enabled.check();
+  await charts.locator('summary').first().click();
+  await charts.getByRole('button', { name: /新增图表|Add chart/ }).click();
+  await expect(history.locator('option[value="-1"]')).toContainText(/图表|Charts/);
+  await expect(history.locator('option[value="-2"]')).toContainText(/参数与事件|Inputs and events/);
+  await history.selectOption('-3');
+  await expect(slot(page, 'A1')).toHaveText('28');
+  await expect(slot(page, 'B1')).toHaveText('');
+  await expect(enabled).not.toBeChecked();
+  await expect(history.locator('option[value="3"]')).toContainText(/图表|Charts/);
+  await page.reload();
+  await action(page, /导入报表模板|Import report template/).click();
+  await page
+    .getByTestId('draft-offer')
+    .getByRole('button', { name: /恢复草稿|Restore draft/ })
+    .click();
+  await expect(history.locator('option[value="-1"]')).toHaveCount(1);
+  await history.selectOption('3');
+  await expect(slot(page, 'B1')).toHaveText('42');
+  await slot(page, 'B1').click();
+  await expect(page.getByLabel(/公式栏|Formula bar/)).toHaveValue('=A1+14');
+  await panel.locator('summary').first().click();
+  await expect(enabled).toBeChecked();
+  await charts.locator('summary').first().click();
+  await expect(charts.getByRole('button', { name: /复制图表|Duplicate chart/ })).toBeVisible();
+  await history.selectOption('-2');
+  await enter(page, 'C1', '=B1+1');
+  await expect(history.locator('option[value="1"]')).toHaveCount(0);
+  await expect(action(page, /^重做$|^Redo$/)).toBeDisabled();
+  await history.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('WS05.png') });
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const doc = (
+    await (await request.get('/api/report-definitions/' + page.url().split('/').pop())).json()
+  ).data.dsl;
+  expect(doc.layout.cells).toHaveLength(3);
+  expect(doc.charts ?? []).toHaveLength(0);
+  expect(doc.panel).toBeUndefined();
+  await page.reload();
+  await expect(slot(page, 'C1')).toHaveText('43');
+  await slot(page, 'C1').click();
+  await expect(page.getByLabel(/公式栏|Formula bar/)).toHaveValue('=B1+1');
+  await expect(page.getByTestId('draft-offer')).toHaveCount(0);
+});
+
+test('WS06 undo a layout replacement after leaving the editor and restore a Block branch', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request), false, true);
+  const editor = page.getByTestId('block-editor');
+  const history = page.getByTestId('report-history');
+  await editor.getByTestId('add-groupedTable').click();
+  await editor.getByLabel(/区块标题|Block title/).fill('销售汇总');
+  const fixture = readFileSync('../platform/src/test/resources/report/v2.1/budget.cellgrid.json');
+  await page
+    .getByLabel(/模板文件|Template file/)
+    .setInputFiles({ name: 'budget.json', mimeType: 'application/json', buffer: fixture });
+  await expect(page.getByTestId('grid-editor')).toBeVisible();
+  await expect(history.locator('option[value="-1"]')).toContainText(/导入模板|Import template/);
+  await action(page, /返回报表目录|Back to library/).click();
+  await action(page, /导入报表模板|Import report template/).click();
+  await page
+    .getByTestId('draft-offer')
+    .getByRole('button', { name: /恢复草稿|Restore draft/ })
+    .click();
+  await expect(page.getByTestId('grid-editor')).toBeVisible();
+  await action(page, /^撤销$|^Undo$/).click();
+  await expect(editor.getByTestId('canvas-groupedTable')).toContainText('销售汇总');
+  await action(page, /^重做$|^Redo$/).click();
+  await expect(page.getByTestId('grid-editor')).toBeVisible();
+  await history.selectOption('-1');
+  await editor.getByTestId('add-cards').click();
+  await expect(editor.getByTestId('canvas-cards')).toHaveCount(1);
+  await expect(action(page, /^重做$|^Redo$/)).toBeDisabled();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  await expect(editor.getByTestId('canvas-groupedTable')).toContainText('销售汇总');
+  await expect(editor.getByTestId('canvas-cards')).toHaveCount(1);
+  await editor.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('WS06.png') });
+});
+
+test('WS07 competing tabs reject a stale save and keep the local history exportable', async ({
+  page,
+  request,
+  context,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  const compileAndSave = async (editor: Page) => {
+    await action(editor, /重新编译|Recompile/).click();
+    await expect(editor.getByTestId('report-plan')).toBeVisible();
+    await action(editor, /保存报表|Save report/).click();
+  };
+  await enter(page, 'A1', '原始版本');
+  await compileAndSave(page);
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await expect(slot(page, 'A1')).toHaveText('原始版本');
+  const pid = page.url().split('/').pop()!;
+  const other = await context.newPage();
+  try {
+    await other.goto(page.url());
+    await expect(slot(other, 'A1')).toHaveText('原始版本');
+    await enter(page, 'A1', '本地一稿');
+    await enter(page, 'A1', '本地二稿');
+    await enter(other, 'A1', '已提交版本');
+    const saved = other.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith('/api/report-definitions/' + pid),
+    );
+    await compileAndSave(other);
+    expect((await (await saved).json()).data.version).toBe(2);
+    const rejected = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith('/api/report-definitions/' + pid),
+    );
+    await compileAndSave(page);
+    expect((await rejected).status()).toBe(412);
+    await expect(page.getByTestId('draft-conflict')).toBeVisible();
+    await page.reload();
+    const offer = page.getByTestId('draft-offer');
+    await expect(offer).toContainText(/服务器版本已变化|Server revision changed/);
+    await expect(page.getByTestId('grid-editor')).toHaveCount(0);
+    await offer.getByRole('button', { name: /恢复草稿|Restore draft/ }).click();
+    await expect(slot(page, 'A1')).toHaveText('本地二稿');
+    await action(page, /^撤销$|^Undo$/).click();
+    await expect(slot(page, 'A1')).toHaveText('本地一稿');
+    await action(page, /重新编译|Recompile/).click();
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await expect(action(page, /保存报表|Save report/)).toBeDisabled();
+    const download = page.waitForEvent('download');
+    await action(page, /导出模板|Export template/).click();
+    const copy = JSON.parse(readFileSync(await (await download).path(), 'utf8'));
+    expect(copy.dsl.layout.cells[0].content.text).toBe('本地一稿');
+    const server = (await (await request.get('/api/report-definitions/' + pid)).json()).data;
+    expect(server.version).toBe(2);
+    expect(server.dsl.layout.cells[0].content.text).toBe('已提交版本');
+    await page
+      .getByTestId('draft-conflict')
+      .screenshot({ path: test.info().outputPath('WS07.png') });
+    await page.reload();
+    await offer.getByRole('button', { name: /放弃本地草稿|Discard local draft/ }).click();
+    await expect(slot(page, 'A1')).toHaveText('已提交版本');
+  } finally {
+    await other.close();
+  }
+});

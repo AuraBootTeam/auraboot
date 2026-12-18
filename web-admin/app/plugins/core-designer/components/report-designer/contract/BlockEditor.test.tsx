@@ -1,3 +1,4 @@
+import { useReportHistory } from './history';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -24,15 +25,12 @@ function openDesigner() {
   );
   function Host() {
     const [doc, setDoc] = useState<BlockReport>(current);
-    return (
-      <BlockEditor
-        doc={doc}
-        onEdit={(d) => {
-          current = d;
-          setDoc(d);
-        }}
-      />
-    );
+    const journal = useReportHistory((d) => {
+      if (d.layout.kind !== 'block') throw Error('Unexpected layout');
+      current = d as BlockReport;
+      setDoc(current);
+    });
+    return <BlockEditor doc={doc} journal={journal} />;
   }
   render(<Host />);
   return () => current.layout.blocks.at(-1);

@@ -1,3 +1,5 @@
+import { readBackup, writeBackup, type Draft } from './draftBackup';
+import type { Timeline } from './history';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
 import type { ReportDocument } from './report';
@@ -5,8 +7,8 @@ import { useLabel, buttonClass } from './grid/GridSetup';
 import { cycleRegion, focusRegion, moveFocus, navigateBar } from './workbenchKeys';
 import { Coordinates } from './grid/coordinates';
 
-type Draft = { code: string; version?: number; doc: ReportDocument; updated: number };
 export function useRecovery({
+  log,
   pid,
   version,
   code,
@@ -14,6 +16,7 @@ export function useRecovery({
   dirty,
   manage,
 }: {
+  log: Timeline;
   pid?: string;
   version?: number;
   code: string;
@@ -28,7 +31,13 @@ export function useRecovery({
       ? 'report.draft.' + JSON.stringify([user.tenantId, owner, pid ?? null])
       : '';
   const [entry, offer] = useState<Draft>();
-  const [state, notify] = useState<'ready' | 'paused' | 'saved' | 'unavailable'>('ready');
+  const [state, notify] = useState<'ready' | 'paused' | 'saved' | 'limited' | 'unavailable'>(
+    'ready',
+  );
+  const pending = useRef<(() => void) | undefined>(undefined);
+  // The report workspace is keyed by owner and report. Flush a pending edit
+  // on SPA navigation as well as browser pagehide, but never after a save.
+  useLayoutEffect(() => () => pending.current?.(), []);
   const [online, connection] = useState(true);
   useEffect(() => {
     const sync = () => connection(navigator.onLine);
@@ -47,33 +56,27 @@ export function useRecovery({
     try {
       const json = sessionStorage.getItem(key);
       if (!json) return;
-      const candidate = JSON.parse(json) as Draft;
-      if (
-        candidate.doc?.version !== '2.1.0' ||
-        typeof candidate.code !== 'string' ||
-        !['cellGrid', 'block'].includes(candidate.doc.layout.kind)
-      )
-        throw Error('INVALID_DRAFT');
+      const candidate = readBackup(json);
       offer(candidate);
       notify('paused');
     } catch {
       notify('unavailable');
     }
   }, [key]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!key || !dirty || entry || !doc) return;
-    let written = false;
+
     const write = () => {
-      if (written) return;
+      if (pending.current !== write) return;
       try {
-        sessionStorage.setItem(key, JSON.stringify({ version, code, doc, updated: Date.now() }));
-        written = true;
-        notify('saved');
+        notify(writeBackup(sessionStorage, key, { version, code, doc, log, updated: Date.now() }));
+        pending.current = undefined;
       } catch {
         notify('unavailable');
       }
     };
     notify('ready');
+    pending.current = write;
     const timer = setTimeout(write, 350);
     const onHide = () => {
       if (document.visibilityState === 'hidden') write();
@@ -81,14 +84,16 @@ export function useRecovery({
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', write);
     return () => {
+      if (pending.current === write) pending.current = undefined;
       document.removeEventListener('visibilitychange', onHide);
       clearTimeout(timer);
       window.removeEventListener('pagehide', write);
     };
-  }, [key, dirty, entry, doc, code, version]);
+  }, [key, dirty, entry, doc, code, version, log]);
   function clear() {
     if (!key) return;
     try {
+      pending.current = undefined;
       sessionStorage.removeItem(key);
       offer(undefined);
       notify('ready');
@@ -414,9 +419,11 @@ export function Workbench({
               ? t('无法备份，请导出模板', 'Backup unavailable, export template')
               : !dirty
                 ? t('已提交', 'Saved')
-                : recover.state === 'saved'
-                  ? t('已在本标签页备份', 'Backed up in this tab')
-                  : t('未提交', 'Unsaved')}
+                : recover.state === 'limited'
+                  ? t('已备份当前稿，部分历史未保留', 'Draft backed up, some history omitted')
+                  : recover.state === 'saved'
+                    ? t('已在本标签页备份', 'Backed up in this tab')
+                    : t('未提交', 'Unsaved')}
           </span>
           <button className={buttonClass} type="button" onClick={toggle}>
             {wide ? t('退出专注', 'Exit focus') : t('专注模式', 'Focus mode')}

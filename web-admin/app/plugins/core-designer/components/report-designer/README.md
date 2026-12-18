@@ -101,3 +101,11 @@ Use Alt+F10 to return to the report workbench. Left and Right wrap between avail
 The designer resolves compiler sources against the candidate document. It offers a jump when the current document contains the same source at the same location. Parent repairs show cell addresses. The compiler response retains the digest and diagnostic identifiers for API verification.
 
 WS03 uses keyboard navigation from the library through source setup, editing, compilation, save and publication in both modes. WS04 pastes 110 values and checks narrow-screen paging and focus on J11. The Chromium tests use native character events for select type-ahead. Screen-reader announcements and other browser engines still need independent checks.
+
+## Document history and draft recovery
+
+Block and CellGrid share a document history of up to 80 transitions. The history selector moves through multiple changes at once, including imports across layout modes. Each undo keeps its label for redo. A fresh edit replaces the redo branch. Native input undo still belongs to the active input. The history tracks committed document edits, excluding unfinished formula text, transient selection and runtime input values.
+
+Session storage is scoped to the tenant, author and report in the current tab. A pending backup flushes on page hide and editor unmount. A successful save cancels delayed writes. The current draft takes priority over history. The backup keeps nearby undo and redo entries within a 1 MiB serialized history budget estimated at two bytes per character, pruning older entries on quota pressure. The editor reports when only part of the history fits or the current document cannot be backed up.
+
+WS05 checks formula results and source text, panel and chart history, reload, redo and branching. WS06 switches between an imported grid and an existing Block report across library navigation. WS07 uses two tabs to verify a stale write is rejected, local history remains exportable and discarding the copy returns to the newer server revision. Browser backups are not a server revision store or a cross-device sync mechanism.
