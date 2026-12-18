@@ -269,7 +269,7 @@ public final class ReportInstances {
                                         projection == null
                                                 ? reducer.level(master, fields, key, b)
                                                 : new LinkedHashMap<>(projection.get(key));
-                                reducer.calculate(amounts, false);
+                                reducer.calculateCell(master, fields, key, amounts);
                                 result.put(key, amounts);
                             });
                     return result;

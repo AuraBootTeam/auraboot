@@ -118,8 +118,8 @@ export function RunExplorers({ runId }: { runId: string }) {
           <>
             <p className="text-xs text-slate-600">
               {t(
-                '沿用本次运行的参数和筛选条件，按当前权限实时查询。结果可能与封存预览不同。',
-                'Live queries use the original parameters and filters with current permissions. Values may differ from the sealed preview.',
+                '沿用运行参数和筛选，按当前权限实时查询。派生指标在各层分别计算，跨数据集只显示共同关联维度。结果可能与封存预览不同。',
+                'Live queries preserve the original filters and parameters with current permissions. Calculations run at each level using shared join dimensions. Values may differ from the sealed preview.',
               )}
             </p>
             {metrics.map((m) => (
@@ -190,14 +190,19 @@ function Explorer({ dataset, model, version, metric, metricVersion, label, runUr
     } catch (e) {
       const code = e instanceof Error ? e.name + ' ' + e.message : '';
       setError(
-        /INCOMPLETE_AGGREGATE/.test(code)
-          ? t('分组数量达到上限，请缩小筛选范围。', 'Too many groups. Narrow the filters.')
-          : /REVISION/.test(code)
-            ? t('指标版本已变化，请重新绑定。', 'The metric revision changed. Rebind the source.')
-            : t(
-                '无法下钻，请检查语义权限、版本和维度筛选。',
-                'Cannot drill. Check access, versions and dimension filters.',
-              ),
+        /DRILL_ALIGNMENT/.test(code)
+          ? t(
+              '各数据集的分组成员不一致，无法计算派生指标。请核对关联键与筛选条件。',
+              'Group members differ across datasets. Check the join keys and filters before drilling into this calculation.',
+            )
+          : /INCOMPLETE_AGGREGATE/.test(code)
+            ? t('分组数量达到上限，请缩小筛选范围。', 'Too many groups. Narrow the filters.')
+            : /REVISION/.test(code)
+              ? t('指标版本已变化，请重新绑定。', 'The metric revision changed. Rebind the source.')
+              : t(
+                  '无法下钻，请检查语义权限、版本和维度筛选。',
+                  'Cannot drill. Check access, versions and dimension filters.',
+                ),
       );
     } finally {
       setBusy(false);

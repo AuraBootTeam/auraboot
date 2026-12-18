@@ -209,7 +209,7 @@ dataset boundary.
 ### Live metric queries from a sealed preview
 
 Open **Explore live metrics** in the preview. The catalog at
-`GET /api/report-runs/{id}/metrics` lists direct semantic measures in the
+`GET /api/report-runs/{id}/metrics` lists visible semantic measures and eligible derived measures in the
 layout. Send a measure ID, an optional dimension and a map of selected
 members to `POST /api/report-runs/{id}/metrics/drill`. For example:
 
@@ -224,6 +224,15 @@ restrictions. The response omits source names, field expressions and
 unexposed dimensions. Only layout dimensions in the dataset grain qualify.
 Equality-bound dimensions cannot be selected again. Each action reads
 current data under current permissions. It never updates the sealed pages.
+
+For a derived measure, the server resolves up to 16 distinct semantic inputs
+and evaluates the formula independently for the total and each member.
+Cross-dataset exploration requires explicit CellGrid relation keys. Grouped
+queries match members by key and reject different member sets with
+`DRILL_ALIGNMENT`. Hidden operands remain unavailable as standalone queries.
+Sealed CellGrid cells reuse the relation index at the full join grain and
+independent dataset totals at the grand total. Arbitrary partial-key
+cross-source subtotals are outside this guarantee.
 
 Grouped tables request each group prefix from the semantic service.
 Cross tabs request both axes and their intersection. Charts request the

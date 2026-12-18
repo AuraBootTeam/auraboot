@@ -989,6 +989,161 @@ metrics:
   ).toHaveText('30');
   await expect(panel.getByRole('button', { name: /· Seller$/ })).toHaveCount(0);
   await panel.screenshot({ path: test.info().outputPath('live-grid.png') });
+  const adjusted = {
+    kind: 'derived',
+    id: 'adjusted',
+    label: 'Adjusted index',
+    dataset: source.id,
+    format: live.measures[0].format,
+    expr: {
+      kind: 'binary',
+      op: 'div',
+      left: { kind: 'measure', measure: 'perSeller' },
+      right: { kind: 'measure', measure: 'sellers' },
+    },
+  };
+  const calculated = structuredClone(live);
+  calculated.measures.push(adjusted);
+  calculated.layout.blocks[0].measures = ['adjusted'];
+  const alternate = id();
+  await post(request, '/api/semantic/publish', {
+    yaml: yaml
+      .replace('code: ' + code, 'code: ' + alternate)
+      .replace('code: region,', 'code: district,'),
+    pluginCode: 'test-fixtures',
+  });
+  const countSeller = (region: string, seller: string) =>
+    post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: alternate,
+      e2et_order_remark: region,
+      e2et_order_desc: seller,
+      e2et_order_amount: 1,
+      e2et_order_date: '2026-01-01',
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  await countSeller('R1', 'A');
+  await countSeller('R1', 'B');
+  await countSeller('R2', 'C');
+  const linked = structuredClone(gridLive);
+  const detail = structuredClone(source);
+  detail.id = 'counts';
+  detail.source.modelCode = alternate;
+  detail.filters[0].value = { kind: 'literal', value: alternate };
+  detail.fields = [
+    { id: 'district', label: 'District', type: 'string', nullable: false },
+    detail.fields.find((f: { id: string }) => f.id === 'fixture'),
+  ];
+  detail.grain = ['district', 'fixture'];
+  detail.orderBy = [{ field: 'district', direction: 'asc' }];
+  linked.datasets.push(detail);
+  linked.measures[1].dataset = detail.id;
+  linked.measures.push(adjusted);
+  linked.layout.analytics = {
+    bands: [],
+    axes: [],
+    relations: [
+      {
+        id: 'regional',
+        dataset: detail.id,
+        keys: [{ master: 'region', detail: 'district' }],
+        cardinality: 'oneToMany',
+        orphans: 'reject',
+        empty: 'null',
+      },
+    ],
+  };
+  for (const c of linked.layout.cells) {
+    if (c.content.kind === 'measure') c.content.measure = 'adjusted';
+    if (c.id === 'salesLabel') c.content.text = 'Adjusted index';
+  }
+  for (const [name, definition] of [
+    ['block', calculated],
+    ['grid', linked],
+  ] as const) {
+    const entry = await save(request, id(), definition);
+    const previewData = await post(request, preview(entry.pid), {});
+    const expectedTotal = name === 'grid' ? 30 : 45;
+    expect(previewData.totals.adjusted).toBe(expectedTotal);
+    await page.goto('/report-designer/' + entry.pid);
+    const current = await sealBlock(page);
+    const path = '/api/report-runs/' + current.runId + '/metrics';
+    expect((await (await request.get(path)).json()).data).toEqual([
+      { id: 'adjusted', label: 'Adjusted index' },
+    ]);
+    const hidden = await request.post(path + '/drill', {
+      data: { measure: 'sellers', filters: {} },
+    });
+    expect(hidden.status()).toBe(422);
+    const regional = await post(request, path + '/drill', {
+      measure: 'adjusted',
+      filters: {},
+      dimension: 'region',
+    });
+    expect(regional.total).toBe(String(expectedTotal));
+    expect(regional.groups).toEqual([
+      { member: 'R1', value: '15' },
+      { member: 'R2', value: '120' },
+    ]);
+    expect(JSON.stringify(regional)).not.toMatch(/fixture|district|per_seller|salespeople/);
+    const explorer = page.getByTestId('run-metrics');
+    await explorer.getByRole('button', { name: /实时指标下钻|Explore live metrics/ }).click();
+    await explorer.getByRole('button', { name: /Adjusted index/ }).click();
+    await expect(explorer.getByTestId('semantic-total')).toContainText(String(expectedTotal));
+    await explorer.getByRole('button', { name: /· Region$/ }).click();
+    await expect(
+      explorer.getByRole('row').filter({ hasText: 'R1' }).getByRole('cell').last(),
+    ).toHaveText('15');
+    await explorer.screenshot({ path: test.info().outputPath('derived-' + name + '.png') });
+    const scoped = await post(request, path + '/drill', {
+      measure: 'adjusted',
+      filters: { region: 'R1' },
+    });
+    expect(scoped.total).toBe('15');
+    const readSeal = async () =>
+      (await (await request.get('/api/report-runs/' + current.runId + '/pages/1')).json()).data
+        .pages[0];
+    const sealed = await readSeal();
+    const amounts = sealed.lines.map((line: { boxes: { raw: string }[] }) =>
+      line.boxes.map((box) => box.raw),
+    );
+    expect(
+      amounts.some(
+        (cells: string[]) =>
+          cells.includes(name === 'grid' ? 'Overall' : '合计') &&
+          Number(cells.at(-1)) === expectedTotal,
+      ),
+      JSON.stringify(amounts),
+    ).toBe(true);
+    if (name === 'grid') {
+      for (const group of regional.groups) {
+        expect(Number(amounts.find((cells: string[]) => cells[0] === group.member)?.at(-1))).toBe(
+          Number(group.value),
+        );
+      }
+      expect(regional.available).toEqual(['region']);
+      for (const data of [
+        { dimension: 'seller', filters: {} },
+        { filters: { district: 'R1' } },
+        { filters: { fixture: alternate } },
+      ]) {
+        expect(
+          (
+            await request.post(path + '/drill', { data: { measure: 'adjusted', ...data } })
+          ).status(),
+        ).toBe(422);
+      }
+      await countSeller('R3', 'D');
+      await explorer.getByRole('button', { name: /· Region$/ }).click();
+      await expect(explorer.getByRole('alert')).toContainText(
+        /分组成员不一致|Group members differ/,
+      );
+      await expect(explorer.getByTestId('semantic-total')).toHaveCount(0);
+      await expect(explorer.getByRole('row')).toHaveCount(0);
+      expect(await readSeal()).toEqual(sealed);
+    }
+  }
   await studio(page, code);
   await command(page, /语义指标|Semantic metric/).click();
   await page.getByLabel(/语义模型|Semantic model/).selectOption(code, { timeout: 15000 });
