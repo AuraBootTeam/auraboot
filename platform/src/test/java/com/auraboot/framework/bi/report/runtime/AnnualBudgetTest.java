@@ -36,4 +36,41 @@ class AnnualBudgetTest {
                 panel.totals().get(2));
         assertEquals("-0.02", panel.totals().getLast().amount());
     }
+
+    @Test
+    void compareUsesBranchIdentityAndExactArithmetic() {
+        var left = new Owner(1, "a", "A", List.of(new Department("1", "Sales")));
+        var right = new Owner(2, "b", "B", List.of(new Department("2", "Sales")));
+        var before =
+                new Assignment(
+                        List.of(left, right),
+                        LocalDate.now(),
+                        "main",
+                        "amount",
+                        0,
+                        java.util.Map.of());
+        var after =
+                new Assignment(
+                        List.of(right), LocalDate.now(), "main", "amount", 0, java.util.Map.of());
+        var old =
+                panel(
+                        before,
+                        List.of(
+                                new Progress("A", List.of(), "POSTED", "1.55"),
+                                new Progress("B", List.of(), "POSTED", "10000000000000000.01")),
+                        false,
+                        true,
+                        3);
+        var now =
+                panel(
+                        after,
+                        List.of(new Progress("B", List.of(), "POSTED", "10000000000000000.03")),
+                        false,
+                        false,
+                        1);
+        var diff = compare(before, old, after, now);
+        assertEquals("-1.53", diff.getFirst().delta());
+        assertNull(diff.get(1).current());
+        assertEquals("0.02", diff.get(2).delta());
+    }
 }

@@ -1,5 +1,14 @@
 import { expect, it } from 'vitest';
-import { evaluate, fresh, paste, type Form, entryMatrix, importSpace } from './entry';
+import {
+  recoverDecision,
+  approvalCount,
+  evaluate,
+  fresh,
+  paste,
+  type Form,
+  entryMatrix,
+  importSpace,
+} from './entry';
 const form: Form = {
   config: {
     review: true,
@@ -98,4 +107,35 @@ it.each([
   expect(() => matrix('<row r="2">' + xml + '</row>')).toThrow(
     expect.objectContaining({ reason, cell }),
   );
+});
+
+it('counts completed approval tasks since the latest submission only', () => {
+  const actions = (...names: string[]) => names.map((action) => ({ action }));
+  expect(
+    approvalCount(actions('APPROVE', 'REMIND', 'APPROVE', 'SUBMIT', 'REJECT', 'APPROVE', 'SUBMIT')),
+  ).toBe(2);
+  expect(approvalCount(actions('SUBMIT', 'REJECT', 'APPROVE', 'SUBMIT'))).toBe(0);
+  expect(approvalCount(actions('APPROVE', 'APPROVE'))).toBeUndefined();
+});
+
+it('replays a lost decision acknowledgement once and never retries a domain error', async () => {
+  const attempts: string[] = [];
+  const body = JSON.stringify({ action: 'APPROVE', requestId: 'same', expected: 2 });
+  const result = await recoverDecision(body, async (data) => {
+    attempts.push(data);
+    if (attempts.length === 1) throw new TypeError('Disconnected');
+    return 'APPROVED';
+  });
+  expect(result).toBe('APPROVED');
+  expect(attempts).toEqual([body, body]);
+  for (const error of [new Error('ENTRY_REPLAY'), new TypeError('Disconnected')]) {
+    const calls: string[] = [];
+    await expect(
+      recoverDecision(body, async (data) => {
+        calls.push(data);
+        throw error;
+      }),
+    ).rejects.toBe(error);
+    expect(calls).toHaveLength(error instanceof TypeError ? 2 : 1);
+  }
 });

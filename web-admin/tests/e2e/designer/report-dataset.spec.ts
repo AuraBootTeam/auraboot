@@ -5075,6 +5075,70 @@ test('FE02 author an entry grid and paste, import, correct and post rows from th
   ).toEqual(['华东', '华北', '西南'].sort());
 });
 
+test('FE08 edit irregular merged entry slots and switch records without losing corrections', async ({
+  request,
+  page,
+}) => {
+  const code = id(),
+    doc = orderEntry(code);
+  const layout = doc.layout;
+  const slot = (id: string, r: number, c: number, text: string) => ({
+    id,
+    row: layout.rows[r].id,
+    column: layout.columns[c].id,
+    content: { kind: 'text', text },
+    scope: { left: { mode: 'none' }, top: { mode: 'none' } },
+  });
+  layout.cells.push(slot('heading', 0, 1, 'Sales budget'), slot('totalField', 2, 2, 'Amount'));
+  layout.merges = [
+    { anchor: 'heading', rowSpan: 1, columnSpan: 3 },
+    { anchor: 'totalField', rowSpan: 2, columnSpan: 2 },
+  ];
+  doc.fill.tables[0].columns[1].cell = 'totalField';
+  const { pid } = await save(request, code, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  const entry = page.getByTestId('report-entry');
+  const open = async () => {
+    await entry.getByLabel(/填报期间|Entry period/).fill('2026-09', { timeout: 20000 });
+    await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+    await entry.getByRole('button', { name: /按原位填报|Use template layout/ }).click();
+  };
+  await open();
+  const canvas = entry.getByTestId('entry-canvas');
+  await expect(canvas).toContainText('Sales budget');
+  const merged = canvas.locator('[data-address="C3"]');
+  await expect(merged).toHaveCSS('grid-column-end', 'span 2');
+  await expect(merged).toHaveCSS('grid-row-end', 'span 2');
+  await canvas.locator('[data-address="A1"] input').fill('East');
+  await merged.getByRole('spinbutton').fill('-1');
+  await entry.getByRole('button', { name: /新增明细行|Add detail row/ }).click();
+  await canvas.locator('[data-address="A1"] input').fill('West');
+  await merged.getByRole('spinbutton').fill('200');
+  await entry.getByRole('button', { name: /提交填报|Submit entry/ }).click();
+  await expect(entry.getByRole('alert')).toContainText(/1.*订单总额/);
+  await expect(merged.getByRole('spinbutton')).toBeFocused();
+  await merged.getByRole('spinbutton').fill('125');
+  await entry.getByRole('button', { name: /切换到明细表|Show table/ }).click();
+  await expect(entry.getByLabel('订单总额 2')).toHaveValue('200');
+  await entry.getByRole('button', { name: /暂存|Save draft/ }).click();
+  await expect(entry.getByRole('status')).toContainText('v1');
+  await page.reload();
+  await open();
+  await expect(merged.getByRole('spinbutton')).toHaveValue('125');
+  await entry.getByLabel(/当前记录|Current record/).selectOption('1');
+  await expect(merged.getByRole('spinbutton')).toHaveValue('200');
+  await entry.screenshot({ path: test.info().outputPath('entry-canvas.png') });
+  await entry.getByRole('button', { name: /提交填报|Submit entry/ }).click();
+  await expect(entry.getByRole('status')).toContainText(/已入账|Posted/);
+  await expect(merged.getByRole('spinbutton')).toBeDisabled();
+});
+
 test('FE03 separate submitter and reviewer, reject self approval and preserve revision history', async ({
   page,
   request,
@@ -6625,6 +6689,157 @@ test('AI01 match sheet headers, reject unknown fields, confirm a trial and trace
 });
 
 if (process.env.REPORT_BLUEPRINT_TEST === '1') {
+  test('FE09 annual budget requires department and finance approvals before posting and sealing', async ({
+    page,
+    request,
+    browser,
+  }) => {
+    const grants = [
+      'model.e2et_order.read',
+      'e2et.order.read',
+      'e2et.order.manage',
+      'model.e2et_order.create',
+      'bpm.process.execute',
+    ];
+    const owner = await actor(page, browser, [...grants, 'report.fill.submit'], 'all', false);
+    const lead = await actor(page, browser, [...grants, 'report.fill.review'], 'all', false);
+    const finance = await actor(page, browser, [...grants, 'report.fill.review'], 'all', false);
+    try {
+      const code = id();
+      const create = (model: string, data: object) =>
+        post(request, '/api/dynamic/' + model + '/create', data);
+      const dept = await create('org_department', {
+        org_dept_code: code,
+        org_dept_name: 'Operating unit',
+      });
+      const position = await create('org_position', {
+        org_pos_code: code,
+        org_pos_name: code,
+        org_pos_level: '1',
+        org_pos_dept_id: dept.pid,
+      });
+      await create('org_employee', {
+        org_emp_code: code,
+        org_emp_name: 'Budget owner',
+        org_emp_dept_id: dept.pid,
+        org_emp_position_id: position.pid,
+        org_emp_status: 'active',
+        org_emp_type: 'human',
+        org_emp_member_id: owner.memberPid,
+        org_emp_user_id: owner.userPid,
+      });
+      const processKey = code + '_budget',
+        root = '/api/bpm/process-definitions';
+      const bpmnContent =
+        '<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:smart="http://smartengine.org/schema/process" targetNamespace="http://auraboot.com/bpm" id="def_' +
+        code +
+        '"><process id="' +
+        processKey +
+        '" name="Annual review" isExecutable="true"><startEvent id="start"/>' +
+        '<userTask id="department" name="Department review" smart:assigneeType="user" smart:assigneeId="' +
+        lead.userPid +
+        '"/>' +
+        '<userTask id="finance" name="Finance review" smart:assigneeType="user" smart:assigneeId="' +
+        finance.userPid +
+        '"/>' +
+        '<endEvent id="end"/><sequenceFlow id="submit" sourceRef="start" targetRef="department"/><sequenceFlow id="forward" sourceRef="department" targetRef="finance"/><sequenceFlow id="confirm" sourceRef="finance" targetRef="end"/></process></definitions>';
+      const flow = await post(request, root, { processKey, processName: code, bpmnContent });
+      await post(request, root + '/' + flow.pid + '/deploy', {});
+      const doc = orderEntry(code, true);
+      doc.fill.workflowKey = processKey;
+      const { pid } = await save(request, code, doc);
+      await post(request, '/api/report-publications/' + pid, {
+        action: 'PUBLISH',
+        revision: 1,
+        expected: 0,
+        role: '*',
+      });
+      const send = (action: string, expected: number, key?: string) => ({
+        pid,
+        revision: 1,
+        generation: 1,
+        period: '2027',
+        requestId: randomUUID(),
+        action,
+        expected,
+        id: key,
+      });
+      await post(request, entryApi, {
+        ...send('DISPATCH', 0),
+        dispatch: {
+          employees: [code],
+          due: '2027-06-30',
+          dataset: 'main',
+          field: 'e2et_order_amount',
+        },
+      });
+      const client = owner.page.request;
+      const submitted = await post(client, entryApi, {
+        ...send('SUBMIT', 0),
+        rows: {
+          main: [{ key: 'row', values: { e2et_order_remark: code, e2et_order_amount: 81.25 } }],
+        },
+      });
+      const key = submitted.current.id;
+      async function open(p: Page) {
+        await p.goto('/reports/view/' + pid);
+        const panel = p.getByTestId('report-entry');
+        await panel.getByLabel(/按年填报|Annual entry/).check({ timeout: 25000 });
+        await panel.getByLabel(/填报期间|Entry period/).fill('2027');
+        await panel.getByRole('button', { name: /打开填报|Open entry/ }).click();
+        await panel
+          .locator('nav button')
+          .filter({ hasText: /待复核|Pending/ })
+          .click();
+        await expect(panel).toContainText(/待你审批|Assigned to you/);
+        return panel;
+      }
+      const first = await open(lead.page);
+      await first.getByLabel(/审批意见|Review comment/).fill('Department accepted');
+      const sent = lead.page.waitForRequest(
+        (r) =>
+          r.url().endsWith(entryApi) &&
+          r.method() === 'POST' &&
+          r.postDataJSON().action === 'APPROVE',
+      );
+      await first.getByRole('button', { name: /复核通过|Approve/ }).click();
+      await expect(first.getByRole('status')).toContainText('v2');
+      await expect(first.getByRole('button', { name: /复核通过|Approve/ })).toBeDisabled();
+      const accepted = (await sent).postDataJSON();
+      const replay = await post(lead.page.request, entryApi, accepted);
+      expect(replay.current).toMatchObject({ state: 'PENDING', revision: 2 });
+      expect(replay.history.filter((h: { action: string }) => h.action === 'APPROVE')).toHaveLength(
+        1,
+      );
+      expect(
+        (
+          await lead.page.request.post(entryApi, { data: { ...accepted, comment: 'altered' } })
+        ).status(),
+      ).toBe(409);
+      const pending = await post(client, entryApi, send('OPEN', 2, key));
+      expect(pending.current.state).toBe('PENDING');
+      expect(pending.workflowInstance).toBe(submitted.workflowInstance);
+      expect((await client.post(entryApi, { data: send('POST', 2, key) })).status()).toBe(409);
+      expect((await request.post(entryApi, { data: send('SEAL', 1) })).status()).toBe(409);
+      const final = await open(finance.page);
+      await expect(final).toContainText('Department accepted');
+      await expect(final.getByTestId('entry-approvals')).toContainText('1');
+      await final.screenshot({ path: test.info().outputPath('finance.png') });
+      await final.getByRole('button', { name: /复核通过|Approve/ }).click();
+      await expect(final.getByRole('status')).toContainText(/待入账|Approved/);
+      const done = await post(client, entryApi, send('POST', 3, key));
+      expect(done.history.filter((h: { action: string }) => h.action === 'APPROVE')).toHaveLength(
+        2,
+      );
+      const seal = await post(request, entryApi, send('SEAL', 1));
+      expect(seal.budget.sealed).toBe(true);
+      expect(seal.budget.totals[0].amount).toBe('81.25');
+    } finally {
+      await owner.context.close();
+      await lead.context.close();
+      await finance.context.close();
+    }
+  });
   test('FE06 bind an assigned workflow, return, resubmit and post only after approval', async ({
     page,
     browser,
@@ -7455,7 +7670,7 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
   browser,
 }) => {
   test.setTimeout(150000);
-  const { cmd } = await publishEntry(request, true);
+  const { cmd, code: reportCode } = await publishEntry(request, true);
   const year = { ...cmd, period: '2027' };
   const grants = [
     'model.e2et_order.read',
@@ -7586,6 +7801,66 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
     expect(revised.history.map((r: { action: string }) => r.action)).toEqual(
       expect.arrayContaining(['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK']),
     );
+    await expect(archive).toContainText('-100.25');
+    const publishRevision = async (expected: number, revision: number, currency?: string) => {
+      const changed = orderEntry(reportCode, true);
+      changed.title = 'Annual revision ' + revision;
+      if (currency) changed.policy.currency = currency;
+      const updated = await request.put('/api/report-definitions/' + cmd.pid, {
+        data: { revision: revision - 1, title: changed.title, dsl: changed },
+      });
+      expect(updated.ok(), (await updated.text()).slice(0, 250)).toBeTruthy();
+      await post(request, '/api/report-publications/' + cmd.pid, {
+        action: 'PUBLISH',
+        revision,
+        expected,
+        role: '*',
+      });
+      year.generation = expected + 1;
+      year.revision = revision;
+    };
+    await publishRevision(1, 2);
+    const distribute = () =>
+      post(request, entryApi, {
+        ...send('DISPATCH'),
+        dispatch: {
+          employees: [code + '0'],
+          due: '2027-09-30',
+          dataset: 'main',
+          field: 'e2et_order_amount',
+        },
+      });
+    const next = await distribute();
+    expect(next.archives[0]).toMatchObject({ generation: 1, version: 4 });
+    expect(Number(next.archives[0].differences[0].delta)).toBe(-302);
+    const client = east.page.request;
+    const newEntry = await post(client, entryApi, {
+      ...send('SUBMIT'),
+      rows: {
+        main: [
+          { key: 'next', values: { e2et_order_remark: code + 'next', e2et_order_amount: 350.25 } },
+        ],
+      },
+    });
+    await post(request, entryApi, send('APPROVE', 1, newEntry.current.id));
+    const own = await post(client, entryApi, send('POST', 2, newEntry.current.id));
+    expect(own.archives).toEqual([]);
+    await page.reload();
+    await entry.getByLabel(/按年填报|Annual entry/).check({ timeout: 25000 });
+    await entry.getByLabel(/填报期间|Entry period/).fill(year.period);
+    await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+    await archive.locator('summary').click();
+    await expect(
+      archive.getByRole('row').filter({ hasText: /全部部门|All departments/ }),
+    ).toContainText('48.25');
+    await expect(archive.getByRole('row').filter({ hasText: '西区' })).toContainText('-201.75');
+    await archive.screenshot({ path: test.info().outputPath('generation.png') });
+    const otherCurrency = orderEntry(reportCode, true).policy.currency === 'USD' ? 'CNY' : 'USD';
+    await publishRevision(2, 3, otherCurrency);
+    expect((await distribute()).archives).toEqual([]);
+    await post(request, '/api/report-publications/' + cmd.pid, { action: 'WITHDRAW', expected: 3 });
+    await publishRevision(4, 4);
+    expect((await distribute()).archives).toEqual([]);
   } finally {
     await east.context.close();
     await west.context.close();

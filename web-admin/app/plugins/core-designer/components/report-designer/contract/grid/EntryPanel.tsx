@@ -1,3 +1,4 @@
+import { EntryCanvas } from './EntryCanvas';
 import { BudgetPanel, type Budget, type Dispatch } from './BudgetPanel';
 import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
@@ -5,6 +6,8 @@ import { request } from '../../services/reportDesignerService';
 import type { EntryTable } from '../report';
 import {
   type Form,
+  approvalCount,
+  recoverDecision,
   type Rows,
   evaluate,
   paste,
@@ -17,7 +20,12 @@ import { useLabel, buttonClass as btn, inputClass as input } from './GridSetup';
 type Item = { id: string; state: string; own: boolean; revision: number; updated: string };
 type Result = {
   budget?: Budget;
-  archives: { version: number; totals: Budget['totals'] }[];
+  archives: {
+    generation: number;
+    version: number;
+    totals: Budget['totals'];
+    differences: { departments: string[]; previous?: string; current?: string; delta: string }[];
+  }[];
   workflowInstance?: string;
   reviewComment?: string;
   form: Form;
@@ -44,6 +52,8 @@ export function EntryPanel({ target }: { target: Target }) {
   const execute = usePermission('bpm.process.execute');
   const [comment, reasonText] = useState(''),
     [taskId, assign] = useState<string>();
+  const [inPlace, layout] = useState<Record<string, boolean>>({});
+  const [positions, selectRow] = useState<Record<string, number>>({});
   const invalid = useRef<string | null>(null);
   useEffect(() => {
     if (!busy && error && invalid.current) {
@@ -87,27 +97,28 @@ export function EntryPanel({ target }: { target: Target }) {
     wait(true);
     warn('');
     try {
-      const data = await request<Result>('/api/report-entries', {
-        method: 'POST',
-        body: JSON.stringify({
-          pid: target.pid,
-          revision: target.revision,
-          generation: target.generation,
-          period: annual ? period.slice(0, 4) : period,
-          dispatch,
-          action,
-          id,
-          expected:
-            annual && ['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK'].includes(action)
-              ? (view?.budget?.version ?? 0)
-              : (item?.revision ?? 0),
-          ...(['APPROVE', 'REJECT'].includes(action) && view?.workflowInstance
-            ? { taskId, comment }
-            : {}),
-          requestId: crypto.randomUUID(),
-          rows: ['SAVE', 'SUBMIT'].includes(action) ? rows : undefined,
-        }),
+      const decision = ['APPROVE', 'REJECT'].includes(action) && !!view?.workflowInstance;
+      const body = JSON.stringify({
+        pid: target.pid,
+        revision: target.revision,
+        generation: target.generation,
+        period: annual ? period.slice(0, 4) : period,
+        dispatch,
+        action,
+        id,
+        expected:
+          annual && ['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK'].includes(action)
+            ? (view?.budget?.version ?? 0)
+            : (item?.revision ?? 0),
+        ...(decision ? { taskId, comment } : {}),
+        requestId: crypto.randomUUID(),
+        rows: ['SAVE', 'SUBMIT'].includes(action) ? rows : undefined,
       });
+      const executeCommand = (payload: string) =>
+        request<Result>('/api/report-entries', { method: 'POST', body: payload });
+      const data = decision
+        ? await recoverDecision(body, executeCommand)
+        : await executeCommand(body);
       if (view && ['LOCK', 'UNLOCK'].includes(action)) {
         show({
           ...view,
@@ -190,6 +201,7 @@ export function EntryPanel({ target }: { target: Target }) {
             reason[loc[1]] ?? t('请检查输入', 'Check value'),
           ].join(' · '),
         );
+        selectRow((prev) => ({ ...prev, [table.dataset]: Number(loc[3]) - 1 }));
         invalid.current = 'entry-' + loc.slice(2).join('-');
       } else
         warn(
@@ -230,6 +242,7 @@ export function EntryPanel({ target }: { target: Target }) {
       warn(t('超出填报区域，请核对列数及行数。', 'Selection exceeds the entry area.'));
     }
   }
+  const approvals = view ? approvalCount(view.history) : undefined;
   const visible = !annual || view?.budget?.assigned || item ? view : undefined;
   const action = (name: string) => (
     <button
@@ -327,21 +340,59 @@ export function EntryPanel({ target }: { target: Target }) {
       {annual &&
         view?.review &&
         view.archives.map((a) => (
-          <details data-testid="budget-archive" key={a.version}>
+          <details
+            data-testid="budget-archive"
+            className="rounded border p-2"
+            key={a.generation + '-' + a.version}
+          >
             <summary>
-              {t('封存记录', 'Sealed snapshot')} · v{a.version} · {a.totals[0].amount}
+              {t('封存记录', 'Sealed snapshot')} · {t('发布', 'Release')} {a.generation} · v
+              {a.version} · {a.totals[0].amount}
             </summary>
-            {a.totals.map((r, i) => (
-              <p key={i}>
-                {r.departments.join(' / ') || t('全部部门', 'All departments')} · {r.posted} /{' '}
-                {r.expected} · {r.amount}
-              </p>
-            ))}
+            <div className="overflow-auto">
+              <table className="mt-2 w-full text-right text-sm tabular-nums">
+                <thead>
+                  <tr>
+                    <th className="text-left">{t('部门', 'Department')}</th>
+                    <th>{t('封存金额', 'Sealed')}</th>
+                    <th>{t('当前入账', 'Posted now')}</th>
+                    <th>{t('变化额', 'Change')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {a.differences.map((r, i) => (
+                    <tr key={i} className="border-t">
+                      <td className="p-2 text-left">
+                        {r.departments.join(' / ') || t('全部部门', 'All departments')}
+                      </td>
+                      <td>{r.previous ?? '—'}</td>
+                      <td>{r.current ?? '—'}</td>
+                      <td className="font-medium">{r.delta}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs text-slate-600">
+              {t(
+                '变化额为当前入账减封存金额。未分派的部门以横线显示，按零计算。',
+                'Change is posted minus sealed. Unassigned departments display a dash and count as zero.',
+              )}
+            </p>
           </details>
         ))}
       {view?.form.config.workflowKey && (
         <div className="space-y-2 rounded-md bg-slate-50 p-2">
           <strong>{t('流程审批', 'Workflow approval')}</strong>
+          {view.workflowInstance && (
+            <p data-testid="entry-approvals">
+              {t('本次提交已通过的审批节点', 'Approvals since submission')} ·{' '}
+              {approvals ?? t('仅显示最近记录', 'Partial history')}
+              {item?.state === 'PENDING' && !taskId && approvals
+                ? t(' · 等待后续审批，尚未入账', ' · Awaiting further approval before posting')
+                : null}
+            </p>
+          )}
           {!execute && (
             <p>{t('提交和审批需要流程执行权限。', 'Workflow execution permission required.')}</p>
           )}
@@ -394,143 +445,194 @@ export function EntryPanel({ target }: { target: Target }) {
           list = rows[ds];
         const space = importSpace(table, rows, !!item);
         const headers = table.columns.map((c) => fields[c.field].label);
+        const sheets = visible.form.sheets ?? [];
+        const bound = table.columns.some(
+          (c) => c.cell && sheets.some((sh) => sh.slots.some((slot) => slot.anchor === c.cell)),
+        );
+        const canvas = !!(bound && inPlace[ds] && list.length);
+        const index = Math.min(positions[ds] ?? 0, list.length - 1);
+        function control(i: number, j: number) {
+          const row = list[i],
+            c = table.columns[j];
+          const f = fields[c.field],
+            value = String(row.values[c.field] ?? ''),
+            locked = !editable || !!c.formula || c.field === table.link?.detail;
+          const common = {
+            className: input + ' w-full min-w-32',
+            id: 'entry-' + [ti + 1, i + 1, j + 1].join('-'),
+            'aria-label': f.label + ' ' + (i + 1),
+            value,
+            disabled: locked,
+            onChange: (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) =>
+              replace(
+                table,
+                list.map((x) =>
+                  x === row ? { ...x, values: { ...x.values, [c.field]: e.target.value } } : x,
+                ),
+              ),
+          };
+          return (
+            <div
+              className="p-1"
+              key={c.field}
+              onPaste={(e) => {
+                const data = e.clipboardData.getData('text/plain');
+                if (!locked && /[\t\n]/.test(data)) {
+                  e.preventDefault();
+                  insert(
+                    table,
+                    data
+                      .replace(/\r/g, '')
+                      .replace(/\n$/, '')
+                      .split('\n')
+                      .map((s) => s.split('\t')),
+                    i,
+                    j,
+                  );
+                }
+              }}
+            >
+              <label
+                htmlFor={common.id}
+                className={canvas ? 'mb-1 block' : 'mb-1 block text-slate-600 md:hidden'}
+              >
+                {f.label}
+                {c.required && <span className="text-red-700"> *</span>}
+              </label>
+              {c.choices || f.type === 'boolean' ? (
+                <select {...common}>
+                  <option value="" />
+                  {(c.choices ?? ['true', 'false']).map((x) => (
+                    <option value={x} key={x}>
+                      {f.type === 'boolean' ? (x === 'true' ? t('是', 'Yes') : t('否', 'No')) : x}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  {...common}
+                  type={
+                    f.type === 'date'
+                      ? 'date'
+                      : ['decimal', 'integer'].includes(f.type)
+                        ? 'number'
+                        : 'text'
+                  }
+                  inputMode={
+                    f.type === 'decimal' ? 'decimal' : f.type === 'integer' ? 'numeric' : undefined
+                  }
+                  onFocus={(e) => {
+                    if (window.matchMedia('(pointer: coarse)').matches)
+                      e.currentTarget.scrollIntoView({ block: 'center' });
+                  }}
+                  step={f.type === 'integer' ? 1 : 'any'}
+                />
+              )}
+            </div>
+          );
+        }
         return (
           <section className="space-y-2" key={ds}>
             <h3 className="font-medium">{table.title}</h3>
-            <div className="overflow-auto">
-              <table className="w-full text-sm max-md:block">
-                <thead className="max-md:sr-only">
-                  <tr className="bg-slate-100 text-left">
-                    <th>#</th>
-                    {table.columns.map((c, j) => (
-                      <th className="p-2 whitespace-nowrap" key={c.field}>
-                        {headers[j]}
-                        {c.required ? ' *' : ''}
-                        {c.formula ? ' ƒ' : ''}
-                      </th>
-                    ))}
-                    <th />
-                  </tr>
-                </thead>
-                <tbody className="max-md:block max-md:space-y-3">
-                  {list.map((row, i) => (
-                    <tr
-                      key={row.key}
-                      className="max-md:block max-md:rounded-lg max-md:border max-md:bg-slate-50 max-md:p-2 max-md:[&_td]:block"
-                    >
-                      <td className="max-md:font-semibold">
-                        <span className="md:hidden">{t('明细', 'Row')} </span>
-                        {i + 1}
-                      </td>
-                      {table.columns.map((c, j) => {
-                        const f = fields[c.field],
-                          value = String(row.values[c.field] ?? ''),
-                          locked = !editable || !!c.formula || c.field === table.link?.detail;
-                        const common = {
-                          className: input + ' w-full min-w-32',
-                          id: 'entry-' + [ti + 1, i + 1, j + 1].join('-'),
-                          'aria-label': f.label + ' ' + (i + 1),
-                          value,
-                          disabled: locked,
-                          onChange: (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) =>
-                            replace(
-                              table,
-                              list.map((x) =>
-                                x === row
-                                  ? { ...x, values: { ...x.values, [c.field]: e.target.value } }
-                                  : x,
-                              ),
-                            ),
-                        };
-                        return (
-                          <td
-                            className="p-1"
-                            key={c.field}
-                            onPaste={(e) => {
-                              const data = e.clipboardData.getData('text/plain');
-                              if (!locked && /[\t\n]/.test(data)) {
-                                e.preventDefault();
-                                insert(
-                                  table,
-                                  data
-                                    .replace(/\r/g, '')
-                                    .replace(/\n$/, '')
-                                    .split('\n')
-                                    .map((s) => s.split('\t')),
-                                  i,
-                                  j,
-                                );
-                              }
-                            }}
-                          >
-                            <label
-                              htmlFor={common.id}
-                              className="mb-1 block text-slate-600 md:hidden"
-                            >
-                              {f.label}
-                              {c.required && <span className="text-red-700"> *</span>}
-                            </label>
-                            {c.choices || f.type === 'boolean' ? (
-                              <select {...common}>
-                                <option value="" />
-                                {(c.choices ?? ['true', 'false']).map((x) => (
-                                  <option value={x} key={x}>
-                                    {f.type === 'boolean'
-                                      ? x === 'true'
-                                        ? t('是', 'Yes')
-                                        : t('否', 'No')
-                                      : x}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : (
-                              <input
-                                {...common}
-                                type={
-                                  f.type === 'date'
-                                    ? 'date'
-                                    : ['decimal', 'integer'].includes(f.type)
-                                      ? 'number'
-                                      : 'text'
-                                }
-                                inputMode={
-                                  f.type === 'decimal'
-                                    ? 'decimal'
-                                    : f.type === 'integer'
-                                      ? 'numeric'
-                                      : undefined
-                                }
-                                onFocus={(e) => {
-                                  if (window.matchMedia('(pointer: coarse)').matches)
-                                    e.currentTarget.scrollIntoView({ block: 'center' });
-                                }}
-                                step={f.type === 'integer' ? 1 : 'any'}
-                              />
-                            )}
-                          </td>
-                        );
-                      })}
-                      <td>
-                        {editable && !table.single && (
-                          <button
-                            type="button"
-                            className={btn + ' whitespace-nowrap'}
-                            onClick={() =>
-                              replace(
-                                table,
-                                list.filter((x) => x !== row),
-                              )
-                            }
-                          >
-                            {t('删行', 'Remove row')}
-                          </button>
-                        )}
-                      </td>
+            {bound && list.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className={btn}
+                  aria-pressed={canvas}
+                  onClick={() => layout((prev) => ({ ...prev, [ds]: !canvas }))}
+                >
+                  {canvas
+                    ? t('切换到明细表', 'Show table')
+                    : t('按原位填报', 'Use template layout')}
+                </button>
+                {canvas && !table.single && (
+                  <>
+                    <label>
+                      {t('当前记录', 'Current record')}{' '}
+                      <select
+                        className={input}
+                        value={index}
+                        onChange={(e) => selectRow({ ...positions, [ds]: Number(e.target.value) })}
+                      >
+                        {list.map((row, i) => (
+                          <option value={i} key={row.key}>
+                            {i + 1} / {list.length}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {editable && (
+                      <button
+                        type="button"
+                        className={btn}
+                        onClick={() =>
+                          replace(
+                            table,
+                            list.filter((_, i) => i !== index),
+                          )
+                        }
+                      >
+                        {t('删行', 'Remove row')}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            {canvas ? (
+              <EntryCanvas table={table} sheets={sheets} control={(j) => control(index, j)} />
+            ) : (
+              <div className="overflow-auto">
+                <table className="w-full text-sm max-md:block">
+                  <thead className="max-md:sr-only">
+                    <tr className="bg-slate-100 text-left">
+                      <th>#</th>
+                      {table.columns.map((c, j) => (
+                        <th className="p-2 whitespace-nowrap" key={c.field}>
+                          {headers[j]}
+                          {c.required ? ' *' : ''}
+                          {c.formula ? ' ƒ' : ''}
+                        </th>
+                      ))}
+                      <th />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="max-md:block max-md:space-y-3">
+                    {list.map((row, i) => (
+                      <tr
+                        key={row.key}
+                        className="max-md:block max-md:rounded-lg max-md:border max-md:bg-slate-50 max-md:p-2 max-md:[&_td]:block"
+                      >
+                        <td className="max-md:font-semibold">
+                          <span className="md:hidden">{t('明细', 'Row')} </span>
+                          {i + 1}
+                        </td>
+                        {table.columns.map((c, j) => (
+                          <td key={c.field}>{control(i, j)}</td>
+                        ))}
+                        <td>
+                          {editable && !table.single && (
+                            <button
+                              type="button"
+                              className={btn + ' whitespace-nowrap'}
+                              onClick={() =>
+                                replace(
+                                  table,
+                                  list.filter((x) => x !== row),
+                                )
+                              }
+                            >
+                              {t('删行', 'Remove row')}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {editable && (
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 {!table.single && (
@@ -538,7 +640,10 @@ export function EntryPanel({ target }: { target: Target }) {
                     type="button"
                     className={btn}
                     disabled={list.length >= space.limit}
-                    onClick={() => replace(table, [...list, fresh(table)])}
+                    onClick={() => {
+                      selectRow({ ...positions, [ds]: list.length });
+                      replace(table, [...list, fresh(table)]);
+                    }}
                   >
                     {t('新增明细行', 'Add detail row')}
                   </button>

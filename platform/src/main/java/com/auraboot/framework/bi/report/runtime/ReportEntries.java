@@ -498,6 +498,7 @@ public class ReportEntries {
                         req.generation,
                         req.period,
                         id);
+        var panel = annual ? budget.view(member, review) : null;
         return new View(
                 form,
                 submit,
@@ -509,7 +510,7 @@ public class ReportEntries {
                 history,
                 body.workflow() == null ? null : body.workflow().instance(),
                 body.workflow() == null ? null : body.workflow().comment(),
-                annual ? budget.view(member, review) : null,
-                annual && review ? budget.history() : List.of());
+                panel,
+                annual && review ? budget.history(panel) : List.of());
     }
 }

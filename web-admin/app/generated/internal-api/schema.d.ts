@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 9112e4e3c423056de18c7aabb55db30e368bf0ff5af4dfd92a579027a74fd69e
+ * Contract SHA-256: dd96c5f66e058b0552a221651bc1cfc39d95235c6bbf959af0b1e98b47fd2a09
  */
 export interface paths {
     "/api/activities": {
@@ -30725,6 +30725,9 @@ export interface components {
             reason?: string;
         };
         Archive: {
+            differences?: components["schemas"]["BudgetDifference"][];
+            /** Format: int32 */
+            generation?: number;
             totals?: components["schemas"]["Total"][];
             /** Format: int32 */
             version?: number;
@@ -31490,6 +31493,12 @@ export interface components {
             rowspan?: number;
             /** Format: int32 */
             x?: number;
+        };
+        BudgetDifference: {
+            current?: string;
+            delta?: string;
+            departments?: string[];
+            previous?: string;
         };
         BulkFieldAuditConfigRequestDTO: {
             configs?: components["schemas"]["FieldConfigEntry"][];
@@ -34585,6 +34594,25 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        EntrySheet: {
+            heights?: number[];
+            name?: string;
+            slots?: components["schemas"]["EntrySlot"][];
+            widths?: number[];
+        };
+        EntrySlot: {
+            anchor?: string;
+            caption?: string;
+            /** Format: int32 */
+            column?: number;
+            /** Format: int32 */
+            columns?: number;
+            /** Format: int32 */
+            row?: number;
+            /** Format: int32 */
+            rows?: number;
+            style?: components["schemas"]["JsonNode"];
+        };
         EnvironmentDiffResponse: {
             differences?: components["schemas"]["DiffEntry"][];
             sourceCode?: string;
@@ -35492,6 +35520,7 @@ export interface components {
                     [key: string]: components["schemas"]["JsonNode"];
                 };
             };
+            sheets?: components["schemas"]["EntrySheet"][];
         };
         FormBinding: {
             customComponent?: string;

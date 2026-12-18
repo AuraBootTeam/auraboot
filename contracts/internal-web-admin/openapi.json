@@ -18122,6 +18122,16 @@
       },
       "Archive": {
         "properties": {
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetDifference"
+            },
+            "type": "array"
+          },
+          "generation": {
+            "format": "int32",
+            "type": "integer"
+          },
           "totals": {
             "items": {
               "$ref": "#/components/schemas/Total"
@@ -20166,6 +20176,26 @@
           "x": {
             "format": "int32",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "BudgetDifference": {
+        "properties": {
+          "current": {
+            "type": "string"
+          },
+          "delta": {
+            "type": "string"
+          },
+          "departments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "previous": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -29254,6 +29284,64 @@
         },
         "type": "object"
       },
+      "EntrySheet": {
+        "properties": {
+          "heights": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/EntrySlot"
+            },
+            "type": "array"
+          },
+          "widths": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "EntrySlot": {
+        "properties": {
+          "anchor": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "column": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "columns": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "row": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "style": {
+            "$ref": "#/components/schemas/JsonNode"
+          }
+        },
+        "type": "object"
+      },
       "EnvironmentDiffResponse": {
         "properties": {
           "differences": {
@@ -31751,6 +31839,12 @@
               "type": "object"
             },
             "type": "object"
+          },
+          "sheets": {
+            "items": {
+              "$ref": "#/components/schemas/EntrySheet"
+            },
+            "type": "array"
           }
         },
         "type": "object"

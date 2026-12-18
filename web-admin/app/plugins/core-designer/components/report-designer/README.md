@@ -254,3 +254,31 @@ already filled, importing 299 more rows into the only table stops at A300
 and leaves both original rows intact. Correct the file and import again.
 Linked and calculated values are recomputed. Business validation still runs
 on the server when saving or submitting.
+
+### Template entry and annual review
+
+In **Data entry design**, select a cell and bind an entry field. Publish
+the report and choose **Use template layout** after opening the period.
+The reader projects each sheet's bound cells with their original addresses,
+merged spans, basic styles and nearby fixed captions. Formula expressions
+and conditional captions stay out of the template response. Unbound inputs
+remain available below the template. Switch records or return to the table
+without discarding changes. A validation failure selects the affected
+record and focuses the field. This is an editing view with compacted empty
+tracks and minimum input widths, not a print preview.
+
+Annual reviews use the deployed BPM route. The progress indicator counts
+completed approvals since the latest submission. The entry remains pending
+while a subsequent reviewer has an open task. A lost decision response
+triggers one retry with the same serialized request ID and command. The
+server checks the actor and fingerprint before replay. An unrelated
+external workflow completion cannot authorize posting.
+
+Reviewers can expand a sealed snapshot and compare the current posted
+amount with the frozen value per department. Departments match by their
+full identifier paths. A missing side contributes zero to the difference
+and displays a dash. History considers the latest ten eligible seals in
+the same tenant, environment, report and year. It requires the same source
+stamp, datasets, entry tables, currency and selected amount field.
+Withdrawals and changes of audience break continuity. No comparison is
+returned to submitters without review access.

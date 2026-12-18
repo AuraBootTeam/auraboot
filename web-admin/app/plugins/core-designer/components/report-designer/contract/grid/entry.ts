@@ -5,7 +5,11 @@ import { openPackage } from './xlsxPackage';
 
 export type DataRow = { key: string; values: Record<string, string | number | boolean | null> };
 export type Rows = Record<string, DataRow[]>;
-export type Form = { config: EntryForm; fields: Record<string, Record<string, Field>> };
+export type Form = {
+  sheets?: import('./EntryCanvas').EntrySheet[];
+  config: EntryForm;
+  fields: Record<string, Record<string, Field>>;
+};
 const Exact = Decimal.clone({ precision: 80 });
 export const fresh = (t: EntryTable): DataRow => ({
   key: crypto.randomUUID(),
@@ -188,4 +192,20 @@ export async function readEntries(file: File, labels: string[], capacity = 300) 
     labels,
     capacity,
   );
+}
+
+export function approvalCount(events: { action: string }[]) {
+  const start = events.findIndex((e) => e.action === 'SUBMIT');
+  if (start < 0) return undefined;
+  return events.slice(0, start).filter((e) => e.action === 'APPROVE').length;
+}
+
+// Reuse the exact serialized command and request ID if an approval response is lost.
+export async function recoverDecision<T>(body: string, send: (body: string) => Promise<T>) {
+  try {
+    return await send(body);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return send(body);
+  }
 }
