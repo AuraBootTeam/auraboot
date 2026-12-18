@@ -742,6 +742,13 @@ test('CP01 calibrate a printable form and switch between proof and preprinted st
   await set(/顶距|Top$/, '36');
   await set(/水平校准|Horizontal offset/, '1.2');
   await set(/垂直校准|Vertical offset/, '-0.5');
+  await form.getByLabel(/本机校准方案|Local calibration/).fill('采购针式');
+  await form.getByRole('button', { name: /保存校准|Save calibration/ }).click();
+  await form.getByRole('button', { name: /校准归零|Reset offsets/ }).click();
+  await expect(form.getByLabel(/水平校准|Horizontal offset/)).toHaveValue('0');
+  await form.getByRole('button', { name: /采购针式 ·/ }).click();
+  await expect(form.getByLabel(/水平校准|Horizontal offset/)).toHaveValue('1.2');
+  await form.getByRole('button', { name: /删除方案 采购针式|Delete profile 采购针式/ }).click();
   await form.screenshot({ path: test.info().outputPath('calibrate.png') });
   await action(page, /重新编译|Recompile/).click();
   await expect(page.getByTestId('report-plan')).toBeVisible();
@@ -2234,4 +2241,86 @@ test('WS02 restore Block draft and perform keyboard history, compile and save', 
   await page.reload();
   await expect(editor.getByTestId('canvas-groupedTable')).toContainText('大区合计');
   await expect(page.getByTestId('draft-offer')).toHaveCount(0);
+});
+
+test('PG01 paginate a calculated balance and compare the first and last footers across outputs', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '125');
+  await enter(page, 'B1', '=A1+200');
+  await enter(page, 'A2', '签收');
+  await slot(page, 'B1').click();
+  await page.getByLabel(/格值分页|Break on value/).selectOption('gt');
+  const threshold = page.getByLabel(/分页阈值|Break threshold/);
+  await threshold.fill('300');
+  await threshold.blur();
+  await page.locator('[data-report-tool="print"]').click();
+  const bands = page.getByTestId('print-bands');
+  for (const [rule, text] of [
+    ['first', 'VoucherStart'],
+    ['last', 'VoucherEnd'],
+  ]) {
+    await bands.getByLabel(/页脚适用页|Footer page rule/).selectOption(rule);
+    await bands.getByLabel(/页脚1内容|Footer1 content/).selectOption('text');
+    await bands.getByLabel(/页脚1文本|Footer1 text/).fill(text);
+  }
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await expect(page.getByTestId('report-runtime')).toBeVisible();
+  await page.reload();
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').first().click({ timeout: 30000 });
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  const sheet = panel.getByTestId('paper-sheet');
+  await expect(sheet).toContainText('325');
+  await expect(sheet).toContainText('VoucherStart');
+  await expect(sheet).not.toContainText('签收');
+  const pages = panel.getByRole('navigation', { name: /页面缩略图|Page thumbnails/ });
+  await expect(pages.locator('svg')).toHaveCount(2);
+  await pages.getByRole('button', { name: '2' }).click();
+  await expect(sheet).toContainText('签收');
+  await expect(sheet).toContainText('VoucherEnd');
+  const jump = panel.getByLabel(/跳到页|Go to page/);
+  await jump.fill('1');
+  await jump.press('Enter');
+  await expect(sheet).toContainText('VoucherStart');
+  const { execFileSync } = await import('node:child_process');
+  const add = panel.getByRole('button', { name: /加入打印队列|Queue for print/ });
+  await add.click();
+  await add.click();
+  await panel
+    .locator('summary')
+    .filter({ hasText: /批量输出|Batch output/ })
+    .click();
+  const batch = page.waitForEvent('download');
+  const requestBatch = page.waitForRequest((r) => r.url().endsWith('/paper/batch'));
+  await panel.getByRole('button', { name: /下载合订本|Download combined file/ }).click();
+  const merged = test.info().outputPath('batch.pdf');
+  await (await batch).saveAs(merged);
+  expect(execFileSync('pdfinfo', [merged], { encoding: 'utf8' })).toMatch(/Pages:\s+4/);
+  const stale = (await requestBatch).postDataJSON();
+  stale[1].digest = 'changed';
+  const denied = await page.request.post('/api/report-definitions/paper/batch', { data: stale });
+  expect(denied.headers()['content-type']).not.toContain('application/pdf');
+  expect(await denied.text()).toContain('PAPER_CHANGED');
+  for (const type of ['PDF', 'Excel']) {
+    const pending = page.waitForEvent('download');
+    await panel.getByRole('button', { name: new RegExp('(下载|Download) ' + type) }).click();
+    const file = test.info().outputPath(type === 'PDF' ? 'receipt.pdf' : 'receipt.xlsx');
+    await (await pending).saveAs(file);
+    for (const [i, text] of ['VoucherStart', 'VoucherEnd'].entries()) {
+      const n = String(i + 1);
+      const data =
+        type === 'PDF'
+          ? execFileSync('pdftotext', ['-f', n, '-l', n, file, '-'], { encoding: 'utf8' })
+          : execFileSync('unzip', ['-p', file, 'xl/worksheets/sheet' + n + '.xml'], {
+              encoding: 'utf8',
+            });
+      expect(data).toContain(text);
+      expect(data).not.toContain(i ? 'VoucherStart' : 'VoucherEnd');
+    }
+  }
 });

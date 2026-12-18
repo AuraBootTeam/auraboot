@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { useAuth } from '~/contexts/AuthContext';
 import type { CellGridReport, Imprint, Page } from '../report';
 import { type Edit } from './commands';
 import { address, type Coordinates } from './coordinates';
@@ -44,6 +45,110 @@ export function placementError(form: Imprint, page: Page) {
     )
       return 'overlap';
   }
+}
+type Profile = { name: string; dx: number; dy: number };
+export function parseProfiles(raw: string | null): Profile[] {
+  const list = JSON.parse(raw ?? '[]');
+  if (!Array.isArray(list)) throw Error('PROFILE');
+  return list
+    .filter(
+      (p) =>
+        p &&
+        typeof p.name === 'string' &&
+        p.name.length <= 40 &&
+        [p.dx, p.dy].every((n) => Number.isInteger(n) && Math.abs(n) <= 200),
+    )
+    .slice(0, 20);
+}
+function Calibration({
+  form,
+  page,
+  update,
+}: {
+  form: Imprint;
+  page: Page;
+  update: (f: (v: Imprint) => void) => void;
+}) {
+  const t = useLabel(),
+    { user, impersonation } = useAuth(),
+    owner = user?.pid ?? user?.id;
+  const key =
+    user?.tenantId && owner && !impersonation
+      ? 'report.print.' + JSON.stringify([user.tenantId, owner, ...paperSize(page)])
+      : '';
+  const [profiles, set] = useState<Profile[]>([]),
+    [name, rename] = useState(''),
+    [failed, fail] = useState(false);
+  useEffect(() => {
+    rename('');
+    set([]);
+    fail(false);
+    if (key)
+      try {
+        set(parseProfiles(localStorage.getItem(key)));
+      } catch {
+        fail(true);
+      }
+  }, [key]);
+  if (!key) return null;
+  const save = (list: Profile[]) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(list));
+      set(list);
+      fail(false);
+    } catch {
+      fail(true);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label>
+        {t('本机校准方案', 'Local calibration')} · {paperSize(page).join(' × ')} mm
+        <input
+          className={input + ' w-28'}
+          maxLength={40}
+          value={name}
+          onChange={(e) => rename(e.target.value)}
+        />
+      </label>
+      <button
+        className={button}
+        disabled={
+          !name.trim() || profiles.length >= 20 || profiles.some((p) => p.name === name.trim())
+        }
+        onClick={() => {
+          save([...profiles, { name: name.trim(), dx: form.dx, dy: form.dy }]);
+          rename('');
+        }}
+      >
+        {t('保存校准', 'Save calibration')}
+      </button>
+      {profiles.map((p) => (
+        <div key={p.name} className="flex">
+          <button
+            className={button}
+            disabled={!!placementError({ ...form, dx: p.dx, dy: p.dy }, page)}
+            onClick={() =>
+              update((f) => {
+                f.dx = p.dx;
+                f.dy = p.dy;
+              })
+            }
+          >
+            {p.name} · {p.dx / 10}, {p.dy / 10} mm
+          </button>
+          <button
+            className={button}
+            aria-label={t('删除方案 ', 'Delete profile ') + p.name}
+            onClick={() => save(profiles.filter((v) => v !== p))}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      {failed && <span role="alert">{t('本机方案存储不可用', 'Local storage unavailable')}</span>}
+    </div>
+  );
 }
 export function ImprintEditor({
   doc,
@@ -214,6 +319,7 @@ export function ImprintEditor({
                     </label>
                   </>
                 )}
+                <Calibration form={form} page={doc.page} update={update} />
                 {number(t('水平校准', 'Horizontal offset'), form.dx, -200, 200, (n) =>
                   update((f) => {
                     f.dx = n;

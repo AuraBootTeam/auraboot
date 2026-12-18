@@ -6,6 +6,8 @@ import static com.auraboot.framework.bi.report.layout.PrintMetrics.PT;
 import org.apache.pdfbox.pdmodel.*;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 
 import java.awt.Color;
 import java.io.*;
@@ -264,13 +266,29 @@ public final class GridPdf {
     }
 
     public static byte[] render(Plan plan) throws IOException {
+        return renderBatch(List.of(plan));
+    }
+
+    public static byte[] renderBatch(List<Plan> plans) throws IOException {
+        int total = plans.stream().mapToInt(p -> p.pages().size()).sum();
         try (var doc = new PDDocument();
                 var bytes = new ByteArrayOutputStream()) {
-            var renderer = new GridPdf(doc, plan);
-            for (var page : plan.pages()) {
-                renderer.plan = BookLayout.paper(plan, page);
-                renderer.draw(doc, page);
-            }
+            var renderer = new GridPdf(doc, plans.getFirst());
+            var outline = new PDDocumentOutline();
+            doc.getDocumentCatalog().setDocumentOutline(outline);
+            for (var plan : plans)
+                for (var page : plan.pages()) {
+                    renderer.plan = BookLayout.paper(plan, page);
+                    renderer.draw(doc, page);
+                    var mark = new PDOutlineItem();
+                    mark.setTitle(
+                            (page.frame() == null ? "" : page.frame().name() + " · ")
+                                    + doc.getNumberOfPages()
+                                    + " / "
+                                    + total);
+                    mark.setDestination(doc.getPage(doc.getNumberOfPages() - 1));
+                    outline.addLast(mark);
+                }
             doc.save(bytes);
             return bytes.toByteArray();
         }

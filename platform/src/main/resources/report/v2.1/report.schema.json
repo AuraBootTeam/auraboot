@@ -345,6 +345,41 @@
           },
           "minItems": 1,
           "maxItems": 8
+        },
+        "variants": {
+          "type": "object",
+          "required": [],
+          "properties": {
+            "first": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BandItem"
+              },
+              "maxItems": 8
+            },
+            "last": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BandItem"
+              },
+              "maxItems": 8
+            },
+            "odd": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BandItem"
+              },
+              "maxItems": 8
+            },
+            "even": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BandItem"
+              },
+              "maxItems": 8
+            }
+          },
+          "additionalProperties": false
         }
       },
       "required": [
@@ -2488,6 +2523,30 @@
         },
         "chart": {
           "$ref": "#/$defs/GridChart"
+        },
+        "breakWhen": {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "eq",
+                "ne"
+              ]
+            },
+            "threshold": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "op",
+            "threshold"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

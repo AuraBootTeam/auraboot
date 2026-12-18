@@ -76,6 +76,12 @@ export type BandItem =
 export type Band = {
   heightMm: number;
   items: Array<BandItem>;
+  variants?: {
+    first?: Array<BandItem>;
+    last?: Array<BandItem>;
+    odd?: Array<BandItem>;
+    even?: Array<BandItem>;
+  };
 };
 
 export type Bands = {
@@ -606,6 +612,10 @@ export type Cell = {
   drill?: Drill;
   rules?: Array<CellRule>;
   chart?: GridChart;
+  breakWhen?: {
+    op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'ne';
+    threshold: number;
+  };
 };
 
 export type Merge = {

@@ -224,6 +224,11 @@ function Templates({
 const presetOrigin = { r: 0, c: 0 };
 function PrintBands({ doc, p, run }: Context) {
   const t = useLabel();
+  type Mode = 'first' | 'last' | 'odd' | 'even' | 'default';
+  const [mode, choose] = useState<Record<'header' | 'footer', Mode>>({
+    header: 'default',
+    footer: 'default',
+  });
   const tokens = {
     title: t('报表标题', 'Report title'),
     runDate: t('运行日期', 'Run date'),
@@ -282,11 +287,20 @@ function PrintBands({ doc, p, run }: Context) {
         </span>
       </div>
       {(['header', 'footer'] as const).map((side) => {
-        const band = doc.bands[side],
+        const base = doc.bands[side],
+          active = base ? mode[side] : 'default',
           title = side === 'header' ? t('页眉', 'Header') : t('页脚', 'Footer');
+        const band =
+          base && active !== 'default'
+            ? { ...base, items: base.variants?.[active] ?? base.items }
+            : base;
         const set = (items: BandItem[]) =>
           run((d) => {
-            if (items.length) d.bands[side] = { heightMm: band?.heightMm ?? 10, items };
+            if (active !== 'default') {
+              const current = d.bands[side]!;
+              current.variants = { ...current.variants, [active]: items };
+            } else if (items.length)
+              d.bands[side] = { ...base, heightMm: base?.heightMm ?? 10, items };
             else delete d.bands[side];
           });
         return (
@@ -295,6 +309,40 @@ function PrintBands({ doc, p, run }: Context) {
             key={side}
           >
             <strong>{title}</strong>
+            {base && (
+              <select
+                aria-label={title + t('适用页', ' page rule')}
+                value={active}
+                className={inputClass}
+                onChange={(e) => choose({ ...mode, [side]: e.target.value as Mode })}
+              >
+                <option value="default">{t('默认', 'Default')}</option>
+                <option value="first">{t('首页', 'First')}</option>
+                <option value="last">{t('末页', 'Last')}</option>
+                <option value="odd">{t('奇数页', 'Odd')}</option>
+                <option value="even">{t('偶数页', 'Even')}</option>
+              </select>
+            )}
+            {base && active !== 'default' && (
+              <>
+                <button type="button" className={buttonClass} onClick={() => set([])}>
+                  {t('此类页留空', 'Blank on these pages')}
+                </button>
+                <button
+                  type="button"
+                  className={buttonClass}
+                  disabled={!base.variants?.[active]}
+                  onClick={() =>
+                    run((d) => {
+                      delete d.bands[side]!.variants![active];
+                    })
+                  }
+                >
+                  {t('恢复继承', 'Inherit')}
+                </button>
+                <span>{t('优先级为首页、末页、奇偶、默认', 'First, last, parity, default')}</span>
+              </>
+            )}
             {band && (
               <label>
                 mm{' '}
@@ -378,6 +426,11 @@ function PrintBands({ doc, p, run }: Context) {
                   </select>
                   <button
                     aria-label={t('删除', 'Delete ') + name}
+                    disabled={
+                      active === 'default' &&
+                      band.items.length === 1 &&
+                      !!Object.keys(base?.variants ?? {}).length
+                    }
                     onClick={() => set(band.items.filter((_, j) => j !== i))}
                   >
                     ×

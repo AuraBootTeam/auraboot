@@ -147,6 +147,54 @@ export function GridProperties({ doc, p, idx, run, areas }: Props) {
         />
         {t('行后分页', 'Break after row')}
       </label>
+      {cell && (
+        <div className="flex flex-wrap items-center gap-1">
+          <label>
+            {t('格值分页', 'Break on value')}
+            <select
+              className={inputClass}
+              value={cell.breakWhen?.op ?? ''}
+              onChange={(e) =>
+                update((c) => {
+                  if (!e.target.value) delete c.breakWhen;
+                  else
+                    c.breakWhen = {
+                      op: e.target.value as NonNullable<Cell['breakWhen']>['op'],
+                      threshold: c.breakWhen?.threshold ?? 0,
+                    };
+                })
+              }
+            >
+              <option value="">{t('关闭', 'Off')}</option>
+              {Object.entries({ gt: '>', gte: '≥', lt: '<', lte: '≤', eq: '=', ne: '≠' }).map(
+                ([op, text]) => (
+                  <option key={op} value={op}>
+                    {text}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          {cell.breakWhen && (
+            <input
+              type="number"
+              step="any"
+              className={inputClass + ' w-20'}
+              aria-label={t('分页阈值', 'Break threshold')}
+              key={cell.id + ':' + cell.breakWhen.threshold}
+              defaultValue={cell.breakWhen.threshold}
+              onBlur={(e) => {
+                const n = e.target.valueAsNumber;
+                if (!Number.isFinite(n)) e.target.value = String(cell.breakWhen!.threshold);
+                else if (n !== cell.breakWhen!.threshold)
+                  update((c) => {
+                    c.breakWhen!.threshold = n;
+                  });
+              }}
+            />
+          )}
+        </div>
+      )}
       {!cell ? (
         <p className="text-slate-600">
           {t('拖入字段或在公式栏输入内容。', 'Drop a field or type in the formula bar.')}

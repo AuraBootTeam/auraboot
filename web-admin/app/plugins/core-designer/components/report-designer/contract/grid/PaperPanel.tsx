@@ -480,6 +480,52 @@ type Props = {
   idx: Coordinates;
   disabled: boolean;
 };
+function Thumbnail({ page, plan }: { page: Segment; plan: Plan }) {
+  const paper = page.frame?.paper ?? plan;
+  const xs = [paper.left],
+    ys = [paper.top + paper.headerHeight];
+  for (const width of page.widths) xs.push(xs.at(-1)! + width);
+  for (const line of page.lines) ys.push(ys.at(-1)! + line.height);
+  return (
+    <svg
+      aria-hidden="true"
+      width="84"
+      height="74"
+      viewBox={['0 0', paper.width, paper.height].join(' ')}
+    >
+      <rect width={paper.width} height={paper.height} fill="white" stroke="#94a3b8" />
+      {page.lines.map((line, i) => (
+        <g key={i}>
+          {(line.png || line.plot) && (
+            <rect
+              x={paper.left}
+              y={ys[i]}
+              width={xs.at(-1)! - paper.left}
+              height={line.height}
+              fill="#93c5fd"
+            />
+          )}
+          {line.boxes.map((box, j) => (
+            <rect
+              key={j}
+              x={xs[box.x]}
+              y={ys[i]}
+              width={xs[box.x + box.colspan] - xs[box.x]}
+              height={(ys[i + box.rowspan] ?? ys[i + 1]) - ys[i]}
+              fill={box.figure ? '#93c5fd' : box.ink.fill || '#f1f5f9'}
+              stroke="#94a3b8"
+              strokeWidth=".7"
+            />
+          ))}
+        </g>
+      ))}
+      {paper.imprint?.fields.map((f, i) => (
+        <rect key={i} x={f.x} y={f.y} width={f.width} height={f.height} fill="#64748b" />
+      ))}
+    </svg>
+  );
+}
+
 export function PaperPanel({ stored, doc, code, params, run, select, idx, disabled }: Props) {
   const t = useLabel();
   const panel = useBus();
@@ -517,6 +563,10 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
       contribution: contribution || null,
     },
   };
+  type Entry = typeof payload & { digest: string };
+  const [batch, queue] = useState<Entry[]>([]);
+  const count = batch.length;
+  useEffect(() => queue([]), [doc, code]);
   async function preview() {
     const token = ++serial.current;
     setBusy(true);
@@ -576,15 +626,15 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
       if (token === serial.current) setBusy(false);
     }
   }
-  async function output(format: 'pdf' | 'xlsx', print = false) {
+  async function output(format: 'pdf' | 'xlsx', print = false, grouped = false) {
     const token = ++serial.current;
     setBusy(true);
     setErr('');
     try {
-      const res = await fetch(api + '/' + format, {
+      const res = await fetch(api + '/' + (grouped ? 'batch' : format), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, digest: plan?.digest }),
+        body: JSON.stringify(grouped ? batch : { ...payload, digest: plan?.digest }),
       });
       if (
         !res.ok ||
@@ -649,6 +699,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
     );
   }
   function move(i: number) {
+    setContinuous(false);
     setIndex(i);
     pick(undefined);
   }
@@ -806,6 +857,27 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
                 >
                   <ChevronLeft size={16} />
                 </button>
+                <input
+                  className={inputClass + ' w-20'}
+                  aria-label={t('跳到页', 'Go to page')}
+                  type="number"
+                  min={1}
+                  max={plan.pages.length}
+                  key={index}
+                  defaultValue={index + 1}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  onBlur={(e) => {
+                    const n = e.currentTarget.valueAsNumber;
+                    if (Number.isInteger(n) && n >= 1 && n <= plan.pages.length) {
+                      if (n !== index + 1) move(n - 1);
+                    } else e.currentTarget.value = String(index + 1);
+                  }}
+                />
                 <strong className="tabular-nums">
                   {current.frame?.name} {index + 1} / {plan.pages.length}
                 </strong>
@@ -843,6 +915,49 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
                 </span>
                 {canExport && doc.policy.formats.includes('pdf') && (
                   <>
+                    <button
+                      className={buttonClass}
+                      disabled={busy || count >= 12}
+                      onClick={() => queue([...batch, { ...payload, digest: plan.digest }])}
+                    >
+                      {t('加入打印队列', 'Queue for print')} · {count}/12
+                    </button>
+                    {count > 0 && (
+                      <details className="basis-full rounded border bg-white p-2">
+                        <summary>
+                          {t('批量输出', 'Batch output')} · {count}
+                        </summary>
+                        <p>
+                          {t(
+                            '按加入顺序输出，整批最多 200 页。修改模板会清空队列。',
+                            'Up to 200 pages in insertion order. Template changes clear this queue.',
+                          )}
+                        </p>
+                        {batch.map((item, i) => (
+                          <div key={i} className="flex gap-2">
+                            <span>
+                              {i + 1}. {item.trial.dsl.title} ·{' '}
+                              {Object.values(item.trial.parameters).map(String).join(' / ')}
+                            </span>
+                            <button
+                              className={buttonClass}
+                              onClick={() => queue(batch.filter((_, n) => n !== i))}
+                            >
+                              {t('移除', 'Remove')}
+                            </button>
+                          </div>
+                        ))}
+                        <button className={buttonClass} onClick={() => output('pdf', false, true)}>
+                          {t('下载合订本', 'Download combined file')}
+                        </button>
+                        <button className={buttonClass} onClick={() => output('pdf', true, true)}>
+                          {t('连续打印', 'Print batch')}
+                        </button>
+                        <button className={buttonClass} onClick={() => queue([])}>
+                          {t('清空队列', 'Clear queue')}
+                        </button>
+                      </details>
+                    )}
                     <button className={buttonClass} onClick={() => output('pdf')}>
                       {t('下载 PDF', 'Download PDF')}
                     </button>
@@ -890,6 +1005,28 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
                       }}
                     >
                       {p.frame?.name}
+                    </button>
+                  ))}
+                </nav>
+              )}
+              {plan.pages.length > 1 && (
+                <nav
+                  className="flex gap-2 overflow-auto py-1"
+                  aria-label={t('页面缩略图', 'Page thumbnails')}
+                >
+                  {plan.pages.slice(Math.max(0, index - 3), index + 4).map((p) => (
+                    <button
+                      type="button"
+                      key={p.number}
+                      className={
+                        'rounded border p-1 ' +
+                        (current === p ? 'border-blue-600 bg-blue-50' : 'bg-slate-50')
+                      }
+                      aria-current={current === p}
+                      onClick={() => move(p.number - 1)}
+                    >
+                      <Thumbnail page={p} plan={plan} />
+                      {p.number}
                     </button>
                   ))}
                 </nav>

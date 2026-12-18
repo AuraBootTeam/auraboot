@@ -267,6 +267,24 @@ public final class PaperLayout {
             require(!forced[i] || !locked[i], "BREAK_CONFLICT");
     }
 
+    static boolean shouldBreak(JsonNode rule, String raw) {
+        if (raw == null || raw.isBlank()) return false;
+        try {
+            int cmp = new BigDecimal(raw).compareTo(rule.path("threshold").decimalValue());
+            return switch (rule.path("op").asText()) {
+                case "gt" -> cmp > 0;
+                case "gte" -> cmp >= 0;
+                case "lt" -> cmp < 0;
+                case "lte" -> cmp <= 0;
+                case "eq" -> cmp == 0;
+                case "ne" -> cmp != 0;
+                default -> false;
+            };
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
     private void measure(List<Cell> instances, GridArtwork art) {
         var metrics = new PrintMetrics(doc, instances);
         int[] cover = new int[offsets.length];
@@ -321,6 +339,11 @@ public final class PaperLayout {
                     for (int k = i + 1; k <= last; k++) locked[k] = true;
                 }
                 var v = p.value();
+                if (i >= repeat
+                        && p.template().has("breakWhen")
+                        && shouldBreak(p.template().path("breakWhen"), v.value())) {
+                    forced[i + 1] = true;
+                }
                 if (v.id().equals(options.contribution)) {
                     found = true;
                     var kind = p.template().at("/content/kind").asText();
@@ -434,7 +457,13 @@ public final class PaperLayout {
 
     static List<Label> labels(JsonNode doc, String date, String name, int n, int count) {
         var labels = new ArrayList<Label>();
-        for (var item : doc.path("bands").path(name).path("items")) {
+        var band = doc.path("bands").path(name);
+        var variants = band.path("variants");
+        String pattern =
+                n == 1 && variants.has("first")
+                        ? "first"
+                        : n == count && variants.has("last") ? "last" : n % 2 == 1 ? "odd" : "even";
+        for (var item : variants.has(pattern) ? variants.path(pattern) : band.path("items")) {
             require(!"image".equals(item.path("kind").asText()), "IMAGE_REQUIRED");
             String value =
                     switch (item.path("token").asText()) {

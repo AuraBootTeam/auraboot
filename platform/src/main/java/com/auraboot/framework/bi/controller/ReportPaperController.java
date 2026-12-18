@@ -62,20 +62,32 @@ public class ReportPaperController {
         return ApiResponse.success(plan(input));
     }
 
+    @PostMapping("/batch")
+    @RequirePermission(MetaPermission.REPORT_EXPORT_EXECUTE)
+    public ResponseEntity<byte[]> batch(@RequestBody List<Request> inputs) throws IOException {
+        if (inputs == null || inputs.isEmpty() || inputs.size() > 12)
+            throw new BusinessException(ResponseCode.BadParam, "PRINT_BATCH_SIZE");
+        var plans = new ArrayList<PaperLayout.Plan>();
+        int pages = 0;
+        for (var input : inputs) {
+            var plan = verified("pdf", input);
+            pages += plan.pages().size();
+            if (pages > 200)
+                throw new BusinessException(ResponseCode.BadParam, "PRINT_BATCH_PAGES");
+            plans.add(plan);
+        }
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=reports.pdf")
+                .body(GridPdf.renderBatch(plans));
+    }
+
     @PostMapping("/{format:pdf|xlsx}")
     @RequirePermission(MetaPermission.REPORT_EXPORT_EXECUTE)
     public ResponseEntity<byte[]> export(@PathVariable String format, @RequestBody Request input)
             throws IOException {
-        if (!permissions.hasPermission(
-                MetaContext.getCurrentUserId(), MetaPermission.REPORT_DEFINITION_MANAGE))
-            throw new AccessDeniedException("Report management required");
-        var plan = plan(input);
-        boolean allowed = false;
-        for (var value : input.trial.dsl().at("/policy/formats"))
-            if (format.equals(value.asText())) allowed = true;
-        if (!allowed) throw new BusinessException(ResponseCode.BadParam, "FORMAT_DISABLED");
-        if (!plan.digest().equals(input.digest()))
-            throw new BusinessException(ResponseCode.BadParam, "PAPER_CHANGED");
+        var plan = verified(format, input);
         boolean pdf = "pdf".equals(format);
         var bytes = pdf ? GridPdf.render(plan) : GridWorkbook.render(plan);
         return ResponseEntity.ok()
@@ -89,5 +101,19 @@ public class ReportPaperController {
                         HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"report." + format + "\"")
                 .body(bytes);
+    }
+
+    private PaperLayout.Plan verified(String format, Request input) throws IOException {
+        if (!permissions.hasPermission(
+                MetaContext.getCurrentUserId(), MetaPermission.REPORT_DEFINITION_MANAGE))
+            throw new AccessDeniedException("Report management required");
+        var plan = plan(input);
+        boolean allowed = false;
+        for (var value : input.trial.dsl().at("/policy/formats"))
+            if (format.equals(value.asText())) allowed = true;
+        if (!allowed) throw new BusinessException(ResponseCode.BadParam, "FORMAT_DISABLED");
+        if (!plan.digest().equals(input.digest()))
+            throw new BusinessException(ResponseCode.BadParam, "PAPER_CHANGED");
+        return plan;
     }
 }

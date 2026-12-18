@@ -54,6 +54,51 @@ class PaperLayoutTest {
         }
     }
 
+    @Test
+    void variantsUsePhysicalPageAndCanSuppressDefault() {
+        var variants = ((ObjectNode) doc.path("bands")).putObject("header").putObject("variants");
+        for (var name : List.of("first", "last", "odd", "even")) {
+            variants.putArray(name)
+                    .addObject()
+                    .put("kind", "text")
+                    .put("text", name)
+                    .put("align", "left");
+        }
+        int n = 1;
+        for (var name : List.of("first", "even", "odd", "last")) {
+            assertEquals(name, PaperLayout.labels(doc, "", "header", n++, 4).getFirst().text());
+        }
+        variants.putArray("first");
+        assertTrue(PaperLayout.labels(doc, "", "header", 1, 1).isEmpty());
+    }
+
+    @Test
+    void conditionUsesRawDecimalBeforeFormatting() {
+        var rule = new ObjectMapper().createObjectNode().put("threshold", 40).put("op", "gt");
+        assertFalse(PaperLayout.shouldBreak(rule, "40.00"));
+        assertFalse(PaperLayout.shouldBreak(rule, "S02"));
+        assertTrue(PaperLayout.shouldBreak(rule, "40.000000000000001"));
+        for (var c : doc.at("/layout/cells"))
+            if (c.path("id").asText().equals("balance"))
+                ((ObjectNode) c).set("breakWhen", rule.put("op", "eq").put("threshold", 75));
+        var plan = PaperLayout.render(doc, cells, "hash", amount);
+        assertEquals("manual", plan.pages().getFirst().reason());
+        assertEquals("75", plan.pages().getFirst().subtotal());
+    }
+
+    @Test
+    void batchBookmarksFollowPhysicalOrderAcrossCopies() throws Exception {
+        var plan = PaperLayout.render(doc, cells, "hash", amount);
+        try (var pdf =
+                org.apache.pdfbox.pdmodel.PDDocument.load(
+                        GridPdf.renderBatch(List.of(plan, plan)))) {
+            assertEquals(4, pdf.getNumberOfPages());
+            var last = pdf.getDocumentCatalog().getDocumentOutline().getLastChild();
+            assertEquals("4 / 4", last.getTitle());
+            assertEquals(pdf.getPage(3), last.findDestinationPage(pdf));
+        }
+    }
+
     private void add(String id, List<Object> key, String text) {
         cells.add(new Cell(id, key, List.of(), text));
     }
@@ -115,6 +160,9 @@ class PaperLayoutTest {
         var plan = PaperLayout.render(doc, cells, "hash", amount);
         try (var pdf = org.apache.pdfbox.pdmodel.PDDocument.load(GridPdf.render(plan))) {
             assertEquals(2, pdf.getNumberOfPages());
+            var outline = pdf.getDocumentCatalog().getDocumentOutline();
+            assertEquals("1 / 2", outline.getFirstChild().getTitle());
+            assertEquals(pdf.getPage(1), outline.getLastChild().findDestinationPage(pdf));
             var reader = new org.apache.pdfbox.text.PDFTextStripper();
             reader.setEndPage(1);
             assertTrue(reader.getText(pdf).contains("313"));
