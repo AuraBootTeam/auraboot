@@ -221,42 +221,67 @@ order by e.generation desc,e.revision desc limit 10
 
     private boolean assigned(long member) {
         if (latest == null) return false;
-        return active.computeIfAbsent(member, this::checkAssignment);
+        if (!active.containsKey(member)) {
+            var owners = latest.assignment.owners.stream().filter(o -> o.member == member).toList();
+            if (owners.isEmpty()) return false;
+            checkAssignments(owners);
+        }
+        return Boolean.TRUE.equals(active.get(member));
     }
 
-    private boolean checkAssignment(long member) {
-        for (var owner : latest.assignment.owners) {
-            if (owner.member != member) continue;
-            var path = owner.path;
-            if (path.isEmpty() || path.size() > 16) return false;
-            var rows =
-                    db.queryForList(
-                            """
-with recursive chain as (
-  select d.pid,d.org_dept_parent_id as parent,1 as depth
-  from mt_org_department d
-  where d.tenant_id=? and d.pid=? and not d.deleted_flag
-    and coalesce(lower(d.org_dept_status),'active')='active'
+    private record Identity(long member, String employee) {}
+
+    // Resolve all requested employees and their active ancestry in one statement.
+    private void checkAssignments(List<Owner> owners) {
+        require(!owners.isEmpty() && owners.size() <= 100, 403, "BUDGET_ASSIGNMENT");
+        var args = new ArrayList<Object>();
+        args.add(tenant);
+        for (var owner : owners) args.add(owner.employee);
+        args.add(tenant);
+        args.add(tenant);
+        var rows =
+                db.queryForList(
+                        "with recursive people as ("
+                                + PEOPLE
+                                + " and e.pid in ("
+                                + String.join(",", Collections.nCopies(owners.size(), "?"))
+                                + ")), "
+                                + """
+chain as (
+  select p.member,p.pid as employee,d.pid,d.org_dept_parent_id as parent,1 as depth
+  from people p join mt_org_department d on d.tenant_id=? and d.pid=p.dept and not d.deleted_flag
+  where coalesce(lower(d.org_dept_status),'active')='active'
   union all
-  select d.pid,d.org_dept_parent_id,c.depth+1 from chain c
+  select c.member,c.employee,d.pid,d.org_dept_parent_id,c.depth+1 from chain c
   join mt_org_department d on d.pid=c.parent and d.tenant_id=?
   where not d.deleted_flag and coalesce(lower(d.org_dept_status),'active')='active' and c.depth<16
 )
-select pid,parent from chain order by depth desc
+select member,employee,pid,parent from chain order by depth desc
 """,
-                            tenant,
-                            path.getLast().pid,
-                            tenant);
-            if (!matchesPath(path, rows)) return false;
-            return !db.queryForList(
-                            PEOPLE + " and m.id=? and e.pid=? and d.pid=?",
-                            tenant,
-                            member,
-                            owner.employee,
-                            path.getLast().pid)
-                    .isEmpty();
+                        args.toArray());
+        active.putAll(checkPaths(owners, rows));
+    }
+
+    static Map<Long, Boolean> checkPaths(List<Owner> owners, List<Map<String, Object>> rows) {
+        Map<Identity, List<Map<String, Object>>> paths = new HashMap<>();
+        for (var row : rows) {
+            var id =
+                    new Identity(
+                            ((Number) row.get("member")).longValue(), (String) row.get("employee"));
+            paths.computeIfAbsent(id, ignored -> new ArrayList<>()).add(row);
         }
-        return false;
+        Map<Long, Boolean> results = new HashMap<>();
+        for (var owner : owners) {
+            var path = paths.getOrDefault(new Identity(owner.member, owner.employee), List.of());
+            results.put(owner.member, owner.path.size() <= 16 && matchesPath(owner.path, path));
+        }
+        return results;
+    }
+
+    private void validateAssignments(Assignment a) {
+        checkAssignments(a.owners);
+        for (var owner : a.owners)
+            require(Boolean.TRUE.equals(active.get(owner.member)), 403, "BUDGET_ASSIGNMENT");
     }
 
     static boolean matchesPath(List<Department> path, List<Map<String, Object>> rows) {
@@ -313,9 +338,11 @@ select pid,parent from chain order by depth desc
                         422,
                         "BUDGET_DUPLICATE");
                 a = new Assignment(owners, input.due, input.dataset, input.field, 0, Map.of());
+                validateAssignments(a);
             }
             case "REMIND" -> {
                 require(a != null && !locked, 409, "BUDGET_INACTIVE");
+                validateAssignments(a);
                 var tasks = progress(a);
                 Map<Long, Integer> counts = new TreeMap<>(a.notified);
                 for (int i = 0; i < tasks.size(); i++)
@@ -326,6 +353,7 @@ select pid,parent from chain order by depth desc
             }
             case "SEAL" -> {
                 require(a != null && !locked, 409, "BUDGET_INACTIVE");
+                validateAssignments(a);
                 var rows = progress(a);
                 require(
                         rows.stream().allMatch(p -> p.state.equals("POSTED")),

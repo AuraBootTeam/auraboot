@@ -12,6 +12,26 @@ import java.util.Map;
 
 class AnnualBudgetTest {
     @Test
+    void batchChecksRequireBothEmployeeAndMemberAndKeepSharedPathsSeparate() {
+        var path = List.of(new Department("root", "HQ"), new Department("leaf", "Branch"));
+        var owners =
+                List.of(
+                        new Owner(1, "e1", "A", path),
+                        new Owner(2, "e2", "B", path),
+                        new Owner(3, "e3", "C", path),
+                        new Owner(4, "e4", "D", path));
+        var rows =
+                List.<Map<String, Object>>of(
+                        Map.of("member", 1L, "employee", "e1", "pid", "root"),
+                        Map.of("member", 2L, "employee", "e2", "pid", "other"),
+                        Map.of("member", 3L, "employee", "new", "pid", "root"),
+                        Map.of("member", 1L, "employee", "e1", "pid", "leaf", "parent", "root"),
+                        Map.of("member", 2L, "employee", "e2", "pid", "leaf", "parent", "other"),
+                        Map.of("member", 3L, "employee", "new", "pid", "leaf", "parent", "root"));
+        assertEquals(Map.of(1L, true, 2L, false, 3L, false, 4L, false), checkPaths(owners, rows));
+    }
+
+    @Test
     void aggregatesOnlyPostedAmountsByIdentityAcrossSameNamedBranches() {
         var root = new Department("1", "HQ");
         var east = new Department("2", "Sales");

@@ -7763,6 +7763,17 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
       org_dept_code: code,
       org_dept_name: '年度事业部',
     });
+    const other = await create('org_department', {
+      org_dept_code: code + 'b',
+      org_dept_name: '年度事业部',
+    });
+    let eastDept = '';
+    const move = async (pid: string) => {
+      const result = await request.put('/api/dynamic/org_department/' + eastDept, {
+        data: { org_dept_parent_id: pid },
+      });
+      expect(String((await result.json()).code)).toMatch(/^(0|200)$/);
+    };
     for (const [i, person] of [east, west].entries()) {
       const key = code + i;
       const dept = await create('org_department', {
@@ -7770,6 +7781,7 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
         org_dept_name: i ? '西区' : '东区',
         org_dept_parent_id: parent.pid,
       });
+      if (!i) eastDept = dept.pid;
       const position = await create('org_position', {
         org_pos_code: key,
         org_pos_name: key,
@@ -7827,6 +7839,20 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
       };
       const submit = await post(client, entryApi, { ...send('SUBMIT'), rows });
       const key = submit.current.id;
+      if (i === 0) {
+        await move(other.pid);
+        expect((await client.post(entryApi, { data: send('OPEN') })).status()).toBe(403);
+        expect((await request.post(entryApi, { data: send('APPROVE', 1, key) })).status()).toBe(
+          403,
+        );
+        expect((await request.post(entryApi, { data: send('REMIND', 2) })).status()).toBe(403);
+        expect((await post(west.page.request, entryApi, send('OPEN'))).budget).toMatchObject({
+          version: 2,
+          reminders: 1,
+          assigned: true,
+        });
+        await move(parent.pid);
+      }
       const result = await post(request, entryApi, send('APPROVE', 1, key));
       expect(Number(result.budget.totals[0].amount)).toBe(i ? 100.25 : 0);
       const posted = await post(client, entryApi, send('POST', 2, key));
@@ -7843,13 +7869,22 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
     await expect(subtotal.first()).toContainText('302');
     await expect(subtotal.filter({ hasText: '东区' })).toContainText('100.25');
     await expect(subtotal.filter({ hasText: '西区' })).toContainText('201.75');
+    await move(other.pid);
+    expect((await request.post(entryApi, { data: send('SEAL', 3) })).status()).toBe(403);
+    expect((await post(request, entryApi, send('OPEN'))).budget).toMatchObject({
+      version: 3,
+      sealed: false,
+    });
+    await move(parent.pid);
     await budget.getByRole('button', { name: /封存预算|Seal budget/ }).click();
     await expect(budget).toContainText(/已封存|Sealed/);
     await budget.screenshot({ path: test.info().outputPath('sealed.png') });
     expect((await east.page.request.post(entryApi, { data: send('REOPEN', 3) })).status()).toBe(
       409,
     );
+    await move(other.pid);
     const frozen = await post(request, entryApi, send('OPEN'));
+    await move(parent.pid);
     expect(frozen.budget).toMatchObject({ version: 4, sealed: true });
     expect(Number(frozen.budget.totals[0].amount)).toBe(302);
     await entry.getByRole('button', { name: /解锁期间|Unlock period/ }).click();

@@ -289,3 +289,11 @@ instance again, preserves the server's rows and targets, and requires a new
 approval before posting. An unknown process state blocks recovery.
 Annual assignments also require the original active employee and department
 path, including all ancestor IDs, to match the current organization.
+
+Annual dispatch, reminders and sealing check the complete roster in one
+recursive query after resolving the dispatch inputs. The query pairs each
+member with the original employee and compares the active department IDs
+from root to leaf. A changed parent blocks the whole operation even if its
+name is unchanged. No reminder count or period version advances on failure.
+Unaffected submitters retain access to their own entries. A sealed snapshot
+continues to show the values and hierarchy recorded at sealing.
