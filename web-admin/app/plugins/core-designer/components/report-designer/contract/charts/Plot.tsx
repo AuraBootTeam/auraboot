@@ -70,7 +70,14 @@ export function Plot({
   };
   function mark(i: number, s: Series, box: Box, node: ReactNode) {
     targets.push({ index: i, box });
-    const text = labels[i] + ' · ' + s.label + ' ' + (s.values[i] ?? '—');
+    const regionName = regions?.find((r) => r.key === labels[i])?.label;
+    const text =
+      (regionName ? regionName + ' · ' : '') +
+      labels[i] +
+      ' · ' +
+      s.label +
+      ' ' +
+      (s.values[i] ?? '—');
     const focus = () => setHover({ text, pos: { x: box.x + box.w / 2, y: box.y } });
     return (
       <g

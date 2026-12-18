@@ -1104,6 +1104,8 @@ export type NativeChart = {
   goal?: number;
   regions?: Array<{
     key: string;
+    level?: SymbolId;
+    label?: string;
     rings: Array<Array<Array<number>>>;
   }>;
 };

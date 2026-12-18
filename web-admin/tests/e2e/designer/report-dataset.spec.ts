@@ -6758,6 +6758,135 @@ test('AC02 map routes and directed flows cross the dateline using a governed que
   await expect(flow.locator('[data-mark]')).toContainText('West');
 });
 
+test('AC03 import coded administrative levels, publish, drill and reconcile unmapped rows', async ({
+  request,
+  page,
+}) => {
+  const doc = load('charts.block'),
+    code = id();
+  doc.panel.rules = [];
+  doc.datasets[0].filters[0].value.value = code;
+  for (const [district, amount] of [
+    ['330102', 15],
+    ['330106', 30],
+    ['unknown', 5],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: '330100',
+      e2et_order_desc: district,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_type: 'normal',
+      e2et_order_status: 'draft',
+    });
+  }
+  const { pid } = await save(request, code, doc);
+  await page.goto('/report-designer/' + pid);
+  const setup = page.getByTestId('chart-designer');
+  await setup.locator('summary').first().click({ timeout: 30000 });
+  await setup.getByRole('button', { name: /区域地图|Regions/ }).click();
+  await setup.getByTestId('boundary-key').selectOption('adcode');
+  // Codes identify Hangzhou and two districts. Rectangles are schematic test geometry.
+  const upload = async (rows: [number, string][]) =>
+    setup.locator('input[type=file]').setInputFiles({
+      name: 'districts.geojson',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: rows.map(([adcode, name], i) => ({
+            type: 'Feature',
+            properties: { adcode, name },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [119 + i, 29],
+                  [120 + i, 29],
+                  [120 + i, 30],
+                  [119 + i, 30],
+                  [119 + i, 29],
+                ],
+              ],
+            },
+          })),
+        }),
+      ),
+    });
+  await upload([[330100, '杭州市']]);
+  await expect(setup.getByTestId('boundary-summary')).toContainText('330100');
+  await expect(setup.getByTestId('native-plot')).toContainText('杭州市');
+  await setup.getByTestId('boundary-level').selectOption('e2et_order_desc');
+  await upload([
+    [330102, '上城区'],
+    [330106, '西湖区'],
+  ]);
+  await expect(setup.getByTestId('boundary-summary')).toContainText('330106');
+  await expect(setup.getByTestId('native-plot')).toContainText('西湖区');
+  await upload([
+    [330102, '上城区'],
+    [330102, '西湖区'],
+  ]);
+  await expect(setup.getByRole('alert')).toContainText(/未替换边界|Boundaries unchanged/);
+  await expect(setup.getByTestId('boundary-summary')).toContainText('330106');
+  await expect(setup.getByTestId('native-plot')).toContainText('西湖区');
+  await setup.getByTestId('boundary-level').selectOption('e2et_order_remark');
+  await expect(setup.getByTestId('boundary-summary')).toContainText('330100');
+  await page.getByRole('button', { name: /重新编译|Recompile/ }).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await page.getByRole('button', { name: /保存报表|Save report/ }).click();
+  await expect
+    .poll(
+      async () => (await (await request.get('/api/report-definitions/' + pid)).json()).data.version,
+    )
+    .toBe(2);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    expected: 0,
+    revision: 2,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  await sealBlock(page);
+  const area = page.getByTestId('native-board').getByTestId('native-chart').first();
+  const marks = area.locator('[data-mark]');
+  await expect(marks).toHaveCount(1);
+  await expect(marks.first()).toHaveAccessibleName(/330100.*50/);
+  await expect(marks.first()).toContainText('杭州市');
+  await area.getByRole('button', { name: /下钻|Drill down/ }).click();
+  await marks.first().locator('path').click();
+  await expect(marks).toHaveCount(2);
+  await expect(area.getByTestId('native-plot')).toContainText('西湖区');
+  await expect(area.getByTestId('native-plot')).not.toContainText('杭州市');
+  await expect(area.getByTestId('missing-boundaries')).toContainText('1 / 3 · unknown');
+  await area.locator('summary').click();
+  await expect(
+    area.locator('details').getByRole('button', { name: /上城区.*330102.*15/ }),
+  ).toBeVisible();
+  await expect(area.getByRole('button', { name: /unknown.*5/ })).toBeVisible();
+  await expect(area.getByRole('button', { name: '杭州市' })).toBeVisible();
+  await area.screenshot({ path: test.info().outputPath('districts.png') });
+  const download = page.waitForEvent('download');
+  await area.getByRole('button', { name: /导出图形 SVG|Export SVG/ }).click();
+  const svg = readFileSync(await (await download).path(), 'utf8');
+  expect(svg).toContain('上城区');
+  expect(svg).toContain('330102');
+  expect(svg).not.toContain('杭州市');
+  await marks.filter({ hasText: '上城区' }).locator('path').click();
+  const sibling = page
+    .getByTestId('native-board')
+    .getByTestId('native-chart')
+    .last()
+    .locator('[data-mark]');
+  await expect(sibling).toHaveCount(1);
+  await expect(sibling).toHaveAccessibleName(/330102.*15/);
+  await area.getByRole('button', { name: /返回全部|All levels/ }).click();
+  await expect(marks).toHaveCount(1);
+  await expect(marks.first()).toContainText('杭州市');
+  await expect(area.getByTestId('missing-boundaries')).toHaveCount(0);
+});
+
 test('SC01 arrange and group chart tiles, rotate, pause, refresh and reflow on a phone', async ({
   page,
   request,

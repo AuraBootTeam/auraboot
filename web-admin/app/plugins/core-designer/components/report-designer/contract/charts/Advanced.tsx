@@ -147,6 +147,7 @@ export function advancedPlot(
     const boundaries = area
       ? regions.map((r) => ({
           key: r.key,
+          label: r.label,
           rings: r.rings.map(() => paths[cursor++]),
         }))
       : [];
@@ -199,7 +200,7 @@ export function advancedPlot(
                   textAnchor="middle"
                   fill={intensity(v) > 0.65 ? 'white' : '#18324d'}
                 >
-                  {short(key)}
+                  {short(parts[0].label ?? key)}
                 </text>
               </>,
             );

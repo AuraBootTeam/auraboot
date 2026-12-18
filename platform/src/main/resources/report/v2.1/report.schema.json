@@ -4649,6 +4649,14 @@
                 "minLength": 1,
                 "maxLength": 120
               },
+              "level": {
+                "$ref": "#/$defs/SymbolId"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
               "rings": {
                 "type": "array",
                 "minItems": 1,

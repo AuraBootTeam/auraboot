@@ -30,7 +30,17 @@ The SVG export uses the same projected coordinates as linked marks.
 
 Provide intermediate vertices for paths intended to travel more than 180
 degrees. This planar view does not model polar caps or geodesic distances.
-Region keys must match the supplied GeoJSON features.
+Choose a boundary level and match property before importing a GeoJSON
+FeatureCollection. Use properties.name, properties.adcode, properties.code or
+the feature ID. Keep leading zeros in text. Each successful import replaces
+only the selected level. All levels together allow 250 polygons and 30,000
+vertices. Repeated keys can describe multiple polygons with the same label.
+
+The saved definition uses regions[].level for the dimension field,
+regions[].key for the filter value and regions[].label for the display name.
+Drilling selects the next field and shows child shapes for the filtered rows.
+Unmatched groups remain in Show values and in the parent total. The report
+uses the imported boundary snapshot and does not download a map at runtime.
 
 ## CellGrid floating chart layers
 

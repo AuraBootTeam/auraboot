@@ -16,6 +16,30 @@ class ChartContractTest {
     }
 
     @Test
+    void regionLayersFollowDeclaredDimensionsAndRejectAmbiguousLabels() throws Exception {
+        for (String kind : new String[] {"cellgrid", "block"}) {
+            var d = sample(kind);
+            var chart = (ObjectNode) d.at("/charts/0");
+            chart.put("mark", "region");
+            chart.remove("channels");
+            var regions = chart.putArray("regions");
+            var region =
+                    regions.addObject()
+                            .put("key", "330100")
+                            .put("label", "Hangzhou")
+                            .put("level", chart.at("/levels/0").asText());
+            region.set("rings", JSON.readTree("[[[119,29],[120,29],[120,30],[119,29]]]"));
+            regions.add(region.deepCopy());
+            compile(d);
+            region.put("level", "notDeclared");
+            reject(d, "CHART_REGION_LEVEL");
+            region.put("level", chart.at("/levels/0").asText());
+            region.put("label", "Other");
+            reject(d, "CHART_REGION_KEY");
+        }
+    }
+
+    @Test
     void crossMode() throws Exception {
         for (String kind : new String[] {"cellgrid", "block"}) {
             var d = sample(kind);

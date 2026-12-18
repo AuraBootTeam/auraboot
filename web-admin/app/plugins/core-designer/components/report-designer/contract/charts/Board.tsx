@@ -1,3 +1,4 @@
+import { layer, layerRows } from './layers';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { request } from '../../services/reportDesignerService';
 import { useBus } from '../panel/Panel';
@@ -106,6 +107,7 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
       : 16;
   const offset = Math.min(page, Math.max(0, Math.ceil(rows.length / size) - 1)) * size;
   const slice = rows.slice(offset, offset + size);
+  const { regions, missing, names } = layerRows(spec, path, rows);
   const deeper = path.length + 1 < spec.levels.length;
   const name = (v: Key) => (v === null ? t('空值', 'Null') : v || t('空文本', 'Empty text'));
   const navigate = (keys: Key[]) => {
@@ -196,7 +198,8 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
             className="flex items-center gap-1 text-blue-700"
             onClick={() => navigate(path.slice(0, i + 1))}
           >
-            {name(k)}
+            {layer(spec.regions ?? [], spec.levels, spec.levels[i]).find((r) => r.key === k)
+              ?.label ?? name(k)}
             <ChevronRight size={13} />
           </button>
         ))}
@@ -215,7 +218,7 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
       </div>
       <div className="aspect-[600/286]">
         <Plot
-          labels={slice.map((r) => name(r.key))}
+          labels={slice.map((r) => (regions ? (r.key ?? '') : name(r.key)))}
           series={[
             {
               color: spec.color,
@@ -228,12 +231,23 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
           shape={spec.mark}
           axes={slice.map((r) => r.axes)}
           goal={spec.goal}
-          regions={spec.regions}
+          regions={regions}
           selected={slice.flatMap((r, i) => (active.includes(r.key) ? [i] : []))}
           onPick={(i) => action([i], false)}
           onBrush={(indices) => action(indices, true)}
         />
       </div>
+      {missing.length > 0 && (
+        <div
+          role="status"
+          data-testid="missing-boundaries"
+          className="rounded bg-amber-50 px-2 py-1 text-xs break-words text-amber-900"
+        >
+          {t('未匹配边界', 'Unmatched boundaries')} · {missing.length} / {rows.length} ·{' '}
+          {missing.slice(0, 5).map(name).join('、')}
+          {missing.length > 5 ? '…' : ''}
+        </div>
+      )}
       {rows.length > size && (
         <div className="flex items-center justify-end gap-2">
           <button className={button} disabled={!offset} onClick={() => move(offset / size - 1)}>
@@ -258,7 +272,13 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
               className="flex justify-between gap-3 rounded px-2 py-1 hover:bg-blue-50"
               onClick={() => action([i], false)}
             >
-              <span className="truncate">{name(key)}</span>
+              <span className="truncate">
+                {key && names.has(key) && names.get(key) !== key ? names.get(key) + ' · ' : ''}
+                {name(key)}
+                {regions && (key === null || !names.has(key))
+                  ? ' · ' + t('无边界', 'No boundary')
+                  : ''}
+              </span>
               <b>{value ?? '—'}</b>
             </button>
           ))}

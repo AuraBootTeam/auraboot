@@ -60,7 +60,22 @@ final class PanelContract {
                         ptr + "/channels/" + name);
             }
             int points = 0;
+            var mapLevels = new HashSet<String>();
+            spec.path("levels").forEach(v -> mapLevels.add(v.asText()));
+            var regionLabels = new HashMap<List<String>, String>();
             for (var polygon : spec.path("regions")) {
+                var level = polygon.path("level").asText(spec.path("levels").path(0).asText());
+                var key = str(polygon, "key");
+                require(mapLevels.contains(level), "CHART_REGION_LEVEL", ptr + "/regions");
+                var label = polygon.path("label").asText(key);
+                require(
+                        !key.isBlank()
+                                && !label.isBlank()
+                                && label.equals(
+                                        regionLabels.computeIfAbsent(
+                                                List.of(level, key), ignored -> label)),
+                        "CHART_REGION_KEY",
+                        ptr + "/regions");
                 require("region".equals(str(spec, "mark")), "CHART_MAP", ptr);
                 for (var ring : polygon.path("rings")) {
                     require(ring.get(0).equals(ring.get(ring.size() - 1)), "CHART_RING", ptr);

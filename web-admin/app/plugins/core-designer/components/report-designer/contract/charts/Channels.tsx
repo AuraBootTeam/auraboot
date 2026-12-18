@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { layer } from './layers';
+import { useRef, useState } from 'react';
 import type { Dataset, NativeChart } from '../report';
 import { useLabel, inputClass } from '../grid/GridSetup';
 type Mark = NativeChart['mark'];
@@ -22,13 +23,40 @@ export function axes(mark: Mark, ds?: Dataset): Partial<NativeChart> {
       : undefined,
   };
 }
-export function polygons(input: string) {
+type MatchField = 'name' | 'code' | 'adcode' | 'id';
+type Regions = NonNullable<NativeChart['regions']>;
+export function replaceLayer(
+  chart: NativeChart,
+  level: string,
+  added: Regions,
+  ds: Dataset,
+): Partial<NativeChart> {
+  const regions = [
+    ...(chart.regions ?? []).filter((r) => (r.level ?? chart.levels[0]) !== level),
+    ...added,
+  ];
+  if (!regions.length) return axes('region', ds);
+  if (
+    regions.length > 250 ||
+    regions.reduce((count, r) => count + r.rings.reduce((n, ring) => n + ring.length, 0), 0) > 30000
+  )
+    throw Error();
+  return { regions, channels: undefined };
+}
+export function polygons(input: string, match: MatchField = 'name', level?: string) {
   const data = JSON.parse(input);
   if (data.type !== 'FeatureCollection' || !Array.isArray(data.features)) throw Error();
   const result: NonNullable<NativeChart['regions']> = [];
+  const names = new Map<string, string>();
   let count = 0;
   for (const feature of data.features) {
-    const key = String(feature.properties?.name ?? feature.properties?.code ?? feature.id ?? '');
+    const raw = match === 'id' ? feature.id : feature.properties?.[match];
+    if (typeof raw !== 'string' && !Number.isSafeInteger(raw)) throw Error();
+    const key = String(raw).trim();
+    const label =
+      typeof feature.properties?.name === 'string' ? feature.properties.name.trim() : '';
+    if (label.length > 120 || (names.has(key) && names.get(key) !== label)) throw Error();
+    names.set(key, label);
     const geom = feature.geometry;
     if (!key || key.length > 120 || !['Polygon', 'MultiPolygon'].includes(geom.type)) throw Error();
     for (const poly of geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates) {
@@ -51,7 +79,12 @@ export function polygons(input: string) {
         if (String(points[0]) !== String(points.at(-1))) throw Error();
         return points;
       });
-      result.push({ key, rings });
+      result.push({
+        key,
+        rings,
+        ...(level ? { level } : {}),
+        ...(label && label !== key ? { label } : {}),
+      });
     }
   }
   if (!result.length) throw Error();
@@ -60,14 +93,22 @@ export function polygons(input: string) {
 export function Channels({
   chart,
   ds,
+  level,
+  setTarget,
   update,
 }: {
   chart: NativeChart;
   ds: Dataset;
+  level: string;
+  setTarget: (target: string) => void;
   update: (patch: Partial<NativeChart>) => void;
 }) {
   const t = useLabel(),
-    [bad, fail] = useState(false);
+    [bad, fail] = useState(false),
+    [match, setMatch] = useState<MatchField>('name');
+  const current = layer(chart.regions ?? [], chart.levels, level);
+  const keys = new Set(current.map((r) => r.key));
+  const sequence = useRef(0);
   const geo = ['region', 'track', 'flow'].includes(chart.mark);
   const titles = {
     x: geo ? t('经度', 'Longitude') : t('横轴均值', 'Mean X'),
@@ -103,21 +144,70 @@ export function Channels({
       )}
       {chart.mark === 'region' && (
         <>
+          <div className="grid grid-cols-2 gap-2">
+            <label>
+              {t('边界层级', 'Boundary level')}
+              <select
+                data-testid="boundary-level"
+                className={inputClass}
+                value={level}
+                onChange={(e) => {
+                  setTarget(e.target.value);
+                  fail(false);
+                }}
+              >
+                {chart.levels.map((id, i) => (
+                  <option key={id} value={id}>
+                    {i + 1} · {ds.fields.find((f) => f.id === id)?.label ?? id}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('匹配属性', 'Match property')}
+              <select
+                data-testid="boundary-key"
+                className={inputClass}
+                value={match}
+                onChange={(e) => {
+                  setMatch(e.target.value as MatchField);
+                  fail(false);
+                }}
+              >
+                <option value="name">{t('名称', 'Name')} · name</option>
+                <option value="adcode">{t('区划代码', 'Division')} · adcode</option>
+                <option value="code">{t('编码', 'Code')} · code</option>
+                <option value="id">{t('要素 ID', 'Feature ID')}</option>
+              </select>
+            </label>
+          </div>
+          <p>
+            {t(
+              '导入 GeoJSON 时仅替换当前层级。编码逐字匹配，前导零需用文本保留。',
+              'Import GeoJSON to replace this level only. Match exact codes and use text for leading zeros.',
+            )}
+          </p>
           <label>
-            {t('区域边界 GeoJSON，按 name 匹配', 'GeoJSON polygons matched by name')}
+            {t('区域边界 GeoJSON', 'GeoJSON boundaries')}
             <input
+              key={JSON.stringify([level, match, chart.levels])}
               type="file"
               accept=".geojson,.json"
               className="max-w-full"
               onChange={async (e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
+                const input = e.currentTarget;
+                const seq = ++sequence.current;
+                input.value = '';
                 try {
                   if (file.size > 1800000) throw Error();
-                  update({ regions: polygons(await file.text()), channels: undefined });
+                  const regions = polygons(await file.text(), match, level);
+                  if (!input.isConnected || seq !== sequence.current) return;
+                  update(replaceLayer(chart, level, regions, ds));
                   fail(false);
                 } catch {
-                  fail(true);
+                  if (input.isConnected && seq === sequence.current) fail(true);
                 }
               }}
             />
@@ -125,15 +215,27 @@ export function Channels({
           {bad && (
             <p role="alert">
               {t(
-                '请检查区域名、坐标与闭合边界，最多三万个点。',
-                'Check names, coordinates and closed rings. Limit 30,000 points.',
+                '未替换边界。请检查匹配属性、同码异名、坐标与闭合边界。各层合计最多 250 个多边形、三万个点。',
+                'Boundaries unchanged. Check keys, conflicting names and closed rings. Limit 250 polygons and 30,000 points across levels.',
               )}
             </p>
           )}
-          {chart.regions && (
-            <button onClick={() => update(axes(chart.mark, ds))}>
-              {chart.regions.length} · {t('移除边界', 'Remove boundaries')}
-            </button>
+          {current.length > 0 && (
+            <div>
+              <p data-testid="boundary-summary">
+                {keys.size} {t('个区域', 'regions')} · {Array.from(keys).slice(0, 3).join(' / ')}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  sequence.current++;
+                  update(replaceLayer(chart, level, [], ds));
+                  fail(false);
+                }}
+              >
+                {current.length} · {t('移除边界', 'Remove boundaries')}
+              </button>
+            </div>
           )}
         </>
       )}
