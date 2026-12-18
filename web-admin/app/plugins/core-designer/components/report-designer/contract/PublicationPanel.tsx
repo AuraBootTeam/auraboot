@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { request } from '../services/reportDesignerService';
 import { buttonClass, inputClass, useLabel } from './grid/GridSetup';
+import { ReviewPanel } from './ReviewPanel';
 type Entry = {
   generation: number;
   revision: number;
@@ -12,6 +13,7 @@ type Entry = {
 };
 export function PublicationPanel({ pid, revision }: { pid: string; revision: number }) {
   const api = '/api/report-publications/' + encodeURIComponent(pid);
+  const [managed, lock] = useState(false);
   const [entries, set] = useState<Entry[]>();
   const [busy, wait] = useState(false),
     [error, fail] = useState(false),
@@ -75,7 +77,11 @@ export function PublicationPanel({ pid, revision }: { pid: string; revision: num
             {t('可读角色编码', 'Reader role code')}{' '}
             <input className={inputClass} value={role} onChange={(e) => grant(e.target.value)} />
           </label>
-          <button className={buttonClass} disabled={!role.trim()} onClick={() => change('PUBLISH')}>
+          <button
+            className={buttonClass}
+            disabled={managed || !role.trim()}
+            onClick={() => change('PUBLISH')}
+          >
             {t('发布当前版本', 'Publish revision')} v{revision}
           </button>
           {active && (
@@ -103,13 +109,27 @@ export function PublicationPanel({ pid, revision }: { pid: string; revision: num
             <span>{e.title}</span>
             <span>{e.role}</span>
             <time>{new Date(e.created).toLocaleString()}</time>
-            {active && e !== head && e.action !== 'WITHDRAW' && (
+            {!managed && active && e !== head && e.action !== 'WITHDRAW' && (
               <button className={buttonClass} onClick={() => change('ROLLBACK', e.generation)}>
                 {t('恢复发布', 'Restore release')} #{e.generation}
               </button>
             )}
           </div>
         ))}
+        {entries && (
+          <ReviewPanel
+            pid={pid}
+            role={role}
+            revision={revision}
+            entries={entries}
+            lock={lock}
+            refresh={async () => {
+              const list = await request<Entry[]>(api);
+              set(list);
+              grant(list[0]?.role ?? role);
+            }}
+          />
+        )}
       </fieldset>
       {error && (
         <p role="alert">

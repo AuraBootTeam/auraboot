@@ -21,6 +21,27 @@ import java.util.*;
 public class ReportRuntimeController {
     private final RunAnalysis analysis;
     private final RunLedger ledger;
+    private final ReportReview reviews;
+
+    @GetMapping("/api/report-reviews/{pid}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> reviewInfo(
+            @PathVariable String pid,
+            @RequestParam(required = false) Integer from,
+            @RequestParam(required = false) Integer to) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(reviews.overview(pid, from, to)));
+    }
+
+    @PostMapping("/api/report-reviews/{pid}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<UUID>> review(
+            @PathVariable String pid, @RequestBody ReportReview.Action action) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(reviews.execute(pid, action)));
+    }
 
     @PostMapping("/api/report-runs/{id}/analysis")
     @RequirePermission(REPORT_DEFINITION_VIEW)

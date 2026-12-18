@@ -16648,6 +16648,23 @@ CREATE TABLE public.ab_report_personal (
 
 
 --
+-- Name: ab_report_promotion; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_promotion (
+    id uuid NOT NULL,
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    generation integer NOT NULL,
+    issuer bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    consumed_at timestamp with time zone,
+    destination bigint
+);
+
+
+--
 -- Name: ab_report_publication; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -16670,6 +16687,33 @@ CREATE TABLE public.ab_report_publication (
     CONSTRAINT ab_report_publication_check CHECK ((((action)::text = 'ROLLBACK'::text) = (restored_from IS NOT NULL))),
     CONSTRAINT ab_report_publication_check1 CHECK (((restored_from IS NULL) OR ((restored_from >= 1) AND (restored_from <= (generation - 1))))),
     CONSTRAINT ab_report_publication_generation_check CHECK ((generation > 0))
+);
+
+
+--
+-- Name: ab_report_review; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_review (
+    id uuid NOT NULL,
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    expected integer NOT NULL,
+    revision integer NOT NULL,
+    restore integer,
+    audience character varying(128) NOT NULL,
+    digest character varying(64) NOT NULL,
+    source_stamp character varying(64) NOT NULL,
+    proposer bigint NOT NULL,
+    reviewer bigint,
+    state character varying(16) NOT NULL,
+    note character varying(300) NOT NULL,
+    decision character varying(300),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    closed_at timestamp with time zone,
+    origin uuid,
+    CONSTRAINT ab_report_review_state_check CHECK (((state)::text = ANY ((ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
 
 
@@ -24968,11 +25012,27 @@ ALTER TABLE ONLY public.ab_report
 
 
 --
+-- Name: ab_report_promotion ab_report_promotion_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_promotion
+    ADD CONSTRAINT ab_report_promotion_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: ab_report_publication ab_report_publication_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ab_report_publication
     ADD CONSTRAINT ab_report_publication_pkey PRIMARY KEY (tenant_id, env_id, report_pid, generation);
+
+
+--
+-- Name: ab_report_review ab_report_review_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_review
+    ADD CONSTRAINT ab_report_review_pkey PRIMARY KEY (id);
 
 
 --
@@ -26814,6 +26874,20 @@ CREATE INDEX ab_report_entry_events ON public.ab_report_entry_event USING btree 
 --
 
 CREATE INDEX ab_report_personal_visits ON public.ab_report_personal USING btree (tenant_id, env_id, report_pid);
+
+
+--
+-- Name: ab_report_review_history; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_review_history ON public.ab_report_review USING btree (tenant_id, env_id, report_pid, created_at DESC);
+
+
+--
+-- Name: ab_report_review_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ab_report_review_open ON public.ab_report_review USING btree (tenant_id, env_id, report_pid) WHERE ((state)::text = 'PENDING'::text);
 
 
 --

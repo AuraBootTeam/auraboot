@@ -4,6 +4,8 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.auraboot.framework.application.tenant.MetaContext;
+
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -271,7 +273,7 @@ class RunLedgerPostgresTest {
                             first.place());
                     db.update(
                             "update ab_report_folder set revision=2 where env_id=0 and"
-                                + " folder='North'");
+                                    + " folder='North'");
                     assertNotEquals(
                             first.stamp(), ReportDirectory.load(db, "test").get("test").stamp());
                     db.update(insert, 0, 2, 9);
@@ -283,6 +285,92 @@ class RunLedgerPostgresTest {
                     db.update(insert, 0, 3, null);
                     db.update(insert, 0, 4, 9);
                     assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, false));
+                });
+    }
+
+    @Test
+    void targetRevalidatesDependenciesBeforeAcceptingOneTimePromotion() throws Exception {
+        for (String name :
+                List.of("20261217155500__report_publication", "20261218134500__report_review")) {
+            try (var in = getClass().getResourceAsStream("/db/migration/core/V" + name + ".sql")) {
+                db.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        db.execute(
+                """
+create table ab_role(id bigint,tenant_id bigint,code text);
+create table ab_report(id bigint,tenant_id bigint,pid text,code text,status text,deleted_flag boolean,version integer,dsl jsonb);
+create table ab_named_query(id bigint,tenant_id bigint,code text,status text);
+create table ab_named_query_field(id bigint,tenant_id bigint,query_code text);
+create table ab_meta_model(id bigint,tenant_id bigint,code text,status text,version int,row_version int,deleted_flag boolean);
+create table ab_semantic_model(id bigint,pid text,tenant_id bigint,code text,status text,version int,yaml_sha text,deleted_flag boolean);
+create table ab_semantic_metric(id bigint,tenant_id bigint,semantic_model_pid text)
+""");
+        try (var in = getClass().getResourceAsStream("/report/v2.1/orderList.block.json")) {
+            db.update(
+                    "insert into ab_report values(1,1,'r','orders','draft',false,1,?::jsonb)",
+                    new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        var security =
+                new RunSecurity(db, null, null, new com.fasterxml.jackson.databind.ObjectMapper());
+        var releases = new ReportPublications(db, security, null);
+        var reviews = new ReportReview(db, security, releases);
+        var ticket = new UUID[2];
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        MetaContext.runWithSnapshot(
+                new MetaContext.Snapshot(1L, 1L, "one", "user", Set.of(), 1L, 1L, null, null),
+                () ->
+                        tx.executeWithoutResult(
+                                status -> {
+                                    releases.change(
+                                            "r",
+                                            new ReportPublications.Change(
+                                                    0, "PUBLISH", 1, null, "*"));
+                                    ticket[0] =
+                                            reviews.execute(
+                                                    "r",
+                                                    new ReportReview.Action(
+                                                            "PACKAGE", 1, null, null, null, null,
+                                                            null));
+                                }));
+        MetaContext.runWithSnapshot(
+                new MetaContext.Snapshot(1L, 1L, "one", "user", Set.of(), 1L, 2L, null, null),
+                () -> {
+                    var request =
+                            new ReportReview.Action(
+                                    "REQUEST", 0, 1, null, "*", ticket[0], "target");
+                    assertEquals(
+                            "PROMOTION_DEPENDENCY",
+                            assertThrows(
+                                            Problem.class,
+                                            () ->
+                                                    tx.executeWithoutResult(
+                                                            s -> reviews.execute("r", request)))
+                                    .getMessage());
+                    db.update(
+                            "insert into ab_named_query values(1,1,'ordersInPeriod','published')");
+                    ticket[1] = tx.execute(s -> reviews.execute("r", request));
+                    assertEquals(
+                            "PROMOTION_INVALID",
+                            assertThrows(
+                                            Problem.class,
+                                            () ->
+                                                    tx.executeWithoutResult(
+                                                            s -> reviews.execute("r", request)))
+                                    .getMessage());
+                    assertTrue(releases.history("r").isEmpty());
+                });
+        MetaContext.runWithSnapshot(
+                new MetaContext.Snapshot(1L, 2L, "two", "review", Set.of(), 2L, 2L, null, null),
+                () -> {
+                    tx.executeWithoutResult(
+                            s ->
+                                    reviews.execute(
+                                            "r",
+                                            new ReportReview.Action(
+                                                    "APPROVE", 0, null, null, null, ticket[1],
+                                                    "checked")));
+                    assertEquals(1, releases.history("r").size());
                 });
     }
 }

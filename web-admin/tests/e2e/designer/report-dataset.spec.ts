@@ -1843,7 +1843,7 @@ test('R09 publish, run as reader, roll back and withdraw a sealed report', async
     expect((await submit()).status()).toBe(403);
     await page.goto('/report-designer/' + pid);
     const panel = page.getByTestId('publication');
-    await panel.locator('summary').click({ timeout: 45000 });
+    await panel.locator(':scope > summary').click({ timeout: 45000 });
     await panel.getByRole('textbox').fill(reader.roleCode);
     await panel.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
     await expect(panel).toContainText('#1', { timeout: 10000 });
@@ -1911,7 +1911,7 @@ test('R09 publish, run as reader, roll back and withdraw a sealed report', async
     expect((await submit(1)).status()).toBe(403);
     expect((await client.get(download)).ok()).toBeTruthy();
     await page.reload();
-    await panel.locator('summary').click({ timeout: 45000 });
+    await panel.locator(':scope > summary').click({ timeout: 45000 });
     await panel.getByRole('button', { name: /恢复发布|Restore release/ }).click();
     await expect(panel).toContainText('#3');
     await panel.screenshot({ path: test.info().outputPath('rollback.png') });
@@ -4949,5 +4949,117 @@ test('PO02 inherited audience and operation limits revoke old files and hide his
     expect((await client.post(portalApi, { data: { action: 'SHARE', pid } })).status()).toBe(403);
   } finally {
     await reader.context.close();
+  }
+});
+
+test('RV01 request review in designer, require second manager, stamp approved exports and review rollback', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const { doc } = await seed(request, request, true);
+  const { pid } = await save(request, id(), doc);
+  const api = '/api/report-reviews/' + pid,
+    pub = '/api/report-publications/' + pid;
+  const peer = await actor(page, browser, ['model.e2et_order.read', 'e2et.order.read']);
+  try {
+    const other = peer.page.request;
+    await page.goto('/report-designer/' + pid);
+    const panel = page.getByTestId('publication'),
+      review = panel.getByTestId('review');
+    await panel.locator('summary').first().click({ timeout: 35000 });
+    await panel.getByRole('textbox').fill('*');
+    await review.locator('summary').first().click();
+    await review.getByLabel(/复核说明|Review note/).fill('核对月末余额');
+    await review.getByRole('button', { name: /送审发布|Request approval/ }).click();
+    await expect(review.getByRole('button', { name: /取消送审|Cancel request/ })).toBeVisible();
+    await review.screenshot({ path: test.info().outputPath('review.png') });
+    const overview = async (suffix = '') => (await (await request.get(api + suffix)).json()).data;
+    const first = (await overview()).reviews[0];
+    expect(first).toMatchObject({ mine: true, state: 'PENDING' });
+    expect((await request.post(api, { data: { action: 'APPROVE', id: first.id } })).status()).toBe(
+      403,
+    );
+    expect(
+      (
+        await request.post(pub, {
+          data: { action: 'PUBLISH', expected: 0, revision: 1, role: '*' },
+        })
+      ).status(),
+    ).toBe(409);
+    await post(other, api, { action: 'APPROVE', id: first.id, note: '同意' });
+    expect((await other.post(api, { data: { action: 'APPROVE', id: first.id } })).status()).toBe(
+      409,
+    );
+    const result = await request.post('/api/report-runs', {
+      headers: { 'Idempotency-Key': id() },
+      data: {
+        pid,
+        revision: 1,
+        publication: 1,
+        parameters: {},
+        options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+      },
+    });
+    const run = (await result.json()).data;
+    expect(run.state).toBe('SUCCEEDED');
+    const { execFileSync } = await import('node:child_process');
+    for (const format of ['pdf', 'xlsx']) {
+      const file = await request.post(
+        '/api/report-runs/' + run.runId + '/exports?format=' + format,
+        { headers: { 'Idempotency-Key': id() } },
+      );
+      const job = (await file.json()).data.jobId;
+      await expect
+        .poll(
+          async () => (await (await request.get('/api/report-jobs/' + job)).json()).data.state,
+          { timeout: 20000 },
+        )
+        .toBe('SUCCEEDED');
+      const bytes = await (await request.get('/api/report-artifacts/' + job + '/content')).body();
+      if (format === 'pdf') {
+        const text = execFileSync('pdftotext', ['-raw', '-', '-'], {
+          input: bytes,
+          encoding: 'utf8',
+        }).replace(/\s/g, '');
+        expect(text).toContain('AuraBootM');
+        expect(text).toContain(job.slice(0, 8));
+      } else {
+        const { writeFileSync } = await import('node:fs');
+        const path = test.info().outputPath('marked.xlsx');
+        writeFileSync(path, bytes);
+        expect(
+          execFileSync('unzip', ['-p', path, 'xl/worksheets/sheet1.xml'], { encoding: 'utf8' }),
+        ).toContain(job.slice(0, 8));
+      }
+    }
+    const ticket = await post(request, api, { action: 'PACKAGE', expected: 1 });
+    const propose = { action: 'REQUEST', expected: 1, revision: 1, role: '*', note: '更新标题' };
+    expect((await request.post(api, { data: { ...propose, id: ticket } })).status()).toBe(409);
+    const stale = await post(request, api, propose);
+    expect(
+      (
+        await request.put('/api/report-definitions/' + pid, {
+          data: { revision: 1, title: '复核版', dsl: { ...doc, title: '复核版' } },
+        })
+      ).ok(),
+    ).toBeTruthy();
+    expect((await other.post(api, { data: { action: 'APPROVE', id: stale } })).status()).toBe(412);
+    await post(other, api, { action: 'REJECT', id: stale, note: '草稿已更改' });
+    const second = await post(request, api, { ...propose, revision: 2 });
+    await post(other, api, { action: 'APPROVE', id: second });
+    expect((await overview('?from=1&to=2')).changes).toContainEqual({
+      path: '/title',
+      kind: 'CHANGE',
+    });
+    const rollback = await post(request, api, { ...propose, expected: 2, restore: 1 });
+    await post(other, api, { action: 'APPROVE', id: rollback });
+    const reader = async () =>
+      (await (await other.get('/api/report-library?pid=' + pid)).json()).data;
+    expect((await reader())[0]).toMatchObject({ revision: 1, generation: 3, title: doc.title });
+    await post(request, pub, { action: 'WITHDRAW', expected: 3 });
+    expect(await reader()).toEqual([]);
+  } finally {
+    await peer.context.close();
   }
 });

@@ -133,6 +133,10 @@ public final class GridWorkbook {
     }
 
     public static byte[] render(Plan bookPlan) throws IOException {
+        return render(bookPlan, null);
+    }
+
+    public static byte[] render(Plan bookPlan, String watermark) throws IOException {
         try (var book = new XSSFWorkbook();
                 var bytes = new ByteArrayOutputStream()) {
             Map<Style, XSSFCellStyle> styles = new HashMap<>();
@@ -164,6 +168,8 @@ public final class GridWorkbook {
                 sheet.setMargin(PageMargin.FOOTER, plan.bottom() / 25.4);
                 labels(sheet.getHeader(), page.header());
                 labels(sheet.getFooter(), page.footer());
+                if (watermark != null)
+                    sheet.getFooter().setRight(sheet.getFooter().getRight() + " " + watermark);
                 if (plan.repeat() > 0) {
                     sheet.setRepeatingRows(new CellRangeAddress(0, plan.repeat() - 1, -1, -1));
                     if (page.frame() == null) sheet.createFreezePane(0, plan.repeat());

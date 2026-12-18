@@ -399,10 +399,30 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
             var freeze = ledger.read(t, l.run());
             require(freeze.formats().contains(l.format()), 403, "FORMAT_DISABLED");
             try {
+                String mark =
+                        c.publication() != null
+                                        && Boolean.TRUE.equals(
+                                                db.queryForObject(
+                                                        "select exists(select 1 from"
+                                                            + " ab_report_review where tenant_id=?"
+                                                            + " and env_id=? and report_pid=? and"
+                                                            + " expected=? and state='APPROVED')",
+                                                        Boolean.class,
+                                                        t,
+                                                        env(actor()),
+                                                        c.pid(),
+                                                        c.publication() - 1))
+                                ? "AuraBoot M"
+                                        + actor().memberId()
+                                        + " R"
+                                        + c.publication()
+                                        + " "
+                                        + id.toString().substring(0, 8)
+                                : null;
                 byte[] bytes =
                         "pdf".equals(l.format())
-                                ? GridPdf.render(freeze.plan())
-                                : GridWorkbook.render(freeze.plan());
+                                ? GridPdf.renderBatch(java.util.List.of(freeze.plan()), mark)
+                                : GridWorkbook.render(freeze.plan(), mark);
                 count = (long) bytes.length;
                 checksum = hash(bytes);
                 artifact =

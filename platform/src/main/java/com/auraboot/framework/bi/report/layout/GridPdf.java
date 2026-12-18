@@ -270,6 +270,10 @@ public final class GridPdf {
     }
 
     public static byte[] renderBatch(List<Plan> plans) throws IOException {
+        return renderBatch(plans, null);
+    }
+
+    public static byte[] renderBatch(List<Plan> plans, String watermark) throws IOException {
         int total = plans.stream().mapToInt(p -> p.pages().size()).sum();
         try (var doc = new PDDocument();
                 var bytes = new ByteArrayOutputStream()) {
@@ -280,6 +284,38 @@ public final class GridPdf {
                 for (var page : plan.pages()) {
                     renderer.plan = BookLayout.paper(plan, page);
                     renderer.draw(doc, page);
+                    if (watermark != null) {
+                        var sheet = doc.getPage(doc.getNumberOfPages() - 1);
+                        try (var stream =
+                                new PDPageContentStream(
+                                        doc,
+                                        sheet,
+                                        PDPageContentStream.AppendMode.APPEND,
+                                        true,
+                                        true)) {
+                            var box = sheet.getMediaBox();
+                            var opacity =
+                                    new org.apache.pdfbox.pdmodel.graphics.state
+                                            .PDExtendedGraphicsState();
+                            opacity.setNonStrokingAlphaConstant(0.15f);
+                            stream.setGraphicsStateParameters(opacity);
+                            stream.beginText();
+                            float size =
+                                    Math.min(
+                                            24f,
+                                            box.getWidth()
+                                                    * 750f
+                                                    / renderer.normal.getStringWidth(watermark));
+                            stream.setFont(renderer.normal, size);
+                            stream.setTextMatrix(
+                                    org.apache.pdfbox.util.Matrix.getRotateInstance(
+                                            Math.PI / 6,
+                                            box.getWidth() * .16f,
+                                            box.getHeight() * .34f));
+                            stream.showText(watermark);
+                            stream.endText();
+                        }
+                    }
                     var mark = new PDOutlineItem();
                     mark.setTitle(
                             (page.frame() == null ? "" : page.frame().name() + " · ")

@@ -162,6 +162,31 @@ and
 
     @Transactional
     public Entry change(String pid, Change change) {
+        var candidate = prepare(pid, change);
+        require("WITHDRAW".equals(change.action()) || !managed(pid), 409, "REVIEW_REQUIRED");
+        return apply(pid, change, candidate);
+    }
+
+    boolean managed(String pid) {
+        var a = actor();
+        return Boolean.TRUE.equals(
+                db.queryForObject(
+                        "select exists(select 1 from ab_report_review where tenant_id=? and"
+                                + " env_id=? and report_pid=?)",
+                        Boolean.class,
+                        a.tenantId(),
+                        env(a),
+                        pid));
+    }
+
+    record Candidate(
+            int revision, Long audience, String body, String title, String digest, String stamp) {
+        String fingerprint() {
+            return hash(digest + "/" + audience + "/" + body);
+        }
+    }
+
+    Candidate prepare(String pid, Change change) {
         var a = actor();
         long tenant = a.tenantId(), environment = env(a);
         require(
@@ -245,24 +270,29 @@ and
             digest = bound.digest();
             stamp = fresh;
         }
+        return new Candidate(revision, audience, body, doc.path("title").asText(), digest, stamp);
+    }
+
+    Entry apply(String pid, Change change, Candidate c) {
+        var a = actor();
         db.update(
                 """
 insert into ab_report_publication(tenant_id,env_id,report_pid,generation,action,revision,restored_from,actor_id,title,audience,dsl,digest,source_stamp)
 values(?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?)
 """,
-                tenant,
-                environment,
+                a.tenantId(),
+                env(a),
                 pid,
-                head + 1,
+                change.expected() + 1,
                 change.action(),
-                revision,
-                rollback ? change.restore() : null,
+                c.revision(),
+                "ROLLBACK".equals(change.action()) ? change.restore() : null,
                 a.userId(),
-                doc.path("title").asText(),
-                audience,
-                body,
-                digest,
-                stamp);
+                c.title(),
+                c.audience(),
+                c.body(),
+                c.digest(),
+                c.stamp());
         return history(pid).getFirst();
     }
 }

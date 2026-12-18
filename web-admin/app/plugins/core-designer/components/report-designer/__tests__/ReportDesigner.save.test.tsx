@@ -33,7 +33,13 @@ const saved = (pid: string) => ({ pid, code: pid, version: 1, dsl: { ...doc, tit
 describe('Report workspace', () => {
   beforeEach(() => {
     mock.manage = true;
-    mock.request.mockReset().mockResolvedValue([]);
+    mock.request
+      .mockReset()
+      .mockImplementation(async (url) =>
+        String(url).startsWith('/api/report-reviews/')
+          ? { reviews: [], changes: [], sources: [], subscriptions: 0, truncated: false }
+          : [],
+      );
   });
   afterEach(cleanup);
   it('does not expose a server placeholder as editable', () => {
@@ -147,7 +153,11 @@ describe('tab recovery', () => {
     mock.request
       .mockReset()
       .mockImplementation(async (url: string) =>
-        url === '/api/report-definitions/first' ? saved('first') : [],
+        url === '/api/report-definitions/first'
+          ? saved('first')
+          : String(url).startsWith('/api/report-reviews/')
+            ? { reviews: [], changes: [], sources: [], subscriptions: 0, truncated: false }
+            : [],
       );
     mock.manage = true;
     const host = render(<ReportDesigner reportId="first" />);
