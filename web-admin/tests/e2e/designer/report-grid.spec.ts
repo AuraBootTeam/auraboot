@@ -1591,6 +1591,20 @@ test('DA03 separate calendar periods and window state per sheet', async ({ page,
   const grid = await calendarBook(page, request);
   await duplicatePlan(page);
   const original = await calculateBook(page, /全量重算|Full calculation/);
+  const reads = grid.getByTestId('trial-reads');
+  await reads.locator('summary').click();
+  expect(original.preview).not.toHaveProperty('reads');
+  const current = original.reads.filter((r: { history: boolean }) => !r.history);
+  expect(current.map((r: { sheet: string }) => r.sheet)).toEqual(
+    original.preview.sheets.map((s: { name: string }) => s.name),
+  );
+  for (const read of current) {
+    expect(read.scanned).toBeGreaterThan(0);
+    expect(read.elapsedMicros).toBeGreaterThanOrEqual(0);
+  }
+  await expect(reads.locator('tbody tr')).toHaveCount(original.reads.length);
+  await expect(reads).toContainText('December');
+  await reads.screenshot({ path: test.info().outputPath('DA03-reads.png') });
   expect(
     original.preview.sheets.map(
       (s: { calendar: { months: string[] } }) => s.calendar.months.length,

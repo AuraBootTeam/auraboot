@@ -72,7 +72,25 @@ public class DatasetEngine {
             String previous,
             String trace) {}
 
-    public record Calculation(Preview preview, FormulaRun.Stats calculation) {}
+    /** Trial-only measurements include row consumption. Never persist timings in a sealed preview. */
+    public record ReportReadTiming(
+            String sheet, String dataset, boolean history, long scanned, long elapsedMicros) {}
+
+    public record Calculation(
+            Preview preview, FormulaRun.Stats calculation, List<ReportReadTiming> reads) {}
+
+    private static void measured(
+            List<ReportReadTiming> reads,
+            String sheet,
+            String dataset,
+            boolean history,
+            long scanned,
+            long start) {
+        if (reads != null)
+            reads.add(
+                    new ReportReadTiming(
+                            sheet, dataset, history, scanned, (System.nanoTime() - start) / 1000));
+    }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public Calculation calculate(Trial trial) {
@@ -87,19 +105,22 @@ public class DatasetEngine {
             var binding =
                     ReportCompilation.bindDocument(
                             trial.code(), doc, k -> storage.findByCode(tenant, k));
+            var timings = new ArrayList<ReportReadTiming>();
             var result =
                     execute(
                             new Definition(doc, binding, 0),
                             trial.parameters() == null ? Map.of() : trial.parameters(),
-                            run);
-            return new Calculation(result, run.finish());
+                            run,
+                            null,
+                            timings);
+            return new Calculation(result, run.finish(), List.copyOf(timings));
         } catch (ReportCompiler.Failure e) {
             throw new BusinessException(ResponseCode.BadParam, e.error.code());
         }
     }
 
     private Preview execute(Definition definition, Map<String, JsonNode> supplied, FormulaRun run) {
-        return execute(definition, supplied, run, null);
+        return execute(definition, supplied, run, null, null);
     }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
@@ -112,7 +133,7 @@ public class DatasetEngine {
         Map<String, JsonNode> args = trial.parameters() == null ? Map.of() : trial.parameters();
         var facts =
                 new BlockFacts(binding.plan(), parameters(trial.dsl().path("parameters"), args));
-        facts.attach(execute(new Definition(trial.dsl(), binding, 0), args, null, facts));
+        facts.attach(execute(new Definition(trial.dsl(), binding, 0), args, null, facts, null));
         return facts;
     }
 
@@ -120,7 +141,8 @@ public class DatasetEngine {
             Definition definition,
             Map<String, JsonNode> supplied,
             FormulaRun run,
-            BlockFacts facts) {
+            BlockFacts facts,
+            List<ReportReadTiming> timings) {
         var binding = definition.binding();
         var doc = definition.doc();
         var book = binding.plan();
@@ -160,6 +182,7 @@ public class DatasetEngine {
                 if ("semantic".equals(ds.at("/source/kind").asText()))
                     projections =
                             facts != null ? facts.levels(id, grain) : instances.levels(id, grain);
+                long start = System.nanoTime();
                 var proof =
                         reader.read(
                                 ds,
@@ -175,11 +198,13 @@ public class DatasetEngine {
                                     if (facts != null) facts.add(id, row);
                                     else instances.add(id, row);
                                 });
+                measured(timings, sheet.name, id, false, proof.scanned(), start);
                 budget -= Math.toIntExact(proof.scanned());
                 cells -= proof.scanned() * width;
                 var history = calendar.history(id, params);
                 if (!history.isEmpty()) {
                     var isolated = new DatasetReducer(plan, DatasetReader.GROUP_CAP);
+                    start = System.nanoTime();
                     var prior =
                             reader.read(
                                     ds,
@@ -192,6 +217,7 @@ public class DatasetEngine {
                                         isolated.accept(id, grain, row);
                                         calendar.accept(id, row, true);
                                     });
+                    measured(timings, sheet.name, id, true, prior.scanned(), start);
                     check(Objects.equals(proof.resource(), prior.resource()), "HISTORY_REVISION");
                     budget -= Math.toIntExact(prior.scanned());
                     cells -= prior.scanned() * width;

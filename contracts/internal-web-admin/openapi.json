@@ -20350,6 +20350,12 @@
           },
           "preview": {
             "$ref": "#/components/schemas/DatasetEnginePreview"
+          },
+          "reads": {
+            "items": {
+              "$ref": "#/components/schemas/ReportReadTiming"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -49324,6 +49330,28 @@
             "type": "string"
           },
           "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportReadTiming": {
+        "properties": {
+          "dataset": {
+            "type": "string"
+          },
+          "elapsedMicros": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "history": {
+            "type": "boolean"
+          },
+          "scanned": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sheet": {
             "type": "string"
           }
         },

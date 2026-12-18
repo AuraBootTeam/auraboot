@@ -1,3 +1,4 @@
+import { ReadTimings, type Timing } from './ReadTimings';
 import { usePanel, PanelContext, PanelFields } from '../panel/Panel';
 import { submitValues } from '../panel/engine';
 import { PaperPanel } from './PaperPanel';
@@ -19,6 +20,7 @@ type Trace = {
   steps: { pointer: string; operator: string; value: string | null }[];
 };
 export type Trial = {
+  reads?: Timing[];
   preview: {
     instances: Instance[];
     calendar: CalendarGrid;
@@ -289,6 +291,7 @@ export function TrialPanel({
         )}
         {trial && (
           <div className="space-y-4 rounded-lg border bg-white p-3">
+            <ReadTimings reads={trial.reads ?? []} datasets={doc.datasets} />
             <MatrixPreview doc={doc} instances={trial.preview.instances} />
             {calendar && calendar.months.length > 0 && (
               <CalendarPreview doc={doc} grid={calendar} />
