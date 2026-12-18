@@ -1,3 +1,4 @@
+import { Operations } from './Operations';
 import { useEffect, useRef, useState } from 'react';
 import { type Recipe, type Inspection, inspect } from './catalog';
 import {
@@ -104,6 +105,7 @@ export function PreparationPanel({ recipe, result, change, diagnostic, onEditing
   }
   return (
     <section data-testid="preparation" className="space-y-3 rounded-xl border bg-white p-4 text-sm">
+      <Operations />
       <header className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto font-semibold">
           {t('数据加工流水线', 'Data preparation')} · {steps.length}/32

@@ -117,11 +117,23 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
 
     @Transactional
     public UUID submit(Command cmd, String token) {
+        return submit(cmd, token, false);
+    }
+
+    @Transactional
+    public UUID submit(Command cmd, String token, boolean reuse) {
         var a = actor();
         long t = a.tenantId();
         lock(t);
         String k = "p_" + key(token), fingerprint = hash(security.encode(cmd));
-        var found = views("and r.request_key=? and j.format='view'", k);
+        var found =
+                views(
+                        """
+and j.format='view' and (r.request_key=? or exists(select 1 from ab_report_reuse x
+where x.tenant_id=r.tenant_id and x.run_id=r.id and x.request_key=?))
+""",
+                        k,
+                        k);
         if (!found.isEmpty()) {
             var view = found.getFirst();
             require(
@@ -138,8 +150,43 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
             return view.jobId();
         }
         String scope = admit(cmd, false);
+        var input = security.capture(cmd, "view");
+        if (reuse) {
+            var previous =
+                    views(
+                            """
+and r.report_pid=? and r.fingerprint=? and r.scope_hash=? and j.format='view' and j.state='SUCCEEDED'
+and not r.revoked and r.expires_at>now() and r.sealed_at>now()-interval '60 seconds'
+order by r.sealed_at desc limit 1 for share of r
+""",
+                            cmd.pid(),
+                            fingerprint,
+                            scope);
+            if (!previous.isEmpty()) {
+                var sealed = previous.getFirst();
+                Envelope old = null;
+                try {
+                    old = access(sealed, false);
+                } catch (Problem ex) {
+                    if (!"SOURCE_CHANGED".equals(ex.getMessage())) throw ex;
+                }
+                if (old != null && old.sourceStamp().equals(input.sourceStamp())) {
+                    db.update(
+                            "insert into"
+                                + " ab_report_reuse(tenant_id,env_id,user_id,member_id,request_key,run_id)"
+                                + " values(?,?,?,?,?,?)",
+                            t,
+                            env(a),
+                            a.userId(),
+                            a.memberId(),
+                            k,
+                            sealed.runId());
+                    return sealed.jobId();
+                }
+            }
+        }
         quota(t);
-        return insert(security.capture(cmd, "view"), k, fingerprint, scope, null, null);
+        return insert(input, k, fingerprint, scope, null, null);
     }
 
     private UUID insert(

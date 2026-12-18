@@ -1,3 +1,4 @@
+import { Operations } from './contract/Operations';
 import { usePanel, PanelContext, PanelFields } from './contract/panel/Panel';
 import { submitValues } from './contract/panel/engine';
 import { DatasetStudio } from './contract/DatasetStudio';
@@ -242,7 +243,12 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
           )}
         </header>
         {library && portal.navigation}
-        {manage && library && <PortalAdmin />}
+        {manage && library && (
+          <>
+            <PortalAdmin />
+            <Operations />
+          </>
+        )}
         {library ? (
           <div className={manage && portal.mode === 'all' ? 'grid gap-5 lg:grid-cols-2' : ''}>
             {section(t('已发布', 'Published'), portal.rows)}

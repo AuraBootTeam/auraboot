@@ -2,6 +2,7 @@ package com.auraboot.framework.bi.report.runtime;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.bi.report.dataset.*;
 import com.auraboot.framework.bi.report.dataset.PreparationExchange.*;
 import com.auraboot.framework.bi.report.runtime.PreparationQueue.Scope;
@@ -50,6 +51,47 @@ class PreparationQueueTest {
         security = new RunSecurity(db, null, crypto, json);
         a = new PreparationQueue(db, security, new DataSourceTransactionManager(ds));
         b = new PreparationQueue(db, security, new DataSourceTransactionManager(ds));
+    }
+
+    @Test
+    void onlyOwnerCanRemoveFailedPartitions() throws Exception {
+        var stats = new ReportStatistics(db);
+        a.enqueue(user, List.of(task(3)));
+        var id = a.claim().id();
+        for (long[] identity :
+                List.of(
+                        new long[] {1, 3, 2},
+                        new long[] {2, 3, 2},
+                        new long[] {1, 4, 2},
+                        new long[] {1, 3, 4},
+                        new long[] {1, 3, 2})) {
+            MetaContext.runWithSnapshot(
+                    new MetaContext.Snapshot(
+                            identity[0],
+                            identity[1],
+                            "member",
+                            "member",
+                            java.util.Set.of(),
+                            1L,
+                            identity[2],
+                            null,
+                            null),
+                    () -> {
+                        if (identity[0] == 1
+                                && identity[1] == 3
+                                && identity[2] == 2
+                                && db.queryForObject(
+                                                "select state from ab_report_exchange",
+                                                String.class)
+                                        .equals("FAILED")) {
+                            assertTrue(stats.discardFailure(id));
+                        } else
+                            assertThrows(RunProtocol.Problem.class, () -> stats.discardFailure(id));
+                    });
+            db.update("update ab_report_exchange set state='FAILED'");
+        }
+        assertEquals(
+                0, db.queryForObject("select count(*) from ab_report_exchange", Integer.class));
     }
 
     @AfterEach

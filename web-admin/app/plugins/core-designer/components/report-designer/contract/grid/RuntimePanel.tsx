@@ -1,3 +1,4 @@
+import { Operations } from '../Operations';
 import { ChartArea } from '../charts/Board';
 import { useBus } from '../panel/Panel';
 import { LiveAnalysis, type Inspect } from './AnalysisPanel';
@@ -204,10 +205,10 @@ export function RuntimePanel<Plan>({
   const ctx = useBus(),
     handled = useRef(0),
     root = useRef<HTMLDetailsElement>(null);
-  const execute = () =>
+  const execute = (reuse = false) =>
     act(async () => {
       show(undefined);
-      const j = await post<Task>(api, input);
+      const j = await post<Task>(reuse ? api + '?reuse=true' : api, input);
       if (j.state === 'SUCCEEDED') await preview(j);
     });
   useEffect(() => {
@@ -239,11 +240,20 @@ export function RuntimePanel<Plan>({
             <button
               className="flex items-center gap-1 rounded bg-blue-700 px-3 py-2 text-white"
               disabled={ctx?.invalid}
-              onClick={execute}
+              onClick={() => execute()}
             >
               <Archive size={16} />
               {t('运行并封存', 'Run and seal')}
             </button>
+            <button
+              className={buttonClass}
+              disabled={ctx?.invalid}
+              onClick={() => execute(true)}
+              data-testid="reuse-run"
+            >
+              {t('复用 60 秒内快照（可能有延迟）', 'Reuse snapshot up to 60s old')}
+            </button>
+            <Operations pid={input.pid} />
             <span className="text-slate-600">
               {t(
                 '使用已保存的版本、当前试算参数和分页设置。结果保留 24 小时。',

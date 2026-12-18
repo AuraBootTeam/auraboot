@@ -16707,6 +16707,21 @@ CREATE TABLE public.ab_report_publication (
 
 
 --
+-- Name: ab_report_reuse; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_reuse (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    member_id bigint NOT NULL,
+    request_key character varying(128) NOT NULL,
+    run_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: ab_report_review; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -25060,6 +25075,14 @@ ALTER TABLE ONLY public.ab_report_publication
 
 
 --
+-- Name: ab_report_reuse ab_report_reuse_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_reuse
+    ADD CONSTRAINT ab_report_reuse_pkey PRIMARY KEY (tenant_id, env_id, user_id, member_id, request_key);
+
+
+--
 -- Name: ab_report_review ab_report_review_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -26930,6 +26953,13 @@ CREATE INDEX ab_report_personal_visits ON public.ab_report_personal USING btree 
 
 
 --
+-- Name: ab_report_reuse_lookup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_reuse_lookup ON public.ab_report_reuse USING btree (tenant_id, run_id);
+
+
+--
 -- Name: ab_report_review_history; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -26941,6 +26971,13 @@ CREATE INDEX ab_report_review_history ON public.ab_report_review USING btree (te
 --
 
 CREATE UNIQUE INDEX ab_report_review_open ON public.ab_report_review USING btree (tenant_id, env_id, report_pid) WHERE ((state)::text = 'PENDING'::text);
+
+
+--
+-- Name: ab_report_warm; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_warm ON public.ab_report_run USING btree (tenant_id, env_id, member_id, report_pid, fingerprint, sealed_at DESC) WHERE ((NOT revoked) AND (sealed_at IS NOT NULL));
 
 
 --
@@ -34232,6 +34269,14 @@ ALTER TABLE ONLY public.ab_report_job
 
 ALTER TABLE ONLY public.ab_report_job
     ADD CONSTRAINT ab_report_job_tenant_id_subscription_id_fkey FOREIGN KEY (tenant_id, subscription_id) REFERENCES public.ab_report_subscription(tenant_id, id);
+
+
+--
+-- Name: ab_report_reuse ab_report_reuse_tenant_id_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_reuse
+    ADD CONSTRAINT ab_report_reuse_tenant_id_run_id_fkey FOREIGN KEY (tenant_id, run_id) REFERENCES public.ab_report_run(tenant_id, id) ON DELETE CASCADE;
 
 
 --

@@ -5530,3 +5530,65 @@ test('CL01 local work calendar, gated delivery and idempotent make-up leave the 
     await request.delete(api + '/' + parent);
   }
 });
+
+test('PF01 reuse is opt-in, scoped, idempotent and invalidated on a directory change', async ({
+  page,
+  request,
+}) => {
+  const { doc } = await seed(request, request, true);
+  const { pid } = await save(request, id(), doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const data = {
+    pid,
+    revision: 1,
+    publication: 1,
+    parameters: {},
+    options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+  };
+  const submit = (key = id(), warm = true) =>
+    request.post('/api/report-runs' + (warm ? '?reuse=true' : ''), {
+      data,
+      headers: { 'Idempotency-Key': key },
+    });
+  async function run(key = id(), warm = true) {
+    const response = await submit(key, warm);
+    expect(response.ok(), await response.text()).toBeTruthy();
+    const task = (await response.json()).data;
+    expect(task.state).toBe('SUCCEEDED');
+    return task.runId;
+  }
+  const first = await run(),
+    key = id();
+  expect(await run(key)).toBe(first);
+  expect(await run(key)).toBe(first);
+  const fresh = await run(id(), false);
+  expect(fresh).not.toBe(first);
+  const stats = (await (await request.get('/api/report-runs/statistics?pid=' + pid)).json()).data;
+  expect(stats).toMatchObject({ hits: 1, jobs: 2, failures: 0 });
+  await post(request, adminApi, { action: 'MOVE', pid, folder: id(), revision: 0 });
+  expect((await submit(key)).status()).toBe(403);
+  expect((await request.get('/api/report-runs/' + first + '/pages/1')).status()).toBe(403);
+  expect(await run()).not.toBe(fresh);
+  await page.goto('/report-designer');
+  const monitor = page.getByTestId('report-operations');
+  await monitor.getByRole('button').first().click({ timeout: 30000 });
+  await expect(monitor).toContainText(/我的加工分区|My preparation partitions/);
+  await page.goto('/reports/view/' + pid + '?jobs=1');
+  const reuse = page.getByTestId('reuse-run');
+  await expect(reuse).toBeVisible({ timeout: 30000 });
+  const click = async () => {
+    const done = page.waitForResponse((r) => r.url().endsWith('/api/report-runs?reuse=true'));
+    await reuse.click();
+    return (await (await done).json()).data.runId;
+  };
+  const before = await click();
+  expect(before).toBeTruthy();
+  expect(await click()).toBe(before);
+  await page.getByTestId('my-stats').getByRole('button').first().click();
+  await expect(page.getByTestId('reuse-count')).toHaveText(/^[2-9]$/);
+});

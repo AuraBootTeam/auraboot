@@ -21,6 +21,30 @@ import java.util.*;
 public class ReportRuntimeController {
     private final RunAnalysis analysis;
     private final RunLedger ledger;
+    private final ReportStatistics statistics;
+
+    @GetMapping("/api/report-runs/statistics")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> statistics(@RequestParam String pid) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(statistics.runs(pid)));
+    }
+
+    @GetMapping("/api/report-operations")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> operations() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(statistics.operations()));
+    }
+
+    @DeleteMapping("/api/report-operations/failures/{id}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<Boolean> discardFailure(@PathVariable UUID id) {
+        return ApiResponse.success(statistics.discardFailure(id));
+    }
+
     private final ReportDispatch dispatch;
 
     @GetMapping("/api/report-schedules/runtime/delivery")
@@ -126,8 +150,10 @@ public class ReportRuntimeController {
     @PostMapping("/api/report-runs")
     @RequirePermission(REPORT_DEFINITION_VIEW)
     public ResponseEntity<ApiResponse<View>> submit(
-            @RequestBody Command command, @RequestHeader("Idempotency-Key") String key) {
-        var view = worker.preview(ledger.submit(command, key));
+            @RequestBody Command command,
+            @RequestHeader("Idempotency-Key") String key,
+            @RequestParam(defaultValue = "false") boolean reuse) {
+        var view = worker.preview(ledger.submit(command, key, reuse));
         return ResponseEntity.status(
                         Set.of("QUEUED", "RUNNING", "WAIT_RETRY").contains(view.state())
                                 ? 202

@@ -52,6 +52,12 @@ class RunLedgerPostgresTest {
                                 "/db/migration/core/V20261218143000__report_delivery.sql")) {
             db.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
         }
+        try (var input =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261218145000__report_reuse.sql")) {
+            db.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        }
         db.update(
                 "insert into"
                     + " ab_report_run(tenant_id,member_id,user_id,env_id,id,report_pid,revision,request_key,fingerprint,scope_hash,request_body,expires_at)"
