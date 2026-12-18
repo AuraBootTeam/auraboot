@@ -7172,6 +7172,105 @@ test('PV01 drag measures and dimensions, pivot totals, drill, save and reopen a 
   await expect(p.getByRole('button', { name: code, exact: true })).toHaveCount(0);
 });
 
+test('PV02 compare reordered dimensions and recompute distinct counts, weighted means and ratios after reopening', async ({
+  request,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1450 });
+  const code = id(),
+    doc = load('charts.block'),
+    ds = doc.datasets[0];
+  ds.grain.push('e2et_order_amount');
+  ds.fields.push({ id: 'e2et_order_qty', label: 'Units', type: 'decimal', nullable: true });
+  ds.filters[0].value.value = code;
+  const rows = [
+    ['East', 'Online', 100, 1],
+    ['East', 'Online', 200, 2],
+    ['East', 'Shop', 450, 3],
+    ['West', 'Shop', 50, 4],
+  ] as const;
+  for (const [region, team, amount, qty] of rows) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: team,
+      e2et_order_amount: amount,
+      e2et_order_qty: qty,
+      e2et_order_urgent: false,
+      e2et_order_type: 'normal',
+      e2et_order_status: 'draft',
+    });
+  }
+  doc.charts[0].title = 'Revenue';
+  doc.charts[1].title = 'Units';
+  doc.charts[1].field = 'e2et_order_qty';
+  doc.charts[1].levels.reverse();
+  doc.charts[2].aggregate = 'avg';
+  doc.charts[2].title = 'Average';
+  const { pid } = await save(request, code, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const p = page.getByTestId('pivot'),
+    add = p.getByTestId('pivot-add'),
+    grid = p.getByTestId('pivot-grid');
+  const open = async () => {
+    await page.goto('/reports/view/' + pid);
+    await sealBlock(page);
+    await p.locator('summary').click({ timeout: 18000 });
+  };
+  await open();
+  await p
+    .getByRole('button', { name: 'Units', exact: true })
+    .dragTo(p.locator('[data-drop="compare"]'));
+  await p
+    .getByRole('button', { name: 'Average', exact: true })
+    .dragTo(p.locator('[data-drop="compare"]'));
+  const select = async (re: RegExp) => {
+    const option = add.locator('option').filter({ hasText: re });
+    await expect(option).toHaveCount(1);
+    await add.selectOption({ label: (await option.textContent())! });
+  };
+  await select(/渠道.*(去重计数|Distinct count)/);
+  await select(/Revenue.*÷ Units.*(合计|Sum)$/);
+  const reconcile = async (subset: (typeof rows)[number][]) => {
+    const amount = subset.reduce((a, r) => a + r[2], 0),
+      units = subset.reduce((a, r) => a + r[3], 0);
+    await expect(p.getByTestId('pivot-total')).toHaveText(String(amount));
+    await expect(p.getByTestId('comparison-total')).toHaveText(
+      [units, amount / subset.length, new Set(subset.map((r) => r[1])).size, amount / units].map(
+        String,
+      ),
+    );
+  };
+  await reconcile([...rows]);
+  await expect(grid.locator('tbody tr[data-metric="4"] td:last-child')).toHaveText(['125', '12.5']);
+  await expect(grid.locator('tbody tr[data-metric="3"] td:last-child')).toHaveText(['2', '1']);
+  await p.screenshot({ path: test.info().outputPath('comparisons.png') });
+  await p.getByRole('button', { name: /交换行列|Swap axes/ }).click();
+  await expect(grid.locator('thead')).toContainText('East');
+  await expect(grid.locator('tbody tr[data-metric="4"] td:last-child')).toHaveText([
+    '100',
+    '71.428571428571',
+  ]);
+  await p.getByLabel(/透视方案名|View name/).fill(code);
+  await p.getByRole('button', { name: /保存透视|Save pivot/ }).click();
+  await expect(p.getByRole('button', { name: code, exact: true })).toBeVisible();
+  await open();
+  await p.getByRole('button', { name: /读取方案|Load views/ }).click();
+  await p.getByRole('button', { name: code, exact: true }).click();
+  await reconcile([...rows]);
+  await grid.getByRole('button', { name: 'East', exact: true }).click();
+  await reconcile(rows.filter((r) => r[0] === 'East'));
+  await p.getByLabel(/筛选成员|Filter member/).selectOption({ label: 'West' });
+  await reconcile(rows.filter((r) => r[0] === 'West'));
+  await p.getByRole('button', { name: /删除方案|Delete view/ }).click();
+  await expect(p.getByRole('button', { name: code, exact: true })).toHaveCount(0);
+});
+
 test('CL01 local work calendar, gated delivery and idempotent make-up leave the normal cursor intact', async ({
   request,
   page,

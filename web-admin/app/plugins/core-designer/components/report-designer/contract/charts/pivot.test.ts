@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { defaults, accepts, pivot, place, restrict, ops } from './pivot';
+import { compare, type View, defaults, accepts, pivot, place, restrict, ops } from './pivot';
 import type { Chart } from './model';
 const chart: Chart = {
   spec: {
@@ -44,5 +44,90 @@ describe('personal pivot', () => {
     expect(accepts(chart, { ...v, columns: [2] })).toBe(false);
     expect(accepts(chart, { ...v, columns: [3] })).toBe(false);
     expect(ops({ ...chart, spec: { ...chart.spec, aggregate: 'max' } })).toEqual(['max', 'count']);
+  });
+});
+
+describe('comparison measures', () => {
+  const units: Chart = {
+    ...chart,
+    spec: {
+      ...chart.spec,
+      id: 'units',
+      field: 'qty',
+      levels: ['team', 'area', 'client', 'batch'],
+      aggregate: 'sum',
+    },
+    leaves: [
+      { path: ['Web', 'East', 'A', '1'], count: 1, value: '1' },
+      { path: ['Web', 'East', 'A', '2'], count: 1, value: '2' },
+      { path: ['Shop', 'East', 'B', '3'], count: 1, value: '1' },
+      { path: ['Shop', 'West', 'B', '4'], count: 1, value: '0' },
+      { path: ['Shop', null, 'C', '5'], count: 0, value: null },
+      { path: ['Shop', '', 'C', '6'], count: 1, value: '2' },
+    ],
+  };
+  const v: View = {
+    ...defaults(chart),
+    op: 'sum',
+    comparisons: [
+      { kind: 'measure', source: 'units', op: 'sum' },
+      { kind: 'ratio', source: 'units', op: 'sum' },
+      { kind: 'distinct', dim: 2 },
+      { kind: 'distinct', dim: 0 },
+    ],
+  };
+  it('aligns by field, folds extra levels and divides independent subtotals', () => {
+    const [qty, price, clients, areas] = compare([chart, units], v).metrics;
+    expect(qty('["East"]', '["Web"]')).toBe('3');
+    expect(price('["East"]')).toBe('3');
+    expect(price('["West"]')).toBeNull();
+    expect(price('[null]')).toBeNull();
+    expect(price()).toBe('5');
+    expect(clients()).toBe('3');
+    expect(areas()).toBe('3');
+    expect(clients('', '["Shop"]')).toBe('2');
+    expect(clients('["West"]', '["Web"]')).toBeNull();
+    const scoped = compare([chart, units], restrict(v, [0], ['East']));
+    expect(scoped.metrics.map((read) => read())).toEqual(['4', '3', '2', '1']);
+  });
+  it('does not divide rounded average strings', () => {
+    const small = {
+      ...chart,
+      leaves: [{ path: ['East', 'Web', 'A'], count: 2, value: '0.0000000000002' }],
+    };
+    const peer = {
+      ...units,
+      leaves: [{ path: ['Web', 'East', 'A', '1'], count: 2, value: '0.0000000000001' }],
+    };
+    const result = compare([small, peer], {
+      ...defaults(small),
+      comparisons: [{ kind: 'ratio', source: 'units', op: 'avg' }],
+    });
+    expect(result.metrics[0]()).toBe('2');
+  });
+  it('rejects stale and forged view references before using any values', () => {
+    expect(accepts(chart, v, [chart])).toBe(false);
+    for (const change of [
+      { dataset: 'other' },
+      { levels: ['area', 'client'] },
+      { levels: ['client', 'area', 'team', 'team'] },
+      { aggregate: 'min' as const },
+    ]) {
+      expect(() => compare([chart, { ...units, spec: { ...units.spec, ...change } }], v)).toThrow(
+        'INVALID_VIEW',
+      );
+    }
+    for (const comparisons of [
+      [{ kind: 'distinct', dim: -1 }],
+      [{ kind: 'ratio', source: 'missing', op: 'sum' }],
+      [
+        { kind: 'distinct', dim: 0 },
+        { kind: 'distinct', dim: 0 },
+      ],
+      [null],
+      Array(8).fill({ kind: 'distinct', dim: 1 }),
+    ]) {
+      expect(accepts(chart, { ...v, comparisons } as View, [chart, units])).toBe(false);
+    }
   });
 });

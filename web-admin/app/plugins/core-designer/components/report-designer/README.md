@@ -20,6 +20,21 @@ The shared `ReportDocumentProvider` uses the Unified Designer history kernel. No
 
 The customer fixture is `web-admin/tests/e2e/showcase/fixtures/customer-analysis.report-template.json`. It references `tpm_customer.tpm_cu_name` and `tpm_cu_contact`; import the project-management plugin before previewing its data. The browser journey enters through Metadata Management → Reports → New report and verifies the downloaded template and saved-definition readback.
 
+## Personal pivot comparisons
+
+Open Personal pivot under the live charts. Drag a measure into Compare
+measures to retain the current axes and filters. You can add up to seven
+comparisons. The primary measure drop zone switches the source and resets
+the layout. Comparison charts must use the same authorized dataset and
+include every primary dimension. Field IDs determine alignment, so extra
+levels and different dimension orders work.
+
+Select a distinct dimension or divide the primary aggregation by another
+aggregation. The pivot computes each row, column and grand total separately.
+Distinct counts ignore nulls and keep empty strings. Missing values and zero
+divisors display a dash. Private views store the calculation choices and
+filter keys. Reopening validates the chart references and uses current data.
+
 ## Heatmap rows and columns
 
 Choose Heat map and add two drill dimensions. The first dimension supplies

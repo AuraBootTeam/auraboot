@@ -2,7 +2,11 @@ import Decimal from 'decimal.js';
 import type { Chart, Key, Leaf } from './model';
 const D = Decimal.clone({ precision: 48 });
 type Aggregate = Chart['spec']['aggregate'];
+export type Comparison =
+  | { kind: 'measure' | 'ratio'; source: string; op: Aggregate }
+  | { kind: 'distinct'; dim: number };
 export type View = {
+  comparisons?: Comparison[];
   source: string;
   rows: number[];
   columns: number[];
@@ -26,7 +30,20 @@ export function ops(chart: Chart): Aggregate[] {
       ? ['count']
       : [op, 'count'];
 }
-export function accepts(chart: Chart, v: View) {
+export function aligned(base: Chart, peer: Chart) {
+  const { levels, dataset } = base.spec;
+  return (
+    peer.spec.dataset === dataset &&
+    new Set(peer.spec.levels).size === peer.spec.levels.length &&
+    levels.every((dim) => peer.spec.levels.includes(dim))
+  );
+}
+export function metricKey(metric: Comparison) {
+  return metric.kind === 'distinct'
+    ? 'distinct:' + metric.dim
+    : JSON.stringify([metric.kind, metric.source, metric.op]);
+}
+export function accepts(chart: Chart, v: View, charts: Chart[] = [chart]) {
   const dim = (i: number) => Number.isInteger(i) && i >= 0 && i < chart.spec.levels.length;
   if (
     !v ||
@@ -37,10 +54,28 @@ export function accepts(chart: Chart, v: View) {
     !Array.isArray(v.filters)
   )
     return false;
+  if (v.comparisons !== undefined) {
+    const items = v.comparisons;
+    if (
+      !Array.isArray(items) ||
+      items.length > 7 ||
+      !items.every((m) => {
+        if (!m) return false;
+        if (m.kind === 'distinct') return dim(m.dim);
+        if (m.kind !== 'measure' && m.kind !== 'ratio') return false;
+        if (m.kind === 'measure' && m.source === v.source && m.op === v.op) return false;
+        const peer = charts.find((c) => c.spec.id === m.source);
+        return peer && aligned(chart, peer) && ops(peer).includes(m.op);
+      }) ||
+      new Set(items.map(metricKey)).size !== items.length
+    )
+      return false;
+  }
   const ids = v.rows.concat(v.columns);
   return (
     ids.every(dim) &&
     new Set(ids).size === ids.length &&
+    new Set(v.filters.map((f) => f?.dim)).size === v.filters.length &&
     v.filters.length <= chart.spec.levels.length &&
     v.filters.every((f) => f && dim(f.dim) && (f.key === null || typeof f.key === 'string'))
   );
@@ -59,7 +94,7 @@ export function restrict(view: View, indices: number[], keys: Key[]) {
   indices.forEach((dim, i) => next.filters.push({ dim, key: keys[i] }));
   return next;
 }
-type Total = { count: number; amount?: Decimal };
+type Total = { count: number; amount?: Decimal; members?: Set<Key> };
 function collect(prev: Total | undefined, leaf: Leaf, op: Aggregate) {
   const total = prev ?? { count: 0 };
   total.count += leaf.count;
@@ -76,24 +111,35 @@ function collect(prev: Total | undefined, leaf: Leaf, op: Aggregate) {
   }
   return total;
 }
-function number(a: Total | undefined, op: Aggregate) {
+function number(a: Total | undefined, op: Aggregate, rounded = true) {
   if (!a) return null;
   if (op === 'count') return String(a.count);
   if (!a.amount) return null;
-  return op === 'avg'
-    ? a.count
-      ? a.amount.div(a.count).toDecimalPlaces(12).toFixed()
-      : null
-    : a.amount.toFixed();
+  if (op !== 'avg') return a.amount.toFixed();
+  if (!a.count) return null;
+  const average = a.amount.div(a.count);
+  return (rounded ? average.toDecimalPlaces(12) : average).toFixed();
 }
-export function pivot(chart: Chart, view: View) {
-  if (!accepts(chart, view)) throw Error('INVALID_VIEW');
+export function pivot(chart: Chart, view: View, distinct?: number) {
+  if (
+    !accepts(chart, view) ||
+    (distinct !== undefined &&
+      (!Number.isInteger(distinct) || distinct < 0 || distinct >= chart.spec.levels.length))
+  )
+    throw Error('INVALID_VIEW');
   const rows = new Map<string, Key[]>(),
     columns = new Map<string, Key[]>(),
     table = new Map<string, Map<string, Total>>();
   const add = (r: string, c: string, leaf: Leaf) => {
     const row = table.get(r) ?? new Map<string, Total>();
-    row.set(c, collect(row.get(c), leaf, view.op));
+    if (distinct === undefined) row.set(c, collect(row.get(c), leaf, view.op));
+    else {
+      const total: Total = row.get(c) ?? { count: 0, members: new Set<Key>() };
+      const key = leaf.path[distinct];
+      if (key !== null) total.members!.add(key);
+      total.count = total.members!.size;
+      row.set(c, total);
+    }
     table.set(r, row);
   };
   for (const leaf of chart.leaves) {
@@ -112,6 +158,43 @@ export function pivot(chart: Chart, view: View) {
   return {
     rows: [...rows],
     columns: [...columns],
-    value: (r = '', c = '') => number(table.get(r)?.get(c), view.op),
+    value: (r = '', c = '', rounded = true) =>
+      number(table.get(r)?.get(c), distinct === undefined ? view.op : 'count', rounded),
   };
+}
+
+// Axis keys use the primary chart's field order. Other charts can declare
+// those fields in any order or include more detailed dimensions.
+export function compare(charts: Chart[], view: View) {
+  const primary = charts.find((c) => c.spec.id === view.source);
+  if (!primary || !accepts(primary, view, charts)) throw Error('INVALID_VIEW');
+  const base = { ...view, comparisons: undefined };
+  const main = pivot(primary, base);
+  const computed = new Map<string, typeof main>();
+  const metrics = (view.comparisons ?? []).map((m) => {
+    if (m.kind === 'distinct') return pivot(primary, base, m.dim).value;
+    const key = JSON.stringify([m.source, m.op]);
+    let next = computed.get(key);
+    if (!next) {
+      const peer = charts.find((c) => c.spec.id === m.source)!;
+      const index = (i: number) => peer.spec.levels.indexOf(primary.spec.levels[i]);
+      next = pivot(peer, {
+        source: m.source,
+        op: m.op,
+        rows: base.rows.map(index),
+        columns: base.columns.map(index),
+        filters: base.filters.map((f) => ({ ...f, dim: index(f.dim) })),
+      });
+      computed.set(key, next);
+    }
+    const value = next.value;
+    if (m.kind === 'measure') return value;
+    return (r = '', c = '') => {
+      const a = main.value(r, c, false),
+        b = value(r, c, false);
+      if (a === null || b === null || new D(b).isZero()) return null;
+      return new D(a).div(b).toDecimalPlaces(12).toFixed();
+    };
+  });
+  return { ...main, metrics };
 }
