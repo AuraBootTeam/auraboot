@@ -209,6 +209,10 @@ public class ReportEntries {
         var cmd = new Command(req.pid, req.revision, Map.of(), null, req.generation);
         security.scope(cmd, false, false);
         var publication = ReportPublications.resolve(db, cmd, true);
+        require(
+                ((ReportDirectory.Access) publication.get("directory")).place().entry(),
+                403,
+                "DIRECTORY_DENIED");
         var doc = security.parse((String) publication.get("body"), JsonNode.class);
         require(doc.has("fill"), 422, "ENTRY_DISABLED");
         require(

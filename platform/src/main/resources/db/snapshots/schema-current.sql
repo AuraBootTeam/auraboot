@@ -16479,6 +16479,35 @@ CREATE TABLE public.ab_report_dataset_revision (
 
 
 --
+-- Name: ab_report_directory; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_directory (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    folder character varying(250) NOT NULL,
+    revision integer DEFAULT 1 NOT NULL
+);
+
+
+--
+-- Name: ab_report_directory_event; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_directory_event (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    member_id bigint NOT NULL,
+    action character varying(16) NOT NULL,
+    report_pid character varying(26),
+    folder character varying(250),
+    detail jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: ab_report_entry; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -16544,6 +16573,24 @@ CREATE TABLE public.ab_report_exchange (
 
 
 --
+-- Name: ab_report_folder; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_folder (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    folder character varying(250) NOT NULL,
+    kind character varying(16) NOT NULL,
+    subject character varying(100) NOT NULL,
+    allow_export boolean NOT NULL,
+    allow_entry boolean NOT NULL,
+    allow_schedule boolean NOT NULL,
+    revision integer DEFAULT 1 NOT NULL,
+    CONSTRAINT ab_report_folder_kind_check CHECK (((kind)::text = ANY ((ARRAY['all'::character varying, 'role'::character varying, 'user'::character varying, 'department'::character varying])::text[])))
+);
+
+
+--
 -- Name: ab_report_job; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -16582,6 +16629,21 @@ CREATE TABLE public.ab_report_period (
     report_pid character varying(26) NOT NULL,
     period character varying(7) NOT NULL,
     locked boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: ab_report_personal; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_personal (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    member_id bigint NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    favorite boolean DEFAULT false NOT NULL,
+    last_seen timestamp with time zone,
+    opens bigint DEFAULT 0 NOT NULL
 );
 
 
@@ -24794,6 +24856,14 @@ ALTER TABLE ONLY public.ab_report_dataset_revision
 
 
 --
+-- Name: ab_report_directory ab_report_directory_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_directory
+    ADD CONSTRAINT ab_report_directory_pkey PRIMARY KEY (tenant_id, env_id, report_pid);
+
+
+--
 -- Name: ab_report_entry_event ab_report_entry_event_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24834,6 +24904,14 @@ ALTER TABLE ONLY public.ab_report_exchange
 
 
 --
+-- Name: ab_report_folder ab_report_folder_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_folder
+    ADD CONSTRAINT ab_report_folder_pkey PRIMARY KEY (tenant_id, env_id, folder);
+
+
+--
 -- Name: ab_report_job ab_report_job_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24863,6 +24941,14 @@ ALTER TABLE ONLY public.ab_report_job
 
 ALTER TABLE ONLY public.ab_report_period
     ADD CONSTRAINT ab_report_period_pkey PRIMARY KEY (tenant_id, env_id, report_pid, period);
+
+
+--
+-- Name: ab_report_personal ab_report_personal_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_personal
+    ADD CONSTRAINT ab_report_personal_pkey PRIMARY KEY (tenant_id, env_id, member_id, report_pid);
 
 
 --
@@ -26710,10 +26796,24 @@ CREATE INDEX ab_plugin_field_rename_physical ON public.ab_plugin_field_rename US
 
 
 --
+-- Name: ab_report_directory_audit; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_directory_audit ON public.ab_report_directory_event USING btree (tenant_id, env_id, created_at DESC);
+
+
+--
 -- Name: ab_report_entry_events; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ab_report_entry_events ON public.ab_report_entry_event USING btree (tenant_id, env_id, report_pid, generation, period, created_at);
+
+
+--
+-- Name: ab_report_personal_visits; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_personal_visits ON public.ab_report_personal USING btree (tenant_id, env_id, report_pid);
 
 
 --

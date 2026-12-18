@@ -1,0 +1,257 @@
+package com.auraboot.framework.bi.report.runtime;
+
+import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
+
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+public class ReportPortal {
+    private final JdbcTemplate db;
+    private final ReportPublications publications;
+    private final RunSecurity security;
+
+    public record Change(
+            String action,
+            String pid,
+            Boolean favorite,
+            String folder,
+            Integer revision,
+            String kind,
+            String subject,
+            Boolean export,
+            Boolean entry,
+            Boolean schedule) {}
+
+    public record Personal(String pid, boolean favorite, Instant seen) {}
+
+    public List<Personal> personal() {
+        var a = actor();
+        var allowed = new HashSet<String>();
+        for (var r : publications.catalog(null)) allowed.add(r.pid());
+        return db
+                .query(
+                        "select report_pid,favorite,last_seen from ab_report_personal where"
+                            + " tenant_id=? and env_id=? and member_id=? order by last_seen desc"
+                            + " nulls last",
+                        (r, n) ->
+                                new Personal(
+                                        r.getString(1),
+                                        r.getBoolean(2),
+                                        r.getTimestamp(3) == null
+                                                ? null
+                                                : r.getTimestamp(3).toInstant()),
+                        a.tenantId(),
+                        env(a),
+                        a.memberId())
+                .stream()
+                .filter(p -> allowed.contains(p.pid()))
+                .toList();
+    }
+
+    public Map<String, Object> admin() {
+        var a = actor();
+        return Map.of(
+                "folders",
+                db.queryForList(
+                        "select"
+                            + " folder,revision,kind,subject,allow_export,allow_entry,allow_schedule"
+                            + " from ab_report_folder where tenant_id=? and env_id=? order by"
+                            + " folder",
+                        a.tenantId(),
+                        env(a)),
+                "reports",
+                db.queryForList(
+                        """
+select h.pid,h.title,coalesce(d.folder,'') folder,coalesce(d.revision,0) revision,coalesce(s.visits,0) visits,coalesce(s.readers,0) readers
+from ab_report h left join ab_report_directory d on d.tenant_id=h.tenant_id and d.report_pid=h.pid and d.env_id=?
+left join (select report_pid,sum(opens) visits,count(*) filter(where opens>0) readers from ab_report_personal where tenant_id=? and env_id=? group by report_pid) s on h.pid=s.report_pid
+where h.tenant_id=? and not h.deleted_flag order by h.title,h.pid
+""",
+                        env(a),
+                        a.tenantId(),
+                        env(a),
+                        a.tenantId()),
+                "events",
+                db.queryForList(
+                        "select action,report_pid,folder,member_id::text actor,created_at from"
+                            + " ab_report_directory_event where tenant_id=? and env_id=? order by"
+                            + " created_at desc limit 100",
+                        a.tenantId(),
+                        env(a)));
+    }
+
+    @Transactional
+    public boolean visit(Change c) {
+        var a = actor();
+        require(
+                c.pid() != null
+                        && ("OPEN".equals(c.action())
+                                || "SHARE".equals(c.action())
+                                || "FAVORITE".equals(c.action()) && c.favorite() != null),
+                422,
+                "PORTAL_ACTION");
+        require(publications.catalog(c.pid()).size() == 1, 403, "PUBLICATION_UNAVAILABLE");
+        if (!"SHARE".equals(c.action())) {
+            boolean open = "OPEN".equals(c.action());
+            db.update(
+                    """
+insert into ab_report_personal(tenant_id,env_id,member_id,report_pid,favorite,last_seen,opens)
+values(?,?,?,?,?,case when ? then now() end,?)
+on conflict(tenant_id,env_id,member_id,report_pid) do update set
+favorite=case when excluded.opens=0 then excluded.favorite else ab_report_personal.favorite end,
+last_seen=coalesce(excluded.last_seen,ab_report_personal.last_seen),opens=excluded.opens+ab_report_personal.opens
+""",
+                    a.tenantId(),
+                    env(a),
+                    a.memberId(),
+                    c.pid(),
+                    !open && c.favorite(),
+                    open,
+                    open ? 1 : 0);
+        }
+        audit(c, null);
+        return true;
+    }
+
+    static boolean valid(String path) {
+        return path != null
+                && path.length() <= 250
+                && path.split("/", -1).length <= 5
+                && Arrays.stream(path.split("/", -1))
+                        .allMatch(s -> s.equals(s.strip()) && s.matches("[\\p{L}\\p{N} _-]{1,50}"));
+    }
+
+    @Transactional
+    public boolean configure(Change c) {
+        var a = actor();
+        String folder = c.folder();
+        boolean move = "MOVE".equals(c.action());
+        require(
+                c.revision() != null
+                        && c.revision() >= 0
+                        && (move && "".equals(folder) || valid(folder)),
+                422,
+                "FOLDER");
+        int updated;
+        if (move) {
+            require(
+                    c.pid() != null
+                            && Boolean.TRUE.equals(
+                                    db.queryForObject(
+                                            "select exists(select 1 from ab_report where"
+                                                + " tenant_id=? and pid=? and not deleted_flag)",
+                                            Boolean.class,
+                                            a.tenantId(),
+                                            c.pid())),
+                    404,
+                    "REPORT");
+            updated =
+                    c.revision() == 0
+                            ? db.update(
+                                    "insert into"
+                                        + " ab_report_directory(tenant_id,env_id,report_pid,folder)"
+                                        + " values(?,?,?,?) on conflict do nothing",
+                                    a.tenantId(),
+                                    env(a),
+                                    c.pid(),
+                                    folder)
+                            : db.update(
+                                    "update ab_report_directory set folder=?,revision=revision+1"
+                                        + " where tenant_id=? and env_id=? and report_pid=? and"
+                                        + " revision=?",
+                                    folder,
+                                    a.tenantId(),
+                                    env(a),
+                                    c.pid(),
+                                    c.revision());
+        } else {
+            require(
+                    "POLICY".equals(c.action())
+                            && c.pid() == null
+                            && c.kind() != null
+                            && c.subject() != null
+                            && c.subject().length() <= 100
+                            && c.export() != null
+                            && c.entry() != null
+                            && c.schedule() != null,
+                    422,
+                    "POLICY");
+            String sql =
+                    switch (c.kind()) {
+                        case "user" ->
+                                "select count(*) from ab_tenant_member m join ab_user u on"
+                                    + " u.id=m.user_id where m.tenant_id=? and u.pid=? and not"
+                                    + " u.deleted_flag and not m.deleted_flag and"
+                                    + " m.status='active'";
+                        case "role" ->
+                                "select count(*) from ab_role where tenant_id=? and code=? and not"
+                                    + " deleted_flag and status='active'";
+                        case "department" ->
+                                "select count(*) from mt_org_department where tenant_id=? and pid=?"
+                                    + " and not deleted_flag";
+                        default -> null;
+                    };
+            require(
+                    sql == null
+                            ? "all".equals(c.kind()) && c.subject().isEmpty()
+                            : db.queryForObject(sql, Integer.class, a.tenantId(), c.subject()) > 0,
+                    422,
+                    "SUBJECT");
+            updated =
+                    c.revision() == 0
+                            ? db.update(
+                                    """
+insert into ab_report_folder(tenant_id,env_id,folder,kind,subject,allow_export,allow_entry,allow_schedule)
+values(?,?,?,?,?,?,?,?) on conflict do nothing
+""",
+                                    a.tenantId(),
+                                    env(a),
+                                    folder,
+                                    c.kind(),
+                                    c.subject(),
+                                    c.export(),
+                                    c.entry(),
+                                    c.schedule())
+                            : db.update(
+                                    """
+update ab_report_folder set kind=?,subject=?,allow_export=?,allow_entry=?,allow_schedule=?,revision=revision+1
+where tenant_id=? and env_id=? and folder=? and revision=?
+""",
+                                    c.kind(),
+                                    c.subject(),
+                                    c.export(),
+                                    c.entry(),
+                                    c.schedule(),
+                                    a.tenantId(),
+                                    env(a),
+                                    folder,
+                                    c.revision());
+        }
+        require(updated == 1, 409, "DIRECTORY_REVISION");
+        audit(c, folder);
+        return true;
+    }
+
+    private void audit(Change c, String folder) {
+        var a = actor();
+        db.update(
+                "insert into"
+                    + " ab_report_directory_event(tenant_id,env_id,member_id,action,report_pid,folder,detail)"
+                    + " values(?,?,?,?,?,?,?::jsonb)",
+                a.tenantId(),
+                env(a),
+                a.memberId(),
+                c.action(),
+                c.pid(),
+                folder,
+                folder == null ? "{}" : security.encode(c));
+    }
+}

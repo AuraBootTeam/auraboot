@@ -44,7 +44,8 @@ public class ReportPublications {
             String title,
             JsonNode parameters,
             JsonNode panel,
-            boolean fill) {}
+            boolean fill,
+            ReportDirectory.Place place) {}
 
     private static final String HISTORY =
             """
@@ -77,9 +78,11 @@ public class ReportPublications {
     }
 
     public List<Reader> catalog(String pid) {
+        var places = ReportDirectory.load(db, pid);
         var a = actor();
-        return db.query(
-                """
+        return db
+                .query(
+                        """
 select p.report_pid,p.generation,p.revision,p.title,case when ?::text is null then '[]'::jsonb else
  coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel, jsonb_exists(p.dsl,'fill')
 from ab_report h join lateral (
@@ -88,27 +91,33 @@ order by generation desc limit 1) p on true
 where h.tenant_id=? and not h.deleted_flag and h.status in ('draft','active','published')
 and (?::text is null or h.pid=?) and p.action<>'WITHDRAW' and
 """
-                        + AUDIENCE
-                        + " order by p.title,p.report_pid",
-                (r, n) ->
-                        new Reader(
-                                r.getString(1),
-                                r.getInt(2),
-                                r.getInt(3),
-                                r.getString(4),
-                                security.parse(
-                                        Objects.toString(r.getString(5), "[]"), JsonNode.class),
-                                r.getString(6) == null
-                                        ? null
-                                        : security.parse(r.getString(6), JsonNode.class),
-                                r.getBoolean(7)),
-                pid,
-                pid,
-                env(a),
-                a.tenantId(),
-                pid,
-                pid,
-                a.memberId());
+                                + AUDIENCE
+                                + " order by p.title,p.report_pid",
+                        (r, n) ->
+                                new Reader(
+                                        r.getString(1),
+                                        r.getInt(2),
+                                        r.getInt(3),
+                                        r.getString(4),
+                                        security.parse(
+                                                Objects.toString(r.getString(5), "[]"),
+                                                JsonNode.class),
+                                        r.getString(6) == null
+                                                ? null
+                                                : security.parse(r.getString(6), JsonNode.class),
+                                        r.getBoolean(7),
+                                        places.getOrDefault(r.getString(1), ReportDirectory.ROOT)
+                                                .place()),
+                        pid,
+                        pid,
+                        env(a),
+                        a.tenantId(),
+                        pid,
+                        pid,
+                        a.memberId())
+                .stream()
+                .filter(r -> places.getOrDefault(r.pid(), ReportDirectory.ROOT).visible())
+                .toList();
     }
 
     private static final String AUDIENCE =
@@ -143,7 +152,12 @@ and
                         current,
                         a.memberId());
         require(rows.size() == 1, 403, "PUBLICATION_UNAVAILABLE");
-        return rows.getFirst();
+        var access =
+                ReportDirectory.load(db, cmd.pid()).getOrDefault(cmd.pid(), ReportDirectory.ROOT);
+        require(access.visible(), 403, "PUBLICATION_UNAVAILABLE");
+        var result = rows.getFirst();
+        result.put("directory", access);
+        return result;
     }
 
     @Transactional

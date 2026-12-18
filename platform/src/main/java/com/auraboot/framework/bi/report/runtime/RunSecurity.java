@@ -111,10 +111,22 @@ AND (g.effective_date IS NULL OR g.effective_date<=current_date) AND (g.expiry_d
                                 pid)),
                 404,
                 "REPORT_UNAVAILABLE");
-        if (cmd.publication() != null) ReportPublications.resolve(db, cmd, false);
+        String directory = "";
+        if (cmd.publication() != null) {
+            var access =
+                    (ReportDirectory.Access)
+                            ReportPublications.resolve(db, cmd, false).get("directory");
+            require(
+                    (!export || access.place().export())
+                            && (!subscription || access.place().schedule()),
+                    403,
+                    "DIRECTORY_DENIED");
+            directory = access.stamp();
+        }
         var context = a.sessionContext();
         return hash(
                 rows.getFirst()
+                        + directory
                         + "/"
                         + env(a)
                         + "/"

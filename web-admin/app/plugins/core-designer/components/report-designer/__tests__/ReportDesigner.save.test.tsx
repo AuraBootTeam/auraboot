@@ -77,10 +77,29 @@ describe('Report workspace', () => {
   });
   it('shows published reports without author actions', async () => {
     mock.manage = false;
-    mock.request.mockResolvedValueOnce([{ pid: 'one', revision: 1, title: 'Public' }]);
+    mock.request
+      .mockResolvedValueOnce([
+        {
+          pid: 'one',
+          revision: 1,
+          title: 'Public',
+          place: { folder: 'East/Orders', revision: 1, entry: true, schedule: false, export: true },
+        },
+      ])
+      .mockResolvedValueOnce([]);
     render(<ReportDesigner />);
     expect(await screen.findByRole('link')).toHaveAttribute('href', '/reports/view/one');
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Import report template/ })).toBeNull();
+    expect(screen.queryByText('Folders and readership')).toBeNull();
+    expect(screen.getByRole('option', { name: 'East' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'All reports' }));
+    mock.request.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Favorite report' }));
+    await screen.findByRole('button', { name: 'Unfavorite' });
+    fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/reports/view/one');
   });
   it('retains the compiled draft on failure and only notifies the host after persistence', async () => {
     const complete = vi.fn();

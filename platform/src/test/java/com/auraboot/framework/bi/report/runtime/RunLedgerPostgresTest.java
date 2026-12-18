@@ -216,7 +216,21 @@ class RunLedgerPostgresTest {
     }
 
     @Test
+    void directorySegmentsAreBoundedAndUnambiguous() {
+        assertTrue(ReportPortal.valid("销售/2026 Q1/华东-一部"));
+        for (String p :
+                List.of("", "A/B/", "/A", "A//B", "../a", "A/ B", "A/B/C/D/E/F", "A".repeat(51)))
+            assertFalse(ReportPortal.valid(p));
+    }
+
+    @Test
     void supersededSealsRequireUnbrokenAccessInTheSameEnvironment() throws Exception {
+        try (var in =
+                getClass()
+                        .getResourceAsStream(
+                                "/db/migration/core/V20261218133000__report_directory.sql")) {
+            db.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
         try (var in =
                 getClass()
                         .getResourceAsStream(
@@ -225,11 +239,11 @@ class RunLedgerPostgresTest {
         }
         db.execute(
                 "create table ab_role(id bigint,tenant_id bigint,status text,deleted_flag"
-                    + " boolean)");
+                        + " boolean)");
         db.execute(
                 "create table ab_user_role(member_id bigint,tenant_id bigint,role_id"
-                    + " bigint,deleted_flag boolean,status text,effective_date date,expiry_date"
-                    + " date)");
+                        + " bigint,deleted_flag boolean,status text,effective_date date,expiry_date"
+                        + " date)");
         db.execute("insert into ab_role values(9,1,'active',false)");
         db.execute("insert into ab_user_role values(1,1,9,false,'active',null,null)");
         var actor =
@@ -247,6 +261,19 @@ class RunLedgerPostgresTest {
                     assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, true));
                     db.update(insert, 0, 1, 9);
                     assertNotNull(ReportPublications.resolve(db, c, true));
+                    db.update("insert into ab_report_directory values(1,0,'test','North/A',1)");
+                    db.update(
+                            "insert into ab_report_folder"
+                                + " values(1,0,'North','all','',false,true,true,1),(1,0,'North/A','all','',true,true,false,1),(1,1,'North','all','',false,false,false,1)");
+                    var first = ReportDirectory.load(db, "test").get("test");
+                    assertEquals(
+                            new ReportDirectory.Place("North/A", 1, false, true, false),
+                            first.place());
+                    db.update(
+                            "update ab_report_folder set revision=2 where env_id=0 and"
+                                + " folder='North'");
+                    assertNotEquals(
+                            first.stamp(), ReportDirectory.load(db, "test").get("test").stamp());
                     db.update(insert, 0, 2, 9);
                     assertThrows(Problem.class, () -> ReportPublications.resolve(db, c, true));
                     assertNotNull(ReportPublications.resolve(db, c, false));

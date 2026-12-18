@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
         assignableTypes = {
             ReportDatasetController.class,
             ReportPaperController.class,
+            ReportPortalController.class,
             ReportEntryController.class
         })
 public class ReportDatasetErrors {

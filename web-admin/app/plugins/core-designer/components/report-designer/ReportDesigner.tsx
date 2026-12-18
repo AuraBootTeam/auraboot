@@ -12,7 +12,9 @@ import { RuntimePanel } from './contract/grid/RuntimePanel';
 import { Sheet, type Plan } from './contract/grid/PaperPanel';
 import { ParameterFields, type Params } from './contract/grid/TrialPanel';
 
+import { type Place, useVisit, usePortal, PortalAdmin } from './contract/Portal';
 type Reader = {
+  place: Place;
   fill?: boolean;
   pid: string;
   title: string;
@@ -27,6 +29,7 @@ const base = '/report-designer';
 const wrap = 'flex-1 overflow-auto bg-slate-50 px-6 py-8 text-slate-800';
 function ReaderView({ report: r }: { report: Reader }) {
   const t = useLabel();
+  useVisit(r.pid);
   const ctx = usePanel(r.panel, r.parameters, {
     pid: r.pid,
     revision: r.revision,
@@ -53,8 +56,13 @@ function ReaderView({ report: r }: { report: Reader }) {
               setParams={setParams}
             />
           )}
-          {r.fill && <EntryPanel target={r} key={r.pid + r.generation} />}
+          {r.fill && r.place.entry && <EntryPanel target={r} key={r.pid + r.generation} />}
           <RuntimePanel
+            permissions={r.place}
+            jobs={
+              typeof window !== 'undefined' &&
+              new URLSearchParams(location.search).get('jobs') === '1'
+            }
             input={{
               pid: r.pid,
               revision: r.revision,
@@ -87,6 +95,7 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
   const t = useLabel();
   const [definition, edit] = useState<Definition>();
   const [library, list] = useState<Reader[]>();
+  const portal = usePortal(library);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [err, fail] = useState(false);
   const [limit, more] = useState(30);
@@ -158,19 +167,34 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
           {title} · {filtered.length}
         </h2>
         {filtered.slice(0, limit).map((r) => (
-          <a
-            className="flex items-center justify-between gap-4 border-t py-3 text-sm hover:text-blue-700"
+          <div
             key={r.pid}
-            href={('revision' in r ? '/reports/view/' : base + '/') + r.pid}
+            className="flex items-center gap-1 border-t"
+            data-testid={'portal-' + r.pid + ('revision' in r ? '' : '-draft')}
           >
-            <span>{r.title}</span>
-            <span className="text-slate-500">
-              {'revision' in r
-                ? t('阅读', 'Read') + ' v' + r.revision
-                : t('编辑', 'Edit') + ' v' + r.version}{' '}
-              →
-            </span>
-          </a>
+            <a
+              className="flex min-w-0 flex-1 items-center justify-between gap-2 py-3 text-sm hover:text-blue-700"
+              href={
+                ('revision' in r ? '/reports/view/' : base + '/') +
+                r.pid +
+                ('revision' in r && portal.mode === 'tasks' ? '?jobs=1' : '')
+              }
+            >
+              <span className="break-all">
+                {r.title}
+                {'revision' in r && r.place.folder && (
+                  <small className="block text-slate-500">{r.place.folder}</small>
+                )}
+              </span>
+              <span className="text-slate-500">
+                {'revision' in r
+                  ? t('阅读', 'Read') + ' v' + r.revision
+                  : t('编辑', 'Edit') + ' v' + r.version}{' '}
+                →
+              </span>
+            </a>
+            {'revision' in r && portal.actions(r)}
+          </div>
         ))}
         {filtered.length > limit && (
           <button className="mt-3 text-blue-700" onClick={() => more(limit + 30)}>
@@ -217,10 +241,14 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
             </button>
           )}
         </header>
+        {library && portal.navigation}
+        {manage && library && <PortalAdmin />}
         {library ? (
-          <div className={manage ? 'grid gap-5 lg:grid-cols-2' : ''}>
-            {section(t('已发布', 'Published'), library)}
-            {manage && section(t('设计工作区', 'Design workspace'), drafts)}
+          <div className={manage && portal.mode === 'all' ? 'grid gap-5 lg:grid-cols-2' : ''}>
+            {section(t('已发布', 'Published'), portal.rows)}
+            {manage &&
+              portal.mode === 'all' &&
+              section(t('设计工作区', 'Design workspace'), drafts)}
           </div>
         ) : (
           <p>{t('正在加载目录…', 'Loading library…')}</p>

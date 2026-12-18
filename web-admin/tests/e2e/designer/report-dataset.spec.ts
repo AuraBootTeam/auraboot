@@ -4589,13 +4589,11 @@ test('FE02 author an entry grid and paste, import, correct and post rows from th
     ]),
     '预算',
   );
-  await entry
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'entry.xlsx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true }),
-    });
+  await entry.locator('input[type=file]').setInputFiles({
+    name: 'entry.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true }),
+  });
   await expect(entry.getByLabel('区域 3')).toHaveValue('西南');
   await entry.getByRole('button', { name: /暂存|Save draft/ }).click();
   await expect(entry.getByRole('status')).toContainText('v1');
@@ -4801,5 +4799,155 @@ test('FE05 submit a customer and linked orders without trusting client links and
     } finally {
       await db.end();
     }
+  }
+});
+
+const portalApi = '/api/report-portal';
+const adminApi = portalApi + '/admin';
+test('PO01 move a report, favorite, share, open, revisit and navigate to its jobs', async ({
+  page,
+  request,
+}) => {
+  const { cmd, code } = await publishEntry(request);
+  const folder = code + '/华东';
+  await page.goto('/report-designer');
+  await page.getByText(/目录管理与访问统计|Folders and readership/).click({ timeout: 30000 });
+  await page.getByLabel(/管理报表|Manage report/).selectOption(cmd.pid);
+  await page.getByLabel(/移动到目录|Move to folder/).fill(folder);
+  await page.getByRole('button', { name: /移动报表|Move report/ }).click();
+  await expect(page.getByText(/已保存，读者|Saved and applied/)).toBeVisible();
+  expect(
+    (
+      await request.post(adminApi, {
+        data: { action: 'MOVE', pid: cmd.pid, folder: 'other', revision: 0 },
+      })
+    ).status(),
+  ).toBe(409);
+  await page.reload();
+  await page.getByLabel(/业务目录|Folder/, { exact: true }).selectOption(code);
+  const card = page.getByTestId('portal-' + cmd.pid);
+  await expect(card).toContainText(folder);
+  await card.getByRole('button', { name: /收藏报表|Favorite report/ }).click();
+  await expect(card.getByRole('button', { name: /取消收藏|Unfavorite/ })).toBeVisible();
+  await card.getByRole('button', { name: /复制分享链接|Copy link/ }).click();
+  await expect(page.getByText(/链接已复制|Link copied|https?:.*reports\/view/)).toBeVisible();
+  await page.getByRole('button', { name: /填报中心|Data entry/ }).click();
+  const visit = page.waitForResponse(
+    (r) => r.url().endsWith(portalApi) && r.request().method() === 'POST',
+  );
+  await card.getByRole('link').click();
+  expect((await visit).ok()).toBeTruthy();
+  await page.getByText(/返回目录|Back to library/).click();
+  for (const name of [/最近访问|Recent/, /我的收藏|Favorites/]) {
+    await page.getByRole('button', { name }).click();
+    await expect(card).toBeVisible();
+  }
+  await page.screenshot({ path: test.info().outputPath('portal.png') });
+  await card.getByRole('button', { name: /取消收藏|Unfavorite/ }).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: /任务与订阅|Jobs and subscriptions/ }).click();
+  await page.getByRole('searchbox').fill(code);
+  await card.getByRole('link').click();
+  await expect(page.getByTestId('report-runtime')).toHaveAttribute('open', '');
+  const admin = (await (await request.get(adminApi)).json()).data;
+  expect(admin.reports.find((r: { pid: string }) => r.pid === cmd.pid)).toMatchObject({
+    readers: 1,
+    folder,
+  });
+  expect(
+    admin.events
+      .filter((r: { report_pid: string }) => r.report_pid === cmd.pid)
+      .map((r: { action: string }) => r.action),
+  ).toEqual(expect.arrayContaining(['MOVE', 'OPEN', 'FAVORITE', 'SHARE']));
+});
+test('PO02 inherited audience and operation limits revoke old files and hide history across readers', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const reader = await actor(
+    page,
+    browser,
+    ['model.e2et_order.read', 'e2et.order.read', 'report.export.execute'],
+    'all',
+    false,
+  );
+  try {
+    const client = reader.page.request,
+      folder = id();
+    const { doc } = await seed(request, request, true);
+    const { pid } = await save(request, id(), doc);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    await post(request, adminApi, { action: 'MOVE', folder: folder + '/Orders', pid, revision: 0 });
+    const policy = {
+      action: 'POLICY',
+      folder,
+      revision: 0,
+      kind: 'role',
+      subject: reader.roleCode,
+      export: true,
+      entry: true,
+      schedule: true,
+    };
+    expect((await client.post(adminApi, { data: policy })).ok()).toBeFalsy();
+    await post(request, adminApi, policy);
+    const list = async () =>
+      (await (await client.get('/api/report-library?pid=' + pid)).json()).data;
+    expect((await list())[0].place.export).toBe(true);
+    await post(client, portalApi, { action: 'FAVORITE', pid, favorite: true });
+    expect(
+      (await (await request.get(portalApi)).json()).data.some(
+        (r: { pid: string }) => r.pid === pid,
+      ),
+    ).toBe(false);
+    const submit = () =>
+      client.post('/api/report-runs', {
+        headers: { 'Idempotency-Key': id() },
+        data: {
+          pid,
+          revision: 1,
+          publication: 1,
+          parameters: {},
+          options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+        },
+      });
+    const run = (await (await submit()).json()).data;
+    const exportFile = (runId: string) =>
+      client.post('/api/report-runs/' + runId + '/exports?format=pdf', {
+        headers: { 'Idempotency-Key': id() },
+      });
+    const job = (await (await exportFile(run.runId)).json()).data.jobId;
+    await expect
+      .poll(async () => (await (await client.get('/api/report-jobs/' + job)).json()).data.state, {
+        timeout: 25000,
+      })
+      .toBe('SUCCEEDED');
+    const url = '/api/report-artifacts/' + job + '/content';
+    expect((await client.get(url)).ok()).toBeTruthy();
+    await post(request, adminApi, { ...policy, revision: 1, export: false });
+    expect((await list())[0].place.export).toBe(false);
+    expect((await client.get(url)).ok()).toBeFalsy();
+    const newRun = (await (await submit()).json()).data;
+    expect(newRun.state).toBe('SUCCEEDED');
+    expect((await exportFile(newRun.runId)).status()).toBe(403);
+    await post(request, adminApi, { ...policy, revision: 2 });
+    expect((await client.get(url)).ok()).toBeFalsy();
+    const other = await actor(page, browser, [], 'all', false);
+    try {
+      await post(request, adminApi, { ...policy, revision: 3, subject: other.roleCode });
+    } finally {
+      await other.context.close();
+    }
+    expect(await list()).toEqual([]);
+    expect((await (await client.get(portalApi)).json()).data).toEqual([]);
+    expect((await submit()).status()).toBe(403);
+    expect((await client.post(portalApi, { data: { action: 'SHARE', pid } })).status()).toBe(403);
+  } finally {
+    await reader.context.close();
   }
 });

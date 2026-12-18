@@ -1,0 +1,50 @@
+package com.auraboot.framework.bi.controller;
+
+import com.auraboot.framework.bi.report.runtime.ReportPortal;
+import com.auraboot.framework.common.dto.ApiResponse;
+import com.auraboot.framework.permission.annotation.RequirePermission;
+import com.auraboot.framework.permission.constants.MetaPermission;
+
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.*;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/report-portal")
+public class ReportPortalController {
+    private final ReportPortal portal;
+
+    private <T> ResponseEntity<ApiResponse<T>> result(T value) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(value));
+    }
+
+    @GetMapping
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<List<ReportPortal.Personal>>> personal() {
+        return result(portal.personal());
+    }
+
+    @PostMapping
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<Boolean>> visit(@RequestBody ReportPortal.Change action) {
+        return result(portal.visit(action));
+    }
+
+    @GetMapping("/admin")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> admin() {
+        return result(portal.admin());
+    }
+
+    @PostMapping("/admin")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<Boolean>> change(@RequestBody ReportPortal.Change action) {
+        return result(portal.configure(action));
+    }
+}

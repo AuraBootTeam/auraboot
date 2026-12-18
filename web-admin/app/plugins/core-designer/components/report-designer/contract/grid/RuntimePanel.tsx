@@ -49,8 +49,12 @@ const stamp = (v: string) => new Date(v).toLocaleString();
 
 export function RuntimePanel<Plan>({
   input,
+  permissions,
+  jobs: openJobs,
   render,
 }: {
+  permissions?: { export: boolean; schedule: boolean };
+  jobs?: boolean;
   input: {
     publication?: number;
     pid: string;
@@ -61,9 +65,10 @@ export function RuntimePanel<Plan>({
   render: (plan: Plan, inspect?: Inspect[]) => ReactNode;
 }) {
   const t = useLabel();
-  const exportable = usePermission('report.export.execute');
-  const subscribe = usePermission('report.schedule.manage') && exportable;
-  const [open, toggle] = useState(false);
+  const exportable = usePermission('report.export.execute') && permissions?.export !== false;
+  const subscribe =
+    usePermission('report.schedule.manage') && exportable && permissions?.schedule !== false;
+  const [open, toggle] = useState(!!openJobs);
   const [audit, inspect] = useState<{ id: string; list: Attempt[] }>();
   const [jobs, setJobs] = useState<Task[]>([]);
   const [plans, setPlans] = useState<Schedule[]>([]);
@@ -195,6 +200,7 @@ export function RuntimePanel<Plan>({
     <details
       ref={root}
       data-testid="report-runtime"
+      open={open}
       onToggle={(e) => toggle(e.currentTarget.open)}
       className="rounded-lg border bg-white p-3 text-sm"
     >
