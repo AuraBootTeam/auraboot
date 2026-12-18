@@ -74,7 +74,13 @@ function ReaderView({ report: r, route }: { report: Reader; route?: Values }) {
               setParams={setParams}
             />
           )}
-          {r.fill && r.place.entry && <EntryPanel target={r} key={r.pid + r.generation} />}
+          {r.fill && r.place.entry && (
+            <EntryPanel
+              target={r}
+              key={r.pid + r.generation}
+              taskSearch={!route && typeof window !== 'undefined' ? location.search : undefined}
+            />
+          )}
           <RuntimePanel
             permissions={r.place}
             jobs={

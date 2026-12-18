@@ -209,3 +209,30 @@ export async function recoverDecision<T>(body: string, send: (body: string) => P
     return send(body);
   }
 }
+
+export type EntryLink = { generation: number; period: string; entryId?: string | null };
+export function entryUrl(pid: string, task: EntryLink) {
+  const params = new URLSearchParams({
+    entryPeriod: task.period,
+    entryGeneration: String(task.generation),
+  });
+  if (task.entryId) params.set('entryId', task.entryId);
+  return '/reports/view/' + encodeURIComponent(pid) + '?' + params;
+}
+
+export function readEntryLink(search: string, generation: number) {
+  const params = new URLSearchParams(search);
+  if (!['entryPeriod', 'entryGeneration', 'entryId'].some((k) => params.has(k))) return undefined;
+  const period = params.get('entryPeriod') ?? '',
+    id = params.get('entryId');
+  if (
+    params.getAll('entryGeneration').length !== 1 ||
+    params.get('entryGeneration') !== String(generation) ||
+    params.getAll('entryPeriod').length !== 1 ||
+    !/^\d{4}(-(0[1-9]|1[0-2]))?$/.test(period) ||
+    params.getAll('entryId').length > 1 ||
+    (id === null ? period.length !== 4 : !/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))
+  )
+    return null;
+  return { period, id: id ?? undefined };
+}

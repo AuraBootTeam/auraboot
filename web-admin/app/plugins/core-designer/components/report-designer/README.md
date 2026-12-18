@@ -317,3 +317,21 @@ the entry ownership and review rules until the first model write.
 
 FE10 changes the test order model's mask policy. Run it serially with other
 order scenarios in an isolated report database using REPORT_SNAPSHOT_TEST=1.
+
+### Entry tasks in the portal
+
+Open **My report tasks** in the report library. **My entries** includes your
+saved entries and current annual assignments before their first save.
+**Pending reviews** lists pending entries submitted by other people. It is a
+review queue. Workflow decisions still require the matching BPM task and
+execution permission. Search by report title, then select a title to open
+the period and entry. Reopening an old link after republication shows an
+expired link message.
+
+GET `/api/report-portal/entries` accepts `kind=mine` or `kind=review`, an
+optional title query and an offset. The service reads at most 20 candidates
+per page and checks each through the same OPEN command as the editor.
+Access changes can leave a sparse or empty page. The next page control
+indicates additional candidates. No field values, workflow messages or
+employee names are returned. For annual work the due date and reminder count
+come from the authorized budget view. Refresh to pick up changes.

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
+import { entryUrl, type EntryLink } from './grid/entry';
 import { request } from '../services/reportDesignerService';
 import { useLabel, inputClass, buttonClass } from './grid/GridSetup';
 
@@ -12,9 +13,21 @@ type Activity = {
   createdAt: string;
   nextAt?: string;
 };
-type Result = { items: Activity[]; more: boolean };
+type EntryActivity = EntryLink & {
+  pid: string;
+  title: string;
+  entryRevision: number;
+  state: string;
+  locked: boolean;
+  due?: string;
+  reminders: number;
+  updated: string;
+};
+type Result = { items: (Activity | EntryActivity)[]; more: boolean };
 export function TaskCenter() {
   const t = useLabel();
+  const submit = usePermission('report.fill.submit'),
+    review = usePermission('report.fill.review');
   const files = usePermission('report.export.execute'),
     schedules = usePermission('report.schedule.manage');
   const [open, setOpen] = useState(false),
@@ -24,7 +37,12 @@ export function TaskCenter() {
     [nonce, reload] = useState(0);
   const [result, show] = useState<Result>(),
     [failed, fail] = useState(false);
-  const allowed = kind === 'runs' || (files && (kind === 'exports' || schedules));
+  const entries = kind === 'mine' || kind === 'review';
+  const allowed =
+    kind === 'runs' ||
+    (kind === 'mine' && submit) ||
+    (kind === 'review' && review) ||
+    (files && (kind === 'exports' || (kind === 'subscriptions' && schedules)));
   useEffect(() => {
     show(undefined);
     fail(false);
@@ -32,7 +50,7 @@ export function TaskCenter() {
     let live = true;
     const timer = window.setTimeout(() => {
       const filters = new URLSearchParams({ kind, query, offset: String(offset) });
-      request<Result>('/api/report-portal/tasks?' + filters).then(
+      request<Result>('/api/report-portal/' + (entries ? 'entries' : 'tasks') + '?' + filters).then(
         (data) => {
           if (live) show(data);
         },
@@ -45,8 +63,14 @@ export function TaskCenter() {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [open, allowed, kind, query, offset, nonce]);
+  }, [open, allowed, entries, kind, query, offset, nonce]);
   const labels: Record<string, string> = {
+    NEW: t('待填报', 'Not started'),
+    DRAFT: t('草稿', 'Draft'),
+    PENDING: t('待复核', 'Pending review'),
+    REJECTED: t('已驳回', 'Rejected'),
+    APPROVED: t('待入账', 'Approved'),
+    POSTED: t('已入账', 'Posted'),
     QUEUED: t('排队中', 'Queued'),
     RUNNING: t('执行中', 'Running'),
     WAIT_RETRY: t('等待重试', 'Retry pending'),
@@ -79,6 +103,8 @@ export function TaskCenter() {
               }}
             >
               <option value="runs">{t('运行记录', 'Run history')}</option>
+              {submit && <option value="mine">{t('我的填报', 'My entries')}</option>}
+              {review && <option value="review">{t('待复核填报', 'Pending reviews')}</option>}
               {files && <option value="exports">{t('导出文件', 'Exports')}</option>}
               {files && schedules && (
                 <option value="subscriptions">{t('定时订阅', 'Schedules')}</option>
@@ -109,28 +135,65 @@ export function TaskCenter() {
           ) : (
             <>
               {!result.items.length && (
-                <p role="status">{t('当前没有匹配的任务', 'No matching tasks')}</p>
+                <p role="status">
+                  {result.more
+                    ? t(
+                        '本页暂无可见任务，请查看下一页。',
+                        'No visible tasks on this page. Try the next page.',
+                      )
+                    : t('当前没有匹配的任务', 'No matching tasks')}
+                </p>
               )}
               <ul className="divide-y">
                 {result.items.map((r, i) => (
                   <li key={i} className="flex flex-wrap items-center gap-2 py-2">
                     <a
-                      href={'/reports/view/' + encodeURIComponent(r.pid) + '?jobs=1'}
+                      href={
+                        'period' in r
+                          ? entryUrl(r.pid, r)
+                          : '/reports/view/' + encodeURIComponent(r.pid) + '?jobs=1'
+                      }
                       className="min-w-36 flex-1 font-medium break-words text-blue-700 hover:underline"
                     >
                       {r.title}
                     </a>
-                    <span>
-                      v{r.revision} ·{' '}
-                      {r.format === 'view' ? t('预览', 'Preview') : r.format.toUpperCase()}
-                    </span>
+                    {'period' in r ? (
+                      <>
+                        <span>
+                          {r.period} · {t('填报', 'Entry')} v{r.entryRevision}
+                        </span>
+                        {r.locked && <span>{t('已锁定', 'Locked')}</span>}
+                        {r.due && (
+                          <span>
+                            {t('截止', 'Due')} {r.due}
+                          </span>
+                        )}
+                        {r.reminders > 0 && (
+                          <span>
+                            {t('催报', 'Reminders')} {r.reminders}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span>
+                        v{r.revision} ·{' '}
+                        {r.format === 'view' ? t('预览', 'Preview') : r.format.toUpperCase()}
+                      </span>
+                    )}
                     <span className="rounded bg-slate-100 px-2 py-1">
                       {labels[r.state] ?? t('状态未知', 'Unknown')}
                     </span>
-                    <time className="text-slate-600" dateTime={r.nextAt ?? r.createdAt}>
-                      {r.nextAt ? t('下次运行 ', 'Next ') : t('创建于 ', 'Created ')}
-                      {new Date(r.nextAt ?? r.createdAt).toLocaleString()}
-                    </time>
+                    {'period' in r ? (
+                      <time className="text-slate-600" dateTime={r.updated}>
+                        {t('更新于 ', 'Updated ')}
+                        {new Date(r.updated).toLocaleString()}
+                      </time>
+                    ) : (
+                      <time className="text-slate-600" dateTime={r.nextAt ?? r.createdAt}>
+                        {r.nextAt ? t('下次运行 ', 'Next ') : t('创建于 ', 'Created ')}
+                        {new Date(r.nextAt ?? r.createdAt).toLocaleString()}
+                      </time>
+                    )}
                   </li>
                 ))}
               </ul>

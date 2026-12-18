@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 5d9dc5d4c390883ef96daab9935141af9df7d49022d4289db7427f87c846e889
+ * Contract SHA-256: d5b47512e38c85fdcb9e9f672f4311f22f109c74eeb9f01ee349a1427b700252
  */
 export interface paths {
     "/api/activities": {
@@ -21655,6 +21655,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-portal/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["entries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-portal/tasks": {
         parameters: {
             query?: never;
@@ -29948,6 +29964,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ReportEntriesView"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseReportEntryInboxPage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReportEntryInboxPage"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -41562,6 +41586,31 @@ export interface components {
             workflowInstance?: string;
             /** @enum {string} */
             workflowPhase?: "RUNNING" | "ENDED" | "UNKNOWN";
+        };
+        ReportEntryInboxItem: {
+            /** Format: date */
+            due?: string;
+            /** Format: uuid */
+            entryId?: string;
+            /** Format: int32 */
+            entryRevision?: number;
+            /** Format: int32 */
+            generation?: number;
+            locked?: boolean;
+            period?: string;
+            pid?: string;
+            /** Format: int32 */
+            reminders?: number;
+            /** Format: int32 */
+            revision?: number;
+            state?: string;
+            title?: string;
+            /** Format: date-time */
+            updated?: string;
+        };
+        ReportEntryInboxPage: {
+            items?: components["schemas"]["ReportEntryInboxItem"][];
+            more?: boolean;
         };
         ReportExportRequest: {
             parameters?: {
@@ -81182,6 +81231,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBoolean"];
+                };
+            };
+        };
+    };
+    entries: {
+        parameters: {
+            query: {
+                kind: string;
+                offset?: number;
+                query?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReportEntryInboxPage"];
                 };
             };
         };

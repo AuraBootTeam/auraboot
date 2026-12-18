@@ -308,6 +308,8 @@ public class ReportEntries {
                     403,
                     "ENTRY_OWNER");
         String state = current == null ? "NEW" : (String) current.get("state");
+        if (annual && read && !own && "PENDING".equals(state))
+            budget.authorize(((Number) current.get("owner_id")).longValue());
         require(own || !"DRAFT".equals(state), 403, "ENTRY_PRIVATE");
         int rev = current == null ? 0 : ((Number) current.get("revision")).intValue();
         if (current != null) selected = (UUID) current.get("id");

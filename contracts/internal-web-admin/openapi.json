@@ -15636,6 +15636,32 @@
         },
         "type": "object"
       },
+      "ApiResponseReportEntryInboxPage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportEntryInboxPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseReportPublicationsEntry": {
         "properties": {
           "code": {
@@ -48877,6 +48903,68 @@
               "UNKNOWN"
             ],
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportEntryInboxItem": {
+        "properties": {
+          "due": {
+            "format": "date",
+            "type": "string"
+          },
+          "entryId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "entryRevision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "generation": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "period": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "string"
+          },
+          "reminders": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportEntryInboxPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportEntryInboxItem"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -112245,6 +112333,55 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBoolean"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
+    "/api/report-portal/entries": {
+      "get": {
+        "operationId": "entries",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReportEntryInboxPage"
                 }
               }
             },
