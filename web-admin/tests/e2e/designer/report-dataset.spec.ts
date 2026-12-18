@@ -4398,8 +4398,21 @@ test('DS05 align five business facts with unequal grains before computing cost s
     }));
     return d;
   };
+  await reconcileFiveFacts(page, request, code, source);
+});
+
+async function reconcileFiveFacts(
+  page: Page,
+  request: APIRequestContext,
+  code: string,
+  source: (name: string, count: number, unit: number) => Promise<ReturnType<typeof block>>,
+) {
   const document = await source('sales', 2, 100);
   document.title = code;
+  const field = (ds: { source: { modelCode?: string } }, key: string) =>
+    ds.source.modelCode ? ds.source.modelCode + '_' + key : key;
+  const customer = field(document.datasets[0], 'customer'),
+    amount = field(document.datasets[0], 'amount');
   const joins = [];
   for (const [name, count, unit] of [
     ['receipts', 4, 10],
@@ -4415,20 +4428,27 @@ test('DS05 align five business facts with unequal grains before computing cost s
       id: name + 'Total',
       label: name,
       dataset: name,
+      field: field(child, 'amount'),
     });
     joins.push({
       dataset: name,
-      keys: [{ master: 'customer', detail: 'customer' }],
+      keys: [{ master: customer, detail: field(child, 'customer') }],
       unique: count <= 2,
       rejectOrphans: true,
       fillZero: true,
     });
   }
+
   const recipe = {
     document,
     joins,
     ratios: [
-      { id: 'costShare', label: 'costShare', numerator: 'costTotal', denominator: 'amount' },
+      {
+        id: 'costShare',
+        label: 'costShare',
+        numerator: 'costTotal',
+        denominator: amount,
+      },
     ],
   };
   const check = await post(request, catalogApi + '/preflight', recipe);
@@ -4438,16 +4458,16 @@ test('DS05 align five business facts with unequal grains before computing cost s
   expect(check.sample).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
-        customer: 1,
-        amount: 100,
+        [customer]: 1,
+        [amount]: 100,
         receiptsTotal: 40,
         budgetTotal: 110,
         inventoryTotal: 5,
         costTotal: 80,
       }),
       expect.objectContaining({
-        customer: 2,
-        amount: 200,
+        [customer]: 2,
+        [amount]: 200,
         receiptsTotal: 60,
         budgetTotal: 220,
         inventoryTotal: 0,
@@ -4473,7 +4493,7 @@ test('DS05 align five business facts with unequal grains before computing cost s
     }
     await expect(page.getByTestId('sealed-preview')).toContainText('0.80');
   }
-});
+}
 
 function orderEntry(code: string, review = false) {
   const d = load('charts.cellgrid');
@@ -5098,10 +5118,16 @@ test('PO03 personal and department audiences follow live membership and parent g
   browser,
   request,
 }) => {
-  const reader = await actor(page, browser, [], 'all', false);
+  const reader = await actor(
+    page,
+    browser,
+    ['model.e2et_order.read', 'e2et.order.read', 'report.export.execute'],
+    'all',
+    false,
+  );
   const folder = id();
   try {
-    const { cmd } = await publishEntry(request);
+    const { cmd, code } = await publishEntry(request);
     const pid = cmd.pid;
     const create = (model: string, data: Record<string, unknown>) =>
       post(request, '/api/dynamic/' + model + '/create', data);
@@ -5116,7 +5142,7 @@ test('PO03 personal and department audiences follow live membership and parent g
       org_pos_level: '1',
       org_pos_dept_id: dept.pid,
     });
-    await create('org_employee', {
+    const employee = await create('org_employee', {
       org_emp_code: folder,
       org_emp_name: 'Report reader',
       org_emp_dept_id: dept.pid,
@@ -5155,6 +5181,67 @@ test('PO03 personal and department audiences follow live membership and parent g
       share: false,
     });
     expect((await list())[0].place).toMatchObject({ print: true, share: false });
+    const client = reader.page.request;
+    await create('e2et_order', {
+      e2et_order_title: code,
+      e2et_order_remark: 'Office',
+      e2et_order_amount: 80,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+      e2et_order_urgent: false,
+    });
+    const submit = () =>
+      client.post('/api/report-runs', {
+        headers: { 'Idempotency-Key': id() },
+        data: {
+          pid,
+          revision: 1,
+          publication: 1,
+          parameters: {},
+          options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
+        },
+      });
+    const sealed = (await (await submit()).json()).data;
+    expect(sealed.state).toBe('SUCCEEDED');
+    const base = '/api/report-runs/' + sealed.runId;
+    const exportRow = await client.post(base + '/exports?format=xlsx', {
+      headers: { 'Idempotency-Key': id() },
+    });
+    const job = (await exportRow.json()).data.jobId;
+    await expect
+      .poll(async () => (await (await client.get('/api/report-jobs/' + job)).json()).data.state, {
+        timeout: 25000,
+      })
+      .toBe('SUCCEEDED');
+    const routes = [
+      base + '/pages/1',
+      base + '/print',
+      '/api/report-artifacts/' + job + '/content',
+    ];
+    for (const route of routes) expect((await client.get(route)).status()).toBe(200);
+    const alternative = await create('org_position', {
+      org_pos_code: folder + 'b',
+      org_pos_name: folder + 'b',
+      org_pos_level: '1',
+      org_pos_dept_id: other.pid,
+    });
+    const transfer = async (department: string, assignment: string) => {
+      const result = await request.put('/api/dynamic/org_employee/' + employee.pid, {
+        data: { org_emp_dept_id: department, org_emp_position_id: assignment },
+      });
+      expect(String((await result.json()).code)).toMatch(/^(0|200)$/);
+    };
+    await transfer(other.pid, alternative.pid);
+    expect(await list()).toEqual([]);
+    expect((await submit()).status()).toBe(403);
+    for (const route of routes) {
+      const denied = await client.get(route);
+      expect(denied.status()).toBe(403);
+      expect((await denied.json()).data).toBeFalsy();
+    }
+    await transfer(dept.pid, position.pid);
+    expect((await list())[0].place).toMatchObject({ print: true, share: false });
+    expect((await (await submit()).json()).data.state).toBe('SUCCEEDED');
     await post(request, adminApi, { ...policy, revision: 2 });
     expect(await list()).toEqual([]);
   } finally {
@@ -6795,4 +6882,187 @@ test('PP04 pick organization, child department and tenant member from live direc
   } finally {
     await user.context.close();
   }
+});
+
+async function physicalSource(
+  request: APIRequestContext,
+  title: string,
+  columns: Record<string, string>,
+  rows: Record<string, string | number>[],
+) {
+  const code = id();
+  const model = await post(request, '/api/meta/models', {
+    code,
+    displayName: title + ' ' + code,
+    tableName: code,
+    modelType: 'entity',
+    sourceType: 'physical',
+    capabilities: {
+      list: true,
+      detail: true,
+      create: true,
+      update: true,
+      delete: true,
+      filter: true,
+      sort: true,
+      paginate: true,
+    },
+    fields: Object.entries(columns).map(([field, dataType]) => ({
+      code: code + '_' + field,
+      columnName: code + '_' + field,
+      displayName: field,
+      dataType,
+      required: true,
+      editable: true,
+      filterable: true,
+      sortable: true,
+    })),
+  });
+  expect(
+    (
+      await post(request, '/api/meta/models/' + model.pid + '/publish', {
+        impactAcknowledged: true,
+      })
+    ).status,
+  ).toBe('published');
+  for (const row of rows)
+    await post(
+      request,
+      '/api/dynamic/' + code + '/create',
+      Object.fromEntries(Object.entries(row).map(([key, value]) => [code + '_' + key, value])),
+    );
+  return code;
+}
+
+test('PP05 cascade group, company, department, employee and customer across distinct models', async ({
+  page,
+  request,
+}) => {
+  const names = ['集团', '公司', '部门', '人员', '客户'];
+  const models: string[] = [];
+  for (const [level, label] of names.entries()) {
+    models.push(
+      await physicalSource(
+        request,
+        label,
+        { key: 'string', name: 'string', parent: 'string', amount: 'decimal' },
+        ['甲', '乙'].map((team, i) => ({
+          key: 'k' + level + i,
+          name: team + label,
+          parent: level ? 'k' + (level - 1) + i : 'root',
+          amount: i ? 425 : 350,
+        })),
+      ),
+    );
+  }
+  expect(new Set(models).size).toBe(5);
+  const customer = models[4];
+  const doc = block(
+    { kind: 'model', modelCode: customer },
+    customer + '_name',
+    customer + '_amount',
+  );
+  doc.panel = { columns: 3, controls: [], rules: [] };
+  doc.datasets = [];
+  for (const [level, modelCode] of models.entries()) {
+    const parameter = 'scope' + level,
+      dataset = level === 4 ? 'orders' : 'options' + level;
+    const param = {
+      id: parameter,
+      label: names[level],
+      kind: 'text',
+      input: 'user',
+      required: false,
+    };
+    doc.parameters.push(param);
+    doc.datasets.push({
+      id: dataset,
+      source: { kind: 'model', modelCode },
+      grain: [modelCode + '_key'],
+      orderBy: [{ field: modelCode + '_key', direction: 'asc' }],
+      fields: ['key', 'name', 'parent', 'amount'].map((key) => ({
+        id: modelCode + '_' + key,
+        label: key,
+        type: key === 'amount' ? 'decimal' : 'string',
+        nullable: false,
+      })),
+      filters:
+        level === 4
+          ? [
+              {
+                field: modelCode + '_key',
+                operator: 'eq',
+                value: { kind: 'param', param: parameter },
+                missing: 'omit',
+              },
+            ]
+          : [],
+    });
+    doc.panel.controls.push({
+      parameter,
+      widget: 'lookup',
+      span: 1,
+      lookup: {
+        dataset,
+        valueField: modelCode + '_key',
+        labelField: modelCode + '_name',
+        ...(level ? { dependsOn: 'scope' + (level - 1), filterField: modelCode + '_parent' } : {}),
+      },
+    });
+  }
+  const { pid } = await save(request, id(), doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  const pickers = page.getByTestId('global-panel').getByTestId('option-picker');
+  const run = page.getByTestId('report-runtime');
+  await run.locator('summary').first().click({ timeout: 25000 });
+  for (const team of ['甲', '乙']) {
+    for (const [i, label] of names.entries()) {
+      const picker = pickers.nth(i);
+      if (i) await expect(picker.getByRole('radio')).toHaveCount(1);
+      await picker.getByLabel(team + label).check();
+      if (!i) await expect(pickers).toHaveCount(2);
+    }
+    await run.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+    const preview = run.getByTestId('sealed-preview');
+    await expect(preview).toContainText(team + '客户', { timeout: 15000 });
+    await expect(preview).toContainText(team === '甲' ? '350' : '425');
+    await expect(preview).not.toContainText((team === '甲' ? '乙' : '甲') + '客户');
+  }
+});
+
+test('DS06 reconcile five physical models at unequal grains through Block and CellGrid', async ({
+  page,
+  request,
+}) => {
+  const code = id();
+  const models = new Set<string>();
+  const source = async (name: string, count: number, unit: number) => {
+    const modelCode = await physicalSource(
+      request,
+      name,
+      { seq: 'decimal', customer: 'decimal', amount: 'decimal' },
+      Array.from({ length: count }, (_, i) => ({
+        seq: i + 1,
+        customer: (i % 2) + 1,
+        amount: unit * (i + 1),
+      })),
+    );
+    models.add(modelCode);
+    const d = block({ kind: 'model', modelCode }, modelCode + '_seq', modelCode + '_amount');
+    d.datasets[0].fields = ['seq', 'customer', 'amount'].map((field) => ({
+      id: modelCode + '_' + field,
+      label: field === 'amount' ? name : field,
+      type: 'decimal',
+      nullable: false,
+    }));
+    return d;
+  };
+  await reconcileFiveFacts(page, request, code, source);
+  expect(models.size).toBe(5);
 });
