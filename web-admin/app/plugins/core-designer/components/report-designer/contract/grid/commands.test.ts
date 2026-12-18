@@ -300,3 +300,40 @@ describe('floating chart arrangements', () => {
     expect(new Coordinates(before.layout).byId(a).chart).toEqual(make(1));
   });
 });
+
+describe('floating chart layers', () => {
+  it('uses paint order for ties, moves groups stably and never changes anchors or data', async () => {
+    const { mountChart, chartStack, stackCharts } = await import('./gridChart');
+    const base = change(doc, (d) => paste(d, start, 'A\tB\tC\tD'));
+    const [a, b, c, e] = ['A1', 'B1', 'C1', 'D1'].map(
+      (k) => new Coordinates(base.layout).ref(k, 0).cell,
+    );
+    const original = change(base, (d) => {
+      for (const col of [3, 1, 2, 0])
+        mountChart(
+          d.layout,
+          { r: 0, c: col },
+          {
+            category: a,
+            floating: { rows: 2, columns: 2, layer: 99 },
+            series: [{ source: b, label: 'Budget', mark: 'bar', axis: 'left', color: '#123456' }],
+          },
+        );
+    });
+    const ids = (x: CellGridReport) => chartStack(x.layout).map((item) => item.id);
+    expect(ids(original)).toEqual([a, b, c, e]);
+    const raised = change(original, (d) => stackCharts(d.layout, [b, a], 'raise'));
+    expect(ids(raised)).toEqual([c, a, b, e]);
+    expect(chartStack(raised.layout).map((x) => x.frame.layer)).toEqual([98, 99, 99, 99]);
+    const lowered = change(raised, (d) => stackCharts(d.layout, [a, b], 'lower'));
+    expect(ids(lowered)).toEqual(ids(original));
+    const top = change(lowered, (d) => stackCharts(d.layout, [c, a], 'front'));
+    expect(ids(top)).toEqual([b, e, a, c]);
+    const bottom = change(top, (d) => stackCharts(d.layout, [a, c], 'back'));
+    expect(ids(bottom)).toEqual([a, c, b, e]);
+    expect(change(bottom, (d) => stackCharts(d.layout, [a, c], 'back'))).toBe(bottom);
+    expect(bottom.layout.cells.map((x) => [x.id, x.content, x.chart?.series])).toEqual(
+      original.layout.cells.map((x) => [x.id, x.content, x.chart?.series]),
+    );
+  });
+});

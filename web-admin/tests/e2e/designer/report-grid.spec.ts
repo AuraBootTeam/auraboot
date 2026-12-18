@@ -2383,3 +2383,70 @@ test('GC05 align floating charts, reject group overflow and persist a zoomed dra
   await expect(bar).toBeVisible();
   await grid.screenshot({ path: test.info().outputPath('GC05.png') });
 });
+
+test('GC06 select a covered chart, change stacking and persist the actual paint order', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '华东');
+  await enter(page, 'B1', '625');
+  for (const [key, title] of [
+    ['D9', '预测'],
+    ['B3', '预算'],
+    ['A3', '实际'],
+  ]) {
+    await slot(page, key).click();
+    const editor = page.getByTestId('grid-chart-editor');
+    await editor.locator('summary').click();
+    await editor.getByLabel(/^标题$|^Title$/).fill(title);
+    await editor.getByLabel(/浮动|Float/).check();
+    await editor.getByTestId('apply-grid-chart').click();
+    await expect(slot(page, key)).toContainText(title);
+  }
+  const grid = page.getByTestId('grid-editor');
+  const list = grid.getByRole('combobox', { name: /选择浮图|Select floating chart/ });
+  const front = grid.getByRole('button', { name: /^置顶$|^Bring to front$/ });
+  const topTitle = () =>
+    slot(page, 'B3')
+      .getByTestId('grid-chart-anchor')
+      .evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return document.elementFromPoint(box.left + 38, box.top + 8)?.textContent?.trim();
+      });
+  await list.selectOption({ label: '1 · A3 实际' });
+  await slot(page, 'B3').scrollIntoViewIfNeeded();
+  await expect.poll(topTitle).toBe('预算');
+  await front.click();
+  await expect(front).toBeDisabled();
+  await expect.poll(topTitle).toBe('实际');
+  await action(page, /^撤销$|^Undo$/).click();
+  await expect.poll(topTitle).toBe('预算');
+  await action(page, /^重做$|^Redo$/).click();
+  await expect.poll(topTitle).toBe('实际');
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await expect(page.getByTestId('report-runtime')).toBeVisible();
+  await page.reload();
+  await expect(list).toBeVisible({ timeout: 30000 });
+  await list.selectOption({ label: '1 · B3 预算' });
+  await slot(page, 'B3').scrollIntoViewIfNeeded();
+  await expect.poll(topTitle).toBe('实际');
+  await slot(page, 'D9')
+    .getByText('预测', { exact: true })
+    .click({ modifiers: ['Control'] });
+  await expect(page.getByTestId('chart-arrangement')).toBeVisible();
+  await grid.getByRole('button', { name: /上移一层|Bring forward/ }).click();
+  await expect.poll(topTitle).toBe('预算');
+  await expect(list.locator('option').filter({ hasText: /A3|B3|D9/ })).toHaveText([
+    /D9 预测/,
+    /B3 预算/,
+    /A3 实际/,
+  ]);
+  await grid.getByRole('button', { name: /置底|Send to back/ }).click();
+  await expect.poll(topTitle).toBe('实际');
+  await grid.getByRole('button', { name: /置顶|Bring to front/ }).click();
+  await expect.poll(topTitle).toBe('预算');
+  await grid.screenshot({ path: test.info().outputPath('GC06.png') });
+});

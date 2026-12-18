@@ -1,6 +1,12 @@
 import { ChartAnchor } from './ChartAnchor';
 import { GridChartEditor } from './GridChartEditor';
-import { mountChart, arrangeCharts, type ChartArrangement } from './gridChart';
+import {
+  mountChart,
+  arrangeCharts,
+  chartStack,
+  stackCharts,
+  type ChartArrangement,
+} from './gridChart';
 import { ChartDesigner } from '../charts/ChartDesigner';
 import { PanelDesigner } from '../panel/PanelDesigner';
 import { AnalysisSetup } from './AnalysisPanel';
@@ -63,6 +69,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
   const filling = useRef(false);
   const areas = [...extra, s];
   const rectangles = areas.map((a) => rectangle(a.start, a.end));
+  const stack = useMemo(() => chartStack(grid, idx).reverse(), [grid, idx]);
   const charts = grid.cells
     .filter((x) => x.chart?.floating && rectangles.some((a) => inside(a, idx.point(x.id))))
     .map((x) => x.id);
@@ -309,6 +316,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
     ),
     ARGUMENTS: t('函数参数数量不正确', 'Incorrect argument count'),
     AXIS: t('行列扩展路径不能重复使用同一字段', 'Choose different expansion fields'),
+    LAYERS: t('排序需要超过 99 层，请调整浮图顺序', 'This order requires more than 99 layers'),
     SLOT: t('图表目标格被占用或重复，请调整选区', 'Chart anchors collide. Adjust the selection'),
     BOUNDS: t('操作超出表格范围', 'Outside the grid'),
     EMPTY: t('请先填写引用的单元格', 'Fill the referenced cell first'),
@@ -464,6 +472,59 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
         >
           {t('清空', 'Clear')}
         </button>
+        {stack.length > 1 && (
+          <div
+            className="flex flex-wrap items-center gap-1"
+            role="group"
+            aria-label={t('浮图图层', 'Chart layers')}
+          >
+            <select
+              className={inputClass + ' max-w-44'}
+              disabled={editing || busy}
+              aria-label={t('选择浮图', 'Select floating chart')}
+              value={charts.length === 1 ? charts[0] : ''}
+              onChange={(e) => {
+                single(selection(idx.point(e.target.value)));
+                reset();
+              }}
+            >
+              <option value="" disabled>
+                {charts.length
+                  ? t('已选浮图', 'Selected') + ' · ' + charts.length
+                  : t('选择浮图', 'Select floating chart')}
+              </option>
+              {stack.map(({ id, title, point, frame }) => (
+                <option key={id} value={id}>
+                  {frame.layer} · {address(point)} {title}
+                </option>
+              ))}
+            </select>
+            {(
+              [
+                ['front', t('置顶', 'Bring to front')],
+                ['raise', t('上移一层', 'Bring forward')],
+                ['lower', t('下移一层', 'Send backward')],
+                ['back', t('置底', 'Send to back')],
+              ] as const
+            ).map(([move, label]) => {
+              const ordered = move === 'front' || move === 'raise' ? stack : [...stack].reverse();
+              const blocked = ordered
+                .slice(0, charts.length)
+                .every((item) => charts.includes(item.id));
+              return (
+                <button
+                  key={move}
+                  type="button"
+                  className={buttonClass}
+                  disabled={editing || busy || blocked}
+                  onClick={() => run((d) => stackCharts(d.layout, charts, move))}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {charts.length > 1 && (
           <div
             data-testid="chart-arrangement"
