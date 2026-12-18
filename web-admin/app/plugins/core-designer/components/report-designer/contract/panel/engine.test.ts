@@ -282,3 +282,66 @@ it('clears the dependent chain when a multiselect parent changes and preserves e
     p4: null,
   });
 });
+
+describe('period formula defaults', () => {
+  it('computes nested defaults before rounding and applying the offset', async () => {
+    const { periodDefault } = await import('./period');
+    const base = { unit: 'day' as const, firstMonth: 3, anchor: '2024-03-31' };
+    for (const [formula, expected] of Object.entries({
+      'EDATE(ANCHOR,-1)': '2024-02-29',
+      'EOMONTH(ANCHOR, -13)': '2023-02-28',
+      'FYEND( ADDDAYS(ANCHOR,-31) )': '2024-02-29',
+      'FYSTART(ANCHOR)': '2024-03-01',
+      'ADDDAYS(EOMONTH(ANCHOR,-1), 1)': '2024-03-01',
+    }))
+      expect(periodDefault({ ...base, formula })).toEqual({ start: expected, end: expected });
+    expect(
+      periodDefault({
+        ...base,
+        unit: 'fiscalQuarter',
+        firstMonth: 11,
+        formula: 'EOMONTH(ANCHOR,-1)',
+        offset: -1,
+      }),
+    ).toEqual({ start: '2023-11-01', end: '2024-01-31' });
+  });
+  it('rejects malformed expressions and out-of-calendar intermediates', async () => {
+    const { periodDefault } = await import('./period');
+    for (const formula of [
+      'ANCHOR+1',
+      'ANCHOR\n',
+      'EDATE(ANCHOR,10000)',
+      'TODAY()',
+      'FYEND(ANCHOR,0)',
+      'FYSTART('.repeat(9) + 'ANCHOR' + ')'.repeat(9),
+      ' '.repeat(257) + 'ANCHOR',
+      'ADDDAYS(ANCHOR,1.5)',
+      'ADDDAYS(ANCHOR,-1)',
+    ])
+      expect(
+        periodDefault({ unit: 'day', firstMonth: 3, anchor: '0001-01-01', formula }),
+      ).toBeUndefined();
+  });
+});
+
+it('aligns fiscal boundaries for all start months across a leap day', async () => {
+  const { periodDefault } = await import('./period');
+  for (let firstMonth = 1; firstMonth <= 12; firstMonth++) {
+    const year = firstMonth <= 2 ? 2024 : 2023;
+    const start = new Date(Date.UTC(year, firstMonth - 1, 1)).toISOString().slice(0, 10);
+    const end = new Date(Date.UTC(year + 1, firstMonth - 1, 0)).toISOString().slice(0, 10);
+    const base = { firstMonth, anchor: '2024-03-31', unit: 'day' as const };
+    expect(periodDefault({ ...base, formula: 'FYSTART(EDATE(ANCHOR, -1))' })).toEqual({
+      start,
+      end: start,
+    });
+    expect(periodDefault({ ...base, formula: 'FYEND(EDATE(ANCHOR, -1))' })).toEqual({
+      start: end,
+      end,
+    });
+    expect(periodDefault({ ...base, unit: 'fiscalYear', formula: 'EDATE(ANCHOR, -1)' })).toEqual({
+      start,
+      end,
+    });
+  }
+});

@@ -1118,6 +1118,7 @@ export type ReportPeriod = {
   unit: PeriodUnit;
   firstMonth: number;
   anchor?: string;
+  formula?: string;
   offset?: number;
 };
 

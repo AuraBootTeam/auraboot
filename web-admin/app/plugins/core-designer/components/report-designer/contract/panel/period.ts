@@ -12,7 +12,8 @@ export function periodRange(day: string, unit: PeriodUnit, startMonth = 1, shift
   )
     throw Error('PERIOD');
   const date = new Date(day + 'T00:00:00Z');
-  if (!Number.isFinite(date.getTime()) || iso(date) !== day) throw Error('PERIOD');
+  if (!Number.isFinite(date.getTime()) || iso(date) !== day || date.getUTCFullYear() < 1)
+    throw Error('PERIOD');
   if (unit === 'day') {
     date.setUTCDate(date.getUTCDate() + shift);
     if (date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999) throw Error('PERIOD');
@@ -38,7 +39,10 @@ export function periodRange(day: string, unit: PeriodUnit, startMonth = 1, shift
 export function periodDefault(spec: ReportPeriod) {
   if (!spec.anchor) return;
   try {
-    return periodRange(spec.anchor, spec.unit, spec.firstMonth, spec.offset ?? 0);
+    const anchor = periodRange(spec.anchor, 'day', spec.firstMonth).start;
+    const day =
+      spec.formula === undefined ? anchor : evaluateDate(spec.formula, anchor, spec.firstMonth);
+    return periodRange(day, spec.unit, spec.firstMonth, spec.offset ?? 0);
   } catch {
     return;
   }
@@ -57,4 +61,50 @@ export function periodName(spec: ReportPeriod, start: string) {
         ? ' Q' + (Math.floor(index / 3) + 1)
         : ' P' + (index + 1))
   );
+}
+
+// Restricted date expressions. Use UTC calendar operations, never the browser clock.
+function evaluateDate(expression: string, anchor: string, firstMonth: number) {
+  let pos = 0;
+  function check(ok: boolean) {
+    if (!ok) throw Error('PERIOD_FORMULA');
+  }
+  function skip() {
+    while (expression[pos] === ' ') pos++;
+  }
+  function date(depth: number): string {
+    check(depth <= 8);
+    skip();
+    if (expression.startsWith('ANCHOR', pos)) {
+      pos += 6;
+      return anchor;
+    }
+    const call = /^(EDATE|EOMONTH|ADDDAYS|FYSTART|FYEND) *\(/.exec(expression.slice(pos));
+    if (!call) throw Error('PERIOD_FORMULA');
+    pos += call[0].length;
+    const name = call[1],
+      day = date(depth + 1);
+    skip();
+    if (name === 'FYSTART' || name === 'FYEND') {
+      check(expression[pos++] === ')');
+      const d = new Date(day + 'T00:00:00Z');
+      d.setUTCDate(1);
+      d.setUTCMonth(d.getUTCMonth() - ((d.getUTCMonth() + 13 - firstMonth) % 12));
+      if (name === 'FYEND') d.setUTCMonth(d.getUTCMonth() + 12, 0);
+      check(d.getUTCFullYear() >= 1 && d.getUTCFullYear() <= 9999);
+      return iso(d);
+    }
+    const arg = /^, *(-?[0-9]{1,4}) *\)/.exec(expression.slice(pos));
+    if (!arg) throw Error('PERIOD_FORMULA');
+    pos += arg[0].length;
+    const shift = Number(arg[1]);
+    if (name === 'ADDDAYS') return periodRange(day, 'day', 1, shift).start;
+    const end = periodRange(day, 'month', 1, shift).end;
+    return name === 'EOMONTH' ? end : end.slice(0, 8) + [end.slice(8), day.slice(8)].sort()[0];
+  }
+  check(expression.length <= 256);
+  const result = date(0);
+  skip();
+  check(pos === expression.length);
+  return result;
 }

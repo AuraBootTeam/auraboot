@@ -51,3 +51,19 @@ Continuous source vectors bind directly to their exported cells. A vector split 
 Import includes empty rows and columns inside the print area when enforcing the existing grid budget. It preserves helper formulas as ordinary cell references. They can be inspected in the designer outside the print rectangle. A subsequent export resolves direct aliases back to their visible sources. This does not flatten arbitrary formulas or remove the workbook size limits.
 
 GC08 checks the two-page case in Chromium. It compares the preview with chart pixels extracted from both the downloaded PDF and the print iframe document. The workbook binds all four categories, Sales and Units across both pages. Editing the first page updates the second-page chart after two round trips. Run with `REPORT_CHART_ROUNDTRIP=1` to include a LibreOffice Calc headless resave before the first import. This path requires `soffice` in addition to `pdfimages` and `unzip`. Browser printing checks the generated document only.
+
+## Formula-driven period defaults
+
+In a date range control, choose a period unit and set a reference date. The optional `period.formula` transforms that date before the existing period alignment and offset. Clearing the reference date clears both the expression and offset. A blank formula uses the reference date directly. The panel evaluates the expression at initialization and reset. The compiler checks it and the dataset runtime recomputes the default, including when validating a submitted read-only period.
+
+| Expression | Calendar result |
+| --- | --- |
+| `ANCHOR` | The saved reference date |
+| `ADDDAYS(date, n)` | Move by n calendar days |
+| `EDATE(date, n)` | Move by n months, clamping to the last valid day |
+| `EOMONTH(date, n)` | Last day of the target month |
+| `FYSTART(date)` and `FYEND(date)` | First and last inclusive days of the fiscal year containing the date, using firstMonth |
+
+Expressions accept uppercase names, spaces, signed integer offsets from -9999 to 9999 (omit the plus sign), up to eight nested calls and 256 characters. Every intermediate date must be in years 0001 through 9999. Expressions have no access to the wall clock, other inputs or datasets.
+
+PP06 sets firstMonth to 3 and evaluates `FYEND(EDATE(ANCHOR, -1))` for 2024-03-31. The intermediate date is 2024-02-29. The fiscal year control shows 2023-03-01 through 2024-02-29 after saving and reopening. PP01 covers the direct anchor path for a November fiscal year.

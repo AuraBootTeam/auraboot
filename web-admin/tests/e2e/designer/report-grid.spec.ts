@@ -2156,6 +2156,49 @@ test('PP01 author a fiscal quarter with a locked default and calculate it', asyn
   await calculateBook(page, /全量重算|Full calculation/);
 });
 
+test('PP06 derive a leap fiscal year from a nested formula and lock it after reload', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code);
+  await enter(page, 'A1', '财季核对');
+  const setup = page.getByTestId('panel-designer');
+  await setup.locator('summary').first().click();
+  await setup.getByLabel(/启用统一面板|Enable panel/).check();
+  await setup.getByLabel(/参数类型|Input type/).selectOption('dateRange');
+  await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+  await setup.getByLabel(/控件标题|Control label/).fill('审计期');
+  await setup.getByLabel(/期间粒度|Period unit/).selectOption('fiscalYear');
+  await setup.getByLabel(/财年起始月|Fiscal start month/).selectOption('3');
+  await setup.getByLabel(/默认基准日|Default reference date/).fill('2024-03-31');
+  const formula = setup.getByLabel(/默认日期公式|Default date formula/);
+  await setup.getByRole('button', { name: /上月末|Prior month end/ }).click();
+  await expect(formula).toHaveValue('EOMONTH(ANCHOR, -1)');
+  await formula.fill('EDATE(ANCHOR, )');
+  await expect(setup.getByRole('alert')).toBeVisible();
+  await formula.fill('FYEND(EDATE(ANCHOR, -1))');
+  await expect(setup.getByRole('alert')).toHaveCount(0);
+  await expect(setup.getByText('2023-03-01 – 2024-02-29')).toBeVisible();
+  await setup.getByLabel(/固定只读|Read only/).check();
+  await setup.getByLabel(/^必填$|^Required$/).check();
+  expect(await formula.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true);
+  await setup.screenshot({ path: test.info().outputPath('PP06.png') });
+  await setup.locator('summary').first().click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  const panel = page.getByTestId('global-panel').first();
+  await expect(panel.getByTestId('selected-period')).toContainText(
+    'FY2023 2023-03-01 – 2024-02-29',
+    { timeout: 20000 },
+  );
+  await expect(panel.getByLabel(/审计期期间日期|审计期 period date/)).toBeDisabled();
+  await calculateBook(page, /全量重算|Full calculation/);
+});
+
 test('PP02 publish model-backed multiselect, narrow authorized options and run with both keys', async ({
   page,
   request,

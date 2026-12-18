@@ -75,6 +75,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
   const save = () => apply({ panel });
   const c = panel.controls.find((x) => x.parameter === current) ?? panel.controls[0];
   const p = users.find((x) => x.id === c?.parameter);
+  const preview = p?.kind === 'dateRange' && p.period ? periodDefault(p.period) : undefined;
   function move(i: number, j: number) {
     if (i < 0 || j < 0 || j >= panel.controls.length) return;
     const [x] = panel.controls.splice(i, 1);
@@ -337,7 +338,8 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                     )}
                     {p.period && (
                       <>
-                        {p.period.unit.startsWith('fiscal') &&
+                        {(p.period.unit.startsWith('fiscal') ||
+                          /FYEND|FYSTART/.test(p.period.formula ?? '')) &&
                           choose(
                             t('财年起始月', 'Fiscal start month'),
                             String(p.period.firstMonth),
@@ -354,6 +356,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                               updatePeriod({
                                 ...p.period!,
                                 anchor: e.target.value || undefined,
+                                formula: e.target.value ? p.period?.formula : undefined,
                                 offset: e.target.value ? p.period?.offset : undefined,
                               })
                             }
@@ -380,9 +383,60 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                                 }}
                               />
                             </label>
-                            <output>
-                              {periodDefault(p.period)?.start} – {periodDefault(p.period)?.end}
-                            </output>
+                            <label className="grid min-w-0 flex-[1_1_20rem] gap-1">
+                              {t('默认日期公式', 'Default date formula')}
+                              <input
+                                className={input + ' w-full font-mono'}
+                                maxLength={256}
+                                placeholder="EOMONTH(ANCHOR, -1)"
+                                value={p.period.formula ?? ''}
+                                onChange={(e) =>
+                                  updatePeriod({
+                                    ...p.period!,
+                                    formula: e.target.value || undefined,
+                                  })
+                                }
+                              />
+                            </label>
+                            <div className="grid gap-1">
+                              <small>
+                                {t(
+                                  'ANCHOR 为基准日，先算公式再偏移期间。',
+                                  'ANCHOR is the reference date. Period offset applies last.',
+                                )}
+                              </small>
+                              <div className="flex flex-wrap gap-1">
+                                {[
+                                  [t('前一天', 'Previous day'), 'ADDDAYS(ANCHOR, -1)'],
+                                  [t('上月同日', 'Previous month'), 'EDATE(ANCHOR, -1)'],
+                                  [t('上月末', 'Prior month end'), 'EOMONTH(ANCHOR, -1)'],
+                                  [t('财年初', 'Fiscal start'), 'FYSTART(ANCHOR)'],
+                                  [t('财年末', 'Fiscal end'), 'FYEND(ANCHOR)'],
+                                ].map(([label, formula]) => (
+                                  <button
+                                    type="button"
+                                    key={formula}
+                                    title={formula}
+                                    className={button}
+                                    onClick={() => updatePeriod({ ...p.period!, formula })}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                              {preview ? (
+                                <output>
+                                  {preview.start} – {preview.end}
+                                </output>
+                              ) : (
+                                <span role="alert">
+                                  {t(
+                                    '日期公式或期间超出有效范围，请检查基准日、函数和偏移。',
+                                    'Check the reference date, formula and period offset.',
+                                  )}
+                                </span>
+                              )}
+                            </div>
                           </>
                         )}
                       </>
