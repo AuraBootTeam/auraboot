@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { directoryIndex, directoryPage } from './directory';
+import { departmentChoices, directoryIndex, directoryPage } from './directory';
 
 const children = Array.from({ length: 501 }, (_, i) => ({
   pid: String(i),
@@ -25,4 +25,20 @@ it('pages all children in tree order and resolves selected labels outside the se
 it('includes organization roots and drops labels missing from a new authorized tree', () => {
   expect(directoryIndex(roots, true, 'hq').matches.map((r) => r.value)).toEqual(['root']);
   expect(directoryIndex([], true, '').names.has('500')).toBe(false);
+});
+
+it('disambiguates identically named departments and keeps parents selectable', () => {
+  const options = departmentChoices([
+    roots[0],
+    {
+      ...roots[0],
+      pid: 'other',
+      name: 'Second',
+      children: [{ ...children[0], pid: 'other-child', parentPid: 'other' }],
+    },
+  ]);
+  expect(options.names.get('root')).toBe('HQ');
+  expect(options.names.get('0')).toBe('HQ / West 0');
+  expect(options.names.get('other-child')).toBe('Second / West 0');
+  expect(directoryPage(options, 25).rows.at(-1)?.value).toBe('other-child');
 });

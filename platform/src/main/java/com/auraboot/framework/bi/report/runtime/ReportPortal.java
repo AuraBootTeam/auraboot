@@ -296,7 +296,8 @@ last_seen=coalesce(excluded.last_seen,ab_report_personal.last_seen),opens=exclud
                                         + " deleted_flag and status='active'";
                         case "department" ->
                                 "select count(*) from mt_org_department where tenant_id=? and pid=?"
-                                        + " and not deleted_flag";
+                                    + " and not deleted_flag and"
+                                    + " coalesce(lower(org_dept_status),'active')='active'";
                         default -> null;
                     };
             String[] subjects = c.subject().split(",", -1);

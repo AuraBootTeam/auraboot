@@ -5683,6 +5683,112 @@ test('PO02 inherited audience and operation limits revoke old files and hide his
   }
 });
 
+test('PO06 choose directory audiences, reload names and recheck favorites in a fresh session', async ({
+  page,
+  request,
+  browser,
+}) => {
+  test.setTimeout(160000);
+  const reader = await actor(
+    page,
+    browser,
+    ['model.e2et_order.read', 'e2et.order.read'],
+    'all',
+    false,
+  );
+  const tag = id();
+  const account = await provisionOwnedTenantUser(page, tag, [reader.roleCode]);
+  const login = () => openAsRole(browser, account.email, account.password, 'zh-CN');
+  let session = await login();
+  try {
+    const { cmd } = await publishEntry(request);
+    const pid = cmd.pid;
+    const folder = 'Region' + tag;
+    const create = (code: string, name: string, parent?: string) =>
+      post(request, '/api/dynamic/org_department/create', {
+        org_dept_code: code,
+        org_dept_name: name,
+        org_dept_parent_id: parent,
+      });
+    const root = await create(tag, '销售中心' + tag);
+    const team = await create(tag + 'e', '华东分部', root.pid);
+    await post(request, adminApi, { action: 'MOVE', pid, folder, revision: 0 });
+    const library = async (p: Page) =>
+      (await (await p.request.get('/api/report-library?pid=' + pid)).json()).data;
+    const favorites = async (p: Page) =>
+      (await (await p.request.get(portalApi)).json()).data.filter(
+        (r: { pid: string; favorite: boolean }) => r.pid === pid && r.favorite,
+      );
+    const load = async () => {
+      await page.goto('/report-designer');
+      await page.getByText(/目录管理与访问统计|Folders and readership/).click({ timeout: 30000 });
+      await page.getByLabel(/授权目录|Policy folder/).fill(folder);
+    };
+    const kind = page.getByLabel(/授权对象|Grant type/);
+    const picker = page.getByTestId('grant-picker');
+    const chosen = picker.getByTestId('grant-selected');
+    const apply = page.getByRole('button', { name: /保存目录授权|Apply policy/ });
+    const pick = async (keyword: string, match: string) => {
+      await picker.getByRole('searchbox').fill(keyword);
+      const label = picker.locator('label').filter({ hasText: match });
+      await expect(label).toHaveCount(1, { timeout: 15000 });
+      await label.getByRole('checkbox').check();
+    };
+    const grant = async (subject: string) => {
+      const saved = page.waitForResponse(
+        (r) => r.url().endsWith(adminApi) && r.request().method() === 'POST',
+      );
+      await apply.click();
+      const response = await saved;
+      expect(response.request().postDataJSON().subject).toBe(subject);
+      expect(response.status(), await response.text()).toBe(200);
+      await expect(apply).toBeEnabled();
+    };
+    await load();
+    await kind.selectOption('department');
+    await expect(apply).toBeDisabled();
+    await pick(tag, '华东分部');
+    await expect(chosen).toContainText('销售中心' + tag + ' / 华东分部');
+    await grant(team.pid);
+    expect(await library(reader.page)).toEqual([]);
+    await kind.selectOption('role');
+    await pick(reader.roleCode, 'Dataset ' + reader.roleCode);
+    await grant(reader.roleCode);
+    expect(await library(reader.page)).toHaveLength(1);
+    await kind.selectOption('user');
+    await pick(reader.roleCode, reader.roleCode);
+    await pick(tag, tag);
+    await expect(chosen.getByRole('button')).toHaveCount(2);
+    await grant(reader.userPid + ',' + account.userPid);
+    await page.reload();
+    await page.getByText(/目录管理与访问统计|Folders and readership/).click();
+    await page.getByLabel(/授权目录|Policy folder/).fill(folder);
+    await expect(chosen).toContainText(reader.roleCode);
+    await expect(chosen).toContainText(tag);
+    await picker.getByRole('searchbox').fill(tag);
+    await expect(picker.getByRole('checkbox').first()).toBeChecked();
+    await picker.screenshot({ path: test.info().outputPath('grant-picker.png') });
+    expect(await library(reader.page)).toHaveLength(1);
+    expect(await library(session.page)).toHaveLength(1);
+    await post(session.page.request, portalApi, { action: 'FAVORITE', pid, favorite: true });
+    await session.context.close();
+    session = await login();
+    expect(await favorites(session.page)).toHaveLength(1);
+    expect(await favorites(reader.page)).toEqual([]);
+    await chosen.getByRole('button', { name: new RegExp(tag) }).click();
+    await grant(reader.userPid);
+    expect(await library(session.page)).toEqual([]);
+    expect(await favorites(session.page)).toEqual([]);
+    expect(await library(reader.page)).toHaveLength(1);
+    expect((await session.page.request.get('/api/report-library/embed?pid=' + pid)).status()).toBe(
+      403,
+    );
+  } finally {
+    await session.context.close();
+    await reader.context.close();
+  }
+});
+
 test('PO03 personal and department audiences follow live membership and parent grants', async ({
   page,
   browser,
@@ -6589,6 +6695,9 @@ test('EM01 embed via session, switch record, deny undeclared inputs and clear on
   try {
     const host = reader.page;
     await host.goto('/report-designer');
+    await host
+      .getByRole('searchbox', { name: /搜索报表|Search reports/, exact: true })
+      .fill(first, { timeout: 30000 });
     await expect(host.getByTestId('portal-' + pid)).toBeVisible({ timeout: 30000 });
     const mount = async (params: Record<string, string>) =>
       host.evaluate(

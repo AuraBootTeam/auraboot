@@ -335,3 +335,19 @@ Access changes can leave a sparse or empty page. The next page control
 indicates additional candidates. No field values, workflow messages or
 employee names are returned. For annual work the due date and reminder count
 come from the authorized budget view. Refresh to pick up changes.
+
+### Folder audience selection
+
+Under **Folders and readership**, choose a folder and select **Role**,
+**Department** or **User**. Search the live directory and select up to
+20 subjects of one type. A member may match any selection at that level
+but must still match the publication audience and each restricted ancestor.
+Choose **Inherit audience** to remove the additional audience filter.
+Clearing the selection alone cannot grant access.
+
+Departments show their full paths. A department grant covers the current
+department, without automatically including descendant departments.
+User grants reference the public user identity, distinct from membership
+identity. The member search also accepts an exact public user PID to resolve
+previously saved selections within the active tenant. Unresolved selections
+remain removable. The picker never silently drops them when saving a policy.
