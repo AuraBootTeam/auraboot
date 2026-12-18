@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { request } from '../../services/reportDesignerService';
 import type { CellGridReport, EntryColumn, EntryTable } from '../report';
 import { write, type Edit } from './commands';
 import { type Point, type Coordinates, address } from './coordinates';
@@ -18,6 +20,29 @@ export function EntryDesigner({
 }) {
   const t = useLabel(),
     form = doc.fill;
+  type Process = { processKey: string; processName: string };
+  const [processes, list] = useState<Process[]>([]),
+    [notice, notify] = useState(''),
+    [loading, load] = useState(false);
+  async function discover() {
+    load(true);
+    notify('');
+    try {
+      const rows = await request<Process[]>('/api/bpm/process-definitions/deployed');
+      list(rows);
+      if (!rows.length) notify(t('暂无已部署的流程', 'No deployed workflows'));
+    } catch {
+      list([]);
+      notify(
+        t(
+          '无法读取审批流程，请检查流程插件及读取权限。',
+          'Check the workflow plugin and read permission.',
+        ),
+      );
+    } finally {
+      load(false);
+    }
+  }
   const sources = doc.datasets.filter((d) => d.source.kind === 'model');
   const tables = form?.tables ?? [];
   const current = idx.get(p);
@@ -92,11 +117,53 @@ export function EntryDesigner({
               onChange={(e) =>
                 run((d) => {
                   d.fill!.review = e.target.checked;
+                  if (!e.target.checked) delete d.fill!.workflowKey;
                 })
               }
             />{' '}
             {t('提交后由他人复核，复核后由本人入账', 'Require a separate reviewer before posting')}
           </label>
+        )}
+        {form?.review && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label>
+              {t('审批流程', 'Approval workflow')}
+              <select
+                className={input}
+                value={form.workflowKey ?? ''}
+                onChange={(e) =>
+                  run((d) => {
+                    if (e.target.value) d.fill!.workflowKey = e.target.value;
+                    else delete d.fill!.workflowKey;
+                  })
+                }
+              >
+                <option value="">{t('报表内复核', 'Report review')}</option>
+                {form.workflowKey && !processes.some((x) => x.processKey === form.workflowKey) && (
+                  <option value={form.workflowKey}>
+                    {t('已绑定流程，加载后查看', 'Bound workflow · load to inspect')}
+                  </option>
+                )}
+                {processes.map((x) => (
+                  <option key={x.processKey} value={x.processKey}>
+                    {x.processName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className={btn} disabled={loading} onClick={discover}>
+              {t('加载已部署流程', 'Load deployed workflows')}
+            </button>
+            {notice && <span role="status">{notice}</span>}
+            {form.workflowKey && (
+              <p>
+                {t(
+                  '请在填报页处理审批任务。通过后由填报人确认入账。',
+                  'Review tasks here in Data entry. The submitter posts approved entries.',
+                )}
+              </p>
+            )}
+          </div>
         )}
         {tables.map((table, i) => {
           const choices = fields(table.dataset);

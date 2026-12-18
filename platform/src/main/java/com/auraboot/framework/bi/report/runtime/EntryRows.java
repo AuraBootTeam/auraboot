@@ -21,7 +21,14 @@ public final class EntryRows {
 
     public record Target(String model, String pid, String stamp) {}
 
-    public record Body(Map<String, List<Row>> rows, Map<String, Target> targets) {}
+    public record Body(
+            Map<String, List<Row>> rows,
+            Map<String, Target> targets,
+            EntryWorkflow.Binding workflow) {
+        public Body(Map<String, List<Row>> rows, Map<String, Target> targets) {
+            this(rows, targets, null);
+        }
+    }
 
     static Form describe(JsonNode doc) {
         Map<String, Map<String, JsonNode>> fields = new LinkedHashMap<>();

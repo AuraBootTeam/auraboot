@@ -25,6 +25,7 @@ import java.util.*;
 public class ReportEntries {
     private final JdbcTemplate db;
     private final RunSecurity security;
+    private final EntryWorkflow workflow;
     private final UserPermissionService permissions;
     private final DynamicDataService records;
     private final PermissionEvaluator models;
@@ -41,7 +42,9 @@ public class ReportEntries {
             UUID id,
             UUID requestId,
             int expected,
-            Map<String, List<Row>> rows) {}
+            Map<String, List<Row>> rows,
+            String taskId,
+            String comment) {}
 
     public record Item(UUID id, int revision, String state, boolean own, Instant updated) {}
 
@@ -55,7 +58,9 @@ public class ReportEntries {
             List<Item> items,
             Item current,
             Map<String, List<Row>> rows,
-            List<Event> history) {}
+            List<Event> history,
+            String workflowInstance,
+            String reviewComment) {}
 
     static String transition(String before, String action, boolean review) {
         return switch (action) {
@@ -320,9 +325,50 @@ public class ReportEntries {
                                 new Body(
                                         validate(form, req.rows, action.equals("SAVE")),
                                         body.targets());
+                    if (form.config().has("workflowKey")
+                            && !action.equals("SAVE")
+                            && !action.equals("REOPEN")) {
+                        String key = form.config().path("workflowKey").asText();
+                        var flow = body.workflow();
+                        if (!action.equals("POST"))
+                            require(
+                                    permissions.hasPermission(a.userId(), "bpm.process.execute"),
+                                    403,
+                                    "ENTRY_WORKFLOW_DENIED");
+                        if (action.equals("SUBMIT")) {
+                            flow = workflow.start(key, selected, rev + 1, req.pid, req.period);
+                        } else {
+                            require(
+                                    flow != null && flow.key().equals(key),
+                                    409,
+                                    "ENTRY_WORKFLOW_CONFLICT");
+                            if (moderate) {
+                                flow =
+                                        workflow.decide(
+                                                flow,
+                                                req.taskId,
+                                                action.equals("APPROVE"),
+                                                req.comment);
+                                next = flow.decision();
+                            } else if (action.equals("WITHDRAW")) {
+                                workflow.withdraw(flow);
+                                flow = null;
+                            } else if (action.equals("POST")) {
+                                require(
+                                        "APPROVED".equals(flow.decision()) && flow.task() != null,
+                                        409,
+                                        "ENTRY_WORKFLOW_INACTIVE");
+                            }
+                        }
+                        body = new Body(body.rows(), body.targets(), flow);
+                    }
                     if (next.equals("POSTED")) {
                         var values = validate(form, body.rows(), false);
-                        body = new Body(values, apply(form, names, values, body.targets()));
+                        body =
+                                new Body(
+                                        values,
+                                        apply(form, names, values, body.targets()),
+                                        body.workflow());
                     }
                     rev++;
                     String plain = security.encode(body);
@@ -416,6 +462,16 @@ public class ReportEntries {
                         req.generation,
                         req.period,
                         id);
-        return new View(form, submit, review, locked, items, item, body.rows(), history);
+        return new View(
+                form,
+                submit,
+                review,
+                locked,
+                items,
+                item,
+                body.rows(),
+                history,
+                body.workflow() == null ? null : body.workflow().instance(),
+                body.workflow() == null ? null : body.workflow().comment());
     }
 }

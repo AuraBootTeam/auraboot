@@ -6,6 +6,8 @@ import { type Form, type Rows, evaluate, paste, fresh, readEntries } from './ent
 import { useLabel, buttonClass as btn, inputClass as input } from './GridSetup';
 type Item = { id: string; state: string; own: boolean; revision: number; updated: string };
 type Result = {
+  workflowInstance?: string;
+  reviewComment?: string;
   form: Form;
   submit: boolean;
   review: boolean;
@@ -26,6 +28,9 @@ export function EntryPanel({ target }: { target: Target }) {
     [busy, wait] = useState(false),
     [error, warn] = useState(''),
     [dirty, mark] = useState(false);
+  const execute = usePermission('bpm.process.execute');
+  const [comment, reasonText] = useState(''),
+    [taskId, assign] = useState<string>();
   const invalid = useRef<string | null>(null);
   useEffect(() => {
     if (!busy && error && invalid.current) {
@@ -75,6 +80,9 @@ export function EntryPanel({ target }: { target: Target }) {
           action,
           id,
           expected: item?.revision ?? 0,
+          ...(['APPROVE', 'REJECT'].includes(action) && view?.workflowInstance
+            ? { taskId, comment }
+            : {}),
           requestId: crypto.randomUUID(),
           rows: ['SAVE', 'SUBMIT'].includes(action) ? rows : undefined,
         }),
@@ -82,6 +90,23 @@ export function EntryPanel({ target }: { target: Target }) {
       if (view && ['LOCK', 'UNLOCK'].includes(action)) {
         show({ ...view, locked: data.locked, items: data.items });
         return;
+      }
+      reasonText('');
+      assign(undefined);
+      if (
+        execute &&
+        data.workflowInstance &&
+        data.review &&
+        data.current?.own === false &&
+        data.current.state === 'PENDING'
+      ) {
+        try {
+          const tasks =
+            await request<{ taskId: string; processInstanceId: string }[]>('/api/bpm/tasks/todo');
+          assign(tasks.find((x) => x.processInstanceId === data.workflowInstance)?.taskId);
+        } catch {
+          warn(t('无法读取审批待办，请检查权限并重新加载。', 'Check task access and reload.'));
+        }
       }
       const next = data.rows;
       for (const table of data.form.config.tables) next[table.dataset] ??= [fresh(table)];
@@ -101,7 +126,14 @@ export function EntryPanel({ target }: { target: Target }) {
         LINK: t('缺少主表值', 'Missing master value'),
       };
       const business = message.match(/ENTRY_BUSINESS\/(\d+)\/(\d+)/);
-      if (business && view) {
+      if (message.includes('ENTRY_WORKFLOW'))
+        warn(
+          t(
+            '审批未完成，请核对流程、待办与驳回原因后重新加载。',
+            'Check workflow, task and rejection reason, then reload.',
+          ),
+        );
+      else if (business && view) {
         const table = view.form.config.tables[Number(business[1]) - 1];
         warn(
           table.title +
@@ -157,7 +189,13 @@ export function EntryPanel({ target }: { target: Target }) {
       type="button"
       className={btn}
       key={name}
-      disabled={!!view?.locked && name !== 'UNLOCK'}
+      disabled={
+        (!!view?.locked && name !== 'UNLOCK') ||
+        (!!view?.form.config.workflowKey &&
+          ((!execute && ['SUBMIT', 'WITHDRAW', 'APPROVE', 'REJECT'].includes(name)) ||
+            (name === 'APPROVE' && !taskId) ||
+            (name === 'REJECT' && !comment.trim())))
+      }
       onClick={() => send(name, ['LOCK', 'UNLOCK'].includes(name) ? undefined : item?.id)}
     >
       {labels[name]}
@@ -214,6 +252,40 @@ export function EntryPanel({ target }: { target: Target }) {
           </>
         )}
       </div>
+      {view?.form.config.workflowKey && (
+        <div className="space-y-2 rounded-md bg-slate-50 p-2">
+          <strong>{t('流程审批', 'Workflow approval')}</strong>
+          {!execute && (
+            <p>{t('提交和审批需要流程执行权限。', 'Workflow execution permission required.')}</p>
+          )}
+          {view.reviewComment && (
+            <p>
+              {t('上次审批意见', 'Last review')} · {view.reviewComment}
+            </p>
+          )}
+          {!own && view.review && execute && item?.state === 'PENDING' && (
+            <>
+              <p>
+                {taskId
+                  ? t('待你审批', 'Assigned to you')
+                  : t(
+                      '没有匹配的待办。仅已结束的流程可以退回修订。',
+                      'No matching task. Only finished workflows can be returned for revision.',
+                    )}
+              </p>
+              <label>
+                {t('审批意见（驳回必填）', 'Review comment (required to reject)')}
+                <textarea
+                  className={input}
+                  value={comment}
+                  maxLength={500}
+                  onChange={(e) => reasonText(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+        </div>
+      )}
       {error && (
         <p className="text-red-700" role="alert">
           {error}

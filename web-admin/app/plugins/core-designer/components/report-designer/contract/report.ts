@@ -1146,6 +1146,7 @@ export type EntryTable = {
 
 export type EntryForm = {
   review: boolean;
+  workflowKey?: string;
   tables: Array<EntryTable>;
 };
 

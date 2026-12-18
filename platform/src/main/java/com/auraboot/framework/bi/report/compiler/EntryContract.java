@@ -28,6 +28,10 @@ final class EntryContract {
             Map<String, JsonNode> sources,
             Map<String, Map<String, JsonNode>> fields,
             Set<String> cells) {
+        require(
+                !form.has("workflowKey") || form.path("review").asBoolean(),
+                "ENTRY_WORKFLOW_REVIEW",
+                "/fill/workflowKey");
         var seen = new HashSet<String>();
         var anchors = new HashSet<String>();
         int i = 0;

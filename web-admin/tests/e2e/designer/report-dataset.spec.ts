@@ -6144,6 +6144,177 @@ test('AI01 match sheet headers, reject unknown fields, confirm a trial and trace
 });
 
 if (process.env.REPORT_BLUEPRINT_TEST === '1') {
+  test('FE06 bind an assigned workflow, return, resubmit and post only after approval', async ({
+    page,
+    browser,
+    request,
+  }) => {
+    test.setTimeout(120000);
+    const reviewer = await actor(
+      page,
+      browser,
+      [
+        'model.e2et_order.read',
+        'e2et.order.read',
+        'e2et.order.manage',
+        'model.e2et_order.create',
+        'report.fill.review',
+        'bpm.process.execute',
+      ],
+      'all',
+      false,
+    );
+    try {
+      const code = id(),
+        processKey = code + '_review',
+        processName = 'Budget ' + code,
+        root = '/api/bpm/process-definitions';
+      const bpmnContent =
+        '<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:smart="http://smartengine.org/schema/process" targetNamespace="http://auraboot.com/bpm" id="def_' +
+        code +
+        '"><process id="' +
+        processKey +
+        '" name="Report review" isExecutable="true"><startEvent id="start"/><userTask id="approval" name="Review report draft" smart:assigneeType="user" smart:assigneeId="' +
+        reviewer.userPid +
+        '"/><endEvent id="end"/><sequenceFlow id="submit" sourceRef="start" targetRef="approval"/><sequenceFlow id="confirm" sourceRef="approval" targetRef="end"/></process></definitions>';
+
+      const process = await post(request, root, { processKey, processName, bpmnContent });
+      await post(request, root + '/' + process.pid + '/deploy', {});
+      const { pid } = await save(request, code, orderEntry(code, true));
+      await page.goto('/report-designer/' + pid);
+      const form = page.getByTestId('entry-designer');
+      await form.locator('summary').click({ timeout: 25000 });
+      await form.getByRole('button', { name: /加载已部署流程|Load deployed workflows/ }).click();
+      await form.getByLabel(/审批流程|Approval workflow/).selectOption({ label: processName });
+      await command(page, /重新编译|Recompile/).click();
+      await expect(page.getByTestId('report-plan')).toBeVisible();
+      await command(page, /保存报表|Save report/).click();
+      await expect
+        .poll(
+          async () =>
+            (await (await request.get('/api/report-definitions/' + pid)).json()).data.version,
+        )
+        .toBe(2);
+      await post(request, '/api/report-publications/' + pid, {
+        action: 'PUBLISH',
+        revision: 2,
+        expected: 0,
+        role: '*',
+      });
+      const send = (action: string, expected: number, entry?: string) => ({
+        pid,
+        revision: 2,
+        generation: 1,
+        period: '2026-10',
+        action,
+        expected,
+        id: entry,
+        requestId: randomUUID(),
+        rows: {
+          main: [
+            {
+              key: 'east',
+              values: { e2et_order_remark: '华东', e2et_order_amount: 120 + expected },
+            },
+          ],
+        },
+      });
+      const first = send('SUBMIT', 0);
+      const submission = await post(request, entryApi, first),
+        key = submission.current.id;
+      expect(submission.workflowInstance).toBeTruthy();
+      expect((await post(request, entryApi, first)).workflowInstance).toBe(
+        submission.workflowInstance,
+      );
+      const client = reviewer.page.request;
+      const todo = async (instance: string) => {
+        const tasks = (await (await client.get('/api/bpm/tasks/todo')).json()).data;
+        const task = tasks.find(
+          (x: { processInstanceId: string }) => x.processInstanceId === instance,
+        );
+        expect(task?.taskId).toBeTruthy();
+        return task.taskId as string;
+      };
+      const original = await todo(submission.workflowInstance);
+      const unrelated = await actor(
+        page,
+        browser,
+        [
+          'model.e2et_order.read',
+          'e2et.order.read',
+          'e2et.order.manage',
+          'model.e2et_order.create',
+          'report.fill.review',
+          'bpm.process.execute',
+        ],
+        'all',
+        false,
+      );
+      try {
+        const forged = await unrelated.page.request.post(entryApi, {
+          data: { ...send('APPROVE', 1, key), taskId: original },
+        });
+        expect([403, 409]).toContain(forged.status());
+        expect(await todo(submission.workflowInstance)).toBe(original);
+      } finally {
+        await unrelated.context.close();
+      }
+      expect((await client.post(entryApi, { data: send('APPROVE', 1, key) })).status()).toBe(403);
+      const entry = reviewer.page.getByTestId('report-entry');
+      const open = async () => {
+        await reviewer.page.goto('/reports/view/' + pid);
+        await entry.getByLabel(/填报期间|Entry period/).fill('2026-10', { timeout: 20000 });
+        await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+        await entry
+          .locator('nav button')
+          .filter({ hasText: /待复核|Pending/ })
+          .click();
+        await expect(entry).toContainText(/待你审批|Assigned to you/);
+      };
+      await open();
+      const reject = entry.getByRole('button', { name: /^驳回$|^Reject$/ });
+      await expect(reject).toBeDisabled();
+      await entry.getByLabel(/审批意见|Review comment/).fill('请更正预算');
+      await reject.click();
+      await expect(entry.getByRole('status')).toContainText(/已驳回|Rejected/);
+      expect((await post(request, entryApi, send('OPEN', 2, key))).reviewComment).toBe(
+        '请更正预算',
+      );
+      expect((await request.post(entryApi, { data: send('POST', 2, key) })).ok()).toBeFalsy();
+      const second = await post(request, entryApi, send('SUBMIT', 2, key));
+      expect(second.workflowInstance).not.toBe(submission.workflowInstance);
+      const stale = await client.post(entryApi, {
+        data: { ...send('APPROVE', 3, key), taskId: original },
+      });
+      expect([403, 409]).toContain(stale.status());
+      expect((await post(request, entryApi, send('WITHDRAW', 3, key))).current.state).toBe('DRAFT');
+      const third = await post(request, entryApi, send('SUBMIT', 4, key));
+      expect(third.workflowInstance).not.toBe(second.workflowInstance);
+      await todo(third.workflowInstance);
+      await open();
+      await entry.screenshot({ path: test.info().outputPath('entry-workflow.png') });
+      await entry.getByRole('button', { name: /复核通过|Approve/ }).click();
+      await expect(entry.getByRole('status')).toContainText(/待入账|Approved/);
+      const result = await post(request, entryApi, send('POST', 6, key));
+      expect(result.current.state).toBe('POSTED');
+      expect(result.history.map((h: { action: string }) => h.action)).toEqual([
+        'POST',
+        'APPROVE',
+        'SUBMIT',
+        'WITHDRAW',
+        'SUBMIT',
+        'REJECT',
+        'SUBMIT',
+      ]);
+      expect(
+        (await post(request, preview(pid), {})).instances.map((x: { value: string }) => x.value),
+      ).toEqual(['华东']);
+      await post(request, root + '/' + process.pid + '/undeploy', {});
+      expect((await request.delete(root + '/' + process.pid)).ok()).toBeTruthy();
+    } finally {
+      await reviewer.context.close();
+    }
+  });
   test('AP01 model, process, approval and report draft lifecycle on a BPM-enabled host', async ({
     page,
     request,
