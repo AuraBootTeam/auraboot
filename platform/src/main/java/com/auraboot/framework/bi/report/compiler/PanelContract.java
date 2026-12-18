@@ -37,6 +37,40 @@ final class PanelContract {
             var columns = datasets.get(str(spec, "dataset"));
             require(columns != null, "CHART_DATASET", ptr);
             require(!str(spec, "title").isBlank(), "CHART_TITLE", ptr);
+            var axes = spec.path("channels");
+            var expected =
+                    switch (str(spec, "mark")) {
+                        case "scatter" -> Set.of("x");
+                        case "bubble" -> Set.of("x", "size");
+                        case "track" -> Set.of("x", "y", "order");
+                        case "flow" -> Set.of("x", "y", "toX", "toY");
+                        case "region" ->
+                                spec.path("regions").isEmpty()
+                                        ? Set.of("x", "y")
+                                        : Set.<String>of();
+                        default -> Set.<String>of();
+                    };
+            require(axes.size() == expected.size(), "CHART_CHANNELS", ptr);
+            for (String name : expected) {
+                var column = columns.get(axes.path(name).asText());
+                require(
+                        column != null
+                                && Set.of("decimal", "integer").contains(str(column, "type")),
+                        "CHART_CHANNEL",
+                        ptr + "/channels/" + name);
+            }
+            int points = 0;
+            for (var polygon : spec.path("regions")) {
+                require("region".equals(str(spec, "mark")), "CHART_MAP", ptr);
+                for (var ring : polygon.path("rings")) {
+                    require(ring.get(0).equals(ring.get(ring.size() - 1)), "CHART_RING", ptr);
+                    for (var pair : ring)
+                        require(
+                                ++points <= 30000 && Math.abs(pair.path(1).asDouble()) <= 90,
+                                "CHART_GEO",
+                                ptr);
+                }
+            }
             for (var level : spec.path("levels"))
                 require(columns.containsKey(level.asText()), "CHART_LEVEL", ptr);
             if (!"count".equals(str(spec, "aggregate"))) {

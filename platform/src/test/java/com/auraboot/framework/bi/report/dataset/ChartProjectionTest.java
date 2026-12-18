@@ -12,6 +12,22 @@ import java.util.*;
 class ChartProjectionTest {
     private final ObjectMapper json = new ObjectMapper();
 
+    @Test
+    void auxiliaryChannelsPreserveMissingSamplesAndRouteOrder() {
+        var spec = json.createObjectNode().put("aggregate", "sum").put("field", "amount");
+        spec.putArray("levels").add("city");
+        spec.putObject("channels").put("x", "sales").put("order", "seq");
+        var ds = json.createObjectNode();
+        ds.putArray("fields").addObject().put("id", "city").put("label", "City");
+        var chart = new ChartProjection(spec, ds);
+        chart.accept(Map.of("city", "A", "amount", 3, "sales", 10, "seq", 4));
+        chart.accept(Map.of("city", "A", "amount", 4, "seq", 2));
+        var leaf = chart.result().leaves().getFirst();
+        assertEquals(new ChartProjection.Stat("10", 1), leaf.channels().get("x"));
+        assertEquals(new ChartProjection.Stat("2", 2), leaf.channels().get("order"));
+        assertEquals("7", leaf.value());
+    }
+
     private ChartProjection projection(String op) {
         var spec = json.createObjectNode().put("aggregate", op).put("field", "amount");
         spec.putArray("levels").add("region").add("team");

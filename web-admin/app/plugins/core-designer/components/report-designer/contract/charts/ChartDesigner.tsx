@@ -3,6 +3,16 @@ import type { NativeChart, ReportDocument, Dataset } from '../report';
 import { uid } from '../grid/commands';
 import { buttonClass, inputClass as input, useLabel } from '../grid/GridSetup';
 import {
+  ChartScatter,
+  Radar,
+  Gauge,
+  ChartNoAxesColumn,
+  MapPin,
+  Route,
+  ArrowUpRight,
+  Grid3X3,
+  Funnel,
+  Circle,
   ChartColumn,
   ChartBar,
   ChartArea,
@@ -16,6 +26,7 @@ import {
   ChevronUp,
   ChevronDown,
 } from 'lucide-react';
+import { Channels, axes } from './Channels';
 import { Plot } from './Plot';
 type Patch = Pick<ReportDocument, 'charts' | 'chartRefreshSeconds'>;
 const numeric = (ds: Dataset) => ds.fields.filter((f) => ['decimal', 'integer'].includes(f.type));
@@ -53,6 +64,16 @@ export function ChartDesigner({
     ['area', t('面积图', 'Area'), ChartArea],
     ['pie', t('饼图', 'Pie'), ChartPie],
     ['donut', t('环形图', 'Donut'), Donut],
+    ['scatter', t('散点图', 'Scatter'), ChartScatter],
+    ['bubble', t('气泡图', 'Bubble'), Circle],
+    ['radar', t('雷达图', 'Radar'), Radar],
+    ['funnel', t('漏斗图', 'Funnel'), Funnel],
+    ['waterfall', t('瀑布图', 'Waterfall'), ChartNoAxesColumn],
+    ['heatmap', t('热力图', 'Heat map'), Grid3X3],
+    ['gauge', t('仪表图', 'Gauge'), Gauge],
+    ['region', t('区域地图', 'Regions'), MapPin],
+    ['track', t('轨迹图', 'Route'), Route],
+    ['flow', t('流向图', 'Flow'), ArrowUpRight],
   ] as const;
   const update = (patch: Partial<NativeChart>) =>
     apply({ charts: charts.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
@@ -174,7 +195,7 @@ export function ChartDesigner({
                       'grid justify-items-center gap-1 rounded-lg border p-2 text-xs ' +
                       (chart.mark === k ? 'border-blue-500 bg-blue-50 text-blue-700' : '')
                     }
-                    onClick={() => update({ mark: k })}
+                    onClick={() => update(axes(k, ds))}
                   >
                     <Icon size={20} />
                     {name}
@@ -209,7 +230,7 @@ export function ChartDesigner({
                     value={chart.dataset}
                     onChange={(e) => {
                       const next = options.find((d) => d.id === e.target.value)!;
-                      update({ dataset: next.id, ...defaults(next) });
+                      update({ dataset: next.id, ...defaults(next), ...axes(chart.mark, next) });
                     }}
                   >
                     {options.map((d) => (
@@ -228,6 +249,7 @@ export function ChartDesigner({
                   />
                 </label>
               </div>
+              {ds && <Channels chart={chart} ds={ds} update={update} />}
               {ds && (
                 <>
                   <div className={group}>
@@ -350,6 +372,15 @@ export function ChartDesigner({
                 <Plot
                   labels={['A', 'B', 'C', 'D', 'E']}
                   shape={chart.mark}
+                  goal={chart.goal}
+                  axes={[0, 1, 2, 3, 4].map((i) => ({
+                    x: i * 7,
+                    y: (i % 2) * 8,
+                    size: 1 + i,
+                    order: i,
+                    toX: 15,
+                    toY: 12,
+                  }))}
                   series={[
                     {
                       color: chart.color,

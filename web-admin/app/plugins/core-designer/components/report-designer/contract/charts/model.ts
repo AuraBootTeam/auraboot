@@ -2,7 +2,12 @@ import Decimal from 'decimal.js';
 import type { NativeChart } from '../report';
 
 export type Key = string | null;
-export type Leaf = { path: Key[]; count: number; value: string | null };
+export type Leaf = {
+  path: Key[];
+  count: number;
+  value: string | null;
+  channels?: Record<string, { total: string; count: number }>;
+};
 export type Chart = { spec: NativeChart; labels: string[]; leaves: Leaf[] };
 export type Board = { charts: Chart[]; refreshSeconds: number };
 export type Selection = { source: string; group: string; keys: Key[]; prefix: Key[] };
@@ -41,6 +46,7 @@ export function matches(path: Key[], selection: Selection) {
 // Recombine sufficient statistics, never average averages.
 export function project(chart: Chart, path: Key[], selection?: Selection) {
   const rows = new Map<Key, { count: number; value: Decimal | null }>();
+  const stats = new Map<Key, Map<string, { total: Decimal; count: number }>>();
   const op = chart.spec.aggregate;
   for (const leaf of chart.leaves) {
     if (!starts(leaf.path, path) || path.length >= leaf.path.length) continue;
@@ -53,6 +59,17 @@ export function project(chart: Chart, path: Key[], selection?: Selection) {
       continue;
     const key = leaf.path[path.length],
       row = rows.get(key) ?? { count: 0, value: null };
+    for (const [axis, s] of Object.entries(leaf.channels ?? {})) {
+      const current = stats.get(key) ?? new Map<string, { total: Decimal; count: number }>();
+      const prev = current.get(axis);
+      const total = prev
+        ? axis === 'order'
+          ? Decimal.min(prev.total, s.total)
+          : prev.total.add(s.total)
+        : new Decimal(s.total);
+      current.set(axis, { total, count: (prev?.count ?? 0) + s.count });
+      stats.set(key, current);
+    }
     row.count += leaf.count;
     if (leaf.value != null) {
       const v = new D(leaf.value);
@@ -69,6 +86,14 @@ export function project(chart: Chart, path: Key[], selection?: Selection) {
   }
   return [...rows].map(([key, r]) => ({
     key,
+    axes: stats.has(key)
+      ? (Object.fromEntries(
+          [...stats.get(key)!].map(([k, a]) => [
+            k,
+            (k === 'order' || k === 'size' ? a.total : a.total.div(a.count)).toNumber(),
+          ]),
+        ) as Record<string, number>)
+      : undefined,
     value:
       op === 'count'
         ? String(r.count)

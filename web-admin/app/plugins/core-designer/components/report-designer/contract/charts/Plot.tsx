@@ -18,7 +18,12 @@ const palette = [
 const short = (v: string, n = 10) => (v.length > n ? v.slice(0, n - 1) + '…' : v);
 const format = (v: number) =>
   new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 2 }).format(v);
+import { advanced, advancedPlot } from './Advanced';
+import type { NativeChart } from '../report';
 type Props = {
+  axes?: (Record<string, number> | undefined)[];
+  goal?: number;
+  regions?: NativeChart['regions'];
   labels: string[];
   shape: string;
   series: Series[];
@@ -30,6 +35,9 @@ type Props = {
 export function Plot({
   labels,
   shape,
+  axes,
+  goal,
+  regions,
   series,
   selected = [],
   onPick,
@@ -321,6 +329,7 @@ export function Plot({
   return (
     <svg
       data-testid="native-plot"
+      data-shape={shape}
       viewBox={'0 0 ' + width + ' ' + height}
       className="block h-full w-full touch-none text-slate-700 select-none"
       fill="currentColor"
@@ -354,7 +363,20 @@ export function Plot({
         setHover(undefined);
       }}
     >
-      {polar ? sectors(series[0]) : cartesian()}
+      {advanced.includes(shape)
+        ? advancedPlot(
+            shape,
+            series[0],
+            labels,
+            mark,
+            axes,
+            goal,
+            regions,
+            t('缺失或无效', 'Missing or invalid'),
+          )
+        : polar
+          ? sectors(series[0])
+          : cartesian()}
       {brush && (
         <rect
           x={brush.x}

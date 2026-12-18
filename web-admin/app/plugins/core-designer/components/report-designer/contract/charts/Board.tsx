@@ -95,7 +95,13 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
   const owner = selection?.source === spec.id;
   const path = owner ? prefix : selection ? selection.prefix.slice(0, spec.levels.length - 1) : [];
   const rows = project(chart, path, selection);
-  const size = spec.mark === 'donut' || spec.mark === 'pie' ? 9 : 16;
+  if (spec.mark === 'track')
+    rows.sort((a, b) => (a.axes?.order ?? Infinity) - (b.axes?.order ?? Infinity));
+  const size = ['region', 'track', 'flow'].includes(spec.mark)
+    ? 250
+    : spec.mark === 'donut' || spec.mark === 'pie'
+      ? 9
+      : 16;
   const offset = Math.min(page, Math.max(0, Math.ceil(rows.length / size) - 1)) * size;
   const slice = rows.slice(offset, offset + size);
   const deeper = path.length + 1 < spec.levels.length;
@@ -136,6 +142,31 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
     >
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="mr-auto font-semibold text-slate-900">{spec.title}</h4>
+        <button
+          className={button}
+          aria-label={t('导出图形 SVG', 'Export SVG')}
+          disabled={!slice.length}
+          onClick={(e) => {
+            const svg = e.currentTarget
+              .closest('article')
+              ?.querySelector('svg[data-testid="native-plot"]')
+              ?.cloneNode(true) as SVGElement | undefined;
+            if (!svg) return;
+            svg.setAttribute('width', '1200');
+            svg.setAttribute('height', '572');
+            svg.setAttribute('color', '#334155');
+            const url = URL.createObjectURL(
+              new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }),
+            );
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = spec.id + '.svg';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+          }}
+        >
+          SVG ↓
+        </button>
         {deeper && (
           <button
             className={
@@ -193,6 +224,9 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
           ]}
           legend={false}
           shape={spec.mark}
+          axes={slice.map((r) => r.axes)}
+          goal={spec.goal}
+          regions={spec.regions}
           selected={slice.flatMap((r, i) => (active.includes(r.key) ? [i] : []))}
           onPick={(i) => action([i], false)}
           onBrush={(indices) => action(indices, true)}

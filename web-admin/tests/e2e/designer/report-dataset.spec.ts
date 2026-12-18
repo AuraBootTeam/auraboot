@@ -4062,7 +4062,9 @@ test('NC03 chart refresh rechecks reader scope, ownership, revocation and public
       expect(data.charts[0].leaves).toEqual(data.charts[1].leaves);
       return data.charts[0].leaves;
     };
-    expect(await read()).toEqual([{ path: ['East', 'Stores'], count: 1, value: '125' }]);
+    expect(await read()).toEqual([
+      { path: ['East', 'Stores'], count: 1, value: '125', channels: {} },
+    ]);
     expect((await request.get(run + '/charts')).status()).toBe(404);
     await add(self, 'Direct', 35);
     expect(await read()).toHaveLength(2);
@@ -5062,4 +5064,167 @@ test('RV01 request review in designer, require second manager, stamp approved ex
   } finally {
     await peer.context.close();
   }
+});
+
+test('AC01 configure and reopen advanced charts, exercise linked marks, geographic drill and SVG export', async ({
+  request,
+  page,
+}) => {
+  const doc = load('charts.block'),
+    code = id(),
+    x = 'e2et_order_amount';
+  for (const [region, amount] of [
+    ['East', 40],
+    ['West', 10],
+    ['North', 65],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: 'Zone' + region,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  doc.datasets[0].filters[0].value.value = code;
+  doc.panel.rules = [];
+  const marks = [
+    'scatter',
+    'bubble',
+    'radar',
+    'funnel',
+    'waterfall',
+    'heatmap',
+    'gauge',
+    'region',
+    'track',
+    'flow',
+    'region',
+  ];
+  const map = ['East', 'West', 'North'].map((key, i) => ({
+    key,
+    rings: [
+      [
+        [i, 0],
+        [i + 1, 0],
+        [i + 1, 1],
+        [i, 1],
+        [i, 0],
+      ],
+    ],
+  }));
+  const axes = [
+    { x },
+    { x, size: x },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { x, y: x, order: x },
+    { x, y: x, toX: x, toY: x },
+    { x, y: x },
+  ];
+  doc.charts = marks.map((mark, i) => ({
+    ...doc.charts[0],
+    id: 'advanced' + i,
+    title: 'Chart ' + i,
+    mark,
+    channels: axes[i],
+    regions: i === 7 ? map : undefined,
+    goal: i === 6 ? 120 : undefined,
+  }));
+  const { pid } = await save(request, code, doc);
+  await page.goto('/report-designer/' + pid);
+  const setup = page.getByTestId('chart-designer');
+  await setup.locator('summary').first().click({ timeout: 30000 });
+  const types = [
+    /散点图|Scatter/,
+    /气泡图|Bubble/,
+    /雷达图|Radar/,
+    /漏斗图|Funnel/,
+    /瀑布图|Waterfall/,
+    /热力图|Heat map/,
+    /仪表图|Gauge/,
+    /区域地图|Regions/,
+    /轨迹图|Route/,
+    /流向图|Flow/,
+  ];
+  for (const [index, name] of types.entries()) {
+    await setup.getByRole('button', { name }).click();
+    await expect(setup.getByTestId('native-plot')).toHaveAttribute('data-shape', marks[index]);
+  }
+  await setup.getByRole('button', { name: types[7] }).click();
+  await setup.locator('input[type=file]').setInputFiles({
+    name: 'regions.geojson',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        type: 'FeatureCollection',
+        features: map.map((m) => ({
+          type: 'Feature',
+          properties: { name: m.key },
+          geometry: { type: 'Polygon', coordinates: m.rings },
+        })),
+      }),
+    ),
+  });
+  await expect(setup.getByText(/移除边界|Remove boundaries/)).toBeVisible();
+  await setup.getByRole('button', { name: types[0] }).click();
+  await page.getByRole('button', { name: /重新编译|Recompile/ }).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await page.getByRole('button', { name: /保存报表|Save report/ }).click();
+  await expect
+    .poll(
+      async () => (await (await request.get('/api/report-definitions/' + pid)).json()).data.version,
+    )
+    .toBe(2);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    expected: 0,
+    revision: 2,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  await sealBlock(page);
+  const board = page.getByTestId('native-board'),
+    charts = board.getByTestId('native-chart');
+  await expect(charts).toHaveCount(marks.length, { timeout: 20000 });
+  for (const [i, name] of marks.entries()) {
+    const tile = charts.nth(i),
+      svg = tile.getByTestId('native-plot');
+    await expect(svg).toHaveAttribute('data-shape', name);
+    await expect(tile.locator('[data-mark]')).toHaveCount(3);
+    await tile.scrollIntoViewIfNeeded();
+    await tile.screenshot({ path: test.info().outputPath('plot-' + i + '.png') });
+    const file = page.waitForEvent('download');
+    await tile.getByRole('button', { name: /导出图形 SVG|Export SVG/ }).click();
+    const bytes = readFileSync(await (await file).path(), 'utf8');
+    expect(bytes).toContain('data-shape="' + name + '"');
+    expect(bytes).not.toMatch(/NaN|Infinity/);
+    const shape =
+      ['scatter', 'bubble', 'radar', 'track', 'flow'].includes(name) || i === 10
+        ? 'circle'
+        : name === 'gauge'
+          ? 'text'
+          : name === 'region'
+            ? 'path'
+            : name === 'funnel'
+              ? 'polygon'
+              : 'rect';
+    await tile.locator('[data-mark]').first().locator(shape).first().click();
+    const linked = charts.nth(i === 0 ? 1 : 0).locator('[data-mark]');
+    await expect(linked).toHaveCount(1);
+    await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+    await expect(linked).toHaveCount(3);
+  }
+  const route = charts.nth(8);
+  await expect(route.locator('[data-mark]').first()).toContainText('West');
+  const area = charts.nth(7);
+  await area.getByRole('button', { name: /下钻|Drill down/ }).click();
+  await area.locator('[data-mark]').first().click();
+  await expect(charts.first().locator('[data-mark]')).toHaveCount(1);
 });

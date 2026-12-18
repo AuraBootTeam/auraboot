@@ -9,7 +9,13 @@ import java.util.*;
 
 /** Only declared dimensional tuples and sufficient statistics leave the request. */
 public final class ChartProjection {
-    public record Leaf(List<String> path, long count, String value) {}
+    public record Stat(String total, long count) {}
+
+    public record Leaf(List<String> path, long count, String value, Map<String, Stat> channels) {
+        public Leaf(List<String> path, long count, String value) {
+            this(path, count, value, Map.of());
+        }
+    }
 
     public record Chart(JsonNode spec, List<String> labels, List<Leaf> leaves) {}
 
@@ -18,6 +24,20 @@ public final class ChartProjection {
     private static final class Bucket {
         long count;
         BigDecimal value;
+        final Map<String, Stat> stats = new TreeMap<>();
+
+        void add(String name, Object raw) {
+            if (raw == null) return;
+            BigDecimal number = new BigDecimal(raw.toString());
+            Stat prev = stats.get(name);
+            BigDecimal total =
+                    prev == null
+                            ? number
+                            : name.equals("order")
+                                    ? number.min(new BigDecimal(prev.total()))
+                                    : number.add(new BigDecimal(prev.total()));
+            stats.put(name, new Stat(total.toPlainString(), prev == null ? 1 : prev.count() + 1));
+        }
 
         void accept(BigDecimal x, String op) {
             if (x == null) return;
@@ -76,6 +96,9 @@ public final class ChartProjection {
                             return new Bucket();
                         });
         check(data.size() <= DatasetReader.GROUP_CAP, "CHART_GROUP_LIMIT");
+        spec.path("channels")
+                .fields()
+                .forEachRemaining(e -> b.add(e.getKey(), row.get(e.getValue().asText())));
         var v = row.get(field);
         b.accept(
                 "count".equals(op)
@@ -92,7 +115,8 @@ public final class ChartProjection {
                                 new Leaf(
                                         k,
                                         v.count,
-                                        v.value == null ? null : v.value.toPlainString())));
+                                        v.value == null ? null : v.value.toPlainString(),
+                                        Map.copyOf(v.stats))));
         return new Chart(spec, labels, leaves);
     }
 }

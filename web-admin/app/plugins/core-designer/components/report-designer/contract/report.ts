@@ -1043,9 +1043,38 @@ export type NativeChart = {
   levels: Array<SymbolId>;
   aggregate: 'count' | 'sum' | 'avg' | 'min' | 'max';
   field?: SymbolId;
-  mark: 'bar' | 'line' | 'area' | 'horizontalBar' | 'pie' | 'donut';
+  mark:
+    | 'bar'
+    | 'line'
+    | 'area'
+    | 'horizontalBar'
+    | 'pie'
+    | 'donut'
+    | 'scatter'
+    | 'bubble'
+    | 'radar'
+    | 'funnel'
+    | 'waterfall'
+    | 'heatmap'
+    | 'gauge'
+    | 'region'
+    | 'track'
+    | 'flow';
   color: Color;
   group: SymbolId;
+  channels?: {
+    x?: SymbolId;
+    y?: SymbolId;
+    size?: SymbolId;
+    order?: SymbolId;
+    toX?: SymbolId;
+    toY?: SymbolId;
+  };
+  goal?: number;
+  regions?: Array<{
+    key: string;
+    rings: Array<Array<Array<number>>>;
+  }>;
 };
 
 export type GridSeries = {
