@@ -369,8 +369,13 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
     public View cancel(UUID id, int fence) {
         var v = status(id);
         if ("CANCELLED".equals(v.state())) return v;
+        cancelActive(v.runId(), id, fence, null);
+        return status(id);
+    }
+
+    void cancelActive(UUID runId, UUID id, int fence, String expected) {
         // Lock in the same order as sealing and revocation.
-        if (v.runId().equals(id))
+        if (runId.equals(id))
             db.queryForList(
                     "select id from ab_report_run where tenant_id=? and id=? for update",
                     actor().tenantId(),
@@ -381,14 +386,16 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                                 """
 update ab_report_job set state='CANCELLED',stage='CANCELLED',finished_at=now(),lease_until=null
 where tenant_id=? and id=? and fence=? and state in ('QUEUED','RUNNING','WAIT_RETRY')
+and state=coalesce(?::text,state)
 """,
                                 t,
                                 id,
-                                fence)
+                                fence,
+                                expected)
                         == 1,
                 409,
                 "JOB_CHANGED");
-        if (v.runId().equals(id))
+        if (runId.equals(id))
             db.update(
                     "update ab_report_run set checkpoint=null,digest=null,pages=null,sealed_at=null"
                             + " where tenant_id=? and id=?",
@@ -399,7 +406,6 @@ where tenant_id=? and id=? and fence=? and state in ('QUEUED','RUNNING','WAIT_RE
                         + " and job_id=? and ended_at is null",
                 t,
                 id);
-        return status(id);
     }
 
     @Transactional

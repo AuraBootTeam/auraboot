@@ -265,6 +265,8 @@ export function RuntimeBlock({ block, runtimeServices, pageContext, blockPath }:
       return <RuntimeDescriptionPreview block={block} />;
     case 'record-comments':
       return <RuntimeRecordCommentsPreview block={block} />;
+    case 'report-embed':
+      return <ReportPreview block={block} />;
     case 'embedded-list':
       return <RuntimeEmbeddedListPreview block={block} />;
     // E2 batch — non-family display / chart / graph / layout / form / list blocks.
@@ -629,6 +631,17 @@ function RuntimeSection({ block, runtimeServices, pageContext, blockPath }: Runt
         ))}
       </div>
     </FormSection>
+  );
+}
+
+function ReportPreview({ block }: Pick<RuntimeBlockProps, 'block'>) {
+  const zh = React.useContext(RuntimeLocaleContext).startsWith('zh');
+  const title = block.props?.reportTitle;
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm" data-testid="report-embed-preview">
+      <strong>{typeof title === 'string' ? title : zh ? '选择已发布报表' : 'Choose a published report'}</strong>
+      <p>{zh ? '已映射参数' : 'Mapped inputs'} · {Object.keys(block.props?.bindings ?? {}).length}</p>
+    </div>
   );
 }
 

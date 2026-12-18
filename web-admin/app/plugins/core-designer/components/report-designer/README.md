@@ -289,3 +289,158 @@ instance again, preserves the server's rows and targets, and requires a new
 approval before posting. An unknown process state blocks recovery.
 Annual assignments also require the original active employee and department
 path, including all ancestor IDs, to match the current organization.
+
+Annual dispatch, reminders and sealing check the complete roster in one
+recursive query after resolving the dispatch inputs. The query pairs each
+member with the original employee and compares the active department IDs
+from root to leaf. A changed parent blocks the whole operation even if its
+name is unchanged. No reminder count or period version advances on failure.
+Unaffected submitters retain access to their own entries. A sealed snapshot
+continues to show the values and hierarchy recorded at sealing.
+
+### Entry access after permission changes
+
+Each command checks editable and visible fields, column policies, and effective
+list, detail and export masks before reading the entry or replaying a request.
+The entire form is unavailable if a bound field is protected. This prevents
+partial forms from overwriting a protected field with a default or a blank.
+On a 401 or 403 response the editor drops the displayed form, local edits,
+workflow comment and selected rows. Reopening reloads the last saved revision.
+
+For posted or reopened entries, the server resolves the stored target records
+through the current actor's model read service. It reuses decisions only inside
+the current request. A reviewer needs access to every contributing record for
+a live total or current seal. Seals retain model and public record references
+inside their encrypted snapshots. An inaccessible historical seal is omitted
+from comparisons, including its totals and deltas. Drafts without targets use
+the entry ownership and review rules until the first model write.
+
+FE10 changes the test order model's mask policy. Run it serially with other
+order scenarios in an isolated report database using REPORT_SNAPSHOT_TEST=1.
+
+### Entry tasks in the portal
+
+Open **My report tasks** in the report library. **My entries** includes your
+saved entries and current annual assignments before their first save.
+**Pending reviews** lists pending entries submitted by other people. It is a
+review queue. Workflow decisions still require the matching BPM task and
+execution permission. Search by report title, then select a title to open
+the period and entry. Reopening an old link after republication shows an
+expired link message.
+
+GET `/api/report-portal/entries` accepts `kind=mine` or `kind=review`, an
+optional title query and an offset. The service reads at most 20 candidates
+per page and checks each through the same OPEN command as the editor.
+Access changes can leave a sparse or empty page. The next page control
+indicates additional candidates. No field values, workflow messages or
+employee names are returned. For annual work the due date and reminder count
+come from the authorized budget view. Refresh to pick up changes.
+
+### Folder audience selection
+
+Under **Folders and readership**, choose a folder and select **Role**,
+**Department** or **User**. Search the live directory and select up to
+20 subjects of one type. A member may match any selection at that level
+but must still match the publication audience and each restricted ancestor.
+Choose **Inherit audience** to remove the additional audience filter.
+Clearing the selection alone cannot grant access.
+
+Departments show their full paths. A department grant covers the current
+department, without automatically including descendant departments.
+User grants reference the public user identity, distinct from membership
+identity. The member search also accepts an exact public user PID to resolve
+previously saved selections within the active tenant. Unresolved selections
+remain removable. The picker never silently drops them when saving a policy.
+
+### Embed a published report in a record page
+
+Add a block to the detail page (including a tab) or the form page. For example,
+a report with two text parameters declared as route inputs can use this block.
+
+```json
+{
+  "id": "relatedSales",
+  "blockType": "report-embed",
+  "props": {
+    "reportPid": "REPLACE_WITH_REPORT_PID",
+    "bindings": { "orderKey": "$pid", "region": "sales_region" }
+  }
+}
+```
+
+Bindings map report parameter IDs to exact record field names. Use an empty
+object for no arguments. The reserved value `$pid` reads the page record ID
+and requires a saved record. A form uses the current field values without
+saving. Scalar bindings forward nonblank strings, booleans and finite numbers as
+text. Missing values suspend the reader. The published route contract checks
+names, types and required inputs. Use normal block visibility and permission
+rules in addition to publication and data permissions. A filter is never a
+permission grant.
+
+Changing the record, mapped values or signed-in identity discards the previous
+reader. Focus, visibility and periodic session checks remove a withdrawn
+publication. The Retry button requests fresh authorization. Form reports render
+after the edit form so reader actions cannot submit that form. EM02 covers
+detail navigation, live edits, clearing and withdrawal on the test order pages.
+
+### Author record bindings in Studio
+
+Open an order form or detail page in Page Designer. In Blocks, drag Related
+Report onto the canvas. Search for an accessible published report, then map
+each required input to Current record ID or a model field. Choose Apply
+bindings, save and reopen the page. A new unconfigured top-level report
+prevents saving or publishing. The editor displays the report title and the
+number of bindings without running business queries.
+
+The selector loads the current publication's route inputs and display labels
+through the same access checks as the reader. Switching reports starts a new
+mapping. Applying replaces old keys in one edit. EM03 covers
+pointer drag, an incomplete save, selection, persisted readback, reload and
+execution on a real order form.
+
+### Multiple values and date ranges
+
+Studio and the unified designer support structured route bindings. A list of
+source names fills a multiple text parameter. Each source supplies a scalar or
+a flat array. The reader preserves source order and embedded commas. A range
+uses two ISO calendar dates and includes both endpoints. Select the same date
+field twice for a single day.
+
+```json
+{
+  "keys": ["e2et_order_title", "e2et_order_desc"],
+  "period": { "start": "e2et_order_date", "end": "e2et_order_date" }
+}
+```
+
+Leave an optional input entirely unbound to omit it. A partial pair, duplicate
+source selection or missing required input prevents Apply. At runtime a missing
+mapped value, invalid or reversed date, more than 100 list items, a string over
+512 characters or serialized input over 32768 characters clears the reader.
+EM04 saves and reopens the unified designer, exercises both filters against
+real orders, and checks that editing a source field changes the sealed result.
+
+### Operate the active report queue
+
+In the report library open Run and preparation monitor, then View queue.
+Report definition managers can inspect and act on jobs across members within
+the current tenant and environment. The list contains up to 32 active jobs,
+ordered by creation time. Row numbers identify rows in that snapshot only.
+The tenant capacity indicators above the list include other environments.
+
+Filter by title and state, select rows and confirm Cancel selected jobs or
+Retry now. Retry advances a transient waiting job to the ready queue. It keeps
+the original execution identity, attempt counter, deadline and authorization
+checks. A terminal failure needs a new run. Cancelling a scheduled instance
+does not change future occurrences.
+
+GET and POST use `/api/report-operations/jobs`. Send an action (`CANCEL` or
+`RETRY`) and 1–32 distinct selections with `id`, `state` and `fence` from the
+list. Invalid batches are rejected before writes. Each job commits separately
+with its audit event. Changed, absent and out-of-scope selections return
+`CHANGED` without exposing which condition applied. Review the per-job results
+and refresh after a network or storage failure. A prior item may have committed.
+
+PO08 places delayed export fixtures on a real sealed report in the isolated
+PostgreSQL test database. It exercises a concurrent cancellation, retry through
+the normal worker, PDF download, audit readback and reader denial.

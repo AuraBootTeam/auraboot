@@ -15,6 +15,10 @@ function load(block: LegacyDslBlockV2) {
 
 const helpers = [
   {
+    blockType: 'report-embed',
+    props: { reportPid: 'published', bindings: { order: '$pid', area: 'region' } },
+  },
+  {
     blockType: 'ai-fill-banner',
     props: { description: 'Authored suggestions', feedback: 'Applied',
       suggestedFields: [{ field: 'name', label: 'Name', value: 'Ready' }] },

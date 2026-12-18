@@ -29,6 +29,7 @@ export default function ReportDesignerPage() {
   return (
     <Suspense fallback={<RouteLoadingFallback />}>
       <ReportDesigner
+        tasks={params.get('workspace') === 'tasks'}
         datasets={params.get('workspace') === 'datasets'}
         onSaveComplete={openSavedReport}
       />

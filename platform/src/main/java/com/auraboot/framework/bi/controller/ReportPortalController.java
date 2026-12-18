@@ -1,5 +1,6 @@
 package com.auraboot.framework.bi.controller;
 
+import com.auraboot.framework.bi.report.runtime.EntryInbox;
 import com.auraboot.framework.bi.report.runtime.ReportPortal;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.permission.annotation.RequirePermission;
@@ -17,6 +18,7 @@ import java.util.*;
 @RequestMapping("/api/report-portal")
 public class ReportPortalController {
     private final ReportPortal portal;
+    private final EntryInbox inbox;
 
     private <T> ResponseEntity<ApiResponse<T>> result(T value) {
         return ResponseEntity.ok()
@@ -28,6 +30,15 @@ public class ReportPortalController {
     @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
     public ResponseEntity<ApiResponse<List<ReportPortal.Personal>>> personal() {
         return result(portal.personal());
+    }
+
+    @GetMapping("/entries")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<EntryInbox.Page>> entries(
+            @RequestParam String kind,
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "0") int offset) {
+        return result(inbox.list(kind, query, offset));
     }
 
     @GetMapping("/tasks")

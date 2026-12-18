@@ -89,6 +89,7 @@ const POLICIES: Record<PageSchemaV3Kind, KindPolicy> = {
     rootBlockType: 'form',
     allowedBlockTypes: new Set<string>([
       'form',
+      'report-embed',
       ...SHARED_FORM_BLOCKS,
       ...SHARED_LAYOUT_BLOCKS,
       ...SHARED_ACTION_BLOCKS,
@@ -116,6 +117,7 @@ const POLICIES: Record<PageSchemaV3Kind, KindPolicy> = {
     rootBlockType: 'detail',
     allowedBlockTypes: new Set<string>([
       'detail',
+      'report-embed',
       ...SHARED_DETAIL_BLOCKS,
       ...SHARED_LAYOUT_BLOCKS,
       ...SHARED_ACTION_BLOCKS,

@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import {
+  entryUrl,
+  readEntryLink,
   recoverDecision,
   approvalCount,
   evaluate,
@@ -138,4 +140,21 @@ it('replays a lost decision acknowledgement once and never retries a domain erro
     ).rejects.toBe(error);
     expect(calls).toHaveLength(error instanceof TypeError ? 2 : 1);
   }
+});
+
+it('routes saved entries and new annual assignments only to the requested generation', () => {
+  const entryId = '0518abf9-362c-49ba-abb4-117cc543f327';
+  const search = new URL(
+    entryUrl('one', { generation: 3, period: '2026-10', entryId }),
+    'https://example.org',
+  ).search;
+  expect(readEntryLink(search, 3)).toEqual({ period: '2026-10', id: entryId });
+  expect(readEntryLink(search, 4)).toBeNull();
+  expect(readEntryLink(search + '&entryId=' + entryId, 3)).toBeNull();
+  expect(readEntryLink(search.replace('2026-10', '2026-13'), 3)).toBeNull();
+  expect(readEntryLink('?entryPeriod=2027&entryGeneration=3', 3)).toEqual({
+    period: '2027',
+    id: undefined,
+  });
+  expect(readEntryLink('?jobs=1', 3)).toBeUndefined();
 });

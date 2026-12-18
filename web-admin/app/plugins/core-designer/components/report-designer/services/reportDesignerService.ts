@@ -45,7 +45,9 @@ export async function request<T>(url: string, options?: RequestInit): Promise<T>
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw reportError(error, `Request failed: ${response.status}`);
+    throw Object.assign(reportError(error, `Request failed: ${response.status}`), {
+      status: response.status,
+    });
   }
 
   const result: ApiResponse<T> = await response.json();

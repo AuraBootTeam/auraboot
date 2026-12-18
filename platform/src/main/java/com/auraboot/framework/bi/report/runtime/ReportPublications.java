@@ -81,7 +81,8 @@ public class ReportPublications {
                 pid);
     }
 
-    public record RouteField(String id, String kind, boolean multiple, boolean required) {}
+    public record RouteField(
+            String id, String label, String kind, boolean multiple, boolean required) {}
 
     public record Embed(String binding, List<RouteField> fields) {}
 
@@ -99,6 +100,7 @@ public class ReportPublications {
                 fields.add(
                         new RouteField(
                                 p.path("id").asText(),
+                                p.path("label").asText(""),
                                 p.path("kind").asText(),
                                 p.path("multiple").asBoolean(),
                                 p.path("required").asBoolean()

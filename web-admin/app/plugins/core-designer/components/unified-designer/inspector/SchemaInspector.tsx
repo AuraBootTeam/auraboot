@@ -1,3 +1,4 @@
+import { ReportBindings } from './ReportBindings';
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '~/contexts/I18nContext';
 import { get } from '~/shared/services/http-client';
@@ -260,7 +261,16 @@ export function SchemaInspector({
 
         {activeTab === 'basic' ? (
           <div className="space-y-4">
-            {fields.length === 0 ? (
+            {block.blockType === 'report-embed' &&
+              (!editablePropertyPaths || editablePropertyPaths.some((path) => propertyPathAllowed('props', path))) ? (
+              <ReportBindings
+                key={block.id}
+                locale={locale}
+                modelFields={modelFields}
+                config={block.props}
+                apply={(props) => onChange('props', props)}
+              />
+            ) : fields.length === 0 ? (
               <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
                 此对象没有可由当前 Studio 适配器安全保存的属性。
               </div>

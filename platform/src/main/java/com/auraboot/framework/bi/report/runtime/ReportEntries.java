@@ -34,6 +34,7 @@ public class ReportEntries {
     private final MetaModelService metadata;
     private final DataPermissionEngine policies;
     private final FieldPermissionService fields;
+    private final FieldMaskService masks;
 
     @Schema(name = "ReportEntriesRequest")
     public record Request(
@@ -115,11 +116,17 @@ public class ReportEntries {
                             || "physical".equalsIgnoreCase(domain.getSourceType()),
                     422,
                     "ENTRY_MODEL");
+            var definitions = metadata.getModelFields(model);
+            EntryAccess.requireUnmasked(
+                    policies,
+                    masks,
+                    actor().tenantId(),
+                    actor().userId(),
+                    model,
+                    definitions,
+                    keys);
             require(
-                    metadata.getModelFields(model).stream()
-                                    .map(f -> f.getCode())
-                                    .toList()
-                                    .containsAll(keys)
+                    definitions.stream().map(f -> f.getCode()).toList().containsAll(keys)
                             && auth.nonWritableInputKeys(model, keys).isEmpty(),
                     403,
                     "ENTRY_FIELDS");
@@ -271,8 +278,11 @@ public class ReportEntries {
                         Boolean.class,
                         period);
         boolean locked = !locks.isEmpty() && locks.getFirst();
+        var access = new EntryAccess(records);
         AnnualBudget budget =
-                annual ? new AnnualBudget(db, records, security, tenant, environment, req) : null;
+                annual
+                        ? new AnnualBudget(db, records, security, tenant, environment, req, access)
+                        : null;
         if (annual && !review) budget.authorize(member);
         if (annual && budget.sealed()) locked = true;
         UUID selected = req.id;
@@ -298,6 +308,8 @@ public class ReportEntries {
                     403,
                     "ENTRY_OWNER");
         String state = current == null ? "NEW" : (String) current.get("state");
+        if (annual && read && !own && "PENDING".equals(state))
+            budget.authorize(((Number) current.get("owner_id")).longValue());
         require(own || !"DRAFT".equals(state), 403, "ENTRY_PRIVATE");
         int rev = current == null ? 0 : ((Number) current.get("revision")).intValue();
         if (current != null) selected = (UUID) current.get("id");
@@ -312,6 +324,7 @@ public class ReportEntries {
                                         "entry-" + rev,
                                         (String) current.get("body")),
                                 Body.class);
+        access.requireRows(body);
         if (!read) {
             var fingerprint = hash(security.encode(req));
             var prior =

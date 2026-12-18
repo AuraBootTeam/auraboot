@@ -1,12 +1,13 @@
 import { EntryCanvas } from './EntryCanvas';
 import { BudgetPanel, type Budget, type Dispatch } from './BudgetPanel';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
 import { request } from '../../services/reportDesignerService';
 import type { EntryTable } from '../report';
 import {
   type Form,
   approvalCount,
+  readEntryLink,
   recoverDecision,
   type Rows,
   evaluate,
@@ -39,7 +40,7 @@ type Result = {
   history: { action: string; revision: number; time: string }[];
 };
 type Target = { pid: string; generation: number; revision: number };
-export function EntryPanel({ target }: { target: Target }) {
+export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?: string }) {
   const t = useLabel(),
     submit = usePermission('report.fill.submit'),
     review = usePermission('report.fill.review');
@@ -62,6 +63,29 @@ export function EntryPanel({ target }: { target: Target }) {
       invalid.current = null;
     }
   }, [busy, error]);
+  const opened = useRef(false);
+  const openLinked = useEffectEvent(() => {
+    if (opened.current || !taskSearch || (!submit && !review)) return;
+    opened.current = true;
+    const link = readEntryLink(taskSearch, target.generation);
+    if (link === undefined) return;
+    document.getElementById('report-entry')?.scrollIntoView({ block: 'start' });
+    if (!link) {
+      warn(
+        t(
+          '任务链接已失效，请返回任务中心刷新。',
+          'This task link is no longer valid. Refresh the task center.',
+        ),
+      );
+      return;
+    }
+    yearly(link.period.length === 4);
+    month(link.period.length === 4 ? link.period + '-01' : link.period);
+    void send('OPEN', link.id, undefined, link.period);
+  });
+  useEffect(() => {
+    openLinked();
+  });
   if (!submit && !review) return null;
   const item = view?.current,
     own = item?.own ?? true,
@@ -92,7 +116,7 @@ export function EntryPanel({ target }: { target: Target }) {
     LOCK: t('锁定期间', 'Lock period'),
     UNLOCK: t('解锁期间', 'Unlock period'),
   };
-  async function send(action: string, id?: string, dispatch?: Dispatch) {
+  async function send(action: string, id?: string, dispatch?: Dispatch, initialPeriod?: string) {
     if (busy) return;
     if (dirty && action === 'OPEN' && !confirm(t('放弃未暂存的修改？', 'Discard unsaved changes?')))
       return;
@@ -104,7 +128,7 @@ export function EntryPanel({ target }: { target: Target }) {
         pid: target.pid,
         revision: target.revision,
         generation: target.generation,
-        period: annual ? period.slice(0, 4) : period,
+        period: initialPeriod ?? (annual ? period.slice(0, 4) : period),
         dispatch,
         action,
         id,
@@ -170,7 +194,22 @@ export function EntryPanel({ target }: { target: Target }) {
         LINK: t('缺少主表值', 'Missing master value'),
       };
       const business = message.match(/ENTRY_BUSINESS\/(\d+)\/(\d+)/);
-      if (message.includes('ENTRY_WORKFLOW'))
+      if (e instanceof Error && 'status' in e && (e.status === 403 || e.status === 401)) {
+        show(undefined);
+        edit({});
+        reasonText('');
+        assign(undefined);
+        selectRow({});
+        layout({});
+        mark(false);
+        invalid.current = null;
+        warn(
+          t(
+            '当前无权执行此操作，已清空页面中的填报数据。请确认权限后重新打开。',
+            'Access denied. Entry data has been cleared from this page. Check permissions before reopening.',
+          ),
+        );
+      } else if (message.includes('ENTRY_WORKFLOW'))
         warn(
           t(
             '审批未完成，请核对流程、待办与驳回原因后重新加载。',
@@ -268,6 +307,7 @@ export function EntryPanel({ target }: { target: Target }) {
     <fieldset
       disabled={busy}
       className="min-w-0 space-y-3 rounded-xl border bg-white p-3 md:p-4 max-md:[&_button]:min-h-11 max-md:[&_input]:min-h-11 max-md:[&_input]:text-base max-md:[&_select]:min-h-11 max-md:[&_select]:text-base"
+      id="report-entry"
       data-testid="report-entry"
     >
       <div className="flex flex-wrap items-center gap-2">

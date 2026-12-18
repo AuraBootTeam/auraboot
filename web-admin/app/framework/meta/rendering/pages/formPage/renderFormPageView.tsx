@@ -1,3 +1,4 @@
+import { RecordReport } from '../RecordReport';
 import { resolveFormPresentation, formGridClass, formFieldSpanClass } from './formPresentation';
 import { WorkspaceGuidance } from '../form/WorkspaceGuidance';
 import { FormSection } from '../form/FormSection';
@@ -173,6 +174,7 @@ export function renderFormPageView({
     'tabs',
     'custom',
     'form-buttons',
+    'report-embed',
     'sub-table',
   ]);
   const miscFormBlocks = allBlocks.filter(
@@ -363,6 +365,16 @@ export function renderFormPageView({
           blocks.map((block, index) => {
             if (block.visibleWhen && !evaluateCondition(block.visibleWhen, pageContext))
               return null;
+            if (block.blockType === 'report-embed')
+              return formInteractionReady ? (
+                <RecordReport
+                  key={block.id}
+                  block={block}
+                  record={formData}
+                  recordPid={recordPid}
+                  locale={locale}
+                />
+              ) : null;
             if (block.blockType === 'form-section') return renderFormSection(block, index);
             return runtime ? (
               <BlockRenderer key={block.id} block={block} runtime={runtime} areaId="form-wizard" />
@@ -755,6 +767,22 @@ export function renderFormPageView({
                         </div>
                       )}
                   </form>
+                  {formInteractionReady &&
+                    allBlocks
+                      .filter(
+                        (block: any) =>
+                          block.blockType === 'report-embed' &&
+                          (!block.visibleWhen || evaluateCondition(block.visibleWhen, pageContext)),
+                      )
+                      .map((block: any) => (
+                        <RecordReport
+                          key={block.id}
+                          block={block}
+                          record={formData}
+                          recordPid={recordPid}
+                          locale={locale}
+                        />
+                      ))}
                 </div>
                 {hasGuidance && (
                   <WorkspaceGuidance

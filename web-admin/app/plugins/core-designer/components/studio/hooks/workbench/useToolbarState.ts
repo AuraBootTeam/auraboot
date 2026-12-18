@@ -72,9 +72,9 @@ export interface UseToolbarStateOptions {
   /** Page metadata */
   pageMeta?: PageMeta;
   /** Save callback */
-  onSave?: () => Promise<void>;
+  onSave?: () => Promise<void | false>;
   /** Publish callback */
-  onPublish?: () => Promise<void>;
+  onPublish?: () => Promise<void | false>;
   /** Auto-save enabled */
   autoSaveEnabled?: boolean;
 }
@@ -127,7 +127,7 @@ export function useToolbarState(options: UseToolbarStateOptions = {}): {
 
     setIsSaving(true);
     try {
-      await onSave?.();
+      if ((await onSave?.()) === false) return;
       setLastSavedAt(new Date().toISOString());
       setHasUnsavedChanges(false);
     } catch (error) {
@@ -144,7 +144,7 @@ export function useToolbarState(options: UseToolbarStateOptions = {}): {
 
     setIsPublishing(true);
     try {
-      await onPublish?.();
+      if ((await onPublish?.()) === false) return;
       setLastSavedAt(new Date().toISOString());
       setHasUnsavedChanges(false);
     } catch (error) {

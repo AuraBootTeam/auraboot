@@ -142,7 +142,15 @@ const BlockContent: React.FC<{
   onFieldSelect?: (blockId: string, fieldIndex: number, fieldRef: DslFieldRef) => void;
   readonly?: boolean;
 }> = ({ block, selectedFieldInfo, onFieldReorder, onFieldSelect, readonly }) => {
+  const { locale } = useI18n();
   switch (block.blockType) {
+    case 'report-embed':
+      return (
+        <div className="rounded-md bg-slate-50 p-4" data-testid="report-embed-preview">
+          <strong>{String(block.props?.reportTitle || (locale === 'zh-CN' ? '选择已发布报表' : 'Choose a published report'))}</strong>
+          <p>{locale === 'zh-CN' ? '已映射参数' : 'Mapped inputs'} · {Object.keys(block.props?.bindings ?? {}).length}</p>
+        </div>
+      );
     case 'filters':
       return (
         <FilterFormPreview

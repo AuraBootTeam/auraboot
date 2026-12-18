@@ -29,6 +29,7 @@ type Reader = {
   parameters: CellGridReport['parameters'];
 };
 type Props = {
+  tasks?: boolean;
   datasets?: boolean;
   reportId?: string;
   onSaveComplete?: (pid: string) => void;
@@ -74,7 +75,13 @@ function ReaderView({ report: r, route }: { report: Reader; route?: Values }) {
               setParams={setParams}
             />
           )}
-          {r.fill && r.place.entry && <EntryPanel target={r} key={r.pid + r.generation} />}
+          {r.fill && r.place.entry && (
+            <EntryPanel
+              target={r}
+              key={r.pid + r.generation}
+              taskSearch={!route && typeof window !== 'undefined' ? location.search : undefined}
+            />
+          )}
           <RuntimePanel
             permissions={r.place}
             jobs={
@@ -157,7 +164,7 @@ export function ReportDesigner(props: Props) {
   );
 }
 
-function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { manage: boolean }) {
+function Workspace({ tasks, reportId: id, read, onSaveComplete, manage }: Props & { manage: boolean }) {
   const t = useLabel();
   const [definition, edit] = useState<Definition>();
   const [library, list] = useState<Reader[]>();
@@ -301,7 +308,7 @@ function Workspace({ reportId: id, read, onSaveComplete, manage }: Props & { man
           )}
         </header>
         {library && portal.navigation}
-        {library && <TaskCenter />}
+        {library && <TaskCenter initiallyOpen={tasks} />}
         {manage && library && (
           <>
             <PortalAdmin />

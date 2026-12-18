@@ -139,6 +139,15 @@ function validateBlock({
     });
   }
 
+  if (block.blockType === 'report-embed' && !block.props?.reportPid) {
+    errors.push({
+      code: 'missing_report_binding',
+      message: 'Apply the report bindings before saving.',
+      path,
+      blockId: block.id,
+    });
+  }
+
   validateLayout(block, path, errors);
 
   block.blocks?.forEach((child, index) => {

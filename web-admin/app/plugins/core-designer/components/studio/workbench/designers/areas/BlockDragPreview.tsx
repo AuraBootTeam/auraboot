@@ -15,6 +15,7 @@ export interface BlockDragPreviewProps {
  * Block type display info
  */
 const BLOCK_INFO: Record<BlockType, { name: string; icon: string }> = {
+  'report-embed': { name: 'Related Report', icon: '▥' },
   'filters': { name: 'Filter Form', icon: '🔍' },
   'form-section': { name: 'Form Section', icon: '📝' },
   'detail-section': { name: 'Detail Section', icon: '📄' },

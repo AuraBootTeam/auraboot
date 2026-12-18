@@ -10839,6 +10839,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListReportActiveJob": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ReportActiveJob"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListReportDefinitionSummary": {
         "properties": {
           "code": {
@@ -10848,6 +10873,31 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/ReportDefinitionSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseListReportJobOutcome": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ReportJobOutcome"
             },
             "type": [
               "array",
@@ -15620,6 +15670,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ReportEntriesView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseReportEntryInboxPage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportEntryInboxPage"
               },
               {
                 "type": "null"
@@ -44508,11 +44584,21 @@
           "favorite": {
             "type": "boolean"
           },
+          "folder": {
+            "type": "string"
+          },
           "pid": {
             "type": "string"
           },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
           "seen": {
             "format": "date-time",
+            "type": "string"
+          },
+          "title": {
             "type": "string"
           }
         },
@@ -48560,6 +48646,38 @@
         },
         "type": "object"
       },
+      "ReportActiveJob": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "format": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "scheduled": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ReportCalendarSeries": {
         "properties": {
           "key": {
@@ -48881,6 +48999,68 @@
         },
         "type": "object"
       },
+      "ReportEntryInboxItem": {
+        "properties": {
+          "due": {
+            "format": "date",
+            "type": "string"
+          },
+          "entryId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "entryRevision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "generation": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "period": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "string"
+          },
+          "reminders": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportEntryInboxPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportEntryInboxItem"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "ReportExportRequest": {
         "properties": {
           "parameters": {
@@ -48899,6 +49079,48 @@
         "required": [
           "reportPid"
         ],
+        "type": "object"
+      },
+      "ReportJobBatch": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/ReportJobSelection"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ReportJobOutcome": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportJobSelection": {
+        "properties": {
+          "fence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "ReportPaperRequest": {
@@ -51995,6 +52217,9 @@
             "type": "string"
           },
           "kind": {
+            "type": "string"
+          },
+          "label": {
             "type": "string"
           },
           "multiple": {
@@ -112160,6 +112385,54 @@
         ]
       }
     },
+    "/api/report-operations/jobs": {
+      "get": {
+        "operationId": "queue",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListReportActiveJob"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      },
+      "post": {
+        "operationId": "operate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportJobBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListReportJobOutcome"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
     "/api/report-portal": {
       "get": {
         "operationId": "personal",
@@ -112245,6 +112518,55 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBoolean"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
+    "/api/report-portal/entries": {
+      "get": {
+        "operationId": "entries",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReportEntryInboxPage"
                 }
               }
             },

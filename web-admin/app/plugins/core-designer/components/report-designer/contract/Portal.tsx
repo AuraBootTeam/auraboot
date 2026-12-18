@@ -1,3 +1,4 @@
+import { GrantPicker } from './GrantPicker';
 import { useEffect, useRef, useState } from 'react';
 import { request } from '../services/reportDesignerService';
 import { useLabel, inputClass, buttonClass } from './grid/GridSetup';
@@ -296,8 +297,8 @@ export function PortalAdmin() {
           </div>
           <p>
             {t(
-              '目录最多五层，用 / 分隔。每层可指定一个授权对象，读者必须同时满足发布范围和各层授权。',
-              'Up to five levels separated by /. Each level further restricts the publication audience.',
+              '目录最多五层，用 / 分隔。每层可选同类对象最多 20 个，满足其中任一即可。读者须同时满足发布范围和各层授权。',
+              'Up to five levels separated by /. Select up to 20 roles, departments or members per level. Readers must match the publication and at least one selection at each restricted level.',
             )}
           </p>
           <div className="flex flex-wrap items-center gap-3">
@@ -333,16 +334,11 @@ export function PortalAdmin() {
               <option value="user">{t('个人', 'User')}</option>
             </select>
             {rule.kind !== 'all' && (
-              <input
-                className={inputClass}
-                value={rule.subject}
-                aria-label={t('授权标识', 'Grant ID')}
-                placeholder={
-                  rule.kind === 'role'
-                    ? t('角色编码，以英文逗号分隔，最多20项', 'Up to 20 comma-separated role codes')
-                    : t('公开标识，以英文逗号分隔，最多20项', 'Up to 20 comma-separated public IDs')
-                }
-                onChange={(e) => edit({ ...rule, subject: e.target.value })}
+              <GrantPicker
+                key={JSON.stringify([rule.folder, rule.kind, rule.revision])}
+                kind={rule.kind}
+                subject={rule.subject}
+                onChange={(subject) => edit({ ...rule, subject })}
               />
             )}
             {(
@@ -373,7 +369,7 @@ export function PortalAdmin() {
             ))}
             <button
               className={buttonClass}
-              disabled={!rule.folder}
+              disabled={!rule.folder || (rule.kind !== 'all' && !rule.subject)}
               onClick={() =>
                 void refresh({
                   action: 'POLICY',
@@ -397,8 +393,13 @@ export function PortalAdmin() {
             <ul className="max-h-56 overflow-auto">
               {data.events.map((e, i) => (
                 <li className="border-b py-1 break-all" key={i}>
-                  {new Date(e.created_at).toLocaleString()} · {e.actor} · {e.action} ·{' '}
-                  {data.reports.find((r) => r.pid === e.report_pid)?.title} {e.folder}
+                  {new Date(e.created_at).toLocaleString()} · {e.actor} ·{' '}
+                  {e.action === 'QUEUE_CANCEL'
+                    ? t('取消队列任务', 'Queue cancellation')
+                    : e.action === 'QUEUE_RETRY'
+                      ? t('立即重试任务', 'Queue retry')
+                      : e.action}{' '}
+                  · {data.reports.find((r) => r.pid === e.report_pid)?.title} {e.folder}
                 </li>
               ))}
             </ul>

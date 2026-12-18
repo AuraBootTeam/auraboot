@@ -255,6 +255,7 @@ export function resolvePermissionHiddenDataSourceIds(
 }
 
 export const DIRECT_DETAIL_SPECIALIZED_BLOCK_TYPES = new Set([
+  'report-embed',
   'activity-timeline',
   'record-comments',
   'field-history',
