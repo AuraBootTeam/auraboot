@@ -5027,11 +5027,40 @@ test('FE02 author an entry grid and paste, import, correct and post rows from th
     ]),
     '预算',
   );
-  await entry.locator('input[type=file]').setInputFiles({
-    name: 'entry.xlsx',
-    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true }),
-  });
+  const upload = async (file: typeof book) =>
+    entry.locator('input[type=file]').setInputFiles({
+      name: 'budget.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: XLSX.write(file, { type: 'buffer', bookType: 'xlsx', compression: true }),
+    });
+  const worksheet = book.Sheets['预算'];
+  const amount = worksheet.C2;
+  worksheet.C2 = { t: 'n', f: '1+1', v: 2 };
+  await upload(book);
+  await expect(entry.getByRole('alert')).toContainText(/预算!C2.*(公式|formula)/);
+  await expect(entry.getByLabel('订单总额 2')).toHaveValue('200');
+  await expect(entry.getByLabel('区域 3')).toHaveCount(0);
+  worksheet.C2 = amount;
+  const original = worksheet.B1;
+  worksheet.B1 = { t: 's', v: 'Incorrect' };
+  await upload(book);
+  await expect(entry.getByRole('alert')).toContainText(/预算!B1.*区域/);
+  worksheet.B1 = original;
+  const oversized = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    oversized,
+    XLSX.utils.aoa_to_sheet([
+      ['订单标题', '区域', '订单总额', '单据状态', '订单类型', '加急'],
+      ...Array.from({ length: 299 }, () => [code, '西南', 35, 'draft', 'normal', false]),
+    ]),
+    '批量预算',
+  );
+  await upload(oversized);
+  await expect(entry.getByRole('alert')).toContainText(/批量预算!A300.*298/);
+  await expect(entry.getByLabel('区域 3')).toHaveCount(0);
+  await expect(entry.getByLabel('订单总额 2')).toHaveValue('200');
+  await entry.screenshot({ path: test.info().outputPath('import-rejected.png') });
+  await upload(book);
   await expect(entry.getByLabel('区域 3')).toHaveValue('西南');
   await entry.getByRole('button', { name: /暂存|Save draft/ }).click();
   await expect(entry.getByRole('status')).toContainText('v1');

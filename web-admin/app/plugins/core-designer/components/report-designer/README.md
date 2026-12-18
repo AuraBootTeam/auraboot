@@ -238,3 +238,19 @@ CellGrid derives projection keys from each measure cell's inherited row
 and column dimensions within its sheet. The reader validates those keys
 against the source grain. The grid and Block engines check the complete
 group key set before using a projected value.
+
+### Importing rows into an entry form
+
+Import an XLSX file from the published entry table. Put the displayed
+column labels in row 1 of the first worksheet in workbook order. Keep rows
+contiguous and use values only. Use ISO text for dates. The form shows
+remaining capacity across the master and all details, up to 300 total rows.
+A single-row table replaces its row. A detail import appends after existing
+data, reusing the initial unedited placeholder on a new form.
+
+The parser checks the entire worksheet before applying changes. An import
+error identifies the worksheet, cell and reason. For example, with two rows
+already filled, importing 299 more rows into the only table stops at A300
+and leaves both original rows intact. Correct the file and import again.
+Linked and calculated values are recomputed. Business validation still runs
+on the server when saving or submitting.

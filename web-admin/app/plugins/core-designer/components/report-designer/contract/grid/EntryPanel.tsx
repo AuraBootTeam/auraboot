@@ -3,7 +3,16 @@ import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
 import { request } from '../../services/reportDesignerService';
 import type { EntryTable } from '../report';
-import { type Form, type Rows, evaluate, paste, fresh, readEntries } from './entry';
+import {
+  type Form,
+  type Rows,
+  evaluate,
+  paste,
+  fresh,
+  readEntries,
+  EntryImportError,
+  importSpace,
+} from './entry';
 import { useLabel, buttonClass as btn, inputClass as input } from './GridSetup';
 type Item = { id: string; state: string; own: boolean; revision: number; updated: string };
 type Result = {
@@ -140,6 +149,8 @@ export function EntryPanel({ target }: { target: Target }) {
         REQUIRED: t('必填', 'Required'),
         DUPLICATE: t('值重复', 'Duplicate'),
         DIV_ZERO: t('除数不能为零', 'Zero divisor'),
+        LENGTH: t('超过 4096 个字符', 'More than 4096 characters'),
+        BOOLEAN: t('请填写是或否', 'Choose yes or no'),
         TYPE: t('格式错误', 'Invalid type'),
         CHOICE: t('不在候选项中', 'Invalid choice'),
         LINK: t('缺少主表值', 'Missing master value'),
@@ -205,6 +216,15 @@ export function EntryPanel({ target }: { target: Target }) {
   }
   function insert(table: EntryTable, matrix: string[][], i: number, j: number) {
     try {
+      if (i + matrix.length > importSpace(table, rows).limit) {
+        warn(
+          t(
+            '填报单所有表合计最多 300 行，单行表只能填一行。',
+            'The form allows 300 rows in total and one row in a single-row table.',
+          ),
+        );
+        return;
+      }
       replace(table, paste(table, rows[table.dataset], matrix, i, j));
     } catch {
       warn(t('超出填报区域，请核对列数及行数。', 'Selection exceeds the entry area.'));
@@ -372,6 +392,7 @@ export function EntryPanel({ target }: { target: Target }) {
         const ds = table.dataset,
           fields = visible.form.fields[ds],
           list = rows[ds];
+        const space = importSpace(table, rows, !!item);
         const headers = table.columns.map((c) => fields[c.field].label);
         return (
           <section className="space-y-2" key={ds}>
@@ -516,6 +537,7 @@ export function EntryPanel({ target }: { target: Target }) {
                   <button
                     type="button"
                     className={btn}
+                    disabled={list.length >= space.limit}
                     onClick={() => replace(table, [...list, fresh(table)])}
                   >
                     {t('新增明细行', 'Add detail row')}
@@ -532,18 +554,40 @@ export function EntryPanel({ target }: { target: Target }) {
                       if (!file) return;
                       wait(true);
                       try {
-                        const data = await readEntries(file, headers);
-                        insert(
-                          table,
-                          data,
-                          table.single
-                            ? 0
-                            : list.length === 1 && Object.values(list[0].values).every((v) => !v)
-                              ? 0
-                              : list.length,
-                          0,
-                        );
-                      } catch {
+                        const { start, capacity } = space;
+                        const data = await readEntries(file, headers, capacity);
+                        insert(table, data, start, 0);
+                      } catch (error) {
+                        if (error instanceof EntryImportError) {
+                          const details = {
+                            HEADER: t('表头应为', 'Expected header'),
+                            FORMULA: t('请将公式转换为值', 'Replace the formula with its value'),
+                            MERGE: t('请取消合并单元格', 'Unmerge the cells'),
+                            ADDRESS: t(
+                              '行号或单元格地址不连续或重复',
+                              'Missing or duplicate row or cell address',
+                            ),
+                            CAPACITY: t('本表剩余可导入行数', 'Remaining import rows'),
+                            COLUMN: t('超出填报列范围', 'Extra column'),
+                            VALUE: t(
+                              '单元格类型或长度不符合要求',
+                              'Unsupported cell type or length',
+                            ),
+                            EMPTY: t('缺少表头或数据行', 'Missing header or data row'),
+                          };
+                          warn(
+                            [
+                              table.title,
+                              error.sheet + '!' + error.cell,
+                              details[error.reason],
+                              error.expected,
+                              t('未导入任何行', 'No rows imported'),
+                            ]
+                              .filter(Boolean)
+                              .join(' · '),
+                          );
+                          return;
+                        }
                         warn(
                           t(
                             '请按表头顺序导入纯值工作簿，日期使用年-月-日文本。',
@@ -556,7 +600,13 @@ export function EntryPanel({ target }: { target: Target }) {
                     }}
                   />
                 </label>
-                <span>{t('支持从 Excel 粘贴多行', 'Paste multiple rows from Excel')}</span>
+                <span>
+                  {t(
+                    '第一张工作表 · 首行为表头 · 仅导入值 · 剩余可导入行数',
+                    'First sheet · Header in row 1 · Values only · Remaining import rows',
+                  )}{' '}
+                  {space.capacity}
+                </span>
               </div>
             )}
           </section>
