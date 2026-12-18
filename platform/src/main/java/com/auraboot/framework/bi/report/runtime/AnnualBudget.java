@@ -42,7 +42,8 @@ public final class AnnualBudget {
             List<Progress> tasks,
             List<Total> totals) {}
 
-    record Snapshot(int version, Assignment assignment, Panel seal) {}
+    record Snapshot(
+            int version, Assignment assignment, Panel seal, List<EntryAccess.RecordRef> sources) {}
 
     private static final String FILTER =
             "tenant_id=? and env_id=? and report_pid=? and generation=? and period=?";
@@ -52,6 +53,7 @@ public final class AnnualBudget {
     private final long tenant;
     private final Object[] scope;
     private Snapshot latest;
+    private final EntryAccess access;
 
     AnnualBudget(
             JdbcTemplate db,
@@ -59,7 +61,9 @@ public final class AnnualBudget {
             RunSecurity security,
             long tenant,
             long env,
-            ReportEntries.Request request) {
+            ReportEntries.Request request,
+            EntryAccess access) {
+        this.access = access;
         this.db = db;
         this.records = records;
         this.security = security;
@@ -117,7 +121,8 @@ order by e.generation desc,e.revision desc limit 10
             var old = decode(row);
             if (old.seal != null
                     && old.assignment.dataset.equals(current.dataset)
-                    && old.assignment.field.equals(current.field))
+                    && old.assignment.field.equals(current.field)
+                    && access.visible(old.sources))
                 archives.add(
                         new Archive(
                                 ((Number) row.get("generation")).intValue(),
@@ -310,6 +315,7 @@ select member,employee,pid,parent from chain order by depth desc
         Assignment a = latest == null ? null : latest.assignment;
         int next = version() + 1;
         Panel frozen = null;
+        var sources = new ArrayList<EntryAccess.RecordRef>();
         switch (req.action()) {
             case "DISPATCH" -> {
                 var input = req.dispatch();
@@ -343,7 +349,7 @@ select member,employee,pid,parent from chain order by depth desc
             case "REMIND" -> {
                 require(a != null && !locked, 409, "BUDGET_INACTIVE");
                 validateAssignments(a);
-                var tasks = progress(a);
+                var tasks = progress(a, sources);
                 Map<Long, Integer> counts = new TreeMap<>(a.notified);
                 for (int i = 0; i < tasks.size(); i++)
                     if (!tasks.get(i).state.equals("POSTED"))
@@ -354,7 +360,7 @@ select member,employee,pid,parent from chain order by depth desc
             case "SEAL" -> {
                 require(a != null && !locked, 409, "BUDGET_INACTIVE");
                 validateAssignments(a);
-                var rows = progress(a);
+                var rows = progress(a, sources);
                 require(
                         rows.stream().allMatch(p -> p.state.equals("POSTED")),
                         409,
@@ -364,11 +370,11 @@ select member,employee,pid,parent from chain order by depth desc
             case "UNLOCK" -> require(sealed() && locked, 409, "BUDGET_INACTIVE");
             default -> throw new Problem(422, "ENTRY_ACTION");
         }
-        latest = new Snapshot(next, a, frozen);
+        latest = new Snapshot(next, a, frozen, frozen == null ? List.of() : sources);
         return security.protect(tenant, req.requestId(), "budget-" + next, security.encode(latest));
     }
 
-    private List<Progress> progress(Assignment a) {
+    private List<Progress> progress(Assignment a, List<EntryAccess.RecordRef> sources) {
         Map<Long, Map<String, Object>> entries = new HashMap<>();
         for (var r :
                 db.queryForList(
@@ -389,6 +395,8 @@ select member,employee,pid,parent from chain order by depth desc
                                         "entry-" + r.get("revision"),
                                         (String) r.get("body")),
                                 Body.class);
+                access.requireRows(body);
+                sources.addAll(EntryAccess.references(body));
                 amount =
                         body.rows().get(a.dataset).stream()
                                 .map(row -> row.values().get(a.field))
@@ -457,8 +465,9 @@ select member,employee,pid,parent from chain order by depth desc
                             List.of(),
                             List.of())
                     : null;
+        if (sealed()) require(access.visible(latest.sources), 403, "ENTRY_ROWS");
         return sealed()
                 ? panel(a, latest.seal.tasks, own, true, version())
-                : panel(a, progress(a), own, false, version());
+                : panel(a, progress(a, new ArrayList<>()), own, false, version());
     }
 }

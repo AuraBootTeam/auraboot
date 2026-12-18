@@ -588,6 +588,7 @@ async function actor(
     ...session,
     memberPid: user.memberPid,
     userPid: user.userPid,
+    rolePid: role.pid,
     roleCode: code,
     permissions: snapshot.permissionCodes,
   };
@@ -5139,6 +5140,158 @@ test('FE08 edit irregular merged entry slots and switch records without losing c
   await expect(merged.getByRole('spinbutton')).toBeDisabled();
 });
 
+if (process.env.REPORT_SNAPSHOT_TEST === '1')
+  test('FE10 recheck field masks and row scope for drafts, decisions, posted entries and replays', async ({
+    page,
+    browser,
+    request,
+  }) => {
+    test.setTimeout(120000);
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const { cmd } = await publishEntry(request, true);
+    const grants = [
+      'model.e2et_order.read',
+      'e2et.order.read',
+      'e2et.order.manage',
+      'model.e2et_order.create',
+    ];
+    const author = await actor(page, browser, [...grants, 'report.fill.submit'], 'all', false);
+    const reviewer = await actor(page, browser, [...grants, 'report.fill.review'], 'all', false);
+    const owner = author.page.request,
+      client = reviewer.page.request;
+    const path = '/api/field-mask/config',
+      modelCode = 'e2et_order',
+      fieldCode = 'e2et_order_amount';
+    const existing = async () =>
+      (await (await request.get(path + '?modelCode=' + modelCode)).json()).data.filter(
+        (r: { fieldCode: string }) => r.fieldCode === fieldCode,
+      );
+    const marker = id();
+    const rows = {
+      main: [{ key: 'east', values: { e2et_order_remark: marker, e2et_order_amount: 128.75 } }],
+    };
+    const send = (action: string, expected: number, key?: string) => ({
+      ...cmd,
+      action,
+      expected,
+      id: key,
+      requestId: randomUUID(),
+      ...(['SAVE', 'SUBMIT'].includes(action) ? { rows } : {}),
+    });
+    const denied = async (api: APIRequestContext, data: unknown, reason: string) => {
+      const res = await api.post(entryApi, { data });
+      expect(res.status()).toBe(403);
+      expect(await res.text()).toContain(reason);
+      expect(await res.text()).not.toContain(marker);
+      expect((await res.json()).data).toBeFalsy();
+    };
+    const masked = async (check: () => Promise<void>) => {
+      expect(await existing()).toEqual([]);
+      const mask = await post(request, path, {
+        modelCode,
+        fieldCode,
+        maskType: 'FULL',
+        enabled: true,
+        applyToList: false,
+        applyToDetail: true,
+        applyToExport: false,
+        replacementChar: '*',
+      });
+      try {
+        await check();
+      } finally {
+        expect((await request.delete(path + '/' + mask.id)).ok()).toBeTruthy();
+        expect(await existing()).toEqual([]);
+      }
+    };
+    try {
+      const save = send('SAVE', 0);
+      const draft = await post(owner, entryApi, save);
+      const key = draft.current.id;
+      const open = () => send('OPEN', 0, key);
+      const submit = send('SUBMIT', 1, key);
+      await author.page.goto('/reports/view/' + cmd.pid);
+      const panel = author.page.getByTestId('report-entry');
+      await panel.getByLabel(/填报期间|Entry period/).fill(cmd.period, { timeout: 25000 });
+      const openButton = panel.getByRole('button', { name: /打开填报|Open entry/ });
+      await openButton.click();
+      const amount = panel.getByLabel('订单总额 1');
+      await expect(amount).toHaveValue('128.75');
+      await masked(async () => {
+        await panel.getByRole('button', { name: /重新加载填报|Reload entry/ }).click();
+        await expect(panel.getByRole('alert')).toContainText(/已清空|cleared/);
+        await expect(amount).toHaveCount(0);
+        await expect(panel.getByRole('button', { name: /提交填报|Submit entry/ })).toHaveCount(0);
+        await panel.screenshot({ path: test.info().outputPath('cleared.png') });
+        await denied(owner, open(), 'ENTRY_FIELDS');
+        await denied(owner, save, 'ENTRY_FIELDS');
+        await denied(owner, submit, 'ENTRY_FIELDS');
+      });
+      await openButton.click();
+      await expect(amount).toHaveValue('128.75');
+      expect((await post(owner, entryApi, open())).current.revision).toBe(1);
+      await post(owner, entryApi, submit);
+      const approve = send('APPROVE', 2, key);
+      await masked(async () => {
+        await denied(client, open(), 'ENTRY_FIELDS');
+        await denied(client, approve, 'ENTRY_FIELDS');
+      });
+      await post(client, entryApi, approve);
+      const write = send('POST', 3, key);
+      await masked(async () => {
+        await denied(owner, write, 'ENTRY_FIELDS');
+      });
+      const policies = '/api/meta/data-permissions';
+      const policy = await post(request, policies, {
+        name: id(),
+        modelCode,
+        fieldCode,
+        policyType: 'field_write',
+        enabled: true,
+        priority: 1,
+      });
+      const policyUrl = policies + '/' + policy.pid;
+      try {
+        await post(request, policyUrl + '/roles/' + author.rolePid, {});
+        await denied(owner, write, 'ENTRY_FIELDS');
+        expect((await post(client, entryApi, open())).current).toMatchObject({
+          state: 'APPROVED',
+          revision: 3,
+        });
+        const previewBefore = await post(request, preview(cmd.pid), {});
+        expect(
+          previewBefore.instances.some((cell: { value: string }) => cell.value === marker),
+        ).toBeFalsy();
+      } finally {
+        const removed = await request.delete(policyUrl);
+        expect(String((await removed.json()).code)).toMatch(/^(0|200)$/);
+      }
+      const posted = await post(owner, entryApi, write);
+      expect(posted.current).toMatchObject({ state: 'POSTED', revision: 4 });
+      expect((await post(client, entryApi, open())).rows).toEqual(posted.rows);
+      const scope = async (scopeType: string) => {
+        const res = await request.put(
+          '/api/permissions/matrix/' + reviewer.rolePid + '/default-scope',
+          { data: { scopeType } },
+        );
+        expect(String((await res.json()).code)).toBe('0');
+      };
+      await scope('self');
+      await denied(client, open(), 'ENTRY_ROWS');
+      await denied(client, approve, 'ENTRY_ROWS');
+      expect((await post(owner, entryApi, open())).rows).toEqual(posted.rows);
+      await scope('all');
+      expect(
+        (await post(client, entryApi, open())).history.map((e: { action: string }) => e.action),
+      ).toEqual(['POST', 'APPROVE', 'SUBMIT', 'SAVE']);
+    } finally {
+      await reviewer.context.close();
+      await author.context.close();
+    }
+  });
+
 test('FE03 separate submitter and reviewer, reject self approval and preserve revision history', async ({
   page,
   request,
@@ -7748,6 +7901,7 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
   ];
   const east = await actor(page, browser, grants, 'all', false);
   const west = await actor(page, browser, grants, 'all', false);
+  const limited = await actor(page, browser, [...grants, 'report.fill.review'], 'self', false);
   const create = (model: string, data: Record<string, unknown>) =>
     post(request, '/api/dynamic/' + model + '/create', data);
   const code = id();
@@ -7885,6 +8039,12 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
     await move(other.pid);
     const frozen = await post(request, entryApi, send('OPEN'));
     await move(parent.pid);
+    {
+      const denied = await limited.page.request.post(entryApi, { data: send('OPEN') });
+      expect(denied.status()).toBe(403);
+      expect(await denied.text()).toContain('ENTRY_ROWS');
+      expect((await denied.json()).data).toBeFalsy();
+    }
     expect(frozen.budget).toMatchObject({ version: 4, sealed: true });
     expect(Number(frozen.budget.totals[0].amount)).toBe(302);
     await entry.getByRole('button', { name: /解锁期间|Unlock period/ }).click();
@@ -7933,6 +8093,7 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
         },
       });
     const next = await distribute();
+    expect((await post(limited.page.request, entryApi, send('OPEN'))).archives).toEqual([]);
     expect(next.archives[0]).toMatchObject({ generation: 1, version: 4 });
     expect(Number(next.archives[0].differences[0].delta)).toBe(-302);
     const client = east.page.request;
@@ -7964,6 +8125,7 @@ test('FE07 dispatch an annual budget, remind, roll up departments and seal poste
     await publishRevision(4, 4);
     expect((await distribute()).archives).toEqual([]);
   } finally {
+    await limited.context.close();
     await east.context.close();
     await west.context.close();
   }

@@ -297,3 +297,23 @@ from root to leaf. A changed parent blocks the whole operation even if its
 name is unchanged. No reminder count or period version advances on failure.
 Unaffected submitters retain access to their own entries. A sealed snapshot
 continues to show the values and hierarchy recorded at sealing.
+
+### Entry access after permission changes
+
+Each command checks editable and visible fields, column policies, and effective
+list, detail and export masks before reading the entry or replaying a request.
+The entire form is unavailable if a bound field is protected. This prevents
+partial forms from overwriting a protected field with a default or a blank.
+On a 401 or 403 response the editor drops the displayed form, local edits,
+workflow comment and selected rows. Reopening reloads the last saved revision.
+
+For posted or reopened entries, the server resolves the stored target records
+through the current actor's model read service. It reuses decisions only inside
+the current request. A reviewer needs access to every contributing record for
+a live total or current seal. Seals retain model and public record references
+inside their encrypted snapshots. An inaccessible historical seal is omitted
+from comparisons, including its totals and deltas. Drafts without targets use
+the entry ownership and review rules until the first model write.
+
+FE10 changes the test order model's mask policy. Run it serially with other
+order scenarios in an isolated report database using REPORT_SNAPSHOT_TEST=1.

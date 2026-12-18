@@ -170,7 +170,22 @@ export function EntryPanel({ target }: { target: Target }) {
         LINK: t('缺少主表值', 'Missing master value'),
       };
       const business = message.match(/ENTRY_BUSINESS\/(\d+)\/(\d+)/);
-      if (message.includes('ENTRY_WORKFLOW'))
+      if (e instanceof Error && 'status' in e && (e.status === 403 || e.status === 401)) {
+        show(undefined);
+        edit({});
+        reasonText('');
+        assign(undefined);
+        selectRow({});
+        layout({});
+        mark(false);
+        invalid.current = null;
+        warn(
+          t(
+            '当前无权执行此操作，已清空页面中的填报数据。请确认权限后重新打开。',
+            'Access denied. Entry data has been cleared from this page. Check permissions before reopening.',
+          ),
+        );
+      } else if (message.includes('ENTRY_WORKFLOW'))
         warn(
           t(
             '审批未完成，请核对流程、待办与驳回原因后重新加载。',
