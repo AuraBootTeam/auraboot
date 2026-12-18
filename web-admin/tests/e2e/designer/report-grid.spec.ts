@@ -2133,3 +2133,105 @@ test('PP02 publish model-backed multiselect, narrow authorized options and run w
   await expect(preview).toContainText('285', { timeout: 15000 });
   await expect(preview).toContainText('325');
 });
+
+test('WS01 recover offline CellGrid edits, navigate by structure and preserve competing revisions', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code);
+  await enter(page, 'A1', '原始标题');
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  await expect(slot(page, 'A1')).toHaveText('原始标题');
+  const api = '/api/report-definitions/' + page.url().split('/').pop();
+  const remote = (await (await request.get(api)).json()).data;
+  await page.context().setOffline(true);
+  try {
+    await enter(page, 'B2', '离线更改');
+    const status = page.getByTestId('draft-status');
+    await expect(status).toContainText(/离线|Offline/);
+    await expect(status).toContainText(/已在本标签页备份|Backed up/);
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await page.reload();
+  await page
+    .getByTestId('draft-offer')
+    .getByRole('button', { name: /恢复草稿|Restore draft/ })
+    .click();
+  await expect(slot(page, 'B2')).toHaveText('离线更改');
+  const bar = page.getByTestId('report-workbench');
+  await page.screenshot({ path: test.info().outputPath('workspace-wide.png') });
+  await bar.getByRole('button', { name: /专注模式|Focus mode/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+  await expect(bar.getByRole('button', { name: /退出专注|Exit focus/ })).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath('workspace-narrow.png') });
+  await bar.getByRole('button', { name: /退出专注|Exit focus/ }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await bar.locator('summary').first().click();
+  await bar.getByRole('searchbox').fill('离线');
+  await bar.getByRole('button', { name: /B2.*离线/ }).click();
+  await expect(slot(page, 'B2')).toHaveAttribute('aria-selected', 'true');
+  await bar.getByRole('button', { name: /专注模式|Focus mode/ }).click();
+  await expect(page.locator('main[data-focus=true]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('main[data-focus=true]')).toHaveCount(0);
+  const changed = { ...remote.dsl, title: '另一位作者的标题' };
+  const saved = await request.put(api, {
+    data: { revision: remote.version, title: changed.title, dsl: changed },
+  });
+  expect((await saved.json()).data.version).toBe(remote.version + 1);
+  await page.reload();
+  await page
+    .getByTestId('draft-offer')
+    .getByRole('button', { name: /恢复草稿|Restore draft/ })
+    .click();
+  await expect(page.getByTestId('draft-conflict')).toBeVisible();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await expect(action(page, /保存报表|Save report/)).toBeDisabled();
+  await page.reload();
+  await page
+    .getByTestId('draft-offer')
+    .getByRole('button', { name: /放弃本地草稿|Discard local draft/ })
+    .click();
+  await expect(slot(page, 'B2')).toHaveText('');
+  expect((await (await request.get(api)).json()).data.dsl).toEqual(changed);
+});
+
+test('WS02 restore Block draft and perform keyboard history, compile and save', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code, false, true);
+  const editor = page.getByTestId('block-editor');
+  await editor.getByTestId('add-groupedTable').click();
+  await editor.getByLabel(/区块标题|Block title/).fill('大区合计');
+  await expect(page.getByTestId('draft-status')).toContainText(/已在本标签页备份|Backed up/);
+  await page.reload();
+  await action(page, /导入报表模板|Import report template/).click();
+  await page
+    .getByTestId('draft-offer')
+    .getByRole('button', { name: /恢复草稿|Restore draft/ })
+    .click();
+  await expect(editor.getByTestId('canvas-groupedTable')).toContainText('大区合计');
+  await editor.getByTestId('add-cards').click();
+  await page.keyboard.press('Control+z');
+  await expect(editor.getByTestId('canvas-cards')).toHaveCount(0);
+  await page.keyboard.press('Control+y');
+  await expect(editor.getByTestId('canvas-cards')).toHaveCount(1);
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await page.keyboard.press('Control+s');
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  await expect(editor.getByTestId('canvas-groupedTable')).toContainText('大区合计');
+  await expect(page.getByTestId('draft-offer')).toHaveCount(0);
+});

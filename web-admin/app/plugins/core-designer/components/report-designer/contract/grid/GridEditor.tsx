@@ -380,6 +380,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
           className={buttonClass}
           disabled={!past.length || editing}
           aria-label={t('撤销', 'Undo')}
+          data-report-command="undo"
           onClick={() => undo()}
         >
           <Undo2 size={17} />
@@ -388,6 +389,7 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
           className={buttonClass}
           disabled={!future.length || editing}
           aria-label={t('重做', 'Redo')}
+          data-report-command="redo"
           onClick={() => undo(true)}
         >
           <Redo2 size={17} />

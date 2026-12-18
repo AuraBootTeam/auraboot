@@ -100,7 +100,7 @@ export function GridProperties({ doc, p, idx, run, areas }: Props) {
     </option>
   ));
   return (
-    <aside className="space-y-3 bg-slate-50 p-3 text-xs">
+    <aside data-testid="report-properties" className="space-y-3 bg-slate-50 p-3 text-xs">
       <h3 className="font-semibold">
         {t('单元格', 'Cell')} · {address(p)}
       </h3>

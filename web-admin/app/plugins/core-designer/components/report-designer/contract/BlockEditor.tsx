@@ -129,6 +129,7 @@ export function BlockEditor({
             </select>
             <button
               className={btn}
+              data-report-command="undo"
               disabled={!past.length}
               onClick={() => {
                 redo([doc, ...future]);
@@ -140,6 +141,7 @@ export function BlockEditor({
             </button>
             <button
               className={btn}
+              data-report-command="redo"
               disabled={!future.length}
               onClick={() => {
                 undo([...past, doc]);
@@ -151,7 +153,7 @@ export function BlockEditor({
             </button>
           </div>
           <div className="grid lg:grid-cols-[140px_minmax(0,1fr)_280px]">
-            <div className="flex flex-wrap gap-2 p-3 lg:flex-col">
+            <div data-testid="block-library" className="flex flex-wrap gap-2 p-3 lg:flex-col">
               {(Object.keys(names) as Kind[]).map((k) => (
                 <button
                   key={k}
@@ -174,6 +176,7 @@ export function BlockEditor({
               {list.map((b, i) => (
                 <button
                   key={b.id}
+                  id={'block-source-' + b.id}
                   data-testid={'canvas-' + b.kind}
                   aria-pressed={b === block}
                   className={
@@ -202,7 +205,10 @@ export function BlockEditor({
               </p>
             </div>
             {block && (
-              <aside className="max-h-[650px] space-y-3 overflow-auto p-3">
+              <aside
+                data-testid="report-properties"
+                className="max-h-[650px] space-y-3 overflow-auto p-3"
+              >
                 <div className="flex gap-1">
                   <button className={btn} disabled={!index} onClick={() => place(block, index - 1)}>
                     ↑

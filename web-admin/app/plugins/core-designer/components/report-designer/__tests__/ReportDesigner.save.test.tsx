@@ -6,6 +6,7 @@ import { ReportDesigner } from '../ReportDesigner';
 const mock = vi.hoisted(() => ({ manage: true, request: vi.fn() }));
 vi.mock('~/utils/i18n', () => ({ useSmartText: () => (v: { en: string }) => v.en }));
 vi.mock('~/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { pid: 'editor', tenantId: 'tenant' } }),
   usePermission: (code: string) => code === 'report.definition.manage' && mock.manage,
 }));
 vi.mock('../services/reportDesignerService', () => ({
@@ -111,5 +112,35 @@ describe('Report workspace', () => {
     await act(async () => resolve({ pid: 'one', version: 1 }));
     expect(complete).toHaveBeenCalledExactlyOnceWith('one');
     expect(mock.request).toHaveBeenLastCalledWith(doc, { code: 'brief' });
+  });
+});
+
+describe('tab recovery', () => {
+  it('offers a draft only for the active tenant and editor', async () => {
+    const backup = JSON.stringify({
+      version: 1,
+      code: 'first',
+      doc: { ...doc, title: 'Local draft' },
+      updated: 1,
+    });
+    sessionStorage.setItem('report.draft.' + JSON.stringify(['other', 'editor', 'first']), backup);
+    sessionStorage.setItem('report.draft.' + JSON.stringify(['tenant', 'other', 'first']), backup);
+    mock.request
+      .mockReset()
+      .mockImplementation(async (url: string) =>
+        url === '/api/report-definitions/first' ? saved('first') : [],
+      );
+    mock.manage = true;
+    const host = render(<ReportDesigner reportId="first" />);
+    await screen.findByText('first');
+    expect(screen.queryByTestId('draft-offer')).toBeNull();
+    host.unmount();
+    sessionStorage.setItem('report.draft.' + JSON.stringify(['tenant', 'editor', 'first']), backup);
+    render(<ReportDesigner reportId="first" />);
+    await screen.findByTestId('draft-offer');
+    fireEvent.click(screen.getByText('Restore draft'));
+    expect(screen.getByRole('heading', { name: 'Local draft' })).toBeVisible();
+    cleanup();
+    sessionStorage.clear();
   });
 });

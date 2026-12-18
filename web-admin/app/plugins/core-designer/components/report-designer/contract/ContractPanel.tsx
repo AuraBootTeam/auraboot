@@ -1,3 +1,5 @@
+import { Workbench, useRecovery } from './Workbench';
+import { Coordinates } from './grid/coordinates';
 import { SharedPicker } from './SharedPicker';
 import { reportFrom } from './catalog';
 import { BlockEditor } from './BlockEditor';
@@ -61,7 +63,26 @@ export function ContractPanel({
   const [revision, setRevision] = useState(initial.version);
   const [saved, setSaved] = useState(Boolean(initial.pid));
   const [generation, remount] = useState(0);
+  const [wide, full] = useState(false);
+  const [conflict, lock] = useState(false);
+  const recover = useRecovery({
+    pid: initial.pid,
+    version: revision,
+    code,
+    doc,
+    dirty: !saved,
+    manage,
+  });
+  const [elapsed, duration] = useState(0);
+
   function edit(next: ReportDocument) {
+    if (!doc && next.layout.kind === 'cellGrid') {
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>('[data-testid="grid-editor"] [data-binding]')
+          ?.scrollIntoView?.({ block: 'center' }),
+      );
+    }
     setDoc(next);
     setSaved(false);
     setPlan(undefined);
@@ -70,6 +91,10 @@ export function ContractPanel({
   }
   const layout = doc?.layout;
   const items = layout?.kind === 'cellGrid' ? layout.cells : layout?.blocks || [];
+  const cellLabels = React.useMemo(
+    () => (layout?.kind === 'cellGrid' ? new Coordinates(layout) : undefined),
+    [layout],
+  );
   const source = items.find((i) => i.id === selected);
 
   async function compile(file?: File) {
@@ -79,6 +104,7 @@ export function ContractPanel({
     setSelected('');
     try {
       const input: ReportDocument | ReportTemplate = file ? JSON.parse(await file.text()) : doc;
+      const started = performance.now();
       const result = await request<Preview>(api + '/compile?code=' + encodeURIComponent(code), {
         method: 'POST',
         body: JSON.stringify(input),
@@ -89,6 +115,7 @@ export function ContractPanel({
         remount((g) => g + 1);
         setSaved(false);
       }
+      duration(Math.round(performance.now() - started));
       setPlan(result);
       if (result.sourceId) setSelected(result.sourceId);
     } catch {
@@ -104,7 +131,7 @@ export function ContractPanel({
   }
 
   async function save() {
-    if (!doc || !plan || plan.diagnostic || !code.trim()) return;
+    if (conflict || !doc || !plan || plan.diagnostic || !code.trim()) return;
     setBusy(true);
     setError('');
     try {
@@ -114,10 +141,12 @@ export function ContractPanel({
         initial.pid ? { pid: initial.pid, revision: revision! } : { code },
       );
       setRevision(result.version);
+      if (!recover.entry) recover.clear();
       setSaved(true);
       onSave?.(result.pid);
     } catch (e) {
       if (e instanceof Error && e.message === 'STALE_DRAFT') {
+        lock(true);
         setError(
           text({
             zh: '其他人已保存新版本。请先保留当前编辑内容，再刷新核对。',
@@ -143,7 +172,13 @@ export function ContractPanel({
   }, [selected, plan]);
 
   return (
-    <main className="flex-1 overflow-auto bg-slate-50 p-6 text-sm text-slate-800">
+    <main
+      data-focus={wide || undefined}
+      className={
+        (wide ? 'fixed inset-0 z-50 ' : 'flex-1 ') +
+        'overflow-auto bg-slate-50 p-3 text-sm text-slate-800 sm:p-6'
+      }
+    >
       <div className={'mx-auto space-y-5 ' + (layout ? 'max-w-screen-2xl' : 'max-w-5xl')}>
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -191,6 +226,49 @@ export function ContractPanel({
             </button>
           )}
         </header>
+        {manage && (
+          <Workbench
+            doc={doc}
+            dirty={!saved}
+            revision={revision}
+            recover={recover}
+            disabled={busy || editing}
+            wide={wide}
+            toggle={() => full((v) => !v)}
+            select={(id) => {
+              setSelected(id);
+              requestAnimationFrame(() => {
+                const target =
+                  doc?.layout.kind === 'block'
+                    ? document.getElementById('block-source-' + id)
+                    : document.querySelector<HTMLElement>(
+                        '[data-testid="grid-editor"] [data-slot][tabindex="0"]',
+                      );
+                if (doc?.layout.kind === 'block') target?.click();
+                target?.scrollIntoView({ block: 'center' });
+              });
+            }}
+            restore={(draft) => {
+              if (!initial.pid) setCode(draft.code);
+              lock(draft.version !== revision);
+              setRevision(draft.version);
+              edit(draft.doc);
+              recover.accept();
+              remount((g) => g + 1);
+            }}
+          />
+        )}
+        {conflict && (
+          <div
+            className="rounded border border-amber-400 bg-amber-50 p-3"
+            data-testid="draft-conflict"
+          >
+            {text({
+              zh: '版本冲突。当前副本不能覆盖服务器，请先导出模板再核对最新版本。',
+              en: 'Revision changed. Export this copy before reviewing the latest version.',
+            })}
+          </div>
+        )}
         {manage && saved && initial.pid && revision && doc && (
           <PublicationPanel key={initial.pid + revision} pid={initial.pid} revision={revision} />
         )}
@@ -246,13 +324,17 @@ export function ContractPanel({
                 !code ||
                 (layout?.kind === 'cellGrid' && !layout.cells.length)
               }
+              data-report-command="compile"
+              title="Ctrl / ⌘ + Enter"
               onClick={() => void compile()}
             >
               {text({ zh: '重新编译', en: 'Recompile' })}
             </button>
             <button
               className={primary}
-              disabled={busy || editing || !plan || !!plan.diagnostic || saved}
+              data-report-command="save"
+              title="Ctrl / ⌘ + S"
+              disabled={conflict || busy || editing || !plan || !!plan.diagnostic || saved}
               onClick={() => void save()}
             >
               {text({ zh: '保存报表', en: 'Save report' })}
@@ -296,7 +378,14 @@ export function ContractPanel({
                 en: 'Check template references.',
               },
             )}
-            <span> {plan.sourceId}</span>
+            <span>
+              {' '}
+              {plan.sourceId &&
+              cellLabels?.owners.has(plan.sourceId) &&
+              /^g[0-9a-f]{24,}$/i.test(plan.sourceId)
+                ? cellLabels.label(plan.sourceId)
+                : plan.sourceId}
+            </span>
             <details>
               <summary>{text({ zh: '诊断详情', en: 'Diagnostic details' })}</summary>
               {plan.diagnostic.code} · {plan.diagnostic.pointer}
@@ -310,7 +399,7 @@ export function ContractPanel({
           >
             {text({ zh: '编译成功', en: 'Compiled' })} · {plan.steps}{' '}
             {text({ zh: '步骤', en: 'steps' })} · {plan.edges} {text({ zh: '依赖', en: 'edges' })} ·{' '}
-            {plan.stages} {text({ zh: '阶段', en: 'stages' })}
+            {plan.stages} {text({ zh: '阶段', en: 'stages' })} · {elapsed} ms
             <p className="mt-2 font-mono text-xs break-all">{plan.digest}</p>
           </section>
         )}
@@ -351,11 +440,11 @@ export function ContractPanel({
             </h2>
             {source && 'row' in source && (
               <p className="mb-3">
-                {source.row} / {source.column} · {source.content.kind}
+                {layout.kind === 'cellGrid' ? new Coordinates(layout).label(source.id) : ''}
               </p>
             )}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {items.map((i) => (
+              {items.map((i, n) => (
                 <button
                   key={i.id}
                   id={'report-source-' + i.id}
@@ -363,7 +452,11 @@ export function ContractPanel({
                   className="truncate rounded-md border p-3 text-left aria-pressed:border-blue-600 aria-pressed:bg-blue-50"
                   onClick={() => setSelected(i.id)}
                 >
-                  {i.id}
+                  {/^(?:g[0-9a-f]{24,}|[0-9a-f]{32})$/i.test(i.id)
+                    ? layout.kind === 'cellGrid'
+                      ? cellLabels?.label(i.id)
+                      : text({ zh: '区块', en: 'Block' }) + ' ' + (n + 1)
+                    : i.id}
                 </button>
               ))}
             </div>

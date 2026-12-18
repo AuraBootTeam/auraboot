@@ -570,6 +570,7 @@ export function ProfessionalPanel(props: Props) {
         {tabs.map(([key, label, Icon]) => (
           <button
             key={key}
+            data-report-tool={key}
             aria-expanded={tab === key}
             disabled={props.editing && key !== 'formula'}
             className={
