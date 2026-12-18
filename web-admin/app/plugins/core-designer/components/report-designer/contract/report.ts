@@ -694,6 +694,8 @@ export type BlockReport = {
   layout: BlockLayout;
   execution?: ExecutionPolicy;
   panel?: ParameterPanel;
+  charts?: Array<NativeChart>;
+  chartRefreshSeconds?: number;
 };
 
 export type CellGridReport = {
@@ -711,6 +713,8 @@ export type CellGridReport = {
   layout: GridLayout;
   execution?: ExecutionPolicy;
   panel?: ParameterPanel;
+  charts?: Array<NativeChart>;
+  chartRefreshSeconds?: number;
 };
 
 export type ReportDocument = BlockReport | CellGridReport;
@@ -973,7 +977,7 @@ export type PanelAction = {
 };
 
 export type PanelRule = {
-  event: 'load' | 'change' | 'pick' | 'dashboard' | 'click';
+  event: 'load' | 'change' | 'pick' | 'dashboard' | 'click' | 'brush' | 'drill';
   source?: SymbolId;
   label?: string;
   match?: 'all' | 'any';
@@ -993,4 +997,16 @@ export type ParameterPanel = {
   controls: Array<PanelControl>;
   rules: Array<PanelRule>;
   dashboard?: PanelDashboard;
+};
+
+export type NativeChart = {
+  id: SymbolId;
+  title: string;
+  dataset: SymbolId;
+  levels: Array<SymbolId>;
+  aggregate: 'count' | 'sum' | 'avg' | 'min' | 'max';
+  field?: SymbolId;
+  mark: 'bar' | 'line' | 'area' | 'horizontalBar' | 'pie' | 'donut';
+  color: Color;
+  group: SymbolId;
 };

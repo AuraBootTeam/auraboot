@@ -1,3 +1,5 @@
+import { SealedPlot } from '../charts/Board';
+import type { Series } from '../charts/model';
 import { useBus } from '../panel/Panel';
 import { submitValues, type Values } from '../panel/engine';
 import { ImprintEditor } from './ImprintEditor';
@@ -79,6 +81,7 @@ function Decorated({ ink }: { ink: Box['ink'] }) {
   );
 }
 type Line = {
+  plot?: { shape: string; series: Series[] };
   component?: string;
   categories?: string[];
   png?: string;
@@ -301,7 +304,26 @@ export function Sheet({
           }}
         >
           {page.lines.map((line, y) =>
-            line.png ? (
+            line.plot && line.component && line.categories ? (
+              <div
+                data-testid="block-art"
+                key={'plot' + y}
+                className="min-h-0 min-w-0"
+                style={{ gridColumn: '1 / -1', gridRow: y + 1 }}
+              >
+                <div className="h-full print:hidden">
+                  <SealedPlot plot={line.plot} id={line.component} labels={line.categories} />
+                </div>
+                {line.png && (
+                  <img
+                    data-testid="print-plot"
+                    className="hidden h-full w-full print:block"
+                    alt=""
+                    src={'data:image/png;base64,' + line.png}
+                  />
+                )}
+              </div>
+            ) : line.png ? (
               <img
                 alt={t('报表图形', 'Report graphic')}
                 data-testid="block-art"

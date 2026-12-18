@@ -35,7 +35,13 @@ import '~/plugins/core-dashboard';
 type LinkageFiltersMap = Record<string, FilterConfig[]>;
 
 interface DashboardViewerProps {
-  reportLink?: { group: string; field: string; value: string; emit: (value: string) => void };
+  reportLink?: {
+    multiple?: string[];
+    group: string;
+    field: string;
+    value: string;
+    emit: (value: string, keys?: string[]) => void;
+  };
   /** Saved analytics dashboard identity; queries are resolved on the server. */
   dashboardPid?: string;
   widgets: Widget[];
@@ -76,8 +82,12 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
   const handleLinkageEmit = useCallback(
     (groupId: string, filters: FilterConfig[]) => {
       if (reportLink?.group === groupId) {
-        const f = filters.find((f) => f.field === reportLink.field && f.operator === 'eq');
-        if (f || !filters.length) reportLink.emit(String(f?.value ?? ''));
+        const f = filters.find(
+          (f) => f.field === reportLink.field && (f.operator === 'eq' || f.operator === 'in'),
+        );
+        if (f?.operator === 'in' && Array.isArray(f.value))
+          reportLink.emit(String(f.value.length), f.value.map(String));
+        else if (f || !filters.length) reportLink.emit(String(f?.value ?? ''));
       }
       setLinkageFilters((prev) => ({
         ...prev,
@@ -88,15 +98,20 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
   );
   const group = reportLink?.group,
     field = reportLink?.field,
-    value = reportLink?.value;
+    value = reportLink?.value,
+    multiple = reportLink?.multiple;
   const effective = useMemo(() => {
     if (!group || !field) return linkageFilters;
     const rest = (linkageFilters[group] ?? []).filter((f) => f.field !== field);
     return {
       ...linkageFilters,
-      [group]: value ? [...rest, { field, operator: 'eq' as const, value }] : rest,
+      [group]: multiple?.length
+        ? [...rest, { field, operator: 'in' as const, value: multiple }]
+        : value
+          ? [...rest, { field, operator: 'eq' as const, value }]
+          : rest,
     };
-  }, [group, field, value, linkageFilters]);
+  }, [group, field, value, multiple, linkageFilters]);
 
   useEffect(() => {
     const container = containerRef.current;

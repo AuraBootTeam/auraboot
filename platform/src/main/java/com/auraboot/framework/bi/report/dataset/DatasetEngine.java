@@ -260,6 +260,58 @@ public class DatasetEngine {
         return output.result();
     }
 
+    // One projection pass per referenced dataset, independent of the number of views.
+    public ChartProjection.Board charts(String code, JsonNode doc, Map<String, JsonNode> supplied) {
+        var specs = doc.path("charts");
+        if (specs.isEmpty()) return new ChartProjection.Board(0, List.of());
+        var tenant = MetaContext.getCurrentTenantId();
+        var plan =
+                ReportCompilation.bindDocument(code, doc, k -> storage.findByCode(tenant, k))
+                        .plan();
+        var params = parameters(doc.path("parameters"), supplied == null ? Map.of() : supplied);
+        var batch = batches.open(doc);
+        int remaining =
+                Math.min(
+                        DatasetReader.ROW_CAP,
+                        doc.at("/execution/maxStored").asInt(DatasetReader.ROW_CAP));
+        long cells = 1000000;
+
+        var outputs = new HashMap<String, ChartProjection.Chart>();
+        for (var step : plan.steps()) {
+            if (step.op() != ReportCompiler.Op.READ) continue;
+            var ds = step.spec();
+            var list = new ArrayList<ChartProjection>();
+            for (var spec : specs)
+                if (spec.path("dataset").equals(ds.path("id")))
+                    list.add(new ChartProjection(spec, ds));
+            if (list.isEmpty()) continue;
+            int width = ds.path("fields").size();
+            int limit = (int) Math.min(remaining, cells / Math.max(width, 1));
+            check(limit > 0, "CHART_ROW_LIMIT");
+            var proof =
+                    reader.project(
+                            ds,
+                            params,
+                            batch,
+                            limit,
+                            row -> list.forEach(chart -> chart.accept(row)));
+            remaining -= Math.toIntExact(proof.scanned());
+            cells -= width * proof.scanned();
+            for (var chart : list) {
+                var result = chart.result();
+                outputs.put(result.spec().path("id").asText(), result);
+            }
+        }
+        if (batch != null) batch.valid();
+        var ordered = new ArrayList<ChartProjection.Chart>();
+        for (var spec : specs) {
+            var chart = outputs.get(spec.path("id").asText());
+            check(chart != null, "CHART_SOURCE");
+            ordered.add(chart);
+        }
+        return new ChartProjection.Board(doc.path("chartRefreshSeconds").asInt(0), ordered);
+    }
+
     record Definition(JsonNode doc, ReportCompilation.Bound binding, int revision) {}
 
     Definition definition(String pid) {

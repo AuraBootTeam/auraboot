@@ -2026,10 +2026,11 @@ test('B02 publish nine blocks, read sealed chart and verify PDF and workbook', a
   expect(run.pages).toBeGreaterThan(1);
   const shown = page.getByTestId('sealed-preview');
   await expect(shown).toContainText('3,512');
+  await expect(shown.getByTestId('block-art').first().getByTestId('native-plot')).toBeVisible();
   await expect
     .poll(() =>
       shown
-        .getByTestId('block-art')
+        .getByTestId('print-plot')
         .first()
         .evaluate((img: HTMLImageElement) => img.naturalWidth),
     )
@@ -2052,10 +2053,14 @@ test('B02 publish nine blocks, read sealed chart and verify PDF and workbook', a
     writeFileSync(test.info().outputPath('operations.' + format), bytes);
     if (format === 'pdf') {
       const { execFileSync } = await import('node:child_process');
-      const text = execFileSync('pdftotext', ['-layout', '-', '-'], {
-        input: bytes,
-        encoding: 'utf8',
-      });
+      const text = execFileSync(
+        'pdftotext',
+        ['-layout', test.info().outputPath('operations.pdf'), '-'],
+        {
+          encoding: 'utf8',
+          timeout: 15000,
+        },
+      );
       expect(text).toContain('3,512');
       expect(text.split('\f').length - 1).toBe(run.pages);
     } else {
@@ -3636,7 +3641,14 @@ test('UP02 bidirectional dashboard filters and chart and table picks use one pub
     view = page.getByTestId('sealed-preview'),
     chart = view.getByTestId('chart-choices');
   await expect(view.getByTestId('block-art')).toBeVisible();
-  await chart.getByRole('button', { name: 'East' }).click({ timeout: 10000 });
+  await expect(chart.getByRole('button', { name: 'East' })).toBeVisible();
+  await view
+    .getByTestId('block-art')
+    .locator('[data-mark]')
+    .filter({ visible: true })
+    .and(page.getByRole('button', { name: /East/ }))
+    .first()
+    .click({ timeout: 10000 });
   await expect(bar).toBeInViewport();
   await expect(bar).toHaveValue('East');
   await expect(view).toContainText('325', { timeout: 15000 });
@@ -3817,4 +3829,261 @@ test('UP04 one reader selection filters independent sheet datasets under owner s
   } finally {
     await reader.context.close();
   }
+});
+
+test('NC02 drag brush, drill down, refresh live values and keep the original sealed block', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1630, height: 1100 });
+  const code = id(),
+    doc = load('charts.block');
+  async function order(region: string, team: string, amount: number) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: team,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  await order('East', 'Retail', 125);
+  await order('East', 'Online', 200);
+  await order('West', 'Stores', 285);
+  await order('North', 'Online', 410);
+  doc.datasets[0].filters[0].value.value = code;
+  doc.panel.rules.push(
+    {
+      event: 'brush',
+      source: 'regional',
+      conditions: [],
+      actions: [{ kind: 'disable', parameter: 'region' }],
+    },
+    {
+      event: 'drill',
+      source: 'regional',
+      conditions: [],
+      actions: [{ kind: 'enable', parameter: 'region' }],
+    },
+  );
+  const { pid } = await save(request, code, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  await sealBlock(page);
+  const board = page.getByTestId('native-board'),
+    charts = board.getByTestId('native-chart'),
+    bars = charts.first(),
+    pie = charts.nth(1),
+    area = charts.last();
+  await expect(charts).toHaveCount(3, { timeout: 15000 });
+  const marks = bars.locator('[data-mark] rect');
+  await expect(marks).toHaveCount(3);
+  await bars.scrollIntoViewIfNeeded();
+  const a = (await marks.first().boundingBox())!,
+    b = (await marks.nth(1).boundingBox())!;
+  await page.mouse.move(a.x + 4, a.y + a.height - 5);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width - 4, b.y + b.height - 30, { steps: 10 });
+  await page.mouse.up();
+  await expect(pie.locator('[data-mark]')).toHaveCount(2);
+  await expect(area.locator('[data-mark]')).toHaveCount(2);
+  const panel = page.getByTestId('global-panel');
+  await expect(panel.getByRole('button', { name: 'East' })).toBeDisabled();
+  await board.screenshot({ path: test.info().outputPath('native-brush.png') });
+  await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+  await bars.getByRole('button', { name: /下钻|Drill down/ }).click();
+  await bars.getByRole('button', { name: /East.*325/ }).click();
+  await expect(pie.locator('[data-mark]')).toHaveCount(2);
+  await expect(area.getByRole('button', { name: /Retail.*125/ })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'East' })).toBeEnabled();
+  await board.screenshot({ path: test.info().outputPath('native-drill.png') });
+  await bars.getByRole('button', { name: /返回全部|All levels/ }).click();
+  await pie.locator('[data-mark] path').first().click({ timeout: 5000 });
+  await expect(marks).toHaveCount(1);
+  await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+  await area.locator('[data-mark] circle').last().click({ timeout: 5000 });
+  await expect(pie.locator('[data-mark]')).toHaveCount(1);
+  await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+  await order('East', 'Direct', 75);
+  await board.getByRole('button', { name: /刷新图表|Refresh charts/ }).click();
+  await expect(bars.getByRole('button', { name: /East.*400/ })).toBeVisible();
+  await expect(
+    page.getByTestId('block-art').getByRole('button', { name: /East.*325/ }),
+  ).toBeVisible();
+  await board.screenshot({ path: test.info().outputPath('native-live.png') });
+  await bars.getByRole('button', { name: /East.*400/ }).click();
+  await expect(panel.getByRole('button', { name: 'East' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    page.getByTestId('block-art').getByRole('button', { name: /East.*400/ }),
+  ).toBeVisible({ timeout: 15000 });
+});
+
+test('NC03 chart refresh rechecks reader scope, ownership, revocation and publication', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const user = await actor(
+    page,
+    browser,
+    ['model.e2et_order.create', 'model.e2et_order.read', 'e2et.order.read', 'e2et.order.manage'],
+    'self',
+    false,
+  );
+  try {
+    const self = user.page.request,
+      code = id(),
+      doc = load('charts.cellgrid');
+    doc.datasets[0].filters[0].value.value = code;
+    // This dataset is only used by a live chart, not by a sheet or relation.
+    doc.datasets.push({ ...structuredClone(doc.datasets[0]), id: 'chartOnly' });
+    doc.charts[0].dataset = 'chartOnly';
+    async function add(client: APIRequestContext, team: string, amount: number) {
+      await post(client, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: code,
+        e2et_order_remark: 'East',
+        e2et_order_desc: team,
+        e2et_order_amount: amount,
+        e2et_order_urgent: false,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+      });
+    }
+    await add(self, 'Stores', 125);
+    await add(request, 'PrivateChannel', 900);
+    const { pid } = await save(request, id(), doc);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    const seal = async () => {
+      const res = await self.post('/api/report-runs', {
+        headers: { 'Idempotency-Key': id() },
+        data: {
+          pid,
+          revision: 1,
+          publication: 1,
+          parameters: {},
+          options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
+        },
+      });
+      const job = (await res.json()).data;
+      expect(job?.state).toBe('SUCCEEDED');
+      return '/api/report-runs/' + job.runId;
+    };
+    const run = await seal();
+    const read = async () => {
+      const res = await self.get(run + '/charts');
+      expect(res.ok()).toBeTruthy();
+      expect(res.headers()['cache-control']).toContain('no-store');
+      const data = (await res.json()).data;
+      expect(JSON.stringify(data)).not.toContain('PrivateChannel');
+      expect(JSON.stringify(data)).not.toContain(code);
+      expect(data.charts[0].spec.dataset).toBe('chartOnly');
+      expect(data.charts[0].leaves).toEqual(data.charts[1].leaves);
+      return data.charts[0].leaves;
+    };
+    expect(await read()).toEqual([{ path: ['East', 'Stores'], count: 1, value: '125' }]);
+    expect((await request.get(run + '/charts')).status()).toBe(404);
+    await add(self, 'Direct', 35);
+    expect(await read()).toHaveLength(2);
+    await post(self, run + '/revoke', {});
+    expect((await self.get(run + '/charts')).status()).toBe(410);
+    const next = await seal();
+    await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 1 });
+    expect((await self.get(next + '/charts')).status()).toBe(403);
+  } finally {
+    await user.context.close();
+  }
+});
+
+test('NC04 native brush and multi-select dashboard exchange regional filters in both directions', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1660, height: 1200 });
+  const code = id(),
+    doc = load('charts.block');
+  const regions = ['East', 'North', 'West'];
+  for (const [i, region] of regions.entries())
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: 'Direct',
+      e2et_order_amount: 100 * (i + 1),
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  doc.datasets[0].filters[0].value.value = code;
+  const field = 'e2et_order_remark',
+    group = 'sales';
+  const dash = await post(request, '/api/dashboards', {
+    title: '区域筛选',
+    scope: 'personal',
+    layoutConfig: { columns: 12, rowHeight: 60, gap: 10 },
+    widgets: [
+      {
+        id: 'filter',
+        type: 'smart-filter-bar',
+        x: 0,
+        y: 0,
+        w: 12,
+        h: 2,
+        title: '销售看板',
+        config: {
+          title: '销售看板',
+          linkage: { enabled: true, groupId: group, emitFilter: true, receiveFilter: true },
+          filterFields: [
+            {
+              id: 'area',
+              field,
+              type: 'multi-select',
+              label: '联动区域',
+              options: regions.map((value) => ({ value, label: value })),
+            },
+          ],
+        },
+      },
+    ],
+  });
+  await post(request, '/api/dashboards/' + dash.pid + '/publish', {});
+  doc.panel.dashboard = { pid: dash.pid, group, field, parameter: 'region' };
+  const { pid } = await save(request, code, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  await sealBlock(page);
+  const dashboard = page.getByTestId('linked-dashboard');
+  const charts = page.getByTestId('native-chart'),
+    marks = charts.first().locator('[data-mark] rect');
+  await expect(marks).toHaveCount(3, { timeout: 15000 });
+  await expect(dashboard.getByRole('button', { name: 'West' })).toBeVisible();
+  const a = (await marks.first().boundingBox())!,
+    b = (await marks.nth(1).boundingBox())!;
+  await page.mouse.move(a.x + 2, a.y + a.height - 3);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width - 3, b.y + 2, { steps: 12 });
+  await page.mouse.up();
+  await expect(dashboard.locator('[aria-pressed=true]')).toHaveCount(2);
+  await expect(charts.nth(1).locator('[data-mark]')).toHaveCount(2);
+  await dashboard.locator('[aria-pressed=true]').first().click();
+  await expect(marks).toHaveCount(1);
+  await expect(charts.last().locator('[data-mark]')).toHaveCount(1);
+  await page.screenshot({ path: test.info().outputPath('native-dashboard.png') });
+  await dashboard.locator('[aria-pressed=true]').first().click();
+  await expect(marks).toHaveCount(3);
 });

@@ -1703,3 +1703,70 @@ test('UP01 author panel, pick an expanded cell and refresh two sheets', async ({
   await expect(sealed.getByText(/正在读取授权数据|Loading authorized/)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('panel-reader.png') });
 });
+
+test('NC01 visually compose and publish two linked CellGrid charts', async ({ page, request }) => {
+  const code = await seedModel(request);
+  const saveAndPublish = async () => {
+    await action(page, /重新编译|Recompile/).click();
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await action(page, /保存报表|Save report/).click();
+    await page.waitForURL(/report-designer\/[^/]+$/);
+    const pid = page.url().split('/').pop()!;
+    const res = await request.post('/api/report-publications/' + pid, {
+      data: { action: 'PUBLISH', revision: 1, expected: 0, role: '*' },
+    });
+    expect((await res.json()).data).toBeTruthy();
+    return pid;
+  };
+  await modelGrid(page, code);
+  const bind = (field: string, pos: string) =>
+    page.locator('[data-binding="field:e2et_order_' + field + '"]').dragTo(slot(page, pos));
+  await bind('remark', 'A1');
+  await bind('amount', 'B1');
+  const setup = page.getByTestId('chart-designer');
+  await setup.locator('summary').click();
+  await setup.getByRole('button', { name: /新增图表|Add chart/ }).click();
+  await setup.getByLabel(/图表标题|Chart title/).fill('订单金额');
+  await setup.getByLabel(/钻取维度 1|Dimension 1/).selectOption('e2et_order_remark');
+  await setup.getByLabel(/数值字段|Value field/).selectOption('e2et_order_amount');
+  await setup.getByRole('button', { name: /添加层级|Add level/ }).click();
+  await setup.getByLabel(/钻取维度 2|Dimension 2/).selectOption('e2et_order_title');
+  await setup.getByRole('button', { name: /复制图表|Duplicate chart/ }).click();
+  await setup.getByLabel(/图表标题|Chart title/).fill('区域占比');
+  await setup.getByRole('button', { name: /环形图|Donut/ }).click();
+  await setup.getByLabel(/动态刷新|Refresh interval/).selectOption('5');
+  await expect(setup.locator('[data-mark] path')).toHaveCount(5);
+  await setup.screenshot({ path: test.info().outputPath('native-designer.png') });
+  await setup.locator('summary').click();
+  const pid = await saveAndPublish();
+  await page.goto('/reports/view/' + pid);
+  const run = page.getByTestId('report-runtime');
+  await run.locator('summary').click();
+  await run.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  const board = run.getByTestId('native-board'),
+    charts = board.getByTestId('native-chart');
+  await expect(charts).toHaveCount(2, { timeout: 18000 });
+  await expect(charts.first().locator('[data-mark] rect')).toHaveCount(2);
+  await expect(charts.last().locator('[data-mark] path')).toHaveCount(2);
+  const tick = page.waitForResponse((r) => r.url().endsWith('/charts') && r.ok(), {
+    timeout: 13000,
+  });
+  await tick;
+  await board.getByRole('button', { name: /暂停刷新|Pause/ }).click();
+  await expect(board.getByRole('button', { name: /恢复刷新|Resume/ })).toBeVisible();
+  await charts
+    .first()
+    .getByRole('button', { name: /East.*325/ })
+    .click();
+  await expect(charts.last().locator('[data-mark]')).toHaveCount(1);
+  await expect(charts.last().locator('[data-mark]')).toHaveAttribute('aria-label', /East.*325/);
+  await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+  await charts
+    .last()
+    .getByRole('button', { name: /West.*285/ })
+    .focus();
+  await page.keyboard.press('Enter');
+  await expect(charts.first().locator('[data-mark]')).toHaveCount(1);
+  await expect(charts.first().locator('[data-mark]')).toHaveAttribute('aria-label', /West.*285/);
+  await board.screenshot({ path: test.info().outputPath('native-cellgrid.png') });
+});

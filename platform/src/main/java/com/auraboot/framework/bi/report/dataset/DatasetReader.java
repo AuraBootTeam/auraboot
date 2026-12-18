@@ -49,6 +49,17 @@ public class DatasetReader {
 
     record Read(String strategy, long scanned, String resource) {}
 
+    /** A chart can reference an authorized dataset that has no sheet or relation. */
+    Read project(
+            JsonNode ds,
+            Map<String, Object> params,
+            ReportBatchCatalog.Batch batch,
+            int budget,
+            Consumer<Map<String, Object>> sink) {
+        check(!"semantic".equals(ds.at("/source/kind").asText()), "NO_DETAIL_FALLBACK");
+        return read(ds, List.of(), params, null, batch, budget, sink);
+    }
+
     Read read(
             JsonNode ds,
             List<JsonNode> measures,
@@ -57,7 +68,7 @@ public class DatasetReader {
             ReportBatchCatalog.Batch batch,
             int budget,
             Consumer<Map<String, Object>> sink) {
-        boolean detail = reducer.detail(ds.path("id").asText());
+        boolean detail = reducer == null || reducer.detail(ds.path("id").asText());
         var source = ds.path("source");
         var grain = names(ds.path("grain"), null);
         var fields = names(ds.path("fields"), "id");
@@ -78,8 +89,10 @@ public class DatasetReader {
                     if (conditions.stream().allMatch(c -> c.accepts(row))) sink.accept(row);
                 };
         String kind = source.path("kind").asText();
-        if ("semantic".equals(kind))
+        if ("semantic".equals(kind)) {
+            check(reducer != null, "NO_DETAIL_FALLBACK");
             return semantic(ds, measures, grain, conditions, budget, sink, reducer);
+        }
         check(measures.stream().noneMatch(m -> m.has("metricCode")), "NO_DETAIL_FALLBACK");
         if ("shared".equals(kind)) {
             check(batch == null, "SNAPSHOT_DOMAIN");

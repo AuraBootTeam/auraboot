@@ -88,6 +88,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
       ['search', t('搜索建议', 'Search')],
       ['toggle', t('双态开关', 'Toggle')],
     );
+  const chartSources: [string, string][] = (doc.charts ?? []).map((c) => [c.id, c.title]);
   function sources(): [string, string][] {
     if (doc.layout.kind === 'block')
       return doc.layout.blocks.map((b, i) => [
@@ -443,6 +444,8 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                   ['change', t('参数改变', 'Change')],
                   ['click', t('操作按钮', 'Button')],
                   ['pick', t('点击单元格或组件', 'Pick')],
+                  ['brush', t('图表框选数量', 'Brush count')],
+                  ['drill', t('图表下钻', 'Chart drill')],
                   ['load', t('面板初始化', 'Load')],
                   ['dashboard', t('仪表盘筛选', 'Dashboard')],
                 ];
@@ -459,7 +462,8 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                         delete r.source;
                         delete r.label;
                         if (v === 'change') r.source = first;
-                        if (v === 'pick') r.source = sources()[0]?.[0];
+                        if (v === 'pick') r.source = [...sources(), ...chartSources][0]?.[0];
+                        if (v === 'brush' || v === 'drill') r.source = chartSources[0]?.[0];
                         if (v === 'click') r.label = t('查询', 'Query');
                         save();
                       })}
@@ -468,13 +472,17 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                           r.label = v;
                           save();
                         })}
-                      {(r.event === 'change' || r.event === 'pick') &&
+                      {['change', 'pick', 'brush', 'drill'].includes(r.event) &&
                         choose(
                           t('来源', 'Source'),
                           r.source ?? '',
                           [
                             ['', t('请选择', 'Choose')],
-                            ...(r.event === 'pick' ? sources() : params),
+                            ...(r.event === 'pick'
+                              ? [...sources(), ...chartSources]
+                              : r.event === 'change'
+                                ? params
+                                : chartSources),
                           ],
                           (v) => {
                             r.source = v;

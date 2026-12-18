@@ -1,3 +1,4 @@
+import { ChartArea } from '../charts/Board';
 import { useBus } from '../panel/Panel';
 import { LiveAnalysis, type Inspect } from './AnalysisPanel';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -253,12 +254,14 @@ export function RuntimePanel<Plan>({
                 </button>
                 {outputs(shown.job)}
               </div>
-              <LiveAnalysis
-                key={shown.job.runId}
-                id={shown.job.runId}
-                plan={shown.plan}
-                render={render}
-              />
+              <ChartArea key={shown.job.runId} id={shown.job.runId}>
+                <LiveAnalysis
+                  key={shown.job.runId}
+                  id={shown.job.runId}
+                  plan={shown.plan}
+                  render={render}
+                />
+              </ChartArea>
             </section>
           )}
           {subscribe && (

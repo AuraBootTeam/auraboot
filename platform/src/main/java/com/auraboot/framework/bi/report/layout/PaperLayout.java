@@ -34,6 +34,11 @@ public final class PaperLayout {
         }
     }
 
+    public record PlotSeries(
+            String label, String mark, String color, String axis, List<String> values) {}
+
+    public record Plot(String shape, List<PlotSeries> series) {}
+
     public record Line(
             int index,
             int track,
@@ -41,7 +46,19 @@ public final class PaperLayout {
             List<Box> boxes,
             String png,
             String component,
-            List<String> categories) {
+            List<String> categories,
+            Plot plot) {
+        public Line(
+                int index,
+                int track,
+                double height,
+                List<Box> boxes,
+                String png,
+                String component,
+                List<String> categories) {
+            this(index, track, height, boxes, png, component, categories, null);
+        }
+
         public Line(int index, int track, double height, List<Box> boxes, String png) {
             this(index, track, height, boxes, png, null, null);
         }

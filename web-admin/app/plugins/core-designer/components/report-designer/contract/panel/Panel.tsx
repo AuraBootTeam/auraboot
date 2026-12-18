@@ -16,7 +16,14 @@ export function usePanel(config: ParameterPanel | undefined, parameters: Paramet
   const send = (signal: Signal) =>
     save((prev) => ({ key, state: dispatch(panel, parameters, prev.state, signal) }));
   const reset = () =>
-    save({ key, state: { ...initialize(panel, parameters), refresh: state.refresh } });
+    save({
+      key,
+      state: {
+        ...initialize(panel, parameters),
+        external: (state.external ?? 0) + 1,
+        refresh: state.refresh,
+      },
+    });
   const invalid =
     !!config &&
     parameters.some((p) => {
@@ -25,7 +32,9 @@ export function usePanel(config: ParameterPanel | undefined, parameters: Paramet
       if (typeof value === 'object') return !value.start || !value.end || value.start > value.end;
       return p.required && !value;
     });
-  return { state, send, reset, panel, parameters, invalid };
+  const clearRegion = () =>
+    save((prev) => ({ ...prev, state: { ...prev.state, region: undefined } }));
+  return { state, send, reset, panel, parameters, invalid, clearRegion };
 }
 type Context = ReturnType<typeof usePanel>;
 export const PanelContext = createContext<Context | null>(null);
@@ -269,8 +278,15 @@ export function PanelFields({ ctx }: { ctx: Context }) {
         <Suspense fallback={null}>
           <Dashboard
             binding={dash}
+            multiple={state.region?.group === dash.group ? state.region.keys : undefined}
             value={state.values[dash.parameter]}
-            emit={(value) => send({ event: 'dashboard', value })}
+            emit={(value, keys) =>
+              send({
+                event: 'dashboard',
+                value,
+                region: keys ? { group: dash.group, keys } : undefined,
+              })
+            }
           />
         </Suspense>
       )}

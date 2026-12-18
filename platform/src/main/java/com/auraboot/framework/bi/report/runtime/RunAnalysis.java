@@ -3,6 +3,7 @@ package com.auraboot.framework.bi.report.runtime;
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import com.auraboot.framework.bi.report.compiler.WorkbookGrid;
+import com.auraboot.framework.bi.report.dataset.ChartProjection;
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.bi.report.dataset.GridAnalysis;
 import com.auraboot.framework.bi.service.ReportStorageService;
@@ -38,6 +39,22 @@ public class RunAnalysis {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public Output query(UUID id, GridAnalysis.Query query) {
+        var scope = resolve(id);
+        var doc = scope.doc();
+        var cmd = scope.cmd();
+        var dataCode = scope.code();
+        return analyze(doc, cmd, dataCode, query);
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public ChartProjection.Board charts(UUID id) {
+        var scope = resolve(id);
+        return engine.charts(scope.code(), scope.doc(), scope.cmd().parameters());
+    }
+
+    private record Scope(String code, JsonNode doc, Command cmd) {}
+
+    private Scope resolve(UUID id) {
         var view = ledger.status(id);
         require(view.runId().equals(id) && "SUCCEEDED".equals(view.state()), 409, "NOT_SEALED");
         var cmd = ledger.access(view, view.subscriptionId() != null).input();
@@ -54,6 +71,10 @@ public class RunAnalysis {
                                 ? entity.getDsl()
                                 : (String) ReportPublications.resolve(db, cmd, false).get("body"),
                         JsonNode.class);
+        return new Scope(entity.getCode(), doc, cmd);
+    }
+
+    private Output analyze(JsonNode doc, Command cmd, String dataCode, GridAnalysis.Query query) {
         var sheets = WorkbookGrid.ordered(doc);
         var tabs = new ArrayList<GridAnalysis.Tab>();
         for (int i = 0; i < sheets.size(); i++) {
@@ -69,7 +90,7 @@ public class RunAnalysis {
         require(tabs.stream().anyMatch(t -> t.index() == query.sheet()), 422, "ANALYSIS_SHEET");
         var grid = sheets.get(query.sheet()).path("layout");
         var spec = grid.path("analysis");
-        var data = engine.analyze(entity.getCode(), doc, cmd.parameters(), query);
+        var data = engine.analyze(dataCode, doc, cmd.parameters(), query);
         String metric = null;
         for (var ds : doc.path("datasets"))
             if (ds.path("id").equals(grid.path("dataset")))

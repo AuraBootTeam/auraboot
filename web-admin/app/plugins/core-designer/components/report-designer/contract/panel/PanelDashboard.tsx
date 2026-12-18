@@ -8,11 +8,13 @@ import { useLabel } from '../grid/GridSetup';
 export default function BoundDashboard({
   binding,
   value,
+  multiple,
   emit,
 }: {
   binding: PanelDashboard;
   value?: Value;
-  emit: (v: string) => void;
+  multiple?: string[];
+  emit: (v: string, keys?: string[]) => void;
 }) {
   const t = useLabel();
   const [dash, set] = useState<Dashboard | null>();
@@ -49,6 +51,7 @@ export default function BoundDashboard({
         layoutConfig={{ ...dash.layoutConfig, gap: dash.layoutConfig.gap ?? 12 }}
         reportLink={{
           group: binding.group,
+          multiple,
           field: binding.field,
           value: typeof value === 'string' ? value : '',
           emit,

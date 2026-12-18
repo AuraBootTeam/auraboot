@@ -90,7 +90,18 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
     if (!linkageFilters) return local;
     const next = { ...local };
     for (const f of filterFields) {
-      if (f.type === 'multi-select' || f.type === 'date-range') continue;
+      if (f.type === 'date-range') continue;
+      if (f.type === 'multi-select') {
+        const selected = linkageFilters.find(
+          (x) => x.field === f.field && (x.operator === 'in' || x.operator === 'eq'),
+        );
+        next[f.id] = Array.isArray(selected?.value)
+          ? selected.value.map(String)
+          : selected
+            ? [String(selected.value)]
+            : [];
+        continue;
+      }
       const v = linkageFilters.find((x) => x.field === f.field && x.operator === 'eq');
       next[f.id] = String(v?.value ?? '');
     }
@@ -175,7 +186,9 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
         if (f.type === 'multi-select') {
           const selected = Array.isArray(v) ? v : [];
           return (
-            <label
+            <div
+              role="group"
+              aria-label={lbl}
               key={f.id}
               className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400"
             >
@@ -186,6 +199,7 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
                   return (
                     <button
                       key={o.value}
+                      aria-pressed={active}
                       type="button"
                       onClick={() =>
                         update(
@@ -204,7 +218,7 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
                   );
                 })}
               </div>
-            </label>
+            </div>
           );
         }
         if (f.type === 'date-range') {

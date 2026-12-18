@@ -2,7 +2,10 @@ import Decimal from 'decimal.js';
 import type { PanelValue, ParameterPanel, Parameter, PanelCondition, PanelRule } from '../report';
 export type Value = string | { start: string; end: string };
 export type Values = Record<string, Value>;
+type Region = { group: string; keys: string[] };
 export type State = {
+  region?: Region;
+  external?: number;
   values: Values;
   hidden: Record<string, boolean>;
   disabled: Record<string, boolean>;
@@ -10,7 +13,13 @@ export type State = {
   trace: number[];
   error?: string;
 };
-export type Signal = { event: PanelRule['event']; source?: string; value?: Value; index?: number };
+export type Signal = {
+  event: PanelRule['event'];
+  region?: Region;
+  source?: string;
+  value?: Value;
+  index?: number;
+};
 const D = Decimal.clone({ precision: 38 });
 function numeric(s: string) {
   if (!/^-?\d{1,38}(?:\.\d{1,18})?$/.test(s)) throw Error('NUMBER');
@@ -96,6 +105,8 @@ export function dispatch(
     hidden: { ...old.hidden },
     disabled: { ...old.disabled },
     refresh: old.refresh,
+    external: signal.event === 'dashboard' ? (old.external ?? 0) + 1 : old.external,
+    region: signal.region,
     trace: [],
   };
   const input = new Map(params.filter((p) => p.input === 'user').map((p) => [p.id, p]));
@@ -113,7 +124,7 @@ export function dispatch(
     if (signal.event === 'change') write(signal.source!, signal.value ?? '');
     else {
       queue.push(signal);
-      if (signal.event === 'dashboard' && panel.dashboard)
+      if (signal.event === 'dashboard' && panel.dashboard && !signal.region)
         write(panel.dashboard.parameter, signal.value ?? '');
     }
     const seen = new Set<string>();
@@ -126,7 +137,8 @@ export function dispatch(
       panel.rules.forEach((rule, index) => {
         if (
           rule.event !== event.event ||
-          ((rule.event === 'change' || rule.event === 'pick') && rule.source !== event.source) ||
+          (['change', 'pick', 'brush', 'drill'].includes(rule.event) &&
+            rule.source !== event.source) ||
           (rule.event === 'click' && event.index !== index)
         )
           return;

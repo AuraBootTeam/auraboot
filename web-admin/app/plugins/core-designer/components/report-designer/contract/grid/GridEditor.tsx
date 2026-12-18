@@ -1,3 +1,4 @@
+import { ChartDesigner } from '../charts/ChartDesigner';
 import { PanelDesigner } from '../panel/PanelDesigner';
 import { AnalysisSetup } from './AnalysisPanel';
 import { BookTabs } from './BookTabs';
@@ -336,6 +337,14 @@ export function GridEditor({ stored, doc: source, busy, onDraft, onEdit, focusId
         }}
       />
       <fieldset disabled={editing}>
+        <ChartDesigner
+          doc={doc}
+          apply={(patch) =>
+            run((d) => {
+              Object.assign(d, patch);
+            })
+          }
+        />
         <PanelDesigner
           doc={doc}
           apply={(patch) =>

@@ -31,6 +31,16 @@ public class ReportRuntimeController {
                 .body(ApiResponse.success(analysis.query(id, query)));
     }
 
+    @GetMapping("/api/report-runs/{id}/charts")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<
+                    ApiResponse<com.auraboot.framework.bi.report.dataset.ChartProjection.Board>>
+            charts(@PathVariable UUID id) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.charts(id)));
+    }
+
     private final RuntimeWorker worker;
     private final ReportPublications publications;
 

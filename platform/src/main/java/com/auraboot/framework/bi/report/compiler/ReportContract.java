@@ -120,7 +120,7 @@ final class ReportContract {
             }
         }
         var layout = WorkbookGrid.flatten(d).path("layout");
-        PanelContract.validate(d.path("panel"), params, layout);
+        PanelContract.validate(d.path("panel"), params, layout, d.path("charts"), fields);
         if (layout.has("cells")) {
             var all = index(layout.path("cells"), "/layout/cells").keySet();
             index(layout.path("rows"), "/layout/rows");

@@ -91,6 +91,24 @@ public final class BlockLayout {
                     else {
                         var labels = data.keySet().stream().map(k -> label(k.getFirst())).toList();
                         double h = b.path("heightMm").asDouble();
+                        var series = new ArrayList<PlotSeries>();
+                        for (var s : b.path("series")) {
+                            var key = s.path("measure").asText();
+                            series.add(
+                                    new PlotSeries(
+                                            measures.get(key).path("label").asText(),
+                                            s.path("mark").asText(),
+                                            s.path("color").asText(),
+                                            s.path("axis").asText(),
+                                            data.values().stream()
+                                                    .map(
+                                                            v ->
+                                                                    v.get(key) == null
+                                                                            ? null
+                                                                            : v.get(key)
+                                                                                    .toPlainString())
+                                                    .toList()));
+                        }
                         image(
                                 h,
                                 graphics.chart(
@@ -100,7 +118,8 @@ public final class BlockLayout {
                                         measures,
                                         space,
                                         h),
-                                labels);
+                                labels,
+                                new Plot(b.path("shape").asText(), series));
                     }
                 }
                 case "barcode" -> {
@@ -146,10 +165,10 @@ public final class BlockLayout {
     }
 
     private void image(double h, String png) {
-        image(h, png, null);
+        image(h, png, null, null);
     }
 
-    private void image(double h, String png, List<String> labels) {
+    private void image(double h, String png, List<String> labels, Plot plot) {
         require(h > 0 && h <= body, "BLOCK_HEIGHT");
         frames.add(
                 new Frame(
@@ -160,7 +179,8 @@ public final class BlockLayout {
                                 List.of(),
                                 png,
                                 labels == null ? null : id,
-                                labels),
+                                labels,
+                                plot),
                         false));
     }
 

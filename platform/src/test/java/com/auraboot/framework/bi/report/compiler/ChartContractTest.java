@@ -1,0 +1,65 @@
+package com.auraboot.framework.bi.report.compiler;
+
+import static com.auraboot.framework.bi.report.compiler.ReportCompiler.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import org.junit.jupiter.api.Test;
+
+class ChartContractTest {
+    private ObjectNode sample(String kind) throws Exception {
+        try (var in = getClass().getResourceAsStream("/report/v2.1/charts." + kind + ".json")) {
+            return (ObjectNode) JSON.readTree(in);
+        }
+    }
+
+    @Test
+    void crossMode() throws Exception {
+        for (String kind : new String[] {"cellgrid", "block"}) {
+            var d = sample(kind);
+            compile(d);
+            var r = (ObjectNode) d.at("/panel/rules/0");
+            r.put("event", "brush");
+            compile(d);
+            r.put("event", "drill");
+            compile(d);
+            r.put("source", "deletedChart");
+            reject(d, "PANEL_SOURCE");
+        }
+    }
+
+    private void reject(ObjectNode d, String msg) {
+        assertEquals(msg, assertThrows(Failure.class, () -> compile(d)).getMessage());
+    }
+
+    @Test
+    void scopeAndType() throws Exception {
+        var d = sample("block");
+        var c = (ObjectNode) d.at("/charts/0");
+        c.put("field", "e2et_order_remark");
+        reject(d, "CHART_NUMBER");
+        c.put("aggregate", "count");
+        reject(d, "CHART_COUNT");
+        c.remove("field");
+        compile(d);
+        c.putArray("levels").add("invisibleField");
+        reject(d, "CHART_LEVEL");
+        c.put("dataset", "unknown");
+        reject(d, "CHART_DATASET");
+    }
+
+    @Test
+    void disjointNamesAndBudgets() throws Exception {
+        var d = sample("cellgrid");
+        var c = (ObjectNode) d.at("/charts/0");
+        c.put("id", "share");
+        reject(d, "CHART_ID");
+        d.put("chartRefreshSeconds", 1);
+        reject(d, "SCHEMA");
+        d.put("chartRefreshSeconds", 60);
+        c.putArray("levels").add("x").add("x");
+        reject(d, "SCHEMA");
+    }
+}

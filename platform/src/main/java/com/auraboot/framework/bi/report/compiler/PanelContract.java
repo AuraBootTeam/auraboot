@@ -14,8 +14,13 @@ final class PanelContract {
         return new BigDecimal(value);
     }
 
-    static void validate(JsonNode panel, Map<String, JsonNode> parameters, JsonNode layout) {
-        if (panel.isMissingNode()) return;
+    static void validate(
+            JsonNode panel,
+            Map<String, JsonNode> parameters,
+            JsonNode layout,
+            JsonNode charts,
+            Map<String, Map<String, JsonNode>> datasets) {
+
         var user = new HashMap<String, String>();
         parameters.forEach(
                 (id, p) -> {
@@ -23,6 +28,26 @@ final class PanelContract {
                 });
         var ids = new HashSet<String>();
         for (var c : layout.path(layout.has("cells") ? "cells" : "blocks")) ids.add(str(c, "id"));
+        var visualIds = new HashSet<String>();
+        int chartIndex = 0;
+        for (var spec : charts) {
+            String ptr = "/charts/" + chartIndex++, id = str(spec, "id");
+            require(ids.add(id) && !user.containsKey(id), "CHART_ID", ptr);
+            visualIds.add(id);
+            var columns = datasets.get(str(spec, "dataset"));
+            require(columns != null, "CHART_DATASET", ptr);
+            require(!str(spec, "title").isBlank(), "CHART_TITLE", ptr);
+            for (var level : spec.path("levels"))
+                require(columns.containsKey(level.asText()), "CHART_LEVEL", ptr);
+            if (!"count".equals(str(spec, "aggregate"))) {
+                var field = columns.get(spec.path("field").asText());
+                require(
+                        field != null && Set.of("decimal", "integer").contains(str(field, "type")),
+                        "CHART_NUMBER",
+                        ptr);
+            } else require(!spec.has("field"), "CHART_COUNT", ptr);
+        }
+        if (panel.isMissingNode()) return;
         var seen = new HashSet<String>();
         int i = 0;
         for (var c : panel.path("controls")) {
@@ -75,6 +100,7 @@ final class PanelContract {
             String ptr = "/panel/rules/" + i++, src = rule.path("source").asText();
             switch (str(rule, "event")) {
                 case "change" -> require(user.containsKey(src), "PANEL_SOURCE", ptr);
+                case "brush", "drill" -> require(visualIds.contains(src), "PANEL_SOURCE", ptr);
                 case "pick" -> require(ids.contains(src), "PANEL_SOURCE", ptr);
                 case "dashboard" -> require(panel.has("dashboard"), "PANEL_SOURCE", ptr);
                 case "click" ->

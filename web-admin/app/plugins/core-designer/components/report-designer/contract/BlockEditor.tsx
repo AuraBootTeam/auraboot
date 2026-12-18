@@ -1,3 +1,4 @@
+import { ChartDesigner } from './charts/ChartDesigner';
 import { PanelDesigner } from './panel/PanelDesigner';
 import { usePanel, PanelContext, PanelFields } from './panel/Panel';
 import { submitValues } from './panel/engine';
@@ -101,6 +102,7 @@ export function BlockEditor({
           data-testid="block-editor"
           className="overflow-hidden rounded-xl border bg-white text-sm text-slate-700"
         >
+          <ChartDesigner doc={doc} apply={(patch) => change({ ...doc, ...patch })} />
           <PanelDesigner doc={doc} apply={(patch) => change({ ...doc, ...patch })} />
           {doc.panel && <PanelFields ctx={ctx} />}
           <DataModel doc={doc} apply={(patch) => change({ ...doc, ...patch })} />

@@ -2928,6 +2928,18 @@
         },
         "panel": {
           "$ref": "#/$defs/ParameterPanel"
+        },
+        "charts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeChart"
+          },
+          "maxItems": 12
+        },
+        "chartRefreshSeconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600
         }
       },
       "required": [
@@ -3013,6 +3025,18 @@
         },
         "panel": {
           "$ref": "#/$defs/ParameterPanel"
+        },
+        "charts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeChart"
+          },
+          "maxItems": 12
+        },
+        "chartRefreshSeconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600
         }
       },
       "required": [
@@ -4176,7 +4200,9 @@
             "change",
             "pick",
             "dashboard",
-            "click"
+            "click",
+            "brush",
+            "drill"
           ]
         },
         "source": {
@@ -4277,6 +4303,72 @@
         "rules"
       ],
       "additionalProperties": false
+    },
+    "NativeChart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "dataset",
+        "levels",
+        "aggregate",
+        "mark",
+        "color",
+        "group"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "dataset": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolId"
+          },
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true
+        },
+        "aggregate": {
+          "type": "string",
+          "enum": [
+            "count",
+            "sum",
+            "avg",
+            "min",
+            "max"
+          ]
+        },
+        "field": {
+          "$ref": "#/$defs/SymbolId"
+        },
+        "mark": {
+          "type": "string",
+          "enum": [
+            "bar",
+            "line",
+            "area",
+            "horizontalBar",
+            "pie",
+            "donut"
+          ]
+        },
+        "color": {
+          "$ref": "#/$defs/Color"
+        },
+        "group": {
+          "$ref": "#/$defs/SymbolId"
+        }
+      }
     }
   }
 }
