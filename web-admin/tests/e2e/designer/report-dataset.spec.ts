@@ -6181,3 +6181,135 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
     });
   });
 }
+
+for (const [domain, , , , , , op] of industryCases) {
+  test(
+    'TM02 ' + domain + ' reconcile each printed page and worksheet with the published reader',
+    async ({ page, request }) => {
+      const values = [101, 203, 307, 409, 511, 623];
+      const target = { sum: 2154, avg: 359, max: 623, min: 101 }[op];
+      const rows = values.map((v, i): [string, number] => ['Unit' + (i + 1), v]);
+      const { market, open } = await industryData(page, request, rows);
+      await market.getByTestId('industry-' + domain).click();
+      await market.getByRole('button', { name: /安装到个人模板|Install for me/ }).click();
+      const preset = market.getByTestId('installed-' + domain);
+      await preset.getByRole('button', { name: /创建可编辑副本|Create editable copy/ }).click();
+      await command(page, /重新编译|Recompile/).click();
+      await expect(page.getByTestId('report-plan')).toBeVisible();
+      await command(page, /保存报表|Save report/).click();
+      await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 15000 });
+      const original = page.url().split('/').pop()!;
+      const dsl = (await (await request.get('/api/report-definitions/' + original)).json()).data
+        .dsl;
+      dsl.page.maxDataRows = 2;
+      const { pid } = await save(request, id(), dsl);
+      await post(request, '/api/report-publications/' + pid, {
+        action: 'PUBLISH',
+        revision: 1,
+        expected: 0,
+        role: '*',
+      });
+      await page.goto('/reports/view/' + pid + '?jobs=1');
+      const pending = page.waitForResponse(
+        (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+      );
+      await page.getByRole('button', { name: /运行并封存|Run and seal/ }).click({ timeout: 25000 });
+      const run = (await (await pending).json()).data;
+      expect(run.pages).toBeGreaterThan(1);
+      const shown = page.getByTestId('sealed-preview');
+      const { writeFileSync } = await import('node:fs');
+      const { execFileSync } = await import('node:child_process');
+      const url = '/api/report-runs/' + run.runId;
+      const getPdf = (bytes: Buffer, name: string) => {
+        const path = test.info().outputPath(domain + name + '.pdf');
+        writeFileSync(path, bytes);
+        const pages = execFileSync('pdftotext', ['-raw', path, '-'], {
+          encoding: 'utf8',
+          timeout: 10000,
+        }).split('\f');
+        expect(pages.pop()?.trim()).toBe('');
+        expect(pages.length).toBe(run.pages);
+        return pages;
+      };
+      async function output(format: string) {
+        const res = await request.post(url + '/exports?format=' + format, {
+          headers: { 'Idempotency-Key': id() },
+        });
+        const job = (await res.json()).data.jobId;
+        await expect
+          .poll(
+            async () => (await (await request.get('/api/report-jobs/' + job)).json()).data.state,
+            { timeout: 30000 },
+          )
+          .toBe('SUCCEEDED');
+        return (await request.get('/api/report-artifacts/' + job + '/content')).body();
+      }
+      const printLink = shown.getByRole('link', { name: /打印副本|print copy/ });
+      await expect(printLink).toHaveAttribute('href', url + '/print');
+      const print = getPdf(await (await request.get(url + '/print')).body(), '-print');
+      const pdf = getPdf(await output('pdf'), '-export');
+      const XLSX = await import('xlsx');
+      const bytes = await output('xlsx');
+      writeFileSync(test.info().outputPath(domain + '.xlsx'), bytes);
+      const book = XLSX.read(bytes, { type: 'buffer' });
+      expect(book.SheetNames.length).toBe(run.pages);
+      const labels: string[] = [];
+      const all: string[][] = [];
+      for (let i = 0; i < run.pages; i++) {
+        if (i) {
+          const response = page.waitForResponse((r) => r.url().endsWith(url + '/pages/' + (i + 1)));
+          await shown.getByRole('button', { name: /向后翻页|Forward/ }).click();
+          expect((await response).ok()).toBeTruthy();
+        }
+        const payload = (await (await request.get(url + '/pages/' + (i + 1))).json()).data.pages[0];
+        const cells = payload.lines.flatMap((l: { boxes: { raw: string }[] }) =>
+          l.boxes.map((c) => c.raw),
+        );
+        const grid = dsl.layout.kind === 'cellGrid';
+        expect(run.pages).toBe(grid ? 4 : 3);
+        const expected = grid && i >= 2 ? rows.slice(i + 2, i + 3) : rows.slice(i * 2, i * 2 + 2);
+        expect(cells.filter((k: string) => /^Unit[1-6]$/.test(k))).toEqual(
+          expected.map(([k]) => k),
+        );
+        const sheet = shown.getByTestId('paper-sheet');
+        for (const [label] of expected) await expect(sheet).toContainText(label);
+        await expect(shown).toContainText(i + 1 + ' / ' + run.pages);
+        await sheet.screenshot({ path: test.info().outputPath('page-' + (i + 1) + '.png') });
+        const tab = book.Sheets[book.SheetNames[i]];
+        const excel = Object.entries(tab)
+          .filter(([key]) => !key.startsWith('!'))
+          .map(([, c]) => c.v)
+          .join(' ');
+        // Compare table data only. The first page chart has labels for all groups.
+        const web = await sheet.evaluate((el) => {
+          const copy = el.cloneNode(true) as HTMLElement;
+          copy.querySelectorAll('svg,[data-testid="block-art"]').forEach((n) => n.remove());
+          return copy.textContent ?? '';
+        });
+        const surfaces = [web, print[i], pdf[i], excel].map((s) => s.replaceAll(',', ''));
+        all.push(surfaces);
+        writeFileSync(
+          test.info().outputPath('page-' + (i + 1) + '.json'),
+          JSON.stringify({ cells, surfaces }, null, 2),
+        );
+        expect(print[i].replace(/\s/g, '')).toContain('AuraBootM');
+        for (const [label, value] of rows) {
+          const present = cells.includes(label);
+          if (present) labels.push(label);
+          for (const text of surfaces) {
+            expect(
+              text.includes(label),
+              label + ' page ' + (i + 1) + ' ' + text.slice(0, 140),
+            ).toBe(present);
+            if (present) expect(text).toContain(String(value));
+          }
+        }
+      }
+      expect(labels.sort()).toEqual(rows.map(([k]) => k));
+      for (const surface of all[all.length - 1]) expect(surface).toContain(String(target));
+      await open();
+      await preset.getByRole('button', { name: /卸载模板|Uninstall template/ }).click();
+      await expect(preset).toHaveCount(0);
+    },
+  );
+}

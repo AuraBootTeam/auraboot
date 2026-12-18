@@ -146,6 +146,41 @@ class PaperLayoutTest {
     }
 
     @Test
+    void standaloneGrandTotalStaysWithTheLastMemberUnlessDisabled() throws Exception {
+        var plain =
+                new ObjectMapper()
+                        .readTree(
+                                """
+{
+  "policy":{"timeZone":"Asia/Shanghai","locale":"zh-CN"},
+  "page":{"paper":{"kind":"standard","size":"A4"},"fit":"width","maxDataRows":2,"keepTotal":true},
+  "layout":{"kind":"cellGrid","rows":[{"id":"items","heightMm":10},{"id":"summary","heightMm":10}],
+    "columns":[{"id":"amount","widthMm":60}],
+    "cells":[
+      {"id":"key","row":"items","column":"amount","content":{"kind":"dimension","expand":"down"}},
+      {"id":"sum","row":"summary","column":"amount","content":{"kind":"measure","measure":"total"}}
+    ]}}
+""");
+        var values =
+                List.of(
+                        new Cell("key", List.of("A"), List.of(), "A"),
+                        new Cell("key", List.of("B"), List.of(), "B"),
+                        new Cell("sum", List.of(), List.of(), "30"));
+        var plan = PaperLayout.render(plain, values, "", new PaperLayout.Options(1, 0, 0, null));
+        assertEquals(2, plan.pages().getLast().lines().size());
+        ((ObjectNode) plain.path("page")).put("keepTotal", false);
+        assertEquals(
+                1,
+                PaperLayout.render(plain, values, "", new PaperLayout.Options(1, 0, 0, null))
+                        .pages()
+                        .getLast()
+                        .lines()
+                        .size());
+        ((ObjectNode) plain.at("/layout/cells/1/content")).put("kind", "text");
+        assertFalse(new GridTracks(plain.path("layout"), values).rows.getLast().total());
+    }
+
+    @Test
     void rejectsOverflowAndKeepsTotalsWithLastDetail() {
         ((ObjectNode) doc.at("/page")).put("maxDataRows", 1);
         assertThrows(BusinessException.class, () -> PaperLayout.render(doc, cells, "", amount));

@@ -172,7 +172,21 @@ final class GridTracks {
             } else {
                 var choices = down.get(i);
                 if (choices.getFirst().size() <= key.size() || !parent.isEmpty()) {
-                    rows.add(new Row(i, key, path, keepTotal && i == end));
+                    // A plain expanding grid can also end with an unscoped grand total.
+                    // Classify by measure and grain, independently of display text or style.
+                    boolean grandTotal =
+                            parent.isEmpty()
+                                    && i == end
+                                    && !rows.isEmpty()
+                                    && !rows.getLast().key().isEmpty()
+                                    && content.getOrDefault(i, List.of()).stream()
+                                            .anyMatch(
+                                                    c ->
+                                                            "measure"
+                                                                    .equals(
+                                                                            c.at("/content/kind")
+                                                                                    .asText()));
+                    rows.add(new Row(i, key, path, (keepTotal && i == end) || grandTotal));
                 } else for (var member : choices) rows.add(new Row(i, member, path, false));
             }
         }
