@@ -49,6 +49,10 @@ public class RunSecurity {
 
     <T> T parse(String body, Class<T> type) {
         try {
+            if (type == EntryRows.Body.class)
+                return json.readerFor(type)
+                        .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                        .readValue(body);
             return json.readValue(body, type);
         } catch (Exception e) {
             throw new Problem(410, "CHECKPOINT_INVALID");

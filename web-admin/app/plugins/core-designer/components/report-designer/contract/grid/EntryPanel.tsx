@@ -1,3 +1,4 @@
+import { BudgetPanel, type Budget, type Dispatch } from './BudgetPanel';
 import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
 import { request } from '../../services/reportDesignerService';
@@ -6,6 +7,8 @@ import { type Form, type Rows, evaluate, paste, fresh, readEntries } from './ent
 import { useLabel, buttonClass as btn, inputClass as input } from './GridSetup';
 type Item = { id: string; state: string; own: boolean; revision: number; updated: string };
 type Result = {
+  budget?: Budget;
+  archives: { version: number; totals: Budget['totals'] }[];
   workflowInstance?: string;
   reviewComment?: string;
   form: Form;
@@ -22,6 +25,7 @@ export function EntryPanel({ target }: { target: Target }) {
   const t = useLabel(),
     submit = usePermission('report.fill.submit'),
     review = usePermission('report.fill.review');
+  const [annual, yearly] = useState(false);
   const [period, month] = useState(() => new Date().toISOString().slice(0, 7));
   const [view, show] = useState<Result>(),
     [rows, edit] = useState<Rows>({}),
@@ -43,10 +47,14 @@ export function EntryPanel({ target }: { target: Target }) {
     own = item?.own ?? true,
     editable =
       !!view?.submit &&
+      (!annual || view.budget?.assigned) &&
       own &&
       !view?.locked &&
       (!item || ['DRAFT', 'REJECTED'].includes(item.state));
   const labels: Record<string, string> = {
+    DISPATCH: t('下发年度预算', 'Dispatch budget'),
+    REMIND: t('催报未完成任务', 'Remind outstanding owners'),
+    SEAL: t('封存预算', 'Seal budget'),
     NEW: t('未填写', 'New'),
     DRAFT: t('草稿', 'Draft'),
     SAVE: t('暂存', 'Save draft'),
@@ -63,7 +71,7 @@ export function EntryPanel({ target }: { target: Target }) {
     LOCK: t('锁定期间', 'Lock period'),
     UNLOCK: t('解锁期间', 'Unlock period'),
   };
-  async function send(action: string, id?: string) {
+  async function send(action: string, id?: string, dispatch?: Dispatch) {
     if (busy) return;
     if (dirty && action === 'OPEN' && !confirm(t('放弃未暂存的修改？', 'Discard unsaved changes?')))
       return;
@@ -76,10 +84,14 @@ export function EntryPanel({ target }: { target: Target }) {
           pid: target.pid,
           revision: target.revision,
           generation: target.generation,
-          period,
+          period: annual ? period.slice(0, 4) : period,
+          dispatch,
           action,
           id,
-          expected: item?.revision ?? 0,
+          expected:
+            annual && ['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK'].includes(action)
+              ? (view?.budget?.version ?? 0)
+              : (item?.revision ?? 0),
           ...(['APPROVE', 'REJECT'].includes(action) && view?.workflowInstance
             ? { taskId, comment }
             : {}),
@@ -88,7 +100,14 @@ export function EntryPanel({ target }: { target: Target }) {
         }),
       });
       if (view && ['LOCK', 'UNLOCK'].includes(action)) {
-        show({ ...view, locked: data.locked, items: data.items });
+        show({
+          ...view,
+          locked: data.locked,
+          items: data.items,
+          budget: data.budget,
+          archives: data.archives,
+          history: data.history,
+        });
         return;
       }
       reasonText('');
@@ -131,6 +150,13 @@ export function EntryPanel({ target }: { target: Target }) {
           t(
             '审批未完成，请核对流程、待办与驳回原因后重新加载。',
             'Check workflow, task and rejection reason, then reload.',
+          ),
+        );
+      else if (message.includes('BUDGET_'))
+        warn(
+          t(
+            '请检查员工归属、汇总字段和入账进度，再重新加载。',
+            'Check staff assignments, sum field and posting progress, then reload.',
           ),
         );
       else if (business && view) {
@@ -184,6 +210,7 @@ export function EntryPanel({ target }: { target: Target }) {
       warn(t('超出填报区域，请核对列数及行数。', 'Selection exceeds the entry area.'));
     }
   }
+  const visible = !annual || view?.budget?.assigned || item ? view : undefined;
   const action = (name: string) => (
     <button
       type="button"
@@ -209,14 +236,29 @@ export function EntryPanel({ target }: { target: Target }) {
     >
       <div className="flex flex-wrap items-center gap-2">
         <strong>{t('数据填报', 'Data entry')}</strong>
+        <label>
+          <input
+            type="checkbox"
+            checked={annual}
+            onChange={(e) => {
+              if (dirty && !confirm(t('放弃未暂存的修改？', 'Discard unsaved changes?'))) return;
+              yearly(e.target.checked);
+              show(undefined);
+              edit({});
+              mark(false);
+              warn('');
+            }}
+          />{' '}
+          {t('按年填报', 'Annual entry')}
+        </label>
         <input
-          type="month"
+          type={annual ? 'number' : 'month'}
           aria-label={t('填报期间', 'Entry period')}
           className={input}
-          value={period}
+          value={annual ? period.slice(0, 4) : period}
           onChange={(e) => {
             if (!dirty || confirm(t('放弃未暂存的修改？', 'Discard unsaved changes?'))) {
-              month(e.target.value);
+              month(annual ? e.target.value + '-01' : e.target.value);
               show(undefined);
               edit({});
               mark(false);
@@ -252,6 +294,31 @@ export function EntryPanel({ target }: { target: Target }) {
           </>
         )}
       </div>
+      {annual && view && (
+        <BudgetPanel
+          form={view.form}
+          budget={view.budget}
+          review={view.review}
+          disabled={dirty || view.locked}
+          send={send}
+          labels={labels}
+        />
+      )}
+      {annual &&
+        view?.review &&
+        view.archives.map((a) => (
+          <details data-testid="budget-archive" key={a.version}>
+            <summary>
+              {t('封存记录', 'Sealed snapshot')} · v{a.version} · {a.totals[0].amount}
+            </summary>
+            {a.totals.map((r, i) => (
+              <p key={i}>
+                {r.departments.join(' / ') || t('全部部门', 'All departments')} · {r.posted} /{' '}
+                {r.expected} · {r.amount}
+              </p>
+            ))}
+          </details>
+        ))}
       {view?.form.config.workflowKey && (
         <div className="space-y-2 rounded-md bg-slate-50 p-2">
           <strong>{t('流程审批', 'Workflow approval')}</strong>
@@ -301,9 +368,9 @@ export function EntryPanel({ target }: { target: Target }) {
           ))}
         </nav>
       )}
-      {view?.form.config.tables.map((table, ti) => {
+      {visible?.form.config.tables.map((table, ti) => {
         const ds = table.dataset,
-          fields = view.form.fields[ds],
+          fields = visible.form.fields[ds],
           list = rows[ds];
         const headers = table.columns.map((c) => fields[c.field].label);
         return (

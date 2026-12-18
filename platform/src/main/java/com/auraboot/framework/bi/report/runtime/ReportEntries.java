@@ -44,7 +44,8 @@ public class ReportEntries {
             int expected,
             Map<String, List<Row>> rows,
             String taskId,
-            String comment) {}
+            String comment,
+            AnnualBudget.Dispatch dispatch) {}
 
     public record Item(UUID id, int revision, String state, boolean own, Instant updated) {}
 
@@ -60,7 +61,9 @@ public class ReportEntries {
             Map<String, List<Row>> rows,
             List<Event> history,
             String workflowInstance,
-            String reviewComment) {}
+            String reviewComment,
+            AnnualBudget.Panel budget,
+            List<AnnualBudget.Archive> archives) {}
 
     static String transition(String before, String action, boolean review) {
         return switch (action) {
@@ -206,7 +209,7 @@ public class ReportEntries {
                         && req.revision > 0
                         && req.action != null
                         && req.period != null
-                        && req.period.matches("[0-9]{4}-(0[1-9]|1[0-2])"),
+                        && req.period.matches("[0-9]{4}(-(0[1-9]|1[0-2]))?"),
                 422,
                 "ENTRY_INPUT");
         var a = actor();
@@ -228,9 +231,12 @@ public class ReportEntries {
         boolean submit = permissions.hasPermission(a.userId(), REPORT_FILL_SUBMIT);
         boolean review = permissions.hasPermission(a.userId(), REPORT_FILL_REVIEW);
         String action = req.action;
+        boolean annual = req.period.length() == 4;
+        boolean campaign = Set.of("DISPATCH", "REMIND", "SEAL").contains(action);
+        require(!campaign || annual, 422, "BUDGET_PERIOD");
         boolean read = action.equals("OPEN"),
                 moderate = Set.of("APPROVE", "REJECT").contains(action),
-                periodAction = Set.of("LOCK", "UNLOCK").contains(action);
+                periodAction = campaign || Set.of("LOCK", "UNLOCK").contains(action);
         require(
                 read ? (submit || review) : (moderate || periodAction ? review : submit),
                 403,
@@ -254,6 +260,10 @@ public class ReportEntries {
                         Boolean.class,
                         period);
         boolean locked = !locks.isEmpty() && locks.getFirst();
+        AnnualBudget budget =
+                annual ? new AnnualBudget(db, records, security, tenant, environment, req) : null;
+        if (annual && !review) budget.authorize(member);
+        if (annual && budget.sealed()) locked = true;
         UUID selected = req.id;
         Object[] scoped = {
             tenant, environment, req.pid, req.generation, req.period, req.id, member, req.id
@@ -306,7 +316,16 @@ public class ReportEntries {
             else {
                 String encrypted = null;
                 if (periodAction) {
-                    locked = action.equals("LOCK");
+                    if (campaign || (annual && action.equals("UNLOCK") && budget.sealed())) {
+                        if (action.equals("DISPATCH"))
+                            require(
+                                    models.canAction(member, "org_employee", "read")
+                                            && models.canAction(member, "org_department", "read"),
+                                    403,
+                                    "BUDGET_DIRECTORY");
+                        encrypted = budget.change(req, form, locked);
+                    }
+                    locked = action.equals("LOCK") || action.equals("SEAL");
                     require(req.id == null, 422, "ENTRY_INPUT");
                     db.update(
                             "update ab_report_period set locked=? where " + PERIOD,
@@ -317,6 +336,17 @@ public class ReportEntries {
                             req.period);
                 } else {
                     require(!locked, 409, "ENTRY_LOCKED");
+                    if (annual) {
+                        budget.authorize(
+                                current == null
+                                        ? member
+                                        : ((Number) current.get("owner_id")).longValue());
+                        // Mark this period as changed so concurrent seal and revision transactions
+                        // conflict.
+                        db.update(
+                                "update ab_report_period set locked=locked where " + PERIOD,
+                                period);
+                    }
                     require(req.expected == rev, 409, "ENTRY_REVISION");
                     String next =
                             transition(state, action, form.config().path("review").asBoolean());
@@ -418,7 +448,7 @@ public class ReportEntries {
                         req.requestId,
                         fingerprint,
                         periodAction ? null : selected,
-                        periodAction ? 0 : rev,
+                        periodAction ? (encrypted == null ? 0 : budget.version()) : rev,
                         action,
                         encrypted);
             }
@@ -472,6 +502,8 @@ public class ReportEntries {
                 body.rows(),
                 history,
                 body.workflow() == null ? null : body.workflow().instance(),
-                body.workflow() == null ? null : body.workflow().comment());
+                body.workflow() == null ? null : body.workflow().comment(),
+                annual ? budget.view(member, review) : null,
+                annual && review ? budget.history() : List.of());
     }
 }

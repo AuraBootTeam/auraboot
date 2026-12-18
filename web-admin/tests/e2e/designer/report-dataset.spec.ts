@@ -7066,3 +7066,146 @@ test('DS06 reconcile five physical models at unequal grains through Block and Ce
   await reconcileFiveFacts(page, request, code, source);
   expect(models.size).toBe(5);
 });
+
+test('FE07 dispatch an annual budget, remind, roll up departments and seal posted amounts', async ({
+  page,
+  request,
+  browser,
+}) => {
+  test.setTimeout(150000);
+  const { cmd } = await publishEntry(request, true);
+  const year = { ...cmd, period: '2027' };
+  const grants = [
+    'model.e2et_order.read',
+    'e2et.order.read',
+    'e2et.order.manage',
+    'model.e2et_order.create',
+    'report.fill.submit',
+  ];
+  const east = await actor(page, browser, grants, 'all', false);
+  const west = await actor(page, browser, grants, 'all', false);
+  const create = (model: string, data: Record<string, unknown>) =>
+    post(request, '/api/dynamic/' + model + '/create', data);
+  const code = id();
+  const send = (action: string, expected = 0, key?: string) => ({
+    ...year,
+    action,
+    expected,
+    id: key,
+    requestId: randomUUID(),
+  });
+  try {
+    const parent = await create('org_department', {
+      org_dept_code: code,
+      org_dept_name: '年度事业部',
+    });
+    for (const [i, person] of [east, west].entries()) {
+      const key = code + i;
+      const dept = await create('org_department', {
+        org_dept_code: key,
+        org_dept_name: i ? '西区' : '东区',
+        org_dept_parent_id: parent.pid,
+      });
+      const position = await create('org_position', {
+        org_pos_code: key,
+        org_pos_name: key,
+        org_pos_level: '1',
+        org_pos_dept_id: dept.pid,
+      });
+      await create('org_employee', {
+        org_emp_code: key,
+        org_emp_name: i ? '西区填报员' : '东区填报员',
+        org_emp_dept_id: dept.pid,
+        org_emp_position_id: position.pid,
+        org_emp_status: 'active',
+        org_emp_type: 'human',
+        org_emp_member_id: person.memberPid,
+        org_emp_user_id: person.userPid,
+      });
+    }
+    await page.goto('/reports/view/' + cmd.pid);
+    const entry = page.getByTestId('report-entry'),
+      budget = entry.getByTestId('annual-budget');
+    await entry.getByLabel(/按年填报|Annual entry/).check({ timeout: 25000 });
+    await entry.getByLabel(/填报期间|Entry period/).fill(year.period);
+    await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+    await budget.getByLabel(/填报人工号|Employee codes/).fill(code + '0,' + code + '1');
+    await budget.getByLabel(/截止日期|Due date/).fill('2027-09-30');
+    const dispatch = page.waitForResponse(
+      (r) => r.url().endsWith(entryApi) && r.request().method() === 'POST',
+    );
+    await budget.getByRole('button', { name: /下发年度预算|Dispatch budget/ }).click();
+    const response = await dispatch;
+    expect(response.status(), await response.text()).toBe(200);
+    await expect(budget).toContainText('0 / 2');
+    await budget.getByRole('button', { name: /催报未完成任务|Remind outstanding/ }).click();
+    await expect(budget).toContainText(/催报次数 1|Reminders 1/);
+    expect((await request.post(entryApi, { data: send('SEAL', 2) })).status()).toBe(409);
+    expect((await request.post(entryApi, { data: send('REMIND', 1) })).status()).toBe(409);
+    expect((await request.post(entryApi, { data: send('SAVE') })).status()).toBe(403);
+    for (const [i, person] of [east, west].entries()) {
+      const client = person.page.request;
+      const mine = await post(client, entryApi, send('OPEN'));
+      expect(mine.budget).toMatchObject({
+        assigned: true,
+        reminders: i + 1,
+        tasks: [],
+        totals: [],
+      });
+      expect((await client.post(entryApi, { data: send('SEAL', 2) })).status()).toBe(403);
+      const rows = {
+        main: [
+          {
+            key: 'region',
+            values: { e2et_order_remark: code + i, e2et_order_amount: i ? 201.75 : 100.25 },
+          },
+        ],
+      };
+      const submit = await post(client, entryApi, { ...send('SUBMIT'), rows });
+      const key = submit.current.id;
+      const result = await post(request, entryApi, send('APPROVE', 1, key));
+      expect(Number(result.budget.totals[0].amount)).toBe(i ? 100.25 : 0);
+      const posted = await post(client, entryApi, send('POST', 2, key));
+      expect(posted.current.state).toBe('POSTED');
+      if (i === 0) {
+        await post(request, entryApi, send('REMIND', 2));
+        expect((await post(client, entryApi, send('OPEN'))).budget.reminders).toBe(1);
+      }
+    }
+    await entry.getByRole('button', { name: /重新加载填报|Reload entry/ }).click();
+    const subtotal = budget.getByRole('row').filter({ hasText: '年度事业部' });
+    await expect(subtotal).toHaveCount(3);
+    await expect(subtotal.first()).toContainText('2 / 2');
+    await expect(subtotal.first()).toContainText('302');
+    await expect(subtotal.filter({ hasText: '东区' })).toContainText('100.25');
+    await expect(subtotal.filter({ hasText: '西区' })).toContainText('201.75');
+    await budget.getByRole('button', { name: /封存预算|Seal budget/ }).click();
+    await expect(budget).toContainText(/已封存|Sealed/);
+    await budget.screenshot({ path: test.info().outputPath('sealed.png') });
+    expect((await east.page.request.post(entryApi, { data: send('REOPEN', 3) })).status()).toBe(
+      409,
+    );
+    const frozen = await post(request, entryApi, send('OPEN'));
+    expect(frozen.budget).toMatchObject({ version: 4, sealed: true });
+    expect(Number(frozen.budget.totals[0].amount)).toBe(302);
+    await entry.getByRole('button', { name: /解锁期间|Unlock period/ }).click();
+    await expect(budget).toContainText('v5');
+    await post(east.page.request, entryApi, send('REOPEN', 3));
+    const revised = await post(request, entryApi, send('OPEN'));
+    expect(Number(revised.budget.totals[0].amount)).toBe(201.75);
+    expect(Number(revised.archives[0].totals[0].amount)).toBe(302);
+    expect((await post(west.page.request, entryApi, send('OPEN'))).archives).toEqual([]);
+    await entry.getByRole('button', { name: /重新加载填报|Reload entry/ }).click();
+    await expect(budget.getByRole('table')).toContainText('201.75');
+    const archive = entry.getByTestId('budget-archive');
+    await archive.locator('summary').click();
+    await expect(archive).toContainText('302');
+    await expect(archive).toContainText('100.25');
+    expect(revised.history.map((r: { action: string }) => r.action)).toEqual(
+      expect.arrayContaining(['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK']),
+    );
+  } finally {
+    await east.context.close();
+    await west.context.close();
+  }
+});
