@@ -24,6 +24,7 @@ export type Recipe = {
 export type Point = { x: number; y: number };
 export type Join = {
   splitEqually?: boolean;
+  weightField?: string;
   parent?: string;
   dataset: string;
   keys: { master: string; detail: string }[];
@@ -145,6 +146,12 @@ export function ready(recipe: Recipe) {
         ds &&
         source &&
         allowed(recipe, source.id, ds.id) &&
+        (!j.weightField ||
+          (!j.splitEqually &&
+            !j.unique &&
+            source.fields.some(
+              (f) => f.id === j.weightField && (f.type === 'decimal' || f.type === 'integer'),
+            ))) &&
         j.keys.length > 0 &&
         j.keys.every(
           (k) =>
@@ -255,6 +262,7 @@ export function connect(r: Recipe, parent: string, child: string, master: string
         ? {
             ...j,
             parent,
+            weightField: parentOf(r, j).id === parent ? j.weightField : undefined,
             keys: [
               ...(parentOf(r, j).id === parent
                 ? j.keys.filter((k) => k.detail && k.master !== master && k.detail !== detail)

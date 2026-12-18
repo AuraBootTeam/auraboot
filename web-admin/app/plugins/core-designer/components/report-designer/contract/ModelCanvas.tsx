@@ -228,7 +228,7 @@ export function ModelCanvas({ recipe: r, change, result, pick, enabled }: Props)
                     q &&
                     ((q.duplicateKeys && j.unique) ||
                       (q.orphans && j.rejectOrphans) ||
-                      (!j.splitEqually && q.cardinality?.startsWith('N')));
+                      (!j.splitEqually && !j.weightField && q.cardinality?.startsWith('N')));
                   const port = (id: string, key: string) => {
                     const index = fields(id).findIndex((f) => f.id === key);
                     return index < 0

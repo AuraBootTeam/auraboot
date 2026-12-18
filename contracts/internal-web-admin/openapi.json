@@ -34511,6 +34511,9 @@
           },
           "unique": {
             "type": "boolean"
+          },
+          "weightField": {
+            "type": "string"
           }
         },
         "type": "object"

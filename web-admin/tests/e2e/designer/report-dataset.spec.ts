@@ -2656,7 +2656,14 @@ test('DS04 drag models, connect two hops, inspect cardinality and recompute rati
   await parentKey.selectOption('e2et_order_status');
   await detailKey.selectOption('e2et_order_status');
   expect((await quality(page)).issues).toContain('MASTER_DUPLICATE');
+  const weight = page.getByLabel(/桥表分摊权重|Bridge weight/).last();
+  await weight.selectOption('e2et_order_amount');
+  await expect(page.getByText(/同一归属的权重不一致|conflicting weights/)).toBeVisible({
+    timeout: 12000,
+  });
+  await expect(command(page, /发布数据集|Publish dataset/)).toBeDisabled();
   await split.check();
+  await expect(weight).toHaveValue('');
   const allocated = await quality(page);
   expect(allocated.issues).toEqual([]);
   await expect(page.getByTestId('execution-plan')).toContainText(
@@ -7503,4 +7510,163 @@ test('PP09 page distinct named-query options within the reader scope above the s
   } finally {
     await user.context.close();
   }
+});
+
+test('DS07 allocate two payments by distinct bridge owners and reconcile both published layouts', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1640, height: 1350 });
+  const code = id();
+  for (const owner of ['A', 'B', 'C'])
+    await post(request, '/api/dynamic/e2et_customer/create', {
+      e2et_cust_code: code + owner,
+      e2et_cust_name: code,
+      e2et_cust_region: 'north',
+    });
+  for (const [index, [kind, owner, amount]] of (
+    [
+      ['bridge', 'A', 1],
+      ['bridge', 'A', 1],
+      ['bridge', 'B', 3],
+      ['bridge', 'C', 0],
+      ['payments', 'one', 100.01],
+      ['payments', 'two', 0.02],
+    ] as const
+  ).entries()) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code + kind,
+      e2et_order_remark: code + owner,
+      e2et_order_desc: code + index,
+      e2et_order_amount: amount,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+      e2et_order_urgent: false,
+    });
+  }
+  await studio(page, code);
+  await project(
+    page,
+    'buyers',
+    'e2et_customer',
+    ['e2et_cust_code', 'e2et_cust_name'],
+    ['e2et_cust_code'],
+    'e2et_cust_name',
+    code,
+  );
+  const fields = [
+    'e2et_order_title',
+    'e2et_order_remark',
+    'e2et_order_status',
+    'e2et_order_amount',
+  ];
+  await project(
+    page,
+    'bridge',
+    'e2et_order',
+    [...fields, 'e2et_order_desc'],
+    ['e2et_order_remark', 'e2et_order_desc', 'e2et_order_status'],
+    'e2et_order_title',
+    code + 'bridge',
+  );
+  await page
+    .getByTestId('port-buyers-e2et_cust_code')
+    .dragTo(page.getByTestId('port-bridge-e2et_order_remark'));
+  await command(page, /设置汇总|Set aggregate/).click();
+  await project(
+    page,
+    'payments',
+    'e2et_order',
+    fields,
+    ['e2et_order_remark', 'e2et_order_status'],
+    'e2et_order_title',
+    code + 'payments',
+  );
+  await page
+    .getByTestId('port-bridge-e2et_order_status')
+    .dragTo(page.getByTestId('port-payments-e2et_order_status'));
+  await command(page, /设置汇总|Set aggregate/)
+    .last()
+    .click();
+  await command(page, /自动布局|Arrange/).click();
+  expect((await quality(page)).issues).toContain('MASTER_DUPLICATE');
+  const weight = page.getByLabel(/桥表分摊权重|Bridge weight/).last();
+  await weight.selectOption('e2et_order_amount');
+  const result = await quality(page);
+  expect(result.issues).toEqual([]);
+  expect(result.quality.at(-1).cardinality).toBe('N:N');
+  const metric = result.plan.at(-1).outputs[0];
+  const actual = result.sample
+    .map((r: Record<string, number>) => [r.e2et_cust_code, Math.round(r[metric] * 100)])
+    .sort();
+  expect(actual).toEqual([
+    [code + 'A', 2501],
+    [code + 'B', 7502],
+    [code + 'C', 0],
+  ]);
+  if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const db = new Client(PG_CONN);
+    await db.connect();
+    try {
+      const sql = await db.query(
+        `WITH owners AS (
+ SELECT DISTINCT e2et_order_remark AS buyer,e2et_order_amount AS weight FROM mt_e2et_order WHERE e2et_order_title=$1
+ ), quotas AS (
+ SELECT buyer,e2et_order_remark AS payment,e2et_order_amount*100 AS cents,
+ e2et_order_amount*100*weight/sum(weight) OVER (PARTITION BY e2et_order_remark) AS quota
+ FROM owners CROSS JOIN mt_e2et_order WHERE e2et_order_title=$2
+ ), ranked AS (
+ SELECT buyer,floor(quota) AS whole,cents-sum(floor(quota)) OVER (PARTITION BY payment) AS residual,
+ row_number() OVER (PARTITION BY payment ORDER BY quota-floor(quota) DESC,buyer) AS priority FROM quotas
+ ) SELECT buyer,sum(whole+CASE WHEN priority<=residual THEN 1 ELSE 0 END)::int AS amount FROM ranked GROUP BY buyer ORDER BY buyer`,
+        [code + 'bridge', code + 'payments'],
+      );
+      expect(sql.rows.map((r) => [r.buyer, r.amount])).toEqual(actual);
+    } finally {
+      await db.end();
+    }
+  }
+  await expect(page.getByTestId('execution-plan')).toContainText(/加权分摊|allocate by weight/);
+  const lineage = page.getByTestId('measure-lineage');
+  await lineage.locator('summary').click();
+  await expect(lineage).toContainText(/按权重分摊：bridge|Weighted by bridge/);
+  await page.getByTestId('quality').screenshot({ path: test.info().outputPath('DS07-plan.png') });
+  await publishData(page, 1);
+  const saved = (await (await request.get(catalogApi + '/' + code + '/1')).json()).data;
+  expect(saved.joins.at(-1)).toMatchObject({
+    weightField: 'e2et_order_amount',
+    splitEqually: false,
+  });
+  for (const grid of [false, true]) {
+    const pid = await consumeData(page, request, code, grid, 1);
+    const sealed = page.getByTestId('sealed-preview');
+    for (const value of ['25.01', '75.02']) await expect(sealed).toContainText(value);
+    const totals = (await post(request, preview(pid), {})).totals;
+    expect(Object.values(totals)).toContain(100.03);
+    await sealed.screenshot({
+      path: test.info().outputPath(grid ? 'DS07-grid.png' : 'DS07-block.png'),
+    });
+  }
+
+  // Revalidate an already published recipe against changed source rows.
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code + 'bridge',
+    e2et_order_remark: code + 'A',
+    e2et_order_desc: code + 'conflict',
+    e2et_order_amount: 8,
+    e2et_order_status: 'draft',
+    e2et_order_type: 'normal',
+    e2et_order_urgent: false,
+  });
+  const denied = await request.post(catalogApi, {
+    data: { code, action: 'PUBLISH', expected: 1, recipe: saved },
+  });
+  expect(denied.status()).toBe(422);
+  expect(await denied.text()).toContain('BRIDGE_WEIGHT_CONFLICT');
+  const history = (await (await request.get(catalogApi + '?code=' + code)).json()).data;
+  expect(history.map((entry: { revision: number }) => entry.revision)).toEqual([1]);
 });

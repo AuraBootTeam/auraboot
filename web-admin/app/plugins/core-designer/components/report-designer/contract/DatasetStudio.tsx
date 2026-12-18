@@ -23,6 +23,36 @@ import { inputClass as input, buttonClass as btn, useLabel, ModelSetup } from '.
 import { uid } from './grid/commands';
 import type { Dataset, Measure, Field } from './report';
 import { numeric } from './modeling';
+function bridgeCode(error: unknown) {
+  if (!(error instanceof Error)) return;
+  return (error.name + ' ' + error.message).match(/BRIDGE_[A-Z_]+/)?.[0];
+}
+function bridgeDiagnostic(code: string | undefined, t: ReturnType<typeof useLabel>) {
+  switch (code) {
+    case 'BRIDGE_WEIGHT_CONFLICT':
+      return t(
+        '同一关联键下，同一归属的权重不一致，请统一权重或补全关联键。',
+        'One owner has conflicting weights for the same key. Align weights or refine the join.',
+      );
+    case 'BRIDGE_WEIGHT_VALUE':
+      return t(
+        '桥表权重必须为非负数，请处理空值或负数。',
+        'Bridge weights must be nonnegative numbers. Resolve missing or negative values.',
+      );
+    case 'BRIDGE_WEIGHT_ZERO':
+      return t('每个关联键至少需要一个正权重。', 'Each bridge key needs a positive weight.');
+    case 'BRIDGE_WEIGHT_FIELD':
+      return t(
+        '请选择上游模型中的数值权重字段。',
+        'Choose a numeric weight from the parent model.',
+      );
+    case 'BRIDGE_SUM_LEAF':
+      return t(
+        '桥表分摊只支持末级求和指标。',
+        'Bridge allocation requires a leaf with sum measures only.',
+      );
+  }
+}
 const primary =
   'rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-40';
 type Kind = 'model' | 'queries' | 'semantic';
@@ -70,6 +100,11 @@ export function DatasetStudio() {
       const msg = e instanceof Error ? e.message : '';
       if (prepError(msg)) {
         fail(prepError(msg));
+        return;
+      }
+      const bridgeError = bridgeDiagnostic(bridgeCode(e), t);
+      if (bridgeError) {
+        fail(bridgeError);
         return;
       }
       const known = msg.match(
@@ -173,7 +208,9 @@ export function DatasetStudio() {
         (e) => {
           if (active)
             diagnose(
-              (e instanceof Error ? e.message : '').match(/PREP_\d+_[A-Z_]+/)?.[0] ?? invalid,
+              bridgeCode(e) ??
+                (e instanceof Error ? e.message : '').match(/PREP_\d+_[A-Z_]+/)?.[0] ??
+                invalid,
             );
         },
       );
@@ -362,7 +399,7 @@ export function DatasetStudio() {
               />
               {live && !prepError(live) && (
                 <p aria-live="polite" className="text-xs text-blue-700">
-                  {live}
+                  {bridgeDiagnostic(live, t) ?? (live.startsWith('BRIDGE_') ? invalid : live)}
                 </p>
               )}
               {source === 'model' ? (
@@ -639,6 +676,7 @@ function JoinPanel({
             const parent = recipe.document.datasets.find((d) => d.id === e.target.value)!;
             update({
               parent: parent.id,
+              weightField: undefined,
               keys: parent.grain.map((id) => ({ master: id, detail: '' })),
             });
           }}
@@ -730,10 +768,41 @@ function JoinPanel({
           <input
             type="checkbox"
             checked={!!join.splitEqually}
-            onChange={(e) => update({ splitEqually: e.target.checked, unique: false })}
+            onChange={(e) =>
+              update({ splitEqually: e.target.checked, unique: false, weightField: undefined })
+            }
           />
           {t('桥表均摊', 'Split by bridge')}
         </label>
+        <label>
+          {t('桥表分摊权重', 'Bridge weight')}{' '}
+          <select
+            className={input}
+            value={join.weightField ?? ''}
+            onChange={(e) =>
+              update({
+                weightField: e.target.value || undefined,
+                splitEqually: false,
+                unique: false,
+              })
+            }
+          >
+            <option value="">{t('不按权重分摊', 'No weighting')}</option>
+            {master.fields.filter(numeric).map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {join.weightField && (
+          <p className="basis-full text-xs text-blue-800">
+            {t(
+              '末级金额按上游权重占比分摊。相同归属只计一次，权重必须一致且非负。尾差优先分给余数最大的归属。',
+              'Split leaf sums by parent weight. Duplicate owners count once and must have identical nonnegative weights. Largest remainders receive residual units first.',
+            )}
+          </p>
+        )}
         {join.splitEqually && (
           <p className="basis-full text-xs text-blue-800">
             {t(
@@ -746,7 +815,7 @@ function JoinPanel({
           <label key={key}>
             <input
               type="checkbox"
-              disabled={key === 'unique' && join.splitEqually}
+              disabled={key === 'unique' && (!!join.splitEqually || !!join.weightField)}
               checked={join[key]}
               onChange={(e) => update({ [key]: e.target.checked })}
             />{' '}
@@ -852,6 +921,14 @@ function Lineage({ recipe }: { recipe: Recipe }) {
     ' · ' +
     (recipe.document.datasets.find((d) => d.id === ds)?.fields.find((f) => f.id === id)?.label ??
       t('字段已移除', 'Removed field'));
+  function allocation(dataset: string) {
+    const join = recipe.joins.find((j) => j.dataset === dataset);
+    if (join?.weightField)
+      return (
+        t(' · 按权重分摊：', ' · Weighted by ') + field(parentOf(recipe, join).id, join.weightField)
+      );
+    return join?.splitEqually ? t(' · 按归属均摊', ' · Equal share by owner') : '';
+  }
   const definitions = new Map<string, { title: string; description: string }>();
   for (const d of recipe.document.datasets)
     for (const f of d.fields)
@@ -862,7 +939,7 @@ function Lineage({ recipe }: { recipe: Recipe }) {
       title: m.label,
       description:
         m.kind === 'aggregate'
-          ? m.op.toUpperCase() + ' (' + field(m.dataset, m.field) + ')'
+          ? m.op.toUpperCase() + ' (' + field(m.dataset, m.field) + ')' + allocation(m.dataset)
           : m.kind === 'metric'
             ? m.metricCode + ' · ' + m.version
             : m.dataset +
@@ -916,6 +993,17 @@ function Lineage({ recipe }: { recipe: Recipe }) {
 
 function Results({ result: r, recipe }: { result: Inspection; recipe?: Recipe | null }) {
   const t = useLabel();
+  function operation(dataset: string, index: number) {
+    const join = recipe?.joins.find((j) => j.dataset === dataset);
+    if (recipe && join?.weightField) {
+      const label = parentOf(recipe, join).fields.find((f) => f.id === join.weightField)?.label;
+      return (
+        t('归属去重与加权分摊', 'Deduplicate and allocate by weight') + (label ? ' · ' + label : '')
+      );
+    }
+    if (join?.splitEqually) return t('归属去重与均摊', 'Deduplicate and split');
+    return index ? t('哈希匹配与归组', 'Hash match and group') : t('主表扫描', 'Root scan');
+  }
   return (
     <section data-testid="quality" className="space-y-3 rounded-xl border bg-white p-4">
       <strong>
@@ -948,12 +1036,7 @@ function Results({ result: r, recipe }: { result: Inspection; recipe?: Recipe | 
             className="flex flex-wrap items-center gap-3 rounded-lg border border-blue-100 p-3"
           >
             <span className="rounded bg-blue-50 px-2 text-blue-800">
-              {i + 1} ·{' '}
-              {recipe?.joins.find((j) => j.dataset === step.dataset)?.splitEqually
-                ? t('归属去重与均摊', 'Deduplicate and split')
-                : i
-                  ? t('哈希匹配与归组', 'Hash match and group')
-                  : t('主表扫描', 'Root scan')}
+              {i + 1} · {operation(step.dataset, i)}
             </span>
             <strong>
               {step.parent && step.parent + ' → '}

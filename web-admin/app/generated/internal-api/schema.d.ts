@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: de930a2c3640607117a9e412c92316d6cdb8553e6cb82df1a6d8295755dc1e29
+ * Contract SHA-256: e4598a07bb42c21e15fa112fa6550151770e5a757eec895cd86a51a1efc679fe
  */
 export interface paths {
     "/api/activities": {
@@ -36424,6 +36424,7 @@ export interface components {
             rejectOrphans?: boolean;
             splitEqually?: boolean;
             unique?: boolean;
+            weightField?: string;
         };
         JointSubTableSaveRequest: {
             masterData?: {

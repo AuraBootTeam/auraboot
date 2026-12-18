@@ -133,3 +133,13 @@ Local calibration profiles are scoped to the authenticated tenant and operator, 
 The balance example uses text directions Debit and Credit, positive source amounts and the formula `=B2-2*SUMIFS(B2,D2,"Credit")`. The result is positive for debits and negative for credits. The final cumulative total must be zero.
 
 These scenarios verify digital files. Physical printer feed tolerances still require measurement on the target hardware.
+
+### Weighted bridge allocations
+
+For an additive leaf join, choose a numeric field on its immediate parent as
+`weightField` or enable `splitEqually`. Each distinct owner contributes one
+weight per bridge key. Repeated identical weights are counted once. Conflicting,
+missing or negative weights and zero totals fail validation. The runtime assigns
+each transaction's remaining minor units by largest remainder, breaking ties in
+business key order. DS07 compares the result with PostgreSQL and checks both
+Block and CellGrid snapshots and rejection of an invalid publication.
