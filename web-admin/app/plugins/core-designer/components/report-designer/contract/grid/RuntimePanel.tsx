@@ -261,7 +261,12 @@ export function RuntimePanel<Plan>({
                 </button>
                 {outputs(shown.job)}
               </div>
-              <ChartArea rotation={rotation} key={shown.job.runId} id={shown.job.runId}>
+              <ChartArea
+                scope={input.pid + '.' + shown.job.revision}
+                rotation={rotation}
+                key={shown.job.runId}
+                id={shown.job.runId}
+              >
                 <LiveAnalysis
                   key={shown.job.runId}
                   id={shown.job.runId}

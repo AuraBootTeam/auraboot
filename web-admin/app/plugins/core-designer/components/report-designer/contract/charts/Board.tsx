@@ -7,6 +7,7 @@ import { project, type Chart, type Key, type Selection, type Board, type Series 
 import { RefreshCw, ChevronRight, MousePointer2, ArrowDownToLine, RotateCcw } from 'lucide-react';
 
 import { StageView, type Rotation } from './Stage';
+import { Pivot } from './PivotPanel';
 type Link = { selection?: Selection; choose: (s?: Selection) => void };
 const Frozen = createContext<Link | null>(null);
 const button = buttonClass + ' inline-flex items-center justify-center gap-1.5';
@@ -268,10 +269,12 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
 }
 
 export function ChartArea({
+  scope,
   id,
   children,
   rotation,
 }: {
+  scope: string;
   rotation: Rotation;
   id: string;
   children: ReactNode;
@@ -367,6 +370,7 @@ export function ChartArea({
                 );
               })}
             </StageView>
+            <Pivot scope={scope} charts={board.charts} />
           </section>
         )
       )}

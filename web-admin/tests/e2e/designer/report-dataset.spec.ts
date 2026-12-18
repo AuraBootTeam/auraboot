@@ -5336,3 +5336,74 @@ test('SC01 arrange and group chart tiles, rotate, pause, refresh and reflow on a
   await view.getByRole('button', { name: /恢复轮播|Resume rotation/ }).click();
   await expect(view).toHaveAttribute('data-page', '1', { timeout: 8500 });
 });
+test('PV01 drag measures and dimensions, pivot totals, drill, save and reopen a private view', async ({
+  page,
+  request,
+}) => {
+  const code = id(),
+    doc = load('charts.block');
+  doc.datasets[0].grain.push('e2et_order_amount');
+  doc.datasets[0].filters[0].value.value = code;
+  const rows = [
+    ['East', 'Online', 100],
+    ['East', 'Online', 200],
+    ['East', 'Shop', 450],
+    ['West', 'Shop', 50],
+  ] as const;
+  for (const [region, team, amount] of rows)
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: team,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  doc.charts[1].aggregate = 'avg';
+  doc.charts[1].title = 'Average order';
+  const { pid } = await save(request, code, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const p = page.getByTestId('pivot'),
+    total = p.getByTestId('pivot-total');
+  const open = async () => {
+    await page.goto('/reports/view/' + pid);
+    await sealBlock(page);
+    await p.locator('summary').click({ timeout: 18000 });
+  };
+  await open();
+  await expect(total).toHaveText(String(rows.reduce((a, b) => a + b[2], 0)));
+  await p.locator('[data-dim="1"]').dragTo(p.locator('[data-drop="rows"]'));
+  await expect(p.locator('[data-drop="rows"]')).toContainText('渠道');
+  await p.locator('[data-dim="1"]').dragTo(p.locator('[data-drop="columns"]'));
+  await p.getByRole('button', { name: /交换行列|Swap axes/ }).click();
+  await expect(p.locator('thead')).toContainText('East');
+  await p.getByRole('button', { name: 'Average order' }).dragTo(p.locator('[data-drop="metric"]'));
+  await expect(total).toHaveText('200');
+  await p.locator('tbody').getByRole('button', { name: 'East' }).click();
+  await expect(total).toHaveText('250');
+  await p.getByLabel(/透视聚合|Aggregation/).selectOption('count');
+  await expect(total).toHaveText('3');
+  await p.getByLabel(/透视聚合|Aggregation/).selectOption('sum');
+  await expect(total).toHaveText('750');
+  await p.getByRole('button', { name: /交换行列|Swap axes/ }).click();
+  await p.getByLabel(/透视方案名|View name/).fill(code);
+  await p.getByRole('button', { name: /保存透视|Save pivot/ }).click();
+  await expect(p.getByRole('button', { name: code, exact: true })).toBeVisible();
+  await open();
+  await p.getByRole('button', { name: /读取方案|Load views/ }).click();
+  await p.getByRole('button', { name: code, exact: true }).click();
+  await expect(total).toHaveText('750');
+  await expect(p.locator('thead')).toContainText('East');
+  await expect(p.locator('tbody')).toContainText('Online');
+  await p.screenshot({ path: test.info().outputPath('pivot.png') });
+  await p.getByLabel(/筛选成员|Filter member/).selectOption({ label: 'West' });
+  await expect(total).toHaveText('50');
+  await p.getByRole('button', { name: /删除方案|Delete view/ }).click();
+  await expect(p.getByRole('button', { name: code, exact: true })).toHaveCount(0);
+});
