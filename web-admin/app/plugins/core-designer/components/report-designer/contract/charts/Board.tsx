@@ -1,3 +1,5 @@
+import { heatPage } from './heatmap';
+import { layer, layerRows } from './layers';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { request } from '../../services/reportDesignerService';
 import { useBus } from '../panel/Panel';
@@ -87,16 +89,23 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
   const [drill, mode] = useState(false);
   const [prefix, go] = useState<Key[]>([]);
   const [page, move] = useState(0);
+  const [columnPage, moveColumn] = useState(0);
   const [seen, remember] = useState(reset);
   if (reset !== seen) {
     remember(reset);
     go([]);
     move(0);
+    moveColumn(0);
     mode(false);
   }
   const owner = selection?.source === spec.id;
   const path = owner ? prefix : selection ? selection.prefix.slice(0, spec.levels.length - 1) : [];
-  const rows = project(chart, path, selection);
+  const name = (v: Key) => (v === null ? t('空值', 'Null') : v || t('空文本', 'Empty text'));
+  const matrix =
+    spec.mark === 'heatmap' && path.length + 1 < spec.levels.length
+      ? heatPage(chart, path, selection, page, columnPage, name)
+      : undefined;
+  const rows = matrix ? [] : project(chart, path, selection);
   if (spec.mark === 'track')
     rows.sort((a, b) => (a.axes?.order ?? Infinity) - (b.axes?.order ?? Infinity));
   const size = ['region', 'track', 'flow'].includes(spec.mark)
@@ -105,12 +114,16 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
       ? 9
       : 16;
   const offset = Math.min(page, Math.max(0, Math.ceil(rows.length / size) - 1)) * size;
-  const slice = rows.slice(offset, offset + size);
+  const slice = matrix?.cells ?? rows.slice(offset, offset + size);
+  const itemLabel = (i: number) =>
+    matrix ? matrix.cells[i].pair.map(name).join(' / ') : name(slice[i].key);
+  const { regions, missing, names } = layerRows(spec, path, rows);
   const deeper = path.length + 1 < spec.levels.length;
-  const name = (v: Key) => (v === null ? t('空值', 'Null') : v || t('空文本', 'Empty text'));
+
   const navigate = (keys: Key[]) => {
     go(keys);
     move(0);
+    moveColumn(0);
     mode(false);
     choose(
       keys.length ? { source: spec.id, group: spec.group, keys: [], prefix: keys } : undefined,
@@ -118,18 +131,21 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
     bus?.send({ source: spec.id, event: 'drill', value: keys.at(-1) ?? '' });
   };
   function action(indices: number[], brush: boolean) {
-    const keys = indices.map((i) => slice[i].key);
+    const pairs = matrix ? indices.map((i) => matrix.cells[i].pair) : undefined;
+    const keys = [...new Set(indices.map((i) => slice[i].key))];
     if (!brush && drill && deeper) {
       navigate([...path, keys[0]]);
       return;
     }
     go(path);
     mode(false);
-    choose(keys.length ? { source: spec.id, group: spec.group, keys, prefix: path } : undefined);
+    choose(
+      keys.length ? { source: spec.id, group: spec.group, keys, prefix: path, pairs } : undefined,
+    );
     bus?.send({
       source: spec.id,
       event: brush ? 'brush' : 'pick',
-      value: brush ? String(keys.length) : (keys[0] ?? ''),
+      value: brush ? String(indices.length) : (keys[0] ?? ''),
       region:
         brush && !path.length
           ? { group: spec.group, keys: keys.filter((v): v is string => v != null) }
@@ -196,12 +212,15 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
             className="flex items-center gap-1 text-blue-700"
             onClick={() => navigate(path.slice(0, i + 1))}
           >
-            {name(k)}
+            {layer(spec.regions ?? [], spec.levels, spec.levels[i]).find((r) => r.key === k)
+              ?.label ?? name(k)}
             <ChevronRight size={13} />
           </button>
         ))}
         <span>
-          {labels[path.length]} · {rows.length} {t('项', 'items')}
+          {labels[path.length]}
+          {matrix ? ' × ' + labels[path.length + 1] : ''} · {matrix?.count ?? rows.length}{' '}
+          {t('项', 'items')}
         </span>
         {owner && active.length > 0 && (
           <button
@@ -209,13 +228,16 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
             className="ml-auto max-w-[65%] truncate rounded bg-blue-50 px-2 py-1 text-blue-700"
             onClick={() => action([], true)}
           >
-            {active.map(name).join('、')} ×
+            {selection.pairs?.map((pair) => pair.map(name).join(' / ')).join('、') ??
+              active.map(name).join('、')}{' '}
+            ×
           </button>
         )}
       </div>
       <div className="aspect-[600/286]">
         <Plot
-          labels={slice.map((r) => name(r.key))}
+          matrix={matrix?.layout}
+          labels={slice.map((r, i) => (regions ? (r.key ?? '') : itemLabel(i)))}
           series={[
             {
               color: spec.color,
@@ -228,12 +250,65 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
           shape={spec.mark}
           axes={slice.map((r) => r.axes)}
           goal={spec.goal}
-          regions={spec.regions}
-          selected={slice.flatMap((r, i) => (active.includes(r.key) ? [i] : []))}
+          regions={regions}
+          selected={slice.flatMap((r, i) => {
+            const picked =
+              matrix && owner && selection.pairs
+                ? selection.pairs.some(([a, b]) => a === r.key && b === matrix.cells[i].pair[1])
+                : active.includes(r.key);
+            return picked ? [i] : [];
+          })}
           onPick={(i) => action([i], false)}
           onBrush={(indices) => action(indices, true)}
         />
       </div>
+      {missing.length > 0 && (
+        <div
+          role="status"
+          data-testid="missing-boundaries"
+          className="rounded bg-amber-50 px-2 py-1 text-xs break-words text-amber-900"
+        >
+          {t('未匹配边界', 'Unmatched boundaries')} · {missing.length} / {rows.length} ·{' '}
+          {missing.slice(0, 5).map(name).join('、')}
+          {missing.length > 5 ? '…' : ''}
+        </div>
+      )}
+      {matrix && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <span className="w-full">
+            {t('灰格无记录，虚线为空值', 'Gray means absent, dashed means null')}
+          </span>
+          {(
+            [
+              [matrix.vertical, move, t('行', 'Rows')],
+              [matrix.horizontal, moveColumn, t('列', 'Columns')],
+            ] as const
+          ).map(
+            ([axis, setPage, title]) =>
+              axis.pages > 1 && (
+                <div key={title} className="flex items-center gap-1">
+                  <button
+                    className={button}
+                    aria-label={title + t('上一页', ' previous')}
+                    disabled={axis.current === 0}
+                    onClick={() => setPage(axis.current - 1)}
+                  >
+                    ‹
+                  </button>
+                  {title} {axis.current + 1} / {axis.pages}
+                  <button
+                    className={button}
+                    aria-label={title + t('下一页', ' next')}
+                    disabled={axis.current + 1 >= axis.pages}
+                    onClick={() => setPage(axis.current + 1)}
+                  >
+                    ›
+                  </button>
+                </div>
+              ),
+          )}
+        </div>
+      )}
       {rows.length > size && (
         <div className="flex items-center justify-end gap-2">
           <button className={button} disabled={!offset} onClick={() => move(offset / size - 1)}>
@@ -258,7 +333,13 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
               className="flex justify-between gap-3 rounded px-2 py-1 hover:bg-blue-50"
               onClick={() => action([i], false)}
             >
-              <span className="truncate">{name(key)}</span>
+              <span className="truncate">
+                {key && names.has(key) && names.get(key) !== key ? names.get(key) + ' · ' : ''}
+                {itemLabel(i)}
+                {regions && (key === null || !names.has(key))
+                  ? ' · ' + t('无边界', 'No boundary')
+                  : ''}
+              </span>
               <b>{value ?? '—'}</b>
             </button>
           ))}

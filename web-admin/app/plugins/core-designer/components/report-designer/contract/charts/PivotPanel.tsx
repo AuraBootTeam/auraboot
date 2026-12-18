@@ -2,7 +2,18 @@ import { useState, useMemo, type DragEvent } from 'react';
 import { userPreferenceService } from '~/shared/services/userPreferenceService';
 import { useLabel, inputClass, buttonClass } from '../grid/GridSetup';
 import type { Chart, Key } from './model';
-import { accepts, defaults, ops, pivot, place, restrict, type View } from './pivot';
+import {
+  accepts,
+  defaults,
+  ops,
+  compare,
+  aligned,
+  metricKey,
+  place,
+  restrict,
+  type View,
+  type Comparison,
+} from './pivot';
 type Saved = { name: string; view: View };
 const token = 'application/x-report-axis';
 export function Pivot({ charts, scope }: { charts: Chart[]; scope: string }) {
@@ -32,8 +43,8 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
     [left, colPage] = useState(0),
     [filter, choose] = useState(0);
   const chart = charts.find((c) => c.spec.id === view.source) ?? charts[0];
-  const v = accepts(chart, view) ? view : defaults(chart);
-  const matrix = useMemo(() => pivot(chart, v), [chart, v]);
+  const v = accepts(chart, view, charts) ? view : defaults(chart);
+  const matrix = useMemo(() => compare(charts, v), [charts, v]);
   const key = 'report.pivot.' + scope;
   const label = (x: Key) => (x === null ? t('空值', 'Null') : x === '' ? t('空文本', 'Empty') : x);
   const caption = (keys: Key[]) => keys.map(label).join(' / ') || t('全部', 'All');
@@ -57,10 +68,46 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
     avg: t('均值', 'Average'),
     count: t('有效计数', 'Non-null count'),
   };
+  const extras = v.comparisons ?? [];
+  const peers = charts.filter((c) => aligned(chart, c));
+  const title = (metric: Comparison) => {
+    if (metric.kind === 'distinct')
+      return chart.labels[metric.dim] + ' · ' + t('去重计数', 'Distinct count');
+    const peer = peers.find((c) => c.spec.id === metric.source)!;
+    const label = peer.spec.title + ' · ' + names[metric.op];
+    return metric.kind === 'ratio' ? chart.spec.title + ' (' + names[v.op] + ') ÷ ' + label : label;
+  };
+  const options: Comparison[] = [
+    ...peers.flatMap((c) =>
+      ops(c).map((op) => ({ kind: 'measure' as const, source: c.spec.id, op })),
+    ),
+    ...chart.labels.map((_, dim) => ({ kind: 'distinct' as const, dim })),
+    ...peers.flatMap((c) =>
+      ops(c).map((op) => ({ kind: 'ratio' as const, source: c.spec.id, op })),
+    ),
+  ];
+  const selected = new Set(extras.map(metricKey));
+  selected.add(metricKey({ kind: 'measure', source: v.source, op: v.op }));
+  const add = (item: Comparison) => {
+    const next = { ...v, comparisons: [...extras, item] };
+    if (!selected.has(metricKey(item)) && accepts(chart, next, charts)) change(next);
+    else
+      feedback(
+        t(
+          '请选择同一数据集中包含全部主维度的不同指标，最多添加七项。',
+          'Choose a different metric from the same dataset with all primary dimensions. Add up to seven.',
+        ),
+      );
+  };
   const unique = [...new Set(chart.leaves.map((l) => l.path[filter]))];
-  const drop = (e: DragEvent, slot: 'rows' | 'columns' | 'metric') => {
+  const drop = (e: DragEvent, slot: 'rows' | 'columns' | 'metric' | 'compare') => {
     e.preventDefault();
     const value = e.dataTransfer.getData(token);
+    if (slot === 'compare') {
+      const peer = charts.find((c) => value === 'm:' + c.spec.id);
+      if (peer) add({ kind: 'measure', source: peer.spec.id, op: peer.spec.aggregate });
+      return;
+    }
     if (slot === 'metric' && value.startsWith('m:')) source(value.slice(2));
     if (slot !== 'metric' && value.startsWith('d:')) {
       const index = Number(value.slice(2));
@@ -77,7 +124,9 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
       const recent = entries
         .filter(
           (item) =>
-            item && typeof item.name === 'string' && charts.some((c) => accepts(c, item.view)),
+            item &&
+            typeof item.name === 'string' &&
+            charts.some((c) => accepts(c, item.view, charts)),
         )
         .slice(0, 20);
       const next = recent.filter((item) => item.name !== title);
@@ -110,6 +159,37 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
     if (unused >= 0) next = { ...next, [slot]: [unused] };
     change(next);
   }
+  function metricRows(row: string, heading: React.ReactNode) {
+    return [matrix.value, ...matrix.metrics].map((value, i) => (
+      <tr
+        key={JSON.stringify([row, i])}
+        className={i === extras.length ? 'border-b border-slate-200' : 'border-b border-slate-50'}
+        data-metric={i}
+      >
+        {i === 0 && (
+          <th scope="rowgroup" rowSpan={extras.length + 1} className="p-2 text-left">
+            {heading}
+          </th>
+        )}
+        {extras.length > 0 && (
+          <th scope="row" className="p-2 text-left font-normal text-slate-600">
+            {i === 0 ? chart.spec.title + ' · ' + names[v.op] : title(extras[i - 1])}
+          </th>
+        )}
+        {cols.map(([c]) => (
+          <td className="p-2" key={c}>
+            {value(row, c) ?? '—'}
+          </td>
+        ))}
+        <td
+          className="bg-blue-50/60 p-2 font-medium"
+          data-testid={row ? undefined : i === 0 ? 'pivot-total' : 'comparison-total'}
+        >
+          {value(row) ?? '—'}
+        </td>
+      </tr>
+    ));
+  }
   const chip = 'rounded-md border bg-white px-2 py-1 text-blue-800';
   return (
     <div className="mt-3 min-w-0 space-y-3">
@@ -123,7 +203,10 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
         {charts.map((c) => (
           <button
             key={c.spec.id}
-            className={chip}
+            className={
+              chip +
+              ' aria-pressed:border-blue-600 aria-pressed:bg-blue-50 aria-pressed:font-medium'
+            }
             draggable
             onDragStart={(e) => e.dataTransfer.setData(token, 'm:' + c.spec.id)}
             aria-pressed={chart === c}
@@ -146,7 +229,16 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
           className={inputClass}
           aria-label={t('透视聚合', 'Aggregation')}
           value={v.op}
-          onChange={(e) => change({ ...v, op: e.target.value as View['op'] })}
+          onChange={(e) => {
+            const op = e.target.value as View['op'];
+            change({
+              ...v,
+              op,
+              comparisons: extras.filter(
+                (m) => m.kind !== 'measure' || m.source !== v.source || m.op !== op,
+              ),
+            });
+          }}
         >
           {ops(chart).map((op) => (
             <option key={op} value={op}>
@@ -163,6 +255,65 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
         <button className={buttonClass} onClick={() => change(defaults(chart))}>
           {t('重置透视', 'Reset pivot')}
         </button>
+      </div>
+      <div
+        data-drop="compare"
+        className="space-y-2 rounded-lg border border-dashed border-blue-200 bg-blue-50/40 p-2"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => drop(e, 'compare')}
+      >
+        <label className="flex flex-wrap items-center gap-2 font-medium">
+          {t('对比指标', 'Compare measures')}
+          <select
+            className={inputClass + ' max-w-full'}
+            data-testid="pivot-add"
+            value=""
+            disabled={extras.length >= 7}
+            onChange={(e) => add(options[Number(e.target.value)])}
+          >
+            <option value="" disabled>
+              {t('拖入图表指标或选择计算方式', 'Drop a measure or select a calculation')}
+            </option>
+            {(
+              [
+                ['measure', t('图表指标', 'Measures')],
+                ['distinct', t('维度去重', 'Distinct members')],
+                ['ratio', t('主指标除以', 'Primary metric divided by')],
+              ] as const
+            ).map(([kind, label]) => (
+              <optgroup key={kind} label={label}>
+                {options.map(
+                  (m, i) =>
+                    m.kind === kind && (
+                      <option key={metricKey(m)} value={i} disabled={selected.has(metricKey(m))}>
+                        {title(m)}
+                      </option>
+                    ),
+                )}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        {extras.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {extras.map((m) => (
+              <button
+                key={metricKey(m)}
+                type="button"
+                className={chip}
+                onClick={() => change({ ...v, comparisons: extras.filter((x) => x !== m) })}
+              >
+                {title(m)} ×
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="text-xs text-slate-600">
+          {t(
+            '可对比同一数据集中包含全部主维度的指标。去重忽略空值，比值按各级汇总重算，分母为零显示 —。',
+            'Compare metrics from the same dataset with all primary dimensions. Distinct counts ignore nulls. Ratios use each subtotal and show — for zero divisors.',
+          )}
+        </p>
       </div>
       <div className="flex flex-wrap gap-2">
         {chart.labels.map((d, i) => (
@@ -248,11 +399,14 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
           </button>
         ))}
       </div>
-      <div className="max-h-96 overflow-auto">
-        <table className="w-full text-right text-xs tabular-nums">
+      <div className="max-h-[min(65vh,42rem)] overflow-auto">
+        <table className="w-full text-right text-xs tabular-nums" data-testid="pivot-grid">
           <thead className="sticky top-0 bg-slate-100">
             <tr>
-              <th className="p-2 text-left">{names[v.op]}</th>
+              <th className="p-2 text-left">
+                {v.rows.map((i) => chart.labels[i]).join(' / ') || t('全部', 'All')}
+              </th>
+              {extras.length > 0 && <th className="p-2 text-left">{t('指标', 'Measure')}</th>}
               {cols.map(([k, keys]) => (
                 <th key={k} className="p-2">
                   <button onClick={() => drill(keys, v.columns, 'columns')}>{caption(keys)}</button>
@@ -262,35 +416,16 @@ function PivotBody({ charts, scope }: { charts: Chart[]; scope: string }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map(([r, keys]) => (
-              <tr key={r} className="border-b">
-                <th className="p-2 text-left">
-                  <button className="text-blue-800" onClick={() => drill(keys, v.rows, 'rows')}>
-                    {caption(keys)}
-                  </button>
-                </th>
-                {cols.map(([c]) => (
-                  <td className="p-2" key={c}>
-                    {matrix.value(r, c) ?? '—'}
-                  </td>
-                ))}
-                <td className="p-2 font-medium">{matrix.value(r) ?? '—'}</td>
-              </tr>
-            ))}
+            {rows.map(([r, keys]) =>
+              metricRows(
+                r,
+                <button className="text-blue-800" onClick={() => drill(keys, v.rows, 'rows')}>
+                  {caption(keys)}
+                </button>,
+              ),
+            )}
           </tbody>
-          <tfoot className="bg-slate-100 font-bold">
-            <tr>
-              <th className="p-2 text-left">{t('总计', 'Total')}</th>
-              {cols.map(([c]) => (
-                <td className="p-2" key={c}>
-                  {matrix.value('', c) ?? '—'}
-                </td>
-              ))}
-              <td className="p-2" data-testid="pivot-total">
-                {matrix.value() ?? '—'}
-              </td>
-            </tr>
-          </tfoot>
+          <tfoot className="bg-slate-100 font-bold">{metricRows('', t('总计', 'Total'))}</tfoot>
         </table>
       </div>
       <div className="flex flex-wrap items-center gap-2">

@@ -1,3 +1,4 @@
+import { layer } from './layers';
 import { useState } from 'react';
 import type { NativeChart, ReportDocument, Dataset } from '../report';
 import { uid } from '../grid/commands';
@@ -64,6 +65,7 @@ export function ChartDesigner({
   };
   const t = useLabel();
   const [active, select] = useState('');
+  const [boundary, setBoundary] = useState<{ id: string; level: string }>();
   const charts = doc.charts ?? [],
     index = Math.max(
       0,
@@ -90,8 +92,27 @@ export function ChartDesigner({
     ['track', t('轨迹图', 'Route'), Route],
     ['flow', t('流向图', 'Flow'), ArrowUpRight],
   ] as const;
-  const update = (patch: Partial<NativeChart>) =>
+  const boundaryLevel =
+    chart && boundary?.id === chart.id && chart.levels.includes(boundary.level)
+      ? boundary.level
+      : chart?.levels[0];
+  const heat = chart?.mark === 'heatmap' && chart.levels.length > 1;
+  const previewRegions = chart?.regions?.length
+    ? layer(chart.regions, chart.levels, boundaryLevel)
+    : undefined;
+  const previewKeys = previewRegions?.length
+    ? Array.from(new Set(previewRegions.map((r) => r.key))).slice(0, 5)
+    : ['A', 'B', 'C', 'D', 'E'];
+  const update = (patch: Partial<NativeChart>) => {
+    if (patch.levels && !patch.dataset && chart.regions?.length) {
+      const levels = patch.levels;
+      const regions = chart.regions
+        .map((r) => ({ ...r, level: r.level ?? chart.levels[0] }))
+        .filter((r) => levels.includes(r.level));
+      patch = { ...patch, ...(regions.length ? { regions } : axes('region', ds)) };
+    }
     apply({ charts: charts.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
+  };
   function add(copy = false) {
     const id = uid();
     const next: NativeChart = {
@@ -266,7 +287,16 @@ export function ChartDesigner({
                   />
                 </label>
               </div>
-              {ds && <Channels chart={chart} ds={ds} update={update} />}
+              {ds && (
+                <Channels
+                  key={chart.id + ':' + chart.dataset}
+                  level={boundaryLevel}
+                  setTarget={(level) => setBoundary({ id: chart.id, level })}
+                  chart={chart}
+                  ds={ds}
+                  update={update}
+                />
+              )}
               {ds && (
                 <>
                   <div className={group}>
@@ -316,10 +346,27 @@ export function ChartDesigner({
                       </label>
                     )}
                   </div>
+                  {chart.mark === 'heatmap' && (
+                    <p className="text-xs text-slate-600">
+                      {heat
+                        ? t(
+                            '前两层组成行列矩阵。下钻进入所选行的下一层。',
+                            'The first two levels define the matrix. Drill into a row for its next level.',
+                          )
+                        : t(
+                            '添加第二个维度后显示二维热力图。',
+                            'Add a second dimension for a heatmap matrix.',
+                          )}
+                    </p>
+                  )}
                   {chart.levels.map((level, i) => (
                     <div key={level} className={group}>
                       <label>
-                        {t('钻取维度', 'Dimension') + ' ' + (i + 1)}
+                        {heat && i < 2
+                          ? i === 0
+                            ? t('热力行', 'Heatmap rows')
+                            : t('热力列', 'Heatmap columns')
+                          : t('钻取维度', 'Dimension') + ' ' + (i + 1)}
                         <select
                           className={input}
                           value={level}
@@ -387,7 +434,24 @@ export function ChartDesigner({
               <strong>{chart.title}</strong>
               <div className="aspect-[600/286]">
                 <Plot
-                  labels={['A', 'B', 'C', 'D', 'E']}
+                  matrix={
+                    heat
+                      ? {
+                          rows: ['A', 'B'],
+                          columns: ['X', 'Y', 'Z'],
+                          positions: [
+                            [0, 0],
+                            [0, 1],
+                            [0, 2],
+                            [1, 0],
+                            [1, 2],
+                          ],
+                          limit: '80',
+                        }
+                      : undefined
+                  }
+                  labels={heat ? ['A / X', 'A / Y', 'A / Z', 'B / X', 'B / Z'] : previewKeys}
+                  regions={previewRegions}
                   shape={chart.mark}
                   goal={chart.goal}
                   axes={[0, 1, 2, 3, 4].map((i) => ({
@@ -402,7 +466,7 @@ export function ChartDesigner({
                     {
                       color: chart.color,
                       mark: chart.mark,
-                      values: ['28', '63', '45', '80', '56'],
+                      values: ['28', '63', '45', '80', '56'].slice(0, previewKeys.length),
                       label: chart.title,
                     },
                   ]}

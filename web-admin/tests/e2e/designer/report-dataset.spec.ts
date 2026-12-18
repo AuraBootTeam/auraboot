@@ -6525,15 +6525,17 @@ test('AC01 configure and reopen advanced charts, exercise linked marks, geograph
     'flow',
     'region',
   ];
+  // Three contiguous, equally wide regions straddle the antimeridian.
+  const edges = [177, 179, -179, -177];
   const map = ['East', 'West', 'North'].map((key, i) => ({
     key,
     rings: [
       [
-        [i, 0],
-        [i + 1, 0],
-        [i + 1, 1],
-        [i, 1],
-        [i, 0],
+        [edges[i], 0],
+        [edges[i + 1], 0],
+        [edges[i + 1], 1],
+        [edges[i], 1],
+        [edges[i], 0],
       ],
     ],
   }));
@@ -6627,6 +6629,19 @@ test('AC01 configure and reopen advanced charts, exercise linked marks, geograph
     const bytes = readFileSync(await (await file).path(), 'utf8');
     expect(bytes).toContain('data-shape="' + name + '"');
     expect(bytes).not.toMatch(/NaN|Infinity/);
+    if (i === 7) {
+      const polygons = await tile.locator('[data-mark] path').evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { x, width } = (node as SVGPathElement).getBBox();
+          return { x, width, d: node.getAttribute('d') };
+        }),
+      );
+      expect(polygons.map((p) => p.x).sort((a, b) => a - b)).toEqual([60, 220, 380]);
+      for (const polygon of polygons) {
+        expect(polygon.width).toBe(160);
+        expect(bytes).toContain('d="' + polygon.d + '"');
+      }
+    }
     const shape =
       ['scatter', 'bubble', 'radar', 'track', 'flow'].includes(name) || i === 10
         ? 'circle'
@@ -6649,6 +6664,333 @@ test('AC01 configure and reopen advanced charts, exercise linked marks, geograph
   await area.getByRole('button', { name: /下钻|Drill down/ }).click();
   await area.locator('[data-mark]').first().click();
   await expect(charts.first().locator('[data-mark]')).toHaveCount(1);
+});
+test('AC02 map routes and directed flows cross the dateline using a governed query', async ({
+  request,
+  page,
+}) => {
+  const doc = load('charts.block'),
+    code = id(),
+    ds = doc.datasets[0];
+  for (const [region, amount, qty] of [
+    ['East', 13, 1],
+    ['West', 10, 359],
+    ['North', 15, 2],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: 'Zone' + region,
+      e2et_order_amount: amount,
+      e2et_order_qty: qty,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  ds.filters[0].value.value = code;
+  ds.source = { kind: 'namedQuery', queryCode: code, args: [] };
+  for (const field of ['longitude', 'destination']) {
+    ds.fields.push({ id: field, type: 'decimal', label: field, nullable: true });
+  }
+  await post(request, '/api/meta/named-queries', {
+    code,
+    title: code,
+    status: 'published',
+    resourceCode: 'e2et_order',
+    actionCode: 'read',
+    fromSql:
+      "SELECT pid,e2et_order_title,e2et_order_remark,e2et_order_desc,e2et_order_amount,e2et_order_qty - 180 AS longitude,180 - e2et_order_qty AS destination FROM mt_e2et_order WHERE e2et_order_title='" +
+      code +
+      "'",
+    fields: ds.fields.map((f: { id: string; type: string }) => ({
+      fieldCode: f.id,
+      columnExpr: f.id,
+      dataType: f.type === 'decimal' ? 'number' : f.type,
+      sortable: true,
+      operators: ['eq'],
+    })),
+  });
+  doc.panel.rules = [];
+  const y = 'e2et_order_amount',
+    x = 'longitude';
+  doc.charts = ['track', 'flow'].map((mark) => ({
+    ...doc.charts[0],
+    id: mark,
+    title: mark === 'track' ? 'Pacific route' : 'Crossing direction',
+    mark,
+    channels: mark === 'track' ? { x, y, order: y } : { x, y, toX: 'destination', toY: y },
+  }));
+  const { pid } = await save(request, code, doc);
+  await page.goto('/report-designer/' + pid);
+  await sealBlock(page);
+  const board = page.getByTestId('native-board'),
+    tiles = board.getByTestId('native-chart');
+  await expect(tiles).toHaveCount(2);
+  const route = tiles.first(),
+    flow = tiles.last();
+  await expect(route.locator('[data-mark]')).toHaveCount(3);
+  const points = await route.locator('polyline').getAttribute('points');
+  const xs = points!.split(' ').map((pair) => Number(pair.split(',')[0]));
+  expect(xs).toHaveLength(3);
+  expect(xs[1] - xs[0]).toBeCloseTo((2 * 196) / 5);
+  expect(xs[2] - xs[1]).toBeCloseTo(196 / 5);
+  const lines = await flow
+    .locator('[data-mark] line')
+    .evaluateAll((nodes) =>
+      nodes.map((node) => Number(node.getAttribute('x2')) - Number(node.getAttribute('x1'))),
+    );
+  expect(lines).toHaveLength(3);
+  for (const [i, dx] of lines.sort((a, b) => a - b).entries())
+    expect(dx).toBeCloseTo(([-4, -2, 2][i] * 196) / 5);
+  const arrows = await flow
+    .locator('[data-mark] path[transform]')
+    .evaluateAll((nodes) =>
+      nodes.map((n) => n.getAttribute('transform')?.split('rotate(')[1].split(')')[0]),
+    );
+  expect(arrows.sort()).toEqual(['0', '180', '180']);
+  const file = page.waitForEvent('download');
+  await route.getByRole('button', { name: /导出图形 SVG|Export SVG/ }).click();
+  expect(readFileSync(await (await file).path(), 'utf8')).toContain('points="' + points + '"');
+  await board.screenshot({ path: test.info().outputPath('dateline.png') });
+  await route.locator('[data-mark]').first().locator('circle').click();
+  await expect(flow.locator('[data-mark]')).toHaveCount(1);
+  await expect(flow.locator('[data-mark]')).toContainText('West');
+});
+
+test('AC03 import coded administrative levels, publish, drill and reconcile unmapped rows', async ({
+  request,
+  page,
+}) => {
+  const doc = load('charts.block'),
+    code = id();
+  doc.panel.rules = [];
+  doc.datasets[0].filters[0].value.value = code;
+  for (const [district, amount] of [
+    ['330102', 15],
+    ['330106', 30],
+    ['unknown', 5],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: '330100',
+      e2et_order_desc: district,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_type: 'normal',
+      e2et_order_status: 'draft',
+    });
+  }
+  const { pid } = await save(request, code, doc);
+  await page.goto('/report-designer/' + pid);
+  const setup = page.getByTestId('chart-designer');
+  await setup.locator('summary').first().click({ timeout: 30000 });
+  await setup.getByRole('button', { name: /区域地图|Regions/ }).click();
+  await setup.getByTestId('boundary-key').selectOption('adcode');
+  // Codes identify Hangzhou and two districts. Rectangles are schematic test geometry.
+  const upload = async (rows: [number, string][]) =>
+    setup.locator('input[type=file]').setInputFiles({
+      name: 'districts.geojson',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: rows.map(([adcode, name], i) => ({
+            type: 'Feature',
+            properties: { adcode, name },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [119 + i, 29],
+                  [120 + i, 29],
+                  [120 + i, 30],
+                  [119 + i, 30],
+                  [119 + i, 29],
+                ],
+              ],
+            },
+          })),
+        }),
+      ),
+    });
+  await upload([[330100, '杭州市']]);
+  await expect(setup.getByTestId('boundary-summary')).toContainText('330100');
+  await expect(setup.getByTestId('native-plot')).toContainText('杭州市');
+  await setup.getByTestId('boundary-level').selectOption('e2et_order_desc');
+  await upload([
+    [330102, '上城区'],
+    [330106, '西湖区'],
+  ]);
+  await expect(setup.getByTestId('boundary-summary')).toContainText('330106');
+  await expect(setup.getByTestId('native-plot')).toContainText('西湖区');
+  await upload([
+    [330102, '上城区'],
+    [330102, '西湖区'],
+  ]);
+  await expect(setup.getByRole('alert')).toContainText(/未替换边界|Boundaries unchanged/);
+  await expect(setup.getByTestId('boundary-summary')).toContainText('330106');
+  await expect(setup.getByTestId('native-plot')).toContainText('西湖区');
+  await setup.getByTestId('boundary-level').selectOption('e2et_order_remark');
+  await expect(setup.getByTestId('boundary-summary')).toContainText('330100');
+  await page.getByRole('button', { name: /重新编译|Recompile/ }).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await page.getByRole('button', { name: /保存报表|Save report/ }).click();
+  await expect
+    .poll(
+      async () => (await (await request.get('/api/report-definitions/' + pid)).json()).data.version,
+    )
+    .toBe(2);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    expected: 0,
+    revision: 2,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  const keyWarnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' && message.text().includes('same key'))
+      keyWarnings.push(message.text());
+  });
+  const run = await sealBlock(page);
+  const area = page.getByTestId('native-board').getByTestId('native-chart').first();
+  const marks = area.locator('[data-mark]');
+  await expect(marks).toHaveCount(1);
+  await expect(marks.first()).toHaveAccessibleName(/330100.*50/);
+  await expect(marks.first()).toContainText('杭州市');
+  await area.getByRole('button', { name: /下钻|Drill down/ }).click();
+  await marks.first().locator('path').click();
+  await expect(marks).toHaveCount(2);
+  await expect(area.getByTestId('native-plot')).toContainText('西湖区');
+  await expect(area.getByTestId('native-plot')).not.toContainText('杭州市');
+  await expect(area.getByTestId('missing-boundaries')).toContainText('1 / 3 · unknown');
+  await area.locator('summary').click();
+  await expect(
+    area.locator('details').getByRole('button', { name: /上城区.*330102.*15/ }),
+  ).toBeVisible();
+  await expect(area.getByRole('button', { name: /unknown.*5/ })).toBeVisible();
+  await expect(area.getByRole('button', { name: '杭州市' })).toBeVisible();
+  await area.screenshot({ path: test.info().outputPath('districts.png') });
+  const download = page.waitForEvent('download');
+  await area.getByRole('button', { name: /导出图形 SVG|Export SVG/ }).click();
+  const svg = readFileSync(await (await download).path(), 'utf8');
+  expect(svg).toContain('上城区');
+  expect(svg).toContain('330102');
+  expect(svg).not.toContain('杭州市');
+  await marks.filter({ hasText: '上城区' }).locator('path').click();
+  const sibling = page
+    .getByTestId('native-board')
+    .getByTestId('native-chart')
+    .last()
+    .locator('[data-mark]');
+  await expect(sibling).toHaveCount(1);
+  await expect(sibling).toHaveAccessibleName(/330102.*15/);
+  await area.getByRole('button', { name: /返回全部|All levels/ }).click();
+  await expect(marks).toHaveCount(1);
+  await expect(marks.first()).toContainText('杭州市');
+  await expect(area.getByTestId('missing-boundaries')).toHaveCount(0);
+  expect(keyWarnings.filter((message) => message.includes(run.runId))).toEqual([]);
+});
+
+test('AC04 configure a sparse heatmap, brush exact pairs, drill and export the visible tile', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1560, height: 1100 });
+  const code = id(),
+    doc = load('charts.block');
+  doc.datasets[0].filters[0].value.value = code;
+  doc.panel.rules = [];
+  for (const [region, channel, value] of [
+    ['East', 'Direct', 10],
+    ['East', 'Store', 90],
+    ['North', 'Direct', 20],
+    ['North', 'Store', 30],
+    ['West', 'Web', 0],
+    ['Z1', 'Z1', 5],
+    ['Z2', 'Z2', 1],
+    ['Z3', 'Z3', 2],
+    ['Z4', 'Z4', 500],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: channel,
+      e2et_order_amount: value,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  const { pid } = await save(request, code, doc);
+  await page.goto('/report-designer/' + pid);
+  const setup = page.getByTestId('chart-designer');
+  await setup.locator('summary').first().click({ timeout: 30000 });
+  await setup.getByRole('button', { name: /热力图|Heat map/ }).click();
+  await expect(setup.getByTestId('heat-matrix')).toBeVisible();
+  await expect(setup.getByLabel(/热力行|Heatmap rows/)).toHaveValue('e2et_order_remark');
+  await expect(setup.getByLabel(/热力列|Heatmap columns/)).toHaveValue('e2et_order_desc');
+  await page.getByRole('button', { name: /重新编译|Recompile/ }).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await page.getByRole('button', { name: /保存报表|Save report/ }).click();
+  await expect
+    .poll(
+      async () => (await (await request.get('/api/report-definitions/' + pid)).json()).data.version,
+    )
+    .toBe(2);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    expected: 0,
+    revision: 2,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  await sealBlock(page);
+  const board = page.getByTestId('native-board'),
+    tiles = board.getByTestId('native-chart');
+  const heat = tiles.first(),
+    matrix = heat.getByTestId('heat-matrix'),
+    peer = tiles.last().locator('[data-mark]');
+  await expect(matrix).toBeVisible();
+  await expect(matrix.locator('[data-mark]')).toHaveCount(8);
+  await expect(matrix.locator('[data-empty]')).toHaveCount(28);
+  await expect(matrix.getByRole('button', { name: /West \/ Web.* 0$/ })).toBeVisible();
+  await heat.screenshot({ path: test.info().outputPath('heatmap.png') });
+  const east = matrix.getByRole('button', { name: /East \/ Direct.* 10$/ }),
+    north = matrix.getByRole('button', { name: /North \/ Direct.* 20$/ });
+  await east.click();
+  await expect(peer).toHaveCount(1);
+  await expect(peer).toHaveAccessibleName(/East.* 10$/);
+  await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+  await heat.scrollIntoViewIfNeeded();
+  const a = (await east.locator('rect').boundingBox())!,
+    b = (await north.locator('rect').boundingBox())!;
+  await page.mouse.move(a.x + 5, a.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width - 5, b.y + b.height - 5, { steps: 8 });
+  await page.mouse.up();
+  await expect(peer).toHaveCount(2);
+  await expect(peer.nth(0)).toHaveAccessibleName(/East.* 10$/);
+  await expect(peer.nth(1)).toHaveAccessibleName(/North.* 20$/);
+  await expect(matrix.locator('[aria-pressed=true]')).toHaveCount(2);
+  await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+  await heat.getByRole('button', { name: /行下一页|Rows next/ }).click();
+  await expect(matrix.locator('[data-mark]')).toHaveCount(0);
+  await heat.getByRole('button', { name: /列下一页|Columns next/ }).click();
+  await expect(matrix.getByRole('button', { name: /Z4 \/ Z4.* 500$/ })).toBeVisible();
+  const file = page.waitForEvent('download');
+  await heat.getByRole('button', { name: /导出图形 SVG|Export SVG/ }).click();
+  const svg = readFileSync(await (await file).path(), 'utf8');
+  expect(svg).toContain('Z4 / Z4');
+  expect(svg).not.toContain('East / Direct');
+  await board.getByRole('button', { name: /清除联动|Clear links/ }).click();
+  await heat.getByRole('button', { name: /下钻|Drill down/ }).click();
+  await east.click();
+  await expect(heat.locator('[data-mark]')).toHaveCount(2);
+  await expect(heat.getByRole('button', { name: /Store.* 90$/ })).toBeVisible();
+  await heat.getByRole('button', { name: /返回全部|All levels/ }).click();
+  await expect(east).toBeVisible();
 });
 
 test('SC01 arrange and group chart tiles, rotate, pause, refresh and reflow on a phone', async ({
@@ -6826,6 +7168,105 @@ test('PV01 drag measures and dimensions, pivot totals, drill, save and reopen a 
   await p.screenshot({ path: test.info().outputPath('pivot.png') });
   await p.getByLabel(/筛选成员|Filter member/).selectOption({ label: 'West' });
   await expect(total).toHaveText('50');
+  await p.getByRole('button', { name: /删除方案|Delete view/ }).click();
+  await expect(p.getByRole('button', { name: code, exact: true })).toHaveCount(0);
+});
+
+test('PV02 compare reordered dimensions and recompute distinct counts, weighted means and ratios after reopening', async ({
+  request,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1450 });
+  const code = id(),
+    doc = load('charts.block'),
+    ds = doc.datasets[0];
+  ds.grain.push('e2et_order_amount');
+  ds.fields.push({ id: 'e2et_order_qty', label: 'Units', type: 'decimal', nullable: true });
+  ds.filters[0].value.value = code;
+  const rows = [
+    ['East', 'Online', 100, 1],
+    ['East', 'Online', 200, 2],
+    ['East', 'Shop', 450, 3],
+    ['West', 'Shop', 50, 4],
+  ] as const;
+  for (const [region, team, amount, qty] of rows) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_desc: team,
+      e2et_order_amount: amount,
+      e2et_order_qty: qty,
+      e2et_order_urgent: false,
+      e2et_order_type: 'normal',
+      e2et_order_status: 'draft',
+    });
+  }
+  doc.charts[0].title = 'Revenue';
+  doc.charts[1].title = 'Units';
+  doc.charts[1].field = 'e2et_order_qty';
+  doc.charts[1].levels.reverse();
+  doc.charts[2].aggregate = 'avg';
+  doc.charts[2].title = 'Average';
+  const { pid } = await save(request, code, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const p = page.getByTestId('pivot'),
+    add = p.getByTestId('pivot-add'),
+    grid = p.getByTestId('pivot-grid');
+  const open = async () => {
+    await page.goto('/reports/view/' + pid);
+    await sealBlock(page);
+    await p.locator('summary').click({ timeout: 18000 });
+  };
+  await open();
+  await p
+    .getByRole('button', { name: 'Units', exact: true })
+    .dragTo(p.locator('[data-drop="compare"]'));
+  await p
+    .getByRole('button', { name: 'Average', exact: true })
+    .dragTo(p.locator('[data-drop="compare"]'));
+  const select = async (re: RegExp) => {
+    const option = add.locator('option').filter({ hasText: re });
+    await expect(option).toHaveCount(1);
+    await add.selectOption({ label: (await option.textContent())! });
+  };
+  await select(/渠道.*(去重计数|Distinct count)/);
+  await select(/Revenue.*÷ Units.*(合计|Sum)$/);
+  const reconcile = async (subset: (typeof rows)[number][]) => {
+    const amount = subset.reduce((a, r) => a + r[2], 0),
+      units = subset.reduce((a, r) => a + r[3], 0);
+    await expect(p.getByTestId('pivot-total')).toHaveText(String(amount));
+    await expect(p.getByTestId('comparison-total')).toHaveText(
+      [units, amount / subset.length, new Set(subset.map((r) => r[1])).size, amount / units].map(
+        String,
+      ),
+    );
+  };
+  await reconcile([...rows]);
+  await expect(grid.locator('tbody tr[data-metric="4"] td:last-child')).toHaveText(['125', '12.5']);
+  await expect(grid.locator('tbody tr[data-metric="3"] td:last-child')).toHaveText(['2', '1']);
+  await p.screenshot({ path: test.info().outputPath('comparisons.png') });
+  await p.getByRole('button', { name: /交换行列|Swap axes/ }).click();
+  await expect(grid.locator('thead')).toContainText('East');
+  await expect(grid.locator('tbody tr[data-metric="4"] td:last-child')).toHaveText([
+    '100',
+    '71.428571428571',
+  ]);
+  await p.getByLabel(/透视方案名|View name/).fill(code);
+  await p.getByRole('button', { name: /保存透视|Save pivot/ }).click();
+  await expect(p.getByRole('button', { name: code, exact: true })).toBeVisible();
+  await open();
+  await p.getByRole('button', { name: /读取方案|Load views/ }).click();
+  await p.getByRole('button', { name: code, exact: true }).click();
+  await reconcile([...rows]);
+  await grid.getByRole('button', { name: 'East', exact: true }).click();
+  await reconcile(rows.filter((r) => r[0] === 'East'));
+  await p.getByLabel(/筛选成员|Filter member/).selectOption({ label: 'West' });
+  await reconcile(rows.filter((r) => r[0] === 'West'));
   await p.getByRole('button', { name: /删除方案|Delete view/ }).click();
   await expect(p.getByRole('button', { name: code, exact: true })).toHaveCount(0);
 });

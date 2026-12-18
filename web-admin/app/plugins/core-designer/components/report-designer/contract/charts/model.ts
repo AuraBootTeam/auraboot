@@ -14,7 +14,13 @@ export type Board = {
   charts: Chart[];
   refreshSeconds: number;
 };
-export type Selection = { source: string; group: string; keys: Key[]; prefix: Key[] };
+export type Selection = {
+  source: string;
+  group: string;
+  keys: Key[];
+  prefix: Key[];
+  pairs?: [Key, Key][];
+};
 export type Series = {
   color: string;
   mark: string;
@@ -40,6 +46,13 @@ function starts(path: Key[], prefix: Key[]) {
   return prefix.every((k, i) => k === path[i]);
 }
 export function matches(path: Key[], selection: Selection) {
+  if (selection.pairs?.length && path.length >= selection.prefix.length + 2) {
+    const i = selection.prefix.length;
+    return (
+      starts(path, selection.prefix) &&
+      selection.pairs.some(([row, col]) => row === path[i] && col === path[i + 1])
+    );
+  }
   return (
     starts(path, selection.prefix.slice(0, path.length)) &&
     (selection.prefix.length >= path.length ||
@@ -48,7 +61,12 @@ export function matches(path: Key[], selection: Selection) {
   );
 }
 // Recombine sufficient statistics, never average averages.
-export function project(chart: Chart, path: Key[], selection?: Selection) {
+export function project(
+  chart: Chart,
+  path: Key[],
+  selection?: Selection,
+  group?: (leaf: Leaf) => Key,
+) {
   const rows = new Map<Key, { count: number; value: Decimal | null }>();
   const stats = new Map<Key, Map<string, { total: Decimal; count: number }>>();
   const op = chart.spec.aggregate;
@@ -61,7 +79,7 @@ export function project(chart: Chart, path: Key[], selection?: Selection) {
       !matches(leaf.path, selection)
     )
       continue;
-    const key = leaf.path[path.length],
+    const key = group ? group(leaf) : leaf.path[path.length],
       row = rows.get(key) ?? { count: 0, value: null };
     for (const [axis, s] of Object.entries(leaf.channels ?? {})) {
       const current = stats.get(key) ?? new Map<string, { total: Decimal; count: number }>();

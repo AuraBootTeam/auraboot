@@ -1,3 +1,4 @@
+import { heatPlot, type HeatLayout } from './heatmap';
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { arc, domain, intersects, rect, type Box, type Point, type Series } from './model';
 import { useLabel } from '../grid/GridSetup';
@@ -21,6 +22,7 @@ const format = (v: number) =>
 import { advanced, advancedPlot } from './Advanced';
 import type { NativeChart } from '../report';
 type Props = {
+  matrix?: HeatLayout;
   axes?: (Record<string, number> | undefined)[];
   goal?: number;
   regions?: NativeChart['regions'];
@@ -33,6 +35,7 @@ type Props = {
   legend?: boolean;
 };
 export function Plot({
+  matrix,
   labels,
   shape,
   axes,
@@ -70,7 +73,14 @@ export function Plot({
   };
   function mark(i: number, s: Series, box: Box, node: ReactNode) {
     targets.push({ index: i, box });
-    const text = labels[i] + ' · ' + s.label + ' ' + (s.values[i] ?? '—');
+    const regionName = regions?.find((r) => r.key === labels[i])?.label;
+    const text =
+      (regionName ? regionName + ' · ' : '') +
+      labels[i] +
+      ' · ' +
+      s.label +
+      ' ' +
+      (s.values[i] ?? '—');
     const focus = () => setHover({ text, pos: { x: box.x + box.w / 2, y: box.y } });
     return (
       <g
@@ -363,20 +373,22 @@ export function Plot({
         setHover(undefined);
       }}
     >
-      {advanced.includes(shape)
-        ? advancedPlot(
-            shape,
-            series[0],
-            labels,
-            mark,
-            axes,
-            goal,
-            regions,
-            t('缺失或无效', 'Missing or invalid'),
-          )
-        : polar
-          ? sectors(series[0])
-          : cartesian()}
+      {matrix
+        ? heatPlot(matrix, series[0], mark, t('无记录', 'No records'))
+        : advanced.includes(shape)
+          ? advancedPlot(
+              shape,
+              series[0],
+              labels,
+              mark,
+              axes,
+              goal,
+              regions,
+              t('缺失或无效', 'Missing or invalid'),
+            )
+          : polar
+            ? sectors(series[0])
+            : cartesian()}
       {brush && (
         <rect
           x={brush.x}

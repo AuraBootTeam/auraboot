@@ -20,6 +20,57 @@ The shared `ReportDocumentProvider` uses the Unified Designer history kernel. No
 
 The customer fixture is `web-admin/tests/e2e/showcase/fixtures/customer-analysis.report-template.json`. It references `tpm_customer.tpm_cu_name` and `tpm_cu_contact`; import the project-management plugin before previewing its data. The browser journey enters through Metadata Management → Reports → New report and verifies the downloaded template and saved-definition readback.
 
+## Personal pivot comparisons
+
+Open Personal pivot under the live charts. Drag a measure into Compare
+measures to retain the current axes and filters. You can add up to seven
+comparisons. The primary measure drop zone switches the source and resets
+the layout. Comparison charts must use the same authorized dataset and
+include every primary dimension. Field IDs determine alignment, so extra
+levels and different dimension orders work.
+
+Select a distinct dimension or divide the primary aggregation by another
+aggregation. The pivot computes each row, column and grand total separately.
+Distinct counts ignore nulls and keep empty strings. Missing values and zero
+divisors display a dash. Private views store the calculation choices and
+filter keys. Reopening validates the chart references and uses current data.
+
+## Heatmap rows and columns
+
+Choose Heat map and add two drill dimensions. The first dimension supplies
+rows and the second supplies columns. A third dimension is aggregated until
+you drill into a row. A single remaining dimension uses grouped tiles.
+Averages use the sum and count of contributing observations.
+
+The two axes page independently in groups of six. The scale uses the maximum
+absolute value across filtered cells. Gray gaps have no record. A dashed
+outline identifies a null measure. Zeros retain their numeric label.
+Click or brush to filter peer charts by exact row and column pairs. Peers
+with one dimension and dashboard region controls receive row keys.
+Export SVG includes only the current viewport.
+
+## Geographic chart coordinates
+
+Region boundaries, point maps, ordered tracks and flow arrows use longitude
+and latitude in degrees. The renderer finds a gap between sampled longitudes
+and unwraps successive vertices along the shorter arc. A 180-degree tie
+preserves the input direction. Polygon holes follow the exterior ring.
+The SVG export uses the same projected coordinates as linked marks.
+
+Provide intermediate vertices for paths intended to travel more than 180
+degrees. This planar view does not model polar caps or geodesic distances.
+Choose a boundary level and match property before importing a GeoJSON
+FeatureCollection. Use properties.name, properties.adcode, properties.code or
+the feature ID. Keep leading zeros in text. Each successful import replaces
+only the selected level. All levels together allow 250 polygons and 30,000
+vertices. Repeated keys can describe multiple polygons with the same label.
+
+The saved definition uses regions[].level for the dimension field,
+regions[].key for the filter value and regions[].label for the display name.
+Drilling selects the next field and shows child shapes for the filtered rows.
+Unmatched groups remain in Show values and in the parent total. The report
+uses the imported boundary snapshot and does not download a map at runtime.
+
 ## CellGrid floating chart layers
 
 When a sheet contains multiple floating charts, use **Select floating chart** to select a covered title by anchor address. The list runs from front to back. Equal layer numbers follow grid paint order, with later rows and then later columns on top. Ctrl-click or ⌘-click other chart titles to extend the selection.

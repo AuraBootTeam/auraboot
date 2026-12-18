@@ -316,7 +316,7 @@ export function RuntimePanel<Plan>({
                     </a>
                   ))}
               </div>
-              <RunExplorers key={shown.job.runId} runId={shown.job.runId} />
+              <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
               <ChartArea
                 scope={input.pid + '.' + shown.job.revision}
                 rotation={rotation}

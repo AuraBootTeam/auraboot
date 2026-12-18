@@ -1,3 +1,4 @@
+import { projectPaths } from './geography';
 import type { ReactNode } from 'react';
 import type { NativeChart } from '../report';
 import type { Box, Series } from './model';
@@ -127,34 +128,32 @@ export function advancedPlot(
           (shape !== 'track' || finite(a.order)),
     );
     if (shape === 'track') valid.sort((a, b) => a.a.order - b.a.order || a.i - b.i);
-    let minX = 180,
-      maxX = -180,
-      minY = 90,
-      maxY = -90;
-    function include(x: number, y: number) {
-      minX = Math.min(minX, x);
-      maxX = Math.max(maxX, x);
-      minY = Math.min(minY, y);
-      maxY = Math.max(maxY, y);
-    }
-    if (area)
-      for (const region of regions)
-        for (const ring of region.rings) for (const pair of ring) include(pair[0], pair[1]);
-    else
-      for (const { a } of valid) {
-        include(a.x, a.y);
-        if (shape === 'flow') include(a.toX, a.toY);
-      }
-    const k = Math.min(480 / Math.max(0.01, maxX - minX), 196 / Math.max(0.01, maxY - minY));
-    const xy = (x: number, y: number): XY => [
-      300 + k * (x - (minX + maxX) / 2),
-      141 - k * (y - (minY + maxY) / 2),
-    ];
-    const path = (r: (typeof regions)[number]) =>
-      r.rings
-        .map((ring) => 'M' + ring.map(([x, y]) => xy(x, y).join(',')).join('L') + 'Z')
-        .join('');
-    const line = valid.map((r) => xy(r.a.x, r.a.y).join(',')).join(' ');
+    const paths = projectPaths(
+      area
+        ? regions.flatMap((r) => r.rings)
+        : shape === 'track'
+          ? [valid.map(({ a }) => [a.x, a.y])]
+          : valid.map(({ a }) =>
+              shape === 'flow'
+                ? [
+                    [a.x, a.y],
+                    [a.toX, a.toY],
+                  ]
+                : [[a.x, a.y]],
+            ),
+      area ? regions.flatMap((r, i) => r.rings.map(() => i)) : undefined,
+    );
+    let cursor = 0;
+    const boundaries = area
+      ? regions.map((r) => ({
+          key: r.key,
+          label: r.label,
+          rings: r.rings.map(() => paths[cursor++]),
+        }))
+      : [];
+    const path = (r: (typeof boundaries)[number]) =>
+      r.rings.map((ring) => 'M' + ring.map((point) => point.join(',')).join('L') + 'Z').join('');
+    const line = shape === 'track' ? paths[0].map((point) => point.join(',')).join(' ') : '';
     return (
       <>
         <rect x={4} y={5} width={592} height={260} rx={10} fill="#eef6f9" />
@@ -167,18 +166,16 @@ export function advancedPlot(
           />
         ))}
         {area &&
-          regions.map((r, j) => (
+          boundaries.map((r, j) => (
             <path key={j} d={path(r)} fillRule="evenodd" fill="#cbd5e1" stroke="white" />
           ))}
         {shape === 'track' && (
           <polyline points={line} stroke={color} strokeWidth={2.5} fill="none" />
         )}
-        {valid.map(({ a, i, key, v }, j) => {
+        {valid.map(({ i, key, v }, j) => {
           if (area) {
-            const parts = regions.filter((r) => r.key === key);
-            const pts = parts.flatMap((r) =>
-              r.rings.flatMap((ring) => ring.map(([x, y]) => xy(x, y))),
-            );
+            const parts = boundaries.filter((r) => r.key === key);
+            const pts = parts.flatMap((r) => r.rings.flat());
             const xs = pts.map((p) => p[0]),
               ys = pts.map((p) => p[1]),
               x = Math.min(...xs),
@@ -203,15 +200,16 @@ export function advancedPlot(
                   textAnchor="middle"
                   fill={intensity(v) > 0.65 ? 'white' : '#18324d'}
                 >
-                  {short(key)}
+                  {short(parts[0].label ?? key)}
                 </text>
               </>,
             );
           }
-          const [x, y] = xy(a.x, a.y);
+          const [x, y] = shape === 'track' ? paths[0][j] : paths[j][0];
           if (shape === 'flow') {
-            const [tx, ty] = xy(a.toX, a.toY),
-              angle = (Math.atan2(ty - y, tx - x) * 180) / Math.PI;
+            const [tx, ty] = paths[j][1],
+              angle = (Math.atan2(ty - y, tx - x) * 180) / Math.PI,
+              scale = Math.min(1, Math.hypot(tx - x, ty - y) / 24);
             return mark(
               i,
               s,
@@ -223,12 +221,14 @@ export function advancedPlot(
                   x2={tx}
                   y2={ty}
                   stroke={heat(v)}
-                  strokeWidth={2 + (6 * Math.abs(v)) / abs}
+                  strokeWidth={scale * (2 + (6 * Math.abs(v)) / abs)}
                   opacity={0.65}
                 />
-                <circle cx={x} cy={y} r={6} fill={heat(v)} />
+                <circle cx={x} cy={y} r={scale === 0 ? 6 : 6 * scale} fill={heat(v)} />
                 <path
-                  transform={'translate(' + tx + ' ' + ty + ') rotate(' + angle + ')'}
+                  transform={
+                    'translate(' + tx + ' ' + ty + ') rotate(' + angle + ') scale(' + scale + ')'
+                  }
                   d="M0 0L-14 7L-14 -7Z"
                   fill={heat(v)}
                 />
