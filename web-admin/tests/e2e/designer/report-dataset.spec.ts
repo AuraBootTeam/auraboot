@@ -5407,3 +5407,95 @@ test('PV01 drag measures and dimensions, pivot totals, drill, save and reopen a 
   await p.getByRole('button', { name: /删除方案|Delete view/ }).click();
   await expect(p.getByRole('button', { name: code, exact: true })).toHaveCount(0);
 });
+
+test('CL01 local work calendar, gated delivery and idempotent make-up leave the normal cursor intact', async ({
+  request,
+  page,
+}) => {
+  const { doc } = await seed(request, request, true);
+  const { pid } = await save(request, id(), doc);
+  const api = '/api/report-schedules/runtime',
+    headers = () => ({ 'Idempotency-Key': id() });
+  const input = {
+    pid,
+    revision: 1,
+    parameters: {},
+    options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: 'balance' },
+  };
+  const plan = { input, format: 'pdf', zone: 'Asia/Shanghai' };
+  const start = new Date();
+  const midday = new Date(start.getTime() + 8 * 3600000);
+  const holiday = new Date(midday.getTime() + 86400000).toISOString().slice(0, 10);
+  const create = async (data: unknown) => {
+    const result = await request.post(api, { data, headers: headers() });
+    expect(result.status(), (await result.text()).slice(0, 260)).toBe(200);
+    return (await result.json()).data;
+  };
+  const parent = await create({
+    ...plan,
+    cron: '0 0 0 * * *',
+    weekdaysOnly: true,
+    holidays: [holiday],
+    catchUp: true,
+  });
+  const schedules = async () => (await (await request.get(api + '?pid=' + pid)).json()).data;
+  const jobs = async () => (await (await request.get('/api/report-runs?pid=' + pid)).json()).data;
+  try {
+    const scheduled = (await schedules())[0];
+    const local = new Date(Date.parse(scheduled.nextAt) + 8 * 3600000);
+    expect(local.toISOString().slice(0, 10) > holiday).toBeTruthy();
+    expect([0, 6]).not.toContain(local.getUTCDay());
+    expect(scheduled).toMatchObject({ weekdaysOnly: true, holidays: [holiday], catchUp: true });
+    const once = { ...plan, firstAt: new Date().toISOString(), upstream: parent };
+    expect(
+      (
+        await request.post(api, { headers: headers(), data: { ...once, upstream: randomUUID() } })
+      ).status(),
+    ).toBe(422);
+    const child = await create(once);
+    await expect
+      .poll(async () => (await schedules()).find((s: { id: string }) => s.id === child)?.waiting)
+      .toBe(true);
+    expect(
+      (await request.post(api + '/' + child + '/compensate', { headers: headers() })).status(),
+    ).toBe(409);
+    expect((await jobs()).length).toBe(0);
+    const key = headers();
+    const run = async () => {
+      const res = await request.post(api + '/' + parent + '/compensate', { headers: key });
+      expect(res.status(), (await res.text()).slice(0, 260)).toBe(200);
+      return (await res.json()).data;
+    };
+    const trigger = await run();
+    expect(await run()).toBe(trigger);
+    await expect
+      .poll(
+        async () => (await jobs()).filter((j: { state: string }) => j.state === 'SUCCEEDED').length,
+        { timeout: 25000 },
+      )
+      .toBe(2);
+    const completed = await jobs();
+    expect(completed.map((j: { subscriptionId: string }) => j.subscriptionId).sort()).toEqual(
+      [parent, child].sort(),
+    );
+    expect(completed.every((j: { deliveredAt: string }) => !!j.deliveredAt)).toBeTruthy();
+    expect((await schedules()).find((s: { id: string }) => s.id === parent).nextAt).toBe(
+      scheduled.nextAt,
+    );
+    await page.goto('/report-designer/' + pid);
+    const runtime = page.getByTestId('report-runtime');
+    await runtime.locator('summary').click({ timeout: 30000 });
+    const active = runtime.getByTestId('subscription');
+    await expect(active).toHaveCount(1);
+    await expect(active).toContainText(holiday);
+    await active.getByRole('button', { name: /立即补跑|Run make-up/ }).click();
+    await expect
+      .poll(
+        async () => (await jobs()).filter((j: { state: string }) => j.state === 'SUCCEEDED').length,
+        { timeout: 20000 },
+      )
+      .toBe(3);
+  } finally {
+    await request.delete(api + '/' + parent);
+  }
+});

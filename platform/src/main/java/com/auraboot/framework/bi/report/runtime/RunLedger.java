@@ -354,11 +354,26 @@ finished_at=coalesce(finished_at,now()),lease_until=null where tenant_id=? and r
                 id);
     }
 
+    // A dependency is satisfied by the most recent eligible upstream delivery since the
+    // downstream local business day began. A newer failure supersedes an earlier success.
+    private static final String READY =
+            """
+(s.upstream is null or coalesce((select j.state='SUCCEEDED' and j.delivered_at is not null and not r.revoked
+ from ab_report_job j join ab_report_run r on r.tenant_id=j.tenant_id and r.id=j.run_id
+ where j.tenant_id=s.tenant_id and j.subscription_id=s.upstream and r.member_id=s.member_id and r.env_id=s.env_id and r.user_id=s.user_id
+ and j.scheduled_at>=date_trunc('day',s.next_at at time zone s.zone_id) at time zone s.zone_id
+ order by j.scheduled_at desc limit 1),false))
+""";
+
     public List<Subscription> subscriptions(String pid) {
         var a = actor();
         return db.query(
                 """
-select id,report_pid,revision,format,zone_id,cron,next_at,paused from ab_report_subscription
+select id,report_pid,revision,format,zone_id,cron,next_at,paused,weekdays_only,holidays::text,upstream,catch_up,next_at<=now() and not
+"""
+                        + READY
+                        + """
+ from ab_report_subscription s
 where tenant_id=? and member_id=? and user_id=? and env_id=? and report_pid=? order by created_at desc
 """,
                 (r, i) ->
@@ -370,7 +385,12 @@ where tenant_id=? and member_id=? and user_id=? and env_id=? and report_pid=? or
                                 r.getString(5),
                                 r.getString(6),
                                 time(r.getTimestamp(7)),
-                                r.getBoolean(8)),
+                                r.getBoolean(8),
+                                r.getBoolean(9),
+                                Arrays.asList(security.parse(r.getString(10), String[].class)),
+                                r.getObject(11, UUID.class),
+                                r.getBoolean(12),
+                                r.getBoolean(13)),
                 a.tenantId(),
                 a.memberId(),
                 a.userId(),
@@ -404,7 +424,28 @@ where tenant_id=? and member_id=? and user_id=? and env_id=? and report_pid=? or
                         && ((s.cron() == null) != (s.firstAt() == null)),
                 422,
                 "SCHEDULE_TIME");
-        Instant now = Instant.now(), next = next(s.cron(), s.zone(), now);
+        var holidays = s.holidays() == null ? List.<LocalDate>of() : s.holidays();
+        require(
+                s.cron() != null || (!s.weekdaysOnly() && holidays.isEmpty() && !s.catchUp()),
+                422,
+                "SINGLE_CALENDAR");
+        if (s.upstream() != null)
+            require(
+                    Boolean.TRUE.equals(
+                            db.queryForObject(
+                                    """
+select exists(select 1 from ab_report_subscription where tenant_id=? and env_id=? and user_id=? and member_id=? and id=? and next_at is not null)
+""",
+                                    Boolean.class,
+                                    t,
+                                    env(a),
+                                    a.userId(),
+                                    a.memberId(),
+                                    s.upstream())),
+                    422,
+                    "UPSTREAM_UNAVAILABLE");
+        Instant now = Instant.now(),
+                next = calendar(s.cron(), s.zone(), now, s.weekdaysOnly(), holidays);
         if (s.cron() == null) next = s.firstAt();
         require(
                 next != null
@@ -425,8 +466,8 @@ where tenant_id=? and member_id=? and user_id=? and env_id=? and report_pid=? or
         UUID id = UUID.randomUUID();
         db.update(
                 """
-insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at)
-values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,weekdays_only,holidays,upstream,catch_up)
+values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?)
 """,
                 t,
                 a.memberId(),
@@ -446,7 +487,11 @@ values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 s.format(),
                 s.zone(),
                 s.cron(),
-                Timestamp.from(next));
+                Timestamp.from(next),
+                s.weekdaysOnly(),
+                security.encode(holidays.stream().map(LocalDate::toString).toList()),
+                s.upstream(),
+                s.catchUp());
         return id;
     }
 
@@ -473,7 +518,11 @@ values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         var due =
                 db.queryForList(
                         """
-select * from ab_report_subscription s where not paused and next_at<=now()
+select * from ab_report_subscription s where not paused and next_at<=now() and
+"""
+                                + READY
+                                + """
+
 and not exists(select 1 from ab_report_job j where j.tenant_id=s.tenant_id and j.subscription_id=s.id and j.finished_at is null)
 and (select count(*) from ab_report_job where tenant_id=s.tenant_id and finished_at is null)<32
 order by next_at limit 1 for update skip locked
@@ -505,7 +554,31 @@ order by next_at limit 1 for update skip locked
                     id);
             return true;
         }
-        var next = next((String) row.get("cron"), (String) row.get("zone_id"), Instant.now());
+        Instant now = Instant.now();
+        Instant since =
+                Boolean.TRUE.equals(row.get("catch_up"))
+                        ? Collections.max(List.of(at.toInstant(), now.minus(Duration.ofDays(1))))
+                        : now;
+        Instant next;
+        try {
+            var days =
+                    Arrays.stream(security.parse(row.get("holidays").toString(), String[].class))
+                            .map(LocalDate::parse)
+                            .toList();
+            next =
+                    calendar(
+                            (String) row.get("cron"),
+                            (String) row.get("zone_id"),
+                            since,
+                            (boolean) row.get("weekdays_only"),
+                            days);
+        } catch (Problem ex) {
+            db.update(
+                    "update ab_report_subscription set paused=true where tenant_id=? and id=?",
+                    t,
+                    id);
+            return true;
+        }
         // Replaying a cursor after a lost acknowledgement must also advance it.
         if (!Boolean.TRUE.equals(
                 db.queryForObject(
@@ -529,6 +602,65 @@ order by next_at limit 1 for update skip locked
                 t,
                 id);
         return true;
+    }
+
+    @Transactional
+    public UUID compensate(UUID id, String token) {
+        var a = actor();
+        long tenant = a.tenantId();
+        String request = "c_" + key(token);
+        var rows =
+                db.queryForList(
+                        "select *, "
+                                + READY
+                                + " as ready from ab_report_subscription s where s.tenant_id=? and"
+                                + " s.member_id=? and s.user_id=? and s.env_id=? and s.id=? and"
+                                + " s.next_at is not null for update of s",
+                        tenant,
+                        a.memberId(),
+                        a.userId(),
+                        env(a),
+                        id);
+        require(rows.size() == 1, 404, "SUBSCRIPTION");
+        var row = rows.getFirst();
+        lock(tenant);
+        var replay = views("and r.request_key=?", request);
+        if (!replay.isEmpty()) {
+            var job = replay.getFirst();
+            require(id.equals(job.subscriptionId()), 409, "IDEMPOTENCY_CONFLICT");
+            access(job, true);
+            return job.jobId();
+        }
+        require(Boolean.TRUE.equals(row.get("ready")), 409, "UPSTREAM_PENDING");
+        require(
+                db.queryForObject(
+                                "select count(*) from ab_report_job where tenant_id=? and"
+                                    + " subscription_id=? and finished_at is null",
+                                Integer.class,
+                                tenant,
+                                id)
+                        == 0,
+                409,
+                "SUBSCRIPTION_BUSY");
+        var original =
+                security.parse(
+                        security.open(tenant, id, "schedule", (String) row.get("request_body")),
+                        Envelope.class);
+        String scope = admit(original.input(), true);
+        require(
+                scope.equals(row.get("scope_hash"))
+                        && security.sourceStamp(tenant, original.codes())
+                                .equals(original.sourceStamp()),
+                403,
+                "SCOPE_CHANGED");
+        quota(tenant);
+        return insert(
+                security.capture(original.input(), original.format()),
+                request,
+                hash(id.toString()),
+                scope,
+                id,
+                Timestamp.from(Instant.now()));
     }
 
     public record Attempt(int number, Instant startedAt, Instant endedAt, String outcome) {}

@@ -16827,7 +16827,12 @@ CREATE TABLE public.ab_report_subscription (
     next_at timestamp with time zone,
     paused boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ab_report_subscription_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying])::text[])))
+    weekdays_only boolean DEFAULT false NOT NULL,
+    holidays jsonb DEFAULT '[]'::jsonb NOT NULL,
+    upstream uuid,
+    catch_up boolean DEFAULT false NOT NULL,
+    CONSTRAINT ab_report_subscription_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying])::text[]))),
+    CONSTRAINT ab_report_upstream_other CHECK ((upstream IS DISTINCT FROM id))
 );
 
 
@@ -26853,6 +26858,20 @@ CREATE INDEX ab_exchange_expiry ON public.ab_report_exchange USING btree (expire
 --
 
 CREATE INDEX ab_plugin_field_rename_physical ON public.ab_plugin_field_rename USING btree (physical_table, to_field);
+
+
+--
+-- Name: ab_report_delivery; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_delivery ON public.ab_report_job USING btree (tenant_id, subscription_id, scheduled_at DESC) WHERE (subscription_id IS NOT NULL);
+
+
+--
+-- Name: ab_report_dependencies; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_dependencies ON public.ab_report_subscription USING btree (tenant_id, upstream) WHERE (upstream IS NOT NULL);
 
 
 --

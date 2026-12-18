@@ -28,6 +28,11 @@ type Task = {
   error?: string;
 };
 type Schedule = {
+  weekdaysOnly: boolean;
+  holidays: string[];
+  upstream?: string;
+  catchUp: boolean;
+  waiting: boolean;
   id: string;
   format: string;
   zone: string;
@@ -81,6 +86,11 @@ export function RuntimePanel<Plan>({
   const [zone, setZone] = useState(
     Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai',
   );
+  const [workdays, weekdays] = useState(false),
+    [dates, exclude] = useState(''),
+    [upstream, depend] = useState(''),
+    [backlog, catchUp] = useState(false);
+  const holidays = dates.split(/[,，\s]+/).filter(Boolean);
   const [once, setOnce] = useState(false);
   const serial = useRef(0);
   const suffix = '?pid=' + encodeURIComponent(input.pid);
@@ -307,8 +317,50 @@ export function RuntimePanel<Plan>({
                       value={zone}
                       onChange={(e) => setZone(e.target.value)}
                     />
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={workdays}
+                        onChange={(e) => weekdays(e.target.checked)}
+                      />{' '}
+                      {t('仅周一至周五', 'Weekdays only')}
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={backlog}
+                        onChange={(e) => catchUp(e.target.checked)}
+                      />{' '}
+                      {t('补齐近 24 小时', 'Catch up 24 hours')}
+                    </label>
+                    <input
+                      className={inputClass}
+                      value={dates}
+                      onChange={(e) => exclude(e.target.value)}
+                      aria-label={t('跳过日期', 'Skip dates')}
+                      placeholder={t(
+                        '跳过日期，YYYY-MM-DD 逗号分隔',
+                        'Exclude YYYY-MM-DD, comma separated',
+                      )}
+                    />
                   </>
                 )}
+                <select
+                  className={inputClass}
+                  aria-label={t('上游任务', 'Required delivery')}
+                  value={upstream}
+                  onChange={(e) => depend(e.target.value)}
+                >
+                  <option value="">{t('无上游依赖', 'No prerequisite')}</option>
+                  {plans
+                    .filter((s) => s.nextAt)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.format.toUpperCase()} · {s.zone} · {new Date(s.nextAt!).toLocaleString()}{' '}
+                        · {s.id.slice(0, 8)}
+                      </option>
+                    ))}
+                </select>
                 <select
                   className={inputClass}
                   aria-label={t('订阅格式', 'Subscription format')}
@@ -327,9 +379,15 @@ export function RuntimePanel<Plan>({
                         input,
                         format,
                         zone,
+                        upstream: upstream || undefined,
                         ...(once
                           ? { firstAt: new Date().toISOString() }
-                          : { cron: '0 ' + minute + ' ' + hour + ' * * *' }),
+                          : {
+                              weekdaysOnly: workdays,
+                              holidays,
+                              catchUp: backlog,
+                              cron: '0 ' + minute + ' ' + hour + ' * * *',
+                            }),
                       }),
                     )
                   }
@@ -340,7 +398,32 @@ export function RuntimePanel<Plan>({
               {plans
                 .filter((s) => s.nextAt)
                 .map((s) => (
-                  <div key={s.id} className="flex items-center gap-2" data-testid="subscription">
+                  <div
+                    key={s.id}
+                    className="flex flex-wrap items-center gap-2"
+                    data-testid="subscription"
+                  >
+                    <span>{s.id.slice(0, 8)}</span>
+                    {s.weekdaysOnly && <span>{t('工作日', 'Weekdays')}</span>}
+                    {s.holidays?.length > 0 && (
+                      <span>
+                        {t('跳过', 'Skip')} {s.holidays.join(', ')}
+                      </span>
+                    )}
+                    {s.catchUp && <span>{t('补齐遗漏', 'Catch up')}</span>}
+                    {s.upstream && (
+                      <span>
+                        {s.waiting ? t('等待上游', 'Waiting') : t('依赖', 'Depends on')}{' '}
+                        {s.upstream.slice(0, 8)}
+                      </span>
+                    )}
+                    <button
+                      className={buttonClass}
+                      disabled={s.waiting}
+                      onClick={() => act(() => post(schedules + '/' + s.id + '/compensate'))}
+                    >
+                      {t('立即补跑', 'Run make-up')}
+                    </button>
                     {s.format.toUpperCase()} · {s.zone} ·{' '}
                     {new Date(s.nextAt!).toLocaleString(undefined, { timeZone: s.zone })}
                     <button

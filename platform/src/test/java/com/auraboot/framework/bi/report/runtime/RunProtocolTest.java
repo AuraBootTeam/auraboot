@@ -16,6 +16,23 @@ import java.util.*;
 
 class RunProtocolTest {
     @Test
+    void localBusinessDaysSkipHolidaysAndRejectUnreachableSchedules() {
+        var start = Instant.parse("2026-12-18T00:00:00Z");
+        assertEquals(
+                Instant.parse("2026-12-22T00:00:00Z"),
+                calendar(
+                        "0 0 8 * * *",
+                        "Asia/Shanghai",
+                        start,
+                        true,
+                        List.of(java.time.LocalDate.parse("2026-12-21"))));
+        assertEquals(
+                Instant.parse("2026-12-18T13:00:00Z"),
+                calendar("0 0 8 * * *", "America/New_York", start, true, List.of()));
+        assertThrows(Problem.class, () -> calendar("0 0 8 * * SAT", "UTC", start, true, List.of()));
+    }
+
+    @Test
     void utcTriggerUsesBusinessZoneAndSkipsSpringGap() {
         var now = Instant.parse("2026-12-17T00:00:00Z");
         assertEquals(now.plusSeconds(86400), next("0 0 8 * * *", "Asia/Shanghai", now));

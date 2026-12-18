@@ -22,7 +22,15 @@ public final class RunProtocol {
             Integer publication) {}
 
     public record Schedule(
-            Command input, String format, String zone, String cron, Instant firstAt) {}
+            Command input,
+            String format,
+            String zone,
+            String cron,
+            Instant firstAt,
+            boolean weekdaysOnly,
+            List<LocalDate> holidays,
+            UUID upstream,
+            boolean catchUp) {}
 
     public record Envelope(
             MetaContext.Snapshot actor,
@@ -67,7 +75,12 @@ public final class RunProtocol {
             String zone,
             String cron,
             Instant nextAt,
-            boolean paused) {}
+            boolean paused,
+            boolean weekdaysOnly,
+            List<String> holidays,
+            UUID upstream,
+            boolean catchUp,
+            boolean waiting) {}
 
     public record File(String format, byte[] bytes) {}
 
@@ -92,6 +105,31 @@ public final class RunProtocol {
     static String format(String format) {
         require("pdf".equals(format) || "xlsx".equals(format), 422, "FORMAT");
         return format;
+    }
+
+    static Instant calendar(
+            String cron,
+            String zone,
+            Instant after,
+            boolean weekdays,
+            Collection<LocalDate> holidays) {
+        require(
+                holidays != null
+                        && holidays.size() <= 366
+                        && holidays.stream().noneMatch(Objects::isNull),
+                422,
+                "HOLIDAYS");
+        var time = next(cron, zone, after);
+        if (time == null) return null;
+        var tz = ZoneId.of(zone);
+        for (int i = 0; i < 740; i++) {
+            var day = time.atZone(tz).toLocalDate();
+            if (time.isAfter(after.plus(Duration.ofDays(730)))) break;
+            if ((!weekdays || day.getDayOfWeek().getValue() <= 5) && !holidays.contains(day))
+                return time;
+            time = next(cron, zone, day.plusDays(1).atStartOfDay(tz).toInstant().minusSeconds(1));
+        }
+        throw new Problem(422, "NO_BUSINESS_DATE");
     }
 
     static Instant next(String cron, String zone, Instant after) {

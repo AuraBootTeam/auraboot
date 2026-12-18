@@ -198,6 +198,13 @@ public class ReportRuntimeController {
         return ApiResponse.success(ledger.subscriptions(pid));
     }
 
+    @PostMapping("/api/report-schedules/runtime/{id}/compensate")
+    @RequirePermission(REPORT_SCHEDULE_MANAGE)
+    public ApiResponse<UUID> compensate(
+            @PathVariable UUID id, @RequestHeader("Idempotency-Key") String key) {
+        return ApiResponse.success(ledger.compensate(id, key));
+    }
+
     @PostMapping("/api/report-schedules/runtime/{id}/pause")
     @RequirePermission(REPORT_SCHEDULE_MANAGE)
     public ApiResponse<Boolean> pause(@PathVariable UUID id, @RequestParam boolean paused) {
