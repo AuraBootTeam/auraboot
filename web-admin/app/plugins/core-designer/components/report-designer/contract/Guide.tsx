@@ -4,7 +4,7 @@ import type { Inspection, Revision } from './catalog';
 import { eligible } from './industry';
 import type { ReportDocument } from './report';
 import { request } from '../services/reportDesignerService';
-import { type Evidence, propose, explain, sheetMapping } from './guidance';
+import { type Evidence, propose, gridEvidence, explain, sheetMapping } from './guidance';
 
 export function Guide({
   entry,
@@ -32,7 +32,7 @@ export function Guide({
     try {
       if (file) {
         const m = await sheetMapping(file, source);
-        change(sample(m.dimension, m.metric));
+        edit(sample(m.dimension, m.metric), prompt);
         return;
       }
       const proposal = propose(prompt, entry, source);
@@ -45,24 +45,7 @@ export function Guide({
       const plan = await post<{ diagnostic?: unknown }>('compile?code=' + code, proposal.doc);
       if (plan.diagnostic) throw Error('COMPILE');
       const evidence = await post<Evidence>('trial', { code, dsl: proposal.doc, parameters: {} });
-      const layout = proposal.doc.layout;
-      if (layout.kind === 'cellGrid' && evidence.instances) {
-        const cell = layout.cells.find(
-          (c) =>
-            c.row === layout.rows[1].id &&
-            c.content.kind === 'measure' &&
-            c.content.measure === proposal.measure,
-        );
-        evidence.groups = evidence.instances
-          .filter((i) => i.id === cell?.id && i.row.length > 0)
-          .map((i) => ({
-            key: i.row,
-            values: {
-              [proposal.measure]: i.value === null || !i.value.trim() ? null : Number(i.value),
-            },
-          }));
-      }
-      show({ ...proposal, evidence });
+      show({ ...proposal, evidence: gridEvidence(evidence, proposal) });
     } catch {
       fail(
         file
@@ -76,7 +59,51 @@ export function Guide({
       wait(false);
     }
   }
-  const answer = result ? explain(result.evidence, result.measure, question) : undefined;
+  const [previous, remember] = useState('');
+  const [target, select] = useState('indicator');
+  function edit(next: string, undo = '') {
+    remember(undo);
+    change(next);
+    show(undefined);
+    select('indicator');
+    fail('');
+  }
+  const label = (id: string) => source.fields.find((f) => f.id === id)?.label || id;
+  function suggestions() {
+    try {
+      const { m } = propose(prompt, entry, source);
+      const peer = eligible(source).find((f) => f.id !== m.metric);
+      const d = label(m.dimension),
+        v = label(m.metric);
+      return [
+        peer
+          ? t(
+              '按 ' + d + ' 对比 ' + v + ' 与 ' + label(peer.id) + ' 图表',
+              'by ' + d + ' compare ' + v + ' and ' + label(peer.id) + ' chart',
+            )
+          : '',
+        t('按 ' + d + ' 每笔均值 ' + v + ' 表格', 'by ' + d + ' per row ' + v + ' grid'),
+        sample(d, v),
+      ].filter((text) => {
+        if (!text || text === prompt) return false;
+        try {
+          const candidate = propose(text, entry, source);
+          return (
+            candidate.m.dimension === m.dimension &&
+            candidate.m.metric === m.metric &&
+            (!candidate.peer || candidate.peer === peer?.id)
+          );
+        } catch {
+          return false;
+        }
+      });
+    } catch {
+      return [];
+    }
+  }
+  const answer = result
+    ? explain(result.evidence, result.peer ? target : result.measure, question)
+    : undefined;
   return (
     <fieldset
       disabled={busy}
@@ -88,8 +115,8 @@ export function Guide({
       </legend>
       <p>
         {t(
-          '按 分组字段 汇总 数值字段 图表。支持平均、最大、最小、每笔均值和表格。Excel 只在本机识别第一张表前十行的表头。',
-          'Use by FIELD sum METRIC chart. Also avg, max, min, per row and grid. Excel headers are read locally from the first ten rows of sheet 1.',
+          '按 分组字段 汇总 数值字段 图表。也可输入「按 地区 对比 销售 与 预算 表格」。支持平均、最大、最小、每笔均值和表格。Excel 只在本机识别第一张表前十行的表头。',
+          'Use by FIELD sum METRIC chart. Try by region compare sales and budget grid. Also avg, max, min, per row and grid. Excel headers are read locally from the first ten rows of sheet 1.',
         )}
       </p>
       <label>
@@ -109,12 +136,25 @@ export function Guide({
         aria-label={t('分析需求', 'Analysis request')}
         value={prompt}
         maxLength={300}
-        onChange={(e) => {
-          change(e.target.value);
-          show(undefined);
-          fail('');
-        }}
+        onChange={(e) => edit(e.target.value)}
       />
+      <div className="flex flex-wrap gap-2" data-testid="alternatives">
+        {suggestions().map((text) => (
+          <button
+            type="button"
+            className={buttonClass + ' max-w-full break-all whitespace-normal'}
+            key={text}
+            onClick={() => edit(text, prompt)}
+          >
+            {text}
+          </button>
+        ))}
+        {previous && (
+          <button type="button" className={buttonClass} onClick={() => edit(previous)}>
+            {t('撤销建议', 'Undo suggestion')}
+          </button>
+        )}
+      </div>
       <button type="button" className={buttonClass} onClick={() => void draft()}>
         {t('生成建议并试算', 'Suggest and run trial')}
       </button>
@@ -126,7 +166,7 @@ export function Guide({
           </h4>
           <p>
             {entry.title} v{entry.revision} · {result.m.dimension} → {result.operation} (
-            {result.m.metric})
+            {result.m.metric}) {result.peer && ' vs SUM (' + result.peer + ')'}
           </p>
           <p>
             {result.doc.layout.kind === 'block'
@@ -143,6 +183,27 @@ export function Guide({
             {t('试算摘要', 'Trial digest')} {result.evidence.digest} ·{' '}
             {result.evidence.groups.length} {t('组', 'groups')}
           </p>
+          {result.peer && (
+            <div>
+              <label>
+                {t('分析指标', 'Metric to inspect')}{' '}
+                <select
+                  className={inputClass}
+                  value={target}
+                  onChange={(e) => select(e.target.value)}
+                >
+                  <option value="indicator">{label(result.m.metric)}</option>
+                  <option value="comparison">{label(result.peer)}</option>
+                </select>
+              </label>
+              <p>
+                {t(
+                  '选主指标输入「最大差异」，按主指标减对照指标的绝对值排序，保留正负号。',
+                  'Select the first metric and ask “gap” for the largest absolute difference, signed first minus second.',
+                )}
+              </p>
+            </div>
+          )}
           <label>
             {t('问数（最高、最低、合计、异常）', 'Ask (max, min, total, outliers)')}{' '}
             <input className={inputClass} value={question} onChange={(e) => ask(e.target.value)} />
