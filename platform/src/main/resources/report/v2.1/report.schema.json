@@ -5008,7 +5008,7 @@
         }
       }
     },
-    "InputCondition": {
+    "InputTest": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -5024,7 +5024,12 @@
             "present",
             "empty",
             "eq",
-            "ne"
+            "ne",
+            "gt",
+            "ge",
+            "lt",
+            "le",
+            "contains"
           ]
         },
         "value": {
@@ -5032,6 +5037,68 @@
           "maxLength": 2000
         }
       }
+    },
+    "InputGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "match",
+        "terms"
+      ],
+      "properties": {
+        "match": {
+          "enum": [
+            "all",
+            "any"
+          ]
+        },
+        "terms": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/InputTest"
+          }
+        }
+      }
+    },
+    "InputCondition": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/InputTest"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "match",
+            "terms"
+          ],
+          "properties": {
+            "match": {
+              "enum": [
+                "all",
+                "any"
+              ]
+            },
+            "terms": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/InputTest"
+                  },
+                  {
+                    "$ref": "#/$defs/InputGroup"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

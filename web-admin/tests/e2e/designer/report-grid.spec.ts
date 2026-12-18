@@ -2901,3 +2901,76 @@ test('PP07 bind an audit period to a date, require a note and lock the derived r
   await expect(note).toHaveCount(0);
   await expect(panel.getByTestId('selected-period')).toContainText('2024-03-01 – 2025-02-28');
 });
+
+test('PP08 require approval for large amounts in the East or flagged urgent', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '付款审批');
+  const setup = page.getByTestId('panel-designer');
+  await setup.locator('summary').first().click();
+  await setup.getByLabel(/启用统一面板|Enable panel/).check();
+  for (const [kind, label] of [
+    ['number', '付款金额'],
+    ['text', '所属地区'],
+    ['text', '加急标记'],
+    ['text', '审批说明'],
+  ]) {
+    await setup.getByLabel(/参数类型|Input type/).selectOption(kind);
+    await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+    await setup.getByLabel(/控件标题|Control label/).fill(label);
+  }
+  await setup.getByLabel(/^必填条件$|^Required when$/).selectOption({ label: '付款金额' });
+  await setup.getByLabel(/^必填条件运算符$|^Required when operator$/).selectOption('gt');
+  await setup.getByLabel(/^必填条件比较值$|^Required when value$/).fill('1000.01');
+  await setup.getByRole('button', { name: /必填条件添加条件|Required when add condition/ }).click();
+  await setup.getByRole('button', { name: /添加条件组|Add group/ }).click();
+  await setup.getByLabel(/^必填条件 2$|^Required when 2$/).selectOption('');
+  const group = setup.getByRole('group', { name: /^必填条件 2$|^Required when 2$/ });
+  await group.getByRole('button', { name: /^添加条件$|^Add condition$/ }).click();
+  for (const [i, label, value] of [
+    ['1', '所属地区', '华东'],
+    ['2', '加急标记', '是'],
+  ]) {
+    const name = '必填条件 2 ' + i,
+      en = 'Required when 2 ' + i;
+    await group.getByLabel(new RegExp('^(' + name + '|' + en + ')$')).selectOption({ label });
+    await group.getByLabel(new RegExp(name + '运算符|' + en + ' operator')).selectOption('eq');
+    await group.getByLabel(new RegExp(name + '比较值|' + en + ' value')).fill(value);
+  }
+  await setup.screenshot({ path: test.info().outputPath('PP08.png') });
+  await setup.locator('summary').first().click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  const panel = page.getByTestId('global-panel').first();
+  const amount = panel.getByLabel('付款金额', { exact: true }),
+    area = panel.getByLabel('所属地区', { exact: true }),
+    urgent = panel.getByLabel('加急标记', { exact: true });
+  const calculate = action(page, /全量重算|Full calculation/);
+  await expect(amount).toBeVisible({ timeout: 20000 });
+  await area.fill('华东');
+  await amount.fill('1000.01');
+  await expect(calculate).toBeEnabled();
+  await amount.fill('1000.02');
+  await expect(calculate).toBeDisabled();
+  await area.fill('华南');
+  await expect(calculate).toBeEnabled();
+  await urgent.fill('是');
+  await expect(calculate).toBeDisabled();
+  await panel.getByLabel('审批说明', { exact: true }).fill('现场审批');
+  const submitted = page.waitForRequest(
+    (r) => r.url().endsWith('/report-definitions/calculate') && r.method() === 'POST',
+  );
+  await calculateBook(page, /全量重算|Full calculation/);
+  const req = await submitted,
+    data = req.postDataJSON();
+  const field = Object.keys(data.parameters).find((key) => data.parameters[key] === '现场审批')!;
+  expect(field).toBeTruthy();
+  delete data.parameters[field];
+  const rejected = await page.request.post(req.url(), { data });
+  expect(JSON.stringify(await rejected.json())).toContain('PARAMETER_REQUIRED');
+});

@@ -82,4 +82,49 @@ class ParameterBindingsTest {
         a.put("readOnly", true);
         assertThrows(ReportCompiler.Failure.class, () -> ParameterBindings.order(defs));
     }
+
+    @Test
+    void conditionalGroupsCheckAllSourcesAndExactDecimals() {
+        var amount = param("amount", "number");
+        var areas = param("areas", "text").put("multiple", true);
+        var note = param("note", "text");
+        var flag = param("flag", "text");
+        var terms = note.putObject("requiredWhen").put("match", "all").putArray("terms");
+        terms.addObject()
+                .put("source", "amount")
+                .put("op", "gt")
+                .put("value", "9007199254740992.01");
+        var any = terms.addObject().put("match", "any").putArray("terms");
+        any.addObject().put("source", "areas").put("op", "contains").put("value", "East");
+        any.addObject().put("source", "flag").put("op", "eq").put("value", "urgent");
+        var definitions = json.arrayNode().add(note).add(amount).add(areas).add(flag);
+        var args = new HashMap<String, JsonNode>();
+        args.put("amount", json.textNode("9007199254740992.02"));
+        args.put("areas", json.arrayNode().add("NorthEast"));
+        assertFalse(DatasetValues.parameters(definitions, args).containsKey("note"));
+        args.put("areas", json.arrayNode().add("East"));
+        assertThrows(BusinessException.class, () -> DatasetValues.parameters(definitions, args));
+        args.put("amount", json.textNode("9007199254740992.010"));
+        assertFalse(DatasetValues.parameters(definitions, args).containsKey("note"));
+        args.remove("areas");
+        args.put("amount", json.textNode("9007199254740992.011"));
+        args.put("flag", json.textNode("urgent"));
+        assertThrows(BusinessException.class, () -> DatasetValues.parameters(definitions, args));
+        flag.put("defaultFrom", "note");
+        assertThrows(ReportCompiler.Failure.class, () -> ParameterBindings.order(definitions));
+    }
+
+    @Test
+    void rejectsInvalidConditionsEvenOnShortCircuitedBranches() {
+        var target = param("target", "text");
+        var amount = param("amount", "number");
+        var defs = json.arrayNode().add(target).add(amount);
+        var terms = target.putObject("visibleWhen").put("match", "any").putArray("terms");
+        assertThrows(ReportCompiler.Failure.class, () -> ParameterBindings.order(defs));
+        terms.addObject().put("source", "amount").put("op", "empty");
+        var rule = terms.addObject().put("source", "amount").put("op", "gt").put("value", "1e20");
+        assertThrows(ReportCompiler.Failure.class, () -> ParameterBindings.order(defs));
+        rule.put("op", "contains").put("value", "5");
+        assertThrows(ReportCompiler.Failure.class, () -> ParameterBindings.order(defs));
+    }
 }

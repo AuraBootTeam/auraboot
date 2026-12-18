@@ -1187,8 +1187,29 @@ export type ReportStage = {
   }>;
 };
 
-export type InputCondition = {
+export type InputTest = {
   source: SymbolId;
-  op: 'present' | 'empty' | 'eq' | 'ne';
+  op:
+    | 'present'
+    | 'empty'
+    | 'eq'
+    | 'ne'
+    | 'gt'
+    | 'ge'
+    | 'lt'
+    | 'le'
+    | 'contains';
   value?: string;
 };
+
+export type InputGroup = {
+  match: 'all' | 'any';
+  terms: Array<InputTest>;
+};
+
+export type InputCondition =
+  | InputTest
+  | {
+      match: 'all' | 'any';
+      terms: Array<InputTest | InputGroup>;
+    };

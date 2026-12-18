@@ -408,3 +408,67 @@ describe('dependent parameter defaults', () => {
     ).toBe('CYCLE');
   });
 });
+
+describe('compound property conditions', () => {
+  it('evaluates precise numeric boundaries and exact set membership', async () => {
+    const { matchesInput, inputSources } = await import('./bindings');
+    const rule: import('../report').InputCondition = {
+      match: 'all',
+      terms: [
+        { source: 'amount', op: 'gt', value: '9007199254740992.01' },
+        {
+          match: 'any',
+          terms: [
+            { source: 'areas', op: 'contains', value: 'East' },
+            { source: 'flag', op: 'eq', value: 'urgent' },
+          ],
+        },
+      ],
+    };
+    expect(inputSources(rule)).toEqual(['amount', 'areas', 'flag']);
+    expect(matchesInput(rule, { amount: '9007199254740992.010', areas: ['East'] })).toBe(false);
+    expect(matchesInput(rule, { amount: '9007199254740992.011', areas: ['NorthEast'] })).toBe(
+      false,
+    );
+    expect(
+      matchesInput(rule, { amount: '9007199254740992.011', areas: ['NorthEast', 'East'] }),
+    ).toBe(true);
+    expect(matchesInput(rule, { amount: '9007199254740992.011', flag: 'urgent' })).toBe(true);
+    expect(matchesInput(rule, { flag: 'urgent' })).toBe(false);
+  });
+  it('recomputes locks when a nested source changes and rejects cross-property cycles', () => {
+    const params: Parameter[] = [
+      {
+        ...common,
+        id: 'result',
+        kind: 'text',
+        default: 'auto',
+        readOnlyWhen: {
+          match: 'any',
+          terms: [
+            {
+              match: 'all',
+              terms: [
+                { source: 'x', op: 'present' },
+                { source: 'y', op: 'present' },
+              ],
+            },
+          ],
+        },
+      },
+      { ...common, id: 'x', kind: 'text', default: 'one' },
+      { ...common, id: 'y', kind: 'text' },
+    ];
+    const panel: ParameterPanel = { columns: 2, controls: [], rules: [] };
+    const edited = dispatch(panel, params, initialize(panel, params), {
+      event: 'change',
+      source: 'result',
+      value: 'override',
+    });
+    expect(edited.values.result).toBe('override');
+    const locked = dispatch(panel, params, edited, { event: 'change', source: 'y', value: 'two' });
+    expect(locked.values.result).toBe('auto');
+    params[2].visibleWhen = { source: 'result', op: 'present' };
+    expect(initialize(panel, params).error).toBe('CYCLE');
+  });
+});

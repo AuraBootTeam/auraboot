@@ -1,5 +1,5 @@
 import { periodRange } from './period';
-import { initial, locked, ordered, matchesInput } from './bindings';
+import { initial, locked, ordered, matchesInput, inputSources } from './bindings';
 import Decimal from 'decimal.js';
 import type { PanelValue, ParameterPanel, Parameter, PanelCondition, PanelRule } from '../report';
 export type Value = string[] | string | { start: string; end: string };
@@ -155,7 +155,7 @@ export function dispatch(
         write(c.parameter, '');
     queue.push({ event: 'change', source: key, value });
     for (const child of input.values()) {
-      if (child.defaultFrom !== key && child.readOnlyWhen?.source !== key) continue;
+      if (child.defaultFrom !== key && !inputSources(child.readOnlyWhen).includes(key)) continue;
       const fixed = locked(child, next.values);
       if (fixed) delete next.overrides![child.id];
       if (fixed || (child.defaultFrom === key && !next.overrides![child.id])) {

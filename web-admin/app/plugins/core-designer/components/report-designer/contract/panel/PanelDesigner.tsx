@@ -1,3 +1,4 @@
+import { InputConditions } from './InputConditions';
 import { predicates, dependencies } from './bindings';
 import { periodDefault } from './period';
 import { useState } from 'react';
@@ -566,66 +567,22 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                       (v) => updateParam({ ...p, defaultFrom: v || undefined }),
                     )}
                   {predicates.map((key) => {
-                    const rule = p[key],
-                      source = inputSources.find((x) => x.id === rule?.source);
+                    const rule = p[key];
                     const label =
                       key === 'visibleWhen'
                         ? t('可见条件', 'Visible when')
                         : key === 'requiredWhen'
                           ? t('必填条件', 'Required when')
                           : t('只读条件', 'Read only when');
-                    const scalar =
-                      source &&
-                      source.kind !== 'dateRange' &&
-                      !(source.kind === 'text' && source.multiple);
                     if (key === 'requiredWhen' && p.required && !rule) return null;
                     return (
-                      <div key={key} className="flex flex-wrap items-end gap-1">
-                        {choose(
-                          label,
-                          rule?.source ?? '',
-                          [
-                            ['', t('不设置', 'None')],
-                            ...inputSources.map((x) => [x.id, x.label] as [string, string]),
-                          ],
-                          (v) =>
-                            updateParam({
-                              ...p,
-                              [key]: v ? { source: v, op: 'present' } : undefined,
-                            }),
-                        )}
-                        {rule &&
-                          choose(
-                            label + t('运算符', ' operator'),
-                            rule.op,
-                            [
-                              ['present', t('有值', 'Has value')],
-                              ['empty', t('为空', 'Empty')],
-                              ...(scalar
-                                ? ([
-                                    ['eq', t('等于', 'Equals')],
-                                    ['ne', t('不等于', 'Does not equal')],
-                                  ] as [string, string][])
-                                : []),
-                            ],
-                            (op) =>
-                              updateParam({
-                                ...p,
-                                [key]: {
-                                  source: rule.source,
-                                  op,
-                                  ...(op === 'eq' || op === 'ne'
-                                    ? { value: rule.value ?? '' }
-                                    : {}),
-                                },
-                              }),
-                          )}
-                        {rule &&
-                          (rule.op === 'eq' || rule.op === 'ne') &&
-                          field(label + t('比较值', ' value'), rule.value, (v) =>
-                            updateParam({ ...p, [key]: { ...rule, value: v } }),
-                          )}
-                      </div>
+                      <InputConditions
+                        key={key}
+                        label={label}
+                        rule={rule}
+                        sources={inputSources}
+                        change={(value) => updateParam({ ...p, [key]: value })}
+                      />
                     );
                   })}
                 </div>
