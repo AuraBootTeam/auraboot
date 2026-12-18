@@ -163,3 +163,24 @@ January, September, October and November 2026 produce a November rolling
 12-month average of 100, fiscal total of 500 and calendar total of 425.
 C04 verifies these results in the designer and against PostgreSQL, then extends
 the selection through December to check the fiscal reset.
+
+### Semantic exploration in the dataset designer
+
+Use **Explore metric** on a semantic source to inspect its published definition
+and choose a categorical grouping. Select a member, then group by a remaining
+dimension. A breadcrumb re-runs the parent grouping. This view is explicitly
+before joins and preparation. It does not display physical records.
+
+`POST /api/report-datasets/semantic/drill` is an author operation. It requires
+report management and governed semantic access. Each request pins the model
+and metric versions, validates dimensions and executes independent total and
+group queries in one repeatable-read transaction. The semantic service applies
+metric and field permissions and records query audits. A new interaction gets
+a new snapshot. The response is not cacheable. Ratios and distinct counts
+are recalculated at each level, never summed across children.
+
+The explorer supports simple and ratio metrics, fixed categorical equality
+filters and up to 16 bound dimensions. Unsupported filters disable the
+explorer. A result reaching the 1,000-group cap fails instead of showing a
+partial set. Source references are limited to simple identifiers and count
+wildcards. Arbitrary expressions are marked as calculated fields.

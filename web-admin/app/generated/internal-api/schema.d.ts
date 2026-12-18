@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: e4598a07bb42c21e15fa112fa6550151770e5a757eec895cd86a51a1efc679fe
+ * Contract SHA-256: cf7050823f520ec3208b15053f31a4de4c357cda9a85ddfb0e3676c63913bc71
  */
 export interface paths {
     "/api/activities": {
@@ -21089,6 +21089,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-datasets/semantic/drill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["drill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-definitions": {
         parameters: {
             query?: never;
@@ -26690,6 +26706,14 @@ export interface components {
             context?: unknown;
             /** Format: double */
             data?: number | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseDrillResult: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["DrillResult"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -33928,6 +33952,42 @@ export interface components {
             targetVersion?: number;
             unitPid?: string;
         };
+        DrillComponent: {
+            aggregation?: string;
+            field?: string;
+            measure?: string;
+        };
+        DrillGroup: {
+            member?: string;
+            value?: string;
+        };
+        DrillRequest: {
+            dimension?: string;
+            filters?: {
+                [key: string]: string;
+            };
+            metric?: string;
+            metricVersion?: string;
+            model?: string;
+            version?: string;
+        };
+        DrillResult: {
+            available?: string[];
+            components?: components["schemas"]["DrillComponent"][];
+            dimension?: string;
+            dimensions?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            filtered?: boolean;
+            groups?: components["schemas"]["DrillGroup"][];
+            metricLabel?: {
+                [key: string]: string;
+            };
+            modelRef?: string;
+            total?: string;
+        };
         DrtDefinitionCreateRequest: {
             decisionCode: string;
             decisionName: string;
@@ -37211,6 +37271,9 @@ export interface components {
         };
         Metric: {
             code?: string;
+            labels?: {
+                [key: string]: string;
+            };
             version?: string;
         };
         MetricConfig: {
@@ -80101,6 +80164,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListSharedDatasetSource"];
+                };
+            };
+        };
+    };
+    drill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DrillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDrillResult"];
                 };
             };
         };

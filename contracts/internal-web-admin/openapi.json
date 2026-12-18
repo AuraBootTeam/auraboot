@@ -5515,6 +5515,32 @@
         },
         "type": "object"
       },
+      "ApiResponseDrillResult": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DrillResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseDrtDefinitionDTO": {
         "properties": {
           "code": {
@@ -27541,6 +27567,107 @@
         },
         "type": "object"
       },
+      "DrillComponent": {
+        "properties": {
+          "aggregation": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "measure": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DrillGroup": {
+        "properties": {
+          "member": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DrillRequest": {
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "filters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "metricVersion": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DrillResult": {
+        "properties": {
+          "available": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/DrillComponent"
+            },
+            "type": "array"
+          },
+          "dimension": {
+            "type": "string"
+          },
+          "dimensions": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "filtered": {
+            "type": "boolean"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/DrillGroup"
+            },
+            "type": "array"
+          },
+          "metricLabel": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "modelRef": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "DrtDefinitionCreateRequest": {
         "properties": {
           "decisionCode": {
@@ -36615,6 +36742,12 @@
         "properties": {
           "code": {
             "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           },
           "version": {
             "type": "string"
@@ -110587,6 +110720,36 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListSharedDatasetSource"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "shared-dataset-controller"
+        ]
+      }
+    },
+    "/api/report-datasets/semantic/drill": {
+      "post": {
+        "operationId": "drill",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DrillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseDrillResult"
                 }
               }
             },

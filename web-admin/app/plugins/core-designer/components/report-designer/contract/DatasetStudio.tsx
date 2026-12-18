@@ -1,3 +1,4 @@
+import { businessName, SemanticExplorers } from './SemanticExplorer';
 import { PreparationPanel } from './PreparationPanel';
 import { appended } from './preparation';
 import { ModelCanvas, Calculations } from './ModelCanvas';
@@ -572,6 +573,7 @@ export function DatasetStudio() {
                 result={result}
               />
             )}
+            {recipe && <SemanticExplorers recipe={recipe} />}
             {result && <Results result={result} recipe={recipe} />}
           </section>
           <aside className="space-y-3 rounded-xl border bg-white p-3">
@@ -1256,7 +1258,7 @@ function CatalogPanel({
                   )
                 }
               />{' '}
-              {m.code} v{m.version}
+              {businessName(m.labels, m.code, t)} · {m.code} v{m.version}
             </label>
           ))}
           <div className="flex gap-3">
@@ -1320,7 +1322,7 @@ function CatalogPanel({
                     dataset: id,
                     metricCode: m.code,
                     version: m.version,
-                    label: m.code,
+                    label: businessName(m.labels, m.code, t).slice(0, 64),
                     format: { kind: 'number', scale: 2 },
                   })),
               )

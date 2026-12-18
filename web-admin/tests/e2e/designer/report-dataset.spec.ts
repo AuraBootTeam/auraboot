@@ -731,6 +731,8 @@ if (process.env.REPORT_MULTITENANT_TEST === '1')
 
 test('R06 semantic totals recompute AVG, distinct and ratio across unequal groups', async ({
   request,
+  page,
+  browser,
 }) => {
   const code = id();
   for (const [region, seller, value] of [
@@ -757,8 +759,9 @@ semantic_model:
 entities:
   - { name: order_id, type: primary, field_ref: id }
 dimensions:
-  - { code: region, field_ref: e2et_order_remark, type: categorical }
-  - { code: fixture, field_ref: e2et_order_title, type: categorical }
+  - { code: region, label: { zh-CN: 区域, en-US: Region }, field_ref: e2et_order_remark, type: categorical }
+  - { code: seller, label: { zh-CN: 销售员, en-US: Seller }, field_ref: e2et_order_desc, type: categorical }
+  - { code: fixture, label: { zh-CN: 核算批次, en-US: Batch }, field_ref: e2et_order_title, type: categorical }
 measures:
   - { code: mean_value, agg: AVG, expr: e2et_order_amount }
   - { code: salespeople, agg: COUNT_DISTINCT, expr: e2et_order_desc }
@@ -773,7 +776,7 @@ metrics:
     type: simple
     type_params: { measure: salespeople }
   - code: per_seller
-    label: { en-US: Sales per seller }
+    label: { zh-CN: 人均销售额, en-US: Sales per seller }
     type: ratio
     type_params: { numerator: revenue, denominator: salespeople }
 `;
@@ -841,6 +844,67 @@ metrics:
     } finally {
       await db.end();
     }
+  }
+  await studio(page, code);
+  await command(page, /语义指标|Semantic metric/).click();
+  await page.getByLabel(/语义模型|Semantic model/).selectOption(code, { timeout: 15000 });
+  await page.locator('input[type=checkbox][value="fixture"]').check();
+  await page.getByLabel(/per_seller v/).check();
+  await page.getByLabel(/限定字段|Restrict field/).selectOption('fixture');
+  await page.getByLabel(/匹配值|Match value/).fill(code);
+  await command(page, /添加来源|Add source/).click();
+  const explorer = page.getByTestId('semantic-explorer');
+  const explore = (name: RegExp) => explorer.getByRole('button', { name }).click();
+  await explore(/语义下钻|Explore metric/);
+  await expect(explorer.getByTestId('semantic-total')).toContainText('90');
+  await expect(explorer.getByTestId('semantic-definition')).toContainText(
+    'SUM(e2et_order.e2et_order_amount)',
+  );
+  await expect(explorer.getByTestId('semantic-definition')).toContainText(
+    'COUNT_DISTINCT(e2et_order.e2et_order_desc)',
+  );
+  await explorer.locator('summary').click();
+  await expect(explorer.getByTestId('semantic-definition')).toBeVisible();
+  await explore(/· (区域|Region)$/);
+  const row = (v: string) => explorer.getByRole('row').filter({ hasText: v });
+  await expect(row('R1').getByRole('cell').last()).toHaveText('30');
+  await expect(row('R2').getByRole('cell').last()).toHaveText('120');
+  await explore(/· R1$/);
+  await expect(explorer.getByTestId('semantic-total')).toContainText('30');
+  await explore(/· (销售员|Seller)$/);
+  await expect(row('A').getByRole('cell').last()).toHaveText('20');
+  await expect(row('B').getByRole('cell').last()).toHaveText('40');
+  await expect(explorer).toContainText(/没有更多可下钻|No further categorical/);
+  await explorer.locator('summary').click();
+  await expect(explorer.getByTestId('semantic-definition')).toBeVisible();
+  await explorer.screenshot({ path: test.info().outputPath('semantic-drill.png') });
+  await explore(/返回|Back to/);
+  await expect(explorer.getByTestId('semantic-total')).toContainText('90');
+  await expect(row('R2')).toBeVisible();
+  const endpoint = '/api/report-datasets/semantic/drill';
+  const payload = {
+    model: code,
+    version: '0.1',
+    metric: 'per_seller',
+    metricVersion: '0.1',
+    filters: { fixture: code },
+    dimension: 'region',
+  };
+  for (const [change, status] of [
+    [{ dimension: 'fixture' }, 422],
+    [{ dimension: 'unpublished' }, 422],
+    [{ metricVersion: 'stale' }, 409],
+  ] as const) {
+    const response = await request.post(endpoint, { data: { ...payload, ...change } });
+    expect(response.status()).toBe(status);
+  }
+  const denied = await actor(page, browser, ['model.e2et_order.read', 'e2et.order.read']);
+  try {
+    const response = await denied.page.request.post(endpoint, { data: payload });
+    expect(response.status()).toBe(403);
+    expect(await response.text()).not.toContain('e2et_order_amount');
+  } finally {
+    await denied.context.close();
   }
 });
 

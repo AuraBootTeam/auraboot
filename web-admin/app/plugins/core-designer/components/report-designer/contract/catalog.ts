@@ -89,7 +89,7 @@ export type CatalogSource = {
   title: string;
   version: string;
   fields: { id: string; type: string; sortable: boolean }[];
-  metrics: { code: string; version: string }[];
+  metrics: { code: string; version: string; labels?: Record<string, string> }[];
 };
 export const post = <T>(suffix: string, value: unknown) =>
   request<T>(api + suffix, { method: 'POST', body: JSON.stringify(value) });
