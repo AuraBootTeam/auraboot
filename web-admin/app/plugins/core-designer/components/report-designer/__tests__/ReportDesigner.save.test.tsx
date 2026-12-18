@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router';
 import { renderToString } from 'react-dom/server';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,11 +45,23 @@ describe('Report workspace', () => {
       );
   });
   afterEach(cleanup);
+  it('loads the dataset workspace without fetching the full library', async () => {
+    render(<ReportDesigner datasets />, { wrapper: MemoryRouter });
+    expect(await screen.findByTestId('dataset-studio')).toBeTruthy();
+    expect(mock.request.mock.calls.map(([url]) => url)).toEqual(['/api/report-datasets']);
+  });
+  it('keeps the dataset workspace closed without report management permission', async () => {
+    mock.manage = false;
+    render(<ReportDesigner datasets />, { wrapper: MemoryRouter });
+    await waitFor(() => expect(mock.request).toHaveBeenCalled());
+    expect(screen.queryByTestId('dataset-studio')).toBeNull();
+    expect(mock.request.mock.calls.map(([url]) => url)).not.toContain('/api/report-datasets');
+  });
   it('does not expose a server placeholder as editable', () => {
     expect(renderToString(<ReportDesigner reportId="first" />)).not.toContain('Save report');
   });
   it('only enables creation when the catalog is ready', async () => {
-    render(<ReportDesigner />);
+    render(<ReportDesigner />, { wrapper: MemoryRouter });
     const create = screen.getByRole('button', { name: /Import report template/ });
     expect(create).toBeDisabled();
     await waitFor(() => expect(create).toBeEnabled());
@@ -73,7 +86,7 @@ describe('Report workspace', () => {
         finish = resolve;
       });
     });
-    render(<ReportDesigner />);
+    render(<ReportDesigner />, { wrapper: MemoryRouter });
     const header = await screen.findByText('My report tasks');
     fireEvent.click(header);
     const filter = await screen.findByLabelText('Find report tasks');
@@ -126,7 +139,7 @@ describe('Report workspace', () => {
         },
       ])
       .mockResolvedValueOnce([]);
-    render(<ReportDesigner />);
+    render(<ReportDesigner />, { wrapper: MemoryRouter });
     expect(await screen.findByRole('link')).toHaveAttribute('href', '/reports/view/one');
     expect(screen.queryByRole('button', { name: /Import report template/ })).toBeNull();
     expect(screen.queryByText('Folders and readership')).toBeNull();
@@ -142,7 +155,7 @@ describe('Report workspace', () => {
   });
   it('retains the compiled draft on failure and only notifies the host after persistence', async () => {
     const complete = vi.fn();
-    render(<ReportDesigner onSaveComplete={complete} />);
+    render(<ReportDesigner onSaveComplete={complete} />, { wrapper: MemoryRouter });
     const create = screen.getByRole('button', { name: /Import report template/ });
     await waitFor(() => expect(create).toBeEnabled());
     fireEvent.click(create);

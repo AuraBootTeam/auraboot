@@ -78,20 +78,91 @@ public final class AnnualBudget {
         }
     }
 
-    public record Archive(int version, List<Total> totals) {}
+    public record BudgetDifference(
+            List<String> departments, String previous, String current, String delta) {}
 
-    List<Archive> history() {
-        return db
-                .queryForList(
-                        "select request_id,revision,snapshot from ab_report_entry_event where "
-                                + FILTER
-                                + " and action='SEAL' and entry_id is null order by revision desc"
-                                + " limit 10",
-                        scope)
-                .stream()
-                .map(this::decode)
-                .map(x -> new Archive(x.version, x.seal.totals))
-                .toList();
+    public record Archive(
+            int generation, int version, List<Total> totals, List<BudgetDifference> differences) {}
+
+    // The active publication was authorized by ReportEntries. Never cross an audience
+    // change or withdrawal, even if the old audience was subsequently restored.
+    List<Archive> history(Panel current) {
+        if (current == null) return List.of();
+        var rows =
+                db.queryForList(
+                        """
+select e.generation,e.request_id,e.revision,e.snapshot
+from ab_report_entry_event e
+join ab_report_publication p using (tenant_id,env_id,report_pid,generation)
+join ab_report_publication live on live.tenant_id=p.tenant_id and live.env_id=p.env_id
+ and live.report_pid=p.report_pid and live.generation=?
+where e.tenant_id=? and e.env_id=? and e.report_pid=? and e.period=?
+ and e.action='SEAL' and e.entry_id is null and p.generation<=live.generation
+ and p.action<>'WITHDRAW' and p.source_stamp=live.source_stamp
+ and p.dsl::jsonb->'datasets'=live.dsl::jsonb->'datasets'
+ and p.dsl::jsonb#>'{fill,tables}'=live.dsl::jsonb#>'{fill,tables}'
+ and p.dsl::jsonb#>>'{policy,currency}' is not distinct from live.dsl::jsonb#>>'{policy,currency}'
+ and not exists(select 1 from ab_report_publication x where x.tenant_id=p.tenant_id
+ and x.env_id=p.env_id and x.report_pid=p.report_pid and x.generation>p.generation
+ and (x.action='WITHDRAW' or x.audience is distinct from p.audience))
+order by e.generation desc,e.revision desc limit 10
+""",
+                        scope[3],
+                        tenant,
+                        scope[1],
+                        scope[2],
+                        scope[4]);
+        var archives = new ArrayList<Archive>();
+        for (var row : rows) {
+            var old = decode(row);
+            if (old.seal != null
+                    && old.assignment.dataset.equals(current.dataset)
+                    && old.assignment.field.equals(current.field))
+                archives.add(
+                        new Archive(
+                                ((Number) row.get("generation")).intValue(),
+                                old.version,
+                                old.seal.totals,
+                                compare(old.assignment, old.seal, latest.assignment, current)));
+        }
+        return archives;
+    }
+
+    private static Map<List<String>, Total> byPath(Assignment assignment, Panel panel) {
+        var out = new LinkedHashMap<List<String>, Total>();
+        for (var owner : assignment.owners) {
+            var path = owner.path.stream().map(Department::pid).toList();
+            for (int i = 0; i <= path.size(); i++) {
+                var key = path.subList(0, i);
+                if (!out.containsKey(key)) out.put(key, panel.totals.get(out.size()));
+            }
+        }
+        require(out.size() == panel.totals.size(), 409, "BUDGET_SNAPSHOT");
+        return out;
+    }
+
+    static List<BudgetDifference> compare(
+            Assignment before, Panel old, Assignment after, Panel current) {
+        var left = byPath(before, old);
+        var right = byPath(after, current);
+        var paths = new LinkedHashSet<>(left.keySet());
+        paths.addAll(right.keySet());
+        var changes = new ArrayList<BudgetDifference>();
+        for (var path : paths) {
+            var a = left.get(path);
+            var b = right.get(path);
+            String previous = a == null ? null : a.amount, now = b == null ? null : b.amount;
+            var delta =
+                    new BigDecimal(now == null ? "0" : now)
+                            .subtract(new BigDecimal(previous == null ? "0" : previous));
+            changes.add(
+                    new BudgetDifference(
+                            b == null ? a.departments : b.departments,
+                            previous,
+                            now,
+                            delta.toPlainString()));
+        }
+        return changes;
     }
 
     private Snapshot decode(Map<String, Object> event) {
@@ -146,18 +217,55 @@ public final class AnnualBudget {
                 path);
     }
 
+    private final Map<Long, Boolean> active = new HashMap<>();
+
     private boolean assigned(long member) {
         if (latest == null) return false;
-        for (var o : latest.assignment.owners)
-            if (o.member == member)
-                return !db.queryForList(
-                                PEOPLE + " and m.id=? and e.pid=? and d.pid=?",
-                                tenant,
-                                member,
-                                o.employee,
-                                o.path.getLast().pid)
-                        .isEmpty();
+        return active.computeIfAbsent(member, this::checkAssignment);
+    }
+
+    private boolean checkAssignment(long member) {
+        for (var owner : latest.assignment.owners) {
+            if (owner.member != member) continue;
+            var path = owner.path;
+            if (path.isEmpty() || path.size() > 16) return false;
+            var rows =
+                    db.queryForList(
+                            """
+with recursive chain as (
+  select d.pid,d.org_dept_parent_id as parent,1 as depth
+  from mt_org_department d
+  where d.tenant_id=? and d.pid=? and not d.deleted_flag
+    and coalesce(lower(d.org_dept_status),'active')='active'
+  union all
+  select d.pid,d.org_dept_parent_id,c.depth+1 from chain c
+  join mt_org_department d on d.pid=c.parent and d.tenant_id=?
+  where not d.deleted_flag and coalesce(lower(d.org_dept_status),'active')='active' and c.depth<16
+)
+select pid,parent from chain order by depth desc
+""",
+                            tenant,
+                            path.getLast().pid,
+                            tenant);
+            if (!matchesPath(path, rows)) return false;
+            return !db.queryForList(
+                            PEOPLE + " and m.id=? and e.pid=? and d.pid=?",
+                            tenant,
+                            member,
+                            owner.employee,
+                            path.getLast().pid)
+                    .isEmpty();
+        }
         return false;
+    }
+
+    static boolean matchesPath(List<Department> path, List<Map<String, Object>> rows) {
+        if (path.isEmpty()
+                || path.size() != rows.size()
+                || !Objects.toString(rows.getFirst().get("parent"), "").isBlank()) return false;
+        for (int i = 0; i < path.size(); i++)
+            if (!path.get(i).pid.equals(rows.get(i).get("pid"))) return false;
+        return true;
     }
 
     void authorize(long member) {

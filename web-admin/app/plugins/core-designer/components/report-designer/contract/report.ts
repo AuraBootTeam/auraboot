@@ -845,6 +845,14 @@ export type WindowOperation =
       op: 'rank';
       ties: 'competition' | 'dense';
       direction: 'asc' | 'desc';
+    }
+  | {
+      op: 'movingAverage';
+      months: number;
+    }
+  | {
+      op: 'yearToDate';
+      startMonth: number;
     };
 
 export type WindowValue = {

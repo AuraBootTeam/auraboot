@@ -20,7 +20,8 @@ public final class EntryRows {
     @Schema(name = "EntryRowsRow")
     public record Row(String key, Map<String, Object> values) {}
 
-    public record Form(JsonNode config, Map<String, Map<String, JsonNode>> fields) {}
+    public record Form(
+            JsonNode config, Map<String, Map<String, JsonNode>> fields, List<EntrySheet> sheets) {}
 
     public record Target(String model, String pid, String stamp) {}
 
@@ -46,7 +47,7 @@ public final class EntryRows {
                                 columns.put(f.path("id").asText(), f);
             fields.put(id, columns);
         }
-        return new Form(doc.path("fill"), fields);
+        return new Form(doc.path("fill"), fields, EntrySheet.describe(doc));
     }
 
     private static Object typed(String type, JsonNode c, Object value, String at) {

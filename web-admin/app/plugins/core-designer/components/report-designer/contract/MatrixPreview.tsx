@@ -1,3 +1,4 @@
+import { windowLabel } from './windowLabel';
 import { columnName } from './grid/coordinates';
 import { useSmartText } from '~/utils/i18n';
 import type { ReportDocument } from './report';
@@ -22,28 +23,44 @@ export function MatrixPreview({ doc, instances }: { doc: ReportDocument; instanc
   const templateRows = new Map(doc.layout.rows.map((r, i) => [r.id, i + 1]));
   const templateColumns = new Map(doc.layout.columns.map((c, i) => [c.id, columnName(i)]));
   const measures = cells.filter(
-    (c) => c.content.kind === 'measure' || c.content.kind === 'formula',
+    (c) =>
+      c.content.kind === 'measure' || c.content.kind === 'formula' || c.content.kind === 'window',
   );
   const byId = new Map(measures.map((m) => [m.id, m]));
   const cols = new Map<string, string>(),
     rows = new Map<string, string>();
   const values = new Map<string, string>();
   const headers = new Map<string, string>();
+  const rowLabels = new Map<string, string>();
   for (const cell of cells)
-    if (cell.content.kind === 'text') headers.set(cell.column, cell.content.text);
+    if (cell.content.kind === 'text') {
+      headers.set(cell.column, cell.content.text);
+      if (cell.column === layout.columns[0]?.id) rowLabels.set(cell.row, cell.content.text);
+    }
   const key = (col: string, values: unknown[]) => JSON.stringify([col, values]);
   for (const instance of instances) {
     const cell = byId.get(instance.id);
     if (!cell) continue;
-    const column = key(cell.column, instance.column);
+    // A subtotal formula and a window on different rows can share a template column.
+    const column =
+      cell.content.kind === 'window'
+        ? JSON.stringify([cell.column, instance.column, cell.id])
+        : key(cell.column, instance.column);
     const row = key(cell.row, instance.row);
-    cols.set(
-      column,
-      instance.column.join(' / ') || headers.get(cell.column) || templateColumns.get(cell.column)!,
-    );
+    const header = headers.get(cell.column);
+    const title =
+      cell.content.kind === 'window'
+        ? header || windowLabel(cell.content.operation, (zh, en) => t({ zh, en }))
+        : '';
+    const label = instance.column.join(' / ');
+    if (title || !cols.has(column))
+      cols.set(
+        column,
+        [label, title].filter(Boolean).join(' · ') || header || templateColumns.get(cell.column)!,
+      );
     rows.set(
       row,
-      instance.row.join(' / ') ||
+      [...instance.row, rowLabels.get(cell.row)].filter((v) => v != null && v !== '').join(' / ') ||
         (doc.layout.rows.length > 1
           ? t({
               zh: '第 ' + templateRows.get(cell.row) + ' 行',

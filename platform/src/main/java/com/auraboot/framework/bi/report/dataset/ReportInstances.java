@@ -135,6 +135,22 @@ public final class ReportInstances {
         spillGrid = new SpillGrid(root.path("layout"), cells.values(), grid);
     }
 
+    private final Map<String, SemanticLevels> exact = new HashMap<>();
+
+    SemanticLevels levels(String dataset, List<String> grain) {
+        var fields = new LinkedHashSet<List<String>>();
+        for (var entry : cells.entrySet()) {
+            var id = entry.getKey();
+            if (!dataset.equals(source(id))
+                    || !"measure".equals(entry.getValue().at("/content/kind").asText())) continue;
+            var keys = shape(id).fields();
+            if (!keys.equals(reducer.subtotalKeys(dataset))) fields.add(keys);
+        }
+        var levels = new SemanticLevels(fields, grain);
+        exact.put(dataset, levels);
+        return levels;
+    }
+
     void add(String dataset, Map<String, Object> row) {
         if (master.equals(dataset) && !domains.isEmpty()) {
             row = new HashMap<>(row);
@@ -244,9 +260,15 @@ public final class ReportInstances {
                                 .add(row);
                     }
                     Map<List<Object>, Map<String, BigDecimal>> result = new HashMap<>();
+                    var levels = exact.get(master);
+                    var projection =
+                            levels == null ? null : levels.resolve(fields, grouped.keySet());
                     grouped.forEach(
                             (key, b) -> {
-                                var amounts = reducer.level(master, fields, key, b);
+                                var amounts =
+                                        projection == null
+                                                ? reducer.level(master, fields, key, b)
+                                                : new LinkedHashMap<>(projection.get(key));
                                 reducer.calculate(amounts, false);
                                 result.put(key, amounts);
                             });

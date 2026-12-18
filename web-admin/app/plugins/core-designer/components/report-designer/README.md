@@ -143,3 +143,149 @@ missing or negative weights and zero totals fail validation. The runtime assigns
 each transaction's remaining minor units by largest remainder, breaking ties in
 business key order. DS07 compares the result with PostgreSQL and checks both
 Block and CellGrid snapshots and rejection of an invalid publication.
+
+### Calendar frames
+
+CellGrid window cells can specify `{"op":"movingAverage","months":12}` or
+`{"op":"yearToDate","startMonth":12}` in their operation. A rolling frame spans
+1–36 calendar months including the evaluation month. Aggregate transactions
+per month before averaging. A missing month contributes neither a value nor a
+count. An explicit zero contributes both. An empty frame returns null.
+
+Set the first month of the year to 1 for a calendar year or 2–12 for a fiscal
+year. The cumulative frame resets at that month. The existing running sum
+still starts at the selected period. A prior-period scan uses the same scope
+and snapshot as the current query. Only keys visible in the current range
+participate. Partial months inside the selection respect its date filter.
+
+With a December start, 75 in December 2025 and 50, 100, 125 and 150 in
+January, September, October and November 2026 produce a November rolling
+12-month average of 100, fiscal total of 500 and calendar total of 425.
+C04 verifies these results in the designer and against PostgreSQL, then extends
+the selection through December to check the fiscal reset.
+
+### Semantic exploration in the dataset designer
+
+Use **Explore metric** on a semantic source to inspect its published definition
+and choose a published category or calendar grouping. Select a member, then group by a remaining
+dimension. A breadcrumb re-runs the parent grouping. This view is explicitly
+before joins and preparation. It does not display physical records.
+
+`POST /api/report-datasets/semantic/drill` is an author operation. It requires
+report management and governed semantic access. Each request pins the model
+and metric versions, validates dimensions and executes independent total and
+group queries in one repeatable-read transaction. The semantic service applies
+metric and field permissions and records query audits. A new interaction gets
+a new snapshot. The response is not cacheable. Ratios and distinct counts
+are recalculated at each level, never summed across children.
+
+The explorer supports simple and ratio metrics, fixed categorical equality
+filters and up to 16 bound dimensions. Unsupported filters disable the
+explorer. A result reaching the 1,000-group cap fails instead of showing a
+partial set. Source references are limited to simple identifiers and count
+wildcards. Arbitrary expressions are marked as calculated fields.
+
+
+### Calendar drill and field lineage
+
+A time dimension exposes only its declared year, quarter, month, week and day
+levels. For example, selecting January 2026 on `posted__month` binds
+`2026-01-01`. The server verifies the bucket start, intersects all selected
+periods on that dimension, and binds inclusive lower and exclusive upper
+limits to the governed query. A Monday-based week can begin in December.
+It still includes only January records when January is the selected parent.
+Reopening a parent recomputes both the total and its groups.
+
+Choose **Trace field lineage** in the preview of any executed preparation
+stage. The trace reads the recipe up to that stage. It shows value inputs
+separately from influences on membership, grouping and order. Branches
+share upstream nodes. The trace includes conditional formula dependencies,
+column mappings, pivot categories, generated unpivot axes, summary bases,
+join keys and allocation weights. Pass numbers are shown only when returned
+by execution. This is field-level dependency information, not a per-record
+audit. References stop at the declared model, named query, metric or pinned
+dataset boundary.
+
+### Live metric queries from a sealed preview
+
+Open **Explore live metrics** in the preview. The catalog at
+`GET /api/report-runs/{id}/metrics` lists direct semantic measures in the
+layout. Send a measure ID, an optional dimension and a map of selected
+members to `POST /api/report-runs/{id}/metrics/drill`. For example:
+
+```json
+{"measure":"perSeller","dimension":"seller","filters":{"region":"R1"}}
+```
+
+The server resolves the run, actor, draft revision or publication on every
+call. It binds the original parameters and typed dataset predicates using
+the same conversion as the dataset read. Member selections are additional
+restrictions. The response omits source names, field expressions and
+unexposed dimensions. Only layout dimensions in the dataset grain qualify.
+Equality-bound dimensions cannot be selected again. Each action reads
+current data under current permissions. It never updates the sealed pages.
+
+Grouped tables request each group prefix from the semantic service.
+Cross tabs request both axes and their intersection. Charts request the
+category. Identical projections share a result within the dataset read.
+Full-grain projections reuse leaf rows. Up to 32 additional projections
+per dataset share the existing row budget. A key mismatch or a truncated
+result aborts rendering. For sales of 20 and 40 to two sellers in R1 and
+120 to the first seller in R2, sales per seller are 30 and 120 by region,
+and 90 overall.
+
+CellGrid derives projection keys from each measure cell's inherited row
+and column dimensions within its sheet. The reader validates those keys
+against the source grain. The grid and Block engines check the complete
+group key set before using a projected value.
+
+### Importing rows into an entry form
+
+Import an XLSX file from the published entry table. Put the displayed
+column labels in row 1 of the first worksheet in workbook order. Keep rows
+contiguous and use values only. Use ISO text for dates. The form shows
+remaining capacity across the master and all details, up to 300 total rows.
+A single-row table replaces its row. A detail import appends after existing
+data, reusing the initial unedited placeholder on a new form.
+
+The parser checks the entire worksheet before applying changes. An import
+error identifies the worksheet, cell and reason. For example, with two rows
+already filled, importing 299 more rows into the only table stops at A300
+and leaves both original rows intact. Correct the file and import again.
+Linked and calculated values are recomputed. Business validation still runs
+on the server when saving or submitting.
+
+### Template entry and annual review
+
+In **Data entry design**, select a cell and bind an entry field. Publish
+the report and choose **Use template layout** after opening the period.
+The reader projects each sheet's bound cells with their original addresses,
+merged spans, basic styles and nearby fixed captions. Formula expressions
+and conditional captions stay out of the template response. Unbound inputs
+remain available below the template. Switch records or return to the table
+without discarding changes. A validation failure selects the affected
+record and focuses the field. This is an editing view with compacted empty
+tracks and minimum input widths, not a print preview.
+
+Annual reviews use the deployed BPM route. The progress indicator counts
+completed approvals since the latest submission. The entry remains pending
+while a subsequent reviewer has an open task. A lost decision response
+triggers one retry with the same serialized request ID and command. The
+server checks the actor and fingerprint before replay. An unrelated
+external workflow completion cannot authorize posting.
+
+Reviewers can expand a sealed snapshot and compare the current posted
+amount with the frozen value per department. Departments match by their
+full identifier paths. A missing side contributes zero to the difference
+and displays a dash. History considers the latest ten eligible seals in
+the same tenant, environment, report and year. It requires the same source
+stamp, datasets, entry tables, currency and selected amount field.
+Withdrawals and changes of audience break continuity. No comparison is
+returned to submitters without review access.
+
+If a workflow ends outside the report, the original submitter can recover
+the pending entry as a draft in an open period. Recovery checks the live
+instance again, preserves the server's rows and targets, and requires a new
+approval before posting. An unknown process state blocks recovery.
+Annual assignments also require the original active employee and department
+path, including all ancestor IDs, to match the current organization.

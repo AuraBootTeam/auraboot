@@ -5515,6 +5515,32 @@
         },
         "type": "object"
       },
+      "ApiResponseDrillResult": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DrillResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseDrtDefinitionDTO": {
         "properties": {
           "code": {
@@ -11088,6 +11114,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListRunMetric": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/RunMetric"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListRunProtocolView": {
         "properties": {
           "code": {
@@ -16105,6 +16156,32 @@
         },
         "type": "object"
       },
+      "ApiResponseRunDrillResult": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunDrillResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseRunProtocolView": {
         "properties": {
           "code": {
@@ -18045,6 +18122,16 @@
       },
       "Archive": {
         "properties": {
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetDifference"
+            },
+            "type": "array"
+          },
+          "generation": {
+            "format": "int32",
+            "type": "integer"
+          },
           "totals": {
             "items": {
               "$ref": "#/components/schemas/Total"
@@ -20089,6 +20176,26 @@
           "x": {
             "format": "int32",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "BudgetDifference": {
+        "properties": {
+          "current": {
+            "type": "string"
+          },
+          "delta": {
+            "type": "string"
+          },
+          "departments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "previous": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -27541,6 +27648,110 @@
         },
         "type": "object"
       },
+      "DrillComponent": {
+        "properties": {
+          "aggregation": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "measure": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DrillGroup": {
+        "properties": {
+          "member": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DrillRequest": {
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "filters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "metricVersion": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DrillResult": {
+        "properties": {
+          "available": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/DrillComponent"
+            },
+            "type": "array"
+          },
+          "dimension": {
+            "type": "string"
+          },
+          "dimensions": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "expandable": {
+            "type": "boolean"
+          },
+          "filtered": {
+            "type": "boolean"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/DrillGroup"
+            },
+            "type": "array"
+          },
+          "metricLabel": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "modelRef": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "DrtDefinitionCreateRequest": {
         "properties": {
           "decisionCode": {
@@ -29069,6 +29280,64 @@
           "values": {
             "additionalProperties": {},
             "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "EntrySheet": {
+        "properties": {
+          "heights": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/EntrySlot"
+            },
+            "type": "array"
+          },
+          "widths": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "EntrySlot": {
+        "properties": {
+          "anchor": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "column": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "columns": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "row": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "style": {
+            "$ref": "#/components/schemas/JsonNode"
           }
         },
         "type": "object"
@@ -31570,6 +31839,12 @@
               "type": "object"
             },
             "type": "object"
+          },
+          "sheets": {
+            "items": {
+              "$ref": "#/components/schemas/EntrySheet"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -36615,6 +36890,12 @@
         "properties": {
           "code": {
             "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           },
           "version": {
             "type": "string"
@@ -48588,6 +48869,14 @@
           },
           "workflowInstance": {
             "type": "string"
+          },
+          "workflowPhase": {
+            "enum": [
+              "RUNNING",
+              "ENDED",
+              "UNKNOWN"
+            ],
+            "type": "string"
           }
         },
         "type": "object"
@@ -51953,6 +52242,66 @@
             "type": "integer"
           },
           "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RunDrillQuery": {
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "filters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "measure": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RunDrillResult": {
+        "properties": {
+          "available": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dimension": {
+            "type": "string"
+          },
+          "expandable": {
+            "type": "boolean"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/DrillGroup"
+            },
+            "type": "array"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "total": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RunMetric": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
             "type": "string"
           }
         },
@@ -110598,6 +110947,36 @@
         ]
       }
     },
+    "/api/report-datasets/semantic/drill": {
+      "post": {
+        "operationId": "drill",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DrillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseDrillResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "shared-dataset-controller"
+        ]
+      }
+    },
     "/api/report-datasets/{code}/{revision}": {
       "get": {
         "operationId": "get_7",
@@ -112326,6 +112705,78 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseRunProtocolView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-runs/{id}/metrics": {
+      "get": {
+        "operationId": "runMetrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListRunMetric"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-runs/{id}/metrics/drill": {
+      "post": {
+        "operationId": "drillMetric",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunDrillQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRunDrillResult"
                 }
               }
             },

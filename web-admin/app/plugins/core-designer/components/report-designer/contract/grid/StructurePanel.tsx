@@ -30,7 +30,9 @@ export function StructurePanel({
   const band = grid.analytics?.bands.find((b) => b.anchor === cell?.id);
   const [key, setKey] = useState('');
   const choices = windowInputs(doc, p, idx);
-  const input = key || choices[0]?.id;
+  const input =
+    choices.find((c) => c.id === key)?.id ??
+    (content?.kind === 'window' ? content.input : choices[0]?.id);
   const windows: [string, WindowOperation][] = [
     [t('环比', 'Month over month'), { op: 'growth', months: 1, missing: 'null' }],
     [t('同比', 'Year over year'), { op: 'growth', months: 12, missing: 'null' }],
@@ -160,6 +162,11 @@ export function StructurePanel({
                 ))}
               </select>
             </label>
+            <CalendarFrames
+              key={JSON.stringify([p.r, p.c, content])}
+              operation={content?.kind === 'window' ? content.operation : undefined}
+              apply={(op) => run((d) => addWindow(d, p, input, op))}
+            />
             {windows.map(([label, op]) => (
               <button
                 key={label}
@@ -173,5 +180,63 @@ export function StructurePanel({
         </details>
       )}
     </div>
+  );
+}
+
+export function CalendarFrames({
+  operation,
+  apply,
+}: {
+  operation?: WindowOperation;
+  apply: (operation: WindowOperation) => void;
+}) {
+  const t = useLabel();
+  const [months, setMonths] = useState(operation?.op === 'movingAverage' ? operation.months : 3);
+  const [startMonth, setStartMonth] = useState(
+    operation?.op === 'yearToDate' ? operation.startMonth : 1,
+  );
+  return (
+    <>
+      <label className="grid gap-1">
+        {t('移动窗口月数', 'Rolling months')}
+        <select
+          className={inputClass}
+          value={months}
+          onChange={(e) => setMonths(Number(e.target.value))}
+        >
+          {Array.from({ length: 36 }, (_, i) => (
+            <option key={i} value={i + 1}>
+              {i + 1}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-muted-foreground text-xs">
+        {t(
+          '含当月，按月合计后求平均。跳过缺月，保留零值。',
+          'Average monthly totals through this month. Skip missing months and include zeros.',
+        )}
+      </p>
+      <button className={buttonClass} onClick={() => apply({ op: 'movingAverage', months })}>
+        {t('移动平均', 'Moving average')}
+      </button>
+      <label className="grid gap-1">
+        {t('财年起始月', 'Fiscal start month')}
+        <select
+          className={inputClass}
+          value={startMonth}
+          onChange={(e) => setStartMonth(Number(e.target.value))}
+        >
+          {Array.from({ length: 12 }, (_, i) => (
+            <option key={i} value={i + 1}>
+              {i + 1}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button className={buttonClass} onClick={() => apply({ op: 'yearToDate', startMonth })}>
+        {t('年内累计', 'Year to date')}
+      </button>
+    </>
   );
 }

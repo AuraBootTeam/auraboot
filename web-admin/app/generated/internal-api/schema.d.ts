@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: e4598a07bb42c21e15fa112fa6550151770e5a757eec895cd86a51a1efc679fe
+ * Contract SHA-256: 5d9dc5d4c390883ef96daab9935141af9df7d49022d4289db7427f87c846e889
  */
 export interface paths {
     "/api/activities": {
@@ -21089,6 +21089,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-datasets/semantic/drill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["drill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-definitions": {
         parameters: {
             query?: never;
@@ -21761,6 +21777,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-runs/{id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["runMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-runs/{id}/metrics/drill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["drillMetric"];
         delete?: never;
         options?: never;
         head?: never;
@@ -26694,6 +26742,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseDrillResult: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["DrillResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseDrtDefinitionDTO: {
             code?: string;
             context?: unknown;
@@ -28459,6 +28515,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseListRunMetric: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["RunMetric"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListRunProtocolView: {
             code?: string;
             context?: unknown;
@@ -30048,6 +30112,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseRunDrillResult: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["RunDrillResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseRunProtocolView: {
             code?: string;
             context?: unknown;
@@ -30653,6 +30725,9 @@ export interface components {
             reason?: string;
         };
         Archive: {
+            differences?: components["schemas"]["BudgetDifference"][];
+            /** Format: int32 */
+            generation?: number;
             totals?: components["schemas"]["Total"][];
             /** Format: int32 */
             version?: number;
@@ -31418,6 +31493,12 @@ export interface components {
             rowspan?: number;
             /** Format: int32 */
             x?: number;
+        };
+        BudgetDifference: {
+            current?: string;
+            delta?: string;
+            departments?: string[];
+            previous?: string;
         };
         BulkFieldAuditConfigRequestDTO: {
             configs?: components["schemas"]["FieldConfigEntry"][];
@@ -33928,6 +34009,43 @@ export interface components {
             targetVersion?: number;
             unitPid?: string;
         };
+        DrillComponent: {
+            aggregation?: string;
+            field?: string;
+            measure?: string;
+        };
+        DrillGroup: {
+            member?: string;
+            value?: string;
+        };
+        DrillRequest: {
+            dimension?: string;
+            filters?: {
+                [key: string]: string;
+            };
+            metric?: string;
+            metricVersion?: string;
+            model?: string;
+            version?: string;
+        };
+        DrillResult: {
+            available?: string[];
+            components?: components["schemas"]["DrillComponent"][];
+            dimension?: string;
+            dimensions?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            expandable?: boolean;
+            filtered?: boolean;
+            groups?: components["schemas"]["DrillGroup"][];
+            metricLabel?: {
+                [key: string]: string;
+            };
+            modelRef?: string;
+            total?: string;
+        };
         DrtDefinitionCreateRequest: {
             decisionCode: string;
             decisionName: string;
@@ -34475,6 +34593,25 @@ export interface components {
             values?: {
                 [key: string]: unknown;
             };
+        };
+        EntrySheet: {
+            heights?: number[];
+            name?: string;
+            slots?: components["schemas"]["EntrySlot"][];
+            widths?: number[];
+        };
+        EntrySlot: {
+            anchor?: string;
+            caption?: string;
+            /** Format: int32 */
+            column?: number;
+            /** Format: int32 */
+            columns?: number;
+            /** Format: int32 */
+            row?: number;
+            /** Format: int32 */
+            rows?: number;
+            style?: components["schemas"]["JsonNode"];
         };
         EnvironmentDiffResponse: {
             differences?: components["schemas"]["DiffEntry"][];
@@ -35383,6 +35520,7 @@ export interface components {
                     [key: string]: components["schemas"]["JsonNode"];
                 };
             };
+            sheets?: components["schemas"]["EntrySheet"][];
         };
         FormBinding: {
             customComponent?: string;
@@ -37211,6 +37349,9 @@ export interface components {
         };
         Metric: {
             code?: string;
+            labels?: {
+                [key: string]: string;
+            };
             version?: string;
         };
         MetricConfig: {
@@ -41419,6 +41560,8 @@ export interface components {
             };
             submit?: boolean;
             workflowInstance?: string;
+            /** @enum {string} */
+            workflowPhase?: "RUNNING" | "ENDED" | "UNKNOWN";
         };
         ReportExportRequest: {
             parameters?: {
@@ -42426,6 +42569,27 @@ export interface components {
             /** Format: int32 */
             revision?: number;
             title?: string;
+        };
+        RunDrillQuery: {
+            dimension?: string;
+            filters?: {
+                [key: string]: string;
+            };
+            measure?: string;
+        };
+        RunDrillResult: {
+            available?: string[];
+            dimension?: string;
+            expandable?: boolean;
+            groups?: components["schemas"]["DrillGroup"][];
+            labels?: {
+                [key: string]: string;
+            };
+            total?: string;
+        };
+        RunMetric: {
+            id?: string;
+            label?: string;
         };
         RunProtocolView: {
             /** Format: int32 */
@@ -80105,6 +80269,30 @@ export interface operations {
             };
         };
     };
+    drill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DrillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDrillResult"];
+                };
+            };
+        };
+    };
     list_7: {
         parameters: {
             query?: never;
@@ -81263,6 +81451,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseRunProtocolView"];
+                };
+            };
+        };
+    };
+    runMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListRunMetric"];
+                };
+            };
+        };
+    };
+    drillMetric: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunDrillQuery"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRunDrillResult"];
                 };
             };
         };

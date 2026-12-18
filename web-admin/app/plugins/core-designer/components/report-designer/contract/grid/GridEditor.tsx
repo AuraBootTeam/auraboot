@@ -1,3 +1,4 @@
+import { windowLabel } from '../windowLabel';
 import type { Journal } from '../history';
 import { HistoryMenu } from '../HistoryMenu';
 import { ChartAnchor } from './ChartAnchor';
@@ -204,7 +205,7 @@ export function GridEditor({
           n.level
         ];
       case 'window':
-        return t('窗口计算', 'Window');
+        return windowLabel(n.operation, t);
       case 'parameter':
         return (
           doc.parameters.find((param) => param.id === n.param)?.label ?? t('参数', 'Parameter')

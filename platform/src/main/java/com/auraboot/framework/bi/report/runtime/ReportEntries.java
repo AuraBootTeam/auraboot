@@ -67,6 +67,7 @@ public class ReportEntries {
             Map<String, List<Row>> rows,
             List<Event> history,
             String workflowInstance,
+            EntryWorkflow.Phase workflowPhase,
             String reviewComment,
             AnnualBudget.Panel budget,
             List<AnnualBudget.Archive> archives) {}
@@ -82,6 +83,10 @@ public class ReportEntries {
                 yield action.equals("WITHDRAW")
                         ? "DRAFT"
                         : action.equals("APPROVE") ? "APPROVED" : "REJECTED";
+            }
+            case "RECOVER" -> {
+                require(review && "PENDING".equals(before), 409, "ENTRY_STATE");
+                yield "DRAFT";
             }
             case "POST" -> {
                 require("APPROVED".equals(before), 409, "ENTRY_STATE");
@@ -354,6 +359,16 @@ public class ReportEntries {
                                 period);
                     }
                     require(req.expected == rev, 409, "ENTRY_REVISION");
+                    if (action.equals("RECOVER"))
+                        require(
+                                own
+                                        && form.config().has("workflowKey")
+                                        && req.id != null
+                                        && req.rows == null
+                                        && req.taskId == null
+                                        && req.comment == null,
+                                422,
+                                "ENTRY_WORKFLOW_RECOVERY");
                     String next =
                             transition(state, action, form.config().path("review").asBoolean());
                     if (action.equals("SAVE") || action.equals("SUBMIT"))
@@ -386,6 +401,9 @@ public class ReportEntries {
                                                 action.equals("APPROVE"),
                                                 req.comment);
                                 next = flow.decision();
+                            } else if (action.equals("RECOVER")) {
+                                workflow.recover(flow);
+                                flow = null;
                             } else if (action.equals("WITHDRAW")) {
                                 workflow.withdraw(flow);
                                 flow = null;
@@ -498,6 +516,7 @@ public class ReportEntries {
                         req.generation,
                         req.period,
                         id);
+        var panel = annual ? budget.view(member, review) : null;
         return new View(
                 form,
                 submit,
@@ -508,8 +527,15 @@ public class ReportEntries {
                 body.rows(),
                 history,
                 body.workflow() == null ? null : body.workflow().instance(),
+                item != null
+                                && item.own()
+                                && "PENDING".equals(item.state())
+                                && body.workflow() != null
+                                && permissions.hasPermission(a.userId(), "bpm.process.execute")
+                        ? workflow.phase(body.workflow())
+                        : null,
                 body.workflow() == null ? null : body.workflow().comment(),
-                annual ? budget.view(member, review) : null,
-                annual && review ? budget.history() : List.of());
+                panel,
+                annual && review ? budget.history(panel) : List.of());
     }
 }

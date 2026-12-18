@@ -73,9 +73,35 @@ class EntryRowsTest {
 
     @Test
     void cannotSkipReviewOrReviseAfterPostingWithoutReopening() {
+        assertEquals("DRAFT", transition("PENDING", "RECOVER", true));
+        assertThrows(RunProtocol.Problem.class, () -> transition("APPROVED", "RECOVER", true));
+        assertThrows(RunProtocol.Problem.class, () -> transition("PENDING", "RECOVER", false));
         assertEquals("PENDING", transition("DRAFT", "SUBMIT", true));
         assertEquals("POSTED", transition("NEW", "SUBMIT", false));
         assertThrows(RunProtocol.Problem.class, () -> transition("PENDING", "POST", true));
         assertThrows(RunProtocol.Problem.class, () -> transition("POSTED", "SUBMIT", true));
+    }
+
+    @Test
+    void projectedEntryLayoutKeepsMergedInputsAndExcludesExpressions() throws Exception {
+        var template =
+                describe(
+                                json.readTree(
+                                        """
+{"fill":{"tables":[{"columns":[{"field":"amount","cell":"a"}]}]},
+"layout":{"columns":[{"id":"x","widthMm":24},{"id":"y","widthMm":30}],
+"rows":[{"id":"r","heightMm":8},{"id":"t","heightMm":9}],
+"cells":[{"id":"a","row":"r","column":"x","content":{"kind":"formula","expr":"private"}},
+{"id":"b","row":"t","column":"x","content":{"kind":"text","text":"Budget"}},
+{"id":"c","row":"t","column":"y","content":{"kind":"text","text":"private"},"rules":[{}]}],
+"merges":[{"anchor":"a","rowSpan":1,"columnSpan":2}]}}
+"""))
+                        .sheets()
+                        .getFirst();
+        assertEquals(List.of(24d, 30d), template.widths());
+        assertEquals(2, template.slots().size());
+        assertEquals(2, template.slots().getFirst().columns());
+        assertEquals("Budget", template.slots().getLast().caption());
+        assertFalse(json.writeValueAsString(template).contains("private"));
     }
 }

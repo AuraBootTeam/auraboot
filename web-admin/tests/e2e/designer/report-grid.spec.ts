@@ -200,8 +200,12 @@ test('C02 finance edits trace only the selected formula and incremental results 
   await expect(slot(page, 'B11')).toHaveAttribute('aria-selected', 'true');
 });
 
-async function calendarBook(page: Page, request: Parameters<typeof seedModel>[0]) {
-  const code = 'cal' + randomUUID().replaceAll('-', '').slice(0, 10);
+async function calendarBook(
+  page: Page,
+  request: Parameters<typeof seedModel>[0],
+  code = 'cal' + randomUUID().replaceAll('-', '').slice(0, 10),
+  history: [string, string, number][] = [],
+) {
   for (const [region, month, amount] of [
     ['East', '09', 100],
     ['East', '10', 125],
@@ -209,12 +213,13 @@ async function calendarBook(page: Page, request: Parameters<typeof seedModel>[0]
     ['West', '09', 60],
     ['West', '11', 80],
     ['East', '12', 50],
+    ...history,
   ]) {
     const res = await request.post('/api/dynamic/e2et_order/create', {
       data: {
         e2et_order_title: code,
         e2et_order_remark: region,
-        e2et_order_date: '2026-' + month + '-01',
+        e2et_order_date: (String(month).length === 2 ? '2026-' : '') + month + '-01',
         e2et_order_amount: amount,
         e2et_order_urgent: false,
         e2et_order_status: 'draft',
@@ -256,6 +261,127 @@ async function calendarBook(page: Page, request: Parameters<typeof seedModel>[0]
   await enter(page, 'A4', '小计');
   return grid;
 }
+test('C04 reconcile rolling and fiscal windows across sparse months and year boundaries', async ({
+  page,
+  request,
+}) => {
+  const code = 'fiscal' + randomUUID().replaceAll('-', '').slice(0, 10);
+  const grid = await calendarBook(page, request, code, [
+    ['East', '2025-12', 75],
+    ['East', '2026-01', 50],
+    ['West', '2025-12', 20],
+    ['West', '2026-01', 0],
+    ['West', '2026-10', 0],
+    ['Historic', '2025-12', 999],
+    ['East', '2025-11', 999],
+  ]);
+  for (const [address, month] of [
+    ['D3', '12'],
+    ['E3', '12'],
+    ['F3', '1'],
+  ] as const) {
+    await slot(page, address).click();
+    const section = grid.locator('details').filter({
+      has: page.locator(':scope > summary').filter({ hasText: /窗口计算|Window function/ }),
+    });
+    const rolling = address === 'D3';
+    const picker = section.getByLabel(
+      rolling ? /移动窗口月数|Rolling months/ : /财年起始月|Fiscal start month/,
+    );
+    if (!(await picker.isVisible())) await section.locator('summary').click();
+    await picker.selectOption(month);
+    await section
+      .getByRole('button', { name: rolling ? /移动平均|Moving average/ : /年内累计|Year to date/ })
+      .click();
+  }
+  await slot(page, 'E3').click();
+  await expect(grid.getByLabel(/财年起始月|Fiscal start month/)).toHaveValue('12');
+  const calculate = async () => {
+    const response = page.waitForResponse(
+      (r) => r.url().endsWith('/report-definitions/calculate') && r.request().method() === 'POST',
+    );
+    await action(page, /增量试算|Recalculate/).click();
+    const result = await response;
+    const data = (await result.json()).data;
+    expect(data?.preview).toBeDefined();
+    const cells = result.request().postDataJSON().dsl.layout.cells as {
+      id: string;
+      content: { kind: string; operation?: { op: string; startMonth?: number } };
+    }[];
+    const values = (op: string, startMonth?: number) => {
+      const cell = cells.find(
+        (c) =>
+          c.content.kind === op ||
+          (c.content.operation?.op === op && c.content.operation.startMonth === startMonth),
+      );
+      expect(cell).toBeDefined();
+      return data.preview.instances
+        .filter((x: { id: string }) => x.id === cell!.id)
+        .map((x: { value: string | null }) => (x.value === null ? null : Number(x.value)));
+    };
+    return [
+      values('movingAverage'),
+      values('yearToDate', 12),
+      values('yearToDate', 1),
+      values('growth'),
+      values('formula'),
+    ];
+  };
+  const actual = await calculate();
+  expect(actual).toEqual([
+    [100, 32],
+    [500, 160],
+    [425, 140],
+    [0.2, null],
+    [375, 140],
+  ]);
+  await expect(grid.getByTestId('instance-matrix')).toContainText('500');
+  await expect(grid.getByTestId('instance-matrix')).toContainText(/财年累计（12 月起）|Fiscal YTD/);
+  await grid.getByTestId('trial-panel').screenshot({ path: test.info().outputPath('RPT-C04.png') });
+  if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const db = new Client(PG_CONN);
+    await db.connect();
+    try {
+      const { rows } = await db.query(
+        `WITH months AS (
+        SELECT e2et_order_remark region,date_trunc('month',e2et_order_date) m,sum(e2et_order_amount) total
+        FROM mt_e2et_order WHERE e2et_order_title=$1 AND e2et_order_date BETWEEN DATE '2025-12-01' AND DATE '2026-11-30'
+        GROUP BY 1,2
+      ) SELECT region,avg(total) rolling,sum(total) fiscal,sum(total) FILTER (WHERE m>=DATE '2026-01-01') natural_total,
+        (sum(total) FILTER (WHERE m=DATE '2026-11-01') / nullif(sum(total) FILTER (WHERE m=DATE '2026-10-01'),0))-1 growth,
+        sum(total) FILTER (WHERE m>=DATE '2026-09-01') subtotal
+        FROM months GROUP BY region HAVING max(m)>=DATE '2026-09-01' ORDER BY region`,
+        [code],
+      );
+      expect(rows.map((r) => r.region)).toEqual(['East', 'West']);
+      expect(actual).toEqual(
+        ['rolling', 'fiscal', 'natural_total', 'growth', 'subtotal'].map((k) =>
+          rows.map((r) => (r[k] === null ? null : Number(r[k]))),
+        ),
+      );
+    } finally {
+      await db.end();
+    }
+  }
+  await grid
+    .getByTestId('trial-panel')
+    .locator('summary')
+    .filter({ hasText: /试算参数|Trial parameters/ })
+    .click();
+  await grid.getByLabel(/期间结束|Period end/).fill('2026-12-31');
+  expect(await calculate()).toEqual([
+    [95, 35],
+    [50, null],
+    [475, 140],
+    [-2 / 3, null],
+    [425, 140],
+  ]);
+});
+
 test('C03 create grouped calendar from blank, fill missing months and extend with December', async ({
   page,
   request,

@@ -4,6 +4,7 @@ import static com.auraboot.framework.permission.constants.MetaPermission.REPORT_
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.bi.report.compiler.ReportCompiler;
+import com.auraboot.framework.bi.report.dataset.SemanticDrill;
 import com.auraboot.framework.bi.report.runtime.RunProtocol.Problem;
 import com.auraboot.framework.bi.report.runtime.SharedDatasets;
 import com.auraboot.framework.bi.report.runtime.SharedDatasets.*;
@@ -13,6 +14,7 @@ import com.auraboot.framework.meta.dto.AggregateQueryRequest;
 import com.auraboot.framework.meta.service.NamedQueryService;
 import com.auraboot.framework.permission.annotation.RequirePermission;
 import com.auraboot.framework.permission.engine.PermissionEvaluator;
+import com.auraboot.framework.semantic.entity.AbSemanticMetric;
 import com.auraboot.framework.semantic.mapper.AbSemanticMetricMapper;
 import com.auraboot.framework.semantic.mapper.AbSemanticModelMapper;
 import com.auraboot.framework.semantic.parser.SemanticYamlParser;
@@ -31,6 +33,17 @@ import java.util.*;
 @RequestMapping("/api/report-datasets")
 public class SharedDatasetController {
     private final SharedDatasets catalog;
+    private final SemanticDrill drill;
+
+    @PostMapping("/semantic/drill")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<SemanticDrill.DrillResult>> drill(
+            @RequestBody SemanticDrill.DrillRequest input) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(drill.explore(input)));
+    }
+
     private final NamedQueryService named;
     private final PermissionEvaluator permissions;
     private final AbSemanticMetricMapper metrics;
@@ -95,7 +108,7 @@ public class SharedDatasetController {
 
     public record Column(String id, String type, boolean sortable) {}
 
-    public record Metric(String code, String version) {}
+    public record Metric(String code, String version, Map<String, String> labels) {}
 
     @Schema(name = "SharedDatasetSource")
     public record Source(
@@ -157,11 +170,18 @@ public class SharedDatasetController {
     public ApiResponse<List<Source>> semantic() {
         var tenant = MetaContext.getCurrentTenantId();
         var result = new ArrayList<Source>();
-        for (var m : models.listActiveByTenant(tenant)) {
-            var q = new AggregateQueryRequest();
-            q.setSemanticModelCode(m.getCode());
-            q.setLimit(1);
-            aggregates.validateAccess(q);
+        var all = models.listActiveByTenant(tenant);
+        if (all.isEmpty()) return ApiResponse.success(result);
+        var q = new AggregateQueryRequest();
+        q.setSemanticModelCode(all.getFirst().getCode());
+        q.setLimit(1);
+        aggregates.validateAccess(q);
+        var byModel =
+                metrics.activeReportCatalog(tenant).stream()
+                        .collect(
+                                java.util.stream.Collectors.groupingBy(
+                                        AbSemanticMetric::getSemanticModelPid));
+        for (var m : all) {
             var yaml = parser.parse(m.getYamlSource());
             var fields =
                     yaml.getDimensions().stream()
@@ -172,13 +192,20 @@ public class SharedDatasetController {
                                                     "time".equals(d.getType()) ? "date" : "string",
                                                     true))
                             .toList();
+            Map<String, Map<String, String>> labels = new HashMap<>();
+            yaml.getMetrics().forEach(metric -> labels.put(metric.getCode(), metric.getLabel()));
             var active =
-                    metrics.listActiveByModel(tenant, m.getPid()).stream()
+                    byModel.getOrDefault(m.getPid(), List.of()).stream()
                             .filter(
                                     x ->
                                             "simple".equalsIgnoreCase(x.getMetricType())
                                                     || "ratio".equalsIgnoreCase(x.getMetricType()))
-                            .map(x -> new Metric(x.getCode(), x.getVersion()))
+                            .map(
+                                    x ->
+                                            new Metric(
+                                                    x.getCode(),
+                                                    x.getVersion(),
+                                                    labels.get(x.getCode())))
                             .toList();
             if (!active.isEmpty())
                 result.add(new Source(m.getCode(), m.getCode(), m.getVersion(), fields, active));

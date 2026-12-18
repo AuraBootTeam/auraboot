@@ -1,3 +1,4 @@
+import { RunExplorers } from '../SemanticExplorer';
 import { Operations } from '../Operations';
 import { ChartArea } from '../charts/Board';
 import { useBus } from '../panel/Panel';
@@ -315,6 +316,7 @@ export function RuntimePanel<Plan>({
                     </a>
                   ))}
               </div>
+              <RunExplorers key={shown.job.runId} runId={shown.job.runId} />
               <ChartArea
                 scope={input.pid + '.' + shown.job.revision}
                 rotation={rotation}

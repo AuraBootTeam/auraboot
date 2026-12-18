@@ -3605,6 +3605,42 @@
             "direction"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "movingAverage"
+            },
+            "months": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36
+            }
+          },
+          "required": [
+            "op",
+            "months"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "yearToDate"
+            },
+            "startMonth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            }
+          },
+          "required": [
+            "op",
+            "startMonth"
+          ],
+          "additionalProperties": false
         }
       ]
     },
