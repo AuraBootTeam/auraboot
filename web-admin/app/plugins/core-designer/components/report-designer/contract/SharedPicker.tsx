@@ -1,4 +1,5 @@
-import type { Dataset } from './report';
+import { TemplateMarket } from './TemplateMarket';
+import type { Dataset, ReportDocument } from './report';
 import { useState } from 'react';
 import { api, shared, compatible, type Inspection, type Revision } from './catalog';
 import { request } from '../services/reportDesignerService';
@@ -6,8 +7,10 @@ import { inputClass, buttonClass, useLabel } from './grid/GridSetup';
 export function SharedPicker({
   choose,
   append = false,
+  create,
 }: {
   append?: boolean;
+  create?: (doc: ReportDocument) => void;
   choose: (v: Revision, r: Inspection, grid: boolean) => void;
 }) {
   const t = useLabel();
@@ -67,6 +70,9 @@ export function SharedPicker({
       {entry && (
         <>
           <span>v{entry.revision}</span>
+          {create && (
+            <TemplateMarket key={entry.code + ':' + entry.revision} entry={entry} create={create} />
+          )}
           {(append ? [false] : [false, true]).map((grid) => (
             <button
               key={String(grid)}

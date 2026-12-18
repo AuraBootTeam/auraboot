@@ -5774,3 +5774,127 @@ test('EM01 embed via session, switch record, deny undeclared inputs and clear on
     await reader.context.close();
   }
 });
+
+const industryCases = [
+  ['finance', 'Rent', 'Payroll', 120, 80, 200, 'sum'],
+  ['sales', 'East', 'West', 325, 285, 610, 'sum'],
+  ['purchase', 'VendorA', 'VendorB', 190, 320, 255, 'avg'],
+  ['inventory', 'Main', 'Transit', 142, 76, 218, 'sum'],
+  ['people', 'Service', 'Support', 21, 36, 36, 'max'],
+  ['project', 'Alpha', 'Beta', 48, 85, 48, 'min'],
+] as const;
+for (const [domain, a, b, x, y, total, op] of industryCases)
+  test(
+    'TM01 ' + domain + ' install, copy, compile, seal, compare outputs and uninstall',
+    async ({ page, request }) => {
+      const code = id();
+      for (const [name, amount] of [
+        [a, x],
+        [b, y],
+      ])
+        await post(request, '/api/dynamic/e2et_order/create', {
+          e2et_order_title: code,
+          e2et_order_remark: name,
+          e2et_order_amount: amount,
+          e2et_order_status: 'draft',
+          e2et_order_type: 'normal',
+          e2et_order_urgent: false,
+        });
+      const document = block(
+        { kind: 'model', modelCode: 'e2et_order' },
+        'e2et_order_remark',
+        'e2et_order_amount',
+      );
+      document.datasets[0].fields.push({
+        id: 'e2et_order_title',
+        label: 'Key',
+        type: 'string',
+        nullable: false,
+      });
+      document.datasets[0].filters = [
+        {
+          field: 'e2et_order_title',
+          operator: 'eq',
+          value: { kind: 'literal', value: code },
+          missing: 'reject',
+        },
+      ];
+      await post(request, catalogApi, {
+        code,
+        expected: 0,
+        action: 'PUBLISH',
+        recipe: { document, joins: [] },
+      });
+      const open = async () => {
+        await page.goto('/report-designer');
+        await command(page, /导入报表模板|Import report template/).click({ timeout: 30000 });
+        await page.getByLabel(/报表编码|Report code/).fill(id());
+        await command(page, /引用共享数据集|Use shared dataset/).click();
+        await page.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
+        await command(page, /行业模板市场|Industry templates/).click();
+      };
+      await open();
+      const market = page.getByTestId('industry-market');
+      await market.getByTestId('industry-' + domain).click();
+      await expect(market).toContainText(a);
+      await market.getByRole('button', { name: /安装到个人模板|Install for me/ }).click();
+      const copy = market.getByTestId('installed-' + domain);
+      await copy.getByRole('button', { name: /创建可编辑副本|Create editable copy/ }).click();
+      await command(page, /重新编译|Recompile/).click();
+      await expect(page.getByTestId('report-plan')).toBeVisible();
+      await command(page, /保存报表|Save report/).click();
+      await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 15000 });
+      const pid = page.url().split('/').pop()!;
+      const saved = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+      expect(saved.datasets[0].source).toEqual({ kind: 'shared', code, version: 1 });
+      expect(saved.measures[0].op).toBe(op);
+      const { writeFileSync } = await import('node:fs');
+      writeFileSync(test.info().outputPath(domain + '.json'), JSON.stringify(saved, null, 2));
+      await page.reload();
+      const run = await sealBlock(page);
+      const shown = page.getByTestId('sealed-preview');
+      for (const text of [a, b, String(total)]) await expect(shown).toContainText(text);
+      await page.emulateMedia({ media: 'print' });
+      await shown
+        .getByTestId('paper-sheet')
+        .screenshot({ path: test.info().outputPath('print.png'), timeout: 8000 });
+      await page.emulateMedia({ media: 'screen' });
+      for (const format of ['pdf', 'xlsx']) {
+        const res = await request.post(
+          '/api/report-runs/' + run.runId + '/exports?format=' + format,
+          { headers: { 'Idempotency-Key': id() } },
+        );
+        const job = (await res.json()).data.jobId;
+        await expect
+          .poll(
+            async () => (await (await request.get('/api/report-jobs/' + job)).json()).data.state,
+            { timeout: 30000 },
+          )
+          .toBe('SUCCEEDED');
+        const bytes = await (await request.get('/api/report-artifacts/' + job + '/content')).body();
+        const path = test.info().outputPath(domain + '.' + format);
+        writeFileSync(path, bytes);
+        if (format === 'pdf') {
+          const { execFileSync } = await import('node:child_process');
+          const text = execFileSync('pdftotext', ['-layout', path, '-'], {
+            encoding: 'utf8',
+            timeout: 15000,
+          });
+          expect(text.split('\f').length - 1).toBe(run.pages);
+          for (const term of [a, b, String(total)]) expect(text).toContain(term);
+        } else {
+          const XLSX = await import('xlsx');
+          const book = XLSX.read(bytes, { type: 'buffer' });
+          expect(book.SheetNames.length).toBe(run.pages);
+          const values = book.SheetNames.flatMap((n) =>
+            Object.values(book.Sheets[n]).map((c) => c.v),
+          );
+          expect(values).toContain(total);
+        }
+      }
+      await open();
+      await copy.getByRole('button', { name: /卸载模板|Uninstall template/ }).click();
+      await expect(copy).toHaveCount(0);
+      expect((await request.get('/api/report-definitions/' + pid)).ok()).toBeTruthy();
+    },
+  );

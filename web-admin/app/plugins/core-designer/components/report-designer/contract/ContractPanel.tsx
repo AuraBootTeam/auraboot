@@ -406,7 +406,7 @@ export function ContractPanel({
         {manage && !doc && !busy && (
           <>
             <GridSetup create={edit} />
-            <SharedPicker choose={(v, r, g) => edit(reportFrom(v, r, g))} />
+            <SharedPicker create={edit} choose={(v, r, g) => edit(reportFrom(v, r, g))} />
           </>
         )}
         {manage && doc?.layout.kind === 'block' && (

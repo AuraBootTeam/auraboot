@@ -1,3 +1,4 @@
+import { industries, template } from './industry';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020';
 import { it, expect, describe } from 'vitest';
@@ -149,4 +150,33 @@ describe('Graph mapping', () => {
     expect(connect(twice, 'orders', 'lines', 'owner', 'owner')!.joins[1].keys).toHaveLength(2);
     expect(connect(twice, 'customers', 'lines', 'code', 'owner')!.joins[1].keys).toHaveLength(1);
   });
+});
+
+describe('industry bindings', () => {
+  for (const industry of industries)
+    it(industry[0] + ' binds only to published fields without storing samples', () => {
+      const doc = template(
+        release,
+        output,
+        industry,
+        { dimension: output.grain[0], metric: 'sales' },
+        true,
+      );
+      expect(validate(doc), JSON.stringify(validate.errors)).toBe(true);
+      expect(doc.measures[0]).toMatchObject({ op: industry[5], field: 'sales' });
+      expect(doc.datasets[0].source).toEqual({ kind: 'shared', code: 'month', version: 4 });
+      expect(JSON.stringify(doc)).not.toContain('"sales":40');
+      expect(() =>
+        template(release, output, industry, { dimension: 'missing', metric: 'sales' }, false),
+      ).toThrow();
+      expect(() =>
+        template(
+          { ...release, action: 'WITHDRAW' },
+          output,
+          industry,
+          { dimension: output.grain[0], metric: 'sales' },
+          true,
+        ),
+      ).toThrow();
+    });
 });
