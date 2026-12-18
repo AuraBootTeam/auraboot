@@ -131,3 +131,65 @@ describe('comparison measures', () => {
     }
   });
 });
+
+describe('explicit cross-dataset pivot keys', () => {
+  const main: Chart = {
+    ...chart,
+    pivotKeys: [0, 1],
+    spec: { ...chart.spec, id: 'sales', levels: ['region', 'seller'], aggregate: 'sum' },
+    leaves: [
+      { path: ['East', 'A'], value: '325', count: 3 },
+      { path: ['East', 'B'], value: '198', count: 2 },
+      { path: ['West', 'A'], value: '285', count: 1 },
+    ],
+  };
+  const other: Chart = {
+    ...chart,
+    pivotKeys: [1, 0],
+    spec: {
+      ...chart.spec,
+      id: 'paid',
+      dataset: 'receipts',
+      levels: ['sellerCode', 'regionCode', 'receipt'],
+      aggregate: 'sum',
+    },
+    leaves: [
+      { path: ['A', 'East', '1'], value: '100', count: 1 },
+      { path: ['A', 'East', '2'], value: '150', count: 1 },
+      { path: ['A', 'West', '3'], value: '0', count: 1 },
+      { path: ['C', 'East', '4'], value: '75', count: 1 },
+    ],
+  };
+  const view: View = {
+    ...defaults(main),
+    comparisons: [
+      { kind: 'measure', source: 'paid', op: 'sum' },
+      { kind: 'ratio', source: 'paid', op: 'sum' },
+    ],
+  };
+  it('excludes orphan tuples before aggregating and preserves zero vs missing', () => {
+    const result = compare([main, other], view);
+    expect(result.coverage.get('paid')).toEqual({ total: 3, missing: 1, excluded: 1 });
+    expect(result.value()).toBe('808');
+    expect(result.metrics[0]()).toBe('250');
+    expect(result.metrics[1]()).toBe('3.232');
+    expect(result.metrics[0]('["East"]', '["B"]')).toBeNull();
+    expect(result.metrics[0]('["West"]', '["A"]')).toBe('0');
+    expect(result.metrics[1]('["West"]', '["A"]')).toBeNull();
+    const west = compare([main, other], restrict(view, [0], ['West']));
+    expect(west.coverage.get('paid')).toEqual({ total: 1, missing: 0, excluded: 0 });
+    expect(west.metrics[0]()).toBe('0');
+  });
+  it('rejects unavailable or stale relation metadata, including on saved views', () => {
+    for (const pivotKeys of [undefined, [], [0], [0, 0], [0, -1], [0, 3], [1.5, 0]]) {
+      expect(accepts(main, view, [main, { ...other, pivotKeys }])).toBe(false);
+    }
+    const reverse: View = {
+      ...defaults(other),
+      comparisons: [{ kind: 'measure', source: 'sales', op: 'sum' }],
+    };
+    expect(accepts(other, reverse, [main, other])).toBe(true);
+    expect(accepts(other, place(reverse, 2, 'rows'), [main, other])).toBe(false);
+    expect(accepts(other, restrict(reverse, [2], ['1']), [main, other])).toBe(false);
+  });
+});

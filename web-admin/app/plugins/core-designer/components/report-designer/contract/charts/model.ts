@@ -8,7 +8,7 @@ export type Leaf = {
   value: string | null;
   channels?: Record<string, { total: string; count: number }>;
 };
-export type Chart = { spec: NativeChart; labels: string[]; leaves: Leaf[] };
+export type Chart = { spec: NativeChart; labels: string[]; leaves: Leaf[]; pivotKeys?: number[] };
 export type Board = {
   stage?: import('../report').ReportStage;
   charts: Chart[];

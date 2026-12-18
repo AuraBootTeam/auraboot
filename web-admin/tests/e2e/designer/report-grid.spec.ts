@@ -8,6 +8,7 @@ const slot = (page: Page, key: string) => page.locator('[data-slot="' + key + '"
 const action = (page: Page, name: RegExp) => page.getByRole('button', { name });
 async function enter(page: Page, key: string, value: string) {
   await slot(page, key).click();
+  await expect(slot(page, key)).toHaveAttribute('aria-selected', 'true');
   const bar = page.getByLabel(/公式栏|Formula bar/);
   await bar.fill(value);
   await bar.press('Enter');
@@ -78,8 +79,13 @@ test('C01 blank model grid, merge history, drag, parent, formula, save and real 
   await enter(page, 'C2', '扣减后');
   await editor.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'A3'));
   await editor.locator('[data-binding="field:e2et_order_amount"]').dragTo(slot(page, 'B3'));
-  await editor.getByLabel(/数据展示|Display/).selectOption('sum');
-  await editor.getByLabel(/左父格|Left parent/).selectOption({ label: 'A3' });
+  await expect(slot(page, 'B3')).toHaveAttribute('aria-selected', 'true');
+  const display = editor.getByLabel(/数据展示|Display/);
+  await display.selectOption('sum');
+  await expect(display).toHaveValue('sum');
+  const parent = editor.getByLabel(/左父格|Left parent/);
+  await parent.selectOption({ label: 'A3' });
+  await expect(parent.locator('option:checked')).toHaveText('A3');
   await enter(page, 'C3', '=B3-25');
   await expect(slot(page, 'C3')).toHaveText('=B3-25');
   await editor.getByLabel(/缩放|Zoom/).selectOption('125');
@@ -697,7 +703,7 @@ test('CX01 independent sales lanes, multi-range forms, brush and drag fill survi
     tools = editor.getByTestId('sheet-tools');
   const click = (a: string) => slot(page, a).click();
   const extend = (a: string) => slot(page, a).click({ modifiers: ['Shift'] });
-  const add = (a: string) => slot(page, a).click({ modifiers: ['Control'] });
+  const add = (a: string) => slot(page, a).click({ modifiers: ['ControlOrMeta'] });
   const button = (name: RegExp) => tools.getByRole('button', { name });
   await enter(page, 'A1', '销售结算单');
   await enter(page, 'D1', '财务复核');
@@ -2582,7 +2588,7 @@ test('GC05 align floating charts, reject group overflow and persist a zoomed dra
   const title = (key: string, text: string) =>
     slot(page, key).getByTestId('grid-chart-anchor').getByText(text, { exact: true });
   await title('A3', '实际').click();
-  await title('D9', '预算').click({ modifiers: ['Control'] });
+  await title('D9', '预算').click({ modifiers: ['ControlOrMeta'] });
   const bar = page.getByTestId('chart-arrangement');
   await bar.getByRole('button', { name: /左对齐|Align left/ }).click();
   await expect(title('A9', '预算')).toBeVisible();
@@ -2611,7 +2617,7 @@ test('GC05 align floating charts, reject group overflow and persist a zoomed dra
   await page.setViewportSize({ width: 1600, height: 1300 });
   await grid.getByLabel(/^缩放$|^Zoom$/).selectOption('90');
   await title('B4', '实际').click();
-  await title('B10', '预算').click({ modifiers: ['Control'] });
+  await title('B10', '预算').click({ modifiers: ['ControlOrMeta'] });
   await expect(bar).toBeVisible();
   await grid.screenshot({ path: test.info().outputPath('GC05.png') });
 });
@@ -2667,7 +2673,7 @@ test('GC06 select a covered chart, change stacking and persist the actual paint 
   await expect.poll(topTitle).toBe('实际');
   await slot(page, 'D9')
     .getByText('预测', { exact: true })
-    .click({ modifiers: ['Control'] });
+    .click({ modifiers: ['ControlOrMeta'] });
   await expect(page.getByTestId('chart-arrangement')).toBeVisible();
   await grid.getByRole('button', { name: /上移一层|Bring forward/ }).click();
   await expect.poll(topTitle).toBe('预算');
@@ -3117,23 +3123,37 @@ async function setupByKeyboard(page: Page, code: string, block: boolean) {
     await tabTo(control);
     const option = control.locator('option[value="' + value + '"]');
     await expect(option).toHaveCount(1);
-    // Chromium on macOS opens a system popup for arrow keys. Send the visible
-    // option name through native type-ahead, including non-Latin key events.
-    const optionName = await option.innerText();
-    const input = await page.context().newCDPSession(page);
-    try {
-      for (const key of optionName) {
-        await input.send('Input.dispatchKeyEvent', {
-          type: 'keyDown',
-          key,
-          text: key,
-          unmodifiedText: key,
-        });
-        await input.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
-      }
-    } finally {
-      await input.detach();
+    const name =
+      value === 'e2et_order'
+        ? /按模型名称查找|Find by model name/
+        : /按字段名称查找|Find by field name/;
+    const find = page.getByRole('button', { name });
+    await press('Tab');
+    await expect(find).toBeFocused();
+    await press('Enter');
+    const search = page.getByRole('searchbox', { name });
+    await expect(search).toBeFocused();
+    await page.keyboard.insertText('NoSuchEntry_' + code);
+    await press('Enter');
+    await expect(control).toHaveValue('');
+    await press('Escape');
+    await expect(find).toBeFocused();
+    await press('Enter');
+    await expect(search).toBeFocused();
+    await page.keyboard.insertText(await option.innerText());
+    await expect(
+      page.getByRole('status').filter({ hasText: /回车选择|Enter to select/ }),
+    ).toBeVisible();
+    if (value === 'e2et_order') {
+      const title = page.getByLabel(/报表标题|Report title/);
+      const size = await title.boundingBox();
+      expect(size?.height).toBeLessThan(56);
     }
+    await page.screenshot({
+      path: test.info().outputPath(value === 'e2et_order' ? 'model.png' : 'field.png'),
+    });
+    await press('Enter');
+    await expect(find).toBeFocused();
     await expect(control).toHaveValue(value);
   }
   await page.goto('/report-designer');
@@ -3957,4 +3977,103 @@ test('PG05 reconcile a signed balance sheet across preview, PDF and Excel print 
   }
   expect(seen.sort()).toEqual([...cents.keys()].sort());
   expect(previous).toBe(0);
+});
+
+test('PV05 keyboard model setup through published charts, private pivot and a fresh run', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1600 });
+  const code = await seedModel(request);
+  await setupByKeyboard(page, code, false);
+  const editor = page.getByTestId('grid-editor');
+  for (const [field, position] of [
+    ['remark', 'A1'],
+    ['amount', 'B1'],
+  ]) {
+    await editor
+      .locator('[data-binding="field:e2et_order_' + field + '"]')
+      .dragTo(slot(page, position));
+    await expect(slot(page, position)).toHaveAttribute('aria-selected', 'true');
+  }
+  const setup = page.getByTestId('chart-designer');
+  await setup.locator('summary').click();
+  await setup.getByRole('button', { name: /新增图表|Add chart/ }).click();
+  await setup.getByLabel(/图表标题|Chart title/).fill('区域金额');
+  await setup.getByLabel(/钻取维度 1|Dimension 1/).selectOption('e2et_order_remark');
+  await setup.getByLabel(/数值字段|Value field/).selectOption('e2et_order_amount');
+  await setup.getByRole('button', { name: /复制图表|Duplicate chart/ }).click();
+  await setup.getByLabel(/图表标题|Chart title/).fill('订单笔数');
+  await setup.getByLabel(/聚合方式|Aggregation/).selectOption('count');
+  await setup.locator('summary').click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const publication = page.getByTestId('publication');
+  await publication.locator(':scope > summary').click();
+  await publication.getByLabel(/可读角色编码|Reader role code/).fill('*');
+  await publication.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
+  await publication.getByRole('link', { name: /打开阅读器|Open reader/ }).click();
+  const runtime = page.getByTestId('report-runtime'),
+    pivot = page.getByTestId('pivot');
+  const open = async () => {
+    await runtime.locator('summary').click();
+    const response = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+    );
+    await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+    const job = (await (await response).json()).data;
+    expect(job.state).toBe('SUCCEEDED');
+    await pivot.locator('summary').click({ timeout: 18000 });
+    return job.runId as string;
+  };
+  const first = await open();
+  await pivot
+    .getByRole('button', { name: '订单笔数', exact: true })
+    .dragTo(pivot.locator('[data-drop="compare"]'));
+  const ratio = pivot
+    .getByTestId('pivot-add')
+    .locator('option')
+    .filter({ hasText: /区域金额.*÷ 订单笔数/ });
+  await expect(ratio).toHaveCount(1);
+  await pivot.getByTestId('pivot-add').selectOption({ label: (await ratio.textContent())! });
+  const verify = async (amount: number, count: number) => {
+    await expect(pivot.getByTestId('pivot-total')).toHaveText(String(amount));
+    await expect(pivot.getByTestId('comparison-total')).toHaveText([
+      String(count),
+      String(amount / count),
+    ]);
+  };
+  await verify(325 + 285, 2);
+  await pivot.getByLabel(/透视方案名|View name/).fill(code);
+  await pivot.getByRole('button', { name: /保存透视|Save pivot/ }).click();
+  const view = pivot.getByRole('button', { name: code, exact: true });
+  await expect(view).toBeVisible();
+  // Reopening a saved view must recompute totals from current data.
+  const extra = await request.post('/api/dynamic/e2et_order/create', {
+    data: {
+      e2et_order_title: code,
+      e2et_order_remark: 'South',
+      e2et_order_desc: '合计',
+      e2et_order_amount: 290,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    },
+  });
+  expect(extra.ok()).toBeTruthy();
+  expect((await extra.json()).data).toBeTruthy();
+  await page.reload();
+  const second = await open();
+  expect(second).not.toBe(first);
+  await pivot.getByRole('button', { name: /读取方案|Load views/ }).click();
+  await view.click();
+  await verify(325 + 285 + 290, 3);
+  await pivot.screenshot({ path: test.info().outputPath('PV05.png') });
+  await pivot.getByTestId('pivot-grid').getByRole('button', { name: 'East', exact: true }).click();
+  await expect(pivot.getByTestId('pivot-total')).toHaveText('325');
+  await expect(pivot.getByTestId('comparison-total')).toHaveText(['1', '325']);
+  await pivot.getByRole('button', { name: /删除方案|Delete view/ }).click();
+  await expect(view).toHaveCount(0);
 });

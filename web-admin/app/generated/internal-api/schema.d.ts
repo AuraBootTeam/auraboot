@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 078dc1cf1e6e0eecf2eee7e2f00a7f691f36e360b87fd5e788828bd1a551b5f9
+ * Contract SHA-256: 236652179378c35cdd1856d1559432deb786092578d0ab171677dca3eb3cf30f
  */
 export interface paths {
     "/api/activities": {
@@ -31986,6 +31986,7 @@ export interface components {
         Chart: {
             labels?: string[];
             leaves?: components["schemas"]["Leaf"][];
+            pivotKeys?: number[];
             spec?: components["schemas"]["JsonNode"];
         };
         ChartPreviewInstance: {

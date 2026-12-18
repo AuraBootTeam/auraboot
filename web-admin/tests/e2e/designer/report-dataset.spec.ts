@@ -10161,3 +10161,149 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
       await reader.context.close();
     }
   });
+
+function crossFactCharts() {
+  const chart = load('charts.block').charts[0];
+  return [
+    ['planned', 'Sales', 'sales', 'actual', ['regionId', 'sellerId']],
+    ['booked', 'Orders', 'orders', 'amount', ['sellerId', 'regionId', 'orderId']],
+    ['received', 'Receipts', 'receipts', 'paid', ['sellerId', 'regionId', 'receiptId']],
+    ['partial', 'Partial', 'orders', 'amount', ['regionId']],
+  ].map(([id, title, dataset, field, levels]) => ({
+    ...chart,
+    id,
+    title,
+    dataset,
+    field,
+    levels,
+    group: id,
+  }));
+}
+
+test('PV03 three facts on one authenticated board', async ({ request, page }) => {
+  await page.setViewportSize({ width: 1440, height: 1650 });
+  const code = id();
+  const { doc } = await seed(request);
+  doc.charts = crossFactCharts();
+  const { pid } = await save(request, code, doc);
+  const previewTotals = (await post(request, preview(pid), {})).totals;
+  expect(previewTotals).toMatchObject({ actual: 1008, amount: 1008, paid: 680 });
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  await page.goto('/reports/view/' + pid);
+  const run = await sealBlock(page);
+  const res = await request.get('/api/report-runs/' + run.runId + '/charts');
+  expect(res.ok()).toBeTruthy();
+  const { charts } = (await res.json()).data;
+  expect(
+    charts.map((c: { leaves: { value: string }[] }) =>
+      c.leaves.reduce((a, r) => a + Number(r.value), 0),
+    ),
+  ).toEqual([1008, 1008, 680, 1008]);
+  const p = page.getByTestId('pivot');
+  await p.locator('summary').click({ timeout: 18000 });
+  await expect(p.getByTestId('pivot-total')).toHaveText('1008');
+
+  expect(charts.map((c: { pivotKeys: number[] }) => c.pivotKeys)).toEqual([
+    [0, 1],
+    [1, 0],
+    [1, 0],
+    [],
+  ]);
+  const add = p.getByTestId('pivot-add');
+  await expect(add.locator('option').filter({ hasText: /Partial/ })).toHaveCount(0);
+  for (const name of ['Orders', 'Receipts'])
+    await p.getByRole('button', { name, exact: true }).dragTo(p.locator('[data-drop="compare"]'));
+  const ratio = add.locator('option').filter({ hasText: /Sales.*÷ Receipts.*(合计|Sum)$/ });
+  await expect(ratio).toHaveCount(1);
+  await add.selectOption({ label: (await ratio.textContent())! });
+  const totals = p.getByTestId('comparison-total');
+  const reconcile = async () => {
+    await expect(totals).toHaveText(['1008', '680', '1.482352941176']);
+    await expect(p.getByTestId('pivot-coverage').last()).toContainText('1/4');
+    const sellers = await p.locator('thead button').allTextContents();
+    expect(sellers.slice().sort()).toEqual(['S01', 'S02', 'S03', 'S04']);
+    const row = p
+      .locator('tbody tr[data-metric="2"]')
+      .filter({ has: page.locator('td:last-child').filter({ hasText: /^410$/ }) });
+    const bySeller: Record<string, string> = { S01: '250', S02: '160', S03: '—', S04: '—' };
+    await expect(row.locator('td')).toHaveText([...sellers.map((key) => bySeller[key]), '410']);
+  };
+  await reconcile();
+  await p.screenshot({ path: test.info().outputPath('cross-facts.png') });
+  await p.getByLabel(/透视方案名|View name/).fill(code);
+  await p.getByRole('button', { name: /保存透视|Save pivot/ }).click();
+  await expect(p.getByRole('button', { name: code, exact: true })).toBeVisible();
+  await page.goto('/reports/view/' + pid);
+  await sealBlock(page);
+  await p.locator('summary').click({ timeout: 18000 });
+  await p.getByRole('button', { name: /读取方案|Load views/ }).click();
+  await p.getByRole('button', { name: code, exact: true }).click();
+  await reconcile();
+  await p.getByRole('button', { name: 'R1', exact: true }).click();
+  await expect(totals).toHaveText(['723', '410', '1.763414634146']);
+  await p.getByRole('button', { name: /删除方案|Delete view/ }).click();
+  await expect(p.getByRole('button', { name: code, exact: true })).toHaveCount(0);
+});
+
+test('PV04 self scope excludes a peer receipt on an otherwise visible key', async ({
+  browser,
+  page,
+  request,
+}) => {
+  const seller = await actor(
+    page,
+    browser,
+    ['model.e2et_order.create', 'model.e2et_order.read', 'e2et.order.read', 'e2et.order.manage'],
+    'self',
+    false,
+  );
+  try {
+    const self = seller.page.request;
+    const { doc, key } = await seed(request, self);
+    doc.charts = crossFactCharts();
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: key + 'receipts',
+      e2et_order_remark: 'R1',
+      e2et_order_desc: 'S03',
+      e2et_order_amount: 900,
+      e2et_order_type: 'normal',
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_date: '2026-10-01',
+    });
+    const { pid } = await save(request, id(), doc);
+    expect((await post(request, preview(pid), {})).totals.paid).toBe(1580);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    await seller.page.goto('/reports/view/' + pid);
+    const job = await sealBlock(seller.page);
+    const run = '/api/report-runs/' + job.runId;
+    const res = await self.get(run + '/charts');
+    expect(res.ok()).toBeTruthy();
+    expect(res.headers()['cache-control']).toContain('no-store');
+    const receipts = (await res.json()).data.charts[2];
+    expect(receipts.pivotKeys).toEqual([1, 0]);
+    expect(receipts.leaves.some((r: { path: string[] }) => r.path[0] === 'S03')).toBe(false);
+    const p = seller.page.getByTestId('pivot');
+    await p.locator('summary').click({ timeout: 18000 });
+    await p
+      .getByRole('button', { name: 'Receipts', exact: true })
+      .dragTo(p.locator('[data-drop="compare"]'));
+    await expect(p.getByTestId('comparison-total')).toHaveText('680');
+    await expect(p.getByTestId('pivot-coverage')).toContainText('1/4');
+    expect((await request.get(run + '/charts')).status()).toBe(404);
+    await post(self, run + '/revoke', {});
+    expect((await self.get(run + '/charts')).status()).toBe(410);
+  } finally {
+    await seller.context.close();
+  }
+});

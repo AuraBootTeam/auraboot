@@ -1,3 +1,4 @@
+import { SetupChoice } from './SetupChoice';
 import { newBlockReport } from '../blockCommands';
 import { useState } from 'react';
 import { useSmartText } from '~/utils/i18n';
@@ -66,7 +67,7 @@ export function ModelSetup({
   const [title, setTitle] = useState('');
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
         <label className="grid gap-1">
           {datasetIds ? t('数据集编码', 'Dataset code') : t('报表标题', 'Report title')}
           <input
@@ -76,24 +77,16 @@ export function ModelSetup({
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
-        <label className="grid gap-1">
-          {t('业务模型', 'Business model')}
-          <select
-            className={inputClass}
-            disabled={isLoading}
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-          >
-            <option value="">
-              {isLoading ? t('加载中…', 'Loading…') : t('选择模型', 'Choose model')}
-            </option>
-            {models.map((m) => (
-              <option value={m.code} key={m.pid}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SetupChoice
+          label={t('业务模型', 'Business model')}
+          search={t('按模型名称查找', 'Find by model name')}
+          placeholder={isLoading ? t('加载中…', 'Loading…') : t('选择模型', 'Choose model')}
+          className={inputClass}
+          disabled={isLoading}
+          value={model}
+          onSelect={setModel}
+          options={models.map((m) => ({ value: m.code, label: m.name }))}
+        />
       </div>
       {datasetIds &&
       title &&
@@ -228,29 +221,23 @@ function Projection({
             );
           })}
       </div>
-      <div className="flex items-center gap-3">
-        <label className="flex items-center gap-2">
-          {t('筛选字段', 'Filter field')}
-          <select
-            className={inputClass}
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value);
-              setValue('');
-            }}
-          >
-            <option value="">{t('不筛选', 'All records')}</option>
-            {Object.values(selected)
-              .filter((f) => f.type === 'string')
-              .map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label}
-                </option>
-              ))}
-          </select>
-        </label>
+      <div className="flex flex-wrap items-start gap-3">
+        <SetupChoice
+          label={t('筛选字段', 'Filter field')}
+          search={t('按字段名称查找', 'Find by field name')}
+          placeholder={t('不筛选', 'All records')}
+          className={inputClass}
+          value={filter}
+          onSelect={(next) => {
+            setFilter(next);
+            setValue('');
+          }}
+          options={Object.values(selected)
+            .filter((f) => f.type === 'string')
+            .map((f) => ({ value: f.id, label: f.label }))}
+        />
         {filter && (
-          <label className="flex items-center gap-2">
+          <label className="grid min-w-0 gap-1">
             {t('等于', 'Equals')}
             <input
               className={inputClass}

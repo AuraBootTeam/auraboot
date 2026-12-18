@@ -2,6 +2,7 @@ package com.auraboot.framework.bi.report.dataset;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.auraboot.framework.bi.report.compiler.ReportCompiler;
 import com.auraboot.framework.exception.BusinessException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -71,5 +72,23 @@ class ChartProjectionTest {
         assertThrows(
                 BusinessException.class,
                 () -> projection("sum").accept(Map.of("region", "a".repeat(2001))));
+    }
+
+    @Test
+    void pivotTupleFollowsCompiledRelationsOnly() throws Exception {
+        var doc =
+                json.readTree(
+                        getClass()
+                                .getResourceAsStream("/report/v2.1/reconciliation.cellgrid.json"));
+        var keys = ChartProjection.bindings(ReportCompiler.compile(doc));
+        assertEquals(Set.of("sales", "orders", "receipts"), keys.keySet());
+        var levels = List.of("sellerId", "regionId", "receiptId");
+        assertEquals(List.of(1, 0), ChartProjection.positions(levels, keys.get("receipts")));
+        assertTrue(ChartProjection.positions(List.of("regionId"), keys.get("receipts")).isEmpty());
+        assertTrue(ChartProjection.positions(levels, keys.get("unknown")).isEmpty());
+        assertTrue(
+                ChartProjection.positions(
+                                List.of("sellerId", "regionId", "sellerId"), keys.get("orders"))
+                        .isEmpty());
     }
 }

@@ -2,6 +2,7 @@ package com.auraboot.framework.bi.report.dataset;
 
 import static com.auraboot.framework.bi.report.dataset.DatasetValues.*;
 
+import com.auraboot.framework.bi.report.compiler.ReportCompiler;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
@@ -17,7 +18,38 @@ public final class ChartProjection {
         }
     }
 
-    public record Chart(JsonNode spec, List<String> labels, List<Leaf> leaves) {}
+    public record Chart(
+            JsonNode spec, List<String> labels, List<Leaf> leaves, List<Integer> pivotKeys) {}
+
+    // Tuple order comes from the compiler. Never infer links from matching field names.
+    static Map<String, List<String>> bindings(ReportCompiler.Plan plan) {
+        String master = plan.steps().getLast().spec().at("/layout/dataset").asText();
+        if (master.isBlank()) return Map.of();
+        var map = new HashMap<String, List<String>>();
+        for (var step : plan.steps()) {
+            if (step.op() != ReportCompiler.Op.GROUP) continue;
+            var rel = step.spec();
+            String detail = rel.path("dataset").asText();
+            var left = names(rel.path("keys"), "master");
+            var right = names(rel.path("keys"), "detail");
+            if (detail.isBlank()
+                    || left.isEmpty()
+                    || left.contains("")
+                    || right.contains("")
+                    || new HashSet<>(left).size() != left.size()
+                    || new HashSet<>(right).size() != right.size()
+                    || !map.computeIfAbsent(master, ignored -> left).equals(left)
+                    || map.putIfAbsent(detail, right) != null) return Map.of();
+        }
+        return Map.copyOf(map);
+    }
+
+    static List<Integer> positions(List<String> levels, List<String> tuple) {
+        if (tuple == null
+                || new HashSet<>(levels).size() != levels.size()
+                || !levels.containsAll(tuple)) return List.of();
+        return tuple.stream().map(levels::indexOf).toList();
+    }
 
     public record Board(int refreshSeconds, List<Chart> charts, JsonNode stage) {}
 
@@ -108,6 +140,10 @@ public final class ChartProjection {
     }
 
     Chart result() {
+        return result(Map.of());
+    }
+
+    Chart result(Map<String, List<String>> bindings) {
         var leaves = new ArrayList<Leaf>();
         data.forEach(
                 (k, v) ->
@@ -117,6 +153,7 @@ public final class ChartProjection {
                                         v.count,
                                         v.value == null ? null : v.value.toPlainString(),
                                         Map.copyOf(v.stats))));
-        return new Chart(spec, labels, leaves);
+        var keys = positions(levels, bindings.get(spec.path("dataset").asText()));
+        return new Chart(spec, labels, leaves, keys);
     }
 }

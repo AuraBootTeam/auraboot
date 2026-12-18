@@ -25,7 +25,7 @@ import { DataModel, DetailBinding } from '../DataModel';
 import { localTrial, type Snapshot } from './localTrial';
 import { formatDecimal } from '../CalendarPreview';
 import { TrialPanel } from './TrialPanel';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Download, GripVertical, Redo2, Undo2, X } from 'lucide-react';
 import type { CellGridReport, Cell } from '../report';
 import { GridError, Coordinates, address, columnName, rectangle, type Point } from './coordinates';
@@ -239,7 +239,16 @@ export function GridEditor({
       input.current?.setSelectionRange(text.length, text.length);
     });
   }
-  function choose(q: Point, extend = false, additive = false) {
+  // A cancelled primary pointerdown suppresses the compatibility mousedown.
+  // WebKit can emit only the mouse press immediately after a native drag.
+  function pressCell(e: MouseEvent<HTMLTableCellElement>, q: Point) {
+    if (e.button !== 0 || busy || e.defaultPrevented) return;
+    if ((e.target as Element).closest('[draggable="true"], [data-grid-handle]')) return;
+    e.preventDefault();
+    drag.current = !editing && !pick;
+    choose(q, e.shiftKey, e.ctrlKey || e.metaKey, e.currentTarget);
+  }
+  function choose(q: Point, extend = false, additive = false, target?: HTMLTableCellElement) {
     if (!idx.contains(q)) return;
     if (pick && !editing) {
       const id = idx.get(q)?.id;
@@ -263,6 +272,11 @@ export function GridEditor({
     if (!extend) append(additive ? areas : []);
     select(extend ? { start: p, end: q } : selection(q));
     setError(undefined);
+    // A deferred pointer focus can steal the next formula-bar edit.
+    if (target) {
+      target.focus({ preventScroll: true });
+      return;
+    }
     requestAnimationFrame(() =>
       table.current?.querySelector<HTMLElement>('[data-slot="' + address(q) + '"]')?.focus(),
     );
@@ -1024,12 +1038,8 @@ export function GridEditor({
                           aria-selected={marked}
                           rowSpan={span?.rowSpan}
                           colSpan={span?.columnSpan}
-                          onPointerDown={(e) => {
-                            if (e.button !== 0 || busy) return;
-                            e.preventDefault();
-                            drag.current = !editing && !pick;
-                            choose(q, e.shiftKey, e.ctrlKey || e.metaKey);
-                          }}
+                          onPointerDown={(e) => pressCell(e, q)}
+                          onMouseDown={(e) => pressCell(e, q)}
                           onPointerEnter={(e) => {
                             if (filling.current && e.buttons === 1) {
                               show(extendArea(s, q));
@@ -1177,6 +1187,7 @@ export function GridEditor({
                             !span && (
                               <span
                                 data-testid="fill-handle"
+                                data-grid-handle="fill"
                                 title={t('拖动填充', 'Drag fill')}
                                 className="absolute right-0 bottom-0 z-10 h-2.5 w-2.5 cursor-crosshair border border-white bg-blue-700"
                                 onPointerDown={(e) => {

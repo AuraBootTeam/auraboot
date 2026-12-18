@@ -30,13 +30,36 @@ export function ops(chart: Chart): Aggregate[] {
       ? ['count']
       : [op, 'count'];
 }
-export function aligned(base: Chart, peer: Chart) {
-  const { levels, dataset } = base.spec;
-  return (
-    peer.spec.dataset === dataset &&
-    new Set(peer.spec.levels).size === peer.spec.levels.length &&
-    levels.every((dim) => peer.spec.levels.includes(dim))
-  );
+function tuple(chart: Chart) {
+  const keys = chart.pivotKeys;
+  if (
+    !Array.isArray(keys) ||
+    !keys.length ||
+    new Set(keys).size !== keys.length ||
+    !keys.every((i) => Number.isInteger(i) && i >= 0 && i < chart.spec.levels.length)
+  )
+    return;
+  return keys;
+}
+function alignment(base: Chart, peer: Chart) {
+  const levels = peer.spec.levels;
+  if (new Set(levels).size !== levels.length) return;
+  if (peer.spec.dataset === base.spec.dataset)
+    return base.spec.levels.map((id) => levels.indexOf(id));
+  const left = tuple(base),
+    right = tuple(peer);
+  if (!left || !right || left.length !== right.length) return;
+  return base.spec.levels.map((_, i) => right[left.indexOf(i)] ?? -1);
+}
+export function aligned(base: Chart, peer: Chart, v?: View) {
+  const map = alignment(base, peer);
+  if (!map) return false;
+  if (!v || base.spec.dataset === peer.spec.dataset) return map.every((i) => i >= 0);
+  return [...v.rows, ...v.columns, ...v.filters.map((f) => f?.dim)].every((i) => map[i] >= 0);
+}
+function relationKey(leaf: Leaf, keys: number[]) {
+  const parts = keys.map((i) => leaf.path[i]);
+  return parts.every((x) => typeof x === 'string') ? JSON.stringify(parts) : undefined;
 }
 export function metricKey(metric: Comparison) {
   return metric.kind === 'distinct'
@@ -65,7 +88,7 @@ export function accepts(chart: Chart, v: View, charts: Chart[] = [chart]) {
         if (m.kind !== 'measure' && m.kind !== 'ratio') return false;
         if (m.kind === 'measure' && m.source === v.source && m.op === v.op) return false;
         const peer = charts.find((c) => c.spec.id === m.source);
-        return peer && aligned(chart, peer) && ops(peer).includes(m.op);
+        return peer && aligned(chart, peer, v) && ops(peer).includes(m.op);
       }) ||
       new Set(items.map(metricKey)).size !== items.length
     )
@@ -170,6 +193,7 @@ export function compare(charts: Chart[], view: View) {
   if (!primary || !accepts(primary, view, charts)) throw Error('INVALID_VIEW');
   const base = { ...view, comparisons: undefined };
   const main = pivot(primary, base);
+  const coverage = new Map<string, { total: number; missing: number; excluded: number }>();
   const computed = new Map<string, typeof main>();
   const metrics = (view.comparisons ?? []).map((m) => {
     if (m.kind === 'distinct') return pivot(primary, base, m.dim).value;
@@ -177,14 +201,47 @@ export function compare(charts: Chart[], view: View) {
     let next = computed.get(key);
     if (!next) {
       const peer = charts.find((c) => c.spec.id === m.source)!;
-      const index = (i: number) => peer.spec.levels.indexOf(primary.spec.levels[i]);
-      next = pivot(peer, {
+      const map = alignment(primary, peer)!;
+      const index = (i: number) => map[i];
+      const projected = {
         source: m.source,
         op: m.op,
         rows: base.rows.map(index),
         columns: base.columns.map(index),
         filters: base.filters.map((f) => ({ ...f, dim: index(f.dim) })),
-      });
+      };
+      let source = peer;
+      if (primary.spec.dataset !== peer.spec.dataset) {
+        const domain = new Set<string>(),
+          matched = new Set<string>(),
+          excluded = new Set<string>();
+        const left = primary.pivotKeys!,
+          right = peer.pivotKeys!;
+        for (const leaf of primary.leaves) {
+          if (!base.filters.every((f) => leaf.path[f.dim] === f.key)) continue;
+          const id = relationKey(leaf, left);
+          if (id !== undefined) domain.add(id);
+        }
+        // A semijoin at full relation grain prevents duplicate facts and orphan totals.
+        const leaves = peer.leaves.filter((leaf) => {
+          if (!projected.filters.every((f) => leaf.path[f.dim] === f.key)) return false;
+          const id = relationKey(leaf, right);
+          if (id === undefined) return false;
+          if (!domain.has(id)) {
+            excluded.add(id);
+            return false;
+          }
+          matched.add(id);
+          return true;
+        });
+        coverage.set(m.source, {
+          total: domain.size,
+          missing: domain.size - matched.size,
+          excluded: excluded.size,
+        });
+        source = { ...peer, leaves };
+      }
+      next = pivot(source, projected);
       computed.set(key, next);
     }
     const value = next.value;
@@ -196,5 +253,5 @@ export function compare(charts: Chart[], view: View) {
       return new D(a).div(b).toDecimalPlaces(12).toFixed();
     };
   });
-  return { ...main, metrics };
+  return { ...main, metrics, coverage };
 }
