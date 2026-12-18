@@ -2580,3 +2580,201 @@ test('GC07 dense signed stacks keep per-axis targets clickable at equal percenta
   }
   await fig.screenshot({ path: test.info().outputPath('GC07.png') });
 });
+
+test('GC08 multi-page sources stay linked through native Excel and match printed chart placement', async ({
+  page,
+  request,
+  context,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() =>
+    navigator.clipboard.writeText('East\t100\t10\nWest\t-30\t20\nSouth\t250\t0\nNorth\t425\t45'),
+  );
+  await slot(page, 'A1').click();
+  await page.getByTestId('grid-editor').getByRole('grid').focus();
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(slot(page, 'C4')).toContainText('45');
+  await slot(page, 'A2').click();
+  await page.getByLabel(/行后分页|Break after row/).check();
+  await slot(page, 'D4').click();
+  const editor = page.getByTestId('grid-chart-editor');
+  await editor.locator('summary').click();
+  await editor.getByLabel(/^标题$|^Title$/).fill('Regional totals');
+  async function choose(label: RegExp, addr: string, i = 0) {
+    const control = editor.getByLabel(label).nth(i);
+    await control.selectOption(
+      (await control
+        .locator('option')
+        .filter({ hasText: addr + ' ·' })
+        .getAttribute('value'))!,
+    );
+  }
+  await choose(/分类起点|Category start/, 'A1');
+  await choose(/分类终点|Category end/, 'A4');
+  await choose(/取值起点|Value start/, 'B1');
+  await choose(/取值终点|Value end/, 'B4');
+  await editor.getByRole('button', { name: /追加系列|Add series/ }).click();
+  await choose(/取值起点|Value start/, 'C1', 1);
+  await choose(/取值终点|Value end/, 'C4', 1);
+  await editor
+    .getByLabel(/系列名|Series name/)
+    .first()
+    .fill('Sales');
+  await editor
+    .getByLabel(/系列名|Series name/)
+    .last()
+    .fill('Units');
+  await editor.getByLabel(/浮动|Float/).check();
+  await editor.getByTestId('apply-grid-chart').click();
+  await expect(slot(page, 'D4')).toContainText('Regional totals');
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').first().click();
+  const preview = async () => {
+    await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+    await panel.getByLabel(/连续|Continuous/).check();
+  };
+  await preview();
+  const sheets = panel.getByTestId('paper-sheet');
+  await expect(sheets).toHaveCount(2);
+  const figure = sheets.last().getByTestId('paper-grid-chart');
+  await expect(sheets.first().getByTestId('paper-grid-chart')).toHaveCount(0);
+  await expect(figure.getByRole('button')).toHaveCount(8);
+  for (const name of [
+    /East.*Sales.*100/,
+    /West.*Sales.*-30/,
+    /South.*Units.*0/,
+    /North.*Units.*45/,
+  ])
+    await expect(figure.getByRole('button', { name })).toBeVisible();
+  const bounds = await sheets.last().boundingBox(),
+    chart = await figure.boundingBox();
+  expect(chart!.x).toBeGreaterThanOrEqual(bounds!.x);
+  expect(chart!.y).toBeGreaterThanOrEqual(bounds!.y);
+  expect(chart!.x + chart!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width + 1);
+  expect(chart!.y + chart!.height).toBeLessThanOrEqual(bounds!.y + bounds!.height + 1);
+  const { writeFileSync } = await import('node:fs');
+  const src = await figure.getByRole('img').getAttribute('src');
+  writeFileSync(test.info().outputPath('web.png'), Buffer.from(src!.split(',')[1], 'base64'));
+  await sheets.last().screenshot({ path: test.info().outputPath('GC08.png') });
+  const path = test.info().outputPath('linked.xlsx');
+  for (const [name, file] of [
+    [/下载 Excel|Download Excel/, path],
+    [/下载 PDF|Download PDF/, test.info().outputPath('paper.pdf')],
+  ] as const) {
+    const pending = page.waitForEvent('download');
+    await panel.getByRole('button', { name }).click();
+    await (await pending).saveAs(file);
+  }
+  const printed = page.waitForResponse(
+    (r) => r.url().endsWith('/paper/pdf') && r.request().method() === 'POST',
+  );
+  await panel.getByRole('button', { name: /^打印$|^Print$/ }).click();
+  const pdf = await printed;
+  expect(pdf.ok()).toBeTruthy();
+  const frame = page.locator('iframe[title="打印文档"],iframe[title="Print document"]');
+  await expect(frame).toHaveAttribute('src', /^blob:/);
+  const bytes = await frame.evaluate(async (el) => {
+    const blob = await fetch((el as HTMLIFrameElement).src);
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  writeFileSync(test.info().outputPath('print.pdf'), Buffer.from(bytes));
+  const { execFileSync } = await import('node:child_process');
+  for (const file of ['paper.pdf', 'print.pdf']) {
+    const images = execFileSync('pdfimages', ['-list', test.info().outputPath(file)], {
+      encoding: 'utf8',
+    });
+    expect(images).toMatch(/^\s*2\s+\d+\s+image\s+800\s+400/m);
+    expect(images).not.toMatch(/^\s*1\s+\d+\s+image\s+800\s+400/m);
+    const prefix = test.info().outputPath(file + '-chart');
+    execFileSync('pdfimages', ['-png', test.info().outputPath(file), prefix]);
+    const actual = readFileSync(prefix + '-000.png').toString('base64');
+    const match = await page.evaluate(
+      async ([expected, observed]) => {
+        async function pixels(url: string) {
+          const image = new Image();
+          image.src = url;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(image, 0, 0);
+          return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        }
+        const a = await pixels(expected),
+          b = await pixels(observed);
+        return (
+          a.length === 800 * 400 * 4 && a.length === b.length && a.every((byte, i) => byte === b[i])
+        );
+      },
+      [src!, 'data:image/png;base64,' + actual],
+    );
+    expect(match, file + ' should contain exactly the chart shown in preview').toBe(true);
+  }
+  let imported = path;
+  if (process.env.REPORT_CHART_ROUNDTRIP === '1') {
+    const { mkdirSync } = await import('node:fs');
+    const { pathToFileURL } = await import('node:url');
+    const dir = test.info().outputPath('calc');
+    mkdirSync(dir, { recursive: true });
+    execFileSync(
+      'soffice',
+      [
+        '-env:UserInstallation=' + pathToFileURL(test.info().outputPath('lo-profile')).href,
+        '--headless',
+        '--convert-to',
+        'xlsx',
+        '--outdir',
+        dir,
+        path,
+      ],
+      { timeout: 45000 },
+    );
+    imported = test.info().outputPath('calc', 'linked.xlsx');
+  }
+  const book = await importArrayBook(page, imported);
+  const tabs = book.getByRole('tab');
+  await expect(tabs).toHaveCount(2);
+  await tabs.last().click();
+  await expect(slot(page, 'D2')).toContainText('Regional totals');
+  await slot(page, 'D2').click();
+  await editor.locator('summary').click();
+  await expect(editor.getByTestId('grid-series')).toHaveCount(2);
+  await expect(editor.getByLabel(/坐标轴|Axis/).last()).toHaveValue('right');
+  await expect(editor.getByLabel(/图形|Mark/).last()).toHaveValue('line');
+  await tabs.first().click();
+  await enter(page, 'B1', '175');
+  if (!(await panel.evaluate((el) => (el as HTMLDetailsElement).open)))
+    await panel.locator('summary').first().click();
+  await preview();
+  await expect(panel.getByRole('button', { name: /East.*Sales.*175/ })).toBeVisible();
+  await expect(panel.getByRole('button', { name: /North.*Units.*45/ })).toBeVisible();
+  const another = page.waitForEvent('download');
+  await panel.getByRole('button', { name: /下载 Excel|Download Excel/ }).click();
+  const revised = test.info().outputPath('revised.xlsx');
+  await (await another).saveAs(revised);
+  for (const workbook of [path, revised]) {
+    const xml = (entry: string) =>
+      execFileSync('unzip', ['-p', workbook, entry], { encoding: 'utf8' });
+    const metadata = xml('xl/workbook.xml');
+    expect(metadata).toContain("'Page 1'!$A$1:$J$2");
+    expect(metadata).toContain("'Page 2'!$A$1:$J$14");
+    const second = xml('xl/worksheets/sheet2.xml');
+    expect(second).toContain("'Page 1'!$B$1");
+    expect(second).toContain("'Page 2'!$B$2");
+    const native = xml('xl/charts/chart1.xml');
+    expect(native).toContain("'Page 2'!$L$1:$L$4");
+    expect(native).toMatch(/plotVisOnly val="(?:0|false)"/);
+  }
+  await importArrayBook(page, revised);
+  await tabs.first().click();
+  await expect(slot(page, 'B1')).toContainText('175');
+  await enter(page, 'A1', 'Updated');
+  await enter(page, 'B1', '925');
+  if (!(await panel.evaluate((el) => (el as HTMLDetailsElement).open)))
+    await panel.locator('summary').first().click();
+  await preview();
+  await expect(panel.getByRole('button', { name: /Updated.*Sales.*925/ })).toBeVisible();
+  await expect(panel.getByTestId('paper-grid-chart').getByRole('button')).toHaveCount(8);
+});

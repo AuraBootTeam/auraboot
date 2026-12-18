@@ -518,6 +518,11 @@ public final class ReportInstances {
                                                             return table(selection).numbers();
                                                         }
 
+                                                        public List<?> directValues(
+                                                                JsonNode selection) {
+                                                            return table(selection).values();
+                                                        }
+
                                                         public Lookup.Table table(
                                                                 JsonNode selection) {
                                                             return project(

@@ -214,6 +214,21 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
       height = Math.max(height, f.end.r);
       width = Math.max(width, f.end.c);
     }
+    // The trailing rows and columns of a printed form may have no cells.
+    // Include them before applying the normal grid allocation budget.
+    let printArea: ReturnType<typeof area> | undefined;
+    for (const n of all(book, 'definedName')) {
+      if (attr(n, 'name') !== '_xlnm.Print_Area' || num(n, 'localSheetId') !== i) continue;
+      const ref = n.textContent ?? '';
+      if (ref.includes(',') || !ref.includes('!')) {
+        warnings.add(name + ' · print area');
+        continue;
+      }
+      const { start, end } = area(ref.slice(ref.lastIndexOf('!') + 1));
+      printArea = { start, end };
+      height = Math.max(height, end.r + 1);
+      width = Math.max(width, end.c + 1);
+    }
     const spills = new Set<string>();
     for (const cell of cells) {
       const f = cell.querySelector('f');
@@ -263,20 +278,13 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
         const titles = /!\$?1:\$?(\d+)/.exec(n.textContent ?? '');
         if (titles) g.repeatHeaderRows = Math.min(height, 100, +titles[1]);
       }
-    for (const n of all(book, 'definedName')) {
-      if (attr(n, 'name') !== '_xlnm.Print_Area' || num(n, 'localSheetId') !== i) continue;
-      const ref = n.textContent ?? '';
-      if (ref.includes(',') || !ref.includes('!')) {
-        warnings.add(name + ' · print area');
-        continue;
-      }
-      const { start, end } = area(ref.slice(ref.lastIndexOf('!') + 1));
-      if (start.r >= height || start.c >= width) throw new GridError('PRINT_AREA');
+    if (printArea) {
+      const { start, end } = printArea;
       g.printArea = {
         firstRow: g.rows[start.r].id,
-        lastRow: g.rows[Math.min(height - 1, end.r)].id,
+        lastRow: g.rows[end.r].id,
         firstColumn: g.columns[start.c].id,
-        lastColumn: g.columns[Math.min(width - 1, end.c)].id,
+        lastColumn: g.columns[end.c].id,
       };
     }
     const at = new Map<string, Cell>();
