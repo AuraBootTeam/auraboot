@@ -10307,3 +10307,97 @@ test('PV04 self scope excludes a peer receipt on an otherwise visible key', asyn
     await seller.context.close();
   }
 });
+
+test('PG06 oversized receipt group keeps nested child totals across nine pages', async ({
+  request,
+  page,
+}) => {
+  const { doc, key } = await seed(request, request, true);
+  for (let i = 1; i <= 37; i++) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: key + 'receiptsQ' + String(i).padStart(2, '0'),
+      e2et_order_remark: 'R1',
+      e2et_order_desc: 'S01',
+      e2et_order_amount: 0,
+      e2et_order_type: 'normal',
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_date: '2026-10-01',
+    });
+  }
+  doc.page.maxDataRows = 6;
+  const { pid } = await save(request, id(), doc);
+  await page.goto('/report-designer/' + pid);
+  const trial = page.getByTestId('trial-panel');
+  await trial.getByRole('button', { name: /全量重算|Full calculation/ }).click();
+  const reads = trial.getByTestId('trial-reads');
+  await reads.locator('summary').click();
+  const rows = reads.locator('tbody tr');
+  await expect(rows).toHaveCount(4);
+  await expect(
+    rows
+      .filter({ hasText: /本期|Current/ })
+      .filter({ hasText: /数据集 3|Dataset 3/ })
+      .locator('td')
+      .nth(3),
+  ).toHaveText('41');
+  await expect(
+    rows
+      .filter({ hasText: /历史|History/ })
+      .locator('td')
+      .nth(1),
+  ).toHaveText(/数据集 1|Dataset 1/);
+  await reads.screenshot({ path: test.info().outputPath('PG06-reads.png') });
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').click({ timeout: 45000 });
+  await panel
+    .getByRole('combobox', { name: /页内合计|Page subtotal/ })
+    .selectOption({ label: 'M6' });
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  const sheet = panel.getByTestId('paper-sheet');
+  const keys = (text: string) => text.match(/P[1-4]\b|Q\d\d\b/g) ?? [];
+  const pages: string[][] = [];
+  for (let i = 0; i < 9; i++) {
+    await expect(sheet).toBeVisible();
+    const rowKeys = keys((await sheet.locator('[data-physical]').allTextContents()).join(' '));
+    pages.push(rowKeys);
+    expect(rowKeys).toHaveLength([4, 6, 6, 6, 6, 6, 5, 1, 1][i]);
+    if (i === 6) {
+      await expect(sheet).toContainText('325');
+      await expect(sheet).toContainText('75');
+      await sheet.screenshot({ path: test.info().outputPath('PG06.png') });
+    }
+    if (i < 8) await panel.getByRole('button', { name: /下一页|Next page/ }).click();
+  }
+  await expect(sheet).toContainText('328');
+  expect(pages.flat().sort()).toEqual([
+    'P1',
+    'P2',
+    'P3',
+    'P4',
+    ...Array.from({ length: 37 }, (_, i) => 'Q' + String(i + 1).padStart(2, '0')),
+  ]);
+  for (const format of ['pdf', 'xlsx']) {
+    const download = page.waitForEvent('download');
+    await panel
+      .getByRole('button', {
+        name: format === 'pdf' ? /下载 PDF|Download PDF/ : /下载 Excel|Download Excel/,
+      })
+      .click();
+    const path = test.info().outputPath('nested.' + format);
+    await (await download).saveAs(path);
+    if (format === 'xlsx') {
+      const XLSX = await import('xlsx');
+      const book = XLSX.read(readFileSync(path), { type: 'buffer' });
+      expect(
+        book.SheetNames.map((name) => keys(XLSX.utils.sheet_to_csv(book.Sheets[name]))),
+      ).toEqual(pages);
+    } else {
+      const { execFileSync } = await import('node:child_process');
+      const pdf = execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' })
+        .split('\f')
+        .filter((x) => x.trim());
+      expect(pdf.map(keys)).toEqual(pages);
+    }
+  }
+});
