@@ -5206,6 +5206,32 @@
         },
         "type": "object"
       },
+      "ApiResponseDepartmentOptionPage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DepartmentOptionPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseDeploymentPolicy": {
         "properties": {
           "code": {
@@ -26340,6 +26366,75 @@
           },
           "quantity": {
             "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "DepartmentOptionItem": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DepartmentOptionPage": {
+        "properties": {
+          "more": {
+            "type": "boolean"
+          },
+          "resolved": {
+            "items": {
+              "$ref": "#/components/schemas/DepartmentOptionItem"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DepartmentOptionItem"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "DepartmentOptionPosition": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DepartmentOptionQuery": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/DepartmentOptionPosition"
+          },
+          "includeRoots": {
+            "type": "boolean"
+          },
+          "page": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "search": {
+            "type": "string"
+          },
+          "selected": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -103547,6 +103642,36 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "Organization Management"
+        ]
+      }
+    },
+    "/api/org/departments/options": {
+      "post": {
+        "operationId": "departmentOptions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentOptionQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseDepartmentOptionPage"
                 }
               }
             },

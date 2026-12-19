@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 2e2757a59c7c5ee7dbb9a300c8ebe5277d34d954e5409c13854a6e843bea4a1c
+ * Contract SHA-256: 2a1dd27a3ab063a68d27670e4659dd05edc0ded6d0bdb145e52d2f852f7075c9
  */
 export interface paths {
     "/api/activities": {
@@ -17880,6 +17880,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/org/departments/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["departmentOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/org/departments/permitted-tree": {
         parameters: {
             query?: never;
@@ -26677,6 +26693,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseDepartmentOptionPage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["DepartmentOptionPage"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseDeploymentPolicy: {
             code?: string;
             context?: unknown;
@@ -33596,6 +33620,28 @@ export interface components {
             /** Format: date */
             needDate?: string;
             quantity?: number;
+        };
+        DepartmentOptionItem: {
+            label?: string;
+            parent?: string;
+            value?: string;
+        };
+        DepartmentOptionPage: {
+            more?: boolean;
+            resolved?: components["schemas"]["DepartmentOptionItem"][];
+            rows?: components["schemas"]["DepartmentOptionItem"][];
+        };
+        DepartmentOptionPosition: {
+            label?: string;
+            value?: string;
+        };
+        DepartmentOptionQuery: {
+            after?: components["schemas"]["DepartmentOptionPosition"];
+            includeRoots?: boolean;
+            /** Format: int32 */
+            page?: number;
+            search?: string;
+            selected?: string[];
         };
         DepartmentTreeNode: {
             children: components["schemas"]["DepartmentTreeNode"][];
@@ -75460,6 +75506,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    departmentOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepartmentOptionQuery"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDepartmentOptionPage"];
                 };
             };
         };

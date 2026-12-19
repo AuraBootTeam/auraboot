@@ -1,4 +1,4 @@
-import { directoryIndex, directoryPage, type DirectoryRow as Row } from './directory';
+import { type DirectoryRow as Row } from './directory';
 import { useEffect, useState } from 'react';
 import { request } from '../../services/reportDesignerService';
 import type { PanelControl } from '../report';
@@ -6,8 +6,15 @@ import type { Values, Value } from './engine';
 import { buttonClass as button, inputClass as input, useLabel } from '../grid/GridSetup';
 export type Publication = { pid: string; revision: number; publication?: number };
 
-type Options = { rows: Row[]; more: boolean; index?: ReturnType<typeof directoryIndex> };
-async function directoryRows(widget: string, search: string, page: number): Promise<Options> {
+type Options = { rows: Row[]; more: boolean; resolved?: Row[] };
+async function directoryRows(
+  widget: string,
+  search: string,
+  page: number,
+  selected: string[],
+  signal: AbortSignal,
+  after?: Pick<Row, 'label' | 'value'>,
+): Promise<Options> {
   if (widget === 'member') {
     const { searchTenantMembers } = await import('~/shared/services/tenantMemberSearchService');
     const members = await searchTenantMembers({
@@ -25,14 +32,17 @@ async function directoryRows(widget: string, search: string, page: number): Prom
       more: members.length === 20,
     };
   }
-  const { organizationService } = await import('~/shared/services/organizationService');
-  const result = await organizationService.getDepartmentTree();
-  if (!result.data) throw Error('DIRECTORY');
-  return {
-    rows: [],
-    more: false,
-    index: directoryIndex(result.data, widget === 'organization', search),
-  };
+  return request<Options>('/api/org/departments/options', {
+    method: 'POST',
+    signal,
+    body: JSON.stringify({
+      includeRoots: widget === 'organization',
+      search,
+      page,
+      selected,
+      after,
+    }),
+  });
 }
 type Props = {
   parameter: string;
@@ -103,11 +113,13 @@ function Results({
     ? '/api/report-library/options'
     : '/api/report-definitions/options';
   const page = trail.length;
-  const serverPage = widget === 'organization' || widget === 'department' ? 0 : page;
-  const after = directory ? undefined : trail.at(-1);
+  const pinned = JSON.stringify(
+    widget === 'organization' || widget === 'department' ? selected : [],
+  );
+  const after = widget === 'member' ? undefined : trail.at(-1);
   const body = JSON.stringify({
     report,
-    query: { parameter, parents, search, page: serverPage, after },
+    query: { parameter, parents, search, page, after },
   });
   useEffect(() => {
     if (!enabled || disabled) return;
@@ -115,7 +127,7 @@ function Results({
     const timer = setTimeout(() => {
       void (
         directory
-          ? directoryRows(widget, search, serverPage)
+          ? directoryRows(widget, search, page, JSON.parse(pinned), controller.signal, after)
           : request<Options>(url, {
               method: 'POST',
               body,
@@ -125,24 +137,26 @@ function Results({
         .then((result) => {
           if (!controller.signal.aborted) {
             error('');
-            set({ ...result, key: body });
+            set({ ...result, key: body + pinned });
           }
         })
         .catch(() => {
-          if (!controller.signal.aborted) error(body);
+          if (!controller.signal.aborted) error(body + pinned);
         });
     }, 180);
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [body, disabled, enabled, retry, url, directory, widget, search, serverPage]);
+  }, [body, disabled, enabled, retry, url, directory, widget, search, page, pinned, after]);
   if (disabled) return <span>{t('请先选择上级', 'Select the parent first')}</span>;
   if (!enabled)
     return <span>{t('保存后按当前权限加载候选项', 'Save to load authorized options')}</span>;
-  const active = data?.key === body && fail !== body ? data : undefined;
-  const current = active?.index ? directoryPage(active.index, page) : active;
-  const labels = selected.flatMap((key) => active?.index?.names.get(key) ?? []);
+  const active = data?.key === body + pinned && fail !== body + pinned ? data : undefined;
+  const current = active;
+  const labels = selected.flatMap(
+    (key) => active?.resolved?.find((r) => r.value === key)?.label ?? [],
+  );
   return (
     <div data-testid="option-picker" className="space-y-2">
       <input
@@ -167,7 +181,7 @@ function Results({
           )}
         </div>
       )}
-      {fail === body ? (
+      {fail === body + pinned ? (
         <button
           type="button"
           className={button}
