@@ -68,5 +68,9 @@ public class DynamicQueryRequest {
     @com.fasterxml.jackson.annotation.JsonIgnore
     private KeysetContinuation keysetContinuation;
 
+    /** Internal read plan. Never supplied by an HTTP client. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private PhysicalWindow physicalWindow;
+
     public record KeysetContinuation(String field, String direction, Object value, String pid) { }
 }

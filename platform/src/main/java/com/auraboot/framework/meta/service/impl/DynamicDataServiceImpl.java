@@ -224,6 +224,12 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
         try (DynamicDataQueryScope __readScope = DynamicDataQueryScope.open()) {
             requireDomainAction(modelCode, "read");
             BusinessResourceDataScope.query(modelCode, request);
+            if (request.getPhysicalWindow() != null) {
+                var hidden = fieldPermissionService.getFieldPermissions(
+                        currentMemberIdForFieldPermissions(), modelCode).hiddenFields();
+                if (!Collections.disjoint(hidden, request.getPhysicalWindow().fields()))
+                    throw new org.springframework.security.access.AccessDeniedException("Field unavailable");
+            }
             return dynamicDataListingSupport().list(modelCode,request);
         }
     }

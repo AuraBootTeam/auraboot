@@ -132,7 +132,8 @@ final class DynamicDataListingSupport extends BaseMetaService {
         boolean useCursor = request.getCursor() != null;
 
         // 添加排序 (skipped in cursor mode — cursor pagination requires ORDER BY pid ASC)
-        if (!useCursor) {
+        var window = request.getPhysicalWindow();
+        if (!useCursor && window == null) {
             queryBuilder = applyStableListSort(queryBuilder, model, request.getSortFields());
         }
 
@@ -212,7 +213,7 @@ final class DynamicDataListingSupport extends BaseMetaService {
             // Force ORDER BY pid ASC for consistent public cursor traversal
             queryBuilder.addOrderBy("pid", "ASC");
             queryBuilder.setLimit(Math.min(request.getPageSize(), 1000));
-        } else {
+        } else if (window == null) {
             // Traditional offset pagination
             PaginationRequest pageRequest = new PaginationRequest(
                     request.getPageNum(),
@@ -233,42 +234,60 @@ final class DynamicDataListingSupport extends BaseMetaService {
         String sql = queryBuilder.getSql();
         Map<String, Object> paramMap = queryBuilder.getParameterMap();
 
-        // 执行查询
+        if (window != null) {
+            if (commandPermitInForce || useCursor || queryScopedRequiredReads
+                    || com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()
+                    || !com.auraboot.framework.application.tenant.MetaContext.exists()
+                    || com.auraboot.framework.application.tenant.MetaContext.getCurrentMemberId() == null)
+                return PaginationResult.of(List.of(), 0L, 1, 21);
+            var masked = new HashSet<String>();
+            var rules = dataPermissionEngine.getFieldMaskRules(tenantId, modelCode, userId);
+            if (rules != null) rules.forEach(rule -> masked.add(rule.getFieldCode()));
+            fieldMaskService.getEffectiveConfigs(modelCode, userId, "list")
+                    .forEach(config -> masked.add(config.getFieldCode()));
+            if (!window.supports(model, masked)) return PaginationResult.of(List.of(), 0L, 1, 21);
+            sql = window.wrap(sql, paramMap);
+        }
+
         List<Map<String, Object>> records = dynamicDataMapper.selectByQuery(sql, paramMap);
+        if (window != null && !window.accept(records)) return PaginationResult.of(List.of(), 0L, 1, 21);
 
         // Read-shape contract: json/jsonb fields leave as JSON strings, never PGobject.
         JsonbFieldHelper.normalizeJsonReadValues(model, records);
         if (!commandPermitInForce && !com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active())
             records = nativeReadFields.project(model, records);
 
-        // Build count query with same filters (including row-level data permission)
-        QueryBuilderService.QueryBuilder countBuilder = queryBuilderService.buildConditionQuery(
-                model, request.getConditions());
-        countBuilder.addCondition("tenant_id", QueryCondition.Operator.EQ.name(), tenantId);
-        MachineDataAccessGuards.constrain(modelCode, countBuilder);
+        Long total = (long) records.size();
+        if (window == null) {
+            // Build count query with same filters (including row-level data permission)
+            QueryBuilderService.QueryBuilder countBuilder = queryBuilderService.buildConditionQuery(
+                    model, request.getConditions());
+            countBuilder.addCondition("tenant_id", QueryCondition.Operator.EQ.name(), tenantId);
+            MachineDataAccessGuards.constrain(modelCode, countBuilder);
 
-        // Reuse the exact row-level filter from the data query so count cannot drift and
-        // the same request does not re-run permission lookup for the count builder.
-        if (scopedRowFilter != null && !scopedRowFilter.isBlank()) {
-            countBuilder.addRawCondition(scopedRowFilter);
+            // Reuse the exact row-level filter from the data query so count cannot drift and
+            // the same request does not re-run permission lookup for the count builder.
+            if (scopedRowFilter != null && !scopedRowFilter.isBlank()) {
+                countBuilder.addRawCondition(scopedRowFilter);
+            }
+
+            // Reuse the exact domain filter from the data query for count consistency and to
+            // avoid duplicate domain metadata lookup in one list request.
+            if (scopedDomainFilter != null && !scopedDomainFilter.isBlank()) {
+                countBuilder.addRawCondition(scopedDomainFilter);
+            }
+
+            // Apply the same keyword search to count query for consistency
+            if (request.getKeyword() != null && !request.getKeyword().isBlank()) {
+                queryBuilderService.buildKeywordSearch(countBuilder, request.getKeyword(), model);
+            }
+
+            // Rewrite to count SQL
+            String countSql = secureSqlRewriter.rewriteForCount(countBuilder.getSql());
+            Map<String, Object> countParamMap = countBuilder.getParameterMap();
+
+            total = dynamicDataMapper.countByQuery(countSql, countParamMap);
         }
-
-        // Reuse the exact domain filter from the data query for count consistency and to
-        // avoid duplicate domain metadata lookup in one list request.
-        if (scopedDomainFilter != null && !scopedDomainFilter.isBlank()) {
-            countBuilder.addRawCondition(scopedDomainFilter);
-        }
-
-        // Apply the same keyword search to count query for consistency
-        if (request.getKeyword() != null && !request.getKeyword().isBlank()) {
-            queryBuilderService.buildKeywordSearch(countBuilder, request.getKeyword(), model);
-        }
-
-        // Rewrite to count SQL
-        String countSql = secureSqlRewriter.rewriteForCount(countBuilder.getSql());
-        Map<String, Object> countParamMap = countBuilder.getParameterMap();
-
-        Long total = dynamicDataMapper.countByQuery(countSql, countParamMap);
 
         if (!commandPermitInForce) {
             // 应用列级字段脱敏 (policy-based) — fail-secure: masking failure = deny access

@@ -127,22 +127,7 @@ public class DatasetReader {
             var available = models.getModelFields(model).stream().map(f -> f.getCode()).toList();
             check(available.containsAll(fields), "MODEL_FIELD");
             var order = grain.stream().map(k -> SortField.builder().fieldName(k).build()).toList();
-            var where =
-                    conditions.stream()
-                            .map(
-                                    c ->
-                                            QueryCondition.builder()
-                                                    .fieldName(c.field())
-                                                    .operator(
-                                                            QueryCondition.Operator.fromCode(
-                                                                    c.op()))
-                                                    .values(
-                                                            c.expected() instanceof List<?> list
-                                                                    ? new ArrayList<>(list)
-                                                                    : null)
-                                                    .value(c.expected())
-                                                    .build())
-                            .toList();
+            var where = modelConditions(conditions);
             long count =
                     pages(
                             page ->
@@ -230,6 +215,22 @@ public class DatasetReader {
         return def;
     }
 
+    private static List<QueryCondition> modelConditions(List<DatasetValues.Predicate> conditions) {
+        return conditions.stream()
+                .map(
+                        c ->
+                                QueryCondition.builder()
+                                        .fieldName(c.field())
+                                        .operator(QueryCondition.Operator.fromCode(c.op()))
+                                        .values(
+                                                c.expected() instanceof List<?> list
+                                                        ? new ArrayList<>(list)
+                                                        : null)
+                                        .value(c.expected())
+                                        .build())
+                .toList();
+    }
+
     DatasetEngine.Options options(
             JsonNode ds,
             Map<String, Object> params,
@@ -239,7 +240,7 @@ public class DatasetReader {
             List<String> parents,
             int budget) {
         var source = ds.path("source");
-        if (!"namedQuery".equals(source.path("kind").asText())
+        if (!Set.of("model", "namedQuery").contains(source.path("kind").asText())
                 || budget < OptionPage.SIZE + 1
                 || names(ds.path("fields"), "id").size() > 128
                 || ds.path("grain").isEmpty()) return null;
@@ -281,6 +282,20 @@ public class DatasetReader {
                 return null;
             fields.add(name);
         }
+        var options =
+                new NamedQueryOptions(
+                        key,
+                        label,
+                        parent,
+                        clauses,
+                        required,
+                        search,
+                        cursor == null ? null : cursor.label(),
+                        cursor == null ? null : cursor.value(),
+                        cursor == null ? query.page() * OptionPage.SIZE : 0,
+                        OptionPage.SIZE + 1);
+        if ("model".equals(source.path("kind").asText()))
+            return modelOptions(ds, params, query, options, fields, referenced);
         String code = source.path("queryCode").asText();
         var definition = definition(code);
         for (var field : definition.definition().getFields()) {
@@ -297,20 +312,10 @@ public class DatasetReader {
         request.setExecuteQuery(true);
         request.setPage(1);
         request.setSize(OptionPage.SIZE + 1);
-        request.setReportOptions(
-                new NamedQueryOptions(
-                        key,
-                        label,
-                        parent,
-                        clauses,
-                        required,
-                        search,
-                        cursor == null ? null : cursor.label(),
-                        cursor == null ? null : cursor.value(),
-                        cursor == null ? query.page() * OptionPage.SIZE : 0,
-                        OptionPage.SIZE + 1));
+        request.setReportOptions(options);
         var page = named.executeQuery(code, request);
-        if (request.getReportOptions() == null) return null;
+        if (request.getReportOptions() == null)
+            return projectedOptions(ds, params, options, query, Set.of());
         var rows = page.getRecords();
         check(
                 rows != null && !rows.isEmpty() && rows.size() <= OptionPage.SIZE + 1,
@@ -327,6 +332,112 @@ public class DatasetReader {
                                 row.get("ab_label").toString(),
                                 Objects.toString(row.get("ab_parent"), null)));
         return choices.result();
+    }
+
+    private DatasetEngine.Options modelOptions(
+            JsonNode ds,
+            Map<String, Object> params,
+            DatasetEngine.Lookup query,
+            NamedQueryOptions options,
+            Set<String> fields,
+            Set<String> referenced) {
+        var source = ds.path("source");
+        String key = options.key(),
+                label = options.label(),
+                parent = options.parent(),
+                search = options.search();
+        var required = options.required();
+        String model = source.path("modelCode").asText();
+        if (!permissions.canAction(MetaContext.getCurrentMemberId(), model, "read"))
+            throw new AccessDeniedException("Model read denied");
+        var meta = models.findByCodeOrThrow(model);
+        if (meta.getSourceType() != null && !"physical".equalsIgnoreCase(meta.getSourceType()))
+            return null;
+        for (var field : models.getModelFields(model)) {
+            if (referenced.contains(field.getCode())
+                    && !Set.of("string", "text", "varchar")
+                            .contains(
+                                    Objects.toString(field.getDataType(), "")
+                                            .toLowerCase(Locale.ROOT))) return null;
+        }
+        var window = new PhysicalWindow(options, fields);
+        var result =
+                dynamic.list(
+                        model,
+                        DynamicQueryRequest.builder()
+                                .pageNum(1)
+                                .pageSize(21)
+                                .conditions(modelConditions(filters(ds, params)))
+                                .physicalWindow(window)
+                                .build());
+        if (!window.applied()) return projectedOptions(ds, params, options, query, window.masked());
+        var choices = new OptionPage(0, null, false);
+        for (var row : result.getRecords()) {
+            check(row.keySet().containsAll(fields), "FIELD_UNAVAILABLE");
+            for (String name : required) check(row.get(name) != null, "NULL_FIELD");
+            var value = Objects.toString(row.get(key), "").trim();
+            var title = Objects.toString(row.get(label), "").trim();
+            if (value.isEmpty()
+                    || title.isEmpty()
+                    || !(title + " " + value).toLowerCase(Locale.ROOT).contains(search))
+                return null;
+            choices.accept(
+                    new DatasetEngine.Choice(
+                            value,
+                            title,
+                            parent.isEmpty() ? null : Objects.toString(row.get(parent), null)));
+        }
+        return choices.result();
+    }
+
+    // An authorized projection can change equality and order. Never search raw masked
+    // columns. Bound source pages independently of the retained option window.
+    private DatasetEngine.Options projectedOptions(
+            JsonNode ds,
+            Map<String, Object> params,
+            NamedQueryOptions options,
+            DatasetEngine.Lookup query,
+            Set<String> masked) {
+        var input = (com.fasterxml.jackson.databind.node.ObjectNode) ds.deepCopy();
+        var filters = input.putArray("filters");
+        for (var filter : ds.path("filters"))
+            if (!masked.contains(filter.path("field").asText())) filters.add(filter);
+        var page =
+                new OptionPage(
+                        query.page(),
+                        query.after(),
+                        options.key().equals(options.label()) && options.parent().isEmpty());
+        var scanLimit = Math.min(ROW_CAP, 1000000 / Math.max(1, ds.path("fields").size()));
+        project(
+                input,
+                params,
+                null,
+                scanLimit,
+                row -> {
+                    for (var clause : options.filters()) {
+                        var value = row.get(clause.field());
+                        if (value == null
+                                || clause.values().contains(value.toString()) == clause.exclude())
+                            return;
+                    }
+                    var key = Objects.toString(row.get(options.key()), "").trim();
+                    var label = Objects.toString(row.get(options.label()), "").trim();
+                    if (key.isEmpty()
+                            || label.isEmpty()
+                            || key.length() > 512
+                            || label.length() > 512
+                            || !(label + " " + key)
+                                    .toLowerCase(Locale.ROOT)
+                                    .contains(options.search())) return;
+                    page.accept(
+                            new DatasetEngine.Choice(
+                                    key,
+                                    label,
+                                    options.parent().isEmpty()
+                                            ? null
+                                            : Objects.toString(row.get(options.parent()), null)));
+                });
+        return page.result();
     }
 
     static Map<String, Object> arguments(JsonNode source, Map<String, Object> params) {
