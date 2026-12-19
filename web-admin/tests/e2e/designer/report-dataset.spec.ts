@@ -7664,10 +7664,32 @@ for (const [domain, a, b, x, y, total, op] of industryCases)
   test(
     'TM01 ' + domain + ' install, copy, compile, seal, compare outputs and uninstall',
     async ({ page, request }) => {
-      const { code, market, open } = await industryData(page, request, [
-        [a, x],
-        [b, y],
-      ]);
+      const [dimension, metric] = {
+        finance: ['account', 'movement'],
+        sales: ['region', 'revenue'],
+        purchase: ['supplier', 'order_amount'],
+        inventory: ['warehouse', 'quantity'],
+        people: ['department', 'overtime'],
+        project: ['project', 'progress'],
+      }[domain];
+      const modelCode = await physicalSource(
+        request,
+        domain,
+        { [dimension]: 'string', [metric]: 'decimal' },
+        [
+          { [dimension]: a, [metric]: x },
+          { [dimension]: b, [metric]: y },
+        ],
+      );
+      const document = block(
+        { kind: 'model', modelCode },
+        modelCode + '_' + dimension,
+        modelCode + '_' + metric,
+      );
+      document.title = domain;
+      document.datasets[0].fields[0].label = dimension;
+      document.datasets[0].fields[1].label = metric;
+      const { code, market, open } = await publishIndustry(page, request, id(), document);
       await market.getByTestId('industry-' + domain).click();
       await expect(market).toContainText(a);
       await market.getByRole('button', { name: /安装到个人模板|Install for me/ }).click();
@@ -7704,7 +7726,9 @@ for (const [domain, a, b, x, y, total, op] of industryCases)
             { timeout: 30000 },
           )
           .toBe('SUCCEEDED');
-        const bytes = await (await request.get('/api/report-artifacts/' + job + '/content')).body();
+        const artifact = await request.get('/api/report-artifacts/' + job + '/content');
+        expect(artifact.status()).toBe(200);
+        const bytes = await artifact.body();
         const path = test.info().outputPath(domain + '.' + format);
         writeFileSync(path, bytes);
         if (format === 'pdf') {
@@ -7762,6 +7786,14 @@ async function industryData(page: Page, request: APIRequestContext, facts: [stri
       missing: 'reject',
     },
   ];
+  return publishIndustry(page, request, code, document);
+}
+async function publishIndustry(
+  page: Page,
+  request: APIRequestContext,
+  code: string,
+  document: ReturnType<typeof block>,
+) {
   await post(request, catalogApi, {
     code,
     expected: 0,
@@ -10402,4 +10434,91 @@ test('PG06 oversized receipt group keeps nested child totals across nine pages',
       expect(pdf.map(keys)).toEqual(pages);
     }
   }
+});
+
+test('AI03 map a merged header and compare real budgets in both editors', async ({
+  request,
+  page,
+}, testInfo) => {
+  const code = id(),
+    modelCode = await physicalSource(
+      request,
+      'Budget',
+      { period: 'string', area: 'string', actual: 'decimal', budget: 'decimal' },
+      [
+        { period: 'Jan', area: 'East', actual: 30, budget: 10 },
+        { period: 'Feb', area: 'East', actual: 40, budget: 50 },
+        { period: 'Jan', area: 'West', actual: 5, budget: 45 },
+      ],
+    );
+  const document = block({ kind: 'model', modelCode }, modelCode + '_area', modelCode + '_actual');
+  const ds = document.datasets[0];
+  ds.fields[0].label = '地区';
+  ds.fields[1].label = '销售金额';
+  ds.fields.push({ id: modelCode + '_period', label: '期间', type: 'string', nullable: false });
+  ds.grain.push(modelCode + '_period');
+  ds.fields.push({ id: modelCode + '_budget', label: '预算', type: 'decimal', nullable: false });
+  await post(request, catalogApi, {
+    code,
+    expected: 0,
+    action: 'PUBLISH',
+    recipe: { document, joins: [] },
+  });
+  await page.goto('/report-designer');
+  await command(page, /导入报表模板|Import report template/).click({ timeout: 30000 });
+  await page.getByLabel(/报表编码|Report code/).fill(id());
+  await command(page, /引用共享数据集|Use shared dataset/).click();
+  await page.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
+  await command(page, /行业模板市场|Industry templates/).click();
+  const guide = page.getByTestId('report-guide'),
+    prompt = guide.getByLabel(/分析需求|Analysis request/);
+  await prompt.fill('unknown');
+  const xlsx = await import('xlsx'),
+    book = xlsx.utils.book_new(),
+    sheet = xlsx.utils.aoa_to_sheet([
+      ['地区', '销售'],
+      [null, '金额', '日期'],
+      ['Fake', 999999],
+    ]);
+  sheet['!merges'] = ['A1:A2', 'B1:C1'].map((ref) => xlsx.utils.decode_range(ref));
+  xlsx.utils.book_append_sheet(book, sheet, 'data');
+  await guide.locator('input[type=file]').setInputFiles({
+    name: 'budget.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: xlsx.write(book, { type: 'buffer', bookType: 'xlsx', bookSST: true }),
+  });
+  await expect(prompt).toHaveValue(new RegExp(modelCode + '_area.*' + modelCode + '_actual'));
+  const compare = guide.getByTestId('alternatives').getByRole('button', { name: /对比|compare/ });
+  await compare.click();
+  await guide.getByRole('button', { name: /撤销建议|Undo suggestion/ }).click();
+  await compare.click();
+  for (const kind of ['block', 'cellGrid']) {
+    if (kind === 'cellGrid') await prompt.fill('按 地区 对比 销售金额 与 预算 表格');
+    await guide.getByRole('button', { name: /生成建议并试算|Suggest and run trial/ }).click();
+    await expect(guide.getByTestId('advice')).toContainText(kind);
+    const ask = guide.getByLabel(/问数|Ask/),
+      answer = guide.getByTestId('answer');
+    await ask.fill('最高');
+    await expect(answer).toContainText('East · 70');
+    const target = guide.getByLabel(/分析指标|Metric to inspect/);
+    await target.selectOption('comparison');
+    await expect(answer).toContainText('East · 60');
+    await target.selectOption('indicator');
+    await ask.fill('最大差异');
+    await expect(answer).toContainText('West · 5 − (45) · -40');
+    await guide.screenshot({ path: testInfo.outputPath('AI03-' + kind + '.png') });
+  }
+  await guide.getByRole('button', { name: /确认使用草稿|Use this draft/ }).click();
+  await command(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await command(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 15000 });
+  const saved = (
+    await (await request.get('/api/report-definitions/' + page.url().split('/').pop())).json()
+  ).data.dsl;
+  expect(saved.measures[1].field).toBe(modelCode + '_budget');
+  expect(JSON.stringify(saved)).not.toContain('999999');
+  await page.reload();
+  await sealBlock(page);
+  await expect(page.getByTestId('sealed-preview')).toContainText('105');
 });

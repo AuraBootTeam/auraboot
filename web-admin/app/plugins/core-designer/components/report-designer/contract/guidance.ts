@@ -1,3 +1,5 @@
+import Decimal from 'decimal.js';
+import { headerRows } from './headerRows';
 import { eligible, aggregateReport, type Industry, type Mapping } from './industry';
 import type { Inspection, Revision } from './catalog';
 import { openPackage } from './grid/xlsxPackage';
@@ -31,14 +33,7 @@ export async function sheetMapping(file: File, r: Inspection) {
     (n) => n.textContent ?? '',
   );
   const sheet = await read('xl/worksheets/sheet1.xml');
-  for (const row of Array.from(sheet.querySelectorAll('sheetData > row')).slice(0, 10)) {
-    if (row.querySelector('f')) continue;
-    const names = Array.from(row.querySelectorAll('c'), (c) => {
-      const value = c.querySelector('v')?.textContent ?? '';
-      return c.getAttribute('t') === 's'
-        ? (shared[Number(value)] ?? '')
-        : (c.querySelector('is')?.textContent ?? value);
-    });
+  for (const names of headerRows(sheet, shared)) {
     try {
       return matchFields(names, r);
     } catch {
@@ -48,16 +43,29 @@ export async function sheetMapping(file: File, r: Inspection) {
   throw Error('HEADERS');
 }
 export function propose(prompt: string, release: Revision, r: Inspection) {
-  const query =
-    prompt.trim().match(/^按\s*(.+?)\s*(汇总|平均|最大|最小|每笔均值)\s*(.+?)\s*(图表|表格)$/) ??
-    prompt.trim().match(/^by\s+(.+?)\s+(sum|avg|max|min|per row)\s+(.+?)\s+(chart|grid)$/i);
+  const comparison =
+    prompt.trim().match(/^按\s*(.+?)\s*对比\s*(.+?)\s+与\s+(.+?)\s*(图表|表格)$/) ??
+    prompt.trim().match(/^by\s+(.+?)\s+compare\s+(.+?)\s+and\s+(.+?)\s+(chart|grid)$/i);
+  const query = comparison
+    ? [prompt, comparison[1], 'sum', comparison[2], comparison[4]]
+    : (prompt.trim().match(/^按\s*(.+?)\s*(汇总|平均|最大|最小|每笔均值)\s*(.+?)\s*(图表|表格)$/) ??
+      prompt.trim().match(/^by\s+(.+?)\s+(sum|avg|max|min|per row)\s+(.+?)\s+(chart|grid)$/i));
   if (!query) throw Error('PROMPT');
   const [, group, action, value, layout] = query;
   const zh = prompt.trim().startsWith('按');
-  const m = matchFields([group, value], r);
-  const byId = (id: string) => r.fields.find((f) => f.id === id)!;
-  if (![byId(m.dimension).id, byId(m.dimension).label].map(clean).includes(clean(group)))
-    throw Error('GRAIN');
+  function resolve(name: string, fields: Inspection['fields']) {
+    const options = fields.filter((f) => [f.id, f.label].map(clean).includes(clean(name)));
+    if (options.length !== 1) throw Error('AMBIGUOUS');
+    return options[0].id;
+  }
+  const m = {
+    dimension: resolve(
+      group,
+      r.fields.filter((f) => r.grain.includes(f.id)),
+    ),
+    metric: resolve(value, eligible(r)),
+  };
+  const peer = comparison ? resolve(comparison[3], eligible(r)) : undefined;
   const actions: Record<string, Industry[5]> = {
     汇总: 'sum',
     平均: 'avg',
@@ -70,8 +78,8 @@ export function propose(prompt: string, release: Revision, r: Inspection) {
   };
   const op = actions[action.toLowerCase()];
   const grid = /表格|grid/i.test(layout);
-  const caption = action + ' ' + value;
-  const doc = aggregateReport(release, r, m, zh, grid, caption, op ?? 'sum');
+  const caption = comparison ? value + ' vs ' + comparison[3] : action + ' ' + value;
+  const doc = aggregateReport(release, r, m, zh, grid, caption, op ?? 'sum', peer);
   if (!op) {
     doc.measures[0].label = zh ? '合计' : 'Sum';
     doc.measures.push({
@@ -98,7 +106,13 @@ export function propose(prompt: string, release: Revision, r: Inspection) {
         if (cell.content.kind === 'measure' && cell.content.measure === 'indicator')
           cell.content.measure = 'perRecord';
   }
-  return { doc, m, operation: op ?? 'SUM / COUNT(*)', measure: op ? 'indicator' : 'perRecord' };
+  return {
+    doc,
+    m,
+    peer,
+    operation: op ?? 'SUM / COUNT(*)',
+    measure: op ? 'indicator' : 'perRecord',
+  };
 }
 export function explain(e: Evidence, key: string, question: string) {
   const data = e.groups.flatMap((g) => {
@@ -117,6 +131,25 @@ export function explain(e: Evidence, key: string, question: string) {
       : undefined;
   }
   if (!data.length || data.length !== e.groups.length) return;
+  if (['最大差异', 'gap'].includes(q) && key === 'indicator') {
+    const rows = data.map((d, i) => {
+      const other = e.groups[i].values.comparison;
+      if (typeof other !== 'number' || !Number.isFinite(other)) return;
+      const diff = new Decimal(d.value).minus(other);
+      return {
+        label: d.label + ' · ' + d.value + ' − (' + other + ')',
+        value: diff.toString(),
+        size: diff.abs(),
+      };
+    });
+    if (
+      rows.some((row) => !row) ||
+      new Set(e.groups.map((g) => JSON.stringify(g.key))).size !== rows.length
+    )
+      return;
+    const max = rows.reduce((v, row) => Decimal.max(v, row!.size), new Decimal(0));
+    return { rows: rows.filter((row) => row?.size.eq(max)).map((row) => row!) };
+  }
   if (['最高', '最低', 'max', 'min'].includes(q)) {
     const best = (q === '最高' || q === 'max' ? Math.max : Math.min)(...data.map((d) => d.value));
     return { rows: data.filter((d) => d.value === best) };
@@ -130,4 +163,25 @@ export function explain(e: Evidence, key: string, question: string) {
   const mad = median(data.map((d) => Math.abs(d.value - middle)));
   if (!mad || !Number.isFinite(mad)) return;
   return { rows: data.filter((d) => Math.abs(d.value - middle) > 3 * mad), middle, mad };
+}
+
+export function gridEvidence(e: Evidence, proposal: ReturnType<typeof propose>) {
+  const layout = proposal.doc.layout;
+  if (layout.kind !== 'cellGrid') return e;
+  const groups = new Map<string, Evidence['groups'][number]>();
+  for (const cell of layout.cells) {
+    if (cell.row !== layout.rows[1].id || cell.content.kind !== 'measure') continue;
+    const key = cell.content.measure;
+    if (key !== proposal.measure && key !== 'comparison') continue;
+    for (const item of e.instances ?? []) {
+      if (item.id !== cell.id || !item.row.length) continue;
+      const k = JSON.stringify(item.row);
+      const group: Evidence['groups'][number] = groups.get(k) ?? { key: item.row, values: {} };
+      if (key in group.values) throw Error('DUPLICATE_GROUP');
+      group.values[key] =
+        item.value === null || !String(item.value).trim() ? null : Number(item.value);
+      groups.set(k, group);
+    }
+  }
+  return { ...e, groups: [...groups.values()] };
 }

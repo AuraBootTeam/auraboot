@@ -1,4 +1,4 @@
-import { explain, propose, matchFields } from './guidance';
+import { gridEvidence, explain, propose, matchFields } from './guidance';
 import { industries, template } from './industry';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020';
@@ -241,4 +241,47 @@ it('only recommends compatible non-null detail grain keys', () => {
       document: { ...recipe.document, datasets: [master, { ...detail, grain: ['line'] }] },
     }),
   ).toHaveLength(0);
+});
+
+describe('paired comparison', () => {
+  const r = {
+    ...output,
+    fields: [...output.fields, { ...output.fields[1], id: 'budget', label: 'Budget' }],
+  };
+  it('validates both layouts and rejects invalid pairings', () => {
+    for (const prompt of [
+      'by code compare sales and budget chart',
+      '按 code 对比 sales 与 budget 表格',
+    ]) {
+      const { doc } = propose(prompt, release, r);
+      expect(validate(doc), JSON.stringify(validate.errors)).toBe(true);
+      expect(doc.measures.map((m) => m.id)).toEqual(['indicator', 'comparison', 'entries']);
+    }
+    for (const bad of ['sales', 'code', 'missing'])
+      expect(() => propose('by code compare sales and ' + bad + ' chart', release, r)).toThrow();
+  });
+  it('aligns shuffled instances by key, preserves decimal ties and rejects partial evidence', () => {
+    const p = propose('by code compare sales and budget grid', release, r);
+    const l = p.doc.layout;
+    if (l.kind !== 'cellGrid') throw Error();
+    const [a, b] = l.cells.filter((c) => c.row === l.rows[1].id && c.content.kind === 'measure');
+    const e = {
+      digest: 'abc',
+      totals: {},
+      sources: [{ id: 'main', rows: 2 }],
+      groups: [],
+      instances: [
+        { id: a.id, row: ['A'], value: '0.3' },
+        { id: a.id, row: ['B'], value: '0.1' },
+        { id: b.id, row: ['B'], value: '0.2' },
+        { id: b.id, row: ['A'], value: '0.2' },
+      ],
+    };
+    const gap = () => explain(gridEvidence(e, p), 'indicator', 'gap');
+    expect(gap()?.rows.map((row) => row.value)).toEqual(['0.1', '-0.1']);
+    e.instances.pop();
+    expect(gap()).toBeUndefined();
+    e.instances.push(e.instances[0]);
+    expect(gap).toThrow('DUPLICATE_GROUP');
+  });
 });

@@ -1,6 +1,6 @@
 import { shared, type Revision, type Inspection } from './catalog';
 import { blank, write } from './grid/commands';
-import { newBlockReport, makeBlock } from './blockCommands';
+import { newBlockReport, makeBlock, series } from './blockCommands';
 import type { ReportDocument, Measure } from './report';
 
 export const industries = [
@@ -44,6 +44,7 @@ export function aggregateReport(
   grid: boolean,
   title: string,
   op: Industry[5],
+  peer?: string,
 ): ReportDocument {
   const dim = r.fields.find((f) => f.id === m.dimension && r.grain.includes(f.id));
   const metric = eligible(r).find((f) => f.id === m.metric);
@@ -68,24 +69,36 @@ export function aggregateReport(
     dataset: ds.id,
     format: { kind: 'number', scale: 0 },
   };
+  const comparison = eligible(r).find((f) => f.id === peer);
+  if (peer !== undefined && (!comparison || peer === metric.id)) throw Error('TEMPLATE_BINDING');
+  const measures: Measure[] = comparison
+    ? [
+        { ...measure, label: metric.label },
+        { ...measure, id: 'comparison', field: comparison.id, label: comparison.label },
+        count,
+      ]
+    : [measure, count];
   if (!grid) {
     const block = newBlockReport(doc);
-    block.measures = [measure, count];
+    block.measures = measures;
     const chart = makeBlock(block, 'chart');
-    if (chart.kind === 'chart') chart.category = dim.id;
+    if (chart.kind === 'chart') {
+      chart.category = dim.id;
+      if (comparison) chart.series.push(series('comparison', 1));
+    }
     const groups = makeBlock(block, 'groupedTable');
     if (groups.kind === 'groupedTable') groups.groups = [{ field: dim.id, subtotal: true }];
     block.layout.blocks = [block.layout.blocks[0], makeBlock(block, 'cards'), chart, groups];
     return block;
   }
-  doc.measures = [measure, count];
+  doc.measures = measures;
   const g = doc.layout;
   g.rows = g.rows.slice(0, 3);
-  g.columns = g.columns.slice(0, 3);
-  g.columns.forEach((c) => (c.widthMm = 65));
+  g.columns = g.columns.slice(0, measures.length + 1);
+  g.columns.forEach((c) => (c.widthMm = Math.floor(195 / g.columns.length)));
   g.repeatHeaderRows = 1;
   g.freeze = { rows: 1, columns: 1 };
-  [dim.label, title, count.label].forEach((text, c) => {
+  [dim.label, ...measures.map((m) => m.label)].forEach((text, c) => {
     write(g, { r: 0, c }, { kind: 'text', text }).style = 'header';
   });
   write(g, { r: 1, c: 0 }, { kind: 'dimension', field: dim.id, expand: 'down', order: 'source' });

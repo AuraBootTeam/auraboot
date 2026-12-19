@@ -3312,13 +3312,26 @@ for (const block of [false, true]) {
 test('WS04 keyboard pages past one hundred cells and filters the outline in narrow focus mode', async ({
   page,
   context,
+  browserName,
 }) => {
   await modelGrid(page, 'grid' + randomUUID().replaceAll('-', '').slice(0, 12));
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const matrix = Array.from({ length: 11 }, (_, r) =>
     Array.from({ length: 10 }, (_, c) => '明细' + (10 * r + c + 1)).join('\t'),
   ).join('\n');
-  await page.evaluate((text) => navigator.clipboard.writeText(text), matrix);
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.evaluate((text) => navigator.clipboard.writeText(text), matrix);
+  } else {
+    // Firefox and WebKit do not expose Chromium's clipboard permissions.
+    const source = await context.newPage();
+    await source.setContent('<textarea></textarea>');
+    const text = source.locator('textarea');
+    await text.fill(matrix);
+    await text.selectText();
+    await text.press('ControlOrMeta+c');
+    await source.close();
+    await page.bringToFront();
+  }
   const bar = page.getByTestId('report-workbench');
   const press = (key: string) => page.keyboard.press(key);
   await slot(page, 'A1').click();
