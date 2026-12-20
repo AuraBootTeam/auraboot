@@ -106,7 +106,7 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 ## Quick Start
 
-> **Mainland China · Linux AMD64** — [中文安装指南](https://auraboot.com/docs/zh-CN/getting-started/installation) · [English guide](https://auraboot.com/docs/getting-started/installation). For the eight-project sample, use the [RC1 setup instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). The small setup archive pulls digest-pinned images anonymously from Guangzhou TCR. For the separate [Compose-only path](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build), set `REGISTRY=ccr.ccs.tencentyun.com/aurabootteam` and `TAG=v1.1.0-rc.1`. The source build still needs external dependencies.
+> **Mainland China · Linux AMD64** — [中文安装指南](https://auraboot.com/docs/zh-CN/getting-started/installation) · [English guide](https://auraboot.com/docs/getting-started/installation). For the eight-project sample, use the [RC1 setup instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). The small setup archive pulls digest-pinned images anonymously from Guangzhou TCR. For the separate [Compose-only path](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build), set `REGISTRY=ccr.ccs.tencentyun.com/aurabootteam` and `TAG=v1.1.0-rc.1`. The [Gitee mirror](https://gitee.com/auraboot/auraboot) carries the RC1 Git tag. Source builds still need external dependencies.
 
 ### Reviewing 1.1 locally
 
