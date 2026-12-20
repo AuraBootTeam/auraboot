@@ -106,7 +106,7 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 ## Quick Start
 
-> **Mainland-China users:** Gitee and Tencent TCR distribution are deferred; no working mainland mirror is promised. The source-build path below requires access to GitHub, container registries, Gradle and Maven dependencies. Check that connectivity first. For pull-only deployment, use a release tag whose images and first-boot procedure have been verified; see [DEPLOY.md](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
+> **Mainland China:** For Linux AMD64 RC1, use the public [Guangzhou TCR mirror](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build) with `REGISTRY=ccr.ccs.tencentyun.com/aurabootteam` and `TAG=v1.1.0-rc.1`. It hosts the three container images only. Setup files still require GitHub. The source build also needs external registries, Gradle and Maven dependencies. Gitee remains unverified.
 
 ### Reviewing 1.1 locally
 

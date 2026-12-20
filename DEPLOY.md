@@ -97,6 +97,8 @@ with open('.env', 'x') as f:
         print(name, secrets.token_hex(32), sep='=', file=f)
 PYTHON
 python3 scripts/prepare-quickstart-env.py --file .env
+# For the Guangzhou RC1 mirror, uncomment this line before running the block.
+# echo 'REGISTRY=ccr.ccs.tencentyun.com/aurabootteam' >> .env
 docker compose -f docker-compose.pull.yml pull
 docker compose -f docker-compose.pull.yml up -d --wait
 ```
@@ -119,12 +121,18 @@ Sign in at the selected local port as `admin@auraboot.com` using the generated
 | `ghcr.io/aurabootteam/auraboot-frontend` | Frontend (BFF + SSR) |
 | `ghcr.io/aurabootteam/auraboot-postgres` | PostgreSQL 16 (pgvector) + schema seeded on first boot |
 
-**Mainland China:** Gitee and Tencent TCR mirrors are deferred. There is no verified
-mainland registry endpoint to substitute here. This configuration defaults to GHCR;
-check access and the availability of all three images for your chosen release tag
-before starting. On 2026-12-20 both `v1.1.0-rc.1` and `1.1.0-rc.1` resolved
-anonymously for Linux AMD64 on all three repositories. The `latest` tags
-were unchanged. No ARM64 build is included in this release.
+**Mainland China:** Before the first Compose pull, select the public Guangzhou
+TCR mirror by adding this line to the new `.env` generated above.
+
+```dotenv
+REGISTRY=ccr.ccs.tencentyun.com/aurabootteam
+```
+
+Keep `TAG=v1.1.0-rc.1`. Both this tag and `1.1.0-rc.1` match the GHCR
+Linux AMD64 manifests for all three images. No registry login is required.
+There is no TCR `latest` tag or ARM64 build for this batch. The shared
+registry may throttle transfers. The four setup files still come from GitHub.
+Gitee remains unverified.
 
 Redis / MinIO / monitoring are advanced add-ons — for those, use the source
 `docker-compose.yml` profiles (`--profile cache` / `storage` / `monitoring`). Redis is
