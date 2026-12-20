@@ -1,10 +1,30 @@
 ---
 type: product-doc
 status: active
-updated: 2026-12-15
+updated: 2026-12-20
 ---
 
 # AuraBoot — Deployment Guide
+
+## RC1 project demo from Guangzhou TCR
+
+Use `auraboot-rc1-linux-amd64-setup.tar.gz` (32 KB) from the [installation guide](https://auraboot.com/docs/getting-started/installation/) once the RC1 setup attachment is available. If it is absent, use the pull-only route below. It contains scripts and sample data. It pulls three images from the public Guangzhou TCR registry by digest. Use a fresh Linux AMD64 host with local Docker Engine, Compose v2 supporting `--wait`, Bash, Python 3.8+, curl, tar, flock and GNU coreutils. Reserve port 3000 and free address space in `10.254.0.0/16`. No registry account, source build or model key is required.
+
+Run this in the download directory. Stop if verification fails.
+
+```bash
+file=auraboot-rc1-linux-amd64-setup.tar.gz
+echo "587cf47ad8fce834fca6444b7787334c53f99a469a7d658f9df07d9896ba7b52  $file" | sha256sum -c - &&
+  mkdir -m 700 auraboot-demo &&
+  tar -xzf "$file" -C auraboot-demo &&
+  cd auraboot-demo/kit &&
+  bash install.sh install 3000 &&
+  bash install.sh verify
+```
+
+Open http://127.0.0.1:3000 on the host. Find the generated admin email and password in the private `settings.env` file. Expect eight projects, 24 tasks and 32 milestones. Keep this directory private. Run `bash install.sh stop` and `bash install.sh start` here to resume without reinitializing. This is a local evaluation. Downloads require network access and the shared registry may throttle transfers.
+
+The archive does not include Docker, image layers or a configured agent. The three images come from `ccr.ccs.tencentyun.com/aurabootteam`. If setup stops after creating `settings.env`, keep that file and review the failure before retrying. Never reuse a partially seeded database as a fresh trial.
 
 ## Quick Start (Docker)
 

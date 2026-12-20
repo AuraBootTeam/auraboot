@@ -106,7 +106,7 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 ## Quick Start
 
-> **Mainland China:** For Linux AMD64 RC1, use the public [Guangzhou TCR mirror](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build) with `REGISTRY=ccr.ccs.tencentyun.com/aurabootteam` and `TAG=v1.1.0-rc.1`. It hosts the three container images only. Setup files still require GitHub. The source build also needs external registries, Gradle and Maven dependencies. Gitee remains unverified.
+> **Mainland China · Linux AMD64** — For the eight-project sample, use the [RC1 setup instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). The small setup archive pulls digest-pinned images anonymously from Guangzhou TCR. For the separate [Compose-only path](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build), set `REGISTRY=ccr.ccs.tencentyun.com/aurabootteam` and `TAG=v1.1.0-rc.1`. The source build still needs external dependencies.
 
 ### Reviewing 1.1 locally
 
