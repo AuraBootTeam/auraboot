@@ -152,8 +152,25 @@ REGISTRY=ccr.ccs.tencentyun.com/aurabootteam
 Keep `TAG=v1.1.0-rc.1`. Both this tag and `1.1.0-rc.1` match the GHCR
 Linux AMD64 manifests for all three images. No registry login is required.
 There is no TCR `latest` tag or ARM64 build for this batch. The shared
-registry may throttle transfers. The four setup files still come from GitHub.
-Gitee remains unverified.
+registry may throttle transfers. The curl loop above uses GitHub. For the
+same four files from [Gitee](https://gitee.com/auraboot/auraboot), replace
+the download loop with this block in a new directory. Continue with the
+Python environment setup above. Keep the Gitee checkout separate from the
+Compose working directory.
+
+```bash
+set -eu
+umask 077
+git clone --depth 1 --branch v1.1.0-rc.1 https://gitee.com/auraboot/auraboot.git rc1-source
+test "$(git -C rc1-source rev-parse HEAD)" = "8fea2fdf57757db9a6abaa49292fe64adcb9b9ab"
+mkdir -p scripts/application
+for f in docker-compose.pull.yml scripts/quickstart.sh scripts/prepare-quickstart-env.py scripts/application/core-admin-session.py; do
+  cp "rc1-source/$f" "$f"
+done
+```
+
+This clones the RC1 source tree without compiling it. The mirror covers Git
+refs. Use GitHub for release assets or the website for the demo archive.
 
 Redis / MinIO / monitoring are advanced add-ons — for those, use the source
 `docker-compose.yml` profiles (`--profile cache` / `storage` / `monitoring`). Redis is
