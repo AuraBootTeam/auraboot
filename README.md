@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-Source_available_1.1-blue.svg" alt="License"></a>
+  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-Community_3.0-blue.svg" alt="Community License 3.0 (source available)"></a>
   <a href="#"><img src="https://img.shields.io/badge/Java-21-orange.svg" alt="Java 21"></a>
   <a href="#"><img src="https://img.shields.io/badge/Spring_Boot-4.1-green.svg" alt="Spring Boot 4.1"></a>
   <a href="#"><img src="https://img.shields.io/badge/React-19-blue.svg" alt="React 19"></a>
@@ -109,6 +109,8 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 > **Mainland-China users:** Gitee and Tencent TCR distribution are deferred; no working mainland mirror is promised. The source-build path below requires access to GitHub, container registries, Gradle and Maven dependencies. Check that connectivity first. For pull-only deployment, use a release tag whose images and first-boot procedure have been verified; see [DEPLOY.md](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
 
 ### Reviewing 1.1 locally
+
+To try the project, choose `auraboot-1.1.0-rc.1-source.tar.gz` and `source.sha256` from the [RC1 release](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.1.0-rc.1) or use the pinned Git checkout below. The automatic GitHub source archives omit the Git metadata required for this path. The project runs without a model key. The Linux `platform-artifacts.tar` download is for Core evaluation only. Neither route includes a configured delivery agent. Some original attachments retain 1.0 labels. See the RC1 release notes for the applicable Community License 3.0 scope.
 
 **v1.1.0-rc.1 is a public prerelease.** Check the SHA-256 supplied with the
 source archive before extracting it. From its root, start at the Python command

@@ -54,9 +54,16 @@ test('quickstart CI creates a private fresh key before compose and never overwri
 // The entrypoint's temporary bootstrap server accepts Unix sockets before the
 // production TCP server starts. A socket probe must not release the backend.
 test('public PostgreSQL readiness waits for the real TCP server', () => {
-  for (const name of ['docker-compose.yml', 'docker-compose.pull.yml']) {
-    const probe = YAML.parse(read(name)).services.postgres.healthcheck.test;
-    assert.equal(probe[0], 'CMD-SHELL');
-    assert.match(probe[1], /pg_isready -h 127\.0\.0\.1 -p 5432 /);
-  }
+  const source = YAML.parse(read('docker-compose.yml')).services.postgres;
+  const target = '/usr/local/bin/auraboot-postgres-health.sh';
+  assert.deepEqual(source.healthcheck.test, ['CMD', 'bash', target]);
+  assert.ok(source.volumes.includes(`./scripts/docker/postgres-health.sh:${target}:ro`));
+  const script = read('scripts/docker/postgres-health.sh');
+  assert.match(script, /if ! pg_isready --host=127\.0\.0\.1 --port=5432 /);
+  assert.match(script, /psql -X --host=127\.0\.0\.1 --port=5432 /);
+  assert.ok(script.includes("to_regclass('public.ab_meta_model') IS NOT NULL AND to_regclass('public.ab_command_definition') IS NOT NULL"));
+
+  const probe = YAML.parse(read('docker-compose.pull.yml')).services.postgres.healthcheck.test;
+  assert.equal(probe[0], 'CMD-SHELL');
+  assert.match(probe[1], /pg_isready -h 127\.0\.0\.1 -p 5432 /);
 });

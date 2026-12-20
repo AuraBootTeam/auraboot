@@ -99,7 +99,7 @@ initialized=""
 for i in $(seq 1 60); do
   probe="$(curl_ "${BACKEND_URL}/api/bootstrap/status" 2>/dev/null || true)"
   if [[ -n "${probe}" ]] && echo "${probe}" | grep -q '"initialized"'; then
-    initialized="$(echo "${probe}" | json "print(d.get('data',{}).get('initialized'))")"
+    initialized="$(echo "${probe}" | json "v=d.get('data',{}).get('initialized');print(v if type(v) is bool else 'unknown')")"
     break
   fi
   if [[ $i -eq 60 ]]; then
@@ -110,6 +110,12 @@ for i in $(seq 1 60); do
   sleep 5
 done
 say "${GREEN}✓${NC} AuraBoot is answering"
+
+# Demo setup imports with OVERWRITE. Stop before login or import on a repeat run.
+if [[ "${AURA_DEMO_REQUIRE_EMPTY:-0}" == 1 && "$initialized" != "False" ]]; then
+  echo 'Project demo requires a new, uninitialized instance. Sign in to the existing instance or use a separate empty environment.' >&2
+  exit 2
+fi
 
 # ── 2. create the admin user (idempotent) ─────────────────────────────────────
 if [[ "${initialized}" == "True" ]]; then
