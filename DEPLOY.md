@@ -8,12 +8,13 @@ updated: 2026-12-20
 
 ## RC1 project demo from Guangzhou TCR
 
-Use `auraboot-rc1-linux-amd64-setup.tar.gz` (32 KB) from the [installation guide](https://auraboot.com/docs/getting-started/installation/) once the RC1 setup attachment is available. If it is absent, use the pull-only route below. It contains scripts and sample data. It pulls three images from the public Guangzhou TCR registry by digest. Use a fresh Linux AMD64 host with local Docker Engine, Compose v2 supporting `--wait`, Bash, Python 3.8+, curl, tar, flock and GNU coreutils. Reserve port 3000 and free address space in `10.254.0.0/16`. No registry account, source build or model key is required.
+The [English](https://auraboot.com/docs/getting-started/installation) and [Chinese](https://auraboot.com/docs/zh-CN/getting-started/installation) guides provide the 32 KB setup archive with scripts and sample data. The installer pulls three images by digest from the public Guangzhou TCR registry. Use a fresh Linux AMD64 host with local Docker Engine, Compose v2 supporting `--wait`, Bash, Python 3.8+, curl, tar, flock and GNU coreutils. Reserve port 3000 and free address space in `10.254.0.0/16`. No registry account, source build or model key is required.
 
-Run this in the download directory. Stop if verification fails.
+Run this in a new directory with access to auraboot.com and TCR. Stop if verification fails.
 
 ```bash
 file=auraboot-rc1-linux-amd64-setup.tar.gz
+curl -qfsS --max-filesize 32361 "https://auraboot.com/downloads/rc1/$file" -o "$file" &&
 echo "587cf47ad8fce834fca6444b7787334c53f99a469a7d658f9df07d9896ba7b52  $file" | sha256sum -c - &&
   mkdir -m 700 auraboot-demo &&
   tar -xzf "$file" -C auraboot-demo &&

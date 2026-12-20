@@ -106,7 +106,7 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 ## Quick Start
 
-> **Mainland China · Linux AMD64** — For the eight-project sample, use the [RC1 setup instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). The small setup archive pulls digest-pinned images anonymously from Guangzhou TCR. For the separate [Compose-only path](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build), set `REGISTRY=ccr.ccs.tencentyun.com/aurabootteam` and `TAG=v1.1.0-rc.1`. The source build still needs external dependencies.
+> **Mainland China · Linux AMD64** — [中文安装指南](https://auraboot.com/docs/zh-CN/getting-started/installation) · [English guide](https://auraboot.com/docs/getting-started/installation). For the eight-project sample, use the [RC1 setup instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). The small setup archive pulls digest-pinned images anonymously from Guangzhou TCR. For the separate [Compose-only path](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build), set `REGISTRY=ccr.ccs.tencentyun.com/aurabootteam` and `TAG=v1.1.0-rc.1`. The source build still needs external dependencies.
 
 ### Reviewing 1.1 locally
 
@@ -178,7 +178,7 @@ POSTGRES_PORT=15432 docker compose --profile full up --build -d
 On **Linux AMD64**, the three RC1 images are available from GHCR with tag
 `v1.1.0-rc.1` (also `1.1.0-rc.1`). Use the [pinned Compose file and setup helpers](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build)
 for a new local evaluation. The project example above includes additional sample data.
-The RC1 images require an explicit version tag. ARM64 and mainland mirrors remain unverified.
+The RC1 images require an explicit version tag. For Guangzhou TCR, follow the [Linux AMD64 instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). ARM64 remains unverified.
 
 ### Manual Setup
 
