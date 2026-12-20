@@ -18,7 +18,7 @@ url = urlparse(sys.argv[1])
 if url.scheme != 'http' or url.hostname not in ('localhost', '127.0.0.1') or url.username or url.password:
     raise SystemExit('Project delivery demo setup only supports your own local HTTP instance.')
 PY
-bash "$SCRIPT_DIR/quickstart.sh" --project-delivery
+AURA_DEMO_REQUIRE_EMPTY=1 bash "$SCRIPT_DIR/quickstart.sh" --project-delivery
 export DELIVERY_BACKEND_URL="$BACKEND_URL"
 export DELIVERY_EVIDENCE_ROOT="${DELIVERY_EVIDENCE_ROOT:-$(mktemp -d "${TMPDIR:-/tmp}/auraboot-project-delivery.XXXXXX")}"
 python3 "$PROJECT_ROOT/plugins/project-management/scripts/seed-delivery.py"

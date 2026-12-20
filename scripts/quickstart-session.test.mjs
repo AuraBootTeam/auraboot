@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // Hermetic shell/API contract only. This fixture does not prove product installation.
-async function runQuickstart(spaces, args = [], envOverrides = {}) {
+async function runQuickstart(spaces, args = [], envOverrides = {}, initialized = true) {
   const calls = [];
   const server = http.createServer(async (req, res) => {
     let input = '';
@@ -13,7 +13,8 @@ async function runQuickstart(spaces, args = [], envOverrides = {}) {
     const body = input ? JSON.parse(input) : null;
     calls.push({ path: req.url, authorization: req.headers.authorization, body });
     let result;
-    if (req.url === '/api/bootstrap/status') result = { code: '0', data: { initialized: true } };
+    if (req.url === '/api/bootstrap/status') result = { code: '0', data: { initialized } };
+    else if (req.url === '/api/bootstrap/setup') result = { code: '0', data: { success: true } };
     else if (req.url === '/api/auth/login') result = { code: '0', data: { jwt: 'fixture-onboarding-token' } };
     else if (req.url === '/api/tenant-selection/my-spaces') result = { code: '0', data: spaces };
     else if (req.url === '/api/tenant-selection/process') {
@@ -85,4 +86,20 @@ test('quickstart never invents a web app URL when only an API endpoint is known'
   assert.ok(result.output.includes('API endpoint: '+result.baseURL));
   assert.ok(!result.output.includes('Web app: '));
   assert.ok(result.output.includes('Open your configured web app URL'));
+});
+
+test('demo refuses existing or indeterminate state before any writes', async () => {
+  for (const initialized of [true, null, 'False', 'false']) {
+    const result = await runQuickstart([business], ['--project-delivery'], { AURA_DEMO_REQUIRE_EMPTY: '1' }, initialized);
+    assert.equal(result.code, 2, result.output);
+    assert.deepEqual(result.calls.map(call => call.path), ['/api/bootstrap/status']);
+    assert.match(result.output, /uninitialized instance/);
+  }
+});
+
+test('demo initializes an empty instance before importing the project', async () => {
+  const result = await runQuickstart([business], ['--project-delivery'], { AURA_DEMO_REQUIRE_EMPTY: '1' }, false);
+  assert.equal(result.code, 0, result.output);
+  assert.equal(result.calls[1].path, '/api/bootstrap/setup');
+  assert.ok(result.calls.some(call => call.body?.path?.endsWith('/project-management')));
 });

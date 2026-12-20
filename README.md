@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-Source_available_1.1-blue.svg" alt="License"></a>
+  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-Community_3.0-blue.svg" alt="Community License 3.0 (source available)"></a>
   <a href="#"><img src="https://img.shields.io/badge/Java-21-orange.svg" alt="Java 21"></a>
   <a href="#"><img src="https://img.shields.io/badge/Spring_Boot-4.1-green.svg" alt="Spring Boot 4.1"></a>
   <a href="#"><img src="https://img.shields.io/badge/React-19-blue.svg" alt="React 19"></a>
@@ -106,9 +106,11 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 ## Quick Start
 
-> **Mainland-China users:** Gitee and Tencent TCR distribution are deferred; no working mainland mirror is promised. The source-build path below requires access to GitHub, container registries, Gradle and Maven dependencies. Check that connectivity first. For pull-only deployment, use a release tag whose images and first-boot procedure have been verified; see [DEPLOY.md](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
+> **Mainland China · Linux AMD64** — [中文安装指南](https://auraboot.com/docs/zh-CN/getting-started/installation) · [English guide](https://auraboot.com/docs/getting-started/installation). For the eight-project sample, use the [RC1 setup instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). The small setup archive pulls digest-pinned images anonymously from Guangzhou TCR. For the separate [Compose-only path](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build), set `REGISTRY=ccr.ccs.tencentyun.com/aurabootteam` and `TAG=v1.1.0-rc.1`. The source build still needs external dependencies.
 
 ### Reviewing 1.1 locally
+
+To try the project, choose `auraboot-1.1.0-rc.1-source.tar.gz` and `source.sha256` from the [RC1 release](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.1.0-rc.1) or use the pinned Git checkout below. The automatic GitHub source archives omit the Git metadata required for this path. The project runs without a model key. The Linux `platform-artifacts.tar` download is for Core evaluation only. Neither route includes a configured delivery agent. Some original attachments retain 1.0 labels. See the RC1 release notes for the applicable Community License 3.0 scope.
 
 **v1.1.0-rc.1 is a public prerelease.** Check the SHA-256 supplied with the
 source archive before extracting it. From its root, start at the Python command
@@ -173,7 +175,10 @@ POSTGRES_PORT=15432 docker compose --profile full up --build -d
 
 #### Registry deployment prerequisites
 
-To **run** AuraBoot without building from source, the pull-only configuration uses `docker-compose.pull.yml` + `scripts/quickstart.sh`. Use it with a verified published release tag; local candidate checks do not establish registry publication or a complete fresh installation. Gitee/TCR mirrors remain deferred. See [DEPLOY.md → Pull-only deployment](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
+On **Linux AMD64**, the three RC1 images are available from GHCR with tag
+`v1.1.0-rc.1` (also `1.1.0-rc.1`). Use the [pinned Compose file and setup helpers](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build)
+for a new local evaluation. The project example above includes additional sample data.
+The RC1 images require an explicit version tag. For Guangzhou TCR, follow the [Linux AMD64 instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). ARM64 remains unverified.
 
 ### Manual Setup
 

@@ -51,7 +51,7 @@ jobs:
           head="${{ github.event.pull_request.head.sha }}"
 
           if git diff --name-only "$base" "$head" \
-            | grep -E '^(platform/|contracts/internal-web-admin/|scripts/internal-api/|scripts/ci/gradle-repositories\.init\.gradle|docker-compose(\..*)?\.yml|platform/Dockerfile|web-admin/Dockerfile|web-admin/app/server/|web-admin/package\.json|pnpm-lock\.yaml|platform/build\.gradle|platform/gradle/wrapper/|plugins/|scripts/quickstart\.sh|scripts/prepare-quickstart-env(\.test)?\.py|\.env\.example|scripts/docker/|scripts/docker-bootstrap\.sh|scripts/dev/plugin-import-profiles\.json|scripts/dev/verify-quickstart\.sh|\.github/workflows/quickstart\.yml)' >/dev/null; then
+            | grep -E '^(platform/|contracts/internal-web-admin/|scripts/internal-api/|scripts/ci/gradle-repositories\.init\.gradle|docker-compose(\..*)?\.yml|platform/Dockerfile|web-admin/Dockerfile|web-admin/app/server/|web-admin/package\.json|pnpm-lock\.yaml|platform/build\.gradle|platform/gradle/wrapper/|plugins/|scripts/quickstart\.sh|scripts/project-delivery-demo\.sh|scripts/prepare-quickstart-env(\.test)?\.py|\.env\.example|scripts/docker/|scripts/docker-bootstrap\.sh|scripts/dev/plugin-import-profiles\.json|scripts/dev/verify-quickstart\.sh|\.github/workflows/quickstart\.yml)' >/dev/null; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -151,9 +151,15 @@ jobs:
         env:
           DELIVERY_EVIDENCE_ROOT: ${{ runner.temp }}/project-delivery-example
         run: |
-          # Preserve the foundation quickstart check above. This additional entry
-          # imports the separate public example and creates fictional records.
-          # No Enterprise module or private fixture database is required.
+          # The demo must refuse an initialized database before seeding records.
+          rc=0
+          bash scripts/project-delivery-demo.sh >"$RUNNER_TEMP/demo-repeat.log" 2>&1 || rc=$?
+          test "$rc" -eq 2
+          grep -Fq 'Project demo requires a new, uninitialized instance' "$RUNNER_TEMP/demo-repeat.log"
+
+          # Reset only this disposable CI stack. Reuse the images built above.
+          docker compose --profile full down -v
+          docker compose --profile full up --no-build -d --wait --wait-timeout 300
           bash scripts/project-delivery-demo.sh
           test -s "$DELIVERY_EVIDENCE_ROOT/fixture.json"
           test -s "$DELIVERY_EVIDENCE_ROOT/seed-receipts.json"
