@@ -175,7 +175,10 @@ POSTGRES_PORT=15432 docker compose --profile full up --build -d
 
 #### Registry deployment prerequisites
 
-To **run** AuraBoot without building from source, the pull-only configuration uses `docker-compose.pull.yml` + `scripts/quickstart.sh`. Use it with a verified published release tag; local candidate checks do not establish registry publication or a complete fresh installation. Gitee/TCR mirrors remain deferred. See [DEPLOY.md → Pull-only deployment](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
+On **Linux AMD64**, the three RC1 images are available from GHCR with tag
+`v1.1.0-rc.1` (also `1.1.0-rc.1`). Use the [pinned Compose file and setup helpers](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build)
+for a new local evaluation. The project example above includes additional sample data.
+The RC1 images require an explicit version tag. ARM64 and mainland mirrors remain unverified.
 
 ### Manual Setup
 

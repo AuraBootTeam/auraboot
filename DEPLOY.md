@@ -52,7 +52,7 @@ open http://localhost:3000
 **`scripts/quickstart.sh` is not optional.** `docker compose up` starts the services and
 nothing else: it creates no admin user and imports no plugins. Without this step the login
 above fails with *"Invalid username or password"*, and even past it the platform has zero
-models and zero menus. The script is idempotent — run it again any time. (On Windows, run
+models and zero menus. Run setup once on an empty instance. Restart existing services without reimporting plugins. (On Windows, run
 it from WSL or Git Bash — see [Windows](#windows) below.)
 
 ### Windows
@@ -75,33 +75,43 @@ reset/init/build tooling is bash-only and the repo ships no `gradlew.bat`. Use D
 (above) or WSL for anything beyond running the compose stack.
 
 ## Pull-only deployment (no source checkout, no build)
-
-If you just want to **run** AuraBoot — not build it from source — pull the prebuilt
-images instead. This skips the 5–10 min Java + Node build entirely. Everything a first
-boot needs is baked into the images (postgres schema, backend plugins), so you need
-**no `git clone`** — just two files:
+For a new Linux AMD64 evaluation, use the three GHCR images and the matching
+setup files from RC1. Use Bash, Python 3, curl and Docker Compose v2 with
+`--wait` support. Start in an empty directory on a host without an existing
+AuraBoot stack. Keep ports 3000 and 15432 free or select unused local ports.
+Keep the same environment file for restarts.
 
 ```bash
-# Grab the compose file and the bootstrap script (no repo clone needed)
-curl -O https://raw.githubusercontent.com/AuraBootTeam/auraboot/main/docker-compose.pull.yml
-curl -O https://raw.githubusercontent.com/AuraBootTeam/auraboot/main/scripts/quickstart.sh
-
-# On first installation, create a persistent protocol signing key.
-# Keep .env across restarts; this preserves existing signing material.
+set -eu
+umask 077
+base=https://raw.githubusercontent.com/AuraBootTeam/auraboot/8fea2fdf57757db9a6abaa49292fe64adcb9b9ab
+mkdir -p scripts/application
+for f in docker-compose.pull.yml scripts/quickstart.sh scripts/prepare-quickstart-env.py scripts/application/core-admin-session.py; do
+  curl -qfsSL "$base/$f" -o "$f"
+done
+python3 - <<'PYTHON'
+import secrets
+with open('.env', 'x') as f:
+    print('TAG=v1.1.0-rc.1', 'POSTGRES_PORT=15432', 'AURABOOT_PORT=3000', sep='\n', file=f)
+    for name in ('JWT_SECRET', 'SESSION_SECRET', 'POSTGRES_PASSWORD', 'ADMIN_PASSWORD'):
+        print(name, secrets.token_hex(32), sep='=', file=f)
+PYTHON
 python3 scripts/prepare-quickstart-env.py --file .env
-
-# Pull + start (backend + frontend + postgres, all prebuilt)
-docker compose -f docker-compose.pull.yml up -d
-
-# Bootstrap (NOT optional — creates the admin, imports the plugins)
-bash quickstart.sh
-
-# Open http://localhost:3000  (admin@auraboot.com / Test2026x — change on first login)
+docker compose -f docker-compose.pull.yml pull
+docker compose -f docker-compose.pull.yml up -d --wait
 ```
 
-The configuration references these images in GHCR by default. Select a published
-release tag with verified images for your architecture; the default `latest` tag
-is not evidence that the current candidate has been published:
+After startup, run the following once in the same directory. It imports the
+project plugin and its dependencies. For the eight sample projects follow
+the [project delivery guide](README.md#quick-start) instead on a fresh instance.
+
+```bash
+source .env
+BACKEND_URL="http://localhost:$AURABOOT_PORT" ADMIN_PASSWORD="$ADMIN_PASSWORD" bash scripts/quickstart.sh --project-delivery
+```
+
+Sign in at the selected local port as `admin@auraboot.com` using the generated
+`ADMIN_PASSWORD` in your private `.env` file. Do not share that file.
 
 | Image | What it is |
 |-------|-----------|
@@ -112,9 +122,9 @@ is not evidence that the current candidate has been published:
 **Mainland China:** Gitee and Tencent TCR mirrors are deferred. There is no verified
 mainland registry endpoint to substitute here. This configuration defaults to GHCR;
 check access and the availability of all three images for your chosen release tag
-before starting. Registry status (2026-11-14): the three images above are published
-on GHCR and `latest` manifests resolve anonymously; treat `latest` as a convenience
-pointer only — pin a release tag and verify its digest for anything beyond a trial.
+before starting. On 2026-12-20 both `v1.1.0-rc.1` and `1.1.0-rc.1` resolved
+anonymously for Linux AMD64 on all three repositories. The `latest` tags
+were unchanged. No ARM64 build is included in this release.
 
 Redis / MinIO / monitoring are advanced add-ons — for those, use the source
 `docker-compose.yml` profiles (`--profile cache` / `storage` / `monitoring`). Redis is
