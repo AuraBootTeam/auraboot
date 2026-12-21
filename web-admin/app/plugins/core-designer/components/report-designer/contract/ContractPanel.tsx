@@ -332,6 +332,7 @@ export function ContractPanel({
       document.getElementById('report-source-' + selected)?.scrollIntoView({ block: 'nearest' });
   }, [selected, selection.focus, plan]);
 
+  const [audit, setAudit] = useState<HTMLDivElement | null>(null);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState<HTMLDivElement | null>(null);
   const [reading, read] = useState(false);
@@ -444,6 +445,7 @@ export function ContractPanel({
             }}
           />
         )}
+        {manage && !recover.entry && doc && <div ref={setAudit} />}
         {manage && (
           <RevisionDesk
             doc={doc}
@@ -827,6 +829,7 @@ export function ContractPanel({
     <Studio.Provider
       value={{
         dock,
+        audit,
         inspect: inspectTarget,
         runtime:
           saved && initial.pid && revision

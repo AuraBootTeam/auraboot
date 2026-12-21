@@ -183,6 +183,7 @@ public class DatasetEngine {
                     projections =
                             facts != null ? facts.levels(id, grain) : instances.levels(id, grain);
                 long start = System.nanoTime();
+                var sample = ReportAudit.start(grain);
                 var proof =
                         reader.read(
                                 ds,
@@ -193,11 +194,13 @@ public class DatasetEngine {
                                 batch,
                                 (int) Math.min(budget, cells / width),
                                 row -> {
+                                    if (sample != null) sample.accept(row);
                                     reducer.accept(id, grain, row);
                                     calendar.accept(id, row, false);
                                     if (facts != null) facts.add(id, row);
                                     else instances.add(id, row);
                                 });
+                ReportAudit.finish(sheet.name, doc, id, false, proof, start);
                 measured(timings, sheet.name, id, false, proof.scanned(), start);
                 budget -= Math.toIntExact(proof.scanned());
                 cells -= proof.scanned() * width;
@@ -205,6 +208,7 @@ public class DatasetEngine {
                 if (!history.isEmpty()) {
                     var isolated = new DatasetReducer(plan, DatasetReader.GROUP_CAP);
                     start = System.nanoTime();
+                    var historical = ReportAudit.start(grain);
                     var prior =
                             reader.read(
                                     ds,
@@ -214,9 +218,11 @@ public class DatasetEngine {
                                     batch,
                                     (int) Math.min(budget, cells / width),
                                     row -> {
+                                        if (historical != null) historical.accept(row);
                                         isolated.accept(id, grain, row);
                                         calendar.accept(id, row, true);
                                     });
+                    ReportAudit.finish(sheet.name, doc, id, true, prior, start);
                     measured(timings, sheet.name, id, true, prior.scanned(), start);
                     check(Objects.equals(proof.resource(), prior.resource()), "HISTORY_REVISION");
                     budget -= Math.toIntExact(prior.scanned());

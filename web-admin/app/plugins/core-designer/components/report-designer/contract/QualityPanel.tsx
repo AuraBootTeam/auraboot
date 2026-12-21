@@ -132,7 +132,7 @@ export function QualityPanel({
         (filter === 'warning' && f.warning)) &&
       (f.where + f.message).toLowerCase().includes(query.trim().toLowerCase()),
   );
-  const fixes = visible.filter((f) => f.fix);
+  const fixes = visible.filter((f) => f.fix && !f.fix.manual);
   return (
     <details
       data-testid="report-quality"

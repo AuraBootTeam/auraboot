@@ -1,3 +1,4 @@
+import { AuditPanel } from './AuditPanel';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Studio } from './Studio';
@@ -14,10 +15,25 @@ export function StudioPreview(props: {
   children: ReactNode;
 }) {
   const host = useContext(Studio);
-  if (!host?.preview) return null;
-  return createPortal(
-    <Paper {...props} code={host.code} close={() => host.show(false)} />,
-    host.preview,
+  if (!host) return null;
+  return (
+    <>
+      {host.audit &&
+        createPortal(
+          <AuditPanel
+            doc={props.doc}
+            code={host.code}
+            params={props.params}
+            disabled={host.busy || props.invalid}
+          />,
+          host.audit,
+        )}
+      {host.preview &&
+        createPortal(
+          <Paper {...props} code={host.code} close={() => host.show(false)} />,
+          host.preview,
+        )}
+    </>
   );
 }
 function Paper({
