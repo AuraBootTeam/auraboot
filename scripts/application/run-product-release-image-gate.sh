@@ -323,6 +323,33 @@ docker run -d --name "$BUILD_PG_CONTAINER" --network "$NETWORK" -p 127.0.0.1::54
   "$PG_IMAGE" >/dev/null || fatal 'product build PostgreSQL container failed to start'
 wait_for_final_postgres "$BUILD_PG_CONTAINER" aura_product_build_ci 'product build'
 BUILD_PG_PORT="$(docker port "$BUILD_PG_CONTAINER" 5432/tcp | tail -1)"; BUILD_PG_PORT="${BUILD_PG_PORT##*:}"
+# Exercise the shipped orchestrator against the isolated CI containers.
+run_module_gate() (
+  export PGHOST="$1" PGDATABASE="$2" PGPORT=5432 PGUSER=auraboot PGPASSWORD=auraboot_ci
+  export MODULE_ROOT="$3" MODULE_NETWORK="$NETWORK" MODULE_IMAGE="$FLYWAY_IMAGE"
+  shift 3
+  local tools
+  tools="$(mktemp -d "$WORK_ROOT/module-tools.XXXXXXXX")" || exit 1
+  cat >"$tools/psql" <<'PSQL'
+#!/usr/bin/env bash
+exec docker exec -i -e PGDATABASE -e PGUSER -e PGPASSWORD "$PGHOST" psql "$@"
+PSQL
+  cat >"$tools/flyway" <<'FLYWAY'
+#!/usr/bin/env bash
+exec docker run --rm --network "$MODULE_NETWORK" \
+  -v "$MODULE_ROOT/migrations:$MODULE_ROOT/migrations:ro" \
+  -v "$MODULE_SOURCE:$MODULE_SOURCE:ro" \
+  -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD "$MODULE_IMAGE" "$@"
+FLYWAY
+  chmod +x "$tools/psql" "$tools/flyway"
+  export MODULE_SOURCE="$PRODUCT_ROOT/migrations/$AURA_PRODUCT_MIGRATION_OWNER"
+  PATH="$tools:$PATH" node "$MODULE_ROOT/bin/application/module-migrate.mjs" "$MODULE_ROOT" migrate "$@"
+)
+if [[ "${AURA_PRODUCT_MIGRATION_MODE:-}" == per-module ]]; then
+  run_module_gate "$BUILD_PG_CONTAINER" aura_product_build_ci "$CORE_RELEASE" \
+    "$PRODUCT_ROOT/migrations/$AURA_PRODUCT_MIGRATION_OWNER" \
+    >"$ARTIFACTS/logs/product-test-flyway.log" 2>&1 || fail 'product test module migration failed'
+else
 docker run --rm --network "$NETWORK" \
   -v "$CORE_RELEASE/migrations/core":/flyway/core:ro \
   -v "$PRODUCT_ROOT/migrations/$AURA_PRODUCT_MIGRATION_OWNER":/flyway/product:ro \
@@ -331,6 +358,7 @@ docker run --rm --network "$NETWORK" \
   -locations=filesystem:/flyway/core,filesystem:/flyway/product \
   -table=ab_flyway_schema_history -baselineOnMigrate=false -validateMigrationNaming=true -cleanDisabled=true migrate \
   >"$ARTIFACTS/logs/product-test-flyway.log" 2>&1 || fail 'product test database migration failed'
+fi
 TEST_EXPECTED_DATABASE=aura_product_build_ci \
 TEST_DATABASE_URL="jdbc:postgresql://127.0.0.1:$BUILD_PG_PORT/aura_product_build_ci" \
 TEST_DATABASE_USERNAME=auraboot TEST_DATABASE_PASSWORD=auraboot_ci \
@@ -408,6 +436,18 @@ docker run -d --name "$PG_CONTAINER" --network "$NETWORK" -p 127.0.0.1::5432 \
 wait_for_final_postgres "$PG_CONTAINER" aura_product_ci 'runtime'
 PG_PORT="$(docker port "$PG_CONTAINER" 5432/tcp | tail -1)"; PG_PORT="${PG_PORT##*:}"
 
+if [[ "${AURA_PRODUCT_MIGRATION_MODE:-}" == per-module ]]; then
+  run_module_gate "$PG_CONTAINER" aura_product_ci "$PRODUCT_RELEASE" \
+    >"$ARTIFACTS/logs/flyway.log" 2>&1 || fail 'fresh module migration failed'
+  if [[ -n "$ACCEPTANCE_MIGRATIONS_REL" ]]; then
+    docker run --rm --network "$NETWORK" "${ACCEPTANCE_MIGRATION_ARGS[@]}" \
+      "$FLYWAY_IMAGE" -url="jdbc:postgresql://$PG_CONTAINER:5432/aura_product_ci" \
+      -user=auraboot -password=auraboot_ci -locations=filesystem:/flyway/acceptance \
+      -table=ab_acceptance_flyway_history -baselineOnMigrate=true -baselineVersion=0 \
+      -validateMigrationNaming=true -cleanDisabled=true migrate \
+      >>"$ARTIFACTS/logs/flyway.log" 2>&1 || fail 'acceptance migrations failed'
+  fi
+else
 docker run --rm --network "$NETWORK" \
   -v "$PRODUCT_RELEASE/migrations/core":/flyway/core:ro \
   -v "$PRODUCT_RELEASE/migrations/$AURA_PRODUCT_MIGRATION_OWNER":/flyway/product:ro \
@@ -417,6 +457,7 @@ docker run --rm --network "$NETWORK" \
   -locations="$FLYWAY_RUNTIME_LOCATIONS" \
   -table=ab_flyway_schema_history -baselineOnMigrate=false -validateMigrationNaming=true -cleanDisabled=true migrate \
   >"$ARTIFACTS/logs/flyway.log" 2>&1 || fail 'fresh database migration failed; see logs/flyway.log'
+fi
 if [[ -n "$ACCEPTANCE_MIGRATIONS_REL" ]]; then
   [[ ! -e "$PRODUCT_RELEASE/$ACCEPTANCE_MIGRATIONS_REL" && ! -e "$IMAGE_PAYLOAD_ROOT/$ACCEPTANCE_MIGRATIONS_REL" ]] \
     || fail 'acceptance migrations leaked into the release payload'

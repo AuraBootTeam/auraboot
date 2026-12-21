@@ -147,6 +147,11 @@ provider's failure propagates. The platform stage-rail browser fixture stays in
 `tests/e2e/dynamic`, preserving its original four cases and assertions; it does
 not qualify the CRM product's business pipeline.
 
+## Independent Flyway histories
+
+See [PostgreSQL module migrations](module-migrations.md) for lock ordering,
+legacy conversion, recovery and the local upgrade test.
+
 ## Publishing the AuraBoot platform artifact set
 
 Build the runtime and public plugin API, commit the exact source state, then stage a
