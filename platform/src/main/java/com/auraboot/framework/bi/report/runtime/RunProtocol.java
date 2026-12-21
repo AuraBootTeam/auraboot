@@ -47,7 +47,7 @@ public final class RunProtocol {
 
     public record Lease(Ticket job, UUID run, String format, int fence, boolean subscription) {}
 
-    public record Seal(PaperLayout.Plan plan, List<String> formats) {}
+    public record Seal(PaperLayout.Plan plan, List<String> formats, String analysisHash) {}
 
     @Schema(name = "RunProtocolView")
     public record View(

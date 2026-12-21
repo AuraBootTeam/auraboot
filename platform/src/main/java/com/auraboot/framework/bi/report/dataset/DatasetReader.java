@@ -3,6 +3,8 @@ package com.auraboot.framework.bi.report.dataset;
 import static com.auraboot.framework.bi.report.dataset.DatasetValues.*;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.bi.report.compiler.AnalysisBinding;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.auraboot.framework.bi.service.ReportAggregateQueryService;
 import com.auraboot.framework.meta.dto.*;
 import com.auraboot.framework.meta.service.DynamicDataService;
@@ -43,6 +45,7 @@ public class DatasetReader {
     private final AbSemanticModelMapper semanticModels;
     private final AbSemanticMetricMapper semanticMetrics;
     private final com.auraboot.framework.semantic.parser.SemanticYamlParser yaml;
+    private final ObjectMapper json;
     static final int GROUP_CAP = 1000;
     static final int PAGE = 500;
     static final int ROW_CAP = 50000;
@@ -106,6 +109,27 @@ public class DatasetReader {
             return semantic(ds, measures, grain, conditions, budget, sink, reducer, projections);
         }
         check(measures.stream().noneMatch(m -> m.has("metricCode")), "NO_DETAIL_FALLBACK");
+        if ("analysis".equals(kind)) {
+            check(batch == null, "SNAPSHOT_DOMAIN");
+            var spec = source.path("query");
+            var columns = AnalysisBinding.columns(spec, "/source/query");
+            var query = json.convertValue(spec, AggregateQueryRequest.class);
+            var rows = aggregates.execute(query).getRows();
+            check(rows.size() <= budget && rows.size() <= query.getLimit(), "ANALYSIS_LIMIT");
+            int ordinal = 0;
+            for (var row : rows) {
+                var values = new LinkedHashMap<String, Object>();
+                values.put("position", ++ordinal);
+                for (int i = 0; i < columns.size(); i++) {
+                    String column = columns.get(i);
+                    check(row.containsKey(column), "ANALYSIS_COLUMN");
+                    values.put("value" + (i + 1), row.get(column));
+                }
+                projected.accept(values);
+            }
+            return new Read("BI_AGGREGATE", rows.size(),
+                    spec.path("semanticModelCode").asText(query.getModelCode()));
+        }
         if ("shared".equals(kind)) {
             check(batch == null, "SNAPSHOT_DOMAIN");
             var rows = shared.getObject().read(ds, budget);

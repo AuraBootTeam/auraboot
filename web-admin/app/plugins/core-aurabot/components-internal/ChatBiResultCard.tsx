@@ -10,7 +10,7 @@
  * @since 3.2.0
  */
 
-import { useState, useMemo, Suspense } from 'react';
+import { lazy, useState, useMemo, Suspense } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -30,6 +30,10 @@ import { dashboardService } from '~/plugins/core-dashboard/services/dashboardSer
 import { getChartComponent, normalizeChartType } from '~/framework/smart/charts/SharedChartFactory';
 import type { ChartDataSource } from '~/framework/smart/types/chart';
 
+import { usePermission } from '~/contexts/AuthContext';
+import { bindAnalysis } from '~/plugins/core-designer/components/report-designer/contract/analysisBinding';
+const AnalysisReport = lazy(() => import('./AnalysisReport'));
+
 interface ChatBiMetric {
   field: string;
   aggregation: string;
@@ -44,6 +48,7 @@ export interface ChatBiResult {
   modelCode?: string;
   chartType?: string;
   chartConfig?: Record<string, unknown>;
+  columnLabels?: Record<string, Record<string, string>>;
   columns?: string[];
   records?: Record<string, unknown>[];
   // Aggregate spec carried by the chat-bi tool — lets an ad-hoc chart be persisted as a
@@ -325,8 +330,10 @@ export function ChatBiResultCard({
 
   const { interpretation, chartConfig, columns = [], records = [], total, sql, truncated } = result;
 
-  const effectiveColumns =
-    result.columns !== undefined ? columns : records.length > 0 ? Object.keys(records[0]) : [];
+  const effectiveColumns = useMemo(
+    () => result.columns ?? Object.keys(result.records?.[0] ?? {}),
+    [result.columns, result.records],
+  );
 
   // Use explicit chartType if provided. If a raw tool result has records but no
   // column metadata, render as a table so all returned evidence fields remain visible.
@@ -366,14 +373,22 @@ export function ChatBiResultCard({
       result.modelCode || result.dataSource?.modelCode || '',
       t,
     );
+    const governed = text(result.columnLabels?.[column]);
     columnLabels[column] =
-      metric && aggregations[metric.aggregation]
+      governed ||
+      (metric && aggregations[metric.aggregation]
         ? metric.aggregation === 'count' && field === 'pid'
           ? aggregations.count
           : `${fieldLabel} · ${aggregations[metric.aggregation]}`
-        : fieldLabel;
+        : fieldLabel);
   }
   const [reviewOpen, setReviewOpen] = useState(false);
+  const manage = usePermission('report.definition.manage');
+  const [reportPid, openReport] = useState('');
+  const binding = useMemo(
+    () => bindAnalysis(result.dataSource, effectiveColumns, result.analysisId),
+    [result.dataSource, result.analysisId, effectiveColumns],
+  );
   const dataSource = result.dataSource;
   const canReview = dataSource?.type === 'aggregate' && records.length > 0;
   const canSave = !!dataSource && records.length > 0 && !savedPid;
@@ -505,14 +520,25 @@ export function ChatBiResultCard({
         {/* Actions: ad-hoc → persisted bridge (save this chart as a dashboard widget) */}
         {(canSave || savedPid || canReview) && (
           <div className="flex items-center justify-end gap-2 border-t border-gray-100 px-3 py-1.5 dark:border-gray-700">
+            {reportPid && (
+              <a
+                data-testid="chatbi-saved-report"
+                className="text-xs text-indigo-600 underline"
+                href={'/report-designer/' + encodeURIComponent(reportPid)}
+              >
+                {text({ zh: '编辑报表', en: 'Edit report' })}
+              </a>
+            )}
             {canReview && (
               <button
-                data-testid="chatbi-review-analysis"
+                data-testid={manage && binding ? 'chatbi-save-report' : 'chatbi-review-analysis'}
                 onClick={() => setReviewOpen(true)}
                 disabled={narrativePending}
                 className="rounded-md px-2 py-1 text-xs text-indigo-600 hover:bg-indigo-50 disabled:opacity-50"
               >
-                {text({ 'zh-CN': '核对分析', 'en-US': 'Review analysis' })}
+                {manage && binding
+                  ? text({ zh: '生成报表', en: 'Create report' })
+                  : text({ 'zh-CN': '核对分析', 'en-US': 'Review analysis' })}
               </button>
             )}
             {savedPid ? (
@@ -578,30 +604,57 @@ export function ChatBiResultCard({
       </div>
       <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
         <DialogContent
-          className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"
+          className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
           data-testid="analysis-report-review"
+          onEscapeKeyDown={(event) => event.stopPropagation()}
         >
           <DialogHeader>
-            <DialogTitle>{text({ 'zh-CN': '核对分析', 'en-US': 'Review analysis' })}</DialogTitle>
+            <DialogTitle>
+              {manage && binding
+                ? text({ zh: '生成报表', en: 'Create report' })
+                : text({ zh: '核对分析', en: 'Review analysis' })}
+            </DialogTitle>
             <DialogDescription>
-              {text({
-                'zh-CN':
-                  '此聚合查询尚未绑定报表数据集，暂不支持直接存为报表。可以使用卡片上的“保存到看板”保留查询条件。',
-                'en-US':
-                  'This aggregate query has no report dataset binding. Use the dashboard action on the card to retain the query filters.',
-              })}
+              {manage && binding
+                ? text({
+                    zh: '保存查询条件和指标，重新运行时读取最新授权数据。',
+                    en: 'Keep the query and read authorized data on each run.',
+                  })
+                : text({
+                    zh: '当前结果仅支持核对，请检查字段绑定及报表管理权限。',
+                    en: 'Review only. Check field bindings and report permissions.',
+                  })}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-wrap gap-2">
-            {effectiveColumns.map((field) => (
-              <span key={field} className="rounded border px-2 py-1 text-sm">
-                {columnLabels[field]}
-              </span>
-            ))}
-          </div>
-          <p className="text-sm break-words whitespace-pre-wrap">
-            {narrativeWithoutTables(reportNarrative || interpretation || '')}
-          </p>
+          {manage && binding ? (
+            <Suspense fallback={<p>{text({ zh: '加载中…', en: 'Loading…' })}</p>}>
+              <AnalysisReport
+                key={JSON.stringify(binding)}
+                binding={binding}
+                labels={columnLabels}
+                chart={chartType}
+                initialTitle={interpretation || text({ zh: '问数分析', en: 'Analysis' })}
+                narrative={narrativeWithoutTables(reportNarrative || interpretation || '')}
+                done={(pid) => {
+                  openReport(pid);
+                  setReviewOpen(false);
+                }}
+              />
+            </Suspense>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {effectiveColumns.map((field) => (
+                  <span key={field} className="rounded border px-2 py-1 text-sm">
+                    {columnLabels[field]}
+                  </span>
+                ))}
+              </div>
+              <p className="text-sm break-words whitespace-pre-wrap">
+                {narrativeWithoutTables(reportNarrative || interpretation || '')}
+              </p>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </div>
