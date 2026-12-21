@@ -203,7 +203,21 @@ metrics:
         const fetchData = viewer.waitForResponse(
           (r) => r.url().includes('/widgets/chatbi_chart/data') && r.request().method() === 'POST',
         );
-        await viewer.goto('/dashboards/view/' + dashboardData.code);
+        await viewer.goto('/home');
+        await viewer.getByTestId('open-analysis-center').click();
+        const center = viewer.getByTestId('analysis-center');
+        await center.getByRole('combobox').selectOption('dashboard');
+        await center.getByRole('searchbox').fill('订单数量分析');
+        const asset = center.getByTestId('asset-dashboard-' + dashboardData.code);
+        await expect(asset).toContainText('问数');
+        await asset.getByRole('button').click();
+        await expect(asset.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+        await center.getByTestId('center-favorite').click();
+        await expect(center.getByTestId('center-favorite')).toHaveAttribute('aria-current', 'page');
+        await center.getByRole('combobox').selectOption('dashboard');
+        await expect(asset.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+        await viewer.screenshot({ path: info.outputPath('center-dashboard.png') });
+        await asset.getByRole('link').click();
         expect((await (await fetchData).json()).data.rows).toEqual([
           { cnt: 1, e2et_order_title: title },
         ]);
@@ -300,7 +314,14 @@ metrics:
         expect(String((await extra.json()).code)).toMatch(/^(0|200)$/);
         const expected = mode === 'block' ? 2 : 3;
         const editor = await page.context().newPage();
-        await editor.goto('/report-designer/' + saved.pid, { waitUntil: 'domcontentloaded' });
+        await editor.goto('/home?workspace=analysis');
+        const library = editor.getByTestId('analysis-center');
+        await library.getByRole('combobox').selectOption('design');
+        await library.getByRole('searchbox').fill('订单数量分析 ' + mode);
+        await library
+          .getByTestId('asset-design-' + saved.pid)
+          .getByRole('link')
+          .click();
         await expect(editor.getByTestId('studio-tools').first()).toBeVisible();
         await editor.screenshot({ path: info.outputPath(mode + '-editor.png') });
         const tools = editor.getByTestId('studio-tools');
@@ -363,6 +384,7 @@ metrics:
           .screenshot({ path: info.outputPath(mode + '-sealed.png') });
         for (const format of ['pdf', 'xlsx']) {
           const exportJob = await editor.request.post(path + '/exports?format=' + format, {
+            timeout: 30000,
             headers: { 'Idempotency-Key': randomUUID() },
           });
           const job = (await exportJob.json()).data.jobId;
