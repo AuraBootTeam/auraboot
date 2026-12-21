@@ -236,8 +236,16 @@ async function calendarBook(
   }
   await modelGrid(page, code, true);
   const grid = page.getByTestId('grid-editor');
-  const drag = (field: string, pos: string) =>
-    grid.locator('[data-binding="field:e2et_order_' + field + '"]').dragTo(slot(page, pos));
+  const drag = async (field: string, pos: string) => {
+    const source = grid.locator('[data-binding="field:e2et_order_' + field + '"]');
+    const target = slot(page, pos);
+    await source.hover();
+    await target.scrollIntoViewIfNeeded();
+    await expect(source).toBeInViewport();
+    await expect(target).toBeInViewport();
+    await source.dragTo(target, { steps: 12 });
+    await expect(target).toHaveAttribute('aria-selected', 'true');
+  };
   await drag('date', 'B2');
   await grid
     .locator('summary')
