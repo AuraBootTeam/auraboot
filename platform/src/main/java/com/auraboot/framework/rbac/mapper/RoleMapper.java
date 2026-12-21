@@ -69,9 +69,21 @@ public interface RoleMapper extends BaseMapper<Role> {
     List<String> findEffectiveActorRoleCodes(@Param("tenantId") Long tenantId, @Param("userId") Long userId,
             @Param("memberId") Long memberId);
 
-    /** Current human grant owner; all tenant, membership and temporal joins are explicit. */
-    @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine = "true")
-    @Select("""
+    // Both grants and their scope owner must match the same enrolled runtime actor.
+    String ACTIVE_EMPLOYEE = """
+        AND u.user_type='system_agent' AND u.is_enabled=FALSE
+        AND LOWER(COALESCE(u.deactivation_status, '')) <> 'deactivated'
+        AND m.employee_id=#{employeeId}
+        AND EXISTS (
+            SELECT 1 FROM ab_agent_definition a
+            JOIN mt_org_employee e ON e.tenant_id=a.tenant_id AND e.id=a.employee_id
+            WHERE a.tenant_id=m.tenant_id AND a.system_user_id=u.id AND a.employee_id=m.employee_id
+              AND a.agent_code=#{agentCode} AND a.status='active' AND a.deleted_flag=FALSE
+              AND e.org_emp_member_id=m.pid AND e.org_emp_status='active' AND e.deleted_flag=FALSE
+        )
+        """;
+
+    String ACTIVE_OWNER = """
         SELECT r.* FROM ab_role r
         JOIN ab_user_role ur ON ur.role_id=r.id
         JOIN ab_tenant_member m ON m.id=ur.member_id AND m.tenant_id=ur.tenant_id
@@ -82,9 +94,17 @@ public interface RoleMapper extends BaseMapper<Role> {
           AND ur.status='active' AND ur.deleted_flag=FALSE
           AND (ur.effective_date IS NULL OR ur.effective_date<=CURRENT_DATE)
           AND (ur.expiry_date IS NULL OR ur.expiry_date>=CURRENT_DATE)
-          AND m.status='active' AND m.deleted_flag=FALSE AND u.is_enabled=TRUE AND u.deleted_flag=FALSE
-        LIMIT 1
-        """)
+          AND m.status='active' AND m.deleted_flag=FALSE AND u.deleted_flag=FALSE
+        """;
+
+    @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine = "true")
+    @Select(ACTIVE_OWNER + ACTIVE_EMPLOYEE + " LIMIT 1")
+    Role findEmployeeGrantOwner(@Param("tenantId") Long tenantId, @Param("userId") Long userId,
+            @Param("memberId") Long memberId, @Param("roleId") Long roleId,
+            @Param("employeeId") long employeeId, @Param("agentCode") String agentCode);
+
+    @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine = "true")
+    @Select(ACTIVE_OWNER + " AND u.is_enabled=TRUE LIMIT 1")
     Role findEffectiveGrantOwner(@Param("tenantId") Long tenantId, @Param("userId") Long userId,
             @Param("memberId") Long memberId, @Param("roleId") Long roleId);
 

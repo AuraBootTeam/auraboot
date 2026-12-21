@@ -448,6 +448,18 @@ class DataScopeServiceImplTest {
     // "operator does not exist: character varying = bigint" -> self-scoped list 500. The self value
     // must be chosen by the owner column's declared type: numeric -> userId, string -> userPid.
 
+    @Test void employeeReadScopeRequiresItsOwnCurrentOwner() {
+        MetaContext.setMemberId(5L);
+        com.auraboot.framework.permission.service.DigitalEmployeeSubject employee = (tenant, user, member) ->
+                java.util.Optional.of(new com.auraboot.framework.permission.service.DigitalEmployeeSubject.Binding(501L, "sales"));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "employeeSubject", employee);
+        var owner = new com.auraboot.framework.rbac.entity.Role();
+        when(roleMapper.findEmployeeGrantOwner(100L, 1L, 5L, 7L, 501L, "sales")).thenReturn(owner).thenReturn(null);
+        when(roleDataScopeMapper.findByTenantAndRole(100L, 7L)).thenReturn(List.of());
+        assertThat(service.resolveOrdinaryReadScopeForRole(5L, 7L, "quote").scopeType()).isEqualTo("not_configured");
+        assertThat(service.resolveOrdinaryReadScopeForRole(5L, 7L, "quote").scopeType()).isEqualTo("none");
+    }
+
     @Test void ordinaryReadLegacyNullRequiresAQualifiedOwnerAndNoMalformedOverride() {
         MetaContext.setMemberId(5L);
         var owner = new com.auraboot.framework.rbac.entity.Role();

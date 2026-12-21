@@ -88,8 +88,12 @@ public class BusinessCommandRecordAuthorization {
     }
 
     private List<RolePermissionMapper.BusinessGrantRow> grantRows(Long member,String code,boolean domain) {
-        return readConfiguration(List.of("grants",member,code,domain),() -> domain && domains!=null ? domains.grants(code)
-                : bindings.findBusinessGrants(MetaContext.getCurrentTenantId(),MetaContext.getCurrentUserId(),member,code));
+        return readConfiguration(List.of("grants",member,code,domain),() -> {
+            if (domains == null) {
+                return bindings.findBusinessGrants(MetaContext.getCurrentTenantId(), MetaContext.getCurrentUserId(), member, code);
+            }
+            return domain ? domains.grants(code) : domains.exactGrants(member, code);
+        });
     }
     private List<PermissionPolicyService.ConditionGuard> conditionGuards(Long member,String code) {
         return readConfiguration(List.of("guards",member,code),() -> policies.getConditionGuards(member,code));

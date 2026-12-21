@@ -87,6 +87,7 @@ com.google.oauth-client:google-oauth-client:1.39.0=runtimeClasspath,testFixtures
 com.google.protobuf:protobuf-java-util:4.36.2=runtimeClasspath,testFixturesRuntimeClasspath,testRuntimeClasspath
 com.google.protobuf:protobuf-java:4.36.2=runtimeClasspath,testFixturesRuntimeClasspath,testRuntimeClasspath
 com.google.re2j:re2j:1.8=runtimeClasspath,testFixturesRuntimeClasspath,testRuntimeClasspath
+com.google.zxing:core:3.5.2=testRuntimeClasspath
 com.googlecode.javaewah:JavaEWAH:1.2.3=runtimeClasspath,testFixturesRuntimeClasspath,testRuntimeClasspath
 com.jayway.jsonpath:json-path:2.10.0=testCompileClasspath,testFixturesCompileClasspath,testFixturesRuntimeClasspath,testRuntimeClasspath
 com.networknt:json-schema-validator:1.5.9=compileClasspath,runtimeClasspath,testCompileClasspath,testFixturesCompileClasspath,testFixturesRuntimeClasspath,testRuntimeClasspath
