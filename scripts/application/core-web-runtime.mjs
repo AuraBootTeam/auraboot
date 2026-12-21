@@ -1,8 +1,42 @@
 import { createHash } from 'node:crypto';
 import { constants, openSync, closeSync, fstatSync, lstatSync, readFileSync, readdirSync, statfsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { sha256Path } from './application-contract.mjs';
+// Kept dependency-free for products built with pre-1.1 Web Shell packages.
+export function sha256(value) {
+  return `sha256:${createHash('sha256').update(value).digest('hex')}`;
+}
+
+function sha256RegularFile(path) {
+  const descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(descriptor).isFile()) throw new Error(`unsupported staged artifact type: ${path}`);
+    return sha256(readFileSync(descriptor));
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+export function sha256Path(path) {
+  const stat = lstatSync(path);
+  if (stat.isSymbolicLink()) throw new Error(`symbolic links are not valid staged artifacts: ${path}`);
+  if (stat.isFile()) return sha256RegularFile(path);
+  if (!stat.isDirectory()) throw new Error(`unsupported staged artifact type: ${path}`);
+  const entries = [];
+  const walk = (directory, prefix = '') => {
+    for (const name of readdirSync(directory).sort()) {
+      const child = resolve(directory, name);
+      const childRelative = prefix ? `${prefix}/${name}` : name;
+      const childStat = lstatSync(child);
+      if (childStat.isSymbolicLink()) throw new Error(`symbolic links are not valid staged artifacts: ${child}`);
+      if (childStat.isDirectory()) walk(child, childRelative);
+      else if (childStat.isFile()) entries.push(`${childRelative}\0${sha256RegularFile(child)}`);
+      else throw new Error(`unsupported staged artifact type: ${child}`);
+    }
+  };
+  walk(path);
+  return sha256(`${entries.join('\n')}\n`);
+}
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
