@@ -10965,6 +10965,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListReportQualityInspection": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ReportQualityInspection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListReportScheduleResponse": {
         "properties": {
           "code": {
@@ -15774,6 +15799,58 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ReportPublicationsEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseReportQualityInspection": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportQualityInspection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseReportQualitySettings": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportQualitySettings"
               },
               {
                 "type": "null"
@@ -49492,6 +49569,230 @@
           },
           "title": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportQualityAssessment": {
+        "properties": {
+          "blocked": {
+            "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ReportQualityIssue"
+            },
+            "type": "array"
+          },
+          "score": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ReportQualityInspection": {
+        "properties": {
+          "assessment": {
+            "$ref": "#/components/schemas/ReportQualityAssessment"
+          },
+          "failure": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "string"
+          },
+          "policyRevision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reads": {
+            "items": {
+              "$ref": "#/components/schemas/ReportQualityRead"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportQualityIssue": {
+        "properties": {
+          "blocking": {
+            "type": "boolean"
+          },
+          "deduction": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "read": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rule": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportQualityOperator": {
+        "properties": {
+          "cost": {
+            "format": "double",
+            "type": "number"
+          },
+          "depth": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "rows": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ReportQualityPolicy": {
+        "properties": {
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/ReportQualityRule"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ReportQualityRead": {
+        "properties": {
+          "dataset": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "history": {
+            "type": "boolean"
+          },
+          "millis": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "missing": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/ReportQualityOperator"
+            },
+            "type": "array"
+          },
+          "repeated": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scanned": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "strategy": {
+            "type": "string"
+          },
+          "unavailable": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ReportQualityRule": {
+        "properties": {
+          "blocking": {
+            "type": "boolean"
+          },
+          "comparison": {
+            "enum": [
+              "ABOVE",
+              "BELOW"
+            ],
+            "type": "string"
+          },
+          "metric": {
+            "enum": [
+              "ROWS",
+              "MISSING",
+              "REPEATED",
+              "SCANNED",
+              "MILLIS",
+              "COST"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "penalty": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "threshold": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "ReportQualitySelection": {
+        "properties": {
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonNode"
+            },
+            "type": "object"
+          },
+          "pids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ReportQualitySettings": {
+        "properties": {
+          "editable": {
+            "type": "boolean"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ReportQualityPolicy"
           }
         },
         "type": "object"
@@ -111887,6 +112188,114 @@
         },
         "tags": [
           "report-paper-controller"
+        ]
+      }
+    },
+    "/api/report-definitions/quality/batch": {
+      "post": {
+        "operationId": "reportQualityBatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportQualitySelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListReportQualityInspection"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-quality-controller"
+        ]
+      }
+    },
+    "/api/report-definitions/quality/inspect": {
+      "post": {
+        "operationId": "reportQualityInspect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Trial"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReportQualityInspection"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-quality-controller"
+        ]
+      }
+    },
+    "/api/report-definitions/quality/rules": {
+      "get": {
+        "operationId": "reportQualitySettings",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReportQualitySettings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-quality-controller"
+        ]
+      },
+      "put": {
+        "operationId": "reportQualityUpdate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportQualityPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReportQualitySettings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-quality-controller"
         ]
       }
     },

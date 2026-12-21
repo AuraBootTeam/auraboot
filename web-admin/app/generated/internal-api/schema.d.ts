@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 7d111ee556e09325230b4c1ff61a9612a4179f2d9a3e5f7ebac2b9774b7f7066
+ * Contract SHA-256: ba99a32053016e9ba9f8a946f6a5b8af584d70937960f482386f88fb4a464a89
  */
 export interface paths {
     "/api/activities": {
@@ -21431,6 +21431,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-definitions/quality/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reportQualityBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-definitions/quality/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reportQualityInspect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-definitions/quality/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reportQualitySettings"];
+        put: operations["reportQualityUpdate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-definitions/trial": {
         parameters: {
             query?: never;
@@ -28547,6 +28595,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseListReportQualityInspection: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReportQualityInspection"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListReportScheduleResponse: {
             code?: string;
             context?: unknown;
@@ -30076,6 +30132,22 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ReportPublicationsEntry"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseReportQualityInspection: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReportQualityInspection"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseReportQualitySettings: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReportQualitySettings"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -41860,6 +41932,89 @@ export interface components {
             revision?: number;
             role?: string;
             title?: string;
+        };
+        ReportQualityAssessment: {
+            blocked?: boolean;
+            issues?: components["schemas"]["ReportQualityIssue"][];
+            /** Format: int32 */
+            score?: number;
+        };
+        ReportQualityInspection: {
+            assessment?: components["schemas"]["ReportQualityAssessment"];
+            failure?: string;
+            mode?: string;
+            pid?: string;
+            /** Format: int32 */
+            policyRevision?: number;
+            reads?: components["schemas"]["ReportQualityRead"][];
+            /** Format: int32 */
+            revision?: number;
+            title?: string;
+        };
+        ReportQualityIssue: {
+            blocking?: boolean;
+            /** Format: int32 */
+            deduction?: number;
+            kind?: string;
+            /** Format: int32 */
+            read?: number;
+            rule?: string;
+        };
+        ReportQualityOperator: {
+            /** Format: double */
+            cost?: number;
+            /** Format: int32 */
+            depth?: number;
+            kind?: string;
+            /** Format: int64 */
+            rows?: number;
+        };
+        ReportQualityPolicy: {
+            /** Format: int32 */
+            revision?: number;
+            rules?: components["schemas"]["ReportQualityRule"][];
+        };
+        ReportQualityRead: {
+            /** Format: int32 */
+            dataset?: number;
+            history?: boolean;
+            /** Format: int64 */
+            millis?: number;
+            /** Format: int64 */
+            missing?: number;
+            plan?: components["schemas"]["ReportQualityOperator"][];
+            /** Format: int64 */
+            repeated?: number;
+            /** Format: int64 */
+            rows?: number;
+            /** Format: int64 */
+            scanned?: number;
+            sheet?: string;
+            strategy?: string;
+            unavailable?: boolean;
+        };
+        ReportQualityRule: {
+            blocking?: boolean;
+            /** @enum {string} */
+            comparison?: "ABOVE" | "BELOW";
+            /** @enum {string} */
+            metric?: "ROWS" | "MISSING" | "REPEATED" | "SCANNED" | "MILLIS" | "COST";
+            name?: string;
+            /** Format: int32 */
+            penalty?: number;
+            scope?: string;
+            /** Format: double */
+            threshold?: number;
+        };
+        ReportQualitySelection: {
+            parameters?: {
+                [key: string]: components["schemas"]["JsonNode"];
+            };
+            pids?: string[];
+        };
+        ReportQualitySettings: {
+            editable?: boolean;
+            policy?: components["schemas"]["ReportQualityPolicy"];
         };
         ReportReadTiming: {
             dataset?: string;
@@ -81035,6 +81190,98 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    reportQualityBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportQualitySelection"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListReportQualityInspection"];
+                };
+            };
+        };
+    };
+    reportQualityInspect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Trial"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReportQualityInspection"];
+                };
+            };
+        };
+    };
+    reportQualitySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReportQualitySettings"];
+                };
+            };
+        };
+    };
+    reportQualityUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportQualityPolicy"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReportQualitySettings"];
                 };
             };
         };
