@@ -8,6 +8,8 @@ import java.sql.SQLException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,6 +20,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class EmployeeHandoffController {
     private final EmployeeHandoffRecovery recovery;
+
+    @GetMapping("/handoffs")
+    @RequirePermission(MetaPermission.AUTOMATION_ADMIN)
+    public ApiResponse<EmployeeHandoffRecovery.QueuePage> handoffs(
+            @RequestParam(defaultValue = "false") boolean completed,
+            @RequestParam(defaultValue = "0") int page) {
+        return ApiResponse.success(recovery.list(completed, page));
+    }
 
     @PostMapping("/logs/{failurePid}/recover-handoff")
     @RequirePermission(MetaPermission.AUTOMATION_ADMIN)
