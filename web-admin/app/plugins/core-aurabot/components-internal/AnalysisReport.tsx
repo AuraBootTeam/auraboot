@@ -1,6 +1,10 @@
+import type { ChartSpec } from '~/framework/smart/charts/chart-spec';
 import type { Analysis } from '~/plugins/core-designer/components/report-designer/contract/analysisBinding';
 import { useState } from 'react';
-import { analysisReport } from '~/plugins/core-designer/components/report-designer/contract/analysis';
+import {
+  analysisReport,
+  fitsAnalysisPaper,
+} from '~/plugins/core-designer/components/report-designer/contract/analysis';
 import {
   Sheet,
   type Plan,
@@ -21,7 +25,7 @@ export default function AnalysisReport({
 }: {
   binding: Analysis;
   labels: Record<string, string>;
-  chart: string;
+  chart: ChartSpec;
   initialTitle: string;
   narrative: string;
   done: (pid: string) => void;
@@ -124,6 +128,29 @@ export default function AnalysisReport({
           {binding.columns.map((k) => labels[k]).join(' · ')} · {t('最多', 'Limit')}{' '}
           {binding.query.limit} {t('行', 'rows')}
         </div>
+        {chart.type !== 'table' && (
+          <p data-testid="analysis-output" className="text-xs text-slate-600">
+            {mode === 'cellGrid'
+              ? t(
+                  '运行中心可交互，CellGrid 打印与导出保留明细表。',
+                  'Interactive in the run center. CellGrid prints and exports the detail table.',
+                )
+              : !fitsAnalysisPaper(chart, binding.query.limit)
+                ? t(
+                    '查询行数上限超过静态图容量，运行中心保留交互图，打印保留明细表。',
+                    'Query limit exceeds print capacity. The live chart remains available and details print as a table.',
+                  )
+                : t(
+                    '运行中心可交互，Block 打印为静态图和明细表。',
+                    'Interactive in the run center. Block prints a static chart and details.',
+                  )}
+            {chart.type === 'pie' &&
+              t(
+                ' 扇区配色由各端生成，打印饼图需要非负值且合计大于零。',
+                ' Slice colors vary. Printed pies require nonnegative values and a positive total.',
+              )}
+          </p>
+        )}
         {narrative && (
           <label className="flex items-start gap-2">
             <input

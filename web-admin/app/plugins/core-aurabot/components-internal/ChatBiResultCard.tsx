@@ -1,3 +1,11 @@
+import {
+  analysisPresentation,
+  analysisSpec,
+  availableMarks,
+  type AnalysisMark,
+} from '~/framework/smart/charts/analysis-chart';
+import type { ChartSpec } from '~/framework/smart/charts/chart-spec';
+import { palettes, paletteFor, type Palette } from '~/framework/smart/charts/chart-palettes';
 /**
  * ChatBiResultCard
  *
@@ -28,7 +36,7 @@ import { AnalyticsSuggestions } from './AnalyticsSuggestions';
 import { useI18n } from '~/contexts/I18nContext';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
 import { getChartComponent, normalizeChartType } from '~/framework/smart/charts/SharedChartFactory';
-import type { ChartDataSource } from '~/framework/smart/types/chart';
+import type { ChartDataSource, FilterConfig } from '~/framework/smart/types/chart';
 
 import { usePermission } from '~/contexts/AuthContext';
 import { bindAnalysis } from '~/plugins/core-designer/components/report-designer/contract/analysisBinding';
@@ -60,15 +68,9 @@ export interface ChatBiResult {
   truncated?: boolean;
 }
 
-// Map a chat-bi chartType to the matching dashboard widget type.
-const CHART_TYPE_TO_WIDGET: Record<string, string> = {
-  bar: 'smart-bar-chart',
-  line: 'smart-line-chart',
-  pie: 'smart-pie-chart',
-  number: 'smart-number-card',
-  table: 'smart-table-chart',
-};
-
+function widgetFor(type: string) {
+  return type === 'number' ? 'smart-number-card' : 'smart-' + type + '-chart';
+}
 interface ChatBiResultCardProps {
   result: ChatBiResult;
   reportNarrative?: string;
@@ -124,6 +126,8 @@ function inferFields(
  * (useChartData resolves static sources synchronously, so the chart mounts with data.)
  */
 function ChatBiChart({
+  spec,
+  select,
   chartType,
   records,
   columns,
@@ -132,6 +136,8 @@ function ChatBiChart({
   chartConfig,
   labels,
 }: {
+  spec?: ChartSpec;
+  select: (filters: FilterConfig[]) => void;
   chartType: string;
   records: Record<string, unknown>[];
   columns: string[];
@@ -145,6 +151,9 @@ function ChatBiChart({
     () => ({
       type: 'value' as const,
       splitNumber: 2,
+      ...(metrics?.length && metrics.every((m) => m.aggregation.startsWith('count'))
+        ? { minInterval: 1 }
+        : {}),
       axisLabel: {
         hideOverlap: true,
         formatter: (value: number) =>
@@ -154,7 +163,7 @@ function ChatBiChart({
           }).format(value),
       },
     }),
-    [locale],
+    [locale, metrics],
   );
   const dataSource = useMemo<ChartDataSource>(() => {
     const { labelField, valueField } = inferFields(records, columns, chartConfig);
@@ -181,14 +190,18 @@ function ChatBiChart({
     data: records.map((record) => record[categoryField]),
     axisLabel: { width: 96, overflow: 'truncate' as const, hideOverlap: true },
   };
+  const view = spec && analysisPresentation(spec);
+  const orientation =
+    spec?.visual?.orientation ??
+    (chartConfig?.orientation === 'vertical' ? 'vertical' : 'horizontal');
   const chartOptions =
     chartType === 'bar'
-      ? chartConfig?.orientation === 'vertical'
+      ? orientation === 'vertical'
         ? { yAxis: compactAxis, xAxis: categoryAxis }
         : { xAxis: compactAxis, yAxis: categoryAxis }
       : undefined;
 
-  const widgetType = normalizeChartType(CHART_TYPE_TO_WIDGET[chartType] || 'smart-bar-chart');
+  const widgetType = normalizeChartType(view?.widget ?? widgetFor(chartType));
   const ChartComponent = getChartComponent(widgetType);
   if (!ChartComponent) {
     return <DataTable records={records} columns={columns} labels={labels} />;
@@ -203,14 +216,16 @@ function ChatBiChart({
       }
     >
       <ChartComponent
-        orientation={
-          chartType === 'bar'
-            ? chartConfig?.orientation === 'vertical'
-              ? 'vertical'
-              : 'horizontal'
-            : undefined
+        orientation={chartType === 'bar' ? orientation : undefined}
+        ring={spec?.visual?.donut}
+        areaStyle={spec?.visual?.areaFill}
+        linkage={spec?.interaction?.linkage}
+        onLinkageEmit={select}
+        chartOptions={
+          view
+            ? { ...chartOptions, color: view.colors, legend: { show: view.legend } }
+            : chartOptions
         }
-        chartOptions={chartOptions}
         metricLabels={labels}
         dataSource={dataSource}
         className="h-[280px] w-full"
@@ -337,9 +352,23 @@ export function ChatBiResultCard({
 
   // Use explicit chartType if provided. If a raw tool result has records but no
   // column metadata, render as a table so all returned evidence fields remain visible.
-  const chartType =
+  const initialType =
     result.chartType || (columns.length > 0 ? inferChartType(records, effectiveColumns) : 'table');
 
+  const [choice, choose] = useState<string>(
+    initialType === 'bar' && chartConfig?.orientation !== 'vertical'
+      ? 'horizontalBar'
+      : initialType,
+  );
+  const [theme, setTheme] = useState<Palette>('default');
+  const [legend, setLegend] = useState(true);
+  const [selection, select] = useState<FilterConfig[]>([]);
+  const source = result.dataSource;
+  const spec =
+    source?.type === 'aggregate' && initialType !== 'number'
+      ? analysisSpec(source, choice, theme, legend)
+      : undefined;
+  const chartType = spec?.type ?? initialType;
   const showChart = chartType !== 'table' && records.length > 0;
   const recordLabel =
     total === 1
@@ -393,6 +422,29 @@ export function ChatBiResultCard({
   const canReview = dataSource?.type === 'aggregate' && records.length > 0;
   const canSave = !!dataSource && records.length > 0 && !savedPid;
 
+  function resetLinks() {
+    setSavedPid(null);
+    setSavedCode(null);
+    openReport('');
+    select([]);
+  }
+  const names: Record<AnalysisMark, [string, string]> = {
+    table: ['表格', 'Table'],
+    bar: ['柱状图', 'Columns'],
+    horizontalBar: ['条形图', 'Bars'],
+    line: ['折线图', 'Line'],
+    area: ['面积图', 'Area'],
+    pie: ['饼图', 'Pie'],
+    donut: ['环图', 'Donut'],
+  };
+  const themes: Record<Palette, [string, string]> = {
+    default: ['经典', 'Classic'],
+    macarons: ['清新', 'Pastel'],
+    vintage: ['复古', 'Vintage'],
+    dark: ['暖色', 'Warm'],
+    westeros: ['海洋', 'Ocean'],
+  };
+  const label = ([zh, en]: [string, string]) => text({ 'zh-CN': zh, 'en-US': en });
   const handleSaveDashboard = async () => {
     if (!canSave || saving) return;
     setSaving(true);
@@ -400,7 +452,7 @@ export function ChatBiResultCard({
       const title = String(
         interpretation || text({ 'zh-CN': '分析看板', 'en-US': 'Analysis dashboard' }),
       ).slice(0, 200);
-      const widgetType = CHART_TYPE_TO_WIDGET[chartType] || 'smart-bar-chart';
+      const widgetType = spec ? analysisPresentation(spec).widget : widgetFor(chartType);
       const widgets = [
         {
           id: 'chatbi_chart',
@@ -414,12 +466,7 @@ export function ChatBiResultCard({
             title,
             dataSource,
             metricLabels: columnLabels,
-            ...(chartType === 'bar'
-              ? {
-                  orientation:
-                    result.chartConfig?.orientation === 'vertical' ? 'vertical' : 'horizontal',
-                }
-              : {}),
+            ...(spec ? analysisPresentation(spec).config : {}),
           },
         },
       ];
@@ -492,15 +539,81 @@ export function ChatBiResultCard({
           </div>
         )}
 
+        {spec && records.length > 0 && availableMarks(spec.dataSource).length > 1 && (
+          <fieldset
+            disabled={saving || reviewOpen}
+            className="flex flex-wrap items-center gap-2 px-3 pt-2 text-xs"
+          >
+            <select
+              className="rounded border bg-transparent p-1"
+              data-testid="analysis-mark"
+              aria-label={label(['图形', 'Chart'])}
+              value={analysisPresentation(spec).mark}
+              onChange={(e) => {
+                resetLinks();
+                choose(e.target.value);
+              }}
+            >
+              {availableMarks(spec.dataSource).map((m) => (
+                <option key={m} value={m}>
+                  {label(names[m])}
+                </option>
+              ))}
+            </select>
+            {showChart && (
+              <>
+                <span className="flex gap-0.5" aria-hidden>
+                  {palettes[theme].slice(0, 3).map((color) => (
+                    <span
+                      key={color}
+                      className="size-2 rounded-full"
+                      style={{ backgroundColor: color }}
+                    />
+                  ))}
+                </span>
+                <select
+                  className="rounded border bg-transparent p-1"
+                  data-testid="analysis-theme"
+                  aria-label={label(['配色', 'Palette'])}
+                  value={theme}
+                  onChange={(e) => {
+                    resetLinks();
+                    setTheme(paletteFor(e.target.value));
+                  }}
+                >
+                  {(Object.keys(themes) as Palette[]).map((k) => (
+                    <option key={k} value={k}>
+                      {label(themes[k])}
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    data-testid="analysis-legend"
+                    checked={legend}
+                    onChange={(e) => {
+                      resetLinks();
+                      setLegend(e.target.checked);
+                    }}
+                  />
+                  {label(['图例', 'Legend'])}
+                </label>
+              </>
+            )}
+          </fieldset>
+        )}
         {/* Chart or Table */}
         <div data-testid="chatbi-chart-area" className="bg-white p-3 dark:bg-gray-800">
           {showChart ? (
             <ChatBiChart
+              spec={spec}
+              select={select}
               chartType={chartType}
               records={records}
               columns={effectiveColumns}
-              dimensions={dimensions}
-              metrics={metrics}
+              dimensions={spec?.dataSource.dimensions ?? dimensions}
+              metrics={spec?.dataSource.metrics ?? metrics}
               chartConfig={chartConfig}
               labels={columnLabels}
             />
@@ -516,6 +629,21 @@ export function ChatBiResultCard({
 
         {result.analysisId && dataSource?.type === 'aggregate' && (
           <AnalyticsSuggestions analysisId={result.analysisId} query={dataSource} />
+        )}
+        {selection.length > 0 && (
+          <div className="px-3 pb-2">
+            <button className="text-xs underline" onClick={() => select([])}>
+              {label(['清除临时选中', 'Clear temporary selection'])} ×
+            </button>
+            <DataTable
+              records={records.filter((row) =>
+                selection.every((f) => String(row[f.field]) === String(f.value)),
+              )}
+              columns={effectiveColumns}
+              labels={columnLabels}
+              modelCode={result.modelCode}
+            />
+          </div>
         )}
         {/* Actions: ad-hoc → persisted bridge (save this chart as a dashboard widget) */}
         {(canSave || savedPid || canReview) && (
@@ -632,7 +760,7 @@ export function ChatBiResultCard({
                 key={JSON.stringify(binding)}
                 binding={binding}
                 labels={columnLabels}
-                chart={chartType}
+                chart={spec ?? analysisSpec(binding.query as ChartDataSource, 'table')}
                 initialTitle={interpretation || text({ zh: '问数分析', en: 'Analysis' })}
                 narrative={narrativeWithoutTables(reportNarrative || interpretation || '')}
                 done={(pid) => {

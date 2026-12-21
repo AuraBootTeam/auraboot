@@ -40,7 +40,7 @@ public final class PaperLayout {
     public record PlotSeries(
             String label, String mark, String color, String axis, List<String> values) {}
 
-    public record Plot(String shape, List<PlotSeries> series) {}
+    public record Plot(String shape, List<PlotSeries> series, boolean legend) {}
 
     public record Line(
             int index,

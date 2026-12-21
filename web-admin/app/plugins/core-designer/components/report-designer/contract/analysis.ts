@@ -1,13 +1,24 @@
+import { analysisPresentation } from '~/framework/smart/charts/analysis-chart';
+import type { ChartSpec } from '~/framework/smart/charts/chart-spec';
 import { blank, write } from './grid/commands';
 import type { Block, Dataset, ReportDocument } from './report';
 import type { Analysis } from './analysisBinding';
+
+// Match BlockGraphics at the generated 60 mm (360 px) height. Bound by
+// the query limit so a later refresh cannot overflow a previously valid chart.
+export function fitsAnalysisPaper(chart: ChartSpec, limit: number) {
+  const { mark, legend } = analysisPresentation(chart);
+  if (mark === 'pie' || mark === 'donut') return limit <= 14;
+  if (mark === 'horizontalBar') return limit <= (legend ? 27 : 30);
+  return mark !== 'table' && limit <= 80;
+}
 
 export function analysisReport(
   binding: Analysis,
   labels: Record<string, string>,
   title: string,
   mode: 'block' | 'cellGrid',
-  chart: string,
+  chart: ChartSpec,
   position: string,
   note: string,
 ): ReportDocument {
@@ -42,27 +53,41 @@ export function analysisReport(
     op: 'max',
     format: { kind: 'number', scale: query.metrics[i].aggregation.startsWith('count') ? 0 : 2 },
   }));
+  const { mark, colors, legend } = analysisPresentation(chart);
+  const slices = mark === 'pie' || mark === 'donut';
+  const drawable =
+    mark !== 'table' &&
+    dims === 1 &&
+    doc.measures.length <= 6 &&
+    (!slices || doc.measures.length === 1);
+  if (drawable)
+    doc.charts = doc.measures.map((m, i) => ({
+      id: 'trend' + i,
+      title: m.label,
+      dataset,
+      levels: ['value1'],
+      field: 'value' + (i + 2),
+      aggregate: 'max',
+      mark,
+      color: colors[i % colors.length],
+      group: chart.interaction?.linkage?.groupId ?? 'analysis',
+    }));
   if (mode === 'block') {
     const blocks: Block[] = [];
-    if (
-      dims === 1 &&
-      ['bar', 'pie', 'line'].includes(chart) &&
-      doc.measures.length <= 6 &&
-      (chart !== 'pie' || doc.measures.length === 1)
-    ) {
+    if (drawable && fitsAnalysisPaper(chart, query.limit)) {
       blocks.push({
         kind: 'chart',
         id: 'overview',
         dataset,
         category: 'value1',
         heightMm: 60,
-        legend: true,
-        shape: chart === 'pie' ? 'pie' : 'cartesian',
+        legend,
+        shape: mark === 'horizontalBar' || mark === 'pie' || mark === 'donut' ? mark : 'cartesian',
         series: doc.measures.map((m, i) => ({
           measure: m.id,
           axis: 'left',
-          color: ['#2563EB', '#0D9488', '#DB2777', '#D97706', '#7C3AED', '#334155'][i],
-          mark: chart === 'pie' ? 'slice' : chart === 'line' ? 'line' : 'bar',
+          color: colors[i % colors.length],
+          mark: slices ? 'slice' : mark === 'area' || mark === 'line' ? mark : 'bar',
         })),
       });
     }
