@@ -40,6 +40,10 @@ function flyway(m, operation) {
   const flags = ['-locations=filesystem:' + m.directory, '-table=' + m.table,
     '-schemas=public','-defaultSchema=public','-baselineOnMigrate=false','-outOfOrder=false',
     '-validateMigrationNaming=true','-validateOnMigrate=true','-cleanDisabled=true','-failOnMissingLocations=true'];
+  // V20261123203000 checks the old history for an earlier recovery script.
+  // On new databases expose the real Core history only to this Flyway session.
+  if (m.compatibilityView && operation === 'migrate')
+    flags.push('-initSql=CREATE TEMP VIEW ab_flyway_schema_history AS SELECT * FROM public.ab_core_flyway_history OFFSET 0');
   if (operation === 'baseline') flags.push('-baselineVersion=' + m.baseline);
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('FLYWAY_')));
   execFileSync('flyway',[...flags,operation],{stdio:'inherit',cwd:root,env:{...env,
@@ -49,7 +53,9 @@ function flyway(m, operation) {
 
 function run() {
   const legacyTable = 'ab_flyway_schema_history';
-  const legacy = exists(legacyTable) ? history(legacyTable) : [];
+  const hasLegacy = exists(legacyTable);
+  const legacy = hasLegacy ? history(legacyTable) : [];
+  modules[0].compatibilityView = !hasLegacy;
   for (const m of modules) {
     m.exists = exists(m.table);
     m.rows = m.exists ? history(m.table) : [];
@@ -69,8 +75,8 @@ function run() {
     execFileSync('pg_restore',['--list',backup],{stdio:'ignore'});
     console.log('Verified backup archive: ' + backup);
   }
-  for (const [i,m] of modules.entries()) {
-    if (!m.exists && (m.prefix || i > 0)) flyway(m,'baseline');
+  for (const m of modules) {
+    if (!m.exists) flyway(m,'baseline');
     flyway(m,'migrate');
     flyway(m,'validate');
     m.rows = history(m.table);
