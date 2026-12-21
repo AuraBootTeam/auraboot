@@ -1,6 +1,8 @@
 // web-admin/app/smart/automation/components/AutomationList.tsx
 import React, { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate, useRevalidator } from 'react-router';
+import { HandoffQueue } from './HandoffQueue';
+import { usePermission } from '~/contexts/AuthContext';
 import { useSmartText } from '~/utils/i18n';
 import { cn } from '~/utils/cn';
 import { ExecutionLogDialog } from './ExecutionLogDialog';
@@ -14,8 +16,7 @@ import { useI18n } from '~/contexts/I18nContext';
 import { confirmDialog } from '~/utils/confirmDialog';
 import { useToastContext } from '~/contexts/ToastContext';
 import { TemplateImportDialog } from './TemplateImportDialog';
-import type { AutomationTemplateDocument } from '../services/automationTemplateIO';
-import { AUTOMATION_TEMPLATE_MAX_BYTES, AutomationTemplateError, parseAutomationTemplate } from '../services/automationTemplateIO';
+import { type AutomationTemplateDocument, AUTOMATION_TEMPLATE_MAX_BYTES, AutomationTemplateError, parseAutomationTemplate } from '../services/automationTemplateIO';
 
 export interface AutomationListProps {
   className?: string;
@@ -31,6 +32,8 @@ export function AutomationList({
   serverError,
 }: AutomationListProps) {
   const st = useSmartText();
+  const canRecover = usePermission('automation.admin');
+  const [queue, setQueue] = useState(false);
   const { locale } = useI18n();
   const navigate = useNavigate();
   const revalidator = useRevalidator();
@@ -225,6 +228,8 @@ export function AutomationList({
     return icons[triggerType] || '>';
   };
 
+  if (canRecover && queue) return <HandoffQueue onBack={() => setQueue(false)} />;
+
   if (serverError) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -239,11 +244,14 @@ export function AutomationList({
         onCancel={() => setPendingImport(null)}
         onImported={() => { setPendingImport(null); revalidator.revalidate(); showSuccessToast(st({zh: '已导入停用副本，请检查后再启用。', en: 'Disabled copy imported. Review it before enabling.'})); }} />}
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-6 py-4">
         <h2 className="text-lg font-semibold text-gray-900" data-testid="page-title">
           {st('$i18n:automation.list.title') || 'Automations'}
         </h2>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canRecover && <button type="button" data-testid="open-handoffs"
+            className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+            onClick={() => setQueue(true)}>{st({zh:'交接补办', en:'Handoff recovery'})}</button>}
           {/* Import */}
           <input
             ref={importInputRef}

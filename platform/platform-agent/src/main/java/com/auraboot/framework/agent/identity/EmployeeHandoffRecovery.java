@@ -32,6 +32,41 @@ public class EmployeeHandoffRecovery implements EmployeeHandoffFailures {
     private final EmployeeEventAuthority authority;
     private final org.springframework.beans.factory.ObjectProvider<AutomationWorkflowRuntime> workflow;
 
+    public record QueueItem(String failurePid, String ruleName, String employeeName,
+                            String failedAt, boolean enabled, String recoveredAt, String receiptPid) {}
+    public record QueuePage(java.util.List<QueueItem> items, boolean more) {}
+
+    /** The queue never returns trigger payloads, serialized principals or raw failure details. */
+    @Transactional(readOnly = true)
+    public QueuePage list(boolean completed, int page) {
+        Long tenant = MetaContext.getCurrentTenantId();
+        Long human = MetaContext.getCurrentUserId();
+        Long member = MetaContext.getCurrentMemberId();
+        if (tenant == null || human == null || member == null || ExecutionPrincipalContext.current().isPresent())
+            throw denied();
+        if (page < 0 || page > 1000000) throw new IllegalArgumentException("Invalid queue page");
+        var rows = jdbc.query("""
+                SELECT q.failure_pid, a.name, g.name, q.created_at,
+                       a.enabled AND NOT a.deleted_flag, q.recovered_at, q.recovery_log_pid
+                FROM ab_employee_handoff_recovery q
+                LEFT JOIN ab_automation a ON a.tenant_id=q.tenant_id AND a.pid=q.automation_pid
+                LEFT JOIN ab_agent_definition g ON g.tenant_id=q.tenant_id
+                     AND g.agent_code=q.original_actor->>'agentCode'
+                     AND g.system_user_id::text=q.original_actor->>'actorUserId'
+                WHERE q.tenant_id=? AND q.environment_id IS NOT DISTINCT FROM ?
+                  AND q.original_actor->'initiator'->>'userId'=?
+                  AND q.original_actor->'initiator'->>'memberId'=?
+                  AND (q.recovered_at IS NOT NULL)=?
+                ORDER BY q.recovered_at DESC, q.created_at DESC, q.failure_pid DESC
+                LIMIT 21 OFFSET ?
+                """, (rs, n) -> new QueueItem(rs.getString(1), rs.getString(2), rs.getString(3),
+                        rs.getTimestamp(4).toInstant().toString(), rs.getBoolean(5),
+                        rs.getTimestamp(6) == null ? null : rs.getTimestamp(6).toInstant().toString(),
+                        rs.getString(7)), tenant, MetaContext.getCurrentEnvironmentId(),
+                human.toString(), member.toString(), completed, page * 20);
+        return new QueuePage(rows.stream().limit(20).toList(), rows.size() > 20);
+    }
+
     private String encode(Object value) {
         try {
             return json.writeValueAsString(value);

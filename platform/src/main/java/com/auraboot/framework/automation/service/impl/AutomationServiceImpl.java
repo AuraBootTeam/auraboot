@@ -419,8 +419,11 @@ public class AutomationServiceImpl implements AutomationService {
     @Transactional
     @Override
     public int cleanupOldLogs(int daysToKeep) {
+        Long tenant = MetaContext.getCurrentTenantId();
+        if (tenant == null || daysToKeep < 1) throw new IllegalArgumentException("Tenant and positive retention required");
         Instant cutoff = Instant.now().minus(daysToKeep, ChronoUnit.DAYS);
-        int deleted = automationLogMapper.deleteOlderThan(cutoff);
+        automationLogMapper.purgeCompleted(tenant, cutoff);
+        int deleted = automationLogMapper.deleteOlderThan(tenant, cutoff);
         log.info("Cleaned up {} automation logs older than {} days", deleted, daysToKeep);
         return deleted;
     }
