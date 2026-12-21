@@ -394,9 +394,8 @@ public class ReportEntries {
                             && !action.equals("REOPEN")) {
                         String key = form.config().path("workflowKey").asText();
                         var flow = body.workflow();
-                        if (!action.equals("POST"))
-                            require(
-                                    permissions.hasPermission(a.userId(), "bpm.process.execute"),
+                        require(
+                                    workflow.canExecute(),
                                     403,
                                     "ENTRY_WORKFLOW_DENIED");
                         if (action.equals("SUBMIT")) {
@@ -544,7 +543,7 @@ public class ReportEntries {
                                 && item.own()
                                 && "PENDING".equals(item.state())
                                 && body.workflow() != null
-                                && permissions.hasPermission(a.userId(), "bpm.process.execute")
+                                && workflow.canExecute()
                         ? workflow.phase(body.workflow())
                         : null,
                 body.workflow() == null ? null : body.workflow().comment(),

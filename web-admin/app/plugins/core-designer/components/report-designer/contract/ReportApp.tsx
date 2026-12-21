@@ -1,3 +1,4 @@
+import { approvalAccess, useApprovalAccess } from '~/shared/services/approvalAccess';
 import { useState } from 'react';
 import { usePermission } from '~/contexts/AuthContext';
 import { userPreferenceService } from '~/shared/services/userPreferenceService';
@@ -19,19 +20,16 @@ type Receipt = {
   confirmed?: boolean;
   retiring?: boolean;
 };
-type Task = { taskId: string; processInstanceId: string; businessKey: string };
-const root = '/api/bpm/process-definitions',
-  models = '/api/meta/models',
-  runs = '/api/bpm/process-instances',
+const models = '/api/meta/models',
   key = 'report.app.current';
 const post = <T,>(url: string, data?: unknown) =>
   request<T>(url, { method: 'POST', body: JSON.stringify(data) });
 const id = (value: string) => encodeURIComponent(value);
 export function ReportApp() {
   const t = useLabel();
-  const modelAccess = usePermission('meta.model.update'),
-    workflow = usePermission('bpm.process.update'),
-    execute = usePermission('bpm.process.execute');
+  const modelAccess = usePermission('meta.model.update');
+  const access = useApprovalAccess();
+  const template = approvalAccess.template;
   const [title, name] = useState(''),
     [label, dimension] = useState(''),
     [metric, measure] = useState(''),
@@ -39,7 +37,7 @@ export function ReportApp() {
     [busy, wait] = useState(false),
     [error, warn] = useState(''),
     [open, toggle] = useState(false);
-  if (!modelAccess || !workflow || !execute) return null;
+  if (!modelAccess || !access?.manage || !access.execute) return null;
   const plan = current
     ? blueprint(current.code, current.title, current.label, current.metric)
     : undefined;
@@ -52,8 +50,8 @@ export function ReportApp() {
     } catch {
       warn(
         t(
-          '操作未完成，请检查模型、BPM、报表权限和当前版本。已完成步骤会保留。',
-          'Check model, BPM, report permissions and versions. Completed steps are retained.',
+          '操作未完成，请检查模型、审批服务、报表权限和当前版本。已完成步骤会保留。',
+          'Check model, approval service, report permissions and versions. Completed steps are retained.',
         ),
       );
     } finally {
@@ -66,7 +64,7 @@ export function ReportApp() {
   }
   async function load() {
     toggle(true);
-    await request(root + '/deployed');
+    if (!(await approvalAccess.discover()).manage) throw Error();
     const stored = await userPreferenceService.get<Receipt | null>(key);
     if (stored?.code) {
       blueprint(stored.code, stored.title, stored.label, stored.metric);
@@ -80,7 +78,7 @@ export function ReportApp() {
       const row = await post<{ pid: string }>(models, plan.model);
       await checkpoint({ ...app, model: row.pid });
     } else if (!app.process) {
-      const row = await post<{ pid: string }>(root, plan.process);
+      const row = await template<{pid:string}>('create',plan.process);
       await checkpoint({ ...app, process: row.pid });
     } else if (!app.published) {
       if (
@@ -97,7 +95,7 @@ export function ReportApp() {
     } else if (!app.deployed) {
       if (!window.confirm(t('确认部署发起人自审流程？', 'Deploy this self-review process?')))
         return;
-      const row = await post<{ status: string }>(root + '/' + id(app.process) + '/deploy');
+      const row = await template('deploy',{pid:app.process,processKey:plan.process.processKey});
       if (row.status !== 'deployed') throw Error();
       await checkpoint({ ...app, deployed: true });
     } else if (!app.report) {
@@ -110,26 +108,13 @@ export function ReportApp() {
       if (!saved.pid) throw Error();
       await checkpoint({ ...app, report: saved.pid });
     } else {
-      const businessKey = app.code + '_' + app.report;
+      const binding = {pid:app.process,processKey:plan.process.processKey,reportPid:app.report,modelCode:app.code};
       if (!app.instance) {
-        const instance = await post<{ instanceId: string }>(runs, {
-          processDefinitionId: plan.process.processKey,
-          businessKey,
-          variables: { reportPid: app.report, modelCode: app.code },
-        });
+        const instance = await template<{instanceId:string}>('start',binding);
         await checkpoint({ ...app, instance: instance.instanceId });
       } else if (!app.confirmed) {
-        const tasks = await request<Task[]>('/api/bpm/tasks/todo');
-        const task = tasks.find(
-          (x) => x.processInstanceId === app.instance && x.businessKey === businessKey,
-        );
-        if (task)
-          await post('/api/bpm/tasks/' + id(task.taskId) + '/approve', {
-            comment: t('已复核应用草稿', 'Reviewed application draft'),
-            variables: {},
-          });
-        const status = await request<{ status: string }>(runs + '/' + id(app.instance) + '/status');
-        if (status.status !== 'completed') throw Error();
+        const status = await template('approve',{...binding,instance:app.instance,comment:t('已复核应用草稿','Reviewed application draft')});
+        if(status.status!=='completed') throw Error();
         await checkpoint({ ...app, confirmed: true });
       }
     }
@@ -158,17 +143,16 @@ export function ReportApp() {
       if (model.code !== plan.code) throw Error();
     }
     if (app.process) {
-      const def = await request<{ processKey: string }>(root + '/' + id(app.process));
-      if (def.processKey !== plan.process.processKey) throw Error();
+      await template('inspect',{pid:app.process,processKey:plan.process.processKey});
     }
     await checkpoint(app);
     if (app.deployed && app.process) {
-      await post(root + '/' + id(app.process) + '/undeploy');
+      await template('undeploy',{pid:app.process,processKey:plan.process.processKey});
       app = { ...app, deployed: false };
       await checkpoint(app);
     }
     if (app.process) {
-      await request(root + '/' + id(app.process), { method: 'DELETE' });
+      await template('remove',{pid:app.process,processKey:plan.process.processKey});
       app = { ...app, process: undefined };
       await checkpoint(app);
     }

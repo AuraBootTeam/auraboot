@@ -1,6 +1,7 @@
 import { EntryCanvas } from './EntryCanvas';
 import { BudgetPanel, type Budget, type Dispatch } from './BudgetPanel';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { approvalAccess,useApprovalAccess } from '~/shared/services/approvalAccess';
 import { usePermission } from '~/contexts/AuthContext';
 import { request } from '../../services/reportDesignerService';
 import type { EntryTable } from '../report';
@@ -51,7 +52,8 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
     [busy, wait] = useState(false),
     [error, warn] = useState(''),
     [dirty, mark] = useState(false);
-  const execute = usePermission('bpm.process.execute');
+  const access=useApprovalAccess();
+  const execute=access?.execute;
   const [comment, reasonText] = useState(''),
     [taskId, assign] = useState<string>();
   const [inPlace, layout] = useState<Record<string, boolean>>({});
@@ -160,16 +162,14 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
       reasonText('');
       assign(undefined);
       if (
-        execute &&
         data.workflowInstance &&
         data.review &&
         data.current?.own === false &&
         data.current.state === 'PENDING'
       ) {
         try {
-          const tasks =
-            await request<{ taskId: string; processInstanceId: string }[]>('/api/bpm/tasks/todo');
-          assign(tasks.find((x) => x.processInstanceId === data.workflowInstance)?.taskId);
+          const task=await approvalAccess.current(data.workflowInstance);
+          assign(task.taskId);
         } catch {
           warn(t('无法读取审批待办，请检查权限并重新加载。', 'Check task access and reload.'));
         }
@@ -294,7 +294,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
       disabled={
         (!!view?.locked && name !== 'UNLOCK') ||
         (!!view?.form.config.workflowKey &&
-          ((!execute && ['RECOVER', 'SUBMIT', 'WITHDRAW', 'APPROVE', 'REJECT'].includes(name)) ||
+          ((!execute && ['RECOVER', 'SUBMIT', 'WITHDRAW', 'APPROVE', 'REJECT', 'POST'].includes(name)) ||
             (name === 'APPROVE' && !taskId) ||
             (name === 'REJECT' && !comment.trim())))
       }
@@ -458,7 +458,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
             </p>
           )}
           {!execute && (
-            <p>{t('提交和审批需要流程执行权限。', 'Workflow execution permission required.')}</p>
+            <p>{!access?.available ? t('审批服务不可用，原流程已保留。恢复后请重新加载。','Approval service unavailable. Reload after recovery.') : t('提交和审批需要流程执行权限。', 'Workflow execution permission required.')}</p>
           )}
           {view.reviewComment && (
             <p>

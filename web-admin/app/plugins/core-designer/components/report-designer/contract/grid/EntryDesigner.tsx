@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { request } from '../../services/reportDesignerService';
+import { approvalAccess,useApprovalAccess } from '~/shared/services/approvalAccess';
 import type { CellGridReport, EntryColumn, EntryTable } from '../report';
 import { write, type Edit } from './commands';
 import { type Point, type Coordinates, address } from './coordinates';
@@ -20,6 +20,7 @@ export function EntryDesigner({
 }) {
   const t = useLabel(),
     form = doc.fill;
+  const access=useApprovalAccess();
   type Process = { processKey: string; processName: string };
   const [processes, list] = useState<Process[]>([]),
     [notice, notify] = useState(''),
@@ -28,7 +29,7 @@ export function EntryDesigner({
     load(true);
     notify('');
     try {
-      const rows = await request<Process[]>('/api/bpm/process-definitions/deployed');
+      const {items: rows}=await approvalAccess.catalog();
       list(rows);
       if (!rows.length) notify(t('暂无已部署的流程', 'No deployed workflows'));
     } catch {
@@ -151,9 +152,9 @@ export function EntryDesigner({
                 ))}
               </select>
             </label>
-            <button type="button" className={btn} disabled={loading} onClick={discover}>
+            {access?.catalog ? <button type="button" className={btn} disabled={loading} onClick={discover}>
               {t('加载已部署流程', 'Load deployed workflows')}
-            </button>
+            </button> : access && <span role="status" className="text-sm text-slate-600">{!access.available ? (form.workflowKey ? t('审批服务不可用，已保留原流程绑定。','Approval service unavailable. Binding retained.') : t('未启用审批服务，可使用报表内复核。','Approval service unavailable. Local review is available.')) : t('没有查看流程的权限','Workflow access required')}</span>}
             {notice && <span role="status">{notice}</span>}
             {form.workflowKey && (
               <p>

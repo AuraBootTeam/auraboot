@@ -8383,7 +8383,7 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
     };
     const model = await advance('/api/meta/models');
     expect(model.status).toBe('draft');
-    const flow = await advance('/api/bpm/process-definitions');
+    const flow = await advance('/api/approval-access/templates/create');
     expect(flow.status).toBe('draft');
     page.once('dialog', (d) => d.dismiss());
     await step.click();
@@ -8400,7 +8400,7 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
     });
     const trial = await post(request, preview(draft.pid), {});
     expect(trial.totals.total).toBe(725);
-    const instance = await advance('/api/bpm/process-instances');
+    const instance = await advance('/api/approval-access/templates/start');
     expect(instance.status).toBe('running');
     await advance('/approve');
     await expect(app.getByRole('status')).toContainText(/复核完成|Review completed/);
