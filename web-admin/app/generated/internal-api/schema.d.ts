@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 1e5f090f7530a74fc9964bfa3d7419810ccc9696b7b3dfec9207a526f966efa2
+ * Contract SHA-256: 14ffc4f5a5a54f6e7b00cf77c08ad82bca2d19a3cd18015230af47ed6d24dcba
  */
 export interface paths {
     "/api/activities": {
@@ -55289,7 +55289,11 @@ export interface operations {
     history_4: {
         parameters: {
             query?: {
+                beforeAt?: string;
+                beforePid?: string;
+                failurePid?: string;
                 page?: number;
+                taskPid?: string;
             };
             header?: never;
             path?: never;
