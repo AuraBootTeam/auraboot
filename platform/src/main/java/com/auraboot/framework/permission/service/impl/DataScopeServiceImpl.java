@@ -13,6 +13,7 @@ import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.permission.mapper.RoleDataScopeMapper;
 import com.auraboot.framework.permission.service.DataScopeService;
 import com.auraboot.framework.rbac.mapper.UserRoleMapper;
+import com.auraboot.framework.permission.service.DigitalEmployeeSubject;
 import com.auraboot.framework.tenant.dao.entity.TenantMember;
 import com.auraboot.framework.tenant.dao.mapper.TenantMemberMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -54,6 +55,8 @@ public class DataScopeServiceImpl implements DataScopeService {
     private final RoleDataScopeMapper roleDataScopeMapper;
     private final com.auraboot.framework.rbac.mapper.RoleMapper roleMapper;
     private final UserRoleMapper userRoleMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DigitalEmployeeSubject employeeSubject;
     private final TenantMemberMapper tenantMemberMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final DataScopeCacheEvictor dataScopeCacheEvictor;
@@ -124,7 +127,13 @@ public class DataScopeServiceImpl implements DataScopeService {
             return DataScopeCondition.none();
         }
         Long tenant = MetaContext.getCurrentTenantId();
-        var role = roleMapper.findEffectiveGrantOwner(tenant, MetaContext.getCurrentUserId(), memberId, roleId);
+        Long user = MetaContext.getCurrentUserId();
+        var employee = employeeSubject == null ? java.util.Optional.<DigitalEmployeeSubject.Binding>empty()
+                : employeeSubject.current(tenant, user, memberId);
+        var role = employee.isPresent()
+                ? roleMapper.findEmployeeGrantOwner(tenant, user, memberId, roleId,
+                        employee.get().employeeId(), employee.get().agentCode())
+                : roleMapper.findEffectiveGrantOwner(tenant, user, memberId, roleId);
         if (role == null) return DataScopeCondition.none();
         var roleScopes = roleDataScopeMapper.findByTenantAndRole(tenant, roleId);
         var entries = roleScopes.stream()

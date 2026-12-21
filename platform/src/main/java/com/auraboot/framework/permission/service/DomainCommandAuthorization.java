@@ -15,6 +15,23 @@ import java.util.function.Supplier;
 public class DomainCommandAuthorization {
     private final PermissionSnapshotCache snapshots;
     private final RolePermissionMapper bindings;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DigitalEmployeeSubject employeeSubject;
+
+    List<RolePermissionMapper.BusinessGrantRow> exactGrants(Long member, String code) {
+        Long tenant = MetaContext.getCurrentTenantId();
+        Long user = MetaContext.getCurrentUserId();
+        if (employeeSubject != null) {
+            var actor = employeeSubject.current(tenant, user, member);
+            if (actor.isPresent()) {
+                var binding = actor.get();
+                return bindings.findEmployeeBusinessGrants(tenant, user, member, code,
+                        binding.employeeId(), binding.agentCode());
+            }
+        }
+        return bindings.findBusinessGrants(tenant, user, member, code);
+    }
+
     private static final ThreadLocal<Frame> CURRENT = new ThreadLocal<>();
     private static final class Frame {
         final Long tenant = MetaContext.getCurrentTenantId(), user = MetaContext.getCurrentUserId(), member = MetaContext.getCurrentMemberId();
@@ -88,7 +105,7 @@ public class DomainCommandAuthorization {
     }
 
     private List<RolePermissionMapper.BusinessGrantRow> readCandidateGrants(String code) {
-        var rows = bindings.findBusinessGrants(MetaContext.getCurrentTenantId(), MetaContext.getCurrentUserId(), MetaContext.getCurrentMemberId(), code);
+        var rows = exactGrants(MetaContext.getCurrentMemberId(), code);
         if (rows == null) throw denied();
         return List.copyOf(rows);
     }

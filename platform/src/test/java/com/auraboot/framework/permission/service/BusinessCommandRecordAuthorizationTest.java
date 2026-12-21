@@ -60,6 +60,18 @@ class BusinessCommandRecordAuthorizationTest {
         MetaContext.clear(); TransactionSynchronizationManager.clear();
     }
 
+    @Test void emptyEmployeeGrantsDoNotFallBackToHumanLookup() {
+        var domains = new DomainCommandAuthorization(snapshots, bindings);
+        DigitalEmployeeSubject employee = (tenant, user, member) ->
+                java.util.Optional.of(new DigitalEmployeeSubject.Binding(501L, "sales_colleague"));
+        org.springframework.test.util.ReflectionTestUtils.setField(domains, "employeeSubject", employee);
+        when(bindings.findEmployeeBusinessGrants(100L, 1L, 5L, CODE, 501L, "sales_colleague"))
+                .thenReturn(List.of());
+        assertThat(domains.exactGrants(5L, CODE)).isEmpty();
+        verify(bindings).findEmployeeBusinessGrants(100L, 1L, 5L, CODE, 501L, "sales_colleague");
+        verifyNoMoreInteractions(bindings);
+    }
+
     @Test void retiredGeneratedModelBindingsRemainFieldConstraintsWithoutSupplyingOperationAuthority() {
         var definition = permission(CODE); definition.setResourceCode("domain"); definition.setAction("write");
         definition.setExtension(Map.of("domainModels", Map.of(MODEL, List.of("read", "update"))));

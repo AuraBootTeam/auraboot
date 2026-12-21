@@ -53,8 +53,7 @@ public interface RolePermissionMapper extends BaseMapper<RolePermission> {
     List<Role> findWildcardRoles(@Param("tenantId") Long tenantId);
 
     /** Active bindings for one declared business permission, including its explicit wildcard owner. */
-    @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine = "true")
-    @Select("""
+    String ACTIVE_GRANTS = """
         SELECT DISTINCT rp.id, rp.role_id, p.code AS permission_code, rp.grant_type,
                rp.data_scope_ast::text AS data_scope_ast_json, rp.field_scope::text AS field_scope_json,
                p.id AS permission_id, rp.condition_ast::text AS condition_ast_json,
@@ -75,11 +74,22 @@ public interface RolePermissionMapper extends BaseMapper<RolePermission> {
           AND ur.status='active' AND ur.deleted_flag=FALSE
           AND (ur.effective_date IS NULL OR ur.effective_date<=CURRENT_DATE)
           AND (ur.expiry_date IS NULL OR ur.expiry_date>=CURRENT_DATE)
-          AND m.status='active' AND m.deleted_flag=FALSE AND u.is_enabled=TRUE AND u.deleted_flag=FALSE
-        ORDER BY rp.id
-        """)
+          AND m.status='active' AND m.deleted_flag=FALSE AND u.deleted_flag=FALSE
+        """;
+
+    @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine = "true")
+    @Select(ACTIVE_GRANTS + " AND u.is_enabled=TRUE ORDER BY rp.id")
     List<BusinessGrantRow> findBusinessGrants(@Param("tenantId") Long tenantId, @Param("userId") Long userId,
             @Param("memberId") Long memberId, @Param("permissionCode") String permissionCode);
+
+    // Login eligibility is not execution authority. Revalidate the precise organization
+    // binding and backing principal inside the same snapshot as the permission rows.
+    @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine = "true")
+    @Select(ACTIVE_GRANTS + RoleMapper.ACTIVE_EMPLOYEE + " ORDER BY rp.id")
+    List<BusinessGrantRow> findEmployeeBusinessGrants(
+            @Param("tenantId") Long tenantId, @Param("userId") Long userId,
+            @Param("memberId") Long memberId, @Param("permissionCode") String permissionCode,
+            @Param("employeeId") long employeeId, @Param("agentCode") String agentCode);
 
     @lombok.Data
     class BusinessGrantRow {
