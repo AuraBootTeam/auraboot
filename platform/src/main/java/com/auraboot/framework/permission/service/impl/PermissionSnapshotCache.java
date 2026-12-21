@@ -357,7 +357,7 @@ public class PermissionSnapshotCache {
         if (policies.isEmpty() || "read".equals(action) && policies.stream().anyMatch(permission ->
                 permission.getExtension() instanceof Map<?,?> extension
                 && extension.get("dataControlledReads") instanceof List<?> protectedModels && protectedModels.contains(model)))
-            return com.auraboot.framework.permission.engine.evaluator.PermissionCodeCandidates.forResourceAction(model, action);
+            return ordinaryCandidates(tenantId, model, action);
         var effects = policies.stream().filter(permission ->
                 com.auraboot.framework.permission.service.DomainPermissionPolicy.isCurrentCommandMutation(permission, model, action))
                 .map(Permission::getCode).distinct().toList();
@@ -370,6 +370,28 @@ public class PermissionSnapshotCache {
         // deny of the required operation by being evaluated as an independent alternative.
         return allowed.stream().filter(permission -> minimum.get(permission.getResourceCode()) == levels.indexOf(permission.getAction()))
                 .map(Permission::getCode).distinct().sorted().toList();
+    }
+
+    private record ReadAliases(Long tenantId, List<String> codes) {}
+
+    private List<String> ordinaryCandidates(Long tenantId, String model, String action) {
+        var candidates = com.auraboot.framework.permission.engine.evaluator.PermissionCodeCandidates
+                .forResourceAction(model, action);
+        if (tenantId == null || !"read".equals(action) || candidates.size() < 2
+                || freshReadValues.get() == null || !SnapshotTransactionMemo.isActive()) return candidates;
+        // Only prefetch the fixed read aliases. Keep their evaluation order, including
+        // negative lookups, and never populate the shared permission catalog.
+        var codes = candidates.stream().map(this::normalizePermissionCode).toList();
+        SnapshotTransactionMemo.get(new ReadAliases(tenantId, codes), () -> {
+            Map<String, Permission> rows = new LinkedHashMap<>();
+            for (var row : permissionMapper.findLatestByCodes(tenantId, codes))
+                rows.put(normalizePermissionCode(row.getCode()), row);
+            for (var code : codes)
+                getOrLoad(PERMISSION_CATALOG_CACHE, new PermissionDefinitionKey(tenantId, code),
+                        () -> rows.get(code));
+            return true;
+        });
+        return candidates;
     }
 
     private String normalizePermissionCode(String permissionCode) {

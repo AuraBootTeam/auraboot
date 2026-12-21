@@ -1,5 +1,6 @@
 package com.auraboot.framework.automation.executor.impl;
 
+import com.auraboot.framework.automation.EmployeeAuditScope;
 import com.auraboot.framework.automation.entity.AutomationAction;
 import com.auraboot.framework.automation.executor.ActionExecutor;
 import com.auraboot.framework.application.tenant.MetaContext;
@@ -21,6 +22,14 @@ public class AddCommentActionExecutor implements ActionExecutor {
         Map<String, Object> config = action.getConfig();
         if (config == null) {
             throw new IllegalArgumentException("ADD_COMMENT action requires config");
+        }
+
+        if (EmployeeAuditScope.current() != null) {
+            String model = EmployeeAuditScope.originalModel();
+            String record = EmployeeAuditScope.originalRecord(model);
+            var note = recordCommentService.addComment(model, record, (String) config.get("content"), null);
+            return Map.of("success", true, "modelCode", model, "recordPid", record,
+                    "commentPid", note.get("commentPid"));
         }
 
         String modelCode = firstNonBlank(

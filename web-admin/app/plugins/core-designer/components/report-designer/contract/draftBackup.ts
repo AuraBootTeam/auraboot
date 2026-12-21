@@ -2,7 +2,10 @@ import { actions, empty, limit, type Timeline } from './history';
 import type { ReportDocument } from './report';
 import { Coordinates } from './grid/coordinates';
 
+export type PendingInput = { text: string; r: number; c: number; position?: number };
 export type Draft = {
+  buffer?: PendingInput;
+  writer?: string;
   code: string;
   version?: number;
   doc: ReportDocument;
@@ -44,6 +47,27 @@ export function readBackup(text: string): Draft {
     (draft.version !== undefined && (!Number.isSafeInteger(draft.version) || draft.version < 1))
   )
     throw Error('INVALID_DRAFT');
+  const input = draft.buffer;
+  if (input !== undefined) {
+    const root = draft.doc.layout;
+    const grid =
+      root.kind !== 'cellGrid'
+        ? undefined
+        : input?.position === undefined
+          ? root
+          : [root, ...(root.tabs ?? []).map((t) => t.layout)].find(
+              (g) => (g.sheet?.position ?? 0) === input.position,
+            );
+    if (
+      !grid ||
+      typeof input?.text !== 'string' ||
+      !Number.isSafeInteger(input.r) ||
+      !Number.isSafeInteger(input.c) ||
+      !grid.rows[input.r] ||
+      !grid.columns[input.c]
+    )
+      delete draft.buffer;
+  }
   // Keep an intact current draft even when its optional history cannot be read.
   try {
     const log = draft.log;
@@ -70,7 +94,7 @@ export function writeBackup(
   key: string,
   draft: Draft,
   budget = 1024 * 1024,
-) {
+): 'saved' | 'limited' {
   const { log, ...current } = draft;
   const base = JSON.stringify(current);
   const past: string[] = [],

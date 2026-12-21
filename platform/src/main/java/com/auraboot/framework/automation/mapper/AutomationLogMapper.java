@@ -77,14 +77,23 @@ public interface AutomationLogMapper extends BaseMapper<AutomationLog> {
             @Param("automationId") String automationId,
             @Param("status") String status);
 
-    /**
-     * Delete old logs (cleanup)
-     */
+    // Pending tickets keep both attempts. Completed tickets and their evidence age from recovery.
     @Delete("""
-        DELETE FROM ab_automation_log
-        WHERE created_at < #{before}
+        DELETE FROM ab_employee_handoff_recovery
+        WHERE tenant_id = #{tenant} AND recovered_at < #{before}
         """)
-    int deleteOlderThan(@Param("before") Instant before);
+    int purgeCompleted(@Param("tenant") Long tenant, @Param("before") Instant before);
+
+    @Delete("""
+        DELETE FROM ab_automation_log AS l
+        WHERE l.tenant_id = #{tenant} AND l.created_at < #{before}
+          AND l.status <> 'running'
+          AND NOT EXISTS (
+              SELECT 1 FROM ab_employee_handoff_recovery q
+              WHERE q.tenant_id=l.tenant_id AND q.automation_pid=l.automation_id
+                AND q.record_pid=l.trigger_record_pid)
+        """)
+    int deleteOlderThan(@Param("tenant") Long tenant, @Param("before") Instant before);
 
     /**
      * Update log status

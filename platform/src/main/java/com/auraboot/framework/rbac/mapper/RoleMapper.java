@@ -83,19 +83,27 @@ public interface RoleMapper extends BaseMapper<Role> {
         )
         """;
 
-    String ACTIVE_OWNER = """
+    String ACTIVE_OWNERS = """
         SELECT r.* FROM ab_role r
         JOIN ab_user_role ur ON ur.role_id=r.id
         JOIN ab_tenant_member m ON m.id=ur.member_id AND m.tenant_id=ur.tenant_id
         JOIN ab_user u ON u.id=m.user_id
         WHERE ur.tenant_id=#{tenantId} AND ur.member_id=#{memberId} AND m.user_id=#{userId}
-          AND r.id=#{roleId} AND (r.tenant_id=#{tenantId} OR r.tenant_id IS NULL)
+          AND (r.tenant_id=#{tenantId} OR r.tenant_id IS NULL)
           AND r.status='active' AND r.deleted_flag=FALSE
           AND ur.status='active' AND ur.deleted_flag=FALSE
           AND (ur.effective_date IS NULL OR ur.effective_date<=CURRENT_DATE)
           AND (ur.expiry_date IS NULL OR ur.expiry_date>=CURRENT_DATE)
           AND m.status='active' AND m.deleted_flag=FALSE AND u.deleted_flag=FALSE
         """;
+
+    String ACTIVE_OWNER = ACTIVE_OWNERS + " AND r.id=#{roleId} ";
+
+    /** Same membership, validity and enabled-user checks as findEffectiveGrantOwner. */
+    @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine = "true")
+    @Select(ACTIVE_OWNERS + " AND u.is_enabled=TRUE")
+    List<Role> findEffectiveGrantOwners(@Param("tenantId") Long tenantId, @Param("userId") Long userId,
+                                        @Param("memberId") Long memberId);
 
     @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine = "true")
     @Select(ACTIVE_OWNER + ACTIVE_EMPLOYEE + " LIMIT 1")

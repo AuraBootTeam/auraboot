@@ -77,7 +77,8 @@ class PermissionInterceptorTest {
         permission.setExtension(Map.of("domainModels",Map.of("example",List.of("read"))));
         when(policies.resolvePermissionDefinition(100L,"example.cap.read")).thenReturn(permission);
         var controller=new com.auraboot.framework.meta.controller.config.CommandController(null,null,null,null);
-        var method=controller.getClass().getMethod("execute",String.class,com.auraboot.framework.meta.dto.CommandExecuteRequest.class);
+        var method=controller.getClass().getMethod("execute", String.class, String.class,
+                com.auraboot.framework.meta.dto.CommandExecuteRequest.class);
         assertThat(interceptor.preHandle(request,response,new HandlerMethod(controller,method))).isTrue();
         verifyNoInteractions(userPermissionService);
         command.setExecutionConfig("{\"permissions\":[\"example.cap.read\",\"old.execute\"]}");

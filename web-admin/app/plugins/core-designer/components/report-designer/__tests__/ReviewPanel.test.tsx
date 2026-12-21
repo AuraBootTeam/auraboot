@@ -37,6 +37,7 @@ it.each([
     });
     render(
       <ReviewPanel
+        blocked={false}
         pid="sales"
         revision={1}
         entries={[]}

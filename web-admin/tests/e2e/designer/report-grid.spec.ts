@@ -236,8 +236,16 @@ async function calendarBook(
   }
   await modelGrid(page, code, true);
   const grid = page.getByTestId('grid-editor');
-  const drag = (field: string, pos: string) =>
-    grid.locator('[data-binding="field:e2et_order_' + field + '"]').dragTo(slot(page, pos));
+  const drag = async (field: string, pos: string) => {
+    const source = grid.locator('[data-binding="field:e2et_order_' + field + '"]');
+    const target = slot(page, pos);
+    await source.hover();
+    await target.scrollIntoViewIfNeeded();
+    await expect(source).toBeInViewport();
+    await expect(target).toBeInViewport();
+    await source.dragTo(target, { steps: 12 });
+    await expect(target).toHaveAttribute('aria-selected', 'true');
+  };
   await drag('date', 'B2');
   await grid
     .locator('summary')
@@ -4399,4 +4407,294 @@ test('WS13 author a chart and event, filter the draft and run the saved revision
     timeout: 20000,
   });
   await expect(runtime.getByTestId('paper-sheet')).toContainText('West');
+});
+
+test('WS14 close an offline Block tab and recover the full timeline on device', async ({
+  browserName,
+  context,
+  request,
+}) => {
+  const code = await seedModel(request);
+  // Playwright WebKit needs a live client to deliver the online transition
+  // to the service worker. The editor still closes offline on every browser.
+  if (browserName === 'webkit') {
+    const workspace = await context.newPage();
+    await workspace.goto('/report-designer');
+    await action(workspace, /导入报表模板|Import report template/).waitFor({ timeout: 45000 });
+  }
+  const tab = await context.newPage();
+  await modelGrid(tab, code, false, true);
+  const editor = tab.getByTestId('block-editor');
+  await context.setOffline(true);
+  try {
+    await editor.getByTestId('add-groupedTable').click();
+    await editor.getByLabel(/区块标题|Block title/).fill('离线月度合计');
+    await editor.getByTestId('add-cards').click();
+    await expect(tab.getByTestId('draft-status')).toContainText(/离线|Offline/);
+    await expect(tab.getByTestId('autosave-time')).toContainText(/本机自动保存|Saved on device/);
+    await expect(tab.getByTestId('draft-status')).toContainText(/已在本标签页备份|Backed up/);
+    await tab.close();
+  } finally {
+    await context.setOffline(false);
+  }
+  const page = await context.newPage();
+  await page.goto('/report-designer');
+  await action(page, /导入报表模板|Import report template/).click({ timeout: 45000 });
+  await page.getByTestId('open-revisions').click();
+  const desk = page.getByTestId('revision-desk');
+  await desk
+    .getByRole('button', { name: /区域销售核算.*Block/ })
+    .first()
+    .click();
+  await desk.getByRole('button', { name: /恢复此副本|Recover copy/ }).click();
+  await expect(page.getByLabel(/报表编码|Report code/)).toHaveValue(code);
+  await expect(page.getByTestId('canvas-groupedTable')).toContainText('离线月度合计');
+  await expect(page.getByTestId('canvas-cards')).toHaveCount(1);
+  await page.getByTestId('open-revisions').click();
+  await desk.locator('[data-step="-1"]').click();
+  await expect(desk.getByTestId('revision-diff')).toContainText(/区块|Block/);
+  await desk.screenshot({ path: test.info().outputPath('WS14-timeline.png') });
+  await desk.getByRole('button', { name: /跳到此状态|Jump to state/ }).click();
+  await expect(page.getByTestId('canvas-cards')).toHaveCount(0);
+  await page.keyboard.press('Control+y');
+  await expect(page.getByTestId('canvas-cards')).toHaveCount(1);
+});
+
+test('WS15 compare concurrent revisions, inspect a snapshot and save the losing draft separately', async ({
+  page,
+  context,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code);
+  await enter(page, 'A1', '原始月报');
+  async function save(p: Page) {
+    await action(p, /重新编译|Recompile/).click();
+    await expect(p.getByTestId('report-plan')).toBeVisible();
+    await action(p, /保存报表|Save report/).click();
+  }
+  await save(page);
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const original = page.url(),
+    pid = original.split('/').pop()!;
+  await expect(slot(page, 'A1')).toHaveText('原始月报');
+  const other = await context.newPage();
+  try {
+    await other.goto(original);
+    await expect(slot(other, 'A1')).toHaveText('原始月报');
+    await enter(page, 'A1', '本机月报');
+    await expect(other.getByTestId('parallel-edit')).toBeVisible();
+    await enter(other, 'A1', '总部修订');
+    await save(other);
+    await expect(page.getByTestId('new-revision')).toContainText('2', { timeout: 15000 });
+    await page.getByTestId('open-revisions').click();
+    const desk = page.getByTestId('revision-desk'),
+      diff = desk.getByTestId('revision-diff');
+    await expect(diff).toContainText('总部修订');
+    await expect(diff).toContainText('本机月报');
+    await expect(desk.locator('[data-version-item]')).toHaveCount(2);
+    await desk.screenshot({ path: test.info().outputPath('WS15-compare.png') });
+    await desk.getByRole('button', { name: /历史版本 1|Version 1/ }).click();
+    await expect(diff).toContainText('原始月报');
+    await desk.getByRole('button', { name: /设为对比基准|Pin for comparison/ }).click();
+    await expect(diff).toContainText('总部修订');
+    await expect(diff).toContainText('原始月报');
+    await expect(diff).not.toContainText('本机月报');
+    await desk.getByRole('button', { name: /与当前稿对比|Compare with draft/ }).click();
+    await desk.getByRole('button', { name: /历史版本 1|Version 1/ }).click();
+    await desk.getByRole('button', { name: /作为草稿载入|Load as draft/ }).click();
+    await expect(slot(page, 'A1')).toHaveText('原始月报');
+    await action(page, /^撤销$|^Undo$/).click();
+    await expect(slot(page, 'A1')).toHaveText('本机月报');
+    await page.getByLabel(/副本编码|Copy code/).fill(code + '_copy');
+    await action(page, /重新编译|Recompile/).click();
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await action(page, /另存为新报表|Save as new report/).click();
+    await page.waitForURL(
+      (url) => url.href !== original && url.pathname.includes('/report-designer/'),
+    );
+    const copy = page.url().split('/').pop()!;
+    const load = async (key: string) =>
+      (await (await request.get('/api/report-definitions/' + key)).json()).data;
+    const server = await load(pid);
+    expect(server.version).toBe(2);
+    expect(server.dsl.layout.cells[0].content.text).toBe('总部修订');
+    expect((await load(copy)).dsl.layout.cells[0].content.text).toBe('本机月报');
+  } finally {
+    await other.close();
+  }
+});
+test('WS16 resume an unfinished formula at its original address after reload', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '28');
+  await slot(page, 'B1').click();
+  const bar = page.getByLabel(/公式栏|Formula bar/);
+  await bar.fill('=A1+');
+  await expect(page.getByTestId('draft-status')).toContainText(/已在本标签页备份|Backed up/);
+  await page.reload();
+  await action(page, /导入报表模板|Import report template/).click();
+  await page
+    .getByTestId('draft-offer')
+    .getByRole('button', { name: /恢复草稿|Restore draft/ })
+    .click();
+  await expect(bar).toHaveValue('=A1+');
+  await expect(slot(page, 'B1')).toHaveAttribute('aria-selected', 'true');
+  await bar.fill('=A1+14');
+  await bar.press('Enter');
+  await expect(slot(page, 'B1')).toHaveText('42');
+});
+
+test('WS17 diagnose an unfinished formula and a broken event, locate and undo a safe repair', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '28');
+  await slot(page, 'B1').click();
+  const q = page.getByTestId('report-quality'),
+    issue = q.getByTestId('quality-issue');
+  await q.locator('summary').click();
+  const bar = page.getByLabel(/公式栏|Formula bar/);
+  await bar.fill('=A1+');
+  await expect(issue).toContainText('B1');
+  await expect(issue).toContainText(/字符|Character/);
+  await issue.getByRole('button', { name: /定位问题|Locate issue/ }).click();
+  await expect(bar).toBeFocused();
+  await bar.fill('=A1+14');
+  await bar.press('Enter');
+  await expect(slot(page, 'B1')).toHaveText('42');
+  const panel = page.getByTestId('panel-designer');
+  const toggle = panel.locator('summary').first();
+  await toggle.click();
+  await panel.getByLabel(/启用统一面板|Enable panel/).check();
+  await panel.getByRole('button', { name: /添加参数|Add input/ }).click();
+  await panel.getByRole('button', { name: /添加规则|Add rule/ }).click();
+  const source = panel.getByTestId('panel-rule').getByLabel(/^来源$|^Source$/);
+  const original = await source.inputValue();
+  expect(original).toBeTruthy();
+  await source.selectOption('');
+  await toggle.click();
+  const broken = issue.filter({ hasText: /来源缺失|Missing event source/ });
+  await expect(broken).toHaveCount(1);
+  await broken.getByRole('button', { name: /定位问题|Locate issue/ }).click();
+  await expect(source).toBeFocused();
+  await q.getByRole('searchbox').fill('1');
+  await q.screenshot({ path: test.info().outputPath('WS17-desktop.png') });
+  await page
+    .getByTestId('report-workbench')
+    .getByRole('button', { name: /专注模式|Focus mode/ })
+    .click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await q.screenshot({ path: test.info().outputPath('WS17-mobile.png') });
+  await broken.getByRole('button', { name: /定位问题|Locate issue/ }).click();
+  await expect(source).toBeFocused();
+  expect(await q.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await broken.getByRole('button', { name: /一键修复|Quick fix/ }).click();
+  await expect(source).toHaveValue(original);
+  await expect(q.getByTestId('quality-status')).toContainText(/检查通过|Checks passed/);
+  await action(page, /^撤销$|^Undo$/).click();
+  await expect(broken).toBeVisible();
+  await action(page, /^重做$|^Redo$/).click();
+  await expect(broken).toHaveCount(0);
+  await expect(slot(page, 'B1')).toHaveText('42');
+});
+
+test('WS18 block release gate rejects a blank heading until repaired, saved and rechecked', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request), false, true);
+  const editor = page.getByTestId('block-editor');
+  await editor.getByTestId('add-groupedTable').click();
+  await editor.getByLabel(/区块标题|Block title/).fill('   ');
+  const q = page.getByTestId('report-quality');
+  await q.locator('summary').click();
+  const bad = q.getByTestId('quality-issue').filter({ hasText: /标题仅含空白|Whitespace-only/ });
+  await expect(bad).toBeVisible();
+  await bad.getByRole('button', { name: /定位问题|Locate issue/ }).click();
+  await expect(editor.getByTestId('canvas-groupedTable')).toBeFocused();
+  async function save() {
+    await action(page, /重新编译|Recompile/).click();
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await action(page, /保存报表|Save report/).click();
+  }
+  await save();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const pid = page.url().split('/').pop()!;
+  const pub = page.getByTestId('publication');
+  await pub.locator(':scope > summary').click();
+  const role = pub.getByLabel(/可读角色编码|Reader role code/);
+  await role.fill('*');
+  const publish = pub.getByRole('button', { name: /发布当前版本|Publish revision/ });
+  await expect(pub.getByTestId('release-quality')).toContainText(/发布受阻|Release blocked/);
+  await expect(publish).toBeDisabled();
+  const url = '/api/report-publications/' + pid;
+  const response = await request.post(url, {
+    data: { action: 'PUBLISH', revision: 1, expected: 0, role: '*' },
+  });
+  expect(response.status()).toBe(422);
+  expect((await (await request.get(url)).json()).data).toEqual([]);
+  await pub.screenshot({ path: test.info().outputPath('WS18-blocked.png') });
+  await q.locator('summary').click();
+  await bad.getByRole('button', { name: /一键修复|Quick fix/ }).click();
+  await expect(q.getByTestId('quality-status')).toContainText(/检查通过|Checks passed/);
+  await save();
+  await pub.locator(':scope > summary').click();
+  await role.fill('*');
+  await expect(publish).toContainText('v2');
+  await publish.click();
+  await expect(pub.getByRole('link', { name: /打开阅读器|Open reader/ })).toBeVisible();
+  const entries = (await (await request.get(url)).json()).data;
+  expect(entries).toHaveLength(1);
+  expect(entries[0].revision).toBe(2);
+});
+
+test('WS19 check a strict division policy across two formulas and recover a valid release', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '42');
+  await enter(page, 'B1', '=A1/0');
+  await enter(page, 'C1', '=B1+1');
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const pid = page.url().split('/').pop()!,
+    api = '/api/report-definitions/' + pid;
+  const { dsl, version } = (await (await request.get(api)).json()).data;
+  dsl.policy.divisionByZero = 'error';
+  const changed = await request.put(api, { data: { revision: version, title: dsl.title, dsl } });
+  expect((await changed.json()).data.version).toBe(2);
+  await page.reload();
+  const q = page.getByTestId('report-quality');
+  await q.locator('summary').click();
+  await q.getByLabel(/诊断筛选|Filter diagnostics/).selectOption('formula');
+  const issue = q.getByTestId('quality-issue');
+  await expect(issue).toHaveCount(1);
+  await expect(issue).toContainText('B1');
+  await expect(issue).toContainText(/除数为零|zero divisor/);
+  await issue.getByRole('button', { name: /定位问题|Locate issue/ }).click();
+  await expect(slot(page, 'B1')).toBeFocused();
+  const release = await request.post('/api/report-publications/' + pid, {
+    data: { action: 'PUBLISH', revision: 2, expected: 0, role: '*' },
+  });
+  expect(release.status()).toBe(422);
+  await enter(page, 'B1', '=A1/2');
+  await expect(slot(page, 'C1')).toHaveText('22');
+  await expect(issue).toHaveCount(0);
+  await expect(q.getByTestId('quality-status')).toContainText(/检查通过|Checks passed/);
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  const pub = page.getByTestId('publication');
+  await pub.locator(':scope > summary').click();
+  await pub.getByLabel(/可读角色编码|Reader role code/).fill('*');
+  await pub.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
+  await expect(pub.getByRole('link', { name: /打开阅读器|Open reader/ })).toBeVisible();
 });

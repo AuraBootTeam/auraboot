@@ -508,6 +508,31 @@ class PermissionSnapshotCacheTest {
     }
 
     @Test
+    void readAliasesLoadOncePerTenantIncludingAbsentCodes() {
+        var codes = List.of("invoice:read", "invoice.read", "model.invoice.read");
+        when(permissionMapper.findLatestByCodes(100L, codes))
+                .thenReturn(List.of(permission(51L, "model.Invoice.read")));
+        beginTransaction(true, TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        try {
+            for (long tenant : List.of(100L, 200L, 100L)) {
+                cache.withFreshReads(() -> {
+                    assertThat(cache.resourcePermissionCodes(tenant, "invoice", "read")).isEqualTo(codes);
+                    assertThat(cache.resolvePermissionId(tenant, "invoice:read")).isNull();
+                    assertThat(cache.resolvePermissionId(tenant, "invoice.read")).isNull();
+                    assertThat(cache.resolvePermissionId(tenant, "model.invoice.read"))
+                            .isEqualTo(tenant == 100L ? Long.valueOf(51) : null);
+                    return null;
+                });
+            }
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+        verify(permissionMapper).findLatestByCodes(100L, codes);
+        verify(permissionMapper).findLatestByCodes(200L, codes);
+        verify(permissionMapper, never()).findByTenantIdAndCode(any(), any());
+    }
+
+    @Test
     void separateFreshCallbacksEachReadAgainOutsideATransaction() {
         when(permissionMapper.findByTenantIdAndCode(100L, "read")).thenReturn(permission(50L, "read"));
         cache.withFreshReads(() -> cache.resolvePermissionId(100L, "read"));

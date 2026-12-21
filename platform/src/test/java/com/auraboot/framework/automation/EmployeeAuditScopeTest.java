@@ -66,4 +66,39 @@ class EmployeeAuditScopeTest {
         assertThatThrownBy(() -> EmployeeAuditScope.run((t,u) -> Optional.of(actor), actor, "task", "r",
                 () -> fail("wrong actor"))).isInstanceOf(AccessDeniedException.class);
     }
+
+    @Test void onlyOrderedLiteralHandoffIsEligible() {
+        var note = AutomationAction.builder().type("add_comment").sequence(0)
+                .config(Map.of("content", "Ready for review")).build();
+        var receipt = AutomationAction.builder().type("write_audit").sequence(1).build();
+        rule.setActions(List.of(note, receipt));
+        assertThat(EmployeeAuditScope.retryable(rule, new java.sql.SQLException("abort", "40001"))).isFalse();
+        EmployeeAuditScope.run((t,u) -> Optional.of(actor), actor, "task", "r", () -> {
+            assertThat(EmployeeAuditScope.verify(rule, "r")).isTrue();
+            assertThat(EmployeeAuditScope.originalRecord("task")).isEqualTo("r");
+            assertThatThrownBy(() -> EmployeeAuditScope.originalRecord("other")).isInstanceOf(AccessDeniedException.class);
+            for (String state : List.of("40001", "40P01", "08006", "23505", "42501")) {
+                var wrapped = new RuntimeException(new java.sql.SQLException("failure", state));
+                assertThat(EmployeeAuditScope.retryable(rule, wrapped)).isEqualTo(state.startsWith("40"));
+            }
+            assertThat(EmployeeAuditScope.retryable(rule, new RuntimeException("40001"))).isFalse();
+            rule.setActions(List.of(receipt, note));
+            assertThat(EmployeeAuditScope.matches(rule, "r")).isFalse();
+            rule.setActions(List.of(note, receipt));
+            receipt.setContinueOnError(true);
+            assertThat(EmployeeAuditScope.matches(rule, "r")).isFalse();
+            receipt.setContinueOnError(false);
+            note.setRetry(new AutomationAction.RetryConfig());
+            assertThat(EmployeeAuditScope.matches(rule, "r")).isFalse();
+            note.setRetry(null);
+            for (String key : List.of("recordPid", "mentions", "modelCode")) {
+                note.setConfig(Map.of("content", "Ready", key, "other"));
+                assertThat(EmployeeAuditScope.matches(rule, "r")).isFalse();
+            }
+            for (String text : List.of(" ", "${record}", "@user", "<tag>", "X".repeat(241))) {
+                note.setConfig(Map.of("content", text));
+                assertThat(EmployeeAuditScope.matches(rule, "r")).isFalse();
+            }
+        });
+    }
 }
