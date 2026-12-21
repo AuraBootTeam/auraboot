@@ -1072,6 +1072,9 @@ export type PanelRule = {
   match?: 'all' | 'any';
   conditions: Array<PanelCondition>;
   actions: Array<PanelAction>;
+  enabled?: boolean;
+  stopOnMatch?: boolean;
+  title?: string;
 };
 
 export type PanelDashboard = {

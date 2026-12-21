@@ -23,10 +23,14 @@ public final class ParameterBindings {
     public static List<JsonNode> order(JsonNode definitions) {
         var all = new LinkedHashMap<String, JsonNode>();
         definitions.forEach(d -> all.put(d.path("id").asText(), d));
+        return order(all, Map.of());
+    }
+
+    static List<JsonNode> order(Map<String, JsonNode> all, Map<String, String> parents) {
         var result = new ArrayList<JsonNode>();
         var visiting = new HashSet<String>();
         var done = new HashSet<String>();
-        for (var d : all.values()) visit(d, all, result, visiting, done);
+        for (var d : all.values()) visit(d, all, result, visiting, done, parents);
         return result;
     }
 
@@ -35,10 +39,13 @@ public final class ParameterBindings {
             Map<String, JsonNode> all,
             List<JsonNode> result,
             Set<String> visiting,
-            Set<String> done) {
+            Set<String> done,
+            Map<String, String> parents) {
         String id = d.path("id").asText();
         if (done.contains(id)) return;
         require(visiting.size() < 64 && visiting.add(id), "PARAMETER_CYCLE", "/parameters");
+        if (parents.containsKey(id))
+            visit(all.get(parents.get(id)), all, result, visiting, done, parents);
         if (d.has("defaultFormula")) {
             require(
                     "number".equals(d.path("kind").asText())
@@ -52,7 +59,7 @@ public final class ParameterBindings {
                         "number".equals(from.path("kind").asText()),
                         "PARAMETER_DEFAULT_TYPE",
                         "/parameters");
-                visit(from, all, result, visiting, done);
+                visit(from, all, result, visiting, done, parents);
             }
         }
         if (d.has("defaultFrom")) {
@@ -68,7 +75,7 @@ public final class ParameterBindings {
                             && !from.path("multiple").asBoolean(),
                     "PARAMETER_DEFAULT_TYPE",
                     "/parameters");
-            visit(from, all, result, visiting, done);
+            visit(from, all, result, visiting, done, parents);
         }
         for (String name : RULES) {
             if (!d.has(name)) continue;
@@ -91,7 +98,8 @@ public final class ParameterBindings {
                                     && Set.of("eq", "ne", "gt", "ge", "lt", "le").contains(op),
                             "PARAMETER_CONDITION",
                             "/parameters");
-                    if (!name.equals("validWhen")) visit(other, all, result, visiting, done);
+                    if (!name.equals("validWhen"))
+                        visit(other, all, result, visiting, done, parents);
                 }
                 boolean valid =
                         switch (op) {
@@ -110,7 +118,7 @@ public final class ParameterBindings {
                             default -> false;
                         };
                 require(valid, "PARAMETER_CONDITION", "/parameters");
-                if (!name.equals("validWhen")) visit(from, all, result, visiting, done);
+                if (!name.equals("validWhen")) visit(from, all, result, visiting, done, parents);
             }
         }
         visiting.remove(id);

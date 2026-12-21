@@ -4415,7 +4415,36 @@ test('UP03 compose and reorder Block inputs, derive an amount and restore the pu
     .getByLabel(/目标参数|Target/)
     .last()
     .selectOption({ label: '期间' });
+  await rule.getByLabel(/规则名称|Rule name/).fill('东区核算');
+  await rule.getByLabel(/命中后停止|Stop matching/).check();
+  await rule.getByRole('button', { name: /复制规则|Duplicate rule/ }).click();
+  await expect(rule).toHaveCount(2);
+  const copy = rule.nth(1);
+  await expect(copy.getByLabel(/启用规则|Enable rule/)).not.toBeChecked();
+  await copy.getByLabel(/规则名称|Rule name/).fill('备用核算');
+  await copy.getByLabel(/启用规则|Enable rule/).check();
+  await copy.getByRole('button', { name: /上移规则|Move rule up/ }).click();
+  await expect(rule.first().getByLabel(/规则名称|Rule name/)).toHaveValue('备用核算');
+  await rule
+    .first()
+    .getByRole('button', { name: /下移规则|Move rule down/ })
+    .click();
+  const graph = setup.getByTestId('event-flow');
+  await graph.locator('summary').click();
+  await expect(graph).toContainText('东区核算');
+  await graph
+    .getByRole('button', { name: /东区核算/ })
+    .first()
+    .click();
+  await expect(rule.first()).toBeFocused();
+  await graph.screenshot({ path: test.info().outputPath('UP05-graph.png') });
   await setup.locator('summary').first().click();
+  await panel.getByRole('button', { name: 'East', exact: true }).click();
+  const debug = panel.getByTestId('event-debugger');
+  await debug.locator('summary').click();
+  await expect(debug).toContainText('25');
+  await expect(debug).toContainText(/已阻断|Stopped/);
+  await debug.screenshot({ path: test.info().outputPath('UP05-debug.png') });
   await command(page, /重新编译|Recompile/).click();
   await expect(page.getByTestId('report-plan')).toBeVisible();
   const updated = page.waitForResponse(
@@ -4815,9 +4844,13 @@ test('PP03 personal queries stay private and five lookup levels use reader scope
         })
       ).rows.map((x: { value: string }) => x.value),
     ).toEqual(['Store20']);
-    const path = '/api/user-preferences/report.query.' + pid + '.1';
+    const path = '/api/user-preferences/report.plans.' + pid + '.1.1';
     expect(
-      (await request.put(path, { data: { value: [{ name: 'private', values: {} }] } })).ok(),
+      (
+        await request.put(path, {
+          data: { value: { version: 1, items: [{ name: 'private', pinned: false, values: {} }] } },
+        })
+      ).ok(),
     ).toBeTruthy();
     expect((await (await self.get(path)).json()).data.value).toBeNull();
     await user.page.goto('/reports/view/' + pid);
@@ -4852,9 +4885,32 @@ test('PP03 personal queries stay private and five lookup levels use reader scope
       await expect(child.getByRole('radio')).toHaveCount(1);
       await child.getByLabel('Store01').check();
     }
+    const queries = panel.getByTestId('personal-queries');
+    await queries.locator('summary').click();
+    await queries.getByLabel(/方案名称|Query name/).fill('五级门店');
+    await queries.getByRole('button', { name: /保存当前条件|Save filters/ }).click();
+    const saved = queries.getByRole('button', { name: '五级门店', exact: true });
+    await expect(saved).toBeVisible();
     await pickers.first().getByLabel('Store02').check();
     await expect(pickers).toHaveCount(2);
     await expect(pickers.nth(1).getByLabel('Store02')).not.toBeChecked();
+    await saved.click();
+    await expect(pickers).toHaveCount(5, { timeout: 15000 });
+    await expect(pickers.last().getByLabel('Store01')).toBeChecked();
+    await expect(pickers.nth(1).getByLabel('Store02')).toHaveCount(0);
+    const snapshot = (await (await self.get(path)).json()).data.value;
+    expect(snapshot.items[0].values.level4).toBe('Store01');
+    expect((await (await request.get(path)).json()).data.value.items[0].name).toBe('private');
+    await pickers.first().getByLabel('Store00').check();
+    await expect(pickers).toHaveCount(2);
+    snapshot.items[0].values.level4 = 'PrivateChannel';
+    snapshot.version++;
+    expect((await self.put(path, { data: { value: snapshot } })).ok()).toBeTruthy();
+    await queries.getByRole('button', { name: /重新读取|Reload queries/ }).click();
+    await saved.click();
+    await expect(queries.getByRole('alert')).toContainText(/失效条件|no longer available/);
+    await expect(pickers).toHaveCount(2);
+    await expect(pickers.first().getByLabel('Store00')).toBeChecked();
     await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 1 });
     expect((await self.post('/api/report-library/options', { data })).status()).toBe(403);
   } finally {
