@@ -1,5 +1,7 @@
 package com.auraboot.framework.automation.workflow;
 
+import com.auraboot.framework.automation.EmployeeAuditScope;
+
 import com.auraboot.framework.automation.entity.Automation;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.automation.entity.AutomationLog.ActionResult;
@@ -49,6 +51,9 @@ public class AutomationWorkflowRuntime {
     public List<ActionResult> run(Automation automation, String recordPid,
                                   Map<String, Object> triggerPayload, Long automationLogId) {
         trustedActor(automation);
+        if (EmployeeAuditScope.verify(automation, recordPid)) {
+            return runAsCurrentActor(automation, recordPid, triggerPayload, automationLogId);
+        }
         return actors.call(automation.getTenantId(), MetaContext.getCurrentUserId(),
                 MetaContext.getCurrentUserPid(), MetaContext.getCurrentMemberId(),
                 () -> runAsCurrentActor(automation, recordPid, triggerPayload, automationLogId));

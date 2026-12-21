@@ -1,5 +1,7 @@
 package com.auraboot.framework.automation.listener;
 
+import com.auraboot.framework.automation.EmployeeAuditScope;
+
 import com.auraboot.framework.automation.trigger.AutomationTriggerService;
 import com.auraboot.framework.meta.service.impl.CommandStateCheckExecutor;
 import com.auraboot.module.meta.event.CommandCompletedEvent;
@@ -39,6 +41,8 @@ public class AutomationCommandEventBridge {
     private final AutomationTriggerService automationTriggerService;
     private final CommandStateCheckExecutor commandStateCheckExecutor;
     private final com.auraboot.framework.permission.service.HumanActorContext actors;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EmployeeAuditScope.Authority employees;
 
     @Async("eventTaskExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -64,6 +68,25 @@ public class AutomationCommandEventBridge {
             log.debug("Skipping automation dispatch for machine-identity command completion: command={}",
                     event.getCommandCode());
             return;
+        }
+        if (employees != null) {
+            try {
+                var employee = employees.verified(event.getTenantId(), actorId);
+                if (employee.isPresent()) {
+                    if ("create".equalsIgnoreCase(event.getOperationType())) {
+                        EmployeeAuditScope.run(employees, employee.get(), event.getModelCode(), event.getRecordId(),
+                                () -> automationTriggerService.onEmployeeRecordCreate(
+                                        event.getModelCode(), event.getRecordId(), event.getPayload()));
+                    } else {
+                        log.debug("Employee audit does not subscribe to operation {}", event.getOperationType());
+                    }
+                    return;
+                }
+            } catch (RuntimeException failure) {
+                log.warn("Employee automation stopped: command={}, reason={}", event.getCommandCode(),
+                        failure.getClass().getSimpleName());
+                return;
+            }
         }
         // This committed host event starts new work: resolve live membership, not worker identity
         // or a business payload field. Domain contexts are cleared/restored by the shared scope.

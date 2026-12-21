@@ -12,6 +12,9 @@ import java.util.Map;
  * @since 2.2.0
  */
 public interface AutomationTriggerService {
+    /** Already running on the committed-event worker. Must retain its scoped employee actor. */
+    void onEmployeeRecordCreate(String modelCode, String recordPid, Map<String, Object> recordData);
+
 
     /**
      * Handle record creation event
