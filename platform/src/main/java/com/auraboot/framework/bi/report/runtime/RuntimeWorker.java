@@ -4,6 +4,8 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.dataset.QualityPolicy;
+import com.auraboot.framework.bi.report.dataset.ReportAudit;
 import com.auraboot.framework.bi.report.layout.*;
 import com.auraboot.framework.bi.service.ReportStorageService;
 import com.auraboot.framework.exception.BusinessException;
@@ -37,6 +39,9 @@ public class RuntimeWorker {
     private final RunLedger ledger;
     private final ReportStorageService storage;
     private final DatasetEngine engine;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private QualityPolicy qualityPolicy;
+
     private final UUID node = UUID.randomUUID();
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
     private final ScheduledExecutorService pulse = Executors.newSingleThreadScheduledExecutor();
@@ -309,6 +314,11 @@ returning run_id,format,fence,subscription_id is not null
                 l.fence());
     }
 
+    private static void checkQuality(String mode, List<QualityPolicy.Rule> rules, ReportAudit audit) {
+        if (audit != null)
+            require(!ReportAudit.assess(mode, audit.reads(), rules).blocked(), 422, "DATA_QUALITY");
+    }
+
     private void perform(Lease l, Command c, boolean sealed) {
         long t = l.job().tenant();
         UUID id = l.job().id();
@@ -332,9 +342,16 @@ returning run_id,format,fence,subscription_id is not null
                                                     .get("body"),
                             JsonNode.class);
             var trial = new DatasetEngine.Trial(entity.getCode(), doc, c.parameters(), null, null);
+            String mode = doc.at("/layout/kind").asText();
+            var rules = qualityPolicy == null ? List.<QualityPolicy.Rule>of()
+                    : qualityPolicy.load(t, env(actor())).rules();
+            var audit = rules.stream().anyMatch(QualityPolicy.Rule::blocking)
+                    ? new ReportAudit(false) : null;
             PaperLayout.Plan plan;
             if ("block".equals(doc.at("/layout/kind").asText())) {
-                var facts = engine.blocks(trial);
+                var facts = audit == null ? engine.blocks(trial)
+                        : audit.collect(() -> engine.blocks(trial));
+                checkQuality(mode, rules, audit);
                 stage(l, "LAYOUT");
                 plan =
                         com.auraboot.framework.bi.report.layout.BlockLayout.render(
@@ -347,11 +364,9 @@ returning run_id,format,fence,subscription_id is not null
                                                         facts.preview().sources(),
                                                         c))));
             } else {
-                var calc =
-                        engine.calculate(
-                                        new DatasetEngine.Trial(
-                                                entity.getCode(), doc, c.parameters(), null, null))
-                                .preview();
+                var calc = (audit == null ? engine.calculate(trial)
+                        : audit.collect(() -> engine.calculate(trial))).preview();
+                checkQuality(mode, rules, audit);
                 stage(l, "LAYOUT");
                 var opts =
                         c.options() == null ? new PaperLayout.Options(1, 0, 0, null) : c.options();

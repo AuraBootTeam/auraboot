@@ -26,6 +26,7 @@ async function modelGrid(
   block = false,
   summary = false,
   teamGrain = false,
+  title = '区域销售核算',
 ) {
   await page.goto('/report-designer');
   await action(page, /导入报表模板|Import report template/).click({ timeout: 45000 });
@@ -34,7 +35,7 @@ async function modelGrid(
     page,
     block ? /新建区块报表|New block report/ : /新建空白表格|New blank grid/,
   ).click();
-  await page.getByLabel(/报表标题|Report title/).fill('区域销售核算');
+  await page.getByLabel(/报表标题|Report title/).fill(title);
   await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
   for (const field of [
     'title',
@@ -4697,4 +4698,181 @@ test('WS19 check a strict division policy across two formulas and recover a vali
   await pub.getByLabel(/可读角色编码|Reader role code/).fill('*');
   await pub.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
   await expect(pub.getByRole('link', { name: /打开阅读器|Open reader/ })).toBeVisible();
+});
+
+const qualityApi = '/api/report-definitions/quality';
+for (const block of [false, true])
+  test(
+    'WS20 ' +
+      (block ? 'Block' : 'CellGrid') +
+      ' execute an authorized data inspection with a sanitized physical plan',
+    async ({ page, request }) => {
+      const code = await seedModel(request);
+      await modelGrid(page, code, false, block);
+      if (!block)
+        await page.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'A1'));
+      const audit = page.getByTestId('audit-panel');
+      await audit.locator(':scope > summary').click();
+      const result = page.waitForResponse((r) => r.url().endsWith(qualityApi + '/inspect'));
+      await audit.getByTestId('run-audit').click();
+      const response = await result;
+      expect(response.status()).toBe(200);
+      const item = (await response.json()).data;
+      expect(item.mode).toBe(block ? 'block' : 'cellGrid');
+      expect(item.reads[0].rows).toBe(2);
+      expect(item.reads[0].plan.length).toBeGreaterThan(0);
+      expect(JSON.stringify(item)).not.toContain('e2et_order');
+      expect(JSON.stringify(item)).not.toContain(code);
+      expect(item.reads[0].plan[0].cost).toBeGreaterThanOrEqual(0);
+      await expect(audit.getByTestId('audit-result')).toContainText(/评分|Score/);
+      const plan = audit.getByTestId('audit-plan').first();
+      await plan.locator('summary').click();
+      await expect(plan.getByRole('table')).toContainText(/估算行数|Plan rows/);
+      await audit.screenshot({
+        path: test.info().outputPath(block ? 'WS20-Block.png' : 'WS20-Grid.png'),
+      });
+    },
+  );
+
+async function saveAuditReport(page: Page) {
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  return page.url().split('/').pop()!;
+}
+test('WS21 inspect saved reports together and isolate a missing report', async ({
+  page,
+  request,
+}) => {
+  const prefix = '巡检' + randomUUID().slice(0, 8);
+  const ids = [];
+  for (const block of [false, true]) {
+    await modelGrid(
+      page,
+      await seedModel(request),
+      false,
+      block,
+      false,
+      false,
+      prefix + (block ? '销售' : '明细'),
+    );
+    if (!block)
+      await page.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'A1'));
+    ids.push(await saveAuditReport(page));
+  }
+  const audit = page.getByTestId('audit-panel');
+  await audit.locator(':scope > summary').click();
+  await audit.getByRole('button', { name: /批量巡检|Batch inspection/ }).click();
+  await audit.getByLabel(/查找巡检报表|Find reports/).fill(prefix);
+  for (const label of ['销售', '明细'])
+    await audit.getByRole('checkbox', { name: new RegExp(prefix + label) }).check();
+  const result = page.waitForResponse((r) => r.url().endsWith(qualityApi + '/batch'));
+  await audit.getByTestId('run-audit').click();
+  const data = (await (await result).json()).data;
+  expect(data.map((x: { mode: string }) => x.mode).sort()).toEqual(['block', 'cellGrid']);
+  for (const row of data) expect(row.reads[0].rows).toBe(2);
+  await expect(audit.getByTestId('audit-result')).toHaveCount(2);
+  await audit.screenshot({ path: test.info().outputPath('WS21.png') });
+  const partial = (
+    await (
+      await request.post(qualityApi + '/batch', {
+        data: { pids: [ids[0], randomUUID()], parameters: {} },
+      })
+    ).json()
+  ).data;
+  expect(partial[0].reads[0].rows).toBe(2);
+  expect(partial[1].failure).toBe('UNAVAILABLE');
+});
+test('WS22 version tenant checks and enforce a blocking rule in the runtime', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await page.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'A1'));
+  const pid = await saveAuditReport(page);
+  const api = qualityApi + '/rules';
+  const { editable, policy } = (await (await request.get(api)).json()).data;
+  if (process.env.REPORT_QUALITY_EDITION)
+    expect(editable).toBe(process.env.REPORT_QUALITY_EDITION === 'enterprise');
+  const audit = page.getByTestId('audit-panel');
+  await audit.locator(':scope > summary').click();
+  await audit.getByRole('button', { name: /检查规则|Check rules/ }).click();
+  const add = audit.getByRole('button', { name: /添加检查规则|Add quality rule/ });
+  if (!editable) {
+    await expect(add).toHaveCount(0);
+    expect((await request.put(api, { data: policy })).status()).toBe(403);
+    return;
+  }
+  await add.click();
+  const rule = audit.getByTestId('quality-rule').last();
+  const title = '至少三行' + randomUUID().slice(0, 6);
+  await rule.getByLabel(/规则名称|Rule name/).fill(title);
+  await rule.getByLabel(/检查指标|Metric/).selectOption('ROWS');
+  await rule.getByLabel(/比较|Compare/).selectOption('BELOW');
+  await rule.getByLabel(/阈值|Threshold/).fill('3');
+  await rule.getByLabel(/扣分|Deduction/).fill('30');
+  await rule.getByLabel(/阻断运行|Block runs/).check();
+  const run = async (state: string) => {
+    const res = await request.post('/api/report-runs', {
+      headers: { 'Idempotency-Key': randomUUID() },
+      data: { pid, revision: 1, parameters: {} },
+    });
+    const view = (await res.json()).data;
+    expect(view.runId).toBeTruthy();
+    const read = async () =>
+      (await (await request.get('/api/report-runs/' + view.runId)).json()).data;
+    await expect.poll(async () => (await read()).state, { timeout: 35000 }).toBe(state);
+    return read();
+  };
+  try {
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith(api) && r.request().method() === 'PUT',
+    );
+    await audit.getByRole('button', { name: /保存检查规则|Save quality rules/ }).click();
+    expect((await saved).status()).toBe(200);
+    expect((await request.put(api, { data: policy })).status()).toBe(409);
+    await audit.getByRole('button', { name: /当前稿|Draft/ }).click();
+    await audit.getByTestId('run-audit').click();
+    const result = audit.getByTestId('audit-result');
+    await expect(result).toContainText(title);
+    await expect(result).toContainText(/阻断运行|Run blocked/);
+    await audit.screenshot({ path: test.info().outputPath('WS22.png') });
+    expect((await run('FAILED')).error).toBe('DATA_QUALITY');
+  } finally {
+    const current = (await (await request.get(api)).json()).data.policy;
+    if (current.revision === policy.revision + 1 && current.rules.at(-1)?.name === title)
+      expect(
+        (
+          await request.put(api, { data: { revision: current.revision, rules: policy.rules } })
+        ).status(),
+      ).toBe(200);
+  }
+  await run('SUCCEEDED');
+});
+test('WS23 preview and undo a guarded division repair', async ({ page, request }) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '42');
+  await enter(page, 'B1', '0');
+  await enter(page, 'C1', '=A1/B1');
+  const api = '/api/report-definitions/' + (await saveAuditReport(page));
+  const { dsl, version } = (await (await request.get(api)).json()).data;
+  dsl.policy.divisionByZero = 'error';
+  expect(
+    (await request.put(api, { data: { revision: version, title: dsl.title, dsl } })).ok(),
+  ).toBeTruthy();
+  await page.reload();
+  const q = page.getByTestId('report-quality');
+  await q.locator('summary').click();
+  const fix = q.getByRole('button', { name: /分母为零时返回 0|Return zero for zero divisor/ });
+  await expect(fix).toContainText(/IF/i);
+  await q.screenshot({ path: test.info().outputPath('WS23.png') });
+  await fix.click();
+  await expect(fix).toHaveCount(0);
+  await action(page, /^撤销$|^Undo$/).click();
+  await expect(fix).toBeVisible();
+  await action(page, /^重做$|^Redo$/).click();
+  await expect(fix).toHaveCount(0);
+  await enter(page, 'B1', '2');
+  await expect(slot(page, 'C1')).toContainText('21');
 });
