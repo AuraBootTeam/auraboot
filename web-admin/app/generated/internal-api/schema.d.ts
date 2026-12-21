@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 2a1dd27a3ab063a68d27670e4659dd05edc0ded6d0bdb145e52d2f852f7075c9
+ * Contract SHA-256: 34c9b796ffb9d30ee5b72cae60b0a1cc1410f271474bc78f968de1e56eaa3a4f
  */
 export interface paths {
     "/api/activities": {
@@ -44322,6 +44322,7 @@ export interface components {
             cron?: string;
             decisionBinding?: string;
             decisionRef?: string;
+            digitalEmployeeCode?: string;
             eventTypes?: string[];
             expectedHeaders?: string[];
             fieldCode?: string;

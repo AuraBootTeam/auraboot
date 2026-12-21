@@ -57324,6 +57324,9 @@
           "decisionRef": {
             "type": "string"
           },
+          "digitalEmployeeCode": {
+            "type": "string"
+          },
           "eventTypes": {
             "items": {
               "type": "string"
