@@ -221,6 +221,8 @@ function packWebShell(repoRoot, destination, version) {
       'application-cli.mjs',
       'distribution-licenses.mjs',
       'application-artifact-verifier.mjs',
+      'module-history.mjs',
+      'module-migrate.mjs',
       'application-contract.mjs',
       'application-graph-adapters.mjs',
       'application-release-control.mjs',
