@@ -52,6 +52,9 @@ import com.auraboot.framework.common.constant.StatusConstants;
 public class AutomationTriggerServiceImpl implements AutomationTriggerService {
 
     private final com.auraboot.framework.permission.service.HumanActorContext actors;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.auraboot.framework.automation.EmployeeHandoffFailures handoffFailures;
+
     private final AutomationMapper automationMapper;
     private final AutomationLogMapper automationLogMapper;
     private final ObjectProvider<AutomationWorkflowRuntime> automationProcessRuntimeProvider;
@@ -406,7 +409,7 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
         // T2: every automation runs on SmartEngine. The compiler synthesizes a linear flow
         // from triggerType + actions[] when there is no visual flowConfig, so the flat
         // sequential executor has been removed.
-        boolean retry = false;
+        boolean aborted = false;
         List<ActionResult> actionResults = List.of();
         try {
             // Pass the log id through so AutomationActionAccessorImpl can persist
@@ -417,7 +420,7 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
                     : runtime.run(automation, recordPid, executionPayload, logEntry.getId());
             logEntry.setStatus(StatusConstants.SUCCESS);
         } catch (AutomationWorkflowRuntime.AutomationWorkflowRunException e) {
-            retry = allowRetry && EmployeeAuditScope.retryable(automation, e);
+            aborted = EmployeeAuditScope.retryable(automation, e);
             // Partial results belong to a rolled-back transaction, not committed receipts.
             actionResults = EmployeeAuditScope.current() == null ? e.getActionResults() : List.of();
             log.error("Automation run failed: pid={}, error={}",
@@ -433,11 +436,12 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
         logEntry.setActionResults(actionResults);
         logEntry.setCompletedAt(Instant.now());
         automationLogMapper.updateStatus(logEntry);
-        if (retry) {
+        if (aborted && allowRetry) {
             // Re-enter the proxied REQUIRES_NEW workflow with its own log and fresh actor check.
             EmployeeAuditScope.verify(automation, recordPid);
             return executeAsCurrentActor(automation, recordPid, triggerPayload, tenantId, false);
         }
+        if (aborted && handoffFailures != null) handoffFailures.record(automation, logEntry);
         automationMapper.updateTriggerStats(automation.getPid());
         return logEntry;
     }

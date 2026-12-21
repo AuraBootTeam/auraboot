@@ -51,6 +51,13 @@ public class AutomationWorkflowRuntime {
             isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public List<ActionResult> runEmployeeHandoff(Automation automation, String recordPid,
                                                  Map<String, Object> triggerPayload, Long automationLogId) {
+        return replayEmployeeHandoff(automation, recordPid, triggerPayload, automationLogId);
+    }
+
+    // Manual recovery and its completion marker must commit in the same transaction.
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<ActionResult> replayEmployeeHandoff(Automation automation, String recordPid,
+                                                    Map<String, Object> triggerPayload, Long automationLogId) {
         if (!EmployeeAuditScope.handoff(automation) || !EmployeeAuditScope.verify(automation, recordPid))
             throw new IllegalStateException("Expected a record-bound employee handoff");
         trustedActor(automation);
