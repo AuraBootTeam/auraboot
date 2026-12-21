@@ -28,6 +28,20 @@ export PGDATABASE=${prefix}_fresh
 createdb "$PGDATABASE"
 run migrate >"$out/fresh.log" 2>&1
 repeat_check fresh
+# Use the isolated build entry point for an unpublished test migration.
+# Never add a probe to the application payload or to the legacy template.
+cp -R "$root/migrations/bpm" "$out/bpm"
+probe="$out/bpm/V99999999999999__transaction_probe.sql"
+[[ ! -e "$probe" ]]
+echo 'CREATE TABLE ab_partial_probe(id int); SELECT 1/0;' >"$probe"
+if run migrate "$out/bpm" >"$out/failure.log" 2>&1; then exit 1; fi
+grep -q '22012' "$out/failure.log"
+[[ $(query "select to_regclass('public.ab_partial_probe') is null") == t ]]
+echo 'CREATE TABLE ab_partial_probe(id int);' >"$probe"
+run migrate "$out/bpm" >"$out/retry.log" 2>&1
+[[ $(query "select count(*) from ab_bpm_flyway_history where success and version='99999999999999'") == 1 ]]
+run plan "$out/bpm" >"$out/recovered.log" 2>&1
+[[ $(grep -c '"pending":0}' "$out/recovered.log") == 2 ]]
 export PGDATABASE=${prefix}_upgrade
 createdb -T "$2" "$PGDATABASE"
 snapshot >"$out/before"

@@ -45,8 +45,10 @@ A readable archive listing alone does not prove recovery.
 
 For the BPM reference application, run the following against an offline local
 test template containing all four approval models. The test creates and retains
-three disposable databases. It exercises fresh, upgrade, repeat, restore and
-checksum rejection. Only the disposable restored copy is modified for drift.
+three disposable databases. It exercises fresh installation, upgrade, repeat,
+restore and checksum rejection. Only the disposable restored copy is modified
+for drift. The fresh database also tests transactional failure and retry with
+an unpublished SQL probe outside the release.
 
 ```sh
 bash scripts/application/test-module-upgrade.sh "$RELEASE" "$TEST_TEMPLATE" "$NEW_EVIDENCE_DIR"
