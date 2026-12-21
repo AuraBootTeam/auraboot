@@ -1,3 +1,4 @@
+import { EventDebug } from './EventFlow';
 import {
   locked,
   required,
@@ -9,7 +10,16 @@ import {
 } from './bindings';
 import { OptionPicker, type Publication } from './OptionPicker';
 import { periodRange, periodName } from './period';
-import { createContext, lazy, Suspense, useContext, useState, useId } from 'react';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  useState,
+  useId,
+  useEffect,
+  useRef,
+} from 'react';
 import type { ParameterPanel, Parameter, PanelControl } from '../report';
 import { inputClass as input, buttonClass as button, useLabel } from '../grid/GridSetup';
 import { PersonalQueries } from './PersonalQueries';
@@ -22,7 +32,7 @@ export function usePanel(
   publication?: Publication,
 ) {
   const panel = config ?? empty;
-  const key = JSON.stringify([config, config ? parameters : null]);
+  const key = JSON.stringify([config, config ? parameters : null, publication]);
   const [store, save] = useState(() => ({
     key,
     state: initialize(panel, config ? parameters : []),
@@ -54,7 +64,11 @@ export function usePanel(
   const clearRegion = () =>
     save((prev) => ({ ...prev, state: { ...prev.state, region: undefined } }));
   const restore = (values: Values) =>
-    save((prev) => ({ key, state: restoreQuery(panel, parameters, prev.state, values) }));
+    save((prev) =>
+      prev.state === state
+        ? { key, state: restoreQuery(panel, parameters, prev.state, values) }
+        : prev,
+    );
   return { state, send, reset, panel, parameters, invalid, clearRegion, restore, publication };
 }
 type Context = ReturnType<typeof usePanel>;
@@ -274,6 +288,28 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
       .map((p) => ({ parameter: p.id, widget: 'auto', span: 1 }) as PanelControl),
   ];
   const dash = panel.dashboard;
+  const linked = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // A table pick can originate several screens below its linked filter.
+    if (!scope || !dash || state.error || state.steps?.[0]?.event !== 'pick') return;
+    if (
+      !state.steps.some(
+        (step) =>
+          step.status === 'executed' &&
+          step.target === dash.parameter &&
+          step.kind === 'set' &&
+          step.before !== step.after,
+      )
+    )
+      return;
+    const dashboard = linked.current;
+    if (
+      dashboard &&
+      (dashboard.getBoundingClientRect().top < 0 ||
+        dashboard.getBoundingClientRect().top >= window.innerHeight)
+    )
+      dashboard.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }, [scope, dash, state.error, state.steps]);
   return (
     <section
       data-testid="global-panel"
@@ -283,25 +319,14 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
         <strong>{t('全局参数', 'Global parameters')}</strong>
 
         {!scope && <ParameterDebug ctx={ctx} />}
-        {!scope && !!state.diagnostics?.length && (
-          <details data-testid="event-debugger">
-            <summary>{t('调试事件', 'Debug events')}</summary>
-            {state.diagnostics.map((d, i) => (
-              <div key={i}>
-                {t('规则', 'Rule')} {d.index} ·{' '}
-                {d.matched ? t('命中', 'Matched') : t('条件未满足', 'Skipped')} ·{' '}
-                {t('动作数', 'Actions')} {d.actions}
-              </div>
-            ))}
-            {state.error && <strong>{t('操作已回滚', 'Rolled back')}</strong>}
-          </details>
-        )}
+        {!scope && <EventDebug state={state} parameters={parameters} rules={panel.rules} />}
         <button className={button + ' ml-auto'} onClick={ctx.reset}>
           {t('恢复默认值', 'Reset defaults')}
         </button>
         {panel.rules.map(
           (r, i) =>
-            r.event === 'click' && (
+            r.event === 'click' &&
+            r.enabled !== false && (
               <button
                 className="rounded-md bg-blue-700 px-3 py-1.5 text-white"
                 key={i}
@@ -373,22 +398,30 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
         )
       )}
       {dash && (
-        <Suspense fallback={null}>
-          <Dashboard
-            binding={dash}
-            multiple={state.region?.group === dash.group ? state.region.keys : undefined}
-            value={state.values[dash.parameter]}
-            emit={(value, keys) =>
-              send({
-                event: 'dashboard',
-                value,
-                region: keys ? { group: dash.group, keys } : undefined,
-              })
-            }
-          />
-        </Suspense>
+        <div ref={linked}>
+          <Suspense fallback={null}>
+            <Dashboard
+              binding={dash}
+              multiple={state.region?.group === dash.group ? state.region.keys : undefined}
+              value={state.values[dash.parameter]}
+              emit={(value, keys) =>
+                send({
+                  event: 'dashboard',
+                  value,
+                  region: keys ? { group: dash.group, keys } : undefined,
+                })
+              }
+            />
+          </Suspense>
+        </div>
       )}
-      {scope && <PersonalQueries key={scope} ctx={ctx} scope={scope} />}
+      {scope && (
+        <PersonalQueries
+          key={scope + '.' + ctx.publication?.publication}
+          ctx={ctx}
+          scope={scope + '.' + (ctx.publication?.publication ?? 0)}
+        />
+      )}
     </section>
   );
 }
@@ -398,7 +431,7 @@ function ParameterDebug({ ctx }: { ctx: Context }) {
     { state, parameters } = ctx;
   let plan: Parameter[];
   try {
-    plan = ordered(parameters);
+    plan = ordered(parameters, ctx.panel);
   } catch {
     return (
       <span role="alert">
@@ -429,7 +462,10 @@ function ParameterDebug({ ctx }: { ctx: Context }) {
             required(p, state.values) && t('必填', 'Required'),
             invalidRule(p, state.values) && t('校验失败', 'Invalid'),
           ].filter(Boolean);
-          const refs = [...new Set(dependencies(p))].map((id) => labels.get(id));
+          const parent = ctx.panel.controls.find((c) => c.parameter === p.id)?.lookup?.dependsOn;
+          const refs = [...new Set([...dependencies(p), ...(parent ? [parent] : [])])].map((id) =>
+            labels.get(id),
+          );
           return (
             <li key={p.id} className="flex flex-wrap gap-2 py-2">
               <span>

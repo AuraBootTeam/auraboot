@@ -216,7 +216,9 @@ export function Sheet({
   plan = page.frame?.paper ?? plan;
   const bus = useBus();
   const components = new Set(page.lines.map((l) => l.component));
-  const picks = new Set(bus?.panel.rules.filter((r) => r.event === 'pick').map((r) => r.source));
+  const picks = new Set(
+    bus?.panel.rules.filter((r) => r.event === 'pick' && r.enabled !== false).map((r) => r.source),
+  );
   const pick = (source: string, value: string) => bus?.send({ event: 'pick', source, value });
   if (plan.imprint)
     return (

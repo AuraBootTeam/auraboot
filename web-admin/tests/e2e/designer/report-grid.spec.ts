@@ -1864,8 +1864,30 @@ test('UP01 author panel, pick an expanded cell and refresh two sheets', async ({
   await queries.locator('summary').click();
   await queries.getByRole('button', { name: '西区月报' }).click();
   await expect(panel.getByRole('button', { name: 'West' })).toHaveAttribute('aria-pressed', 'true');
+  const path = '/api/user-preferences/report.plans.' + pid + '.1.1';
+  const getSaved = async () => (await (await request.get(path)).json()).data.value;
+  const snapshot = await getSaved();
+  expect(snapshot.version).toBe(1);
+  await queries.getByRole('button', { name: /^置顶$|^Pin$/ }).click();
+  await expect(queries.getByRole('button', { name: /取消置顶|Unpin/ })).toBeVisible();
+  await queries.getByLabel(/方案名称|Query name/).fill('西区归档');
+  await queries.getByRole('button', { name: /重命名|Rename/ }).click();
+  await expect(queries.getByRole('button', { name: '西区归档' })).toBeVisible();
+  await panel.getByRole('button', { name: 'East', exact: true }).click();
+  await queries.getByRole('button', { name: /更新条件|Update filters/ }).click();
+  await expect.poll(async () => (await getSaved()).version).toBe(4);
+  const latest = await getSaved();
+  expect(Object.values(latest.items[0].values)).toContain('East');
+  const concurrent = await request.put(path, { data: { value: { ...latest, version: 5 } } });
+  expect((await concurrent.json()).code.toString()).toBe('0');
+  await queries.getByRole('button', { name: /取消置顶|Unpin/ }).click();
+  await expect(queries.getByRole('alert')).toContainText(/其他窗口|changed elsewhere/);
+  expect((await getSaved()).version).toBe(5);
+  await queries.getByRole('button', { name: /重新读取|Reload queries/ }).click();
+  await expect(queries.getByRole('alert')).toHaveCount(0);
+  await queries.screenshot({ path: test.info().outputPath('UP06-plans.png') });
   await queries.getByRole('button', { name: /删除方案|Delete query/ }).click();
-  await expect(queries.getByRole('button', { name: '西区月报' })).toHaveCount(0);
+  await expect(queries.getByRole('button', { name: '西区归档' })).toHaveCount(0);
 });
 
 test('NC01 visually compose and publish two linked CellGrid charts', async ({ page, request }) => {

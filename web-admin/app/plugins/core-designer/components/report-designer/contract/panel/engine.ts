@@ -5,7 +5,20 @@ import type { PanelValue, ParameterPanel, Parameter, PanelCondition, PanelRule }
 export type Value = string[] | string | { start: string; end: string };
 export type Values = Record<string, Value>;
 type Region = { group: string; keys: string[] };
+export type Step = {
+  event: Signal['event'];
+  source?: string;
+  rule: number;
+  action?: number;
+  kind?: PanelRule['actions'][number]['kind'];
+  target?: string;
+  before?: Value | boolean;
+  after?: Value | boolean;
+  status: 'skipped' | 'disabled' | 'executed' | 'failed' | 'stopped';
+  checks?: boolean[];
+};
 export type State = {
+  steps?: Step[];
   recalculated?: string[];
   region?: Region;
   external?: number;
@@ -137,6 +150,8 @@ export function dispatch(
     refresh = false;
   let order: Parameter[] = [];
   next.recalculated = [];
+  const steps: Step[] = [];
+  const parents = new Map(panel.controls.map((c) => [c.parameter, c.lookup?.dependsOn]));
   function write(key: string, value: Value, derived = false) {
     const changed = new Set<string>();
     const before = { ...next.values };
@@ -155,17 +170,21 @@ export function dispatch(
       }
       next.values[key] = value;
       changed.add(key);
-      for (const c of panel.controls)
-        if (
-          c.lookup?.dependsOn === key &&
-          next.values[c.parameter] !== undefined &&
-          next.values[c.parameter] !== ''
-        )
-          assign(c.parameter, '');
-      queue.push({ event: 'change', source: key, value });
+      // Downstream listeners observe the committed value for each source.
+      const pending = queue.find((e) => e.event === 'change' && e.source === key);
+      if (pending) pending.value = value;
+      else queue.push({ event: 'change', source: key, value });
     }
     assign(key, value, derived);
+    const invalidated = new Set<string>();
     for (const child of order) {
+      const parent = parents.get(child.id);
+      if (parent && (changed.has(parent) || invalidated.has(parent))) {
+        invalidated.add(child.id);
+        delete next.overrides![child.id];
+        if (next.values[child.id] !== undefined) assign(child.id, '', true);
+        continue;
+      }
       if (!dependencies(child).some((id) => changed.has(id))) continue;
       next.recalculated!.push(child.id);
       const fixed = locked(child, next.values);
@@ -183,7 +202,7 @@ export function dispatch(
     }
   }
   try {
-    order = ordered(params);
+    order = ordered(params, panel);
     if (signal.event === 'change') write(signal.source!, signal.value ?? '');
     else {
       queue.push(signal);
@@ -197,6 +216,7 @@ export function dispatch(
       const key = JSON.stringify([event.event, event.source, v, next.values]);
       if (seen.has(key) || --budget < 0) throw Error('CYCLE');
       seen.add(key);
+      let stopped = false;
       panel.rules.forEach((rule, index) => {
         if (
           rule.event !== event.event ||
@@ -205,17 +225,52 @@ export function dispatch(
           (rule.event === 'click' && event.index !== index)
         )
           return;
-        const pass = (c: PanelCondition) => matches(c, next.values, v);
+        const frame = { event: event.event, source: event.source, rule: index + 1 };
+        if (rule.enabled === false || stopped) {
+          steps.push({ ...frame, status: stopped ? 'stopped' : 'disabled' });
+          return;
+        }
+        const checks: boolean[] = [];
+        const pass = (c: PanelCondition) => {
+          try {
+            const ok = matches(c, next.values, v);
+            checks.push(ok);
+            return ok;
+          } catch (e) {
+            steps.push({ ...frame, checks, status: 'failed' });
+            throw e;
+          }
+        };
         if (
           rule.conditions.length &&
           !(rule.match === 'any' ? rule.conditions.some(pass) : rule.conditions.every(pass))
         ) {
+          steps.push({ ...frame, checks, status: 'skipped' });
           next.diagnostics!.push({ index: index + 1, matched: false, actions: 0 });
           return;
         }
         next.diagnostics!.push({ index: index + 1, matched: true, actions: rule.actions.length });
         next.trace.push(index + 1);
-        for (const action of rule.actions) {
+        stopped = !!rule.stopOnMatch;
+        for (const [position, action] of rule.actions.entries()) {
+          const snapshot = () =>
+            action.kind === 'refresh'
+              ? refresh
+              : action.kind === 'hide' || action.kind === 'show'
+                ? !!next.hidden[action.parameter!]
+                : action.kind === 'disable' || action.kind === 'enable'
+                  ? !!next.disabled[action.parameter!]
+                  : next.values[action.parameter!];
+          const step: Step = {
+            ...frame,
+            action: position + 1,
+            checks,
+            kind: action.kind,
+            target: action.parameter,
+            before: snapshot(),
+            status: 'failed',
+          };
+          steps.push(step);
           if (--budget < 0) throw Error('CYCLE');
           const id = action.parameter!;
           if (action.kind !== 'refresh' && !input.has(id)) throw Error('TARGET');
@@ -242,9 +297,12 @@ export function dispatch(
               refresh = true;
               break;
           }
+          step.after = snapshot();
+          step.status = 'executed';
         }
       });
     }
+    next.steps = steps;
     if (refresh) next.refresh++;
     return next;
   } catch (e) {
@@ -253,6 +311,7 @@ export function dispatch(
       error: e instanceof Error ? e.message : 'TYPE',
       trace: [],
       diagnostics: next.diagnostics,
+      steps,
     };
   }
 }
@@ -261,7 +320,7 @@ export function initialize(panel: ParameterPanel, params: Parameter[]): State {
     hidden: Record<string, boolean> = {},
     disabled: Record<string, boolean> = {};
   try {
-    for (const p of ordered(params)) {
+    for (const p of ordered(params, panel)) {
       const v = initial(p, values);
       if (v !== undefined) {
         if (!valid(p, v)) throw Error('TYPE');
@@ -306,8 +365,9 @@ export function restoreQuery(
   let draft = initialize(panel, params);
   const diagnostics: NonNullable<State['diagnostics']> = [];
   const trace: number[] = [];
+  const steps: Step[] = [];
   if (draft.error) return draft;
-  for (const p of ordered(params)) {
+  for (const p of ordered(params, panel)) {
     if (
       locked(p, draft.values) ||
       (p.visibleWhen && !matchesInput(p.visibleWhen, draft.values)) ||
@@ -327,10 +387,12 @@ export function restoreQuery(
     if (draft.error) return { ...old, error: draft.error };
     diagnostics.push(...(draft.diagnostics ?? []));
     trace.push(...draft.trace);
+    steps.push(...(draft.steps ?? []));
   }
   return {
     ...draft,
     trace,
+    steps,
     diagnostics,
     external: (old.external ?? 0) + 1,
     refresh: old.refresh + 1,

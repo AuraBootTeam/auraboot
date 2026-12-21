@@ -82,7 +82,7 @@ export function OptionPicker(props: Props) {
   const parents = keys(props.spec?.dependsOn ? props.values[props.spec.dependsOn] : undefined);
   return (
     <Results
-      key={JSON.stringify([props.report, parents, props.parameter, props.widget])}
+      key={JSON.stringify([props.report, parents, props.parameter, props.widget, props.spec])}
       {...props}
       parents={parents}
     />
@@ -158,7 +158,11 @@ function Results({
     (key) => active?.resolved?.find((r) => r.value === key)?.label ?? [],
   );
   return (
-    <div data-testid="option-picker" className="space-y-2">
+    <div
+      data-testid="option-picker"
+      aria-busy={!current && fail !== body + pinned}
+      className="space-y-2"
+    >
       <input
         type="search"
         className={input}

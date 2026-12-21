@@ -127,8 +127,12 @@ class PanelContractTest {
         value.put("operand", "2");
         var condition = rule.withArray("conditions").addObject().put("op", "gt");
         condition.putObject("left").put("fromKind", "event");
-        condition.putObject("right").put("fromKind", "literal").put("text", "1")
-                .put("transform", "add").put("operand", "bad");
+        condition
+                .putObject("right")
+                .put("fromKind", "literal")
+                .put("text", "1")
+                .put("transform", "add")
+                .put("operand", "bad");
         assertPointer(d, "PANEL_NUMBER", "conditions/0/right/operand");
     }
 
@@ -140,5 +144,29 @@ class PanelContractTest {
 
     private void reject(ObjectNode d, String code) {
         assertEquals(code, assertThrows(Failure.class, () -> compile(d)).getMessage());
+    }
+
+    @Test
+    void rejectsCycleAcrossCandidateAndDefaultEdges() throws Exception {
+        var a =
+                JSON.createObjectNode()
+                        .put("input", "user")
+                        .put("kind", "text")
+                        .put("id", "a")
+                        .put("defaultFrom", "b");
+        var b = JSON.createObjectNode().put("input", "user").put("kind", "text").put("id", "b");
+        assertThrows(
+                Failure.class,
+                () ->
+                        ParameterBindings.order(
+                                java.util.Map.of("a", a, "b", b), java.util.Map.of("b", "a")));
+        a.remove("defaultFrom");
+        assertEquals(
+                "a",
+                ParameterBindings.order(
+                                java.util.Map.of("a", a, "b", b), java.util.Map.of("b", "a"))
+                        .getFirst()
+                        .get("id")
+                        .asText());
     }
 }

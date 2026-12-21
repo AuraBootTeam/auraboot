@@ -1,6 +1,6 @@
 import { parseDefault } from './defaultFormula';
 import Decimal from 'decimal.js';
-import type { InputCondition, Parameter } from '../report';
+import type { InputCondition, Parameter, ParameterPanel } from '../report';
 import type { Values } from './engine';
 import { periodDefault } from './period';
 
@@ -115,7 +115,9 @@ export function dependencies(p: Parameter) {
     ...predicates.flatMap((k) => inputSources(p[k])),
   ].filter((v): v is string => !!v);
 }
-export function ordered(params: Parameter[]) {
+export function ordered(params: Parameter[], panel?: ParameterPanel) {
+  const parents = new Map(panel?.controls.map((c) => [c.parameter, c.lookup?.dependsOn] as const));
+
   const inputs = new Map(params.filter((p) => p.input === 'user').map((p) => [p.id, p]));
   const visiting = new Set<string>(),
     done = new Set<string>(),
@@ -131,7 +133,9 @@ export function ordered(params: Parameter[]) {
       )
         throw Error('SOURCE');
     }
-    for (const key of dependencies(p)) {
+    if (inputSources(p.validWhen).some((key) => !inputs.has(key))) throw Error('SOURCE');
+    for (const key of [...dependencies(p), parents.get(p.id)]) {
+      if (key === undefined) continue;
       const source = inputs.get(key);
       if (!source) throw Error('SOURCE');
       visit(source);

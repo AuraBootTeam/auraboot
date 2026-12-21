@@ -75,3 +75,44 @@ it('aborts superseded searches and ignores late results', async () => {
   await Promise.resolve();
   expect(screen.getByRole('radio', { name: 'East' })).toBeVisible();
 });
+it('invalidates pending children on upstream changes and skips empty parents', async () => {
+  let finish!: (v: unknown) => void;
+  call
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce({ rows: [{ value: 'B', label: 'Beta' }], more: false });
+  const picker = (region: string) => (
+    <OptionPicker
+      parameter="team"
+      label="Team"
+      multiple={false}
+      widget="lookup"
+      values={{ region }}
+      spec={{
+        dataset: 'main',
+        labelField: 'name',
+        valueField: 'id',
+        dependsOn: 'region',
+        filterField: 'region',
+      }}
+      report={{ pid: 'test', revision: 1, publication: 1 }}
+      update={vi.fn()}
+    />
+  );
+  const view = render(picker('East'));
+  await waitFor(() => expect(call).toHaveBeenCalledOnce());
+  view.rerender(picker('West'));
+  expect(call.mock.calls[0][1].signal.aborted).toBe(true);
+  await screen.findByRole('radio', { name: 'Beta' });
+  expect(JSON.parse(call.mock.calls[1][1].body).query.parents).toEqual(['West']);
+  finish({ rows: [{ value: 'A', label: 'Alpha' }], more: false });
+  await Promise.resolve();
+  expect(screen.getByRole('radio', { name: 'Beta' })).toBeVisible();
+  view.rerender(picker(''));
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(call).toHaveBeenCalledTimes(2);
+});

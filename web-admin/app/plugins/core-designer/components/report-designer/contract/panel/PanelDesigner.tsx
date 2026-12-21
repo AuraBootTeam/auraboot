@@ -1,8 +1,9 @@
+import { EventFlow } from './EventFlow';
 import { parseDefault } from './defaultFormula';
 import { InputConditions } from './InputConditions';
 import { predicates, dependencies } from './bindings';
 import { periodDefault } from './period';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
 import type {
   PeriodUnit,
@@ -70,6 +71,12 @@ function field(
 const row = 'flex flex-wrap items-end gap-2';
 export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: Patch) => void }) {
   const t = useLabel();
+  const cards = useRef(new Map<number, HTMLElement>());
+  function focusRule(i: number) {
+    const card = cards.current.get(i);
+    card?.scrollIntoView({ block: 'center' });
+    card?.focus({ preventScroll: true });
+  }
   const [current, select] = useState(''),
     [kind, setKind] = useState<'text' | 'number' | 'date' | 'dateRange'>('text');
   const [dashboards, list] = useState<[string, string][]>([]),
@@ -187,8 +194,12 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
         b.id,
         i + 1 + ' · ' + (('title' in b && b.title) || b.kind),
       ]);
-    const idx = new Coordinates(doc.layout);
-    return [...idx.owners.keys()].map((id) => [id, idx.label(id)]);
+    try {
+      const idx = new Coordinates(doc.layout);
+      return [...idx.owners.keys()].map((id) => [id, idx.label(id)]);
+    } catch {
+      return [];
+    }
   }
   function expression(x: PanelValue, path: string) {
     return (
@@ -910,6 +921,12 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                   </>
                 )}
               </div>
+              <EventFlow
+                panel={panel}
+                parameters={users}
+                sources={[...sources(), ...chartSources]}
+                focus={focusRule}
+              />
               {panel.rules.map((r, i) => {
                 const events: [PanelRule['event'], string][] = [
                   ['change', t('参数改变', 'Change')],
@@ -922,12 +939,72 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                 ];
                 return (
                   <section
+                    tabIndex={-1}
+                    ref={(el) => {
+                      if (el) cards.current.set(i, el);
+                      else cards.current.delete(i);
+                    }}
                     data-testid="panel-rule"
                     className="space-y-2 rounded-lg border-l-4 border-blue-300 bg-slate-50 p-2"
                     key={i}
                   >
                     <div className={row}>
                       <b>#{i + 1}</b>
+                      {field(t('规则名称', 'Rule name'), r.title, (v) => {
+                        r.title = v.slice(0, 64) || undefined;
+                        save();
+                      })}
+                      <label className="text-xs">
+                        <input
+                          type="checkbox"
+                          checked={r.enabled !== false}
+                          onChange={(e) => {
+                            r.enabled = e.target.checked;
+                            save();
+                          }}
+                        />{' '}
+                        {t('启用规则', 'Enable rule')}
+                      </label>
+                      <label className="text-xs">
+                        <input
+                          type="checkbox"
+                          checked={!!r.stopOnMatch}
+                          onChange={(e) => {
+                            r.stopOnMatch = e.target.checked;
+                            save();
+                          }}
+                        />{' '}
+                        {t('命中后停止后续匹配', 'Stop matching this event')}
+                      </label>
+                      {[-1, 1].map((n) => (
+                        <button
+                          type="button"
+                          key={n}
+                          className={button}
+                          disabled={!panel.rules[i + n]}
+                          onClick={() => {
+                            panel.rules.splice(i, 1);
+                            panel.rules.splice(i + n, 0, r);
+                            save();
+                            requestAnimationFrame(() => focusRule(i + n));
+                          }}
+                        >
+                          {n < 0 ? t('上移规则', 'Move rule up') : t('下移规则', 'Move rule down')}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className={button}
+                        disabled={panel.rules.length >= 64}
+                        onClick={() => {
+                          panel.rules.splice(i + 1, 0, { ...structuredClone(r), enabled: false });
+                          save();
+                        }}
+                      >
+                        {t('复制规则', 'Duplicate rule')}
+                      </button>
+                    </div>
+                    <div className={row}>
                       {choose(t('事件', 'Event'), r.event, events, (v) => {
                         r.event = v;
                         delete r.source;
@@ -1077,6 +1154,31 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                             'PANEL_TARGET',
                           )}
                         {a.value && expression(a.value, 'actions/' + j + '/value')}
+                        <button
+                          type="button"
+                          className={button}
+                          disabled={r.actions.length >= 16}
+                          onClick={() => {
+                            r.actions.splice(j + 1, 0, structuredClone(a));
+                            save();
+                          }}
+                        >
+                          {t('复制动作', 'Duplicate action')}
+                        </button>
+                        {j + 1 < r.actions.length && (
+                          <button
+                            type="button"
+                            className={button}
+                            aria-label={t('推迟执行', 'Move down')}
+                            onClick={() => {
+                              r.actions.splice(j, 1);
+                              r.actions.splice(j + 1, 0, a);
+                              save();
+                            }}
+                          >
+                            ↓
+                          </button>
+                        )}
                         {j > 0 && (
                           <button
                             className={button}

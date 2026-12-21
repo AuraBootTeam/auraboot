@@ -62,7 +62,11 @@ describe('report parameter transactions', () => {
     expect(start.hidden.price).toBe(true);
     expect(
       dispatch(panel, parameters, start, { event: 'pick', source: 'sales', value: '0.09' }),
-    ).toEqual({ ...start, diagnostics: [{ index: 1, matched: false, actions: 0 }] });
+    ).toEqual({
+      ...start,
+      steps: [{ event: 'pick', source: 'sales', rule: 1, status: 'skipped', checks: [false] }],
+      diagnostics: [{ index: 1, matched: false, actions: 0 }],
+    });
   });
   it('stops oscillations and rolls back every preceding action', () => {
     const panel = config(
@@ -91,6 +95,7 @@ describe('report parameter transactions', () => {
     ).toEqual({
       ...start,
       error: 'CYCLE',
+      steps: expect.arrayContaining([expect.objectContaining({ rule: 2, status: 'executed' })]),
       diagnostics: [
         { index: 1, matched: false, actions: 0 },
         { index: 2, matched: true, actions: 3 },
@@ -563,4 +568,84 @@ describe('advanced parameter transactions', () => {
     });
     expect(periodName(spec, '2023-11-20')).toBe('FY2023 P12');
   });
+});
+it('stops only the matched signal and publishes the final queued value once', () => {
+  const rule: PanelRule = {
+    event: 'pick',
+    source: 'sales',
+    conditions: [],
+    actions: [{ kind: 'refresh' }],
+  };
+  const panel = config(
+    { ...rule, enabled: false },
+    {
+      ...rule,
+      stopOnMatch: true,
+      actions: [
+        { kind: 'set', parameter: 'price', value: { fromKind: 'literal', text: '10' } },
+        { kind: 'set', parameter: 'price', value: { fromKind: 'literal', text: '20' } },
+        { kind: 'refresh' },
+      ],
+    },
+    rule,
+    {
+      event: 'change',
+      source: 'price',
+      conditions: [],
+      actions: [
+        { kind: 'set', parameter: 'area', value: { fromKind: 'event' } },
+        { kind: 'refresh' },
+      ],
+    },
+  );
+  const next = dispatch(panel, parameters, initialize(panel, parameters), {
+    event: 'pick',
+    source: 'sales',
+    value: 'a',
+  });
+  expect(next).toMatchObject({ refresh: 1, trace: [2, 4], values: { area: '20', price: '20' } });
+  expect(next.steps?.map((s) => s.status)).toEqual([
+    'disabled',
+    'executed',
+    'executed',
+    'executed',
+    'stopped',
+    'executed',
+    'executed',
+  ]);
+});
+it('detects feedback through lookup edges, skips disabled writes and rejects mixed default cycles', async () => {
+  const { feedbackRules } = await import('./EventFlow');
+  const panel = config({
+    event: 'change',
+    source: 'child',
+    conditions: [],
+    actions: [{ kind: 'clear', parameter: 'area' }],
+  });
+  const child: Parameter = { ...common, kind: 'text', id: 'child' };
+  const list = [child, parameters[0]];
+  panel.controls = [
+    {
+      parameter: 'child',
+      widget: 'lookup',
+      span: 1,
+      lookup: {
+        dataset: 'main',
+        labelField: 'name',
+        valueField: 'id',
+        dependsOn: 'area',
+        filterField: 'region',
+      },
+    },
+  ];
+  expect(feedbackRules(panel, list)).toEqual(new Set([0]));
+  panel.rules[0].enabled = false;
+  expect(feedbackRules(panel, list).size).toBe(0);
+  expect(
+    restoreQuery(panel, list, initialize(panel, list), { child: 'city', area: 'West' }).values
+      .child,
+  ).toBe('city');
+  expect(
+    initialize(panel, [child, { ...common, id: 'area', kind: 'text', defaultFrom: 'child' }]).error,
+  ).toBe('CYCLE');
 });

@@ -130,6 +130,7 @@ final class PanelContract {
             for (String key = from; key != null; key = deps.get(key))
                 require(visited.add(key), "LOOKUP_CYCLE", "/panel/controls");
         }
+        if(!deps.isEmpty())ParameterBindings.order(parameters,deps);
         var seen = new HashSet<String>();
         int i = 0;
         for (var c : panel.path("controls")) {
