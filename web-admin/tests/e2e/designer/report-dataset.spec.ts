@@ -2,7 +2,7 @@ import { grantRolePermissionByCode } from '../../helpers/designer-role-fixtures'
 import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
 import { openAsRole, fetchRoleSnapshot } from '../rbac/rbac-helpers';
 import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 const facts = JSON.parse(readFileSync('tests/e2e/designer/reconciliation-facts.json', 'utf8'));
 
@@ -5150,6 +5150,197 @@ async function publishEntry(request: APIRequestContext, review = false) {
   });
   return { code, cmd: { pid, generation: 1, revision: 1, period: '2026-10' } };
 }
+// Native three-column budget form for installations with a user-defined order model.
+function budgetEntry(code: string, review: boolean) {
+  const doc = orderEntry(code, review);
+  if (process.env.REPORT_BUDGET_SAMPLE !== '1') return doc;
+  const title = '材料预算' + new Date().toTimeString().slice(0, 8).replaceAll(':', '');
+  doc.title = '项目材料预算';
+  doc.datasets[0].filters[0].value.value = title;
+  doc.fill.tables[0].title = '材料采购预算明细';
+  doc.fill.tables[0].columns = doc.fill.tables[0].columns.slice(0, 3);
+  doc.fill.tables[0].columns[2].initial = title;
+  const bound = new Set(doc.fill.tables[0].columns.map((c: { field: string }) => c.field));
+  doc.datasets[0].fields = doc.datasets[0].fields.filter((f: { id: string }) => bound.has(f.id));
+  return doc;
+}
+
+// Use the same isolated business database across a provider outage and recovery.
+if (process.env.REPORT_RECOVERY_STEP) {
+  test('FE06 preserve a real workflow draft across provider downtime', async ({ request }) => {
+    const step = process.env.REPORT_RECOVERY_STEP;
+    const receipt = process.env.REPORT_RECOVERY_FILE!;
+    const port = '/api/approval-access';
+    const access = await (await request.get(port)).json();
+    expect(access.data.available).toBe(step !== 'offline');
+    if (step === 'seed') {
+      const code = 'rpa_' + randomUUID().replaceAll('-', '').slice(0, 12);
+      const processKey = code + '_review';
+      const def = await post(request, port + '/templates/create', {
+        processKey,
+        template: 'starter-review',
+        processName: '预算复核',
+      });
+      await post(request, port + '/templates/deploy', { pid: def.pid, processKey });
+      const doc = orderEntry(code, true);
+      doc.fill.workflowKey = processKey;
+      const { pid } = await save(request, code, doc);
+      await post(request, '/api/report-publications/' + pid, {
+        action: 'PUBLISH',
+        revision: 1,
+        expected: 0,
+        role: '*',
+      });
+      const rows = {
+        main: [{ key: 'east', values: { e2et_order_remark: '工程部', e2et_order_amount: 4500 } }],
+      };
+      const base = { pid, generation: 1, revision: 1, period: '2026-10' };
+      const draft = await post(request, entryApi, {
+        ...base,
+        action: 'SAVE',
+        rows,
+        expected: 0,
+        requestId: randomUUID(),
+      });
+      writeFileSync(
+        receipt,
+        JSON.stringify({
+          base,
+          rows,
+          id: draft.current.id,
+          requestId: randomUUID(),
+          binding: { pid: def.pid, processKey },
+        }),
+        { flag: 'wx', mode: 0o600 },
+      );
+      return;
+    }
+    const { base, rows, id: entry, requestId, binding } = JSON.parse(readFileSync(receipt, 'utf8'));
+    const submit = { ...base, id: entry, action: 'SUBMIT', rows, expected: 1, requestId };
+    if (step === 'offline') {
+      expect((await request.get(port + '/catalog')).status()).toBe(503);
+      expect((await request.post(entryApi, { data: submit })).status()).toBe(403);
+      const draft = await post(request, entryApi, {
+        ...base,
+        id: entry,
+        action: 'OPEN',
+        requestId: randomUUID(),
+        expected: 0,
+      });
+      expect(draft.current).toMatchObject({ state: 'DRAFT', revision: 1, id: entry });
+      expect(draft.workflowInstance).toBeFalsy();
+      return;
+    }
+    expect(step).toBe('recover');
+    const submitted = await post(request, entryApi, submit);
+    expect(submitted.current.state).toBe('PENDING');
+    expect(submitted.workflowInstance).toBeTruthy();
+    expect((await post(request, entryApi, submit)).workflowInstance).toBe(
+      submitted.workflowInstance,
+    );
+    await post(request, entryApi, {
+      ...base,
+      id: entry,
+      action: 'WITHDRAW',
+      expected: 2,
+      requestId: randomUUID(),
+    });
+    await post(request, port + '/templates/undeploy', binding);
+    await post(request, port + '/templates/remove', binding);
+  });
+}
+
+if (process.env.REPORT_CORE_ONLY_TEST === '1') {
+  test('FE01 Core posts a native budget without a workflow provider', async ({ page, request }) => {
+    const code = id();
+    const { pid } = await save(request, code, budgetEntry(code, false));
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    const receipt = await post(request, entryApi, {
+      pid,
+      generation: 1,
+      revision: 1,
+      period: '2026-10',
+      action: 'SUBMIT',
+      expected: 0,
+      requestId: randomUUID(),
+      rows: {
+        main: ['项目一部', '项目二部', '工程管理部'].map((region, i) => ({
+          key: 'r' + i,
+          values: { e2et_order_remark: region, e2et_order_amount: [32000, 18000, 45000][i] },
+        })),
+      },
+    });
+    expect(receipt.current.state).toBe('POSTED');
+    expect(receipt.workflowInstance).toBeFalsy();
+    await page.goto('/reports/view/' + pid);
+    const entry = page.getByTestId('report-entry');
+    await entry.getByLabel(/填报期间|Entry period/).fill('2026-10', { timeout: 20000 });
+    await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+    await expect(entry.getByRole('status')).toContainText(/已入账|Posted/);
+    await entry.screenshot({ path: test.info().outputPath('budget-posted.png') });
+  });
+
+  test('FE06 Core retains a missing workflow binding and blocks submission', async ({
+    page,
+    request,
+  }) => {
+    const access = await request.get('/api/approval-access');
+    expect((await access.json()).data.available).toBe(false);
+    const code = id();
+    const doc = budgetEntry(code, true);
+    doc.title = '项目预算填报';
+    doc.fill.workflowKey = 'assigned_review';
+    const { pid } = await save(request, code, doc);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    const invoke = (action: string, expected: number) => ({
+      pid,
+      generation: 1,
+      revision: 1,
+      period: '2026-10',
+      action,
+      expected,
+      requestId: randomUUID(),
+      ...(action === 'OPEN'
+        ? {}
+        : {
+            rows: {
+              main: [
+                { key: 'east', values: { e2et_order_remark: '项目一部', e2et_order_amount: 8200 } },
+              ],
+            },
+          }),
+    });
+    const saved = await post(request, entryApi, invoke('SAVE', 0));
+    expect(saved.current.revision).toBe(1);
+    const denied = await request.post(entryApi, { data: invoke('SUBMIT', 1) });
+    expect(denied.status()).toBe(403);
+    expect(await denied.text()).toContain('ENTRY_WORKFLOW_DENIED');
+    const reopened = await post(request, entryApi, invoke('OPEN', 0));
+    expect(reopened.current.state).toBe('DRAFT');
+    expect(reopened.current.revision).toBe(1);
+    expect(reopened.workflowInstance).toBeFalsy();
+    await page.goto('/report-designer/' + pid);
+    const form = page.getByTestId('entry-designer');
+    await form.locator('summary').click({ timeout: 25000 });
+    await expect(form).toContainText(/已保留原流程绑定|Binding retained/);
+    await expect(form.getByLabel(/审批流程|Approval workflow/)).toHaveValue('assigned_review');
+    await expect(
+      form.getByRole('button', { name: /加载已部署流程|Load deployed workflows/ }),
+    ).toHaveCount(0);
+    await form.screenshot({ path: test.info().outputPath('binding-retained.png') });
+  });
+}
+
 test('FE01 submit approved model fields once, reject stale drafts and correct only owned records', async ({
   request,
 }) => {
@@ -8162,7 +8353,7 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
     try {
       const code = id(),
         processKey = code + '_review',
-        processName = 'Budget ' + code,
+        processName = '项目预算审批 · ' + new Date().toISOString().slice(5, 19).replace('T', ' '),
         root = '/api/bpm/process-definitions';
       const bpmnContent =
         '<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:smart="http://smartengine.org/schema/process" targetNamespace="http://auraboot.com/bpm" id="def_' +
@@ -8175,12 +8366,13 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
 
       const process = await post(request, root, { processKey, processName, bpmnContent });
       await post(request, root + '/' + process.pid + '/deploy', {});
-      const { pid } = await save(request, code, orderEntry(code, true));
+      const { pid } = await save(request, code, budgetEntry(code, true));
       await page.goto('/report-designer/' + pid);
       const form = page.getByTestId('entry-designer');
       await form.locator('summary').click({ timeout: 25000 });
       await form.getByRole('button', { name: /加载已部署流程|Load deployed workflows/ }).click();
       await form.getByLabel(/审批流程|Approval workflow/).selectOption({ label: processName });
+      await form.screenshot({ path: test.info().outputPath('workflow-bound.png') });
       await command(page, /重新编译|Recompile/).click();
       await expect(page.getByTestId('report-plan')).toBeVisible();
       await command(page, /保存报表|Save report/).click();
@@ -8287,6 +8479,9 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
       expect(third.workflowInstance).not.toBe(second.workflowInstance);
       await todo(third.workflowInstance);
       await open();
+      await entry
+        .getByLabel(/审批意见|Review comment/)
+        .fill('预算调整已核对，同意按申请金额执行。');
       await entry.screenshot({ path: test.info().outputPath('entry-workflow.png') });
       await entry.getByRole('button', { name: /复核通过|Approve/ }).click();
       await expect(entry.getByRole('status')).toContainText(/待入账|Approved/);
@@ -8410,7 +8605,7 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
     };
     const model = await advance('/api/meta/models');
     expect(model.status).toBe('draft');
-    const flow = await advance('/api/bpm/process-definitions');
+    const flow = await advance('/api/approval-access/templates/create');
     expect(flow.status).toBe('draft');
     page.once('dialog', (d) => d.dismiss());
     await step.click();
@@ -8427,12 +8622,20 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
     });
     const trial = await post(request, preview(draft.pid), {});
     expect(trial.totals.total).toBe(725);
-    const instance = await advance('/api/bpm/process-instances');
+    const instance = await advance('/api/approval-access/templates/start');
     expect(instance.status).toBe('running');
     await advance('/approve');
     await expect(app.getByRole('status')).toContainText(/复核完成|Review completed/);
     const other = await actor(page, browser, [], 'all', false);
     try {
+      const denied = await other.page.request.post('/api/approval-access/templates/create', {
+        data: {
+          processKey: code + '_review',
+          processName: 'Forbidden',
+          template: 'starter-review',
+        },
+      });
+      expect(denied.status()).toBe(403);
       expect(
         (await other.page.request.post('/api/bpm/process-definitions', { data: {} })).ok(),
       ).toBeFalsy();

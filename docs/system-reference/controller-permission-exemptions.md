@@ -4,7 +4,7 @@ status: active
 ---
 
 # Controller Permission-Annotation Exemption Registry
-Regenerated 2026-12-21 (CI-anchored by scripts/check-controller-authz.mjs — the counts below now fail the controller-authz gate when they drift). 278 `@RestController` classes; 155 carry `@RequirePermission`; the controllers listed below do not and rely on `SecurityConfig` (`anyRequest().authenticated()` / explicit `PermitAll`) plus service-layer scoping.
+Regenerated 2026-12-21 (CI-anchored by scripts/check-controller-authz.mjs — the counts below now fail the controller-authz gate when they drift). 279 `@RestController` classes; 155 carry `@RequirePermission`; the controllers listed below do not and rely on `SecurityConfig` (`anyRequest().authenticated()` / explicit `PermitAll`) plus service-layer scoping.
 Policy: this registry is the year-reviewable record of WHY each controller has no `@RequirePermission`. New controllers default to annotated; removals from annotation need an entry here.
 
 ## agent (6)
@@ -219,13 +219,19 @@ Rationale: domain-specific scoping enforced at service layer; A4 census classifi
 Rationale: domain-specific scoping enforced at service layer; A4 census classification pending (TBD)
 - `RecordShareController.java`
 
-## plugin (4)
+## plugin (5)
 
 Rationale: domain-specific scoping enforced at service layer; A4 census classification pending (TBD)
 - `controller/MarketplaceBrowseController.java`
 - `controller/MarketplaceStripeWebhookController.java`
 - `controller/SolutionBrowseController.java`
 - `PluginRestDispatcher.java`
+- `ApprovalAccessController.java`
+
+`ApprovalAccessController` requires an authenticated session via `@AuthenticatedAccess`.
+It exposes only the approval capability and allowlisted commands. The workflow provider
+checks action permissions and scopes tasks to the authenticated tenant and actor.
+When the provider is absent, discovery reports that approvals are unavailable.
 
 `PluginRestDispatcher.dispatch` explicitly delegates the annotation-level decision through
 `@AuthenticatedAccess` to the registered route policy. This is not a route permission waiver:
