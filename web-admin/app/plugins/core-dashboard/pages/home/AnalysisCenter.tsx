@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
   ArrowLeft,
@@ -26,6 +26,7 @@ import {
   type Asset,
 } from './analysisCatalog';
 
+const Explore = lazy(() => import('./Explore'));
 const home = '/home?workspace=analysis';
 const button =
   'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm hover:bg-slate-50 disabled:opacity-50';
@@ -53,6 +54,7 @@ export default function AnalysisCenter() {
     tabs.favorite = label('我的收藏', 'Favorites');
     if (reports) tabs.recent = label('最近报表', 'Recent reports');
     if (manage) tabs.dataset = label('共享数据集', 'Shared datasets');
+    if (manage) tabs.explore = label('自助分析', 'Explore');
     if (reports) tabs.tasks = label('任务与订阅', 'Jobs and subscriptions');
     if (manage) tabs.manage = label('管理', 'Administration');
   }
@@ -118,6 +120,10 @@ export default function AnalysisCenter() {
               'Section unavailable. Check your permissions.',
             )}
           </p>
+        ) : section === 'explore' ? (
+          <Suspense fallback={<p>{label('加载中…', 'Loading…')}</p>}>
+            <Explore key={scope} />
+          </Suspense>
         ) : section === 'tasks' ? (
           <TaskCenter key={scope} initiallyOpen />
         ) : section === 'manage' ? (
