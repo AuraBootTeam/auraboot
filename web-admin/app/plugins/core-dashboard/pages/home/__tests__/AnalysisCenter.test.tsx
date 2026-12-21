@@ -1,0 +1,139 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, it, expect, vi } from 'vitest';
+import AnalysisCenter from '../AnalysisCenter';
+import { loadCatalog, selectAssets, toggleFavorite, type Asset } from '../analysisCatalog';
+
+vi.unmock('react-router');
+const { auth, read, list, get, set } = vi.hoisted(() => ({
+  auth: {
+    user: { pid: 'first', tenantId: 1 },
+    impersonation: false,
+    hasPermission: (p: string) => p === 'report.definition.view',
+  },
+  read: vi.fn(),
+  list: vi.fn(),
+  get: vi.fn(),
+  set: vi.fn(),
+}));
+vi.mock('~/contexts/AuthContext', () => ({ useAuth: () => auth }));
+vi.mock('~/contexts/I18nContext', () => ({
+  useI18n: () => ({ locale: 'en', t: (s: string) => s }),
+}));
+vi.mock(
+  '~/plugins/core-designer/components/report-designer/services/reportDesignerService',
+  () => ({ request: read }),
+);
+vi.mock('~/shared/services/userPreferenceService', () => ({ userPreferenceService: { get, set } }));
+vi.mock('../../../services/dashboardService', () => ({ dashboardService: { list } }));
+vi.mock('~/plugins/core-designer/components/report-designer/contract/TaskCenter', () => ({
+  TaskCenter: () => null,
+}));
+vi.mock('~/plugins/core-designer/components/report-designer/contract/Portal', () => ({
+  PortalAdmin: () => null,
+}));
+vi.mock('~/plugins/core-designer/components/report-designer/contract/Operations', () => ({
+  Operations: () => null,
+}));
+
+const view = (section = 'all') => (
+  <MemoryRouter initialEntries={['/home?workspace=analysis#' + section]}>
+    <AnalysisCenter />
+  </MemoryRouter>
+);
+const access = { reports: true, boards: false, manage: false };
+const signal = () => new AbortController().signal;
+beforeEach(() => {
+  vi.resetAllMocks();
+  auth.user = { tenantId: 1, pid: 'first' };
+  auth.impersonation = false;
+  read.mockResolvedValue([]);
+  list.mockResolvedValue([]);
+  get.mockResolvedValue([]);
+});
+it('never reads denied sections or impersonated personal data', () => {
+  const { unmount } = render(view('manage'));
+  expect(screen.getByRole('alert')).toBeVisible();
+  unmount();
+  auth.impersonation = true;
+  render(view());
+  expect(screen.queryByText('Favorites')).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  expect(list).not.toHaveBeenCalled();
+});
+it('drops stale requests across a tenant change, including late results', async () => {
+  let finish!: (v: unknown) => void;
+  read.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const { rerender } = render(view());
+  const old = read.mock.calls[0][1].signal;
+  auth.user.tenantId = 2;
+  read.mockResolvedValueOnce([{ pid: '2', title: 'Second' }]);
+  rerender(view());
+  expect(old.aborted).toBe(true);
+  expect(await screen.findByText('Second')).toBeVisible();
+  await act(async () => finish([{ pid: '1', title: 'First' }]));
+  expect(screen.queryByText('First')).toBeNull();
+  expect(screen.queryByText('Report designs')).toBeNull();
+});
+it('clears the mounted catalog on refresh and never renders unauthorized history', async () => {
+  read
+    .mockResolvedValueOnce([{ pid: 'r', title: 'Revenue' }])
+    .mockResolvedValueOnce([{ pid: 'r', favorite: true }]);
+  render(view('favorite'));
+  expect(await screen.findByText('Revenue')).toBeVisible();
+  read
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ pid: 'r', title: 'Revenue', favorite: true }]);
+  fireEvent.click(screen.getByLabelText('Refresh assets'));
+  expect(await screen.findByText('No matching assets')).toBeVisible();
+  expect(screen.queryByText('Revenue')).toBeNull();
+});
+it('isolates failed sources and keeps dashboard pagination, identity and favorites', async () => {
+  read.mockRejectedValueOnce(Error('denied'));
+  const page = Array.from({ length: 100 }, (_, i) => ({ code: String(i), title: 'Board ' + i }));
+  list
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce([
+      { title: 'Orders', code: 'my board', extension: { analyticsOrigin: {} } },
+    ]);
+  get.mockResolvedValue(['my board', 'private']);
+  const result = await loadCatalog({ ...access, boards: true }, signal());
+  expect(result.failed).toEqual(['report']);
+  expect(result.rows).toHaveLength(101);
+  expect(list.mock.calls[1][0].pageNum).toBe(1);
+  const [asset] = selectAssets(result.rows, 'favorite', 'dashboard', 'orders');
+  expect(asset).toMatchObject({ analysis: true, href: '/dashboards/view/my%20board' });
+  await toggleFavorite(asset, signal());
+  expect(set).toHaveBeenCalledWith('dashboard_favorites', ['private']);
+});
+it('rejects an aborted favorite read before writing under another user', async () => {
+  const c = new AbortController();
+  const job = toggleFavorite({ id: 'a', kind: 'dashboard', title: 'A', href: '/a' }, c.signal);
+  c.abort();
+  await expect(job).rejects.toThrow();
+  expect(set).not.toHaveBeenCalled();
+});
+it('sorts recent reports by visit and searches folder names', () => {
+  const rows: Asset[] = ['2025', '2026'].map((id) => ({
+    id,
+    title: 'A',
+    folder: 'West',
+    href: '/a',
+    kind: 'report',
+    seen: id + '-01-01',
+  }));
+  expect(selectAssets(rows, 'recent', '', ' west ').map((row) => row.id)).toEqual(['2026', '2025']);
+  expect(selectAssets(rows, 'favorite', '', '')).toEqual([]);
+});
+
+it('does not overwrite favorites when reading the current preference fails', async () => {
+  get.mockRejectedValueOnce(Error('unavailable'));
+  await expect(
+    toggleFavorite({ id: 'a', kind: 'dashboard', title: 'A', href: '/a' }, signal()),
+  ).rejects.toThrow();
+  expect(set).not.toHaveBeenCalled();
+});

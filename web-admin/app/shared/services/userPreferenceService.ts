@@ -4,8 +4,11 @@ import { ResultHelper } from '~/utils/type';
 const BASE = '/api/user-preferences';
 
 export const userPreferenceService = {
-  async get<T = unknown>(key: string): Promise<T | null> {
+  async get<T = unknown>(key: string, options?: { strict?: boolean }): Promise<T | null> {
     const result = await get<{ value: T }>(`${BASE}/${key}`);
+    if (options?.strict && !ResultHelper.isSuccess(result)) {
+      throw new Error(result.desc || result.message || 'Failed to read preference');
+    }
     return ResultHelper.isSuccess(result) ? (result.data?.value ?? null) : null;
   },
 

@@ -10716,3 +10716,155 @@ test('AI03 map a merged header and compare real budgets in both editors', async 
   await sealBlock(page);
   await expect(page.getByTestId('sealed-preview')).toContainText('105');
 });
+
+test('R4 analysis center opens resources, favorites, operations and jobs from home', async ({
+  page,
+  request,
+}, info) => {
+  const { cmd, code } = await publishEntry(request);
+  const document = block(
+    { kind: 'model', modelCode: 'e2et_order' },
+    'e2et_order_remark',
+    'e2et_order_amount',
+  );
+  document.title = code;
+  await post(request, catalogApi, {
+    code,
+    expected: 0,
+    action: 'DRAFT',
+    recipe: { document, joins: [] },
+  });
+  await page.goto('/home');
+  await page.getByTestId('open-analysis-center').click();
+  const center = page.getByTestId('analysis-center');
+  const asset = center.getByTestId('asset-report-' + cmd.pid);
+  await center.getByRole('searchbox').fill(code);
+  await expect(asset).toBeVisible();
+  await asset.getByRole('button').click();
+  await expect(asset.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+  await center.getByTestId('center-favorite').click();
+  await center.getByRole('searchbox').fill(code);
+  await expect(asset).toBeVisible();
+  await page.screenshot({ path: info.outputPath('favorite.png') });
+  const opened = page.waitForResponse(
+    (r) =>
+      r.url().endsWith(portalApi) &&
+      r.request().method() === 'POST' &&
+      r.request().postDataJSON().action === 'OPEN',
+  );
+  await asset.getByRole('link').click();
+  expect((await opened).ok()).toBe(true);
+  await expect(page.getByRole('heading', { name: new RegExp(code) })).toBeVisible();
+  await page.goto('/home?workspace=analysis#recent');
+  await center.getByRole('searchbox').fill(code);
+  await expect(asset).toBeVisible();
+  await center.getByTestId('center-tasks').click();
+  await expect(center.getByTestId('report-task-center')).toHaveAttribute('open', '');
+  await center.getByTestId('center-manage').click();
+  await expect(center.getByTestId('report-operations')).toBeVisible();
+  await center.getByTestId('center-dataset').click();
+  await center.getByRole('searchbox').fill(code);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const item = center.getByTestId('asset-dataset-' + code);
+  await expect(item).toBeVisible();
+  await expect.poll(() => center.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const overlay = page.getByTestId('sidebar-mobile-backdrop');
+  if (await overlay.isVisible()) await overlay.click({ position: { x: 370, y: 380 } });
+  await expect(overlay).not.toBeVisible();
+  await item.getByRole('link').click({ trial: true });
+  await page.screenshot({ path: info.outputPath('resources.png'), animations: 'disabled' });
+  await item.getByRole('link').click();
+  await expect(page.getByTestId('dataset-studio').getByLabel(/共享编码|Shared code/)).toHaveValue(
+    code,
+  );
+});
+test('R4 analysis center isolates readers and drops a revoked favorite and direct link', async ({
+  page,
+  browser,
+  request,
+}, info) => {
+  const { doc } = await seed(request, request, true);
+  const code = id();
+  doc.title = code;
+  const { pid } = await save(request, code, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const reader = await actor(
+    page,
+    browser,
+    ['model.e2et_order.read', 'e2et.order.read'],
+    'all',
+    false,
+  );
+  try {
+    const member = reader.page;
+    const folder = id();
+    await post(request, adminApi, { action: 'MOVE', folder, pid, revision: 0 });
+    const policy = {
+      action: 'POLICY',
+      folder,
+      revision: 0,
+      kind: 'role',
+      subject: reader.roleCode,
+      print: false,
+      share: false,
+      export: false,
+      entry: false,
+      schedule: false,
+    };
+    await post(request, adminApi, policy);
+    await member.goto('/home?workspace=analysis');
+    const center = member.getByTestId('analysis-center');
+    await center.getByRole('searchbox').fill(code);
+    const asset = center.getByTestId('asset-report-' + pid);
+    await expect(asset).toBeVisible();
+    await expect(center.getByTestId('center-manage')).toHaveCount(0);
+    await expect(center.getByTestId('center-dataset')).toHaveCount(0);
+    await asset.getByRole('button').click();
+    await expect(asset.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+    await center.getByTestId('center-favorite').click();
+    await expect(center.getByTestId('center-favorite')).toHaveAttribute('aria-current', 'page');
+    await expect(asset).toBeVisible();
+    expect(
+      (await (await request.get(portalApi)).json()).data.some(
+        (row: { pid: string }) => row.pid === pid,
+      ),
+    ).toBe(false);
+    await member.screenshot({ path: info.outputPath('reader.png') });
+    const other = await actor(
+      page,
+      browser,
+      ['model.e2et_order.read', 'e2et.order.read'],
+      'all',
+      false,
+    );
+    try {
+      await post(request, adminApi, { ...policy, revision: 1, subject: other.roleCode });
+      await other.page.goto('/home?workspace=analysis');
+      const second = other.page.getByTestId('analysis-center');
+      await second.getByRole('searchbox').fill(code);
+      const separate = second.getByTestId('asset-report-' + pid);
+      await expect(separate.getByRole('button')).toHaveAttribute('aria-pressed', 'false');
+      await separate.getByRole('link').click();
+      await expect(other.page.getByRole('heading', { name: new RegExp(code) })).toBeVisible();
+    } finally {
+      await other.context.close();
+    }
+    await center.getByTestId('center-refresh').click();
+    await expect(center.getByRole('status')).toContainText(/没有匹配|No matching/);
+    await expect(asset).toHaveCount(0);
+    await member.goto('/reports/view/' + pid);
+    await expect(
+      member.getByRole('alert').filter({ hasText: /报表不可用|Check publication/ }),
+    ).toBeVisible();
+    await member.goto('/home?workspace=analysis#manage');
+    await expect(center.getByRole('alert')).toBeVisible();
+    await expect(center.getByTestId('report-operations')).toHaveCount(0);
+  } finally {
+    await reader.context.close();
+  }
+});
