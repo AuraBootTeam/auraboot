@@ -10,7 +10,16 @@ import {
 } from './bindings';
 import { OptionPicker, type Publication } from './OptionPicker';
 import { periodRange, periodName } from './period';
-import { createContext, lazy, Suspense, useContext, useState, useId } from 'react';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  useState,
+  useId,
+  useEffect,
+  useRef,
+} from 'react';
 import type { ParameterPanel, Parameter, PanelControl } from '../report';
 import { inputClass as input, buttonClass as button, useLabel } from '../grid/GridSetup';
 import { PersonalQueries } from './PersonalQueries';
@@ -279,6 +288,28 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
       .map((p) => ({ parameter: p.id, widget: 'auto', span: 1 }) as PanelControl),
   ];
   const dash = panel.dashboard;
+  const linked = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // A table pick can originate several screens below its linked filter.
+    if (!scope || !dash || state.error || state.steps?.[0]?.event !== 'pick') return;
+    if (
+      !state.steps.some(
+        (step) =>
+          step.status === 'executed' &&
+          step.target === dash.parameter &&
+          step.kind === 'set' &&
+          step.before !== step.after,
+      )
+    )
+      return;
+    const dashboard = linked.current;
+    if (
+      dashboard &&
+      (dashboard.getBoundingClientRect().top < 0 ||
+        dashboard.getBoundingClientRect().top >= window.innerHeight)
+    )
+      dashboard.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }, [scope, dash, state.error, state.steps]);
   return (
     <section
       data-testid="global-panel"
@@ -367,20 +398,22 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
         )
       )}
       {dash && (
-        <Suspense fallback={null}>
-          <Dashboard
-            binding={dash}
-            multiple={state.region?.group === dash.group ? state.region.keys : undefined}
-            value={state.values[dash.parameter]}
-            emit={(value, keys) =>
-              send({
-                event: 'dashboard',
-                value,
-                region: keys ? { group: dash.group, keys } : undefined,
-              })
-            }
-          />
-        </Suspense>
+        <div ref={linked}>
+          <Suspense fallback={null}>
+            <Dashboard
+              binding={dash}
+              multiple={state.region?.group === dash.group ? state.region.keys : undefined}
+              value={state.values[dash.parameter]}
+              emit={(value, keys) =>
+                send({
+                  event: 'dashboard',
+                  value,
+                  region: keys ? { group: dash.group, keys } : undefined,
+                })
+              }
+            />
+          </Suspense>
+        </div>
       )}
       {scope && (
         <PersonalQueries
