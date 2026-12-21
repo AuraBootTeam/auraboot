@@ -44,6 +44,8 @@ public class WriteAuditActionExecutor implements ActionExecutor {
             payload.putIfAbsent("recordPid", context.get("recordPid"));
         }
         payload.putIfAbsent("automationPid", automationRef);
+        // Only the verified replay scope may attach recovery provenance.
+        payload.remove("_handoffRecovery");
         var employee = EmployeeAuditScope.current();
         if (employee != null) {
             payload.put("recordPid", context.get("recordPid"));
@@ -51,6 +53,8 @@ public class WriteAuditActionExecutor implements ActionExecutor {
             payload.put("actorPid", employee.userPid());
             payload.put("employeePid", employee.employeePid());
             payload.put("agentCode", employee.agentCode());
+            var recovery = EmployeeAuditScope.recovery();
+            if (recovery != null) payload.put("_handoffRecovery", recovery);
         }
 
         DrtActionAuditEntity row = new DrtActionAuditEntity();

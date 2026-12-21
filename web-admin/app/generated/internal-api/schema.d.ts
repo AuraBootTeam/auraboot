@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 7d111ee556e09325230b4c1ff61a9612a4179f2d9a3e5f7ebac2b9774b7f7066
+ * Contract SHA-256: 1e5f090f7530a74fc9964bfa3d7419810ccc9696b7b3dfec9207a526f966efa2
  */
 export interface paths {
     "/api/activities": {
@@ -6380,6 +6380,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["handoffs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/automations/handoffs/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["history_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -27206,6 +27222,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseHistoryPage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["HistoryPage"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseI18nCoverageResponse: {
             code?: string;
             context?: unknown;
@@ -35970,6 +35994,17 @@ export interface components {
                 [key: string]: unknown;
             };
             status?: string;
+        };
+        HistoryItem: {
+            auditPid?: string;
+            failurePid?: string;
+            receiptPid?: string;
+            recordedAt?: string;
+            taskPid?: string;
+        };
+        HistoryPage: {
+            items?: components["schemas"]["HistoryItem"][];
+            more?: boolean;
         };
         Hit: {
             /** Format: int32 */
@@ -55247,6 +55282,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseQueuePage"];
+                };
+            };
+        };
+    };
+    history_4: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseHistoryPage"];
                 };
             };
         };
