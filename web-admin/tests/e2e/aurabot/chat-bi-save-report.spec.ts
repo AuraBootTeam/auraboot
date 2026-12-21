@@ -241,6 +241,11 @@ metrics:
         const paper = await preview;
         expect(paper.status(), (await paper.text()).slice(0, 500)).toBe(200);
         await expect(review.getByTestId('analysis-paper')).toContainText(title);
+        if (semantic && mode === 'block') {
+          const plot = review.getByTestId('native-plot');
+          await expect(plot).toBeVisible();
+          await expect(plot.locator('text').filter({ hasText: '订单数' })).toHaveCount(0);
+        }
         await shot(mode + '-preview');
         const createdPromise = page.waitForResponse(
           (r) =>
@@ -346,6 +351,8 @@ metrics:
         }
         const path = '/api/report-runs/' + run.runId;
         const sheet = (await (await editor.request.get(path + '/pages/1')).json()).data.pages[0];
+        if (semantic && mode === 'block')
+          expect(sheet.lines.find((line: { plot?: unknown }) => line.plot).plot.legend).toBe(false);
         const cells = sheet.lines.flatMap((l: { boxes: { raw: string }[] }) =>
           l.boxes.map((b) => String(b.raw)),
         );

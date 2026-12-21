@@ -123,7 +123,10 @@ public final class BlockLayout {
                                         space,
                                         h),
                                 labels,
-                                new Plot(b.path("shape").asText(), series));
+                                new Plot(
+                                        b.path("shape").asText(),
+                                        series,
+                                        b.path("legend").asBoolean()));
                     }
                 }
                 case "barcode" -> {

@@ -19,7 +19,7 @@ export function SealedPlot({
   labels,
 }: {
   id: string;
-  plot: { shape: string; series: Series[] };
+  plot: { shape: string; series: Series[]; legend: boolean };
   labels: string[];
 }) {
   const bus = useBus(),
@@ -36,6 +36,7 @@ export function SealedPlot({
   return (
     <Plot
       shape={plot.shape}
+      legend={plot.legend}
       series={plot.series}
       labels={labels}
       selected={selected}

@@ -91,7 +91,7 @@ function Decorated({ ink }: { ink: Box['ink'] }) {
   );
 }
 type Line = {
-  plot?: { shape: string; series: Series[] };
+  plot?: { shape: string; series: Series[]; legend: boolean };
   component?: string;
   categories?: string[];
   png?: string;
