@@ -1,3 +1,4 @@
+import { StudioTools } from '../Studio';
 import { windowLabel } from '../windowLabel';
 import type { Journal } from '../history';
 import { HistoryMenu } from '../HistoryMenu';
@@ -400,6 +401,58 @@ export function GridEditor({
       className="min-w-0 overflow-hidden rounded-xl border bg-white"
       data-testid="grid-editor"
     >
+      <StudioTools
+        doc={doc}
+        journal={journal}
+        move={moveHistory}
+        bind={bind}
+        label={
+          (grid.sheet?.name ? grid.sheet.name + ' · ' : '') +
+          areas
+            .map(
+              (a) =>
+                address(a.start) +
+                (address(a.start) === address(a.end) ? '' : ':' + address(a.end)),
+            )
+            .join(', ')
+        }
+      >
+        <button
+          className={buttonClass}
+          aria-pressed={!!styleMap.get(cell?.style ?? '')?.bold}
+          onClick={() =>
+            run((d) => paint(d, areas, { bold: !styleMap.get(cell?.style ?? '')?.bold }))
+          }
+        >
+          {t('选区加粗', 'Bold selection')}
+        </button>
+        <button
+          className={buttonClass}
+          disabled={!anchor && address(p) === address(s.end)}
+          onClick={() =>
+            run((d) => {
+              if (anchor) d.layout.merges = d.layout.merges.filter((m) => m.anchor !== anchor);
+              else merge(d.layout, s);
+            })
+          }
+        >
+          {anchor ? t('拆分选区', 'Split selection') : t('合并选区', 'Merge selection')}
+        </button>
+        <select
+          className={buttonClass}
+          aria-label={t('画布比例', 'Canvas scale')}
+          value={zoom}
+          onChange={(e) => setZoom(Number(e.target.value))}
+        >
+          {Array.from(new Set([50, 75, 85, 100, 125, 150, 200, zoom]))
+            .sort((a, b) => a - b)
+            .map((n) => (
+              <option key={n} value={n}>
+                {n}%
+              </option>
+            ))}
+        </select>
+      </StudioTools>
       <BookTabs
         range={range}
         doc={doc}

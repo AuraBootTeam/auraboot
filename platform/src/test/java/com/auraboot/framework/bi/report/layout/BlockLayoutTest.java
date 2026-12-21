@@ -1,9 +1,12 @@
 package com.auraboot.framework.bi.report.layout;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
+import com.auraboot.framework.bi.controller.ReportPaperController;
 import com.auraboot.framework.bi.report.compiler.ReportCompiler;
 import com.auraboot.framework.bi.report.dataset.BlockFacts;
+import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.exception.BusinessException;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
@@ -51,6 +54,46 @@ class BlockLayoutTest {
                                 facts.add("sales", row);
                             });
         }
+    }
+
+    @Test
+    void draftPreviewUsesBlockFactsWithoutEnteringGridCalculation() throws Exception {
+        var engine = mock(DatasetEngine.class);
+        var trial = new DatasetEngine.Trial("draft", doc, Map.of(), null, null);
+        var data = spy(facts);
+        doReturn(
+                        new DatasetEngine.Preview(
+                                "revision",
+                                0,
+                                List.of(),
+                                Map.of(),
+                                List.of(),
+                                null,
+                                List.of(),
+                                List.of()))
+                .when(data)
+                .preview();
+        when(engine.blocks(trial)).thenReturn(data);
+        var controller = new ReportPaperController(engine, mapper, null);
+        var result =
+                controller.preview(new ReportPaperController.Request(trial, null, null)).getData();
+        assertFalse(result.pages().isEmpty());
+        assertEquals(
+                BlockLayout.render(doc, facts, result.digest()).pages().size(),
+                result.pages().size());
+        verify(engine).blocks(trial);
+        verify(engine, never()).calculate(any());
+    }
+
+    @Test
+    void invalidDraftCodeDoesNotReadData() {
+        var engine = mock(DatasetEngine.class);
+        var trial = new DatasetEngine.Trial("bad code", doc, Map.of(), null, null);
+        var controller = new ReportPaperController(engine, mapper, null);
+        assertThrows(
+                BusinessException.class,
+                () -> controller.preview(new ReportPaperController.Request(trial, null, null)));
+        verifyNoInteractions(engine);
     }
 
     @Test

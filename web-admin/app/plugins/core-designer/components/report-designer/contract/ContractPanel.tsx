@@ -1,6 +1,7 @@
+import { Studio } from './Studio';
 import { PlanInspector } from './PlanInspector';
 import { ModelFocus, ruleTarget, type Target, type Inspection } from './inspection';
-import { focusDiagnostic } from './workbenchKeys';
+import { focusDiagnostic, focusRegion } from './workbenchKeys';
 import { useReportHistory, record, type Timeline } from './history';
 import { parentRepair } from './repair';
 import { Workbench, useRecovery } from './Workbench';
@@ -310,7 +311,18 @@ export function ContractPanel({
       document.getElementById('report-source-' + selected)?.scrollIntoView({ block: 'nearest' });
   }, [selected, selection.focus, plan]);
 
-  return (
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const [preview, setPreview] = useState<HTMLDivElement | null>(null);
+  const [reading, read] = useState(false);
+  function switchMode(open: boolean) {
+    read(open);
+    if (!open)
+      requestAnimationFrame(() => {
+        if (root.current)
+          focusRegion(root.current, layout?.kind === 'block' ? 'block-editor' : 'grid-editor');
+      });
+  }
+  const content = (
     <main
       ref={root}
       data-focus={wide || undefined}
@@ -319,7 +331,11 @@ export function ContractPanel({
         'overflow-auto bg-slate-50 p-3 text-sm text-slate-800 sm:p-6'
       }
     >
-      <div className={'mx-auto space-y-5 ' + (layout ? 'max-w-screen-2xl' : 'max-w-5xl')}>
+      {reading && <div ref={setPreview} className="mx-auto max-w-screen-2xl" />}
+      <div
+        hidden={reading}
+        className={'mx-auto space-y-5 ' + (layout ? 'max-w-screen-2xl' : 'max-w-5xl')}
+      >
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-medium text-blue-700">Report DSL · 2.1.0</p>
@@ -386,6 +402,9 @@ export function ContractPanel({
               remount((g) => g + 1);
             }}
           />
+        )}
+        {manage && doc && !recover.entry && (
+          <div ref={setDock} className="relative z-20 lg:sticky lg:top-0" />
         )}
         {conflict && (
           <div
@@ -695,5 +714,31 @@ export function ContractPanel({
         )}
       </div>
     </main>
+  );
+  return (
+    <Studio.Provider
+      value={{
+        dock,
+        inspect: inspectTarget,
+        runtime:
+          saved && initial.pid && revision
+            ? () => {
+                read(false);
+                requestAnimationFrame(() => {
+                  if (root.current) focusRegion(root.current, 'report-runtime');
+                });
+              }
+            : undefined,
+        preview,
+        code,
+        busy: busy || editing,
+        show: switchMode,
+        compile: () => void compile(),
+        save: () => void save(),
+        canSave: !!code && !conflict && !!plan && !plan.diagnostic && !saved,
+      }}
+    >
+      {content}{' '}
+    </Studio.Provider>
   );
 }

@@ -4249,3 +4249,137 @@ test('PP12 calculate conditional tax, trace dependencies and reject an over-budg
     'PARAMETER_READ_ONLY',
   );
 });
+
+for (const block of [false, true]) {
+  test(`WS12 ${block ? 'Block' : 'CellGrid'} bind a resource, edit the selection and preview real draft data without saving`, async ({
+    page,
+    request,
+  }) => {
+    const code = await seedModel(request);
+    await modelGrid(page, code, false, block);
+    const tools = page.getByTestId('studio-tools');
+    const selected = tools.locator('[data-studio="canvas"]');
+    const press = (key: string) => page.keyboard.press(key);
+    if (!block) await slot(page, 'B2').click();
+    await press('Alt+F1');
+    const resources = tools.getByTestId('studio-resources');
+    const search = resources.getByRole('searchbox');
+    await expect(search).toBeFocused();
+    await search.fill('absent_' + code);
+    await expect(resources.getByRole('button')).toHaveCount(0);
+    await search.fill('');
+    await expect(resources).not.toContainText('e2et_order');
+    const field = resources.locator('[data-resource$=":e2et_order_remark"]');
+    await expect(field).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('WS12-resources.png') });
+    await field.click();
+    if (block) {
+      await expect(page.getByTestId('canvas-table')).toHaveCount(2);
+      await tools.getByRole('button', { name: /创建副本|Duplicate block/ }).click();
+      await expect(page.getByTestId('canvas-table')).toHaveCount(3);
+      await press('Alt+F2');
+      await press('Alt+ArrowUp');
+      await expect(page.getByTestId('canvas-table').first()).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    } else {
+      await expect(selected).toContainText('B2');
+      await expect(slot(page, 'B2')).not.toBeEmpty();
+      await tools.getByRole('button', { name: /选区加粗|Bold selection/ }).click();
+      await expect(tools.getByRole('button', { name: /选区加粗|Bold selection/ })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    }
+    await tools.getByRole('button', { name: /回退一步|Step back/ }).click();
+    await tools.getByRole('button', { name: /前进一步|Step forward/ }).click();
+    await press('Alt+F3');
+    await expect(page.getByTestId('report-properties').locator(':focus')).toHaveCount(1);
+    const before = await selected.innerText();
+    const preview = page.getByTestId('studio-preview');
+    const response = page.waitForResponse(
+      (r) => r.url().endsWith('/api/report-definitions/paper') && r.request().method() === 'POST',
+    );
+    if (block) await tools.getByRole('button', { name: /预览草稿|Preview draft/ }).click();
+    else await press('Shift+F5');
+    const result = await response;
+    expect(result.ok()).toBeTruthy();
+    await expect(preview.getByTestId('paper-sheet')).toContainText('East', { timeout: 15000 });
+    await expect(preview.getByTestId('paper-sheet')).toContainText('West');
+    await preview.getByRole('combobox', { name: /预览比例|Preview scale/ }).selectOption('65');
+    await page.screenshot({ path: test.info().outputPath('WS12-preview.png') });
+    await press('Escape');
+    await expect(preview).toHaveCount(0);
+    await expect(selected).toHaveText(before);
+    await expect(block ? page.getByTestId('canvas-table').first() : slot(page, 'B2')).toBeFocused();
+    await expect(page.getByTestId('publication')).toHaveCount(0);
+  });
+}
+
+test('WS13 author a chart and event, filter the draft and run the saved revision', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  const tools = page.getByTestId('studio-tools');
+  const tree = tools.getByTestId('studio-resources');
+  const open = () => tools.locator('[data-studio="tree"]').click();
+  await open();
+  await tree.locator('[data-resource="field:e2et_order_remark"]').dragTo(slot(page, 'D3'));
+  await expect(slot(page, 'D3')).not.toBeEmpty();
+  const panel = page.getByTestId('panel-designer');
+  await panel.locator('summary').first().click();
+  await panel.getByLabel(/启用统一面板|Enable panel/).check();
+  await panel.getByRole('button', { name: /添加参数|Add input/ }).click();
+  await panel.getByLabel(/控件标题|Control label/).fill('销售区域');
+  await panel.getByLabel(/控件样式|Widget/).selectOption('chips');
+  await panel.getByLabel(/候选值|Choices/).fill('East,West');
+  await panel.getByLabel(/数据集 1|Dataset 1/).selectOption('e2et_order_remark');
+  await panel.getByRole('button', { name: /添加规则|Add rule/ }).click();
+  const rule = panel.getByTestId('panel-rule');
+  await rule.getByLabel(/规则名称|Rule name/).fill('点选区域');
+  await rule.getByLabel(/^事件$|^Event$/).selectOption('pick');
+  await rule.getByLabel(/^来源$|^Source$/).selectOption({ label: 'D3' });
+  await rule.getByLabel(/^动作$|^Action$/).selectOption('set');
+  await panel.locator('summary').first().click();
+  await open();
+  await tree.getByRole('button', { name: /点选区域/ }).click();
+  await expect(rule.locator(':focus')).toHaveCount(1);
+  const chart = page.getByTestId('chart-designer');
+  await chart.locator('summary').first().click();
+  await chart.getByRole('button', { name: /新增图表|Add chart/ }).click();
+  await chart.getByLabel(/图表标题|Chart title/).fill('区域收入分析');
+  await chart.getByLabel(/钻取维度 1|Dimension 1/).selectOption('e2et_order_remark');
+  await chart.getByLabel(/数值字段|Value field/).selectOption('e2et_order_amount');
+  await chart.locator('summary').first().click();
+  await open();
+  await tree.getByRole('button', { name: /区域收入分析/ }).click();
+  await expect(chart.getByTestId('report-chart')).toBeFocused();
+  await page.keyboard.press('Shift+F5');
+  const preview = page.getByTestId('studio-preview');
+  const paper = preview.getByTestId('paper-sheet');
+  await expect(paper).toContainText('West');
+  await paper.locator('[data-panel-pick]').filter({ hasText: 'East' }).first().click();
+  await expect(
+    preview.getByTestId('global-panel').getByRole('button', { name: 'East', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(paper).toContainText('East');
+  await expect(paper).not.toContainText('West');
+  await page.screenshot({ path: test.info().outputPath('WS13-filter.png') });
+  await page.keyboard.press('Shift+F5');
+  await tools.getByRole('button', { name: /校验设计|Validate design/ }).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await tools.getByRole('button', { name: /提交设计|Commit design/ }).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await expect(page.getByTestId('publication')).toBeVisible();
+  await tools.getByRole('button', { name: /预览草稿|Preview draft/ }).click();
+  await expect(paper).toContainText('East');
+  await preview.getByRole('button', { name: /转到已保存版本运行|Open saved runtime/ }).click();
+  const runtime = page.getByTestId('report-runtime');
+  await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  await expect(runtime.getByTestId('native-chart')).toContainText('区域收入分析', {
+    timeout: 20000,
+  });
+  await expect(runtime.getByTestId('paper-sheet')).toContainText('West');
+});

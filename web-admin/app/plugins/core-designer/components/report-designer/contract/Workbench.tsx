@@ -1,6 +1,7 @@
+import { Studio } from './Studio';
 import { readBackup, writeBackup, type Draft } from './draftBackup';
 import type { Timeline } from './history';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
 import type { ReportDocument } from './report';
 import { useLabel, buttonClass } from './grid/GridSetup';
@@ -127,6 +128,7 @@ export function Workbench({
 }: Props) {
   const t = useLabel(),
     [search, find] = useState('');
+  const studio = useContext(Studio);
   const draft = recover.entry;
   const bar = useRef<HTMLElement>(null);
   const [page, go] = useState(0);
@@ -140,6 +142,30 @@ export function Workbench({
       const root = nav?.closest('main');
       if (e.defaultPrevented || e.isComposing || !nav || !root || !doc) return;
       if (e.target instanceof Element && e.target.closest('dialog, [role="dialog"]')) return;
+      const previewKey = e.shiftKey && e.key === 'F5' && !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (studio?.preview) {
+        if (e.key === 'Escape' || previewKey) {
+          e.preventDefault();
+          studio.show(false);
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') e.preventDefault();
+        return;
+      }
+      if (previewKey && studio && !disabled) {
+        e.preventDefault();
+        studio.show(true);
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !disabled) {
+        const tool = ({ F1: 'tree', F2: 'canvas', F3: 'properties' } as Record<string, string>)[
+          e.key
+        ];
+        if (tool) {
+          e.preventDefault();
+          studio?.dock?.querySelector<HTMLButtonElement>('[data-studio="' + tool + '"]')?.click();
+          return;
+        }
+      }
       if (e.altKey && e.key === 'F10' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         focusRegion(root, 'report-workbench');
@@ -189,7 +215,7 @@ export function Workbench({
     };
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
-  }, [wide, toggle, disabled, doc]);
+  }, [wide, toggle, disabled, doc, studio]);
   const [expanded, expand] = useState(false);
   function tool(action: string) {
     const el = bar.current
@@ -402,6 +428,11 @@ export function Workbench({
           <details className="sm:relative">
             <summary className="cursor-pointer text-slate-600">{t('快捷键', 'Keys')}</summary>
             <div className="absolute top-full right-0 z-50 w-60 max-w-full rounded border bg-white p-3 shadow-lg sm:top-6">
+              <p>Alt + F1 / F2 / F3 · {t('资源树、画布、属性', 'Resources, canvas, properties')}</p>
+              <p>Shift + F5 · {t('设计与预览切换', 'Switch design and preview')}</p>
+              {!grid && (
+                <p>↑ ↓ · {t('选择区块，按住 Alt 移动', 'Select block, hold Alt to reorder')}</p>
+              )}
               <p>Alt + F10 · {t('返回工作台', 'Focus workbench')}</p>
               <p>F6 / Shift + F6 · {t('切换区域', 'Cycle regions')}</p>
               <p>← → / Home / End · {t('选择工具', 'Navigate commands')}</p>
