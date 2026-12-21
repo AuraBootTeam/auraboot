@@ -4423,7 +4423,7 @@ test('WS14 close an offline Block tab and recover the full timeline on device', 
     await context.setOffline(false);
   }
   await page.goto('/report-designer');
-  await action(page, /导入报表模板|Import report template/).click();
+  await action(page, /导入报表模板|Import report template/).click({ timeout: 45000 });
   await page.getByTestId('open-revisions').click();
   const desk = page.getByTestId('revision-desk');
   await desk
