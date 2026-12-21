@@ -1,5 +1,6 @@
 package com.auraboot.framework.bi.report.dataset;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.*;
@@ -13,11 +14,15 @@ public final class ReportAudit {
     private int plans;
     private Sample sample;
 
+    @Schema(name = "ReportQualityOperator")
     public record Operator(String kind, int depth, long rows, double cost) {}
+    @Schema(name = "ReportQualityRead")
     public record Read(String sheet, int dataset, boolean history, String strategy,
                        long scanned, long rows, long missing, long repeated,
                        long millis, List<Operator> plan, boolean unavailable) {}
+    @Schema(name = "ReportQualityIssue")
     public record Issue(int read, String kind, String rule, int deduction, boolean blocking) {}
+    @Schema(name = "ReportQualityAssessment")
     public record Assessment(int score, boolean blocked, List<Issue> issues) {}
 
     public ReportAudit(boolean explain) {

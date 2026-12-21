@@ -1,5 +1,6 @@
 package com.auraboot.framework.bi.controller;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 import static com.auraboot.framework.permission.constants.MetaPermission.*;
 
@@ -28,10 +29,13 @@ public class ReportQualityController {
     private final Optional<QualityPolicy> repository;
     private final Semaphore slots = new Semaphore(3);
 
+    @Schema(name = "ReportQualitySettings")
     public record Settings(boolean editable, QualityPolicy.Policy policy) {}
+    @Schema(name = "ReportQualityInspection")
     public record Inspection(String pid, String title, int revision, String mode,
                              List<ReportAudit.Read> reads, ReportAudit.Assessment assessment,
                              int policyRevision, String failure) {}
+    @Schema(name = "ReportQualitySelection")
     public record Selection(List<String> pids, Map<String, JsonNode> parameters) {}
 
     private static MetaContext.Snapshot identity() {
@@ -50,14 +54,14 @@ public class ReportQualityController {
 
     @GetMapping("/rules")
     @RequirePermission(REPORT_DEFINITION_MANAGE)
-    public ResponseEntity<ApiResponse<Settings>> settings() {
+    public ResponseEntity<ApiResponse<Settings>> reportQualitySettings() {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success(new Settings(repository.isPresent(), policy())));
     }
 
     @PutMapping("/rules")
     @RequirePermission(REPORT_PUBLICATION_REVIEW)
-    public ApiResponse<Settings> update(@RequestBody QualityPolicy.Policy next) {
+    public ApiResponse<Settings> reportQualityUpdate(@RequestBody QualityPolicy.Policy next) {
         var a = identity();
         require(repository.isPresent(), 403, "RULES_UNAVAILABLE");
         require(repository.orElseThrow().replace(a.tenantId(),
@@ -67,7 +71,7 @@ public class ReportQualityController {
 
     @PostMapping("/inspect")
     @RequirePermission(REPORT_DEFINITION_MANAGE)
-    public ApiResponse<Inspection> inspect(@RequestBody DatasetEngine.Trial trial) {
+    public ApiResponse<Inspection> reportQualityInspect(@RequestBody DatasetEngine.Trial trial) {
         var policy = policy();
         require(slots.tryAcquire(), 429, "QUALITY_BUSY");
         try {
@@ -100,7 +104,7 @@ public class ReportQualityController {
 
     @PostMapping("/batch")
     @RequirePermission(REPORT_DEFINITION_MANAGE)
-    public ApiResponse<List<Inspection>> batch(@RequestBody Selection input) {
+    public ApiResponse<List<Inspection>> reportQualityBatch(@RequestBody Selection input) {
         var ids = input.pids();
         require(ids != null && !ids.isEmpty() && ids.size() <= 8
                 && ids.stream().allMatch(id -> id != null && !id.isBlank() && id.length() <= 64)

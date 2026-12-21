@@ -1,5 +1,6 @@
 package com.auraboot.framework.bi.report.dataset;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.Set;
 
@@ -7,6 +8,7 @@ import java.util.Set;
 public interface QualityPolicy {
     enum Metric { ROWS, MISSING, REPEATED, SCANNED, MILLIS, COST }
     enum Comparison { ABOVE, BELOW }
+    @Schema(name = "ReportQualityRule")
     record Rule(String name, String scope, Metric metric, Comparison comparison,
                 double threshold, int penalty, boolean blocking) {
         public void validate() {
@@ -21,6 +23,7 @@ public interface QualityPolicy {
             return "all".equals(scope) || scope.equals(mode);
         }
     }
+    @Schema(name = "ReportQualityPolicy")
     record Policy(int revision, List<Rule> rules) {
         public Policy {
             if (revision < 0 || rules == null || rules.size() > 20)
