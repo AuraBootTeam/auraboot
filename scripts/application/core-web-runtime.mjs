@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readdirSync, statfsSync } from 'node:fs';
+import { constants, openSync, closeSync, fstatSync, lstatSync, readFileSync, readdirSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { sha256Path } from './application-contract.mjs';
@@ -35,9 +35,19 @@ export function webDirectory(state, inputs, start, free = () => {
     const root = join(state, name);
     if (!lstatSync(root).isDirectory()) throw Error('Invalid Core Web directory: ' + root);
     const ready = join(root, '.ready');
-    if (!existsSync(ready)) continue;
-    if (!lstatSync(ready).isFile()) throw Error('Invalid Core Web marker: ' + ready);
-    if (name === legacy || readFileSync(ready, 'utf8').trim() === inputs.key) {
+    let fd, marker;
+    try {
+      fd = openSync(ready, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size > 128) throw Error('Invalid Core Web marker: ' + ready);
+      marker = readFileSync(fd, 'utf8').trim();
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      throw error;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+    if (name === legacy || marker === inputs.key) {
       if (start && sha256Path(join(root, 'web-admin/build')) !== inputs.web)
         throw Error('Installed Core Web bytes changed: ' + root);
       return root;
