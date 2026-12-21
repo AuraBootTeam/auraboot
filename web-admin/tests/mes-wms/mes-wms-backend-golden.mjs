@@ -124,9 +124,14 @@ try { await frHold(); } catch (e) { R.check('FR-16', 'no exception', false, Stri
 async function frInterlock() {
   console.log('\n[FR-05] Start interlock — 7-check evaluator returns structured result');
   const code = uid('WOP');
-  // Precondition chain: work order → operation (references aren't FK-enforced, so dummy ids suffice).
+  const mat = await execCommand(token, 'prod:create_product',
+    { prod_name: `Mat ${code}`, prod_type: 'raw_material', prod_unit: 'pcs' }, undefined, 'create');
+  if (!mat.recordId) throw new Error('FR-05 product fixture failed');
+  const bom = await execCommand(token, 'eng_bom_pcba_mbom:create',
+    { eng_bom_name: `BOM ${code}`, eng_bom_product_id: mat.recordId, eng_bom_version: 'A', eng_bom_output_qty: 1 }, undefined, 'create');
+  if (!bom.recordId) throw new Error('FR-05 BOM fixture failed');
   const wo = await execCommand(token, 'mfg_work_order_pcba_execution:create',
-    { mfg_wo_name: `WO ${code}`, mfg_wo_product_id: `prod-${code}`, mfg_wo_bom_id: `bom-${code}`, mfg_wo_plan_qty: 100 }, undefined, 'create', { allowError: true });
+    { mfg_wo_name: `WO ${code}`, mfg_wo_product_id: mat.recordId, mfg_wo_bom_id: bom.recordId, mfg_wo_plan_qty: 100 }, undefined, 'create', { allowError: true });
   if (!R.check('FR-05', 'create work order', wo.recordId, `id=${wo.recordId} detail=${JSON.stringify(wo.raw?.context||'').slice(0,90)}`)) return;
   const op = await execCommand(token, 'mfg_work_order_operation_pcba_execution:create',
     { mfg_wop_work_order_id: wo.recordId, mfg_wop_seq: 10, mfg_wop_name: `SMT op ${code}`, mfg_wop_planned_qty: 100, mfg_wop_operator: 'Alice' }, undefined, 'create', { allowError: true });
