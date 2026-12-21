@@ -11071,3 +11071,189 @@ test('R4 analysis center isolates readers and drops a revoked favorite and direc
     await reader.context.close();
   }
 });
+
+const exploreUrl = '/home?workspace=analysis#explore';
+async function exploreOrders(request: APIRequestContext) {
+  const code = id();
+  for (const [region, amount] of [
+    ['North', 11],
+    ['North', 29],
+    ['South', 50],
+  ]) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  return code;
+}
+test('R5 model pivot reconciles drill, formulas, private plans, live dashboard and both report layouts', async ({
+  page,
+  request,
+}, info) => {
+  const code = await exploreOrders(request);
+  await page.setViewportSize({ width: 1500, height: 1300 });
+  await page.goto('/home?workspace=analysis');
+  await page.getByRole('link', { name: /自助分析|^Explore$/ }).click({ timeout: 45000 });
+  await command(page, /选择业务模型|Choose business model/).click();
+  await page.getByLabel(/报表标题|Report title/).fill(code);
+  await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
+  for (const name of ['title', 'remark', 'amount', 'status']) {
+    const field = page.locator('input[type=checkbox][value="e2et_order_' + name + '"]');
+    await field.check();
+    if (name === 'amount') await field.locator('../..').getByRole('checkbox').last().check();
+  }
+  await command(page, /开始设计|Start designing/).click();
+  await page.getByLabel(/筛选字段|Filter field/).selectOption('e2et_order_title');
+  await page.getByLabel(/筛选值|Filter value/).fill(code);
+  await command(page, /添加筛选|Add filter/).click();
+  for (const [f, a] of [
+    ['remark', 'rows'],
+    ['status', 'columns'],
+    ['amount', 'measures'],
+  ]) {
+    await page.getByTestId('field-e2et_order_' + f).dragTo(page.getByTestId('axis-' + a));
+  }
+  await command(page, /交换行列|Swap axes/).click();
+  for (const [label, op] of [
+    ['Orders', 'countRows'],
+    ['Mean', 'derived'],
+  ]) {
+    await command(page, /新增计算指标|New calculation/).click();
+    await page.getByLabel(/指标名称|Measure name/).fill(label);
+    await page.getByLabel(/计算方式|Calculation/).selectOption(op);
+    await command(page, /添加指标|Add measure/).click();
+  }
+  const run = command(page, /运行分析|Run analysis/),
+    result = page.getByTestId('explore-result');
+  await run.click();
+  await expect(result).toContainText('Mean 30', { timeout: 20000 });
+  await expect(result.getByRole('table')).toContainText('North');
+  await page.screenshot({ path: info.outputPath('pivot.png'), fullPage: true });
+  await result.getByRole('button', { name: '20', exact: true }).click();
+  await expect(result.getByRole('table')).toContainText('29');
+  await expect(result.getByRole('table')).toContainText('11');
+  await expect(result.getByRole('table')).not.toContainText('50');
+  await command(page, /返回汇总|Back to summary/).click();
+  await expect(result).toContainText('Mean 30');
+  await page.getByLabel('Top N').fill('1');
+  await expect(result.getByRole('table')).not.toContainText('North');
+  await expect(result.getByRole('table')).toContainText('South');
+  await command(page, /柱状图|Bars/).click();
+  await expect(result.locator('svg')).toBeVisible();
+  await command(page, /保存方案|Save plan/).click();
+  await expect(page.getByText(/方案已保存|Plan saved/)).toBeVisible();
+  const file = page.waitForEvent('download');
+  await command(page, /导出方案|Export plan/).click();
+  const path = await (await file).path();
+  expect(readFileSync(path, 'utf8')).not.toContain('North');
+  await page.reload();
+  await page.getByRole('button', { name: code }).click();
+  await expect(page.getByLabel('Top N')).toHaveValue('1');
+  await run.click();
+  await expect(result.locator('svg')).toBeVisible();
+  await command(page, /返回方案|Back to plans/).click();
+  await page.getByLabel(/导入方案|Import plan/).setInputFiles(path);
+  await run.click();
+  await expect(result).toContainText('Mean 30');
+  const link = page.getByRole('link', { name: /打开生成结果|Open result/ });
+  for (const [label, kind] of [
+    [/生成区块报表|Create Block/, 'block'],
+    [/生成自由表格|Create CellGrid/, 'cellGrid'],
+  ] as const) {
+    await command(page, label).click();
+    await expect(link).toBeVisible({ timeout: 15000 });
+    const pid = (await link.getAttribute('href'))!.split('/').pop();
+    const dsl = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+    expect(dsl.layout.kind).toBe(kind);
+    const paper = await post(request, '/api/report-definitions/paper', {
+      trial: { code, dsl, parameters: {} },
+      options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
+    });
+    const values = paper.pages.flatMap((p: { lines: { boxes: { raw: unknown }[] }[] }) =>
+      p.lines.flatMap((l) => l.boxes.map((b) => Number(b.raw))),
+    );
+    expect(values).toEqual(expect.arrayContaining([20, 40, 50]));
+  }
+  await command(page, /生成个人看板|Create dashboard/).click();
+  await expect(link).toHaveAttribute('href', /dashboards\/view/);
+  await link.click();
+  await page.waitForURL('**/dashboards/view/*');
+  await expect(command(page, /刷新分析|Refresh analysis/)).toBeVisible({ timeout: 15000 });
+  await expect(result).toContainText('Mean 30', { timeout: 20000 });
+  await expect(result.locator('svg')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('dashboard.png'), fullPage: true });
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_remark: 'South',
+    e2et_order_amount: 70,
+    e2et_order_urgent: false,
+    e2et_order_status: 'draft',
+    e2et_order_type: 'normal',
+  });
+  await command(page, /刷新分析|Refresh analysis/).click();
+  await expect(result).toContainText('Mean 40');
+});
+test('R5 shared dataset pins the revision and refuses a reader deep link', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const code = await exploreOrders(request);
+  const document = block(
+    { kind: 'model', modelCode: 'e2et_order' },
+    'e2et_order_remark',
+    'e2et_order_amount',
+  );
+  document.title = code;
+  const ds = document.datasets[0];
+  ds.fields.push({ id: 'e2et_order_title', type: 'string', nullable: false, label: 'Title' });
+  ds.filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+  ];
+  ds.grain = ['e2et_order_amount'];
+  await post(request, catalogApi, {
+    code,
+    expected: 0,
+    action: 'PUBLISH',
+    recipe: { document, joins: [] },
+  });
+  await page.goto(exploreUrl);
+  await command(page, /引用共享数据集|Use shared dataset/).click({ timeout: 30000 });
+  await page.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
+  await command(page, /开始分析|Start analysis/).click();
+  await page.getByTestId('field-e2et_order_remark').getByRole('button').first().click();
+  await page.getByTestId('field-e2et_order_amount').getByRole('button').last().click();
+  const trial = page.waitForRequest((r) => r.url().endsWith('/api/report-definitions/trial'));
+  await command(page, /运行分析|Run analysis/).click();
+  const payload = (await trial).postDataJSON();
+  expect(payload.dsl.datasets[0].source).toEqual({ kind: 'shared', code, version: 1 });
+  await expect(page.getByTestId('explore-result')).toContainText('90');
+  await page.screenshot({ path: test.info().outputPath('shared.png'), fullPage: true });
+  const reader = await actor(
+    page,
+    browser,
+    ['model.e2et_order.read', 'e2et.order.read'],
+    'all',
+    false,
+  );
+  try {
+    await reader.page.goto(exploreUrl);
+    await expect(reader.page.getByTestId('analysis-center')).toContainText(/权限|unavailable/);
+    await expect(reader.page.getByLabel(/导入方案|Import plan/)).toHaveCount(0);
+    expect(
+      (await reader.page.request.post('/api/report-definitions/trial', { data: payload })).status(),
+    ).toBe(403);
+  } finally {
+    await reader.context.close();
+  }
+});

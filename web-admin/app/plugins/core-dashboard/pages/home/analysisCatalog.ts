@@ -138,7 +138,7 @@ export async function toggleFavorite(row: Asset, signal: AbortSignal) {
     await userPreferenceService.set(dashboardFavorites, [...next]);
   }
 }
-export type Section = 'all' | 'favorite' | 'recent' | 'dataset' | 'tasks' | 'manage';
+export type Section = 'all' | 'favorite' | 'recent' | 'dataset' | 'explore' | 'tasks' | 'manage';
 export function selectAssets(rows: Asset[], section: Section, kind: string, query: string) {
   const text = query.trim().toLowerCase();
   const matches = rows.filter(
