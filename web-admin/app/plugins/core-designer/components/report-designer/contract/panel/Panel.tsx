@@ -1,4 +1,12 @@
-import { locked, required, matchesInput } from './bindings';
+import {
+  locked,
+  required,
+  matchesInput,
+  invalidRule,
+  ordered,
+  dependencies,
+  inputSources,
+} from './bindings';
 import { OptionPicker, type Publication } from './OptionPicker';
 import { periodRange, periodName } from './period';
 import { createContext, lazy, Suspense, useContext, useState, useId } from 'react';
@@ -34,13 +42,15 @@ export function usePanel(
     });
   const invalid =
     !!config &&
-    parameters.some((p) => {
-      if (p.input !== 'user') return false;
-      const value = state.values[p.id];
-      if (Array.isArray(value)) return required(p, state.values) && !value.length;
-      if (typeof value === 'object') return !value.start || !value.end || value.start > value.end;
-      return required(p, state.values) && !value;
-    });
+    (!!state.error ||
+      parameters.some((p) => {
+        if (p.input !== 'user') return false;
+        if (invalidRule(p, state.values)) return true;
+        const value = state.values[p.id];
+        if (Array.isArray(value)) return required(p, state.values) && !value.length;
+        if (typeof value === 'object') return !value.start || !value.end || value.start > value.end;
+        return required(p, state.values) && !value;
+      }));
   const clearRegion = () =>
     save((prev) => ({ ...prev, state: { ...prev.state, region: undefined } }));
   const restore = (values: Values) =>
@@ -272,6 +282,7 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
       <div className="flex flex-wrap items-center gap-2">
         <strong>{t('全局参数', 'Global parameters')}</strong>
 
+        {!scope && <ParameterDebug ctx={ctx} />}
         {!scope && !!state.diagnostics?.length && (
           <details data-testid="event-debugger">
             <summary>{t('调试事件', 'Debug events')}</summary>
@@ -328,6 +339,11 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
                 {required(p, state.values) ? ' *' : ''}
               </div>
               <Control p={p} c={c} ctx={ctx} />
+              {invalidRule(p, state.values) && (
+                <p role="alert" className="text-xs text-red-700">
+                  {p.validationMessage || t('未通过参数校验', 'Validation failed')}
+                </p>
+              )}
             </fieldset>
           );
         })}
@@ -336,11 +352,18 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
         <p role="alert" className="text-red-700">
           {state.error === 'CYCLE'
             ? t('事件循环或执行超限，已撤销本次更改', 'Event loop or limit. Changes reverted.')
-            : t('表达式与参数类型不匹配，请核对输入', 'Check expression types and inputs')}
+            : state.error === 'PARAMETER_FORMULA'
+              ? t(
+                  '默认公式计算失败，请检查除数、精度和引用',
+                  'Check the divisor, precision and references in the default formula',
+                )
+              : t('表达式与参数类型不匹配，请核对输入', 'Check expression types and inputs')}
         </p>
       ) : invalid ? (
         <p className="text-amber-800">
-          {t('请填写必填项和完整日期范围', 'Complete required fields and date ranges')}
+          {parameters.some((p) => invalidRule(p, state.values))
+            ? t('请修正参数校验错误后重试', 'Resolve validation errors before running')
+            : t('请填写必填项和完整日期范围', 'Complete required fields and date ranges')}
         </p>
       ) : (
         state.trace.length > 0 && (
@@ -367,5 +390,66 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
       )}
       {scope && <PersonalQueries key={scope} ctx={ctx} scope={scope} />}
     </section>
+  );
+}
+
+function ParameterDebug({ ctx }: { ctx: Context }) {
+  const t = useLabel(),
+    { state, parameters } = ctx;
+  let plan: Parameter[];
+  try {
+    plan = ordered(parameters);
+  } catch {
+    return (
+      <span role="alert">
+        {t('无法计算参数，请检查依赖循环和公式', 'Check dependencies and formulas')}
+      </span>
+    );
+  }
+  const labels = new Map(plan.map((p) => [p.id, p.label]));
+  return (
+    <details
+      className="min-w-0 basis-full rounded-md border bg-white p-2 text-xs"
+      data-testid="parameter-debug"
+    >
+      <summary className="cursor-pointer font-medium">
+        {t('参数调试器', 'Parameter debugger')}
+      </summary>
+      <ol className="mt-2 divide-y">
+        {plan.map((p, i) => {
+          const flags = [
+            state.recalculated?.includes(p.id) && t('重算', 'Recalculated'),
+            state.overrides?.[p.id] && t('手动覆盖', 'Overridden'),
+            (state.hidden[p.id] || (p.visibleWhen && !matchesInput(p.visibleWhen, state.values))) &&
+              t('隐藏', 'Hidden'),
+            matchesInput(p.clearWhen, state.values) && t('已清空', 'Cleared'),
+            (state.disabled[p.id] || matchesInput(p.disabledWhen, state.values)) &&
+              t('禁用', 'Disabled'),
+            locked(p, state.values) && t('只读', 'Locked'),
+            required(p, state.values) && t('必填', 'Required'),
+            invalidRule(p, state.values) && t('校验失败', 'Invalid'),
+          ].filter(Boolean);
+          const refs = [...new Set(dependencies(p))].map((id) => labels.get(id));
+          return (
+            <li key={p.id} className="flex flex-wrap gap-2 py-2">
+              <span>
+                {i + 1}. {refs.length ? refs.join(' + ') + ' → ' : ''}
+                <strong>{p.label}</strong>
+              </span>
+              <code className="break-all">{JSON.stringify(state.values[p.id] ?? null)}</code>
+              {p.validWhen && (
+                <span>
+                  {t('校验', 'Check')} ·{' '}
+                  {inputSources(p.validWhen)
+                    .map((id) => labels.get(id))
+                    .join(', ')}
+                </span>
+              )}
+              <span className="text-blue-800">{flags.join(' · ')}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </details>
   );
 }

@@ -468,6 +468,20 @@
             },
             "visibleWhen": {
               "$ref": "#/$defs/InputCondition"
+            },
+            "disabledWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "clearWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "validWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "validationMessage": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
             }
           },
           "required": [
@@ -519,6 +533,25 @@
             },
             "visibleWhen": {
               "$ref": "#/$defs/InputCondition"
+            },
+            "disabledWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "clearWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "validWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "validationMessage": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "defaultFormula": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
             }
           },
           "required": [
@@ -573,6 +606,20 @@
             },
             "visibleWhen": {
               "$ref": "#/$defs/InputCondition"
+            },
+            "disabledWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "clearWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "validWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "validationMessage": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
             }
           },
           "required": [
@@ -646,6 +693,20 @@
             },
             "visibleWhen": {
               "$ref": "#/$defs/InputCondition"
+            },
+            "disabledWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "clearWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "validWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "validationMessage": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
             }
           },
           "required": [
@@ -707,6 +768,20 @@
             },
             "visibleWhen": {
               "$ref": "#/$defs/InputCondition"
+            },
+            "disabledWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "clearWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "validWhen": {
+              "$ref": "#/$defs/InputCondition"
+            },
+            "validationMessage": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
             }
           },
           "required": [
@@ -4808,7 +4883,8 @@
         "year",
         "fiscalYear",
         "fiscalQuarter",
-        "fiscalMonth"
+        "fiscalMonth",
+        "fiscal445"
       ]
     },
     "ReportPeriod": {
@@ -5082,6 +5158,9 @@
         "value": {
           "type": "string",
           "maxLength": 2000
+        },
+        "compareTo": {
+          "$ref": "#/$defs/SymbolId"
         }
       }
     },
@@ -5096,7 +5175,8 @@
         "match": {
           "enum": [
             "all",
-            "any"
+            "any",
+            "none"
           ]
         },
         "terms": {
@@ -5104,7 +5184,7 @@
           "minItems": 1,
           "maxItems": 8,
           "items": {
-            "$ref": "#/$defs/InputTest"
+            "$ref": "#/$defs/InputCondition"
           }
         }
       }
@@ -5115,35 +5195,7 @@
           "$ref": "#/$defs/InputTest"
         },
         {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "match",
-            "terms"
-          ],
-          "properties": {
-            "match": {
-              "enum": [
-                "all",
-                "any"
-              ]
-            },
-            "terms": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 8,
-              "items": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/InputTest"
-                  },
-                  {
-                    "$ref": "#/$defs/InputGroup"
-                  }
-                ]
-              }
-            }
-          }
+          "$ref": "#/$defs/InputGroup"
         }
       ]
     }

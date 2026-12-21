@@ -48,12 +48,19 @@ final class DatasetValues {
         for (var def : ParameterBindings.order(definitions)) {
             String id = def.path("id").asText();
             unknown.remove(id);
-            var preset = ParameterBindings.preset(def, resolved);
+            boolean cleared = ParameterBindings.matches(def.path("clearWhen"), resolved);
+            var preset =
+                    cleared
+                            ? com.fasterxml.jackson.databind.node.MissingNode.getInstance()
+                            : ParameterBindings.preset(def, resolved);
             boolean required =
                     def.path("required").asBoolean()
                             || ParameterBindings.matches(def.path("requiredWhen"), resolved);
+            required &= !cleared;
             boolean locked =
-                    def.path("readOnly").asBoolean()
+                    cleared
+                            || ParameterBindings.matches(def.path("disabledWhen"), resolved)
+                            || def.path("readOnly").asBoolean()
                             || ParameterBindings.matches(def.path("readOnlyWhen"), resolved);
             var value = supplied.getOrDefault(id, preset);
             if (locked)
@@ -99,6 +106,14 @@ final class DatasetValues {
                             names(def.path("options"), "value").contains(value.asText()),
                             "PARAMETER_OPTION");
                 result.put(id, typed(value.asText(), kind));
+            }
+        }
+        for (var def : definitions) {
+            if (def.has("validWhen")
+                    && !ParameterBindings.empty(resolved.get(def.path("id").asText()))) {
+                check(
+                        ParameterBindings.matches(def.path("validWhen"), resolved),
+                        "PARAMETER_VALIDATION:" + def.path("id").asText());
             }
         }
         check(unknown.isEmpty(), "UNKNOWN_PARAMETER");

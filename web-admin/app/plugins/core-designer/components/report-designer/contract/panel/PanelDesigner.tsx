@@ -1,3 +1,4 @@
+import { parseDefault } from './defaultFormula';
 import { InputConditions } from './InputConditions';
 import { predicates, dependencies } from './bindings';
 import { periodDefault } from './period';
@@ -93,6 +94,22 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
     if (excluded.size === previous) break;
   }
   const inputSources = users.filter((x) => !excluded.has(x.id));
+  // Keep stable DSL symbols out of the authoring surface. Include the ordinal
+  // so repeated or renamed labels cannot silently rebind an existing reference.
+  const aliases = users.map((x, i) => ({
+    id: x.id,
+    name: '$[' + (i + 1) + ' · ' + x.label.replaceAll(']', '］') + ']',
+  }));
+  const displayFormula = (raw: string) =>
+    raw.replace(
+      /\$([A-Za-z][A-Za-z0-9_]*)/g,
+      (_, id) => aliases.find((a) => a.id === id)?.name ?? '$[?]',
+    );
+  const saveFormula = (text: string) =>
+    text.replace(/\$\[[^\]]+\]/g, (name) => {
+      const alias = aliases.find((a) => a.name === name);
+      return alias ? '$' + alias.id : name;
+    });
   const defaults = inputSources.filter(
     (x) =>
       p &&
@@ -371,6 +388,7 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                         ['fiscalYear', t('财年', 'Fiscal year')],
                         ['fiscalQuarter', t('财季', 'Fiscal quarter')],
                         ['fiscalMonth', t('会计月', 'Fiscal month')],
+                        ['fiscal445', t('零售财期 4-4-5', 'Retail 4-4-5')],
                       ],
                       (v) =>
                         updatePeriod(
@@ -484,12 +502,14 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                     )}
                   </>
                 )}
-                {(p.default !== undefined || (p.kind === 'dateRange' && p.period?.anchor)) && (
+                {(p.default !== undefined ||
+                  (p.kind === 'number' && p.defaultFormula) ||
+                  (p.kind === 'dateRange' && p.period?.anchor)) && (
                   <label>
                     <input
                       type="checkbox"
                       checked={!!p.readOnly}
-                      disabled={!!p.defaultFrom || predicates.some((k) => !!p[k])}
+                      disabled={!!p.defaultFrom || !!p.validWhen || predicates.some((k) => !!p[k])}
                       onChange={(e) => updateParam({ ...p, readOnly: e.target.checked })}
                     />
                     {t('固定只读', 'Read only')}
@@ -572,9 +592,71 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                   </button>
                 ))}
               </div>
+              {p.kind === 'number' && !p.readOnly && !p.defaultFrom && (
+                <div className="space-y-1 rounded-md border p-2 text-xs">
+                  <label className="grid gap-1">
+                    {t('默认值公式', 'Default formula')}
+                    <input
+                      className={input + ' font-mono'}
+                      maxLength={512}
+                      placeholder="ROUND(MUL(100,0.13),2)"
+                      value={displayFormula(p.defaultFormula ?? '')}
+                      onChange={(e) =>
+                        updateParam({
+                          ...p,
+                          defaultFormula: saveFormula(e.target.value) || undefined,
+                        })
+                      }
+                    />
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {inputSources
+                      .filter((x) => x.kind === 'number')
+                      .map((x) => (
+                        <button
+                          type="button"
+                          key={x.id}
+                          className={button}
+                          onClick={() =>
+                            updateParam({
+                              ...p,
+                              defaultFormula: (p.defaultFormula ?? '') + '$' + x.id,
+                            })
+                          }
+                        >
+                          {t('插入', 'Insert')} {x.label}
+                        </button>
+                      ))}
+                  </div>
+                  <p className="text-slate-600">
+                    ADD · SUB · MUL · DIV · MIN · MAX · ROUND · COALESCE · IFGT(a,b,x,y)
+                  </p>
+                  {p.defaultFormula &&
+                    (() => {
+                      try {
+                        const refs = parseDefault(p.defaultFormula).refs.map(
+                          (id) =>
+                            inputSources.find((x) => x.kind === 'number' && x.id === id)?.label,
+                        );
+                        if (!refs.includes(undefined)) return <span>{refs.join(' + ')}</span>;
+                      } catch {
+                        /* Incomplete expression while typing. */
+                      }
+                      return (
+                        <span role="alert" className="text-red-700">
+                          {t(
+                            '请检查函数、参数类型及循环引用',
+                            'Check functions, input types and circular references',
+                          )}
+                        </span>
+                      );
+                    })()}
+                </div>
+              )}
               {!p.readOnly && (inputSources.length > 0 || dependencies(p).length > 0) && (
                 <div className="flex flex-wrap items-start gap-3 rounded-md bg-slate-50 p-2">
-                  {(defaults.length > 0 || p.defaultFrom) &&
+                  {!(p.kind === 'number' && p.defaultFormula) &&
+                    (defaults.length > 0 || p.defaultFrom) &&
                     choose(
                       p.kind === 'dateRange' && p.period
                         ? t('基准日来源', 'Reference date source')
@@ -593,7 +675,11 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                         ? t('可见条件', 'Visible when')
                         : key === 'requiredWhen'
                           ? t('必填条件', 'Required when')
-                          : t('只读条件', 'Read only when');
+                          : key === 'disabledWhen'
+                            ? t('禁用条件', 'Disable when')
+                            : key === 'clearWhen'
+                              ? t('清空条件', 'Clear when')
+                              : t('只读条件', 'Read only when');
                     if (key === 'requiredWhen' && p.required && !rule) return null;
                     return (
                       <InputConditions
@@ -605,6 +691,35 @@ export function PanelDesigner({ doc, apply }: { doc: ReportDocument; apply: (p: 
                       />
                     );
                   })}
+                </div>
+              )}
+              {!p.readOnly && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <InputConditions
+                    label={t('校验通过条件', 'Valid when')}
+                    sources={users}
+                    rule={p.validWhen}
+                    change={(value) =>
+                      updateParam({
+                        ...p,
+                        validWhen: value,
+                        validationMessage: value ? p.validationMessage : undefined,
+                      })
+                    }
+                  />
+                  {p.validWhen && (
+                    <label className="grid gap-1 text-xs">
+                      {t('校验提示', 'Validation message')}
+                      <input
+                        className={input}
+                        maxLength={160}
+                        value={p.validationMessage ?? ''}
+                        onChange={(e) =>
+                          updateParam({ ...p, validationMessage: e.target.value || undefined })
+                        }
+                      />
+                    </label>
+                  )}
                 </div>
               )}
               {p.kind === 'text' &&

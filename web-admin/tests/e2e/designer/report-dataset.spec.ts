@@ -4287,6 +4287,23 @@ test('UP02 bidirectional dashboard filters and chart and table picks use one pub
     ],
   });
   await post(request, '/api/dashboards/' + dash.pid + '/publish', {});
+  doc.parameters.push(
+    { id: 'budget', label: '预算', kind: 'number', input: 'user', required: false, default: '100' },
+    {
+      id: 'reserve',
+      label: '区域准备金',
+      kind: 'number',
+      input: 'user',
+      required: false,
+      defaultFormula: 'DIV($budget,4)',
+      clearWhen: { source: 'region', op: 'eq', value: 'West' },
+      disabledWhen: { source: 'region', op: 'present' },
+    },
+  );
+  doc.panel.controls.push(
+    { parameter: 'budget', widget: 'auto', span: 1 },
+    { parameter: 'reserve', widget: 'auto', span: 1 },
+  );
   doc.panel.dashboard = { pid: dash.pid, group, field, parameter: 'region' };
   const { pid } = await save(request, code, doc);
   await post(request, '/api/report-publications/' + pid, {
@@ -4301,6 +4318,9 @@ test('UP02 bidirectional dashboard filters and chart and table picks use one pub
     bar = panel.getByTestId('linked-dashboard').locator('select'),
     view = page.getByTestId('sealed-preview'),
     chart = view.getByTestId('chart-choices');
+  const reserve = panel.getByLabel('区域准备金', { exact: true });
+  await expect(reserve).toHaveValue('25');
+  await expect(reserve).toBeEnabled();
   await expect(view.getByTestId('block-art')).toBeVisible();
   await expect(chart.getByRole('button', { name: 'East' })).toBeVisible();
   await view
@@ -4312,14 +4332,20 @@ test('UP02 bidirectional dashboard filters and chart and table picks use one pub
     .click({ timeout: 10000 });
   await expect(bar).toBeInViewport();
   await expect(bar).toHaveValue('East');
+  await expect(reserve).toBeDisabled();
+  await expect(reserve).toHaveValue('25');
   await expect(view).toContainText('325', { timeout: 15000 });
   await expect(view).not.toContainText('West');
   await bar.selectOption('West');
+  await expect(reserve).toHaveValue('');
+  await expect(reserve).toBeDisabled();
   await expect(panel.getByRole('button', { name: 'West' })).toHaveAttribute('aria-pressed', 'true');
   await expect(view).toContainText('285', { timeout: 15000 });
   await expect(view).not.toContainText('East');
   await panel.getByRole('button', { name: '所有区域' }).click();
   await expect(bar).toHaveValue('');
+  await expect(reserve).toBeEnabled();
+  await expect(reserve).toHaveValue('25');
   await expect(chart).toContainText('East', { timeout: 15000 });
   await view
     .locator('[data-panel-pick]')
@@ -4328,6 +4354,8 @@ test('UP02 bidirectional dashboard filters and chart and table picks use one pub
     .click({ timeout: 8000 });
   await expect(bar).toBeInViewport();
   await expect(bar).toHaveValue('East');
+  await expect(reserve).toBeDisabled();
+  await expect(reserve).toHaveValue('25');
   await expect(view).toContainText('325', { timeout: 15000 });
   await expect(view).not.toContainText('West');
   await page.screenshot({ path: test.info().outputPath('panel-dashboard.png'), fullPage: true });

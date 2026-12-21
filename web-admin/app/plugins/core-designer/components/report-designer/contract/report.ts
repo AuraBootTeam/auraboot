@@ -108,6 +108,10 @@ export type Parameter =
       requiredWhen?: InputCondition;
       readOnlyWhen?: InputCondition;
       visibleWhen?: InputCondition;
+      disabledWhen?: InputCondition;
+      clearWhen?: InputCondition;
+      validWhen?: InputCondition;
+      validationMessage?: string;
     }
   | {
       id: SymbolId;
@@ -121,6 +125,11 @@ export type Parameter =
       requiredWhen?: InputCondition;
       readOnlyWhen?: InputCondition;
       visibleWhen?: InputCondition;
+      disabledWhen?: InputCondition;
+      clearWhen?: InputCondition;
+      validWhen?: InputCondition;
+      validationMessage?: string;
+      defaultFormula?: string;
     }
   | {
       id: SymbolId;
@@ -134,6 +143,10 @@ export type Parameter =
       requiredWhen?: InputCondition;
       readOnlyWhen?: InputCondition;
       visibleWhen?: InputCondition;
+      disabledWhen?: InputCondition;
+      clearWhen?: InputCondition;
+      validWhen?: InputCondition;
+      validationMessage?: string;
     }
   | {
       id: SymbolId;
@@ -151,6 +164,10 @@ export type Parameter =
       requiredWhen?: InputCondition;
       readOnlyWhen?: InputCondition;
       visibleWhen?: InputCondition;
+      disabledWhen?: InputCondition;
+      clearWhen?: InputCondition;
+      validWhen?: InputCondition;
+      validationMessage?: string;
     }
   | {
       id: SymbolId;
@@ -165,6 +182,10 @@ export type Parameter =
       requiredWhen?: InputCondition;
       readOnlyWhen?: InputCondition;
       visibleWhen?: InputCondition;
+      disabledWhen?: InputCondition;
+      clearWhen?: InputCondition;
+      validWhen?: InputCondition;
+      validationMessage?: string;
     };
 
 export type Argument =
@@ -1143,7 +1164,8 @@ export type PeriodUnit =
   | 'year'
   | 'fiscalYear'
   | 'fiscalQuarter'
-  | 'fiscalMonth';
+  | 'fiscalMonth'
+  | 'fiscal445';
 
 export type ReportPeriod = {
   unit: PeriodUnit;
@@ -1211,16 +1233,12 @@ export type InputTest = {
     | 'le'
     | 'contains';
   value?: string;
+  compareTo?: SymbolId;
 };
 
 export type InputGroup = {
-  match: 'all' | 'any';
-  terms: Array<InputTest>;
+  match: 'all' | 'any' | 'none';
+  terms: Array<InputCondition>;
 };
 
-export type InputCondition =
-  | InputTest
-  | {
-      match: 'all' | 'any';
-      terms: Array<InputTest | InputGroup>;
-    };
+export type InputCondition = InputTest | InputGroup;

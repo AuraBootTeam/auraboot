@@ -127,4 +127,122 @@ class ParameterBindingsTest {
         rule.put("op", "contains").put("value", "5");
         assertThrows(ReportCompiler.Failure.class, () -> ParameterBindings.order(defs));
     }
+
+    @Test
+    void formulaGraphEvaluatesLazyBranchesAndValidatesAfterResolution() {
+        var amount = param("amount", "number").put("default", "100.5");
+        var tax =
+                param("tax", "number")
+                        .put(
+                                "defaultFormula",
+                                "IFGT($amount,0,ROUND(MUL($amount,0.13),2),DIV(1,0))");
+        tax.putObject("validWhen").put("source", "tax").put("op", "le").put("compareTo", "cap");
+        tax.putObject("disabledWhen").put("source", "amount").put("op", "present");
+        var defs =
+                json.arrayNode()
+                        .add(tax)
+                        .add(amount)
+                        .add(param("cap", "number").put("default", "14"));
+        assertEquals("13.07", DatasetValues.parameters(defs, Map.of()).get("tax").toString());
+        assertThrows(
+                BusinessException.class,
+                () -> DatasetValues.parameters(defs, Map.of("tax", json.textNode("0"))));
+        assertThrows(
+                BusinessException.class,
+                () -> DatasetValues.parameters(defs, Map.of("cap", json.textNode("12"))));
+        assertThrows(
+                ReportCompiler.Failure.class,
+                () -> DatasetValues.parameters(defs, Map.of("amount", json.textNode("0"))));
+        for (String expression :
+                List.of(
+                        "IFGT(1,0,1,$tax)",
+                        "ADD($unknown,0)",
+                        "DIV(1,0)",
+                        "ROUND(1,19)",
+                        "ADD(1,2) tail",
+                        "MUL(0.000000000000000001,0.1)")) {
+            tax.put("defaultFormula", expression);
+            assertThrows(
+                    ReportCompiler.Failure.class,
+                    () -> DatasetValues.parameters(defs, Map.of()),
+                    expression);
+        }
+    }
+
+    @Test
+    void negativeGroupsClearInputsAndRejectOverDepth() {
+        var flag = param("flag", "text").put("default", "off");
+        var note = param("note", "text").put("default", "memo").put("required", true);
+        var group = note.putObject("clearWhen").put("match", "none");
+        for (int i = 1; i < 6; i++) group = group.putArray("terms").addObject().put("match", "all");
+        group.putArray("terms")
+                .addObject()
+                .put("source", "flag")
+                .put("op", "eq")
+                .put("value", "on");
+        var defs = json.arrayNode().add(note).add(flag);
+        assertFalse(DatasetValues.parameters(defs, Map.of()).containsKey("note"));
+        assertThrows(
+                BusinessException.class,
+                () -> DatasetValues.parameters(defs, Map.of("note", json.textNode("forged"))));
+        assertEquals(
+                "memo",
+                DatasetValues.parameters(defs, Map.of("flag", json.textNode("on"))).get("note"));
+        group.putArray("terms")
+                .addObject()
+                .put("match", "any")
+                .putArray("terms")
+                .addObject()
+                .put("source", "flag")
+                .put("op", "present");
+        assertThrows(ReportCompiler.Failure.class, () -> ParameterBindings.order(defs));
+    }
+
+    @Test
+    void retailWeek53AndRelativePeriodHaveIdenticalBoundaries() {
+        var period = param("period", "dateRange");
+        var spec =
+                period.putObject("period")
+                        .put("unit", "fiscal445")
+                        .put("firstMonth", 1)
+                        .put("anchor", "2024-01-05")
+                        .put("offset", -1);
+        var defs = json.arrayNode().add(period);
+        var range =
+                Map.of(
+                        "start",
+                        LocalDate.parse("2023-11-20"),
+                        "end",
+                        LocalDate.parse("2023-12-31"));
+        assertEquals(range, DatasetValues.parameters(defs, Map.of()).get("period"));
+        spec.put("offset", 0).put("anchor", "2023-12-31");
+        assertEquals(range, DatasetValues.parameters(defs, Map.of()).get("period"));
+        var wrong = json.objectNode().put("start", "2023-11-20").put("end", "2023-12-24");
+        assertThrows(
+                BusinessException.class,
+                () -> DatasetValues.parameters(defs, Map.of("period", wrong)));
+    }
+
+    @Test
+    void readOnlyFormulaUsesCanonicalDecimalAndEmptyOptionalValidationIsSkipped() {
+        var base = param("base", "number").put("default", "21.00");
+        var doubled =
+                param("total", "number")
+                        .put("defaultFormula", "MUL($base,2)")
+                        .put("readOnly", true);
+        var list = param("list", "text").put("multiple", true);
+        list.putObject("validWhen")
+                .put("source", "list")
+                .put("op", "contains")
+                .put("value", "East");
+        var defs = json.arrayNode().add(doubled).add(list).add(base);
+        assertEquals(
+                "42",
+                DatasetValues.parameters(defs, Map.of("list", json.arrayNode()))
+                        .get("total")
+                        .toString());
+        assertThrows(
+                BusinessException.class,
+                () -> DatasetValues.parameters(defs, Map.of("total", json.textNode("1"))));
+    }
 }
