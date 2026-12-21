@@ -1,12 +1,42 @@
 /** Deterministic tool execution over a real model. This is not a real-LLM reasoning test. */
 import { test, expect } from '../../fixtures';
 
+import type { Locator } from '@playwright/test';
 import { Client } from 'pg';
 import { PG_CONN } from '../../helpers/environments';
 import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
 import { openAsRole, fetchRoleSnapshot } from '../rbac/rbac-helpers';
 import { randomUUID } from 'node:crypto';
 
+// Locate the rendered teal bar independently of animation, DPR and axis margins.
+async function paintedBar(canvas: Locator) {
+  const point = () =>
+    canvas.evaluate((el: HTMLCanvasElement) => {
+      const ctx = el.getContext('2d');
+      if (!ctx || !el.width || !el.height) return;
+      const pixels = ctx.getImageData(0, 0, el.width, el.height).data;
+      const hits: number[] = [];
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (
+          pixels[i] === 46 &&
+          pixels[i + 1] === 199 &&
+          pixels[i + 2] === 201 &&
+          pixels[i + 3] === 255
+        )
+          hits.push(i / 4);
+      }
+      if (hits.length < el.width * el.height * 0.12) return;
+      const left = hits[0] % el.width,
+        right = hits[hits.length - 1] % el.width;
+      const index = hits[Math.floor(hits.length / 2)];
+      return {
+        x: ((left + right) * el.clientWidth) / (2 * el.width),
+        y: (Math.floor(index / el.width) * el.clientHeight) / el.height,
+      };
+    });
+  await expect.poll(point).toBeTruthy();
+  return (await point())!;
+}
 test.use({
   storageState: process.env.PW_ADMIN_STORAGE_STATE || 'tests/storage/admin.json',
   locale: 'zh-CN',
@@ -113,6 +143,18 @@ metrics:
       }
       await expect(card.getByText('还没有已记录的建议。', { exact: false })).toBeVisible();
       await card.scrollIntoViewIfNeeded();
+      if (semantic) {
+        await card.getByTestId('analysis-mark').selectOption('table');
+        await expect(card.locator('thead')).toContainText('订单数');
+        await card.getByTestId('analysis-mark').selectOption('horizontalBar');
+        await card.getByTestId('analysis-theme').selectOption('macarons');
+        await card.getByTestId('analysis-legend').uncheck();
+        const chart = card.getByTestId('chatbi-chart-area').locator('canvas').first();
+        await chart.click({ position: await paintedBar(chart) });
+        await expect(card.locator('tbody')).toContainText(title);
+        await card.getByRole('button', { name: /清除临时选中/ }).click();
+        await expect(card.locator('tbody')).toHaveCount(0);
+      }
       await shot('analysis');
       const analysisId = await card.getAttribute('data-analysis-id');
       if (semantic) {
@@ -147,6 +189,28 @@ metrics:
       expect(dashboardData.extension.analyticsOrigin.analysisId).toBe(analysisId);
       const storedDash = await page.request.get('/api/dashboards/' + dashboardData.pid);
       expect((await storedDash.json()).data.widgets[0].config.dataSource).toMatchObject(query);
+      if (semantic)
+        expect((await storedDash.json()).data.widgets[0]).toMatchObject({
+          type: 'smart-bar-chart',
+          config: {
+            style: { colorTheme: 'macarons', showLegend: false },
+            visualization: { horizontal: true },
+            linkage: { enabled: true, groupId: 'analysis' },
+          },
+        });
+      if (semantic) {
+        const viewer = await page.context().newPage();
+        const fetchData = viewer.waitForResponse(
+          (r) => r.url().includes('/widgets/chatbi_chart/data') && r.request().method() === 'POST',
+        );
+        await viewer.goto('/dashboards/view/' + dashboardData.code);
+        expect((await (await fetchData).json()).data.rows).toEqual([
+          { cnt: 1, e2et_order_title: title },
+        ]);
+        await paintedBar(viewer.locator('canvas').first());
+        await viewer.screenshot({ path: info.outputPath('dashboard.png') });
+        await viewer.close();
+      }
       let saves = 0;
       page.on('request', (r) => {
         if (r.method() === 'POST' && r.url().endsWith('/api/report-definitions')) saves++;
@@ -165,6 +229,10 @@ metrics:
         await review.getByLabel('采用的分析说明').fill('仅统计选定标题');
         await expect(review.getByTestId('analysis-report-confirm')).toHaveCount(0);
         if (semantic) await expect(review.getByText(/· 订单数 ·/)).toBeVisible();
+        if (semantic)
+          await expect(review.getByTestId('analysis-output')).toContainText(
+            mode === 'block' ? '静态图' : '明细表',
+          );
         await shot(mode + '-review');
         const preview = page.waitForResponse((r) =>
           r.url().includes('/api/report-definitions/paper'),
@@ -197,7 +265,24 @@ metrics:
           query,
         });
         expect(persisted.dsl.description).toBe('仅统计选定标题');
-        if (semantic && mode === 'block') expect(persisted.dsl.layout.blocks[0].kind).toBe('chart');
+        if (semantic) {
+          expect(persisted.dsl.charts).toMatchObject([
+            {
+              mark: 'horizontalBar',
+              color: '#2ec7c9',
+              levels: ['value1'],
+              field: 'value2',
+              aggregate: 'max',
+            },
+          ]);
+          if (mode === 'block')
+            expect(persisted.dsl.layout.blocks[0]).toMatchObject({
+              kind: 'chart',
+              shape: 'horizontalBar',
+              legend: false,
+              series: [{ color: '#2ec7c9' }],
+            });
+        }
         const forged = created.request().postDataJSON();
         forged.code = 'changed_' + randomUUID().slice(0, 8);
         forged.dsl.datasets[0].source.query.limit = 4;
@@ -249,6 +334,16 @@ metrics:
         await expect(runtime.getByTestId('sealed-preview')).toContainText(title, {
           timeout: 30000,
         });
+        if (semantic) {
+          const board = runtime.getByTestId('native-board');
+          const mark = board.locator('[data-mark]');
+          await expect(mark).toHaveAccessibleName(new RegExp(title + '.* ' + expected + '$'));
+          await mark.click();
+          await expect(board.getByTestId('chart-selection')).toContainText(title);
+          await board.screenshot({ path: info.outputPath(mode + '-board.png') });
+          await board.getByTestId('chart-selection').click();
+          await expect(board.getByTestId('chart-selection')).toHaveCount(0);
+        }
         const path = '/api/report-runs/' + run.runId;
         const sheet = (await (await editor.request.get(path + '/pages/1')).json()).data.pages[0];
         const cells = sheet.lines.flatMap((l: { boxes: { raw: string }[] }) =>
