@@ -331,7 +331,11 @@ test('SHOWCASE: one fictional project from current facts through reviewed writes
       (r) => r.url().includes('/api/ai/aurabot/chat/stream') && r.request().method() === 'POST',
       { timeout: 120_000 },
     );
-    await bot.getByTestId('aurabot-input').fill('请用一句话说明任务标题应如何命名，只说业务建议，不展示字段编码或表名；不要填写、创建或保存记录。');
+    await bot
+      .getByTestId('aurabot-input')
+      .fill(
+        '请用一句话说明任务标题应如何命名，只说业务建议，不展示字段编码或表名；不要填写、创建或保存记录。',
+      );
     await bot.getByTestId('aurabot-send').click();
     const consulted = await consultation;
     expect(consulted.request().postDataJSON().formFill).toBeUndefined();
@@ -382,7 +386,7 @@ test('SHOWCASE: one fictional project from current facts through reviewed writes
     await expect(page.locator('#tpm_ts_title')).toHaveValue(title);
     await expect(page.locator('#tpm_ts_assignee')).toHaveValue('林晓');
     await expect(page.locator('#tpm_ts_due_date')).toHaveValue('');
-    await expect(page.getByTestId('select-trigger-tpm_ts_project_id')).toContainText(
+    await expect(page.getByTestId('select-trigger-tpm_ts_project_id')).toHaveValue(
       fixture.projectName,
     );
     expect(await taskRows(page.request, title)).toHaveLength(0);
