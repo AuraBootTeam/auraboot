@@ -534,6 +534,7 @@ function webComponentFixture(t) {
     'scripts/application/application-contract.mjs','distribution/application/manifest.json','platform/Backend.java'])put(name,name+'\n');
   for(const name of ['package.json','web-admin/package.json','packages/sdk/package.json'])put(name,'{}\n');
   put('pnpm-workspace.yaml','packages: []\n');
+  put('packages/dsl-types/package.json',readFileSync(join(root,'packages/dsl-types/package.json')));
   put('VERSION',readFileSync(join(root,'VERSION')));
   put('distribution/application/examples/core-only/app.yaml',readFileSync(join(root,'distribution/application/examples/core-only/app.yaml')));
   const git=args=>execFileSync('git',args,{cwd:repo,encoding:'utf8'}).trim();

@@ -6763,6 +6763,32 @@
         },
         "type": "object"
       },
+      "ApiResponseHistoryPage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoryPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseI18nCoverageResponse": {
         "properties": {
           "code": {
@@ -33072,6 +33098,40 @@
           },
           "status": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "HistoryItem": {
+        "properties": {
+          "auditPid": {
+            "type": "string"
+          },
+          "failurePid": {
+            "type": "string"
+          },
+          "receiptPid": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "type": "string"
+          },
+          "taskPid": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "HistoryPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryItem"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -74406,6 +74466,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseQueuePage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "employee-handoff-controller"
+        ]
+      }
+    },
+    "/api/automations/handoffs/history": {
+      "get": {
+        "operationId": "history_4",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseHistoryPage"
                 }
               }
             },
