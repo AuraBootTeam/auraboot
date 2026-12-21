@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 4f01a720d57fcfc9a28400c2a4618a99055e67391286424a09492f599b25b65f
+ * Contract SHA-256: 0761ac5ad2c17a803c9b0621b34333dc89020584ff6ed7aca739b1c9c0b50947
  */
 export interface paths {
     "/api/activities": {
@@ -40613,6 +40613,7 @@ export interface components {
             tenantPid: string;
         };
         Plot: {
+            legend?: boolean;
             series?: components["schemas"]["PlotSeries"][];
             shape?: string;
         };

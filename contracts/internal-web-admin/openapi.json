@@ -45705,6 +45705,9 @@
       },
       "Plot": {
         "properties": {
+          "legend": {
+            "type": "boolean"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/PlotSeries"
