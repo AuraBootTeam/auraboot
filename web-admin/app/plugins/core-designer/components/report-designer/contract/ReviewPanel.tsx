@@ -27,6 +27,7 @@ type Info = {
 };
 type Version = { generation: number; action: string; revision: number };
 export function ReviewPanel({
+  blocked,
   pid,
   revision,
   entries,
@@ -36,6 +37,7 @@ export function ReviewPanel({
 }: {
   pid: string;
   revision: number;
+  blocked: boolean;
   entries: Version[];
   role: string;
   refresh: () => Promise<void>;
@@ -310,7 +312,7 @@ export function ReviewPanel({
               className={buttonClass}
               disabled={
                 !note.trim() ||
-                (!to && !role.trim()) ||
+                (!to && (blocked || !role.trim())) ||
                 (!!to && (!!origin || Number(to) >= expected || head?.action === 'WITHDRAW'))
               }
               onClick={() => void act('REQUEST')}

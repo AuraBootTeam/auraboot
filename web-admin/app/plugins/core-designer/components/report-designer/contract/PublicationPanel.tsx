@@ -11,7 +11,17 @@ type Entry = {
   created: string;
   restoredFrom?: number;
 };
-export function PublicationPanel({ pid, revision }: { pid: string; revision: number }) {
+export function PublicationPanel({
+  pid,
+  revision,
+  blocked,
+  status,
+}: {
+  pid: string;
+  revision: number;
+  blocked: boolean;
+  status: string;
+}) {
   const api = '/api/report-publications/' + encodeURIComponent(pid);
   const [managed, lock] = useState(false);
   const [entries, set] = useState<Entry[]>();
@@ -43,7 +53,7 @@ export function PublicationPanel({ pid, revision }: { pid: string; revision: num
     WITHDRAW: t('撤回', 'Withdraw'),
   };
   async function change(action: Entry['action'], restore?: number) {
-    if (!entries || busy) return;
+    if (!entries || busy || (blocked && action === 'PUBLISH')) return;
     wait(true);
     fail(false);
     try {
@@ -71,6 +81,9 @@ export function PublicationPanel({ pid, revision }: { pid: string; revision: num
         {t('发布与授权', 'Publication and access')} ·{' '}
         {active ? 'v' + head.revision : t('未发布', 'Offline')}
       </summary>
+      <p className="mt-3 text-sm" data-testid="release-quality">
+        {t('发布前质量检查', 'Pre-publication checks')} · {status}
+      </p>
       <fieldset disabled={busy || !entries} className="mt-4 space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <label>
@@ -79,7 +92,7 @@ export function PublicationPanel({ pid, revision }: { pid: string; revision: num
           </label>
           <button
             className={buttonClass}
-            disabled={managed || !role.trim()}
+            disabled={blocked || managed || !role.trim()}
             onClick={() => change('PUBLISH')}
           >
             {t('发布当前版本', 'Publish revision')} v{revision}
@@ -118,6 +131,7 @@ export function PublicationPanel({ pid, revision }: { pid: string; revision: num
         ))}
         {entries && (
           <ReviewPanel
+            blocked={blocked}
             pid={pid}
             role={role}
             revision={revision}

@@ -236,8 +236,16 @@ async function calendarBook(
   }
   await modelGrid(page, code, true);
   const grid = page.getByTestId('grid-editor');
-  const drag = (field: string, pos: string) =>
-    grid.locator('[data-binding="field:e2et_order_' + field + '"]').dragTo(slot(page, pos));
+  const drag = async (field: string, pos: string) => {
+    const source = grid.locator('[data-binding="field:e2et_order_' + field + '"]');
+    const target = slot(page, pos);
+    await source.hover();
+    await target.scrollIntoViewIfNeeded();
+    await expect(source).toBeInViewport();
+    await expect(target).toBeInViewport();
+    await source.dragTo(target, { steps: 12 });
+    await expect(target).toHaveAttribute('aria-selected', 'true');
+  };
   await drag('date', 'B2');
   await grid
     .locator('summary')
@@ -4537,4 +4545,156 @@ test('WS16 resume an unfinished formula at its original address after reload', a
   await bar.fill('=A1+14');
   await bar.press('Enter');
   await expect(slot(page, 'B1')).toHaveText('42');
+});
+
+test('WS17 diagnose an unfinished formula and a broken event, locate and undo a safe repair', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '28');
+  await slot(page, 'B1').click();
+  const q = page.getByTestId('report-quality'),
+    issue = q.getByTestId('quality-issue');
+  await q.locator('summary').click();
+  const bar = page.getByLabel(/公式栏|Formula bar/);
+  await bar.fill('=A1+');
+  await expect(issue).toContainText('B1');
+  await expect(issue).toContainText(/字符|Character/);
+  await issue.getByRole('button', { name: /定位问题|Locate issue/ }).click();
+  await expect(bar).toBeFocused();
+  await bar.fill('=A1+14');
+  await bar.press('Enter');
+  await expect(slot(page, 'B1')).toHaveText('42');
+  const panel = page.getByTestId('panel-designer');
+  const toggle = panel.locator('summary').first();
+  await toggle.click();
+  await panel.getByLabel(/启用统一面板|Enable panel/).check();
+  await panel.getByRole('button', { name: /添加参数|Add input/ }).click();
+  await panel.getByRole('button', { name: /添加规则|Add rule/ }).click();
+  const source = panel.getByTestId('panel-rule').getByLabel(/^来源$|^Source$/);
+  const original = await source.inputValue();
+  expect(original).toBeTruthy();
+  await source.selectOption('');
+  await toggle.click();
+  const broken = issue.filter({ hasText: /来源缺失|Missing event source/ });
+  await expect(broken).toHaveCount(1);
+  await broken.getByRole('button', { name: /定位问题|Locate issue/ }).click();
+  await expect(source).toBeFocused();
+  await q.getByRole('searchbox').fill('1');
+  await q.screenshot({ path: test.info().outputPath('WS17-desktop.png') });
+  await page
+    .getByTestId('report-workbench')
+    .getByRole('button', { name: /专注模式|Focus mode/ })
+    .click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await q.screenshot({ path: test.info().outputPath('WS17-mobile.png') });
+  await broken.getByRole('button', { name: /定位问题|Locate issue/ }).click();
+  await expect(source).toBeFocused();
+  expect(await q.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await broken.getByRole('button', { name: /一键修复|Quick fix/ }).click();
+  await expect(source).toHaveValue(original);
+  await expect(q.getByTestId('quality-status')).toContainText(/检查通过|Checks passed/);
+  await action(page, /^撤销$|^Undo$/).click();
+  await expect(broken).toBeVisible();
+  await action(page, /^重做$|^Redo$/).click();
+  await expect(broken).toHaveCount(0);
+  await expect(slot(page, 'B1')).toHaveText('42');
+});
+
+test('WS18 block release gate rejects a blank heading until repaired, saved and rechecked', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request), false, true);
+  const editor = page.getByTestId('block-editor');
+  await editor.getByTestId('add-groupedTable').click();
+  await editor.getByLabel(/区块标题|Block title/).fill('   ');
+  const q = page.getByTestId('report-quality');
+  await q.locator('summary').click();
+  const bad = q.getByTestId('quality-issue').filter({ hasText: /标题仅含空白|Whitespace-only/ });
+  await expect(bad).toBeVisible();
+  await bad.getByRole('button', { name: /定位问题|Locate issue/ }).click();
+  await expect(editor.getByTestId('canvas-groupedTable')).toBeFocused();
+  async function save() {
+    await action(page, /重新编译|Recompile/).click();
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await action(page, /保存报表|Save report/).click();
+  }
+  await save();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const pid = page.url().split('/').pop()!;
+  const pub = page.getByTestId('publication');
+  await pub.locator(':scope > summary').click();
+  const role = pub.getByLabel(/可读角色编码|Reader role code/);
+  await role.fill('*');
+  const publish = pub.getByRole('button', { name: /发布当前版本|Publish revision/ });
+  await expect(pub.getByTestId('release-quality')).toContainText(/发布受阻|Release blocked/);
+  await expect(publish).toBeDisabled();
+  const url = '/api/report-publications/' + pid;
+  const response = await request.post(url, {
+    data: { action: 'PUBLISH', revision: 1, expected: 0, role: '*' },
+  });
+  expect(response.status()).toBe(422);
+  expect((await (await request.get(url)).json()).data).toEqual([]);
+  await pub.screenshot({ path: test.info().outputPath('WS18-blocked.png') });
+  await q.locator('summary').click();
+  await bad.getByRole('button', { name: /一键修复|Quick fix/ }).click();
+  await expect(q.getByTestId('quality-status')).toContainText(/检查通过|Checks passed/);
+  await save();
+  await pub.locator(':scope > summary').click();
+  await role.fill('*');
+  await expect(publish).toContainText('v2');
+  await publish.click();
+  await expect(pub.getByRole('link', { name: /打开阅读器|Open reader/ })).toBeVisible();
+  const entries = (await (await request.get(url)).json()).data;
+  expect(entries).toHaveLength(1);
+  expect(entries[0].revision).toBe(2);
+});
+
+test('WS19 check a strict division policy across two formulas and recover a valid release', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '42');
+  await enter(page, 'B1', '=A1/0');
+  await enter(page, 'C1', '=B1+1');
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const pid = page.url().split('/').pop()!,
+    api = '/api/report-definitions/' + pid;
+  const { dsl, version } = (await (await request.get(api)).json()).data;
+  dsl.policy.divisionByZero = 'error';
+  const changed = await request.put(api, { data: { revision: version, title: dsl.title, dsl } });
+  expect((await changed.json()).data.version).toBe(2);
+  await page.reload();
+  const q = page.getByTestId('report-quality');
+  await q.locator('summary').click();
+  await q.getByLabel(/诊断筛选|Filter diagnostics/).selectOption('formula');
+  const issue = q.getByTestId('quality-issue');
+  await expect(issue).toHaveCount(1);
+  await expect(issue).toContainText('B1');
+  await expect(issue).toContainText(/除数为零|zero divisor/);
+  await issue.getByRole('button', { name: /定位问题|Locate issue/ }).click();
+  await expect(slot(page, 'B1')).toBeFocused();
+  const release = await request.post('/api/report-publications/' + pid, {
+    data: { action: 'PUBLISH', revision: 2, expected: 0, role: '*' },
+  });
+  expect(release.status()).toBe(422);
+  await enter(page, 'B1', '=A1/2');
+  await expect(slot(page, 'C1')).toHaveText('22');
+  await expect(issue).toHaveCount(0);
+  await expect(q.getByTestId('quality-status')).toContainText(/检查通过|Checks passed/);
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  const pub = page.getByTestId('publication');
+  await pub.locator(':scope > summary').click();
+  await pub.getByLabel(/可读角色编码|Reader role code/).fill('*');
+  await pub.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
+  await expect(pub.getByRole('link', { name: /打开阅读器|Open reader/ })).toBeVisible();
 });
