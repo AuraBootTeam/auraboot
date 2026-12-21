@@ -85,3 +85,26 @@ JWT token 本身只表示“会话身份仍有效”，不表示“权限快照�
 - 前端类型检查：
   - `./node_modules/.bin/react-router typegen`
   - `./node_modules/.bin/tsc`
+
+## Read-only authorization snapshots
+
+For ordinary human reads, `DataScopeServiceImpl` uses `SnapshotTransactionMemo`
+only inside a synchronized read-only transaction at repeatable read or serializable
+isolation. It loads the subject's effective role owners once and reads scope rows
+for those role IDs in batches of up to 500. The subject key contains tenant,
+user and member IDs. Digital employees use the separate employee owner lookup
+keyed by their binding. Each resource and action still resolves its own scope.
+Record grants, shares, conditions and field projections are evaluated for each record.
+
+In fresh reads within the same snapshot, `PermissionSnapshotCache` loads ordinary
+read aliases together, retaining the newest live definition per tenant and normalized
+code, including absent results. These values expire with the transaction. Writable
+and read-committed transactions retain the original lookup behavior.
+
+Run `scripts/permission-read-benchmark.py` against the same idle local approval
+fixture and user before and after a change. Populate all four models and at least
+50 resolved receipts first. Supply the test JWT on stdin. The baseline option
+checks response hashes and MyBatis query ceilings (45 history, 22 list, 20 detail)
+for this fixture. It reports HTTP median and p95 separately. The query counter
+excludes direct JDBC, so check database statement statistics separately when
+changing the persistence path.

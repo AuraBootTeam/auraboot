@@ -55,8 +55,29 @@ class PermissionCatalogLookupPostgresIT {
                 assertThat(ids(connection, "findByTenantIdAndCode", 100L, "DOMAIN.READ")).containsExactly(1L);
                 assertThat(ids(connection, "findByTenantIdAndCode", 100L, "shadow.read")).containsExactly(5L);
                 assertThat(ids(connection, "findByTenantIdAndCode", 100L, "missing")).isEmpty();
+                assertThat(aliasIds(connection, 100L)).containsExactlyInAnyOrder(1L, 5L);
+                assertThat(aliasIds(connection, 200L)).containsExactlyInAnyOrder(2L, 10L);
             } finally {
                 connection.rollback();
+            }
+        }
+    }
+
+    private List<Long> aliasIds(Connection connection, long tenant) throws Exception {
+        String script = String.join("\n", PermissionMapper.class.getMethod("findLatestByCodes", Long.class, List.class)
+                .getAnnotation(Select.class).value());
+        var codes = List.of("DOMAIN.READ", "shadow.read", "missing");
+        var configuration = new org.apache.ibatis.session.Configuration();
+        var sql = new org.apache.ibatis.scripting.xmltags.XMLLanguageDriver()
+                .createSqlSource(configuration, script, java.util.Map.class)
+                .getBoundSql(java.util.Map.of("tenantId", tenant, "codes", codes));
+        try (var statement = connection.prepareStatement(sql.getSql())) {
+            statement.setLong(1, tenant);
+            for (int i = 0; i < codes.size(); i++) statement.setString(i + 2, codes.get(i));
+            try (var rows = statement.executeQuery()) {
+                List<Long> ids = new ArrayList<>();
+                while (rows.next()) ids.add(rows.getLong("id"));
+                return ids;
             }
         }
     }

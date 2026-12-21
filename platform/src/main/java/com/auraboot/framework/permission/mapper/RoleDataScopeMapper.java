@@ -34,6 +34,15 @@ public interface RoleDataScopeMapper extends BaseMapper<RoleDataScope> {
             @Param("resourceCode") String resourceCode,
             @Param("actionCode") String actionCode);
 
+    @org.apache.ibatis.annotations.ResultMap("mybatis-plus_RoleDataScope")
+    @Select("""
+        <script>
+        SELECT * FROM ab_role_data_scope WHERE tenant_id = #{tenantId} AND role_id IN
+        <foreach collection="roleIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </script>
+        """)
+    List<RoleDataScope> findByTenantAndRoles(@Param("tenantId") Long tenantId, @Param("roleIds") List<Long> roleIds);
+
     /**
      * Find all data scope entries for a specific role in a tenant.
      */
