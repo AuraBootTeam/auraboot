@@ -102,6 +102,19 @@ public interface PermissionMapper extends BaseMapper<Permission> {
     Permission findByTenantIdAndCode(@Param("tenantId") Long tenantId,
                                      @Param("code") String code);
 
+    /** Same tenant, deletion and newest-version rules as the single-code lookup. */
+    @Select("""
+        <script>
+        SELECT DISTINCT ON (LOWER(code)) * FROM ab_permission
+        WHERE tenant_id = #{tenantId} AND (deleted_flag = false OR deleted_flag IS NULL)
+          AND LOWER(code) IN
+          <foreach collection="codes" item="code" open="(" separator="," close=")">LOWER(#{code})</foreach>
+        ORDER BY LOWER(code), created_at DESC
+        </script>
+        """)
+    @ResultMap("mybatis-plus_Permission")
+    List<Permission> findLatestByCodes(@Param("tenantId") Long tenantId, @Param("codes") List<String> codes);
+
     /**
      * Find permissions by resource type
      *
