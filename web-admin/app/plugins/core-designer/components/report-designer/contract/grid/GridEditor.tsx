@@ -48,6 +48,7 @@ import { GridProperties, bindings } from './GridProperties';
 import { buttonClass, inputClass, useLabel } from './GridSetup';
 
 type Props = {
+  formulaHint?: string;
   stored?: { pid: string; revision: number };
   doc: CellGridReport;
   busy: boolean;
@@ -68,6 +69,7 @@ export function GridEditor({
   journal,
   focusRequest,
   code,
+  formulaHint,
 }: Props) {
   const t = useLabel();
   const [position, setPosition] = useState<number | undefined>(initialInput?.position);
@@ -698,6 +700,9 @@ export function GridEditor({
         <span className="font-serif text-base text-slate-500 italic">fx</span>
         <input
           ref={input}
+          aria-invalid={!!formulaHint}
+          aria-describedby={formulaHint ? 'live-formula-hint' : undefined}
+          data-formula-input
           aria-label={t('公式栏', 'Formula bar')}
           className={inputClass + ' flex-1 font-mono'}
           placeholder={t('输入值或以 = 开始公式', 'Enter a value or start a formula with =')}
@@ -747,6 +752,15 @@ export function GridEditor({
           <X size={16} />
         </button>
       </div>
+      {formulaHint && (
+        <p
+          id="live-formula-hint"
+          role="status"
+          className="rounded bg-amber-50 px-3 py-1 text-xs text-amber-900"
+        >
+          {formulaHint}
+        </p>
+      )}
       <fieldset disabled={editing}>
         <SheetTools
           idx={idx}

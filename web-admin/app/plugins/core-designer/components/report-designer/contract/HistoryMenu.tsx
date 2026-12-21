@@ -20,7 +20,7 @@ export function HistoryMenu({
     page: t('纸张设置', 'Page setup'),
     import: t('导入模板', 'Import template'),
     restore: t('恢复版本', 'Restore revision'),
-    repair: t('父格修复', 'Parent repair'),
+    repair: t('诊断修复', 'Issue repair'),
   };
   const { past, future } = log;
   return (

@@ -1,3 +1,5 @@
+import { QualityPanel, useQuality } from './QualityPanel';
+import { repair } from './quality';
 import { RevisionDesk } from './RevisionDesk';
 import type { Draft, PendingInput } from './draftBackup';
 import { Studio } from './Studio';
@@ -137,6 +139,12 @@ export function ContractPanel({
     buffer,
     manage,
   });
+  const quality = useQuality(
+    manage && !recover.entry ? doc : undefined,
+    code,
+    buffer,
+    recover.online,
+  );
   const [elapsed, duration] = useState(0);
 
   function edit(next: ReportDocument) {
@@ -418,6 +426,24 @@ export function ContractPanel({
             restore={loadDraft}
           />
         )}
+        {manage && !recover.entry && doc && (
+          <QualityPanel
+            quality={quality}
+            disabled={busy}
+            editing={editing}
+            locate={inspectTarget}
+            focusInput={() =>
+              root.current?.querySelector<HTMLInputElement>('[data-formula-input]')?.focus()
+            }
+            apply={(issues) => {
+              if (busy || editing) return;
+              const next = repair(doc, issues);
+              journal.replace(record(journal.log, doc, next, 'repair'));
+              edit(next);
+              remount((g) => g + 1);
+            }}
+          />
+        )}
         {manage && (
           <RevisionDesk
             doc={doc}
@@ -488,7 +514,17 @@ export function ContractPanel({
           </div>
         )}
         {!recover.entry && manage && saved && initial.pid && revision && doc && (
-          <PublicationPanel key={initial.pid + revision} pid={initial.pid} revision={revision} />
+          <PublicationPanel
+            blocked={!quality.ready || !!recover.newer || conflict || busy}
+            status={
+              recover.newer || conflict
+                ? text({ zh: '版本已变化，请先对比', en: 'Compare the newer revision first' })
+                : quality.status
+            }
+            key={initial.pid + revision}
+            pid={initial.pid}
+            revision={revision}
+          />
         )}
         {published && templates && manage && (
           <section data-testid="professional-templates" className="rounded-lg border bg-white p-4">
@@ -742,6 +778,7 @@ export function ContractPanel({
               key={generation}
               doc={doc as CellGridReport}
               busy={busy}
+              formulaHint={quality.items.find((x) => x.code === 'INPUT')?.message}
               onDraft={setBuffer}
               initialInput={buffer}
               journal={journal}

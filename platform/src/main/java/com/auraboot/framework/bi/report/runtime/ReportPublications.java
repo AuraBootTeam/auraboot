@@ -296,6 +296,7 @@ and
                             doc,
                             ref -> reports.findByCode(tenant, ref));
             require(bound.diagnostic() == null, 422, "INVALID_BINDING");
+            ReleaseQuality.check(doc);
             var fresh = security.sourceStamp(tenant, security.references(doc));
             require(
                     !rollback || (fresh.equals(stamp) && bound.digest().equals(digest)),
