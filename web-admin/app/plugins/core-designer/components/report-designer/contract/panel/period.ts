@@ -14,6 +14,14 @@ export function periodRange(day: string, unit: PeriodUnit, startMonth = 1, shift
   const date = new Date(day + 'T00:00:00Z');
   if (!Number.isFinite(date.getTime()) || iso(date) !== day || date.getUTCFullYear() < 1)
     throw Error('PERIOD');
+  if (unit === 'fiscal445') {
+    const { year, index } = retail(date, startMonth);
+    const start = boundary(year, startMonth, index + shift),
+      end = boundary(year, startMonth, index + shift + 1);
+    end.setUTCDate(end.getUTCDate() - 1);
+    if (start.getUTCFullYear() < 1 || end.getUTCFullYear() > 9999) throw Error('PERIOD');
+    return { start: iso(start), end: iso(end) };
+  }
   if (unit === 'day') {
     date.setUTCDate(date.getUTCDate() + shift);
     if (date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999) throw Error('PERIOD');
@@ -49,6 +57,10 @@ export function periodDefault(spec: ReportPeriod) {
 }
 export function periodName(spec: ReportPeriod, start: string) {
   if (!start || !spec.unit.startsWith('fiscal')) return '';
+  if (spec.unit === 'fiscal445') {
+    const { year, index } = retail(new Date(start + 'T00:00:00Z'), spec.firstMonth);
+    return 'FY' + year + ' P' + (index + 1);
+  }
   const month = Number(start.slice(5, 7)),
     index = (month - spec.firstMonth + 12) % 12;
   const year = Number(start.slice(0, 4)) - (month < spec.firstMonth ? 1 : 0);
@@ -107,4 +119,21 @@ function evaluateDate(expression: string, anchor: string, firstMonth: number) {
   skip();
   check(pos === expression.length);
   return result;
+}
+
+// Monday on or before the fiscal month start. P12 absorbs the 53rd week.
+function boundary(year: number, month: number, index: number) {
+  const d = new Date(0),
+    i = ((index % 12) + 12) % 12;
+  d.setUTCFullYear(year + Math.floor(index / 12), month - 1, 1);
+  d.setUTCDate(1 - ((d.getUTCDay() + 6) % 7) + 7 * (13 * Math.floor(i / 3) + 4 * (i % 3)));
+  return d;
+}
+function retail(d: Date, month: number) {
+  let year = d.getUTCFullYear(),
+    index = 0;
+  if (d < boundary(year, month, 0)) year--;
+  else if (d >= boundary(year + 1, month, 0)) year++;
+  while (index < 11 && d >= boundary(year, month, index + 1)) index++;
+  return { year, index };
 }

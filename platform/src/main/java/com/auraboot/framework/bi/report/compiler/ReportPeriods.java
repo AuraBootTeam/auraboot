@@ -16,7 +16,16 @@ public final class ReportPeriods {
     public static JsonNode interval(JsonNode spec, LocalDate day, int shift) {
         String unit = spec.path("unit").asText();
         LocalDate start, end;
-        if (unit.equals("day")) start = end = day.plusDays(shift);
+        if (unit.equals("fiscal445")) {
+            int month = spec.path("firstMonth").asInt();
+            int year = day.getYear();
+            if (day.isBefore(firstWeek(year, month))) year--;
+            else if (!day.isBefore(firstWeek(year + 1, month))) year++;
+            int i = 0;
+            while (i < 11 && !day.isBefore(boundary(year, month, i + 1))) i++;
+            start = boundary(year, month, i + shift);
+            end = boundary(year, month, i + shift + 1).minusDays(1);
+        } else if (unit.equals("day")) start = end = day.plusDays(shift);
         else {
             int months =
                     switch (unit) {
@@ -34,6 +43,17 @@ public final class ReportPeriods {
                 .objectNode()
                 .put("start", start.toString())
                 .put("end", end.toString());
+    }
+
+    private static LocalDate firstWeek(int year, int month) {
+        return LocalDate.of(year, month, 1)
+                .with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+    }
+
+    private static LocalDate boundary(int year, int month, int index) {
+        int i = Math.floorMod(index, 12);
+        return firstWeek(year + Math.floorDiv(index, 12), month)
+                .plusWeeks(13L * (i / 3) + 4L * (i % 3));
     }
 
     public static JsonNode preset(JsonNode def) {
@@ -56,7 +76,9 @@ public final class ReportPeriods {
     static void validate(JsonNode def) {
         var p = def.path("period");
         require(
-                !def.path("readOnly").asBoolean() || !preset(def).isMissingNode(),
+                !def.path("readOnly").asBoolean()
+                        || def.has("defaultFormula")
+                        || !preset(def).isMissingNode(),
                 "PARAMETER_DEFAULT",
                 "/parameters");
         if (!p.isMissingNode()) {

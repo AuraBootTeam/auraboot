@@ -2269,38 +2269,46 @@ test('GC04 merged chart follows row and column sizing, zoom, undo and a page bre
   ).toBeVisible();
 });
 
-test('PP01 author a fiscal quarter with a locked default and calculate it', async ({
-  page,
-  request,
-}) => {
-  const code = await seedModel(request);
-  await modelGrid(page, code);
-  await enter(page, 'A1', '财季核对');
-  const setup = page.getByTestId('panel-designer');
-  await setup.locator('summary').first().click();
-  await setup.getByLabel(/启用统一面板|Enable panel/).check();
-  await setup.getByLabel(/参数类型|Input type/).selectOption('dateRange');
-  await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
-  await setup.getByLabel(/控件标题|Control label/).fill('审计期');
-  await setup.getByLabel(/期间粒度|Period unit/).selectOption('fiscalQuarter');
-  await setup.getByLabel(/财年起始月|Fiscal start month/).selectOption('11');
-  await setup.getByLabel(/默认基准日|Default reference date/).fill('2024-01-02');
-  await setup.getByLabel(/固定只读|Read only/).check();
-  await setup.getByLabel(/^必填$|^Required$/).check();
-  await setup.locator('summary').first().click();
-  await action(page, /重新编译|Recompile/).click();
-  await expect(page.getByTestId('report-plan')).toBeVisible();
-  await action(page, /保存报表|Save report/).click();
-  await page.waitForURL(/report-designer\/[^/]+$/);
-  await page.reload();
-  const panel = page.getByTestId('global-panel').first();
-  await expect(panel.getByTestId('selected-period')).toContainText(
-    'FY2023 Q1 2023-11-01 – 2024-01-31',
-    { timeout: 20000 },
+for (const retail of [false, true])
+  test(
+    retail
+      ? 'PP13 author a retail period including week 53 and calculate it'
+      : 'PP01 author a fiscal quarter with a locked default and calculate it',
+    async ({ page, request }) => {
+      const code = await seedModel(request);
+      await modelGrid(page, code);
+      await enter(page, 'A1', '财季核对');
+      const setup = page.getByTestId('panel-designer');
+      await setup.locator('summary').first().click();
+      await setup.getByLabel(/启用统一面板|Enable panel/).check();
+      await setup.getByLabel(/参数类型|Input type/).selectOption('dateRange');
+      await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+      await setup.getByLabel(/控件标题|Control label/).fill('审计期');
+      await setup
+        .getByLabel(/期间粒度|Period unit/)
+        .selectOption(retail ? 'fiscal445' : 'fiscalQuarter');
+      await setup.getByLabel(/财年起始月|Fiscal start month/).selectOption(retail ? '1' : '11');
+      await setup
+        .getByLabel(/默认基准日|Default reference date/)
+        .fill(retail ? '2023-12-31' : '2024-01-02');
+      await setup.getByLabel(/固定只读|Read only/).check();
+      await setup.getByLabel(/^必填$|^Required$/).check();
+      await setup.locator('summary').first().click();
+      await action(page, /重新编译|Recompile/).click();
+      await expect(page.getByTestId('report-plan')).toBeVisible();
+      await action(page, /保存报表|Save report/).click();
+      await page.waitForURL(/report-designer\/[^/]+$/);
+      await page.reload();
+      const panel = page.getByTestId('global-panel').first();
+      await expect(panel.getByTestId('selected-period')).toContainText(
+        retail ? 'FY2023 P12 2023-11-20 – 2023-12-31' : 'FY2023 Q1 2023-11-01 – 2024-01-31',
+        { timeout: 20000 },
+      );
+      await expect(panel.getByLabel(/审计期期间日期|审计期 period date/)).toBeDisabled();
+      if (retail) await panel.screenshot({ path: test.info().outputPath('PP13.png') });
+      await calculateBook(page, /全量重算|Full calculation/);
+    },
   );
-  await expect(panel.getByLabel(/审计期期间日期|审计期 period date/)).toBeDisabled();
-  await calculateBook(page, /全量重算|Full calculation/);
-});
 
 test('PP06 derive a leap fiscal year from a nested formula and lock it after reload', async ({
   page,
@@ -4142,4 +4150,80 @@ test('WS11 repair nested condition and action operands in order', async ({ page,
   }
   await action(page, /重新编译|Recompile/).click();
   await expect(page.getByTestId('report-plan')).toBeVisible();
+});
+
+test('PP12 calculate conditional tax, trace dependencies and reject an over-budget total', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '税额试算');
+  const setup = page.getByTestId('panel-designer');
+  await setup.locator('summary').first().click();
+  await setup.getByLabel(/启用统一面板|Enable panel/).check();
+  for (const label of ['计税金额', '税额上限', '应付税额']) {
+    await setup.getByLabel(/参数类型|Input type/).selectOption('number');
+    await setup.getByRole('button', { name: /添加参数|Add input/ }).click();
+    await setup.getByLabel(/控件标题|Control label/).fill(label);
+  }
+  const formula = setup.getByLabel('默认值公式', { exact: true });
+  await setup.getByRole('button', { name: '插入 计税金额' }).click();
+  const ref = await formula.inputValue();
+  expect(ref).toContain('计税金额');
+  await formula.fill('ROUND(MUL(' + ref + ',0.13),2)');
+  const pick = async (name: string, label: string) =>
+    setup.getByLabel(name, { exact: true }).selectOption({ label });
+  await pick('校验通过条件', '应付税额');
+  await pick('校验通过条件运算符', '小于等于');
+  await pick('校验通过条件比较来源', '税额上限');
+  await setup.getByLabel('校验提示', { exact: true }).fill('税额超出本期上限');
+  await pick('禁用条件', '计税金额');
+  await setup.getByRole('button', { name: '禁用条件添加条件' }).click();
+  await setup.getByRole('button', { name: '添加条件组', exact: true }).click();
+  const nested = setup.getByRole('group', { name: '禁用条件 3', exact: true });
+  await nested.getByRole('button', { name: '添加条件组', exact: true }).click();
+  await pick('禁用条件 3 2匹配方式', '均不满足');
+  await setup.screenshot({ path: test.info().outputPath('PP12-rules.png') });
+  await setup.locator('summary').first().click();
+  await action(page, /重新编译|Recompile/).click();
+  await expect(page.getByTestId('report-plan')).toBeVisible();
+  await action(page, /保存报表|Save report/).click();
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  await page.reload();
+  const panel = page.getByTestId('global-panel').first();
+  const field = (label: string) => panel.getByLabel(label, { exact: true });
+  await field('税额上限').fill('12');
+  await field('计税金额').fill('100.5');
+  await expect(field('应付税额')).toHaveValue('13.07');
+  await expect(field('应付税额')).toBeDisabled();
+  await expect(panel.getByText('税额超出本期上限')).toBeVisible();
+  const calculate = action(page, /全量重算|Full calculation/);
+  await expect(calculate).toBeDisabled();
+  const debug = panel.getByTestId('parameter-debug');
+  await debug.locator('summary').click();
+  await expect(debug).toContainText('重算');
+  await expect(debug).toContainText('校验失败');
+  await debug.screenshot({ path: test.info().outputPath('PP12-debug.png') });
+  await field('税额上限').fill('14');
+  await expect(calculate).toBeEnabled();
+  await expect(debug).not.toContainText('重算');
+  const sent = page.waitForRequest(
+    (r) => r.url().endsWith('/report-definitions/calculate') && r.method() === 'POST',
+  );
+  await calculateBook(page, /全量重算|Full calculation/);
+  const req = await sent,
+    data = req.postDataJSON();
+  const key = (value: string) =>
+    Object.keys(data.parameters).find((k) => data.parameters[k] === value)!;
+  const cap = key('14'),
+    tax = key('13.07');
+  expect(cap && tax).toBeTruthy();
+  data.parameters[cap] = '12';
+  expect(JSON.stringify(await (await page.request.post(req.url(), { data })).json())).toContain(
+    'PARAMETER_VALIDATION',
+  );
+  data.parameters[tax] = '0';
+  expect(JSON.stringify(await (await page.request.post(req.url(), { data })).json())).toContain(
+    'PARAMETER_READ_ONLY',
+  );
 });

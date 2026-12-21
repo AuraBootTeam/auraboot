@@ -472,3 +472,95 @@ describe('compound property conditions', () => {
     expect(initialize(panel, params).error).toBe('CYCLE');
   });
 });
+
+describe('advanced parameter transactions', () => {
+  const n = { ...common, kind: 'number' } as const;
+  const params: Parameter[] = [
+    {
+      ...n,
+      id: 'total',
+      defaultFormula: 'ADD($tax,$net)',
+      validWhen: { source: 'total', op: 'le', compareTo: 'cap' },
+    },
+    { ...n, id: 'tax', defaultFormula: 'ROUND(MUL($net,0.13),2)' },
+    { ...n, id: 'net', defaultFormula: 'COALESCE($input,0)' },
+    { ...n, id: 'input' },
+    { ...n, id: 'cap', default: '100' },
+    { ...n, id: 'independent', defaultFormula: 'ADD($cap,1)' },
+  ];
+  const panel = config();
+  it('evaluates a diamond once, ignores unrelated branches and validates the final values', async () => {
+    const { invalidRule } = await import('./bindings');
+    const current = dispatch(panel, params, initialize(panel, params), {
+      event: 'change',
+      source: 'input',
+      value: '100.5',
+    });
+    expect(current.recalculated).toEqual(['net', 'tax', 'total']);
+    expect(current.values.total).toBe('113.57');
+    expect(invalidRule(params[0], current.values)).toBe(true);
+    const next = dispatch(panel, params, current, { event: 'change', source: 'cap', value: '125' });
+    expect(next.recalculated).toEqual(['independent']);
+    expect(invalidRule(params[0], next.values)).toBe(false);
+  });
+  it('checks all formula references, short circuits and rolls back arithmetic failures', () => {
+    const inputs: Parameter[] = [
+      { ...n, id: 'base', default: '2' },
+      { ...n, id: 'rate', defaultFormula: 'IFGT($base,0,DIV(1,$base),DIV(1,0))' },
+    ];
+    const old = initialize(panel, inputs);
+    expect(old.values.rate).toBe('0.5');
+    const next = dispatch(panel, inputs, old, { event: 'change', source: 'base', value: '0' });
+    expect(next.error).toBe('PARAMETER_FORMULA');
+    expect(next.values).toEqual(old.values);
+    expect(initialize(panel, [{ ...n, id: 'x', defaultFormula: 'IFGT(2,1,0,$x)' }]).error).toBe(
+      'CYCLE',
+    );
+    expect(initialize(panel, [{ ...n, id: 'x', defaultFormula: 'ADD(1,2) trailing' }]).error).toBe(
+      'PARAMETER_FORMULA',
+    );
+  });
+  it('applies nested negation and clears manual overrides', () => {
+    const inputs: Parameter[] = [
+      { ...n, id: 'x', default: '2' },
+      {
+        ...n,
+        id: 'y',
+        defaultFormula: 'ADD($x,2)',
+        clearWhen: {
+          match: 'none',
+          terms: [
+            {
+              match: 'any',
+              terms: [{ match: 'all', terms: [{ source: 'x', op: 'gt', value: '0' }] }],
+            },
+          ],
+        },
+      },
+    ];
+    const old = initialize(panel, inputs);
+    const edited = dispatch(panel, inputs, old, { event: 'change', source: 'y', value: '9' });
+    const next = dispatch(panel, inputs, edited, { event: 'change', source: 'x', value: '0' });
+    expect(next.values.y).toBe('');
+    expect(next.overrides?.y).toBeUndefined();
+    expect(dispatch(panel, inputs, next, { event: 'change', source: 'y', value: '33' }).error).toBe(
+      'READ_ONLY',
+    );
+    expect(
+      dispatch(panel, inputs, next, { event: 'change', source: 'x', value: '5' }).values.y,
+    ).toBe('7');
+  });
+  it('absorbs the extra retail week into P12 and crosses fiscal years', async () => {
+    const { periodRange, periodName } = await import('./period');
+    const spec = { unit: 'fiscal445', firstMonth: 1 } as const;
+    expect(periodRange('2023-12-31', spec.unit)).toEqual({
+      start: '2023-11-20',
+      end: '2023-12-31',
+    });
+    expect(periodRange('2024-01-05', spec.unit, 1, -1)).toEqual({
+      start: '2023-11-20',
+      end: '2023-12-31',
+    });
+    expect(periodName(spec, '2023-11-20')).toBe('FY2023 P12');
+  });
+});

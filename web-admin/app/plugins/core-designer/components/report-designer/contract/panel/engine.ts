@@ -1,11 +1,12 @@
 import { periodRange } from './period';
-import { initial, locked, ordered, matchesInput, inputSources } from './bindings';
+import { initial, locked, ordered, matchesInput, dependencies } from './bindings';
 import Decimal from 'decimal.js';
 import type { PanelValue, ParameterPanel, Parameter, PanelCondition, PanelRule } from '../report';
 export type Value = string[] | string | { start: string; end: string };
 export type Values = Record<string, Value>;
 type Region = { group: string; keys: string[] };
 export type State = {
+  recalculated?: string[];
   region?: Region;
   external?: number;
   values: Values;
@@ -134,38 +135,55 @@ export function dispatch(
   const queue: Signal[] = [];
   let budget = 256,
     refresh = false;
+  let order: Parameter[] = [];
+  next.recalculated = [];
   function write(key: string, value: Value, derived = false) {
-    const p = input.get(key);
-    if (!p || !valid(p, value)) throw Error('TYPE');
-    if (same(next.values[key], value)) return;
-    if (!derived && locked(p, next.values)) throw Error('READ_ONLY');
-    if (!derived && p.defaultFrom) next.overrides![key] = true;
-    if (p.kind === 'dateRange' && p.period && value !== '') {
-      if (typeof value !== 'object' || Array.isArray(value) || !value.start) throw Error('PERIOD');
-      const interval = periodRange(value.start, p.period.unit, p.period.firstMonth);
-      if (interval.start !== value.start || interval.end !== value.end) throw Error('PERIOD');
+    const changed = new Set<string>();
+    const before = { ...next.values };
+    function assign(key: string, value: Value, derived = false) {
+      const p = input.get(key);
+      if (!p || !valid(p, value)) throw Error('TYPE');
+      if (same(next.values[key], value)) return;
+      if (!derived && locked(p, next.values)) throw Error('READ_ONLY');
+      if (!derived && (p.defaultFrom || p.clearWhen || (p.kind === 'number' && p.defaultFormula)))
+        next.overrides![key] = true;
+      if (p.kind === 'dateRange' && p.period && value !== '') {
+        if (typeof value !== 'object' || Array.isArray(value) || !value.start)
+          throw Error('PERIOD');
+        const interval = periodRange(value.start, p.period.unit, p.period.firstMonth);
+        if (interval.start !== value.start || interval.end !== value.end) throw Error('PERIOD');
+      }
+      next.values[key] = value;
+      changed.add(key);
+      for (const c of panel.controls)
+        if (
+          c.lookup?.dependsOn === key &&
+          next.values[c.parameter] !== undefined &&
+          next.values[c.parameter] !== ''
+        )
+          assign(c.parameter, '');
+      queue.push({ event: 'change', source: key, value });
     }
-    next.values[key] = value;
-    for (const c of panel.controls)
-      if (
-        c.lookup?.dependsOn === key &&
-        next.values[c.parameter] !== undefined &&
-        next.values[c.parameter] !== ''
-      )
-        write(c.parameter, '');
-    queue.push({ event: 'change', source: key, value });
-    for (const child of input.values()) {
-      if (child.defaultFrom !== key && !inputSources(child.readOnlyWhen).includes(key)) continue;
+    assign(key, value, derived);
+    for (const child of order) {
+      if (!dependencies(child).some((id) => changed.has(id))) continue;
+      next.recalculated!.push(child.id);
       const fixed = locked(child, next.values);
       if (fixed) delete next.overrides![child.id];
-      if (fixed || (child.defaultFrom === key && !next.overrides![child.id])) {
+      if (
+        fixed ||
+        (!next.overrides![child.id] &&
+          (child.defaultFrom ||
+            matchesInput(child.clearWhen, before) ||
+            (child.kind === 'number' && child.defaultFormula)))
+      ) {
         const v = initial(child, next.values) ?? '';
-        if (next.values[child.id] !== undefined || v !== '') write(child.id, v, true);
+        if (next.values[child.id] !== undefined || v !== '') assign(child.id, v, true);
       }
     }
   }
   try {
-    ordered(params);
+    order = ordered(params);
     if (signal.event === 'change') write(signal.source!, signal.value ?? '');
     else {
       queue.push(signal);
@@ -245,7 +263,10 @@ export function initialize(panel: ParameterPanel, params: Parameter[]): State {
   try {
     for (const p of ordered(params)) {
       const v = initial(p, values);
-      if (v !== undefined) values[p.id] = v;
+      if (v !== undefined) {
+        if (!valid(p, v)) throw Error('TYPE');
+        values[p.id] = v;
+      }
     }
   } catch (e) {
     return {

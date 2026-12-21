@@ -23,11 +23,15 @@ export function InputConditions({ label, sources, rule, change }: Props) {
   };
   function test(name: string, current: InputTest | undefined, save: (v?: InputTest) => void) {
     const source = sources.find((x) => x.id === current?.source);
+    const peers = sources.filter(
+      (x) => x.kind === source?.kind && x.id !== source?.id && !(x.kind === 'text' && x.multiple),
+    );
     const ops: InputTest['op'][] = ['present', 'empty'];
     if (source?.kind === 'text' && source.multiple) ops.push('contains');
     else if (source && source.kind !== 'dateRange') {
       ops.push('eq', 'ne');
-      if (source.kind === 'number') ops.push('gt', 'ge', 'lt', 'le');
+      if (source.kind === 'number' || (source.kind === 'date' && peers.length))
+        ops.push('gt', 'ge', 'lt', 'le');
     }
     return (
       <div className="flex flex-wrap items-end gap-1">
@@ -60,7 +64,11 @@ export function InputConditions({ label, sources, rule, change }: Props) {
                 save({
                   source: current.source,
                   op,
-                  ...(op === 'present' || op === 'empty' ? {} : { value: current.value ?? '' }),
+                  ...(op === 'present' || op === 'empty'
+                    ? {}
+                    : source?.kind === 'date' && !['eq', 'ne'].includes(op)
+                      ? { compareTo: peers[0]?.id }
+                      : { value: current.value ?? '' }),
                 });
               }}
             >
@@ -71,14 +79,41 @@ export function InputConditions({ label, sources, rule, change }: Props) {
               ))}
             </select>
             {current.op !== 'present' && current.op !== 'empty' && (
-              <input
-                className={input + ' w-32'}
-                aria-label={name + t('比较值', ' value')}
-                placeholder={t('比较值', 'Value')}
-                value={current.value ?? ''}
-                maxLength={2000}
-                onChange={(e) => save({ ...current, value: e.target.value })}
-              />
+              <>
+                {current.op !== 'contains' && peers.length > 0 && (
+                  <select
+                    aria-label={name + t('比较来源', ' comparison source')}
+                    className={input}
+                    value={current.compareTo ?? ''}
+                    onChange={(e) =>
+                      save({
+                        source: current.source,
+                        op: current.op,
+                        ...(e.target.value ? { compareTo: e.target.value } : { value: '' }),
+                      })
+                    }
+                  >
+                    {(source?.kind !== 'date' || ['eq', 'ne'].includes(current.op)) && (
+                      <option value="">{t('固定值', 'Constant')}</option>
+                    )}
+                    {peers.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {!current.compareTo && (
+                  <input
+                    className={input + ' w-32'}
+                    aria-label={name + t('比较值', ' value')}
+                    placeholder={t('比较值', 'Value')}
+                    value={current.value ?? ''}
+                    maxLength={2000}
+                    onChange={(e) => save({ ...current, value: e.target.value })}
+                  />
+                )}
+              </>
             )}
           </>
         )}
@@ -87,10 +122,10 @@ export function InputConditions({ label, sources, rule, change }: Props) {
   }
   function group(
     name: string,
-    match: 'all' | 'any',
+    match: InputGroup['match'],
     terms: (InputTest | InputGroup)[],
-    nested: boolean,
-    save: (mode: 'all' | 'any', rows: (InputTest | InputGroup)[]) => void,
+    depth: number,
+    save: (mode: InputGroup['match'], rows: (InputTest | InputGroup)[]) => void,
   ) {
     return (
       <fieldset className="min-w-0 space-y-2 rounded-md border border-slate-300 bg-white p-2">
@@ -100,10 +135,11 @@ export function InputConditions({ label, sources, rule, change }: Props) {
             className={input}
             aria-label={name + t('匹配方式', ' match')}
             value={match}
-            onChange={(e) => save(e.target.value as 'all' | 'any', terms)}
+            onChange={(e) => save(e.target.value as InputGroup['match'], terms)}
           >
             <option value="all">{t('全部满足', 'Match all')}</option>
             <option value="any">{t('任一满足', 'Match any')}</option>
+            <option value="none">{t('均不满足', 'Match none')}</option>
           </select>
           <button
             type="button"
@@ -113,7 +149,7 @@ export function InputConditions({ label, sources, rule, change }: Props) {
           >
             {t('添加条件', 'Add condition')}
           </button>
-          {!nested && (
+          {depth < 6 && (
             <button
               type="button"
               className={button}
@@ -124,7 +160,7 @@ export function InputConditions({ label, sources, rule, change }: Props) {
             </button>
           )}
           <button type="button" className={button} onClick={() => save(match, [])}>
-            {nested ? t('删除组', 'Remove group') : t('清空条件', 'Clear conditions')}
+            {depth > 1 ? t('删除组', 'Remove group') : t('清空条件', 'Clear conditions')}
           </button>
         </div>
         {terms.map((term, i) => {
@@ -137,12 +173,8 @@ export function InputConditions({ label, sources, rule, change }: Props) {
           return (
             <div key={key}>
               {'terms' in term
-                ? group(key, term.match, term.terms, true, (mode, rows) =>
-                    update(
-                      rows.length
-                        ? { match: mode, terms: rows.filter((r): r is InputTest => 'source' in r) }
-                        : undefined,
-                    ),
+                ? group(key, term.match, term.terms, depth + 1, (mode, rows) =>
+                    update(rows.length ? { match: mode, terms: rows } : undefined),
                   )
                 : test(key, term, update)}
             </div>
@@ -152,7 +184,7 @@ export function InputConditions({ label, sources, rule, change }: Props) {
     );
   }
   if (rule && 'terms' in rule)
-    return group(label, rule.match, rule.terms, false, (match, terms) =>
+    return group(label, rule.match, rule.terms, 1, (match, terms) =>
       change(terms.length ? { match, terms } : undefined),
     );
   return (
