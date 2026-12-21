@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { approvalAccess,useApprovalAccess } from '~/shared/services/approvalAccess';
+import { approvalAccess, useApprovalAccess } from '~/shared/services/approvalAccess';
 import type { CellGridReport, EntryColumn, EntryTable } from '../report';
 import { write, type Edit } from './commands';
 import { type Point, type Coordinates, address } from './coordinates';
@@ -20,7 +20,7 @@ export function EntryDesigner({
 }) {
   const t = useLabel(),
     form = doc.fill;
-  const access=useApprovalAccess();
+  const access = useApprovalAccess();
   type Process = { processKey: string; processName: string };
   const [processes, list] = useState<Process[]>([]),
     [notice, notify] = useState(''),
@@ -29,7 +29,7 @@ export function EntryDesigner({
     load(true);
     notify('');
     try {
-      const {items: rows}=await approvalAccess.catalog();
+      const { items: rows } = await approvalAccess.catalog();
       list(rows);
       if (!rows.length) notify(t('暂无已部署的流程', 'No deployed workflows'));
     } catch {
@@ -84,7 +84,7 @@ export function EntryDesigner({
             'Select a cell and bind a writable field. Entries use the published model.',
           )}
         </p>
-        {sources.map((ds) => (
+        {sources.map((ds, index) => (
           <button
             key={ds.id}
             type="button"
@@ -106,8 +106,8 @@ export function EntryDesigner({
               })
             }
           >
-            {t('添加填报区', 'Add entry area')} ·{' '}
-            {ds.source.kind === 'model' && ds.source.modelCode}
+            {t('添加填报区', 'Add entry area')}
+            {sources.length > 1 && ' · ' + t('数据集 ', 'Dataset ') + (index + 1)}
           </button>
         ))}
         {form && (
@@ -115,6 +115,7 @@ export function EntryDesigner({
             <input
               type="checkbox"
               checked={form.review}
+              disabled={!!form.workflowKey && !access?.catalog}
               onChange={(e) =>
                 run((d) => {
                   d.fill!.review = e.target.checked;
@@ -126,11 +127,19 @@ export function EntryDesigner({
           </label>
         )}
         {form?.review && (
-          <div className="flex flex-wrap items-center gap-2">
-            <label>
+          <div
+            className={
+              'flex flex-wrap items-center gap-3 rounded-lg border p-3 ' +
+              (form.workflowKey && !access?.available
+                ? 'border-amber-200 bg-amber-50'
+                : 'border-blue-100 bg-blue-50')
+            }
+          >
+            <label className="flex items-center gap-2 font-medium">
               {t('审批流程', 'Approval workflow')}
               <select
                 className={input}
+                disabled={!access?.catalog}
                 value={form.workflowKey ?? ''}
                 onChange={(e) =>
                   run((d) => {
@@ -142,7 +151,9 @@ export function EntryDesigner({
                 <option value="">{t('报表内复核', 'Report review')}</option>
                 {form.workflowKey && !processes.some((x) => x.processKey === form.workflowKey) && (
                   <option value={form.workflowKey}>
-                    {t('已绑定流程，加载后查看', 'Bound workflow · load to inspect')}
+                    {access?.catalog
+                      ? t('已绑定流程，加载后查看', 'Bound workflow · load to inspect')
+                      : t('保留原审批流程', 'Original workflow')}
                   </option>
                 )}
                 {processes.map((x) => (
@@ -152,12 +163,30 @@ export function EntryDesigner({
                 ))}
               </select>
             </label>
-            {access?.catalog ? <button type="button" className={btn} disabled={loading} onClick={discover}>
-              {t('加载已部署流程', 'Load deployed workflows')}
-            </button> : access && <span role="status" className="text-sm text-slate-600">{!access.available ? (form.workflowKey ? t('审批服务不可用，已保留原流程绑定。','Approval service unavailable. Binding retained.') : t('未启用审批服务，可使用报表内复核。','Approval service unavailable. Local review is available.')) : t('没有查看流程的权限','Workflow access required')}</span>}
+            {access?.catalog ? (
+              <button type="button" className={btn} disabled={loading} onClick={discover}>
+                {t('加载已部署流程', 'Load deployed workflows')}
+              </button>
+            ) : (
+              access && (
+                <span role="status" className="text-sm text-slate-600">
+                  {!access.available
+                    ? form.workflowKey
+                      ? t(
+                          '审批服务不可用，已保留原流程绑定。恢复后可继续提交。',
+                          'Approval service unavailable. Binding retained.',
+                        )
+                      : t(
+                          '未启用审批服务，可使用报表内复核。',
+                          'Approval service unavailable. Local review is available.',
+                        )
+                    : t('没有查看流程的权限', 'Workflow access required')}
+                </span>
+              )
+            )}
             {notice && <span role="status">{notice}</span>}
-            {form.workflowKey && (
-              <p>
+            {form.workflowKey && access?.available && (
+              <p className="text-sm text-blue-900">
                 {t(
                   '请在填报页处理审批任务。通过后由填报人确认入账。',
                   'Review tasks here in Data entry. The submitter posts approved entries.',

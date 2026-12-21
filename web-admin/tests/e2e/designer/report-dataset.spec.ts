@@ -5123,6 +5123,63 @@ async function publishEntry(request: APIRequestContext, review = false) {
   });
   return { code, cmd: { pid, generation: 1, revision: 1, period: '2026-10' } };
 }
+if (process.env.REPORT_CORE_ONLY_TEST === '1') {
+  test('FE06 Core retains a missing workflow binding and blocks submission', async ({
+    page,
+    request,
+  }) => {
+    const access = await request.get('/api/approval-access');
+    expect((await access.json()).data.available).toBe(false);
+    const code = id();
+    const doc = orderEntry(code, true);
+    doc.title = '项目预算填报';
+    doc.fill.workflowKey = 'assigned_review';
+    const { pid } = await save(request, code, doc);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    const invoke = (action: string, expected: number) => ({
+      pid,
+      generation: 1,
+      revision: 1,
+      period: '2026-10',
+      action,
+      expected,
+      requestId: randomUUID(),
+      ...(action === 'OPEN'
+        ? {}
+        : {
+            rows: {
+              main: [
+                { key: 'east', values: { e2et_order_remark: '项目一部', e2et_order_amount: 8200 } },
+              ],
+            },
+          }),
+    });
+    const saved = await post(request, entryApi, invoke('SAVE', 0));
+    expect(saved.current.revision).toBe(1);
+    const denied = await request.post(entryApi, { data: invoke('SUBMIT', 1) });
+    expect(denied.status()).toBe(403);
+    expect(await denied.text()).toContain('ENTRY_WORKFLOW_DENIED');
+    const reopened = await post(request, entryApi, invoke('OPEN', 0));
+    expect(reopened.current.state).toBe('DRAFT');
+    expect(reopened.current.revision).toBe(1);
+    expect(reopened.workflowInstance).toBeFalsy();
+    await page.goto('/report-designer/' + pid);
+    const form = page.getByTestId('entry-designer');
+    await form.locator('summary').click({ timeout: 25000 });
+    await expect(form).toContainText(/已保留原流程绑定|Binding retained/);
+    await expect(form.getByLabel(/审批流程|Approval workflow/)).toHaveValue('assigned_review');
+    await expect(
+      form.getByRole('button', { name: /加载已部署流程|Load deployed workflows/ }),
+    ).toHaveCount(0);
+    await form.screenshot({ path: test.info().outputPath('binding-retained.png') });
+  });
+}
+
 test('FE01 submit approved model fields once, reject stale drafts and correct only owned records', async ({
   request,
 }) => {
@@ -8135,7 +8192,7 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
     try {
       const code = id(),
         processKey = code + '_review',
-        processName = 'Budget ' + code,
+        processName = '项目预算审批 · ' + code.slice(-4),
         root = '/api/bpm/process-definitions';
       const bpmnContent =
         '<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:smart="http://smartengine.org/schema/process" targetNamespace="http://auraboot.com/bpm" id="def_' +
@@ -8154,6 +8211,7 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
       await form.locator('summary').click({ timeout: 25000 });
       await form.getByRole('button', { name: /加载已部署流程|Load deployed workflows/ }).click();
       await form.getByLabel(/审批流程|Approval workflow/).selectOption({ label: processName });
+      await form.screenshot({ path: test.info().outputPath('workflow-bound.png') });
       await command(page, /重新编译|Recompile/).click();
       await expect(page.getByTestId('report-plan')).toBeVisible();
       await command(page, /保存报表|Save report/).click();
@@ -8406,6 +8464,14 @@ if (process.env.REPORT_BLUEPRINT_TEST === '1') {
     await expect(app.getByRole('status')).toContainText(/复核完成|Review completed/);
     const other = await actor(page, browser, [], 'all', false);
     try {
+      const denied = await other.page.request.post('/api/approval-access/templates/create', {
+        data: {
+          processKey: code + '_review',
+          processName: 'Forbidden',
+          template: 'starter-review',
+        },
+      });
+      expect(denied.status()).toBe(403);
       expect(
         (await other.page.request.post('/api/bpm/process-definitions', { data: {} })).ok(),
       ).toBeFalsy();

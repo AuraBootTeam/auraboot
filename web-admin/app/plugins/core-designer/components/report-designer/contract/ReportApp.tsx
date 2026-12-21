@@ -78,7 +78,7 @@ export function ReportApp() {
       const row = await post<{ pid: string }>(models, plan.model);
       await checkpoint({ ...app, model: row.pid });
     } else if (!app.process) {
-      const row = await template<{pid:string}>('create',plan.process);
+      const row = await template<{ pid: string }>('create', plan.process);
       await checkpoint({ ...app, process: row.pid });
     } else if (!app.published) {
       if (
@@ -95,7 +95,10 @@ export function ReportApp() {
     } else if (!app.deployed) {
       if (!window.confirm(t('确认部署发起人自审流程？', 'Deploy this self-review process?')))
         return;
-      const row = await template('deploy',{pid:app.process,processKey:plan.process.processKey});
+      const row = await template('deploy', {
+        pid: app.process,
+        processKey: plan.process.processKey,
+      });
       if (row.status !== 'deployed') throw Error();
       await checkpoint({ ...app, deployed: true });
     } else if (!app.report) {
@@ -108,13 +111,22 @@ export function ReportApp() {
       if (!saved.pid) throw Error();
       await checkpoint({ ...app, report: saved.pid });
     } else {
-      const binding = {pid:app.process,processKey:plan.process.processKey,reportPid:app.report,modelCode:app.code};
+      const binding = {
+        pid: app.process,
+        processKey: plan.process.processKey,
+        reportPid: app.report,
+        modelCode: app.code,
+      };
       if (!app.instance) {
-        const instance = await template<{instanceId:string}>('start',binding);
+        const instance = await template<{ instanceId: string }>('start', binding);
         await checkpoint({ ...app, instance: instance.instanceId });
       } else if (!app.confirmed) {
-        const status = await template('approve',{...binding,instance:app.instance,comment:t('已复核应用草稿','Reviewed application draft')});
-        if(status.status!=='completed') throw Error();
+        const status = await template('approve', {
+          ...binding,
+          instance: app.instance,
+          comment: t('已复核应用草稿', 'Reviewed application draft'),
+        });
+        if (status.status !== 'completed') throw Error();
         await checkpoint({ ...app, confirmed: true });
       }
     }
@@ -143,16 +155,16 @@ export function ReportApp() {
       if (model.code !== plan.code) throw Error();
     }
     if (app.process) {
-      await template('inspect',{pid:app.process,processKey:plan.process.processKey});
+      await template('inspect', { pid: app.process, processKey: plan.process.processKey });
     }
     await checkpoint(app);
     if (app.deployed && app.process) {
-      await template('undeploy',{pid:app.process,processKey:plan.process.processKey});
+      await template('undeploy', { pid: app.process, processKey: plan.process.processKey });
       app = { ...app, deployed: false };
       await checkpoint(app);
     }
     if (app.process) {
-      await template('remove',{pid:app.process,processKey:plan.process.processKey});
+      await template('remove', { pid: app.process, processKey: plan.process.processKey });
       app = { ...app, process: undefined };
       await checkpoint(app);
     }
