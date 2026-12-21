@@ -17,6 +17,7 @@ import { TaskCenter } from '~/plugins/core-designer/components/report-designer/c
 import { PortalAdmin } from '~/plugins/core-designer/components/report-designer/contract/Portal';
 import { Operations } from '~/plugins/core-designer/components/report-designer/contract/Operations';
 import {
+  assetKey,
   loadCatalog,
   selectAssets,
   toggleFavorite,
@@ -310,8 +311,8 @@ function Catalog({
           const Icon = icons[row.kind];
           return (
             <li
-              key={row.kind + row.id}
-              data-testid={'asset-' + row.kind + '-' + row.id}
+              key={row.kind + '-' + assetKey(row)}
+              data-testid={'asset-' + row.kind + '-' + assetKey(row)}
               className="flex min-w-0 items-start gap-1 rounded-xl border border-slate-200 bg-white p-4 hover:border-blue-300"
             >
               <Link className="min-w-0 flex-1 space-y-2" to={row.href}>

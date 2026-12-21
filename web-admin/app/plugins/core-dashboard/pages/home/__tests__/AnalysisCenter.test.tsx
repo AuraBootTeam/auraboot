@@ -2,7 +2,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, it, expect, vi } from 'vitest';
 import AnalysisCenter from '../AnalysisCenter';
-import { loadCatalog, selectAssets, toggleFavorite, type Asset } from '../analysisCatalog';
+import {
+  assetKey,
+  loadCatalog,
+  selectAssets,
+  toggleFavorite,
+  type Asset,
+} from '../analysisCatalog';
 
 vi.unmock('react-router');
 const { auth, read, list, get, set } = vi.hoisted(() => ({
@@ -112,28 +118,28 @@ it('isolates failed sources and keeps dashboard pagination, identity and favorit
 });
 it('rejects an aborted favorite read before writing under another user', async () => {
   const c = new AbortController();
-  const job = toggleFavorite({ id: 'a', kind: 'dashboard', title: 'A', href: '/a' }, c.signal);
+  const job = toggleFavorite({ code: 'a', kind: 'dashboard', title: 'A', href: '/a' }, c.signal);
   c.abort();
   await expect(job).rejects.toThrow();
   expect(set).not.toHaveBeenCalled();
 });
 it('sorts recent reports by visit and searches folder names', () => {
   const rows: Asset[] = ['2025', '2026'].map((id) => ({
-    id,
+    pid: id,
     title: 'A',
     folder: 'West',
     href: '/a',
     kind: 'report',
     seen: id + '-01-01',
   }));
-  expect(selectAssets(rows, 'recent', '', ' west ').map((row) => row.id)).toEqual(['2026', '2025']);
+  expect(selectAssets(rows, 'recent', '', ' west ').map(assetKey)).toEqual(['2026', '2025']);
   expect(selectAssets(rows, 'favorite', '', '')).toEqual([]);
 });
 
 it('does not overwrite favorites when reading the current preference fails', async () => {
   get.mockRejectedValueOnce(Error('unavailable'));
   await expect(
-    toggleFavorite({ id: 'a', kind: 'dashboard', title: 'A', href: '/a' }, signal()),
+    toggleFavorite({ code: 'a', kind: 'dashboard', title: 'A', href: '/a' }, signal()),
   ).rejects.toThrow();
   expect(set).not.toHaveBeenCalled();
 });

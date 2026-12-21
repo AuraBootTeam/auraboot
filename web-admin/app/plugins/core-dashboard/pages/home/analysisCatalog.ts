@@ -7,8 +7,6 @@ import type { Revision } from '~/plugins/core-designer/components/report-designe
 type Schema = components['schemas'];
 export type Access = { reports: boolean; boards: boolean; manage: boolean };
 export type Asset = {
-  kind: 'report' | 'dashboard' | 'design' | 'dataset';
-  id: string;
   title: string;
   href: string;
   folder?: string;
@@ -17,7 +15,11 @@ export type Asset = {
   seen?: string;
   analysis?: boolean;
   status?: string;
-};
+} & ({ kind: 'report' | 'design'; pid: string } | { kind: 'dashboard' | 'dataset'; code: string });
+
+export function assetKey(asset: Asset) {
+  return 'pid' in asset ? asset.pid : asset.code;
+}
 const portal = '/api/report-portal';
 const dashboardFavorites = 'dashboard_favorites';
 
@@ -30,15 +32,15 @@ async function boards(signal: AbortSignal): Promise<Asset[]> {
     const count = rows.size;
     for (const board of page) {
       if (!board.code || !board.title) continue;
-      const id = board.code;
-      rows.set(id, {
+      const code = board.code;
+      rows.set(code, {
         kind: 'dashboard',
-        id,
+        code,
         title: board.title,
         status: board.status,
         analysis: !!board.extension?.analyticsOrigin,
-        favorite: Array.isArray(favorites) && favorites.includes(id),
-        href: '/dashboards/view/' + encodeURIComponent(id),
+        favorite: Array.isArray(favorites) && favorites.includes(code),
+        href: '/dashboards/view/' + encodeURIComponent(code),
       });
     }
     if (page.length < 100) break;
@@ -59,7 +61,7 @@ async function reports(signal: AbortSignal): Promise<Asset[]> {
     return [
       {
         kind: 'report' as const,
-        id: pid,
+        pid,
         title,
         version: revision,
         folder: place?.folder,
@@ -85,7 +87,7 @@ export async function loadCatalog(access: Access, signal: AbortSignal, resources
             ? [
                 {
                   kind: 'design' as const,
-                  id: pid,
+                  pid,
                   title,
                   version,
                   href: '/report-designer/' + encodeURIComponent(pid),
@@ -98,7 +100,7 @@ export async function loadCatalog(access: Access, signal: AbortSignal, resources
       sources.dataset = request<Revision[]>('/api/report-datasets', { signal }).then((list) =>
         list.map(({ code, title, revision, action }) => ({
           kind: 'dataset' as const,
-          id: code,
+          code,
           title,
           version: revision,
           status: action,
@@ -120,7 +122,7 @@ export async function toggleFavorite(row: Asset, signal: AbortSignal) {
       !(await request<boolean>(portal, {
         method: 'POST',
         signal,
-        body: JSON.stringify({ pid: row.id, action: 'FAVORITE', favorite: !row.favorite }),
+        body: JSON.stringify({ pid: row.pid, action: 'FAVORITE', favorite: !row.favorite }),
       }))
     )
       throw Error('FAVORITE_FAILED');
@@ -131,8 +133,8 @@ export async function toggleFavorite(row: Asset, signal: AbortSignal) {
     if (ids !== null && (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')))
       throw Error('INVALID_FAVORITES');
     const next = new Set(ids ?? []);
-    if (row.favorite) next.delete(row.id);
-    else next.add(row.id);
+    if (row.favorite) next.delete(row.code);
+    else next.add(row.code);
     await userPreferenceService.set(dashboardFavorites, [...next]);
   }
 }
