@@ -28,6 +28,9 @@ public class TriggerConfig {
      */
     private String modelCode;
 
+    /** Restrict a record-create audit rule to one enrolled digital employee. Null retains human dispatch. */
+    private String digitalEmployeeCode;
+
     /**
      * Optional business sample used by the designer Test Run action. This keeps the
      * product-level verification context with the trigger instead of hard-coding demo

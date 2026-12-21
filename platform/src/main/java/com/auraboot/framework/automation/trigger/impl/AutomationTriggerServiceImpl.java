@@ -1,5 +1,7 @@
 package com.auraboot.framework.automation.trigger.impl;
 
+import com.auraboot.framework.automation.EmployeeAuditScope;
+
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.automation.workflow.AutomationWorkflowRuntime;
 import com.auraboot.framework.automation.entity.Automation;
@@ -100,6 +102,16 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
     @Override
     @Async("eventTaskExecutor")
     public void onRecordCreate(String modelCode, String recordPid, Map<String, Object> recordData) {
+        processCreate(modelCode, recordPid, recordData);
+    }
+
+    @Override
+    public void onEmployeeRecordCreate(String modelCode, String recordPid, Map<String, Object> recordData) {
+        if (EmployeeAuditScope.current() == null) throw unavailableActor();
+        processCreate(modelCode, recordPid, recordData);
+    }
+
+    private void processCreate(String modelCode, String recordPid, Map<String, Object> recordData) {
         log.debug("Record create event: modelCode={}, recordPid={}", modelCode, recordPid);
 
         List<Automation> automations = findAutomationsForTrigger(
@@ -108,6 +120,7 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
         for (Automation automation : automations) {
             try {
                 Map<String, Object> payload = new HashMap<>();
+                if (!EmployeeAuditScope.matches(automation, recordPid)) continue;
                 payload.put("event", "create");
                 payload.put("record", recordData);
 
@@ -340,6 +353,9 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
         if (tenantId == null || tenantId <= 0
                 || MetaContext.exists() && !tenantId.equals(MetaContext.getCurrentTenantId())) {
             throw unavailableActor();
+        }
+        if (EmployeeAuditScope.verify(automation, recordPid)) {
+            return executeAsCurrentActor(automation, recordPid, triggerPayload, tenantId);
         }
         boolean hasHumanIdentity = MetaContext.exists()
                 && (MetaContext.getCurrentUserId() != null || MetaContext.getCurrentUserPid() != null
