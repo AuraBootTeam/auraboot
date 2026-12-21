@@ -101,8 +101,14 @@ export function GridProperties({ doc, p, idx, run, areas }: Props) {
   ));
   return (
     <aside data-testid="report-properties" className="space-y-3 bg-slate-50 p-3 text-xs">
-      <h3 className="font-semibold">
+      <h3 className="sticky top-0 z-10 border-b bg-slate-50 py-2 font-semibold text-blue-800">
         {t('单元格', 'Cell')} · {address(p)}
+        {areas.length > 1 && ' · ' + areas.length + t(' 个选区', ' ranges')}
+        {selected && (
+          <span className="block truncate text-slate-600">
+            {master.fields.find((f) => f.id === selected)?.label}
+          </span>
+        )}
       </h3>
       <div className="grid grid-cols-2 gap-2">
         {(['rows', 'columns'] as const).map((axis) => {

@@ -1,3 +1,4 @@
+import { StudioPreview } from '../StudioPreview';
 import { ReadTimings, type Timing } from './ReadTimings';
 import { usePanel, PanelContext, PanelFields } from '../panel/Panel';
 import { submitValues } from '../panel/engine';
@@ -230,6 +231,13 @@ export function TrialPanel({
   const available = doc.parameters.filter((p) => p.input === 'user');
   return (
     <PanelContext.Provider value={doc.panel ? ctx : null}>
+      <StudioPreview doc={doc} params={params} invalid={ctx.invalid}>
+        {doc.panel ? (
+          <PanelFields ctx={ctx} />
+        ) : (
+          <ParameterFields available={available} params={plain} setParams={setParams} />
+        )}
+      </StudioPreview>
       <section className="space-y-3 border-t bg-slate-50 p-3" data-testid="trial-panel">
         {doc.panel ? (
           <PanelFields ctx={ctx} />

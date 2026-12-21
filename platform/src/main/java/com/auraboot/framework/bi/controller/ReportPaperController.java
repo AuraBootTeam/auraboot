@@ -47,6 +47,20 @@ public class ReportPaperController {
         if (input == null || input.trial() == null)
             throw new BusinessException(ResponseCode.BadParam, "PAPER_INPUT");
         var trial = input.trial();
+        if (preview
+                && trial.dsl() != null
+                && "block".equals(trial.dsl().at("/layout/kind").asText())) {
+            if (trial.code() == null || !trial.code().matches("[A-Za-z][A-Za-z0-9_]{0,63}"))
+                throw new BusinessException(ResponseCode.BadParam, "REPORT_CODE");
+            var facts = engine.blocks(trial);
+            var data = facts.preview();
+            var digest =
+                    sha(
+                            json.writeValueAsBytes(
+                                    Arrays.asList(
+                                            data.digest(), data.sources(), trial.parameters())));
+            return BlockLayout.render(trial.dsl(), facts, digest);
+        }
         var calculation = engine.calculate(trial);
         var data = calculation.preview();
         var digest =

@@ -1,3 +1,6 @@
+import { datasetCaption } from './datasetCaption';
+import { StudioTools } from './Studio';
+import { StudioPreview } from './StudioPreview';
 import type { Journal } from './history';
 import { HistoryMenu } from './HistoryMenu';
 import { ChartDesigner } from './charts/ChartDesigner';
@@ -62,9 +65,28 @@ export function BlockEditor({
   function update(b: Block) {
     commit(list.map((x) => (x.id === block.id ? b : x)));
   }
+  function bindField(key: string, at: number) {
+    const [ds, field] = key.split(':');
+    const dataset = doc.datasets.find((d) => d.id === ds);
+    if (!dataset?.fields.some((f) => f.id === field)) return;
+    const column = tableColumn(dataset, field);
+    const target = list[at];
+    if (target?.kind === 'table' && target.dataset === ds) {
+      select(target.id);
+      if (!target.columns.some((x) => x.field === field))
+        commit(
+          list.map((x) => (x === target ? { ...target, columns: [...target.columns, column] } : x)),
+        );
+    } else {
+      const next = makeBlock(doc, 'table', dataset);
+      if (next.kind === 'table') place({ ...next, columns: [column], totals: [] }, at + 1);
+    }
+  }
   function drop(event: React.DragEvent, at: number) {
     event.preventDefault();
     event.stopPropagation();
+    const field = event.dataTransfer.getData('application/x-block-field');
+    if (field) return bindField(field, at);
     const kind = event.dataTransfer.getData('application/x-block-kind') as Kind;
     const from = list.findIndex(
       (b) => b.id === event.dataTransfer.getData('application/x-block-id'),
@@ -100,6 +122,48 @@ export function BlockEditor({
   return (
     <PanelContext.Provider value={doc.panel ? ctx : null}>
       <>
+        <StudioTools
+          doc={doc}
+          journal={journal}
+          move={move}
+          label={
+            block ? index + 1 + ' / ' + list.length + ' · ' + names[block.kind] : t('区块', 'Block')
+          }
+          bind={(key) => bindField(key, index)}
+        >
+          {block && (
+            <>
+              <button className={btn} disabled={!index} onClick={() => place(block, index - 1)}>
+                {t('上移区块', 'Move block up')}
+              </button>
+              <button
+                className={btn}
+                disabled={index === list.length - 1}
+                onClick={() => place(block, index + 1)}
+              >
+                {t('下移区块', 'Move block down')}
+              </button>
+              <button
+                className={btn}
+                disabled={block.kind === 'watermark'}
+                onClick={() => place({ ...block, id: uid() }, index + 1)}
+              >
+                {t('创建副本', 'Duplicate block')}
+              </button>
+            </>
+          )}
+        </StudioTools>
+        <StudioPreview doc={doc} params={params} invalid={ctx.invalid}>
+          {doc.panel ? (
+            <PanelFields ctx={ctx} />
+          ) : (
+            <ParameterFields
+              available={doc.parameters.filter((p) => p.input === 'user')}
+              params={plain}
+              setParams={setParams}
+            />
+          )}
+        </StudioPreview>
         <section
           data-testid="block-editor"
           className="overflow-hidden rounded-xl border bg-white text-sm text-slate-700"
@@ -182,6 +246,28 @@ export function BlockEditor({
                   onDragStart={(e) => e.dataTransfer.setData('application/x-block-id', b.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => drop(e, i)}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                    const at =
+                      e.key === 'ArrowDown'
+                        ? i + 1
+                        : e.key === 'ArrowUp'
+                          ? i - 1
+                          : e.key === 'Home'
+                            ? 0
+                            : e.key === 'End'
+                              ? list.length - 1
+                              : undefined;
+                    if (at === undefined) return;
+                    e.preventDefault();
+                    if (!list[at] || at === i) return;
+                    const target = e.altKey ? b : list[at];
+                    if (e.altKey) place(b, at);
+                    else select(target.id);
+                    requestAnimationFrame(() =>
+                      document.getElementById('block-source-' + target.id)?.focus(),
+                    );
+                  }}
                   onClick={() => select(b.id)}
                 >
                   <span className="text-xs font-medium text-blue-700">
@@ -204,6 +290,9 @@ export function BlockEditor({
                 data-testid="report-properties"
                 className="max-h-[650px] space-y-3 overflow-auto p-3"
               >
+                <h3 className="sticky top-0 z-10 border-b bg-white py-2 text-xs font-semibold text-blue-800">
+                  {t('区块', 'Block')} {index + 1} · {names[block.kind]}
+                </h3>
                 <div className="flex gap-1">
                   <button className={btn} disabled={!index} onClick={() => place(block, index - 1)}>
                     ↑
@@ -230,7 +319,7 @@ export function BlockEditor({
                     {t('删除', 'Delete')}
                   </button>
                 </div>
-                <strong>{names[block.kind]}</strong>
+
                 <Inspector
                   doc={doc}
                   b={block}
@@ -360,8 +449,10 @@ function Inspector({
               });
           }}
         >
-          {doc.datasets.map((d) => (
-            <option key={d.id}>{d.id}</option>
+          {doc.datasets.map((d, i) => (
+            <option key={d.id} value={d.id}>
+              {datasetCaption(d, i, t)}
+            </option>
           ))}
         </select>
       )}
