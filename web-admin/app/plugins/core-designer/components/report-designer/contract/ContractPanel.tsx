@@ -1,3 +1,5 @@
+import { RevisionDesk } from './RevisionDesk';
+import type { Draft, PendingInput } from './draftBackup';
 import { Studio } from './Studio';
 import { PlanInspector } from './PlanInspector';
 import { ModelFocus, ruleTarget, type Target, type Inspection } from './inspection';
@@ -103,7 +105,8 @@ export function ContractPanel({
       setBusy(false);
     }
   }
-  const [editing, setEditing] = useState(false);
+  const [buffer, setBuffer] = useState<PendingInput>();
+  const editing = buffer !== undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [selection, choose] = useState<{ id: string; focus: boolean; rule?: number }>({
@@ -121,6 +124,7 @@ export function ContractPanel({
   const [saved, setSaved] = useState(Boolean(initial.pid));
   const [generation, remount] = useState(0);
   const [wide, full] = useState(false);
+  const [copyCode, renameCopy] = useState('');
   const [conflict, lock] = useState(false);
   const journal = useReportHistory(edit);
   const recover = useRecovery({
@@ -129,7 +133,8 @@ export function ContractPanel({
     version: revision,
     code,
     doc,
-    dirty: !saved,
+    dirty: !saved || editing,
+    buffer,
     manage,
   });
   const [elapsed, duration] = useState(0);
@@ -269,24 +274,32 @@ export function ContractPanel({
     }
   }
 
-  async function save() {
-    if (conflict || !doc || !plan || plan.diagnostic || !code.trim()) return;
+  async function save(copy = false) {
+    if ((conflict && !copy) || !doc || !plan || plan.diagnostic || !code.trim()) return;
     setBusy(true);
     setError('');
     try {
       if (initial.pid && !revision) throw Error('STALE_DRAFT');
       const result = await reportDesignerService.save(
         doc,
-        initial.pid ? { pid: initial.pid, revision: revision! } : { code },
+        copy
+          ? { code: copyCode }
+          : initial.pid
+            ? { pid: initial.pid, revision: revision! }
+            : { code },
       );
       remember(undefined);
       setRevision(result.version);
-      if (!recover.entry) recover.clear();
+      if (!recover.entry) {
+        if (copy) recover.clear();
+        else recover.submitted(result.version ?? 0);
+      }
       setSaved(true);
       onSave?.(result.pid);
     } catch (e) {
       if (e instanceof Error && (e.message === 'STALE_DRAFT' || e.name === 'STALE_DRAFT')) {
         lock(true);
+        void recover.latest();
         setError(
           text({
             zh: '其他人已保存新版本。请先保留当前编辑内容，再刷新核对。',
@@ -321,6 +334,16 @@ export function ContractPanel({
         if (root.current)
           focusRegion(root.current, layout?.kind === 'block' ? 'block-editor' : 'grid-editor');
       });
+  }
+  function loadDraft(draft: Draft) {
+    if (!initial.pid) setCode(draft.code);
+    lock(draft.version !== (recover.current?.version ?? initial.version));
+    setRevision(draft.version);
+    journal.replace(draft.log);
+    edit(draft.doc);
+    setBuffer(draft.buffer);
+    recover.accept();
+    remount((g) => g + 1);
   }
   const content = (
     <main
@@ -385,26 +408,73 @@ export function ContractPanel({
         {manage && (
           <Workbench
             doc={recover.entry ? undefined : doc}
-            dirty={!saved}
+            dirty={!saved || editing}
             revision={revision}
             recover={recover}
             disabled={busy || editing}
             wide={wide}
             toggle={() => full((v) => !v)}
             select={locate}
-            restore={(draft) => {
-              if (!initial.pid) setCode(draft.code);
-              lock(draft.version !== revision);
-              setRevision(draft.version);
-              journal.replace(draft.log);
-              edit(draft.doc);
-              recover.accept();
-              remount((g) => g + 1);
+            restore={loadDraft}
+          />
+        )}
+        {manage && (
+          <RevisionDesk
+            doc={doc}
+            revision={revision}
+            pid={initial.pid}
+            log={journal.log}
+            recover={recover}
+            disabled={busy || editing}
+            restore={loadDraft}
+            move={(delta) => {
+              if (doc && journal.move(doc, delta)) remount((g) => g + 1);
+            }}
+            apply={(snapshot) => {
+              if (doc) {
+                journal.replace(record(journal.log, doc, snapshot, 'restore'));
+                edit(snapshot);
+                remount((g) => g + 1);
+              }
             }}
           />
         )}
         {manage && doc && !recover.entry && (
           <div ref={setDock} className="relative z-20 lg:sticky lg:top-0" />
+        )}
+        {(conflict || !!recover.newer) && !recover.entry && doc && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+            <label>
+              {text({ zh: '副本编码', en: 'Copy code' })}{' '}
+              <input
+                className="rounded border bg-white p-2"
+                maxLength={64}
+                value={copyCode}
+                onChange={(e) => renameCopy(e.target.value.trim())}
+              />
+            </label>
+            <button
+              className={secondary}
+              disabled={
+                !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(copyCode) ||
+                copyCode === code ||
+                busy ||
+                editing ||
+                !plan ||
+                !!plan.diagnostic ||
+                !recover.online
+              }
+              onClick={() => void save(true)}
+            >
+              {text({ zh: '另存为新报表', en: 'Save as new report' })}
+            </button>
+            <span>
+              {text({
+                zh: '校验通过后可另存，不覆盖原版本。',
+                en: 'Compile first to save a separate report.',
+              })}
+            </span>
+          </div>
         )}
         {conflict && (
           <div
@@ -672,7 +742,8 @@ export function ContractPanel({
               key={generation}
               doc={doc as CellGridReport}
               busy={busy}
-              onDraft={setEditing}
+              onDraft={setBuffer}
+              initialInput={buffer}
               journal={journal}
               focusRequest={selection}
               code={code}

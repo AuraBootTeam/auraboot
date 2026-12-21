@@ -4400,3 +4400,141 @@ test('WS13 author a chart and event, filter the draft and run the saved revision
   });
   await expect(runtime.getByTestId('paper-sheet')).toContainText('West');
 });
+
+test('WS14 close an offline Block tab and recover the full timeline on device', async ({
+  browserName,
+  context,
+  request,
+}) => {
+  const code = await seedModel(request);
+  // Playwright WebKit needs a live client to deliver the online transition
+  // to the service worker. The editor still closes offline on every browser.
+  if (browserName === 'webkit') {
+    const workspace = await context.newPage();
+    await workspace.goto('/report-designer');
+    await action(workspace, /导入报表模板|Import report template/).waitFor({ timeout: 45000 });
+  }
+  const tab = await context.newPage();
+  await modelGrid(tab, code, false, true);
+  const editor = tab.getByTestId('block-editor');
+  await context.setOffline(true);
+  try {
+    await editor.getByTestId('add-groupedTable').click();
+    await editor.getByLabel(/区块标题|Block title/).fill('离线月度合计');
+    await editor.getByTestId('add-cards').click();
+    await expect(tab.getByTestId('draft-status')).toContainText(/离线|Offline/);
+    await expect(tab.getByTestId('autosave-time')).toContainText(/本机自动保存|Saved on device/);
+    await expect(tab.getByTestId('draft-status')).toContainText(/已在本标签页备份|Backed up/);
+    await tab.close();
+  } finally {
+    await context.setOffline(false);
+  }
+  const page = await context.newPage();
+  await page.goto('/report-designer');
+  await action(page, /导入报表模板|Import report template/).click({ timeout: 45000 });
+  await page.getByTestId('open-revisions').click();
+  const desk = page.getByTestId('revision-desk');
+  await desk
+    .getByRole('button', { name: /区域销售核算.*Block/ })
+    .first()
+    .click();
+  await desk.getByRole('button', { name: /恢复此副本|Recover copy/ }).click();
+  await expect(page.getByLabel(/报表编码|Report code/)).toHaveValue(code);
+  await expect(page.getByTestId('canvas-groupedTable')).toContainText('离线月度合计');
+  await expect(page.getByTestId('canvas-cards')).toHaveCount(1);
+  await page.getByTestId('open-revisions').click();
+  await desk.locator('[data-step="-1"]').click();
+  await expect(desk.getByTestId('revision-diff')).toContainText(/区块|Block/);
+  await desk.screenshot({ path: test.info().outputPath('WS14-timeline.png') });
+  await desk.getByRole('button', { name: /跳到此状态|Jump to state/ }).click();
+  await expect(page.getByTestId('canvas-cards')).toHaveCount(0);
+  await page.keyboard.press('Control+y');
+  await expect(page.getByTestId('canvas-cards')).toHaveCount(1);
+});
+
+test('WS15 compare concurrent revisions, inspect a snapshot and save the losing draft separately', async ({
+  page,
+  context,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code);
+  await enter(page, 'A1', '原始月报');
+  async function save(p: Page) {
+    await action(p, /重新编译|Recompile/).click();
+    await expect(p.getByTestId('report-plan')).toBeVisible();
+    await action(p, /保存报表|Save report/).click();
+  }
+  await save(page);
+  await page.waitForURL(/report-designer\/[^/]+$/);
+  const original = page.url(),
+    pid = original.split('/').pop()!;
+  await expect(slot(page, 'A1')).toHaveText('原始月报');
+  const other = await context.newPage();
+  try {
+    await other.goto(original);
+    await expect(slot(other, 'A1')).toHaveText('原始月报');
+    await enter(page, 'A1', '本机月报');
+    await expect(other.getByTestId('parallel-edit')).toBeVisible();
+    await enter(other, 'A1', '总部修订');
+    await save(other);
+    await expect(page.getByTestId('new-revision')).toContainText('2', { timeout: 15000 });
+    await page.getByTestId('open-revisions').click();
+    const desk = page.getByTestId('revision-desk'),
+      diff = desk.getByTestId('revision-diff');
+    await expect(diff).toContainText('总部修订');
+    await expect(diff).toContainText('本机月报');
+    await expect(desk.locator('[data-version-item]')).toHaveCount(2);
+    await desk.screenshot({ path: test.info().outputPath('WS15-compare.png') });
+    await desk.getByRole('button', { name: /历史版本 1|Version 1/ }).click();
+    await expect(diff).toContainText('原始月报');
+    await desk.getByRole('button', { name: /设为对比基准|Pin for comparison/ }).click();
+    await expect(diff).toContainText('总部修订');
+    await expect(diff).toContainText('原始月报');
+    await expect(diff).not.toContainText('本机月报');
+    await desk.getByRole('button', { name: /与当前稿对比|Compare with draft/ }).click();
+    await desk.getByRole('button', { name: /历史版本 1|Version 1/ }).click();
+    await desk.getByRole('button', { name: /作为草稿载入|Load as draft/ }).click();
+    await expect(slot(page, 'A1')).toHaveText('原始月报');
+    await action(page, /^撤销$|^Undo$/).click();
+    await expect(slot(page, 'A1')).toHaveText('本机月报');
+    await page.getByLabel(/副本编码|Copy code/).fill(code + '_copy');
+    await action(page, /重新编译|Recompile/).click();
+    await expect(page.getByTestId('report-plan')).toBeVisible();
+    await action(page, /另存为新报表|Save as new report/).click();
+    await page.waitForURL(
+      (url) => url.href !== original && url.pathname.includes('/report-designer/'),
+    );
+    const copy = page.url().split('/').pop()!;
+    const load = async (key: string) =>
+      (await (await request.get('/api/report-definitions/' + key)).json()).data;
+    const server = await load(pid);
+    expect(server.version).toBe(2);
+    expect(server.dsl.layout.cells[0].content.text).toBe('总部修订');
+    expect((await load(copy)).dsl.layout.cells[0].content.text).toBe('本机月报');
+  } finally {
+    await other.close();
+  }
+});
+test('WS16 resume an unfinished formula at its original address after reload', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '28');
+  await slot(page, 'B1').click();
+  const bar = page.getByLabel(/公式栏|Formula bar/);
+  await bar.fill('=A1+');
+  await expect(page.getByTestId('draft-status')).toContainText(/已在本标签页备份|Backed up/);
+  await page.reload();
+  await action(page, /导入报表模板|Import report template/).click();
+  await page
+    .getByTestId('draft-offer')
+    .getByRole('button', { name: /恢复草稿|Restore draft/ })
+    .click();
+  await expect(bar).toHaveValue('=A1+');
+  await expect(slot(page, 'B1')).toHaveAttribute('aria-selected', 'true');
+  await bar.fill('=A1+14');
+  await bar.press('Enter');
+  await expect(slot(page, 'B1')).toHaveText('42');
+});

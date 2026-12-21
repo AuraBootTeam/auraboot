@@ -1,6 +1,8 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { blank } from './grid/commands';
+import { backup, copies, shelfKey, removeCopy } from './draftShelf';
+import { compareReports } from './reportDiff';
+import { blank, write } from './grid/commands';
 import { newBlockReport } from './blockCommands';
 import { empty, record, travel, limit } from './history';
 import { readBackup, writeBackup } from './draftBackup';
@@ -10,6 +12,7 @@ const auth = vi.hoisted(() => ({ user: { pid: 'author', tenantId: 'one' }, imper
 vi.mock('~/contexts/AuthContext', () => ({ useAuth: () => auth }));
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   sessionStorage.clear();
   vi.useRealTimers();
   auth.user.tenantId = 'one';
@@ -108,4 +111,58 @@ it('pauses backups until a recovery decision and isolates tenant and impersonati
   auth.impersonation = false;
   renderHook(() => useRecovery({ ...props, manage: false })).unmount();
   expect(sessionStorage.length).toBe(1);
+});
+it('keeps writers separate, removes expired records and refuses deletion of a newer copy', () => {
+  const key = 'one';
+  backup(key, 'a', draft);
+  backup(key, 'b', { ...draft, updated: 12400 });
+  backup('other', 'c', draft);
+  localStorage.setItem(shelfKey(key) + 'bad', '{}');
+  const list = copies(localStorage, key, 13000);
+  expect(list.map((x) => x.draft.writer)).toEqual(['b', 'a']);
+  backup(key, 'a', { ...draft, updated: 14000 });
+  expect(removeCopy(localStorage, key, list[1])).toBe(false);
+  expect(removeCopy(localStorage, key, list[0])).toBe(true);
+  expect(copies(localStorage, key, 14001 + 7 * 86400000)).toEqual([]);
+  expect(localStorage.getItem(shelfKey(key) + 'a')).toBeNull();
+  expect(copies(localStorage, 'other', 14000)).toHaveLength(1);
+});
+it('preserves incomplete formula text without accepting out-of-bounds positions', () => {
+  const buffer = { text: '=A1+', r: 0, c: 1 };
+  const read = (doc: typeof grid | typeof block, c = 1) =>
+    readBackup(JSON.stringify({ ...draft, doc, buffer: { ...buffer, c } }));
+  expect(read(grid).buffer).toEqual(buffer);
+  expect(read(grid, -1).buffer).toBeUndefined();
+  expect(read(block).buffer).toBeUndefined();
+});
+it('clears both stores on cancelling the only pending change', () => {
+  vi.useFakeTimers();
+  const hook = renderHook(
+    (dirty: boolean) =>
+      useRecovery({
+        ...props,
+        doc: grid,
+        dirty,
+        buffer: dirty ? { text: '=', r: 0, c: 0 } : undefined,
+      }),
+    { initialProps: true },
+  );
+  act(() => vi.advanceTimersByTime(400));
+  expect(localStorage.length).toBe(1);
+  hook.rerender(false);
+  expect(sessionStorage.length).toBe(0);
+  expect(localStorage.length).toBe(0);
+});
+it('compares detached snapshots using visible labels and coordinates', () => {
+  const clone = structuredClone(grid);
+  const t = (cn: string, en: string) => en;
+  expect(compareReports(grid, clone, t).count).toBe(0);
+  write(clone.layout, { r: 0, c: 1 }, { kind: 'text', text: 'Total' });
+  expect(compareReports(grid, clone, t).rows).toContainEqual(
+    expect.objectContaining({ label: expect.stringContaining('B1'), after: 'Total' }),
+  );
+  expect(compareReports(block, updated, t).rows[0]).toMatchObject({
+    label: 'Title',
+    after: 'Changed',
+  });
 });
