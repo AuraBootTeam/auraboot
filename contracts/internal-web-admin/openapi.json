@@ -15192,6 +15192,32 @@
         },
         "type": "object"
       },
+      "ApiResponseQueuePage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueuePage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseReadReceiptSummary": {
         "properties": {
           "code": {
@@ -47447,6 +47473,46 @@
         },
         "type": "object"
       },
+      "QueueItem": {
+        "properties": {
+          "employeeName": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "failedAt": {
+            "type": "string"
+          },
+          "failurePid": {
+            "type": "string"
+          },
+          "receiptPid": {
+            "type": "string"
+          },
+          "recoveredAt": {
+            "type": "string"
+          },
+          "ruleName": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "QueuePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QueueItem"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "QuotaBucketBalanceDto": {
         "properties": {
           "availableAmount": {
@@ -74006,6 +74072,47 @@
         "summary": "Create automation",
         "tags": [
           "Automations"
+        ]
+      }
+    },
+    "/api/automations/handoffs": {
+      "get": {
+        "operationId": "handoffs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "completed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseQueuePage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "employee-handoff-controller"
         ]
       }
     },

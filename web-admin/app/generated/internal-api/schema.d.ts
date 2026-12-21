@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 377565172ea0985330ad4cd1ace7908e98fbbaa488095a805db5d714f9b953a8
+ * Contract SHA-256: 7d111ee556e09325230b4c1ff61a9612a4179f2d9a3e5f7ebac2b9774b7f7066
  */
 export interface paths {
     "/api/activities": {
@@ -6366,6 +6366,22 @@ export interface paths {
          * @description Manually trigger an automation for testing
          */
         post: operations["triggerManually"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/automations/handoffs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["handoffs"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -29880,6 +29896,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseQueuePage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["QueuePage"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseReadReceiptSummary: {
             code?: string;
             context?: unknown;
@@ -41114,6 +41138,19 @@ export interface components {
             dimensions?: string[];
             drillPath?: string[];
             metrics?: string[];
+        };
+        QueueItem: {
+            employeeName?: string;
+            enabled?: boolean;
+            failedAt?: string;
+            failurePid?: string;
+            receiptPid?: string;
+            recoveredAt?: string;
+            ruleName?: string;
+        };
+        QueuePage: {
+            items?: components["schemas"]["QueueItem"][];
+            more?: boolean;
         };
         QuotaBucketBalanceDto: {
             availableAmount?: number;
@@ -55187,6 +55224,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseAutomationLogDTO"];
+                };
+            };
+        };
+    };
+    handoffs: {
+        parameters: {
+            query?: {
+                completed?: boolean;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseQueuePage"];
                 };
             };
         };
