@@ -355,7 +355,7 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
             throw unavailableActor();
         }
         if (EmployeeAuditScope.verify(automation, recordPid)) {
-            return executeAsCurrentActor(automation, recordPid, triggerPayload, tenantId);
+            return executeAsCurrentActor(automation, recordPid, triggerPayload, tenantId, true);
         }
         boolean hasHumanIdentity = MetaContext.exists()
                 && (MetaContext.getCurrentUserId() != null || MetaContext.getCurrentUserPid() != null
@@ -375,7 +375,7 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
         // A partial caller must never change identity to the creator. Both valid sources reload
         // live membership/roles and restore all caller authority, even when establishment fails.
         return actors.call(tenantId, userId, userPid, memberId,
-                () -> executeAsCurrentActor(automation, recordPid, triggerPayload, tenantId));
+                () -> executeAsCurrentActor(automation, recordPid, triggerPayload, tenantId, false));
     }
 
     private org.springframework.security.access.AccessDeniedException unavailableActor() {
@@ -384,7 +384,7 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
     }
 
     private AutomationLog executeAsCurrentActor(Automation automation, String recordPid,
-                                                Map<String, Object> triggerPayload, Long tenantId) {
+                                                Map<String, Object> triggerPayload, Long tenantId, boolean allowRetry) {
         var capabilityPreflight = automationProcessRuntimeProvider.getIfAvailable();
         if (capabilityPreflight != null) capabilityPreflight.assertCapabilities(automation);
         Map<String, Object> executionPayload = prepareExecutionTriggerPayload(automation, triggerPayload);
@@ -406,15 +406,20 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
         // T2: every automation runs on SmartEngine. The compiler synthesizes a linear flow
         // from triggerType + actions[] when there is no visual flowConfig, so the flat
         // sequential executor has been removed.
+        boolean retry = false;
         List<ActionResult> actionResults = List.of();
         try {
             // Pass the log id through so AutomationActionAccessorImpl can persist
             // per-node execution rows linked to this run (G5 runtime overlay).
-            actionResults = requireAutomationWorkflowRuntime().run(
-                    automation, recordPid, executionPayload, logEntry.getId());
+            var runtime = requireAutomationWorkflowRuntime();
+            actionResults = EmployeeAuditScope.current() != null && EmployeeAuditScope.handoff(automation)
+                    ? runtime.runEmployeeHandoff(automation, recordPid, executionPayload, logEntry.getId())
+                    : runtime.run(automation, recordPid, executionPayload, logEntry.getId());
             logEntry.setStatus(StatusConstants.SUCCESS);
         } catch (AutomationWorkflowRuntime.AutomationWorkflowRunException e) {
-            actionResults = e.getActionResults();
+            retry = allowRetry && EmployeeAuditScope.retryable(automation, e);
+            // Partial results belong to a rolled-back transaction, not committed receipts.
+            actionResults = EmployeeAuditScope.current() == null ? e.getActionResults() : List.of();
             log.error("Automation run failed: pid={}, error={}",
                     automation.getPid(), e.getMessage(), e);
             logEntry.setStatus(StatusConstants.FAILED);
@@ -428,6 +433,11 @@ public class AutomationTriggerServiceImpl implements AutomationTriggerService {
         logEntry.setActionResults(actionResults);
         logEntry.setCompletedAt(Instant.now());
         automationLogMapper.updateStatus(logEntry);
+        if (retry) {
+            // Re-enter the proxied REQUIRES_NEW workflow with its own log and fresh actor check.
+            EmployeeAuditScope.verify(automation, recordPid);
+            return executeAsCurrentActor(automation, recordPid, triggerPayload, tenantId, false);
+        }
         automationMapper.updateTriggerStats(automation.getPid());
         return logEntry;
     }
