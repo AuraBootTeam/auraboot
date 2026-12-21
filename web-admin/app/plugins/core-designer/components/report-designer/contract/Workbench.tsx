@@ -1,13 +1,16 @@
+import { reportDesignerService } from '../services/reportDesignerService';
+import { backup, shelfKey, removeCopy, type LocalCopy } from './draftShelf';
 import { Studio } from './Studio';
-import { readBackup, writeBackup, type Draft } from './draftBackup';
+import { readBackup, type Draft } from './draftBackup';
 import type { Timeline } from './history';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
 import type { ReportDocument } from './report';
 import { useLabel, buttonClass } from './grid/GridSetup';
 import { cycleRegion, focusRegion, moveFocus, navigateBar } from './workbenchKeys';
 import { Coordinates } from './grid/coordinates';
 
+type DefinitionSnapshot = { version: number; doc: ReportDocument };
 export function useRecovery({
   log,
   pid,
@@ -15,6 +18,7 @@ export function useRecovery({
   code,
   doc,
   dirty,
+  buffer,
   manage,
 }: {
   log: Timeline;
@@ -23,6 +27,7 @@ export function useRecovery({
   code: string;
   doc?: ReportDocument;
   dirty: boolean;
+  buffer?: Draft['buffer'];
   manage: boolean;
 }) {
   const { user, impersonation } = useAuth();
@@ -35,10 +40,65 @@ export function useRecovery({
   const [state, notify] = useState<'ready' | 'paused' | 'saved' | 'limited' | 'unavailable'>(
     'ready',
   );
+  const [writer, rotate] = useState(() => crypto.randomUUID());
+  const [savedAt, stamp] = useState(0);
+  const [local, durable] = useState(false);
+  const [tab, inTab] = useState(false);
+  const [newer, announce] = useState(0);
+  const [peer, changed] = useState(0);
+  const restored = useRef<LocalCopy | undefined>(undefined);
+  const [current, setCurrent] = useState<DefinitionSnapshot>();
+  const [checking, check] = useState(false);
+  const [failed, fail] = useState(false);
+  const serial = useRef(0);
+  const invalidate = useCallback(() => {
+    serial.current++;
+  }, []);
+  const latest = useCallback(async () => {
+    if (!key || !pid || !navigator.onLine) return;
+    const id = ++serial.current;
+    check(true);
+    fail(false);
+    try {
+      const result = await reportDesignerService.loadByPid(pid);
+      if (id === serial.current && result.version) {
+        setCurrent({ version: result.version, doc: result.dsl });
+        announce(result.version);
+      }
+    } catch {
+      if (id === serial.current) {
+        setCurrent(undefined);
+        fail(true);
+      }
+    } finally {
+      if (id === serial.current) check(false);
+    }
+  }, [key, pid]);
+  useEffect(() => {
+    if (!key) return;
+    const sync = (event: StorageEvent) => {
+      if (event.key === key + '.revision' && Number(event.newValue) > (version ?? 0)) {
+        announce(Number(event.newValue));
+        void latest();
+      }
+      if (event.key?.startsWith(shelfKey(key)) && event.newValue && pid) changed(Date.now());
+    };
+    const visible = () => {
+      if (document.visibilityState === 'visible') void latest();
+    };
+    window.addEventListener('storage', sync);
+    window.addEventListener('online', latest);
+    const interval = pid ? window.setInterval(visible, 60000) : undefined;
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      invalidate();
+      window.clearInterval(interval);
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('online', latest);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [key, pid, version, latest, invalidate]);
   const pending = useRef<(() => void) | undefined>(undefined);
-  // The report workspace is keyed by owner and report. Flush a pending edit
-  // on SPA navigation as well as browser pagehide, but never after a save.
-  useLayoutEffect(() => () => pending.current?.(), []);
   const [online, connection] = useState(true);
   useEffect(() => {
     const sync = () => connection(navigator.onLine);
@@ -50,59 +110,128 @@ export function useRecovery({
       window.removeEventListener('offline', sync);
     };
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     offer(undefined);
     notify('ready');
+    stamp(0);
+    durable(false);
+    inTab(false);
+    restored.current = undefined;
+    setCurrent(undefined);
+    announce(0);
+    changed(0);
+    fail(false);
+    check(false);
     if (!key) return;
     try {
-      const json = sessionStorage.getItem(key);
-      if (!json) return;
-      const candidate = readBackup(json);
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return;
+      const candidate = readBackup(raw);
+      if (candidate.writer)
+        restored.current = { key: shelfKey(key) + candidate.writer, draft: candidate };
       offer(candidate);
       notify('paused');
     } catch {
       notify('unavailable');
     }
   }, [key]);
+  useLayoutEffect(() => () => pending.current?.(), []);
   useLayoutEffect(() => {
     if (!key || !dirty || entry || !doc) return;
-
     const write = () => {
       if (pending.current !== write) return;
-      try {
-        notify(writeBackup(sessionStorage, key, { version, code, doc, log, updated: Date.now() }));
-        pending.current = undefined;
-      } catch {
-        notify('unavailable');
+      const updated = Date.now();
+      const result = backup(key, writer, { version, code, doc, log, buffer, updated });
+      notify(result.limited ? 'limited' : result.state);
+      durable(result.local);
+      inTab(result.tab);
+      if (result.local || result.tab) stamp(updated);
+      if (result.local && restored.current) {
+        try {
+          removeCopy(localStorage, key, restored.current);
+        } catch {
+          /* Preserve prior backup. */
+        }
+        restored.current = undefined;
       }
+      pending.current = undefined;
     };
     notify('ready');
     pending.current = write;
     const timer = setTimeout(write, 350);
-    const onHide = () => {
+    const hide = () => {
       if (document.visibilityState === 'hidden') write();
     };
-    document.addEventListener('visibilitychange', onHide);
+    document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', write);
     return () => {
       if (pending.current === write) pending.current = undefined;
-      document.removeEventListener('visibilitychange', onHide);
+      document.removeEventListener('visibilitychange', hide);
       clearTimeout(timer);
       window.removeEventListener('pagehide', write);
     };
-  }, [key, dirty, entry, doc, code, version, log]);
-  function clear() {
+  }, [key, writer, dirty, entry, doc, code, version, log, buffer]);
+  const clear = useCallback(() => {
     if (!key) return;
+    pending.current = undefined;
     try {
-      pending.current = undefined;
       sessionStorage.removeItem(key);
-      offer(undefined);
-      notify('ready');
     } catch {
       notify('unavailable');
     }
+    try {
+      localStorage.removeItem(shelfKey(key) + writer);
+      if (restored.current) removeCopy(localStorage, key, restored.current);
+    } catch {
+      notify('unavailable');
+    }
+    restored.current = undefined;
+    offer(undefined);
+    stamp(0);
+    notify('ready');
+  }, [key, writer]);
+  useLayoutEffect(() => {
+    if (!dirty && savedAt && !entry) clear();
+  }, [dirty, savedAt, entry, clear]);
+  function submitted(next: number) {
+    serial.current++;
+    check(false);
+    fail(false);
+    setCurrent(undefined);
+    announce(0);
+    clear();
+    if (key && pid)
+      try {
+        localStorage.setItem(key + '.revision', String(next));
+      } catch {
+        /* Server revision checks remain authoritative. */
+      }
   }
-  return { entry, state, online, clear, accept: () => offer(undefined) };
+  return {
+    entry,
+    state,
+    online,
+    clear,
+    dirty,
+    fork: () => {
+      pending.current?.();
+      rotate(crypto.randomUUID());
+    },
+    accept: () => offer(undefined),
+    key,
+    writer,
+    savedAt,
+    local,
+    tab,
+    peer,
+    flush: () => pending.current?.(),
+    submitted,
+    current,
+    checking,
+    failed,
+    latest,
+    newer: newer > (version ?? 0) ? newer : 0,
+  };
 }
 type Props = {
   doc?: ReportDocument;
@@ -266,11 +395,14 @@ export function Workbench({
           <strong>
             {t('发现本标签页未提交的草稿', 'Unsaved draft in this tab')} · {draft.doc.title}
           </strong>
+          {draft.buffer && (
+            <span>{t('含未提交的公式栏输入', 'Includes unfinished cell input')}</span>
+          )}
           {draft.version !== revision && (
             <span>
               {t(
-                '服务器版本已变化，恢复后只可导出副本',
-                'Server revision changed. Restore for export only.',
+                '服务器版本已变化，恢复后可另存副本',
+                'Server revision changed. Restore to save a copy.',
               )}
             </span>
           )}
@@ -453,7 +585,9 @@ export function Workbench({
                 : recover.state === 'limited'
                   ? t('已备份当前稿，部分历史未保留', 'Draft backed up, some history omitted')
                   : recover.state === 'saved'
-                    ? t('已在本标签页备份', 'Backed up in this tab')
+                    ? recover.tab
+                      ? t('已在本标签页备份', 'Backed up in this tab')
+                      : t('已在本机备份', 'Backed up on this device')
                     : t('未提交', 'Unsaved')}
           </span>
           <button className={buttonClass} type="button" onClick={toggle}>

@@ -51,7 +51,8 @@ type Props = {
   stored?: { pid: string; revision: number };
   doc: CellGridReport;
   busy: boolean;
-  onDraft: (editing: boolean) => void;
+  initialInput?: import('../draftBackup').PendingInput;
+  onDraft: (input?: import('../draftBackup').PendingInput) => void;
   journal: Journal;
   focusRequest: { id: string; focus: boolean; rule?: number };
   code: string;
@@ -63,18 +64,21 @@ export function GridEditor({
   doc: source,
   busy,
   onDraft,
+  initialInput,
   journal,
   focusRequest,
   code,
 }: Props) {
   const t = useLabel();
-  const [position, setPosition] = useState<number>();
+  const [position, setPosition] = useState<number | undefined>(initialInput?.position);
   const doc = useMemo(() => view(source, position), [source, position]);
   const grid = doc.layout;
   const idx = useMemo(() => new Coordinates(grid), [grid]);
   const merges = useMemo(() => new Map(grid.merges.map((m) => [m.anchor, m])), [grid]);
   const slots = useMemo(() => mergeSlots(grid, idx), [grid, idx]);
-  const [s, select] = useState(selection(origin));
+  const [s, select] = useState(
+    selection(initialInput ? { r: initialInput.r, c: initialInput.c } : origin),
+  );
   const [extra, append] = useState<Selection[]>([]);
   const [brush, setBrush] = useState<Brush>();
   const [preview, show] = useState<Selection>();
@@ -112,7 +116,7 @@ export function GridEditor({
   const output = cell && local.values.get(cell.id);
   const range = rectangle(p, s.end);
   const [zoom, setZoom] = useState(100);
-  const [draft, setDraft] = useState<string>();
+  const [draft, setDraft] = useState<string | undefined>(initialInput?.text);
   const [error, setError] = useState<GridError>();
   const { past, future } = journal.log;
   const input = useRef<HTMLInputElement>(null);
@@ -216,7 +220,10 @@ export function GridEditor({
     }
   }
   const editing = draft !== undefined;
-  useEffect(() => onDraft(editing), [onDraft, editing]);
+  useLayoutEffect(
+    () => onDraft(draft === undefined ? undefined : { text: draft, r: p.r, c: p.c, position }),
+    [onDraft, draft, p.r, p.c, position],
+  );
   const value = draft ?? caption(cell);
   const refs = useMemo(() => {
     if (!value.startsWith('=')) return [];
