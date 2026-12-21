@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 34c9b796ffb9d30ee5b72cae60b0a1cc1410f271474bc78f968de1e56eaa3a4f
+ * Contract SHA-256: 377565172ea0985330ad4cd1ace7908e98fbbaa488095a805db5d714f9b953a8
  */
 export interface paths {
     "/api/activities": {
@@ -6366,6 +6366,22 @@ export interface paths {
          * @description Manually trigger an automation for testing
          */
         post: operations["triggerManually"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/automations/logs/{failurePid}/recover-handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recover"];
         delete?: never;
         options?: never;
         head?: never;
@@ -55171,6 +55187,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseAutomationLogDTO"];
+                };
+            };
+        };
+    };
+    recover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                failurePid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
                 };
             };
         };

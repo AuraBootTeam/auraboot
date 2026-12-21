@@ -74080,6 +74080,36 @@
         ]
       }
     },
+    "/api/automations/logs/{failurePid}/recover-handoff": {
+      "post": {
+        "operationId": "recover",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "failurePid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "employee-handoff-controller"
+        ]
+      }
+    },
     "/api/automations/logs/{logPid}": {
       "get": {
         "description": "Get detailed execution log",
