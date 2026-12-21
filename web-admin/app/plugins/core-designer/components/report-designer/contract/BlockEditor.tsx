@@ -1,3 +1,4 @@
+import { datasetCaption } from './datasetCaption';
 import { StudioTools } from './Studio';
 import { StudioPreview } from './StudioPreview';
 import type { Journal } from './history';
@@ -448,8 +449,10 @@ function Inspector({
               });
           }}
         >
-          {doc.datasets.map((d) => (
-            <option key={d.id}>{d.id}</option>
+          {doc.datasets.map((d, i) => (
+            <option key={d.id} value={d.id}>
+              {datasetCaption(d, i, t)}
+            </option>
           ))}
         </select>
       )}

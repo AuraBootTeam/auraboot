@@ -3210,7 +3210,9 @@ async function setupByKeyboard(page: Page, code: string, block: boolean) {
   );
   await press('Enter');
   await tabTo(page.getByLabel(/报表标题|Report title/));
-  await page.keyboard.insertText('区域销售核算');
+  await expect(page.getByLabel(/报表标题|Report title/)).toBeFocused();
+  await page.keyboard.type('区域销售核算');
+  await expect(page.getByLabel(/报表标题|Report title/)).toHaveValue('区域销售核算');
   await pick(/业务模型|Business model/, 'e2et_order');
   const fields = page.locator(
     'input[type=checkbox]:is([value="e2et_order_title"],[value="e2et_order_remark"],[value="e2et_order_amount"])',
@@ -4257,6 +4259,15 @@ for (const block of [false, true]) {
   }) => {
     const code = await seedModel(request);
     await modelGrid(page, code, false, block);
+    const model = page.getByTestId('data-model');
+    await model.locator('summary').first().click();
+    const source = model.locator('[data-dataset-selector]');
+    await expect(source).toHaveValue('main');
+    await expect(source.locator('option:checked')).toHaveText(
+      /数据集 1 · 业务模型|Dataset 1 · Model/,
+    );
+    await expect(source.locator('option:checked')).not.toContainText('main');
+    await model.locator('summary').first().click();
     const tools = page.getByTestId('studio-tools');
     const selected = tools.locator('[data-studio="canvas"]');
     const press = (key: string) => page.keyboard.press(key);
@@ -4275,6 +4286,12 @@ for (const block of [false, true]) {
     await field.click();
     if (block) {
       await expect(page.getByTestId('canvas-table')).toHaveCount(2);
+      await expect(
+        page
+          .getByTestId('report-properties')
+          .getByLabel(/^绑定数据集$|^Dataset$/)
+          .locator('option:checked'),
+      ).toHaveText(/数据集 1 · 业务模型|Dataset 1 · Model/);
       await tools.getByRole('button', { name: /创建副本|Duplicate block/ }).click();
       await expect(page.getByTestId('canvas-table')).toHaveCount(3);
       await press('Alt+F2');

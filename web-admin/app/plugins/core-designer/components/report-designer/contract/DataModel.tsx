@@ -1,3 +1,4 @@
+import { datasetCaption } from './datasetCaption';
 import { SharedPicker, UpgradeBinding } from './SharedPicker';
 import { shared } from './catalog';
 import { address, type Point } from './grid/coordinates';
@@ -110,8 +111,10 @@ export function DataModel({
                   set('metric');
                 }}
               >
-                {doc.datasets.map((d) => (
-                  <option key={d.id}>{d.id}</option>
+                {doc.datasets.map((d, i) => (
+                  <option key={d.id} value={d.id}>
+                    {datasetCaption(d, i, t)}
+                  </option>
                 ))}
               </select>
             </label>
@@ -517,7 +520,8 @@ export function DetailBinding({
       >
         {measures.map((x) => (
           <option key={x.id} value={x.id}>
-            {x.dataset} · {x.label}
+            {t('数据集', 'Dataset')} {doc.datasets.findIndex((d) => d.id === x.dataset) + 1} ·{' '}
+            {x.label}
           </option>
         ))}
       </select>

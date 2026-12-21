@@ -1,3 +1,4 @@
+import { datasetCaption } from './datasetCaption';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Undo2, Redo2, FolderTree, Eye, PanelRight, CheckCheck, Save } from 'lucide-react';
@@ -98,10 +99,7 @@ export function StudioTools({ doc, label, journal, move, bind, children }: Props
     const groups: [string, Entry[]][] = doc.datasets.map((ds, i) => {
       const active = doc.layout.kind === 'cellGrid' && doc.layout.dataset === ds.id;
       return [
-        (ds.source.kind === 'shared' ? t('共享数据集', 'Shared dataset') : t('数据集', 'Dataset')) +
-          ' ' +
-          (i + 1) +
-          (active ? ' · ' + t('当前工作表', 'Current sheet') : ''),
+        datasetCaption(ds, i, t) + (active ? ' · ' + t('当前工作表', 'Current sheet') : ''),
         [
           ...ds.fields.map((f) =>
             field(f.label, (grid ? 'field' : ds.id) + ':' + f.id, active || !grid, ds.id),

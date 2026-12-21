@@ -738,7 +738,7 @@ export function ContractPanel({
         canSave: !!code && !conflict && !!plan && !plan.diagnostic && !saved,
       }}
     >
-      {content}{' '}
+      {content}
     </Studio.Provider>
   );
 }

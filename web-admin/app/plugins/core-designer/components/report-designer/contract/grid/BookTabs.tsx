@@ -1,3 +1,4 @@
+import { datasetCaption } from '../datasetCaption';
 import { useState } from 'react';
 import type { CellGridReport } from '../report';
 import { tabs, manage } from './workbook';
@@ -178,19 +179,7 @@ export function BookTabs({
           >
             {doc.datasets.map((ds, i) => (
               <option key={ds.id} value={ds.id}>
-                {t('数据集', 'Dataset')} {i + 1} ·{' '}
-                {ds.source.kind === 'model'
-                  ? t('业务模型', 'Model')
-                  : ds.source.kind === 'namedQuery'
-                    ? t('命名查询', 'Named query')
-                    : ds.source.kind === 'semantic'
-                      ? t('语义指标', 'Semantic metric')
-                      : t('共享数据集', 'Shared dataset')}{' '}
-                ·{' '}
-                {ds.fields
-                  .map((f) => f.label)
-                  .slice(0, 3)
-                  .join(' / ')}
+                {datasetCaption(ds, i, t)}
                 {doc.measures
                   .filter((m) => m.dataset === ds.id)
                   .map((m) => ' · ' + m.label)
