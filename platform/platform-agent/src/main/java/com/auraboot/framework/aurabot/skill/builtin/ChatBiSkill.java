@@ -268,15 +268,25 @@ public class ChatBiSkill implements AuraBotSkill {
         }
         query.setType("aggregate");
         boolean semantic = query.getSemanticModelCode() != null && !query.getSemanticModelCode().isBlank();
+        ObjectNode labels = mapper.createObjectNode();
         if (semantic) {
             SemanticMetaResponse.ModelMeta model = accessibleCatalog().getModels().stream()
                     .filter(m -> m.getCode().equals(query.getSemanticModelCode())).findFirst()
                     .orElseThrow(() -> invalid("Semantic model is unavailable in the accessible catalog"));
             query.setModelCode(model.getModelRef());
+            for (var dimension : model.getDimensions()) {
+                if (query.getDimensions() != null && query.getDimensions().contains(dimension.getCode())
+                        && dimension.getLabel() != null) {
+                    labels.set(dimension.getCode(), mapper.valueToTree(dimension.getLabel()));
+                }
+            }
             if (query.getMetrics() != null) for (MetricConfig metric : query.getMetrics()) {
-                if (metric == null || metric.getField() == null || model.getMetrics().stream()
-                        .noneMatch(m -> m.getCode().equals(metric.getField()))) {
-                    throw invalid("Metric is unavailable in the accessible catalog");
+                if (metric == null || metric.getField() == null) throw invalid("Missing metric");
+                var definition = model.getMetrics().stream()
+                        .filter(m -> m.getCode().equals(metric.getField())).findFirst()
+                        .orElseThrow(() -> invalid("Metric is unavailable in the accessible catalog"));
+                if (definition.getLabel() != null) {
+                    labels.set(metric.getField(), mapper.valueToTree(definition.getLabel()));
                 }
                 // Catalog identity is authoritative; presentation aliases must not select another metric.
                 if (metric.getAlias() != null && !metric.getAlias().equals(metric.getField())) {
@@ -309,6 +319,7 @@ public class ChatBiSkill implements AuraBotSkill {
         payload.set("columns", mapper.valueToTree(rows.isEmpty() ? List.of() : rows.get(0).keySet()));
         payload.put("rowCount", rows.size());
         payload.put("total", rows.size());
+        if (!labels.isEmpty()) payload.set("columnLabels", labels);
         payload.set("dataSource", mapper.valueToTree(query));
         payload.set("dimensions", mapper.valueToTree(query.getDimensions()));
         payload.set("metrics", mapper.valueToTree(query.getMetrics()));

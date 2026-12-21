@@ -1,9 +1,11 @@
 /** Deterministic tool execution over a real model. This is not a real-LLM reasoning test. */
 import { test, expect } from '../../fixtures';
-import { readFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+
 import { Client } from 'pg';
 import { PG_CONN } from '../../helpers/environments';
+import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
+import { openAsRole, fetchRoleSnapshot } from '../rbac/rbac-helpers';
+import { randomUUID } from 'node:crypto';
 
 test.use({
   storageState: process.env.PW_ADMIN_STORAGE_STATE || 'tests/storage/admin.json',
@@ -11,369 +13,361 @@ test.use({
   viewport: { width: 1440, height: 1000 },
 });
 
-test('AuraBot analysis saves an executable report and reopens its data', async ({ page }) => {
-  test.setTimeout(120000);
-  page.on('pageerror', (error) => console.log('[analytics-page-error]', error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') console.log('[analytics-console-error]', message.text());
-  });
-  const funnelFrom = new Date().toISOString();
-  const title = `订单分析验证 ${Date.now()}`;
-  const fixture = await page.request.post('/api/dynamic/e2et_order/create', {
-    data: {
-      e2et_order_title: title,
-      e2et_order_type: 'normal',
-      e2et_order_urgent: false,
-      e2et_order_status: 'draft',
-    },
-  });
-  expect(fixture.status()).toBe(200);
-  expect(String((await fixture.json()).code)).toMatch(/^(0|200)$/);
-  await page.goto('/home', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => {
-    const toggle = document.querySelector('[data-testid="ai-panel-toggle"]');
-    return toggle && Object.keys(toggle).some((key) => key.startsWith('__reactProps$'));
-  });
-  const panel = page.getByTestId('aurabot-panel');
-  if (!(await panel.isVisible())) await page.getByTestId('ai-panel-toggle').click();
-  await expect(panel).toBeVisible();
-  await panel.getByTestId('aurabot-history-trigger').click();
-  await panel.getByTestId('aurabot-new-session').click();
-  await expect(panel.getByTestId('aurabot-history-dropdown')).toHaveCount(0);
-  const matrix = JSON.parse(
-    await readFile(`${process.env.AURA_EVIDENCE_DIR}/acceptance-matrix.json`, 'utf8'),
-  );
-  const shot = async (id: string) => {
-    const scenario = matrix.scenarios.find((row: { id: string }) => row.id === id);
-    expect(scenario).toBeDefined();
-    await page.screenshot({
-      path: `${process.env.AURA_EVIDENCE_DIR}/${scenario.screenshot}`,
-      fullPage: true,
-    });
-  };
-  const query = {
-    modelCode: 'e2et_order',
-    dimensions: ['e2et_order_title'],
-    metrics: [{ field: 'pid', aggregation: 'count', alias: 'cnt' }],
-    filters: [{ field: 'e2et_order_title', operator: 'eq', value: title }],
-    orderBy: [{ field: 'cnt', direction: 'desc' }],
-    limit: 5,
-  };
-  const input = panel.locator('textarea').first();
-  await expect(input).toBeEnabled();
-  await input.fill(
-    '@@AURABOOT_STUB_TOOL_USE@@ ' +
-      JSON.stringify({
-        name: 'aurabot_chat-bi',
-        input: { ...query, chartType: 'table', interpretation: '订单数量分析' },
-      }),
-  );
-  await input.press('Enter');
-  const card = panel.getByTestId('chatbi-result-card');
-  await expect(card).toBeVisible({ timeout: 45000 });
-  await expect(card).toHaveAttribute('data-row-count', '1');
-  await expect(card).toContainText(title);
-  await expect(card.locator('thead')).toContainText('数量');
-  await expect(card.locator('thead')).toContainText('订单标题');
-  await expect(card.getByText('还没有已记录的建议。', { exact: false })).toBeVisible();
-  await card.scrollIntoViewIfNeeded();
-  await shot('analysis');
-  const createdPromise = page.waitForResponse(
-    (r) =>
-      r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/report-definitions',
-  );
-  await card.getByTestId('chatbi-save-report').click();
-  const review = page.getByTestId('analysis-report-review');
-  await expect(review).toBeVisible();
-  await expect(review.getByTestId('analysis-report-confirm')).toBeDisabled();
-  await review.getByLabel('报表名称', { exact: true }).fill('订单数量分析');
-  const adoptedNarrative = '本次查询仅统计一条指定订单，已人工核对。';
-  await review.getByLabel('采用的分析说明', { exact: true }).fill(adoptedNarrative);
-  await review.getByRole('checkbox').check();
-  await review.getByTestId('analysis-report-confirm').click();
-  const created = await createdPromise;
-  expect(created.status()).toBe(200);
-  const analysisId = await card.getAttribute('data-analysis-id');
-  expect(created.request().postDataJSON().sourceAnalysisId).toBe(analysisId);
-  const persistedQuery = created.request().postDataJSON().dsl.dataSources.analysis.aggregateQuery;
-  expect(persistedQuery).toMatchObject({ type: 'aggregate', ...query });
-  const columns = created.request().postDataJSON().dsl.body[0].columns;
-  expect(columns).toEqual([
-    { field: 'e2et_order_title', label: '订单标题', width: 300, align: 'left', format: '' },
-    { field: 'cnt', label: '数量', width: 150, align: 'right', format: 'number' },
-  ]);
-  const adoptedContent = 'AI 分析 · 经人工核对采用；建议不代替业务审批。\n' + adoptedNarrative;
-  expect(created.request().postDataJSON().dsl.body).toContainEqual(
-    expect.objectContaining({
-      id: 'analysis-summary',
-      blockType: 'rich-text',
-      content: adoptedContent,
-    }),
-  );
-  const saved = (await created.json()).data;
-  const db = new Client(PG_CONN);
-  await db.connect();
-  try {
-    await expect
-      .poll(async () => {
-        const outbox = await db.query(
-          "SELECT target_key, interaction_id, payload, status FROM ab_behavior_outcome_outbox WHERE event_name = 'analytics_report_saved' AND target_key = $1",
-          [saved.pid],
-        );
-        return outbox.rows;
-      })
-      .toEqual([
-        {
-          target_key: saved.pid,
-          interaction_id: analysisId,
-          payload: { queryHash: expect.stringMatching(/^[0-9a-f]{64}$/) },
-          status: 'published',
-        },
-      ]);
-  } finally {
-    await db.end();
-  }
-  const forged = structuredClone(created.request().postDataJSON());
-  forged.code += '_forged';
-  forged.dsl.dataSources.analysis.aggregateQuery.limit = 4;
-  const rejected = await page.request.post('/api/report-definitions', { data: forged });
-  expect(rejected.status()).toBe(400);
-  const absent = await page.request.get(`/api/report-definitions/by-code/${forged.code}`);
-  expect(absent.status()).toBe(404);
-
-  await expect(card.getByTestId('chatbi-saved-report')).toHaveAttribute(
-    'href',
-    `/report-designer/${saved.pid}`,
-  );
-  await card.scrollIntoViewIfNeeded();
-  await shot('saved');
-  await card.getByTestId('chatbi-saved-report').click();
-  await expect(page).toHaveURL(new RegExp(`/report-designer/${saved.pid}$`));
-  await page.waitForFunction(() => {
-    const toolbar = document.querySelector('[data-testid="report-designer-toolbar"]');
-    const button =
-      toolbar &&
-      Array.from(toolbar.querySelectorAll('button')).find(
-        (item) => item.textContent?.trim() === '预览',
-      );
-    return button && Object.keys(button).some((key) => key.startsWith('__reactProps$'));
-  });
-  const queryPromise = page.waitForResponse(
-    (r) =>
-      new URL(r.url()).pathname === '/api/reports/query/aggregate' &&
-      r.request().method() === 'POST',
-  );
-  await page
-    .getByTestId('report-designer-toolbar')
-    .getByRole('button', { name: '预览', exact: true })
-    .click();
-  const queried = await queryPromise;
-  expect(queried.status()).toBe(200);
-  expect(queried.request().postDataJSON()).toEqual(persistedQuery);
-  expect((await queried.json()).data.rows).toEqual([{ cnt: 1, e2et_order_title: title }]);
-  await expect(page.locator('main').getByText(title, { exact: true }).first()).toBeVisible();
-  await shot('preview');
-  const reloadDefinition = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === `/api/report-definitions/${saved.pid}` &&
-      response.request().method() === 'GET',
-  );
-  await page.reload();
-  expect((await reloadDefinition).status()).toBe(200);
-  await page.waitForFunction(() => {
-    const toolbar = document.querySelector('[data-testid="report-designer-toolbar"]');
-    const button =
-      toolbar &&
-      Array.from(toolbar.querySelectorAll('button')).find(
-        (item) => item.textContent?.trim() === '预览',
-      );
-    return button && Object.keys(button).some((key) => key.startsWith('__reactProps$'));
-  });
-  const previewButton = page
-    .getByTestId('report-designer-toolbar')
-    .getByRole('button', { name: '预览', exact: true });
-  await expect(previewButton).toBeVisible();
-  await previewButton.click();
-  await expect(
-    page.getByTestId('report-designer-toolbar').getByRole('button', { name: '编辑', exact: true }),
-  ).toBeVisible();
-  await expect(page.locator('main').getByText(title, { exact: true }).first()).toBeVisible();
-  await expect(page.getByTestId('report-aggregate-limit-hint')).toContainText(
-    '预览与导出使用相同查询',
-  );
-  await expect(page.getByText('模型和命名查询预览最多 500 行', { exact: false })).toHaveCount(0);
-  const exportResponse = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === '/api/reports/export/json' &&
-      response.request().method() === 'POST',
-  );
-  const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: /导出 JSON|Export JSON/ }).click();
-  const download = await downloadPromise;
-  await download.saveAs(`${process.env.AURA_EVIDENCE_DIR}/report-data.json`);
-  const exportRequest = (await exportResponse).request().postDataJSON();
-  expect(exportRequest.usageId).toMatch(/^[0-9a-f-]{36}$/);
-  const path = await download.path();
-  expect(path).toBeTruthy();
-  const artifact = JSON.parse(await readFile(path!, 'utf8'));
-  expect(artifact.dataSets.analysis).toEqual([{ cnt: 1, e2et_order_title: title }]);
-  expect(artifact.reportDsl.dataSources.analysis.aggregateQuery).toEqual(persistedQuery);
-  expect(artifact.reportDsl.body[0].columns).toEqual(columns);
-  await shot('reopened');
-  await expect
-    .poll(async () => {
-      const response = await page.request.get('/api/analytics/behavior/analysis-funnel', {
-        params: { from: funnelFrom, to: new Date().toISOString() },
+for (const semantic of [false, true])
+  test(
+    'AuraBot analysis saves an executable report and reopens its data ' +
+      (semantic ? 'semantic' : 'model'),
+    async ({ page, browser }, info) => {
+      test.setTimeout(120000);
+      page.on('pageerror', (error) => console.log('[analytics-page-error]', error.message));
+      page.on('console', (message) => {
+        if (message.type() === 'error') console.log('[analytics-console-error]', message.text());
       });
-      expect(response.status()).toBe(200);
-      const funnel = (await response.json()).data;
-      expect(funnel.definitionVersion).toBe('analysis-task-funnel-v2');
-      return funnel.records.map((stage: { tasks: number }) => stage.tasks);
-    })
-    .toEqual([1, 1, 1, 1, 1]);
 
-  const usageDb = new Client(PG_CONN);
-  await usageDb.connect();
-  try {
-    await expect
-      .poll(async () => {
-        const result = await usageDb.query(
-          "SELECT props FROM ab_behavior_event WHERE event_name = 'analytics_report_used' AND interaction_id = $1 AND props->>'targetKey' = $2",
-          [analysisId, saved.pid],
-        );
-        return result.rows;
-      })
-      .toEqual([
-        {
-          props: {
-            targetType: 'report',
-            targetKey: saved.pid,
-            queryHash: expect.stringMatching(/^[0-9a-f]{64}$/),
-            originalQuery: true,
-            usageKind: 'export_generated',
-            format: 'json',
+      const title = `订单分析验证 ${Date.now()}`;
+      const order = () =>
+        page.request.post('/api/dynamic/e2et_order/create', {
+          data: {
+            e2et_order_title: title,
+            e2et_order_type: 'normal',
+            e2et_order_urgent: false,
+            e2et_order_status: 'draft',
           },
-        },
-      ]);
-  } finally {
-    await usageDb.end();
-  }
-  const retention = await page.request.get('/api/analytics/behavior/retention', {
-    params: { unit: 'artifact', from: funnelFrom, to: new Date().toISOString() },
-  });
-  expect(retention.status()).toBe(200);
-  const points = (await retention.json()).data.records;
-  expect(points).toHaveLength(3);
-  for (const point of points) {
-    expect(point.cohortSize).toBe(1);
-    expect(point.status).toBe('immature');
-    expect(point.retentionRate ?? null).toBeNull();
-  }
-
-  // API adversarial checks complement the browser-driven export above.
-  const replay = await page.request.post('/api/reports/export/json', { data: exportRequest });
-  expect(replay.status()).toBe(200);
-  expect((await replay.json()).dataSets.analysis).toEqual(artifact.dataSets.analysis);
-  const changedDsl = structuredClone(artifact.reportDsl);
-  changedDsl.dataSources.analysis.aggregateQuery.limit = 4;
-  const changedSave = await page.request.put(`/api/report-definitions/${saved.pid}`, {
-    data: { dsl: changedDsl },
-  });
-  expect(changedSave.status()).toBe(200);
-  const changedExport = await page.request.post('/api/reports/export/json', {
-    data: { reportPid: saved.pid, usageId: randomUUID() },
-  });
-  expect(changedExport.status()).toBe(200);
-  expect((await changedExport.json()).reportDsl.dataSources.analysis.aggregateQuery.limit).toBe(4);
-  const boundaryDb = new Client(PG_CONN);
-  await boundaryDb.connect();
-  try {
-    await expect
-      .poll(async () => {
-        const result = await boundaryDb.query(
-          "SELECT props->>'originalQuery' AS original FROM ab_behavior_event WHERE event_name = 'analytics_report_used' AND interaction_id = $1 AND props->>'targetKey' = $2 ORDER BY occurred_at, id",
-          [analysisId, saved.pid],
-        );
-        return result.rows.map((row) => row.original);
-      })
-      .toEqual(['true', 'false']);
-    changedDsl.dataSources.analysis.aggregateQuery.limit = 1001;
-    expect(
-      (
-        await page.request.put(`/api/report-definitions/${saved.pid}`, {
-          data: { dsl: changedDsl },
-        })
-      ).status(),
-    ).toBe(200);
-    const failedExport = await page.request.post('/api/reports/export/json', {
-      data: { reportPid: saved.pid, usageId: randomUUID() },
-    });
-    expect(failedExport.status()).toBeGreaterThanOrEqual(400);
-    expect(failedExport.status()).toBeLessThan(500);
-    const remaining = await boundaryDb.query(
-      "SELECT count(*)::int AS count FROM ab_behavior_event WHERE event_name = 'analytics_report_used' AND interaction_id = $1 AND props->>'targetKey' = $2",
-      [analysisId, saved.pid],
-    );
-    expect(remaining.rows).toEqual([{ count: 2 }]);
-  } finally {
-    await boundaryDb.end();
-  }
-  // Keep the retained fixture usable after testing an invalid definition.
-  expect(
-    (
-      await page.request.put(`/api/report-definitions/${saved.pid}`, {
-        data: { dsl: artifact.reportDsl },
-      })
-    ).status(),
-  ).toBe(200);
-  for (const format of ['excel', 'pdf', 'markdown', 'html'] as const) {
-    const responsePromise = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === `/api/reports/export/${format}` &&
-        response.request().method() === 'POST',
-    );
-    const filePromise = page.waitForEvent('download');
-    await page
-      .getByRole('button', {
-        name: `导出 ${{ excel: 'Excel', pdf: 'PDF', markdown: 'Markdown', html: 'HTML' }[format]}`,
-        exact: true,
-      })
-      .click();
-    const response = await responsePromise;
-    expect(response.status()).toBe(200);
-    expect(response.request().postDataJSON().reportPid).toBe(saved.pid);
-    const file = await filePromise;
-    const extension = { excel: 'xlsx', pdf: 'pdf', markdown: 'md', html: 'html' }[format];
-    expect(file.suggestedFilename()).toBe(`订单数量分析.${extension}`);
-    const artifactPath = `${process.env.AURA_EVIDENCE_DIR}/report-data.${extension}`;
-    await file.saveAs(artifactPath);
-    const bytes = await readFile(artifactPath);
-    if (format === 'excel') {
-      const XLSX = await import('xlsx');
-      const workbook = XLSX.read(bytes, { type: 'buffer' });
-      expect(workbook.SheetNames).toEqual(['Table', '分析说明']);
-      const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1 });
-      expect(rows).toContainEqual(['订单标题', '数量']);
-      expect(rows).toContainEqual([title, 1]);
-      const narrativeRows = XLSX.utils.sheet_to_json(workbook.Sheets['分析说明'], { header: 1 });
-      expect(narrativeRows.flat().join('\n')).toContain(adoptedNarrative);
-      expect(narrativeRows.flat().join('\n')).toContain('经人工核对采用');
-    } else if (format === 'pdf') {
-      expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
-    } else {
-      const document = bytes.toString('utf8');
-      expect(document).toContain('订单数量分析');
-      expect(document).toContain(title);
-      expect(document).toContain('数量');
-      expect(document).toContain(adoptedNarrative);
-      expect(document).toContain('经人工核对采用');
-      if (format === 'html') {
-        expect(document.toLowerCase()).toContain('<!doctype html>');
-        expect(document).not.toMatch(/<script[^>]+src=/);
-      } else {
-        expect(document).toContain('# 订单数量分析');
+        });
+      const fixture = await order();
+      expect(fixture.status()).toBe(200);
+      expect(String((await fixture.json()).code)).toMatch(/^(0|200)$/);
+      await page.goto('/home', { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => {
+        const toggle = document.querySelector('[data-testid="ai-panel-toggle"]');
+        return toggle && Object.keys(toggle).some((key) => key.startsWith('__reactProps$'));
+      });
+      const panel = page.getByTestId('aurabot-panel');
+      if (!(await panel.isVisible())) await page.getByTestId('ai-panel-toggle').click();
+      await expect(panel).toBeVisible();
+      await panel.getByTestId('aurabot-history-trigger').click();
+      await panel.getByTestId('aurabot-new-session').click();
+      await expect(panel.getByTestId('aurabot-history-dropdown')).toHaveCount(0);
+      const shot = async (id: string) => {
+        await page.screenshot({ path: info.outputPath(id + '.png'), fullPage: true });
+      };
+      const key = 'bi_' + randomUUID().replaceAll('-', '').slice(0, 12);
+      if (semantic) {
+        const yaml = `version: "0.1"
+semantic_model:
+  code: ${key}
+  label: { en-US: Protected orders, zh-CN: 受保护订单 }
+  model_ref: e2et_order
+  primary_entity: order_id
+entities:
+  - { name: order_id, type: primary, field_ref: id }
+dimensions:
+  - code: e2et_order_title
+    label: { en-US: Title, zh-CN: 标题 }
+    field_ref: e2et_order_title
+    type: categorical
+measures:
+  - { code: count_orders, agg: COUNT, expr: "*" }
+metrics:
+  - code: cnt
+    label: { en-US: Orders, zh-CN: 订单数 }
+    type: simple
+    type_params: { measure: count_orders }
+    required_permissions: [model.e2et_order.read]
+`;
+        const published = await page.request.post('/api/semantic/publish', {
+          data: { yaml, pluginCode: 'test-fixtures' },
+        });
+        expect(published.status(), await published.text()).toBe(200);
       }
-    }
-    await shot(format);
-  }
-});
+      const query = {
+        ...(semantic ? { semanticModelCode: key } : {}),
+        modelCode: 'e2et_order',
+        dimensions: ['e2et_order_title'],
+        metrics: [{ field: semantic ? 'cnt' : 'pid', aggregation: 'count', alias: 'cnt' }],
+        filters: [{ field: 'e2et_order_title', operator: 'eq', value: title }],
+        orderBy: [{ field: 'cnt', direction: 'desc' }],
+        limit: 5,
+      };
+      const input = panel.locator('textarea').first();
+      await expect(input).toBeEnabled();
+      await input.fill(
+        '@@AURABOOT_STUB_TOOL_USE@@ ' +
+          JSON.stringify({
+            name: 'aurabot_chat-bi',
+            input: {
+              ...query,
+              chartType: semantic ? 'bar' : 'table',
+              interpretation: '订单数量分析',
+            },
+          }),
+      );
+      await input.press('Enter');
+      const card = panel.getByTestId('chatbi-result-card');
+      await expect(card).toBeVisible({ timeout: 45000 });
+      await expect(card).toHaveAttribute('data-row-count', '1');
+      if (!semantic) {
+        await expect(card).toContainText(title);
+        await expect(card.locator('thead')).toContainText('数量');
+        await expect(card.locator('thead')).toContainText('订单标题');
+      }
+      await expect(card.getByText('还没有已记录的建议。', { exact: false })).toBeVisible();
+      await card.scrollIntoViewIfNeeded();
+      await shot('analysis');
+      const analysisId = await card.getAttribute('data-analysis-id');
+      if (semantic) {
+        const audit = new Client(PG_CONN);
+        await audit.connect();
+        try {
+          await expect
+            .poll(
+              async () =>
+                (
+                  await audit.query(
+                    'select count(*)::int n from ab_semantic_query_log where metric_pids::text like $1',
+                    ['%' + key + '%'],
+                  )
+                ).rows[0].n,
+            )
+            .toBeGreaterThan(0);
+        } finally {
+          await audit.end();
+        }
+      }
+      expect(analysisId).toBeTruthy();
+      const dash = page.waitForResponse(
+        (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/dashboards',
+      );
+      await card.getByTestId('chatbi-save-dashboard').click();
+      const dashboard = await dash;
+      expect(dashboard.status(), await dashboard.text()).toBe(200);
+      expect(dashboard.request().postDataJSON().widgets[0].config.dataSource).toMatchObject(query);
+      await expect(card.getByTestId('chatbi-saved-dashboard')).toBeVisible();
+      const dashboardData = (await dashboard.json()).data;
+      expect(dashboardData.extension.analyticsOrigin.analysisId).toBe(analysisId);
+      const storedDash = await page.request.get('/api/dashboards/' + dashboardData.pid);
+      expect((await storedDash.json()).data.widgets[0].config.dataSource).toMatchObject(query);
+      let saves = 0;
+      page.on('request', (r) => {
+        if (r.method() === 'POST' && r.url().endsWith('/api/report-definitions')) saves++;
+      });
+      await card.getByTestId('chatbi-save-report').click();
+      await expect(page.getByTestId('analysis-report-review')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('analysis-report-review')).not.toBeVisible();
+      expect(saves).toBe(0);
+      for (const mode of ['block', 'cellGrid']) {
+        await card.getByTestId('chatbi-save-report').click();
+        const review = page.getByTestId('analysis-report-review');
+        await review.getByTestId('analysis-' + mode).click();
+        await review.getByLabel('报表名称').fill('订单数量分析 ' + mode);
+        await review.getByRole('checkbox').check();
+        await review.getByLabel('采用的分析说明').fill('仅统计选定标题');
+        await expect(review.getByTestId('analysis-report-confirm')).toHaveCount(0);
+        if (semantic) await expect(review.getByText(/· 订单数 ·/)).toBeVisible();
+        await shot(mode + '-review');
+        const preview = page.waitForResponse((r) =>
+          r.url().includes('/api/report-definitions/paper'),
+        );
+        await review.getByTestId('analysis-report-preview').click();
+        const paper = await preview;
+        expect(paper.status(), (await paper.text()).slice(0, 500)).toBe(200);
+        await expect(review.getByTestId('analysis-paper')).toContainText(title);
+        await shot(mode + '-preview');
+        const createdPromise = page.waitForResponse(
+          (r) =>
+            r.request().method() === 'POST' &&
+            new URL(r.url()).pathname === '/api/report-definitions',
+        );
+        await review.getByTestId('analysis-report-confirm').click();
+        const created = await createdPromise;
+        expect(created.status(), (await created.text()).slice(0, 400)).toBe(200);
+        const saved = (await created.json()).data;
+        await expect(card.getByTestId('chatbi-saved-report')).toHaveAttribute(
+          'href',
+          '/report-designer/' + saved.pid,
+        );
+        const persisted = (
+          await (await page.request.get('/api/report-definitions/' + saved.pid)).json()
+        ).data;
+        expect(persisted.dsl.layout.kind).toBe(mode);
+        expect(persisted.dsl.datasets[0].source).toMatchObject({
+          analysisId,
+          kind: 'analysis',
+          query,
+        });
+        expect(persisted.dsl.description).toBe('仅统计选定标题');
+        if (semantic && mode === 'block') expect(persisted.dsl.layout.blocks[0].kind).toBe('chart');
+        const forged = created.request().postDataJSON();
+        forged.code = 'changed_' + randomUUID().slice(0, 8);
+        forged.dsl.datasets[0].source.query.limit = 4;
+        const rejected = await page.request.post('/api/report-definitions', { data: forged });
+        expect(rejected.status()).toBe(400);
+        expect(
+          (await page.request.get('/api/report-definitions/by-code/' + forged.code)).status(),
+        ).toBe(404);
+        const extra = await order();
+        expect(String((await extra.json()).code)).toMatch(/^(0|200)$/);
+        const expected = mode === 'block' ? 2 : 3;
+        const editor = await page.context().newPage();
+        await editor.goto('/report-designer/' + saved.pid, { waitUntil: 'domcontentloaded' });
+        await expect(editor.getByTestId('studio-tools').first()).toBeVisible();
+        await editor.screenshot({ path: info.outputPath(mode + '-editor.png') });
+        const tools = editor.getByTestId('studio-tools');
+        if (mode === 'block') {
+          await editor.getByTestId('canvas-table').first().click();
+          await tools.getByRole('button', { name: '创建副本' }).click();
+          await expect(editor.getByTestId('canvas-table')).toHaveCount(2);
+        } else {
+          await editor.locator('[data-slot="B2"]').click();
+          await tools.getByRole('button', { name: '选区加粗' }).click();
+          await expect(tools.getByRole('button', { name: '选区加粗' })).toHaveAttribute(
+            'aria-pressed',
+            'true',
+          );
+        }
+        await tools.getByRole('button', { name: '回退一步' }).click();
+        await tools.getByRole('button', { name: '前进一步' }).click();
+        await tools.getByRole('button', { name: '回退一步' }).click();
+        await tools.getByRole('button', { name: '校验设计' }).click();
+        const commit = editor.waitForResponse(
+          (r) =>
+            r.request().method() === 'PUT' &&
+            r.url().endsWith('/api/report-definitions/' + saved.pid),
+        );
+        await tools.getByRole('button', { name: '提交设计' }).click();
+        expect((await commit).status()).toBe(200);
+        await expect(editor.getByTestId('report-runtime')).toBeVisible();
+        await editor.reload({ waitUntil: 'domcontentloaded' });
+        const runtime = editor.getByTestId('report-runtime');
+        await runtime.locator('summary').first().click();
+        const response = editor.waitForResponse(
+          (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+        );
+        await runtime.getByRole('button', { name: '运行并封存' }).click();
+        const run = (await (await response).json()).data;
+        await expect(runtime.getByTestId('sealed-preview')).toContainText(title, {
+          timeout: 30000,
+        });
+        const path = '/api/report-runs/' + run.runId;
+        const sheet = (await (await editor.request.get(path + '/pages/1')).json()).data.pages[0];
+        const cells = sheet.lines.flatMap((l: { boxes: { raw: string }[] }) =>
+          l.boxes.map((b) => String(b.raw)),
+        );
+        expect(cells).toContain(String(expected));
+        await runtime
+          .getByTestId('paper-sheet')
+          .first()
+          .screenshot({ path: info.outputPath(mode + '-sealed.png') });
+        for (const format of ['pdf', 'xlsx']) {
+          const exportJob = await editor.request.post(path + '/exports?format=' + format, {
+            headers: { 'Idempotency-Key': randomUUID() },
+          });
+          const job = (await exportJob.json()).data.jobId;
+          await expect
+            .poll(
+              async () =>
+                (await (await editor.request.get('/api/report-jobs/' + job)).json()).data.state,
+              { timeout: 30000 },
+            )
+            .toBe('SUCCEEDED');
+          const bytes = await (
+            await editor.request.get('/api/report-artifacts/' + job + '/content')
+          ).body();
+          if (format === 'pdf') {
+            const { execFileSync } = await import('node:child_process');
+            const pdf = execFileSync('pdftotext', ['-layout', '-', '-'], {
+              input: bytes,
+            }).toString();
+            expect(pdf.replace(/\s/g, '')).toContain(title.replace(/\s/g, ''));
+            expect(pdf).toMatch(new RegExp('\\b' + expected + '\\b'));
+          } else {
+            const xlsx = await import('xlsx');
+            const book = xlsx.read(bytes, { type: 'buffer' });
+            const rows = xlsx.utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]], {
+              header: 1,
+            });
+            expect(
+              rows.some((row) => row.includes(title) && row.map(String).includes(String(expected))),
+            ).toBeTruthy();
+          }
+        }
+        await editor.close();
+        const db = new Client(PG_CONN);
+        await db.connect();
+        try {
+          await expect
+            .poll(
+              async () =>
+                (
+                  await db.query(
+                    "select props->>'format' fmt from ab_behavior_event where event_name='analytics_report_used' and interaction_id=$1 and props->>'targetKey'=$2 and props->>'originalQuery'='true' order by fmt",
+                    [analysisId, saved.pid],
+                  )
+                ).rows,
+              { timeout: 15000 },
+            )
+            .toEqual([{ fmt: 'pdf' }, { fmt: 'xlsx' }]);
+        } finally {
+          await db.end();
+        }
+        if (!semantic && mode === 'block') {
+          const code = key + '_user';
+          const role = await page.request.post('/api/roles', {
+            data: {
+              code,
+              name: code,
+              type: 'custom',
+              status: 'active',
+              scopeType: 'tenant',
+              defaultDataScopeType: 'all',
+            },
+          });
+          const rolePid = (await role.json()).data.pid;
+          const tree = (await (await page.request.get('/api/permissions/tree')).json()).data;
+          type Permission = { id: string; code: string; children?: Permission[] };
+          const ids = new Map<string, string>();
+          function collect(nodes: Permission[]) {
+            for (const node of nodes) {
+              ids.set(node.code, node.id);
+              collect(node.children ?? []);
+            }
+          }
+          collect(tree);
+          const read = 'model.e2et_order.read';
+          const set = async (codes: string[], granted: boolean) => {
+            const r = await page.request.put('/api/permissions/matrix/' + rolePid + '/batch', {
+              data: codes.map((k) => ({ permissionId: ids.get(k), granted })),
+            });
+            expect(String((await r.json()).code)).toBe('0');
+          };
+          await set(
+            ['report.definition.view', 'report.definition.manage', read, 'e2et.order.read'],
+            true,
+          );
+          const user = await provisionOwnedTenantUser(page, code, [code]);
+          const session = await openAsRole(browser, user.email, user.password, 'zh-CN');
+          try {
+            const trial = () =>
+              session.page.request.post('/api/report-definitions/paper', {
+                data: paper.request().postDataJSON(),
+              });
+            const before = await trial();
+            expect(before.status(), (await before.text()).slice(0, 250)).toBe(200);
+            expect(await before.text()).toContain(title);
+            await set([read], false);
+            await expect
+              .poll(async () =>
+                (await fetchRoleSnapshot(session.page)).permissionCodes.includes(read),
+              )
+              .toBe(false);
+            const denied = await trial();
+            expect(denied.status()).toBe(403);
+            expect(await denied.text()).not.toContain(title);
+          } finally {
+            await session.context.close();
+          }
+        }
+      }
+    },
+  );

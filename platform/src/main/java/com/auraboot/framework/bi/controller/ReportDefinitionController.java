@@ -70,6 +70,9 @@ public class ReportDefinitionController {
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<ReportDefinitionResponse> create(@Valid @RequestBody ReportDefinitionCreateRequest request) {
         String analysisId = request.getSourceAnalysisId();
+        if (analysisId == null || analysisId.isBlank()) {
+            analysisId = request.getDsl().at("/datasets/0/source/analysisId").asText(null);
+        }
         String queryHash = analysisId != null && !analysisId.isBlank()
                 ? analyticsArtifacts.verifyReportQuery(analysisId, request.getDsl()) : null;
         ReportEntity entity = new ReportEntity();

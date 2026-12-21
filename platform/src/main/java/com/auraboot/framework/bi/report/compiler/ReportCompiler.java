@@ -162,6 +162,8 @@ public final class ReportCompiler {
             String name = str(ds, "id");
             Set<String> keys = new HashSet<>();
             ds.path("fields").forEach(f -> keys.add(str(f, "id")));
+            if ("analysis".equals(ds.at("/source/kind").asText()))
+                AnalysisBinding.validate(ds, "/datasets/" + i);
             fields.put(name, keys);
             add(Op.READ, name, List.of(), "/datasets/" + i++, ds);
         }

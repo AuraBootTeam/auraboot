@@ -49,6 +49,8 @@ function origin(ds: Dataset) {
       return s.queryCode;
     case 'semantic':
       return s.modelCode + ' v' + s.version;
+    case 'analysis':
+      return s.query.semanticModelCode ?? s.query.modelCode;
     case 'aggregate':
       return s.queryRef + ' v' + s.version;
     default:

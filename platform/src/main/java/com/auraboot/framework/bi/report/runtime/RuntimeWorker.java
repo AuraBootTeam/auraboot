@@ -39,6 +39,7 @@ public class RuntimeWorker {
     private final RunLedger ledger;
     private final ReportStorageService storage;
     private final DatasetEngine engine;
+    private final com.auraboot.framework.behavior.service.AnalyticsReportUsageService usage;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private QualityPolicy qualityPolicy;
 
@@ -385,7 +386,11 @@ returning run_id,format,fence,subscription_id is not null
             }
             var allowed = new ArrayList<String>();
             doc.at("/policy/formats").forEach(f -> allowed.add(f.asText()));
-            var data = security.encode(new Seal(plan, allowed));
+            var source = doc.at("/datasets/0/source");
+            String hash = "analysis".equals(source.path("kind").asText()) && doc.path("datasets").size() == 1
+                    ? com.auraboot.framework.behavior.service.AnalyticsQueryFingerprint.of(source.path("query"))
+                    : null;
+            var data = security.encode(new Seal(plan, allowed, hash));
             String checkpoint = security.protect(t, l.run(), "plan", data);
             ledger.access(ledger.status(id), file);
             tx.executeWithoutResult(
@@ -407,11 +412,13 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
                         stage(l, "SEALED");
                     });
         }
+        String analysisHash = null;
         String artifact = null, checksum = null;
         Long count = null;
         if (file) {
             stage(l, "RENDER");
             var freeze = ledger.read(t, l.run());
+            analysisHash = freeze.analysisHash();
             require(freeze.formats().contains(l.format()), 403, "FORMAT_DISABLED");
             try {
                 String mark =
@@ -448,10 +455,17 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
             }
         }
         ledger.access(ledger.status(id), file);
-        publish(l, artifact, checksum, count);
+        String executed = analysisHash;
+        publish(l, artifact, checksum, count, () -> {
+            if (executed != null) usage.exportedHash(c.pid(), executed, id, l.format());
+        });
     }
 
     void publish(Lease l, String artifact, String checksum, Long count) {
+        publish(l, artifact, checksum, count, () -> {});
+    }
+
+    private void publish(Lease l, String artifact, String checksum, Long count, Runnable onSuccess) {
         tx.executeWithoutResult(
                 s -> {
                     var live =
@@ -485,6 +499,7 @@ where j.tenant_id=? and j.id=? and s.channel<>'INBOX' on conflict do nothing
                                 l.job().tenant(),
                                 l.job().id());
                     finish(l, "SUCCEEDED");
+                    onSuccess.run();
                 });
     }
 }
