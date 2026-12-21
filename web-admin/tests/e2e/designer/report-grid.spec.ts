@@ -4402,11 +4402,18 @@ test('WS13 author a chart and event, filter the draft and run the saved revision
 });
 
 test('WS14 close an offline Block tab and recover the full timeline on device', async ({
-  page,
+  browserName,
   context,
   request,
 }) => {
   const code = await seedModel(request);
+  // Playwright WebKit needs a live client to deliver the online transition
+  // to the service worker. The editor still closes offline on every browser.
+  if (browserName === 'webkit') {
+    const workspace = await context.newPage();
+    await workspace.goto('/report-designer');
+    await action(workspace, /导入报表模板|Import report template/).waitFor({ timeout: 45000 });
+  }
   const tab = await context.newPage();
   await modelGrid(tab, code, false, true);
   const editor = tab.getByTestId('block-editor');
@@ -4422,6 +4429,7 @@ test('WS14 close an offline Block tab and recover the full timeline on device', 
   } finally {
     await context.setOffline(false);
   }
+  const page = await context.newPage();
   await page.goto('/report-designer');
   await action(page, /导入报表模板|Import report template/).click({ timeout: 45000 });
   await page.getByTestId('open-revisions').click();
