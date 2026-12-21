@@ -46,6 +46,17 @@ public class AutomationWorkflowRuntime {
         return run(automation, recordPid, triggerPayload, null);
     }
 
+    // The comment service enforces record visibility against a coherent native field snapshot.
+    @Transactional(propagation = Propagation.REQUIRES_NEW,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public List<ActionResult> runEmployeeHandoff(Automation automation, String recordPid,
+                                                 Map<String, Object> triggerPayload, Long automationLogId) {
+        if (!EmployeeAuditScope.handoff(automation) || !EmployeeAuditScope.verify(automation, recordPid))
+            throw new IllegalStateException("Expected a record-bound employee handoff");
+        trustedActor(automation);
+        return runAsCurrentActor(automation, recordPid, triggerPayload, automationLogId);
+    }
+
     // Failed action transactions must roll back without erasing the enclosing automation log.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<ActionResult> run(Automation automation, String recordPid,
