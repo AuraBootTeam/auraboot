@@ -310,4 +310,36 @@ class PaperLayoutTest {
         assertEquals(java.util.stream.IntStream.range(0, 39).boxed().toList(), payments);
         assertEquals(List.of("75", "40", "198", "15"), amounts);
     }
+
+    @Test
+    void nestedContinuationDoesNotRepeatSiblingAmounts() throws Exception {
+        var mapper = new ObjectMapper();
+        var page = mapper.readTree("""
+        {"policy":{"timeZone":"UTC","locale":"en-US"},
+         "page":{"paper":{"kind":"standard","size":"A4"},"fit":"width","maxDataRows":1},
+         "layout":{"kind":"cellGrid","rows":[{"id":"r","heightMm":10}],
+         "columns":[{"id":"left","widthMm":60},{"id":"right","widthMm":60}],
+         "cells":[{"id":"order","row":"r","column":"left","content":{"kind":"dimension","expand":"down"}}]}}
+        """);
+        var inner = PaperLayout.render(page,List.of(
+                new Cell("order",List.of("A"),List.of(),"first"),
+                new Cell("order",List.of("B"),List.of(),"second")), "child", null);
+        assertEquals(2,inner.pages().size());
+        ((ObjectNode)page.at("/layout/cells/0/content")).removeAll().put("kind","subreport");
+        ((ObjectNode)page.path("layout")).withArray("cells").addObject()
+                .put("id","payment").put("row","r").put("column","right")
+                .putObject("content").put("kind","measure").put("measure","total");
+        var values = List.of(new Cell("order",List.of(),List.of(),"first\nsecond",inner),
+                new Cell("payment", List.of(),List.of(),"12"));
+        var p = PaperLayout.render(page,values,"parent",new PaperLayout.Options(1,0,0,"payment"));
+        assertEquals(2,p.pages().size());
+        assertEquals("first",p.pages().getFirst().lines().getFirst().boxes().getFirst().raw());
+        var last = p.pages().getLast();
+        assertEquals(1,last.lines().getFirst().boxes().size());
+        assertEquals("second",last.lines().getFirst().boxes().getFirst().raw());
+        assertEquals(12,Double.parseDouble(last.cumulative()),.001);
+        assertEquals(0,Double.parseDouble(last.subtotal()),.001);
+        ((ObjectNode)page.path("layout")).put("repeatHeaderRows",1);
+        assertThrows(BusinessException.class,()->PaperLayout.render(page,values,"parent",null));
+    }
 }

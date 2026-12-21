@@ -177,8 +177,9 @@ public final class PaperLayout {
             body,
             available,
             scale;
-    private final double[] offsets, heights;
-    private final boolean[] locked, forced;
+    private final double[] offsets;
+    private double[] heights;
+    private boolean[] locked, forced;
     private final List<Line> lines = new ArrayList<>();
     private final List<Slice> slices = new ArrayList<>();
     private final String date;
@@ -291,6 +292,8 @@ public final class PaperLayout {
         locked = new boolean[heights.length];
         forced = new boolean[heights.length];
         measure(instances, art);
+        if (instances.stream().anyMatch(c -> c.child() != null && c.child().pages.size() > 1))
+            expandChildren();
         body =
                 height
                         - top
@@ -449,6 +452,86 @@ public final class PaperLayout {
             slices.add(new Slice(first, end, repeated));
             first = end;
         }
+    }
+
+    // Project each child page into one parent row, then paginate the expanded rows.
+    // Sibling measures stay on the first fragment so page totals count them once.
+    private void expandChildren() {
+        int[] starts = new int[lines.size() + 1];
+        for (int i = 0; i < lines.size(); i++) {
+            int count = 1;
+            for (var box : lines.get(i).boxes)
+                if (box.child != null) count = Math.max(count, box.child.pages.size());
+            starts[i + 1] = starts[i] + count;
+            require(starts[i + 1] - i - 1 <= 999, "PAGE_LIMIT");
+            if (count > 1) {
+                int row = i;
+                require(i >= repeat && tracks.blocks.stream().noneMatch(lane ->
+                                row >= lane.top() && row < lane.bottom()),
+                        "CHILD_PAGINATION");
+                for (var box : lines.get(i).boxes)
+                    require(box.rowspan == 1 && box.figure == null, "CHILD_PAGINATION");
+                for (int k = i - 1; k >= 0 && locked[k + 1]; k--)
+                    for (var prior : lines.get(k).boxes)
+                        require(k + prior.rowspan <= i, "CHILD_PAGINATION");
+            }
+        }
+        int size = starts[lines.size()];
+        if (size == lines.size()) return;
+        boolean[] breaks = new boolean[size + 1], locks = new boolean[size + 1];
+        var source = new ArrayList<>(lines);
+        var rows = new ArrayList<>(tracks.rows);
+        lines.clear();
+        tracks.rows.clear();
+        heights = new double[size + 1];
+        for (int i = 0; i < source.size(); i++) {
+            var line = source.get(i);
+            int count = starts[i + 1] - starts[i];
+            locks[starts[i + 1]] = locked[i + 1];
+            breaks[starts[i + 1]] = forced[i + 1];
+            for (int part = 0; part < count; part++) {
+                int pos = lines.size();
+                tracks.rows.add(rows.get(i));
+                double h = part == 0 ? line.height : 0;
+                List<Box> boxes = line.boxes;
+                if (count > 1) {
+                    boxes = new ArrayList<>();
+                    if (part > 0) breaks[pos] = true;
+                    for (var b : line.boxes) {
+                        var child = b.child;
+                        if (child == null) {
+                            if (part == 0) boxes.add(b);
+                            continue;
+                        }
+                        if (part >= child.pages.size()) continue;
+                        var inner = child.pages.get(part);
+                        double zoom = Math.min(1, (offsets[b.x + b.colspan] - offsets[b.x])
+                                / inner.widths.stream().mapToDouble(Double::doubleValue).sum());
+                        require(zoom >= .25, "CHILD_WIDTH");
+                        h = Math.max(h, inner.lines.stream().mapToDouble(Line::height).sum() * zoom);
+                        var one = new Plan(child.width, child.height, child.left, child.right,
+                                child.top, child.bottom, child.headerHeight, child.footerHeight,
+                                child.scale, child.repeat, child.digest, List.of(inner),
+                                child.imprint, child.chartPreview);
+                        var text = new StringJoiner("\n");
+                        for (var detail : inner.lines) {
+                            var values = new StringJoiner(" · ");
+                            for (var field : detail.boxes) values.add(Objects.toString(field.raw, ""));
+                            text.add(values.toString());
+                        }
+                        boxes.add(new Box(b.id, b.row, b.column, b.x, b.colspan, 1,
+                                text.toString(), b.ink, one, null));
+                    }
+                }
+                lines.add(new Line(pos, line.track, h, boxes));
+                heights[pos + 1] = heights[pos] + h;
+            }
+        }
+        locked = locks;
+        forced = breaks;
+        tracks.groupEnds.replaceAll((key, end) -> starts[Math.min(end, source.size())]);
+        tracks.blocks.replaceAll(b -> new RecordLanes(starts[b.top()], b.left(), b.width(),
+                b.count(), b.lanes(), b.depth(), b.across()));
     }
 
     private boolean fits(int first, int end) {

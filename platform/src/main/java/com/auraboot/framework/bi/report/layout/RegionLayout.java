@@ -38,7 +38,7 @@ final class RegionLayout {
         for (int i = 0; i <= regions.frames.size(); i++) {
             var frame =
                     i == 0
-                            ? new GridRegions.Frame(0, h - 1, 0, w - 1, 1, false)
+                            ? new GridRegions.Frame(0, h - 1, 0, w - 1, 1, false, 0)
                             : regions.frames.get(i - 1);
             var local = JsonNodeFactory.instance.objectNode();
             for (int r = frame.top(); r <= frame.bottom(); r++)
@@ -224,6 +224,28 @@ final class RegionLayout {
                             int end = k + span - 1, src = g.rows.get(end).source();
                             span = y[part.top + src] + end - part.rowStarts[src] + 1 - row;
                         }
+                    }
+                    if (part == root) {
+                        int source = g.rows.get(k).source();
+                        int repeat = layout.path("repeatHeaderRows").asInt();
+                        boolean copied = false;
+                        for (int z = 0; source < repeat && z < regions.frames.size(); z++) {
+                            var f = regions.frames.get(z);
+                            if (source < repeat - f.headers() || c < f.left() || c > f.right()) continue;
+                            var lane = parts.get(z + 1);
+                            int size = lane.grid.columns.size();
+                            require(size == f.right() - f.left() + 1 && last <= f.right()
+                                            && x[f.right() + 1] - x[f.left()] >= size * f.lanes(),
+                                    "LANE_COLUMNS");
+                            for (int n = 0; n < f.lanes(); n++) {
+                                int column = x[f.left()] + n * size + c - f.left();
+                                result.get(row).add(new Positioned(box.template(), box.value(),
+                                        column, last - c + 1, span));
+                            }
+                            copied = true;
+                            break;
+                        }
+                        if (copied) continue;
                     }
                     result.get(row)
                             .add(new Positioned(box.template(), box.value(), a, b - a, span));
