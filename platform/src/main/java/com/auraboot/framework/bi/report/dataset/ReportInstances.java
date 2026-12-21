@@ -476,10 +476,11 @@ public final class ReportInstances {
                 if (child != null && child.plan() != null) {
                     var plan = children.nested(child, context, depth, budget);
                     var raw = new StringJoiner("\n");
-                    for (var line : plan.pages().getFirst().lines()) {
+                    for (var section : plan.pages()) for (var line : section.lines()) {
                         var parts = new StringJoiner(" · ");
                         for (var box : line.boxes()) parts.add(Objects.toString(box.raw(), ""));
                         raw.add(parts.toString());
+                        check(raw.length() <= 32767, "CHILD_TEXT_LIMIT");
                     }
                     check(raw.length() <= 32767, "CHILD_TEXT_LIMIT");
                     output.add(new Cell(id, row, col, raw.toString(), plan));

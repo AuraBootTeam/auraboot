@@ -373,8 +373,8 @@ export function GridEditor({
       'Invalid or duplicate sheet name (31 characters maximum)',
     ),
     REGION: t(
-      '区域边界无效。请避开重复表头、重复带和其他区域，父格与合并格不得跨区。多行分栏需独占所在行，最多 32 行。',
-      'Invalid region. Avoid headers, bands, overlap and crossing parents or merges. Multi-row lanes need exclusive rows (up to 32).',
+      '区域边界无效。请避开重复表头、重复带和其他区域，父格与合并格不得跨区。并排多行分栏需行首尾对齐，最多 32 行。',
+      'Invalid region. Avoid headers, bands, overlap and crossing parents or merges. Parallel lanes must span identical rows (up to 32).',
     ),
     REBIND: t(
       '字段或分组不兼容，请先调整绑定或新建工作表',

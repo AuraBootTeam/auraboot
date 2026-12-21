@@ -21,6 +21,16 @@ export function validateFrames(g: GridLayout, idx: Coordinates) {
   const ownsRows = (z: (typeof zones)[number]) => z.lanes > 1 && z.top !== z.bottom;
   for (const z of zones) {
     if (
+      (z.laneHeaderRows ?? 0) > g.repeatHeaderRows ||
+      (!!z.laneHeaderRows &&
+        (z.lanes === 1 ||
+          zones.some(
+            (other) =>
+              other !== z &&
+              !!other.laneHeaderRows &&
+              z.left <= other.right &&
+              z.right >= other.left,
+          ))) ||
       z.left < 0 ||
       z.top < g.repeatHeaderRows ||
       z.left > z.right ||
@@ -30,13 +40,27 @@ export function validateFrames(g: GridLayout, idx: Coordinates) {
           (z.bottom !== z.top &&
             g.cells.some((c) => {
               const q = idx.point(c.id);
-              return q.r >= z.top && q.r <= z.bottom && !inside(z, q);
+              return (
+                q.r >= z.top &&
+                q.r <= z.bottom &&
+                !zones.some(
+                  (peer) => peer.top === z.top && peer.bottom === z.bottom && inside(peer, q),
+                )
+              );
             })))) ||
       zones.some(
         (other) =>
           other !== z &&
           (overlap(z, other) ||
-            ((ownsRows(z) || ownsRows(other)) && z.top <= other.bottom && z.bottom >= other.top)),
+            ((ownsRows(z) || ownsRows(other)) &&
+              z.top <= other.bottom &&
+              z.bottom >= other.top &&
+              !(
+                ownsRows(z) &&
+                ownsRows(other) &&
+                z.top === other.top &&
+                z.bottom === other.bottom
+              ))),
       )
     )
       throw new GridError('REGION');
@@ -49,6 +73,18 @@ export function validateFrames(g: GridLayout, idx: Coordinates) {
     for (const m of g.merges) {
       const { r: top, c: left } = idx.point(m.anchor);
       const a = { top, left, right: left + m.columnSpan - 1, bottom: top + m.rowSpan - 1 };
+      if (
+        z.laneHeaderRows &&
+        top < g.repeatHeaderRows &&
+        a.bottom >= g.repeatHeaderRows - z.laneHeaderRows &&
+        left <= z.right &&
+        a.right >= z.left &&
+        (top < g.repeatHeaderRows - z.laneHeaderRows ||
+          a.bottom >= g.repeatHeaderRows ||
+          left < z.left ||
+          a.right > z.right)
+      )
+        throw new GridError('REGION');
       if (z.lanes > 1 && z.top !== z.bottom && overlap(z, a) && m.rowSpan > 1)
         throw new GridError('REGION');
       if (
@@ -70,12 +106,13 @@ export function defineRegion(
   lanes: number,
   flow: GridRegion['flow'],
   id: string,
+  laneHeaderRows = 0,
 ) {
   const existing = frames(g).find(
     (f) => f.top === r.top && f.left === r.left && f.right === r.right && f.bottom === r.bottom,
   );
   if (existing) {
-    Object.assign(g.regions!.find((z) => z.id === existing.id)!, { lanes, flow });
+    Object.assign(g.regions!.find((z) => z.id === existing.id)!, { lanes, flow, laneHeaderRows });
     return;
   }
   (g.regions ??= []).push({
@@ -85,6 +122,7 @@ export function defineRegion(
     firstColumn: g.columns[r.left].id,
     lastColumn: g.columns[r.right].id,
     lanes,
+    ...(laneHeaderRows ? { laneHeaderRows } : {}),
     flow,
   });
 }

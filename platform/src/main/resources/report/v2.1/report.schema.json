@@ -1792,8 +1792,18 @@
           "minLength": 1,
           "maxLength": 128
         },
+        "headings": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          }
+        },
         "widthMm": {
-          "type": "integer",
+          "type": "number",
           "minimum": 1,
           "maximum": 500
         },
@@ -2739,6 +2749,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 8
+        },
+        "laneHeaderRows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         },
         "flow": {
           "enum": [

@@ -437,6 +437,7 @@ export type Drill = {
 export type Column = {
   field: SymbolId;
   label: string;
+  headings?: Array<string>;
   widthMm?: number;
   format?: Format;
   style?: SymbolId;
@@ -672,6 +673,7 @@ export type GridRegion = {
   firstColumn: SymbolId;
   lastColumn: SymbolId;
   lanes: number;
+  laneHeaderRows?: number;
   flow: 'down' | 'across';
 };
 

@@ -3350,15 +3350,8 @@ for (const block of [false, true]) {
   });
 }
 
-test('WS04 keyboard pages past one hundred cells and filters the outline in narrow focus mode', async ({
-  page,
-  context,
-  browserName,
-}) => {
-  await modelGrid(page, 'grid' + randomUUID().replaceAll('-', '').slice(0, 12));
-  const matrix = Array.from({ length: 11 }, (_, r) =>
-    Array.from({ length: 10 }, (_, c) => '明细' + (10 * r + c + 1)).join('\t'),
-  ).join('\n');
+async function copyGridText(page: Page, browserName: string, matrix: string) {
+  const context = page.context();
   if (browserName === 'chromium') {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.evaluate((text) => navigator.clipboard.writeText(text), matrix);
@@ -3373,6 +3366,17 @@ test('WS04 keyboard pages past one hundred cells and filters the outline in narr
     await source.close();
     await page.bringToFront();
   }
+}
+
+test('WS04 keyboard pages past one hundred cells and filters the outline in narrow focus mode', async ({
+  page,
+  browserName,
+}) => {
+  await modelGrid(page, 'grid' + randomUUID().replaceAll('-', '').slice(0, 12));
+  const matrix = Array.from({ length: 11 }, (_, r) =>
+    Array.from({ length: 10 }, (_, c) => '明细' + (10 * r + c + 1)).join('\t'),
+  ).join('\n');
+  await copyGridText(page, browserName, matrix);
   const bar = page.getByTestId('report-workbench');
   const press = (key: string) => page.keyboard.press(key);
   await slot(page, 'A1').click();
@@ -3660,10 +3664,9 @@ test('WS10 repair a rejected event and compare a full trial with the published r
 test('PG02 a four-page contract keeps the signature pair together and repeats the heading across outputs', async ({
   page,
   request,
-  context,
+  browserName,
 }) => {
   await modelGrid(page, await seedModel(request));
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const rows = [
     'ContractTerms',
     'Term01',
@@ -3682,7 +3685,7 @@ test('PG02 a four-page contract keeps the signature pair together and repeats th
     'Term14',
     'Term15',
   ];
-  await page.evaluate((text) => navigator.clipboard.writeText(text), rows.join('\n'));
+  await copyGridText(page, browserName, rows.join('\n'));
   await slot(page, 'A1').click();
   await page.keyboard.press('ControlOrMeta+v');
   await expect(slot(page, 'A16')).toContainText('Term15');
@@ -4875,4 +4878,215 @@ test('WS23 preview and undo a guarded division repair', async ({ page, request }
   await expect(fix).toHaveCount(0);
   await enter(page, 'B1', '2');
   await expect(slot(page, 'C1')).toContainText('21');
+});
+
+async function designProductionHeader(page: Page) {
+  const form = page.getByTestId('header-designer');
+  for (const [i, name] of ['Reference', 'Region', 'Sales'].entries()) {
+    await form.getByLabel(new RegExp('(末级标题|Leaf label) ' + (i + 1) + '$')).fill(name);
+    await form
+      .getByLabel(new RegExp('(宽 mm|Width mm) ' + (i + 1) + '$'))
+      .fill(String([53, 47, 55][i]));
+    if (i)
+      await form
+        .getByLabel(new RegExp('(分组路径|Header path) ' + (i + 1) + '$'))
+        .fill(i === 1 ? 'Operations' : 'Operations / Revenue');
+  }
+  await expect(
+    form.getByTestId('header-preview').getByText('Operations', { exact: true }),
+  ).toHaveCount(1);
+  await form.getByLabel(/分组路径 1|Header path 1/).focus();
+  await form.screenshot({ path: test.info().outputPath('grouped-header.png') });
+  await form.getByRole('button', { name: /应用分级表头|Apply grouped header/ }).click();
+}
+test('PG07 compose and repeat a three-level Block header in sealed PDF and Excel', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request), false, true);
+  const editor = page.getByTestId('block-editor');
+  await editor.getByTestId('canvas-table').first().click();
+  await editor.getByTestId('table-geometry').locator('summary').click();
+  await designProductionHeader(page);
+  await editor.getByLabel(/每页明细上限|Details per page/).fill('1');
+  await expect(editor.getByTestId('canvas-table').first()).toContainText('Revenue');
+  const pid = await saveAuditReport(page);
+  await page.reload();
+  const runtime = page.getByTestId('report-runtime');
+  await runtime.locator('summary').click({ timeout: 30000 });
+  const response = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+  );
+  await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  const run = (await (await response).json()).data;
+  await expect(runtime.getByTestId('sealed-preview')).toContainText('Operations', {
+    timeout: 30000,
+  });
+  const path = '/api/report-runs/' + run.runId;
+  for (const n of [1, 2]) {
+    const sheet = (await (await request.get(path + '/pages/' + n)).json()).data.pages[0];
+    const cells = sheet.lines.flatMap(
+      (l: { boxes: { raw: string; rowspan: number }[] }) => l.boxes,
+    );
+    const label = cells.find((x: { raw: string }) => x.raw === 'Reference');
+    expect(label.rowspan).toBe(3);
+    expect(
+      sheet.widths
+        .slice(label.x, label.x + label.colspan)
+        .reduce((a: number, b: number) => a + b, 0),
+    ).toBeCloseTo(53, 2);
+  }
+  await runtime
+    .getByTestId('paper-sheet')
+    .first()
+    .screenshot({ path: test.info().outputPath('PG07.png') });
+  for (const format of ['pdf', 'xlsx']) {
+    const res = await request.post(path + '/exports?format=' + format, {
+      headers: { 'Idempotency-Key': randomUUID() },
+    });
+    const job = (await res.json()).data.jobId;
+    await expect
+      .poll(async () => (await (await request.get('/api/report-jobs/' + job)).json()).data.state, {
+        timeout: 30000,
+      })
+      .toBe('SUCCEEDED');
+    const bytes = await (await request.get('/api/report-artifacts/' + job + '/content')).body();
+    if (format === 'pdf') {
+      const { execFileSync } = await import('node:child_process');
+      const pages = execFileSync('pdftotext', ['-layout', '-', '-'], {
+        input: bytes,
+        encoding: 'utf8',
+      })
+        .trim()
+        .split('\f');
+      expect(pages).toHaveLength(2);
+      for (const text of pages)
+        for (const title of ['Reference', 'Operations', 'Revenue', 'Region', 'Sales'])
+          expect(text).toContain(title);
+      expect(pages.join('')).toMatch(/East/);
+      expect(pages.join('')).toMatch(/West/);
+    } else {
+      const x = await import('xlsx'),
+        book = x.read(bytes);
+      expect(book.SheetNames).toHaveLength(2);
+      for (const name of book.SheetNames) {
+        const sheet = book.Sheets[name];
+        expect(sheet['!merges']?.some((m) => m.e.r - m.s.r === 2)).toBeTruthy();
+        expect(x.utils.sheet_to_csv(sheet)).toContain('Revenue');
+      }
+    }
+  }
+  expect((await (await request.get('/api/report-definitions/' + pid)).json()).data.version).toBe(1);
+});
+
+test('PG08 build a repeating CellGrid masthead and size ranges without losing bindings', async ({
+  page,
+  request,
+}) => {
+  await modelGrid(page, await seedModel(request));
+  await slot(page, 'A1').click();
+  await slot(page, 'C1').click({ modifiers: ['Shift'] });
+  await action(page, /精细排版|Precision layout/).click();
+  await designProductionHeader(page);
+  await expect(slot(page, 'A1')).toHaveAttribute('rowspan', '3');
+  await expect(slot(page, 'B1')).toHaveAttribute('colspan', '2');
+  await action(page, /^撤销$|^Undo$/).click();
+  await expect(slot(page, 'B1')).not.toHaveAttribute('colspan', '2');
+  await action(page, /^重做$|^Redo$/).click();
+  await slot(page, 'A4').click();
+  await slot(page, 'C5').click({ modifiers: ['Shift'] });
+  await page.getByLabel(/批量行高 mm|Batch height mm/).fill('12.5');
+  await action(page, /应用至选区|Size selection/).click();
+  await page.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'B4'));
+  await page.locator('[data-binding="field:e2et_order_amount"]').dragTo(slot(page, 'C4'));
+  await page
+    .getByTestId('grid-editor')
+    .getByLabel(/数据展示|Display/)
+    .selectOption('sum');
+  const pid = await saveAuditReport(page);
+  const grid = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl.layout;
+  expect(grid.repeatHeaderRows).toBe(3);
+  expect(grid.rows.slice(3, 5).map((r: { heightMm: number }) => r.heightMm)).toEqual([12.5, 12.5]);
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').first().click();
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  const sheet = panel.getByTestId('paper-sheet');
+  await expect(sheet).toContainText('Operations');
+  await expect(sheet).toContainText('325');
+  await sheet.screenshot({ path: test.info().outputPath('PG08.png') });
+});
+
+test('PG10 align two multi-row lane groups with unequal record counts and verify print outputs', async ({
+  page,
+  request,
+}) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code, false, false, true);
+  const editor = page.getByTestId('grid-editor'),
+    tools = editor.getByTestId('sheet-tools');
+  await enter(page, 'A1', 'Control');
+  await slot(page, 'E1').click({ modifiers: ['Shift'] });
+  await action(page, /^合并$|^Merge$/).click();
+  await enter(page, 'A2', 'Sales');
+  await slot(page, 'B2').click({ modifiers: ['Shift'] });
+  await action(page, /^合并$|^Merge$/).click();
+  await enter(page, 'D2', 'Totals');
+  await slot(page, 'E2').click({ modifiers: ['Shift'] });
+  await action(page, /^合并$|^Merge$/).click();
+  await enter(page, 'A4', 'Signed');
+  await enter(page, 'D4', 'Reviewed');
+  for (const [pos, field] of [
+    ['A3', 'remark'],
+    ['B3', 'amount'],
+    ['D3', 'desc'],
+    ['E3', 'amount'],
+  ]) {
+    await editor.locator('[data-binding="field:e2et_order_' + field + '"]').dragTo(slot(page, pos));
+    if (field === 'amount') await editor.getByLabel(/数据展示|Display/).selectOption('sum');
+  }
+  await slot(page, 'A1').click();
+  await slot(page, 'D2').click({ modifiers: ['Shift'] });
+  await action(page, /精细排版|Precision layout/).click();
+  await tools.getByRole('button', { name: /选区设为重复标题|Repeat selected rows/ }).click();
+  await action(page, /独立区域与分栏|Regions and lanes/).click();
+  await slot(page, 'A3').click();
+  await slot(page, 'B4').click({ modifiers: ['Shift'] });
+  await slot(page, 'D3').click({ modifiers: ['ControlOrMeta'] });
+  await slot(page, 'E4').click({ modifiers: ['Shift'] });
+  await tools.getByLabel(/栏数|Lanes/).selectOption('2');
+  await tools.getByLabel(/每栏复制末级表头行数|Repeat bottom header rows/).selectOption('1');
+  await action(page, /应用独立区域|Apply regions/).click();
+  const remove = tools.getByRole('button', { name: /解除并排分栏|Unlink parallel lanes/ });
+  await expect(remove).toHaveCount(2);
+  await remove.first().click();
+  await expect(remove).toHaveCount(0);
+  await action(page, /^撤销$|^Undo$/).click();
+  await expect(remove).toHaveCount(2);
+  await saveAuditReport(page);
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').first().click();
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  const sheet = panel.getByTestId('paper-sheet').first();
+  await expect(sheet).toContainText('610');
+  const check = (text: string) => {
+    for (const marker of ['Control', 'East', 'West', '325', '285', '610', 'Reviewed'])
+      expect(text.split(marker)).toHaveLength(2);
+    for (const marker of ['Sales', 'Totals', 'Signed']) expect(text.split(marker)).toHaveLength(3);
+  };
+  check(await sheet.innerText());
+  await sheet.screenshot({ path: test.info().outputPath('PG10.png') });
+  for (const type of ['PDF', 'Excel']) {
+    const dl = page.waitForEvent('download');
+    await panel.getByRole('button', { name: new RegExp('(下载|Download) ' + type) }).click();
+    const file = test.info().outputPath(type === 'PDF' ? 'lanes.pdf' : 'lanes.xlsx');
+    await (await dl).saveAs(file);
+    if (type === 'PDF') {
+      const { execFileSync } = await import('node:child_process');
+      check(execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' }));
+    } else {
+      const x = await import('xlsx'),
+        book = x.read(readFileSync(file));
+      check(x.utils.sheet_to_csv(book.Sheets[book.SheetNames[0]]));
+    }
+  }
 });

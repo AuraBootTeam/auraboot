@@ -605,7 +605,10 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
         RULE_DOMAIN: t('条件格式范围无效', 'Invalid rule domain'),
         RULE_EFFECT: t('请选择条件效果', 'Choose a rule effect'),
         LANE_KEYS: t('分栏各行的记录键须一致', 'Match record keys across rows'),
-        CHILD_PAGINATION: t('请将子表调整为单页', 'Fit child to one page'),
+        CHILD_PAGINATION: t(
+          '请将多页子表移到独立明细行，避开重复标题、跨行合并和分栏',
+          'Place a multi-page child on a detail row outside headers, row spans and lanes',
+        ),
         CHILD_WIDTH: t('请加宽子表区域', 'Widen the child area'),
         IMPRINT_SINGLE_PAGE: t('套打仅支持单页', 'Use a single page for imprint'),
         IMPRINT_INSTANCE: t('请选择仅出现一次的普通单元格', 'Choose a single non-nested cell'),
