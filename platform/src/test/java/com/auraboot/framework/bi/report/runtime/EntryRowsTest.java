@@ -15,6 +15,44 @@ import java.util.*;
 class EntryRowsTest {
     private final ObjectMapper json = new ObjectMapper();
 
+    @Test
+    void chainedRegionsUseCanonicalRowsAndRejectMissingPeers() throws Exception {
+        var form =
+                describe(
+                        json.readTree(
+                                """
+            {"datasets":[
+            {"id":"a","fields":[{"id":"amount","type":"decimal"}]},
+            {"id":"b","fields":[{"id":"sum","type":"decimal"},{"id":"count","type":"integer"}]},
+            {"id":"c","fields":[{"id":"total","type":"decimal"},{"id":"n","type":"integer"}]}],
+            "fill":{"tables":[
+            {"dataset":"a","columns":[{"field":"amount"}]},
+            {"dataset":"b","single":true,"columns":[
+              {"field":"sum","region":{"mode":"sum","dataset":"a","field":"amount"}},
+              {"field":"count","region":{"mode":"count","dataset":"a","field":"amount"}}]},
+            {"dataset":"c","columns":[
+              {"field":"total","region":{"mode":"broadcast","dataset":"b","field":"sum"}},
+              {"field":"n","region":{"mode":"row","dataset":"b","field":"count"}}]}]}}
+            """));
+        var rows = new HashMap<String, List<Row>>();
+        rows.put(
+                "a",
+                List.of(
+                        new Row("x", Map.of("amount", "0.1")),
+                        new Row("y", Map.of("amount", "0.2")),
+                        new Row("z", Map.of())));
+        rows.put("b", List.of(new Row("s", Map.of("sum", "999"))));
+        rows.put("c", List.of(new Row("t", Map.of("n", 100))));
+        var values = validate(form, rows, false).get("c").getFirst().values();
+        assertEquals(new BigDecimal("0.3"), values.get("total"));
+        assertEquals(2L, values.get("n"));
+        rows.put("c", List.of(new Row("t", Map.of()), new Row("u", Map.of())));
+        assertEquals(
+                "ROW_COUNT/3/1/2",
+                assertThrows(RunProtocol.Problem.class, () -> validate(form, rows, false))
+                        .getMessage());
+    }
+
     private Form form() throws Exception {
         return describe(
                 json.readTree(

@@ -3201,6 +3201,9 @@
         },
         "stage": {
           "$ref": "#/$defs/ReportStage"
+        },
+        "fill": {
+          "$ref": "#/$defs/EntryForm"
         }
       },
       "required": [
@@ -5021,6 +5024,32 @@
             "left",
             "right",
             "op"
+          ],
+          "additionalProperties": false
+        },
+        "region": {
+          "type": "object",
+          "properties": {
+            "dataset": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "field": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "broadcast",
+                "row",
+                "sum",
+                "count"
+              ]
+            }
+          },
+          "required": [
+            "dataset",
+            "field",
+            "mode"
           ],
           "additionalProperties": false
         }

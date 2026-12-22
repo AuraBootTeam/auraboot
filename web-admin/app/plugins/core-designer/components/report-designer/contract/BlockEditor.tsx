@@ -1,3 +1,4 @@
+import { EntryDesigner } from './grid/EntryDesigner';
 import { HeaderDesigner, HeaderPreview } from './ProductionTools';
 import { datasetCaption } from './datasetCaption';
 import { StudioTools } from './Studio';
@@ -170,6 +171,16 @@ export function BlockEditor({
           className="overflow-hidden rounded-xl border bg-white text-sm text-slate-700"
         >
           <ChartDesigner doc={doc} apply={(patch) => change({ ...doc, ...patch })} />
+          <EntryDesigner
+            doc={doc}
+            editing={false}
+            run={(mutate) => {
+              const next = structuredClone(doc);
+              mutate(next);
+              change(next);
+              return true;
+            }}
+          />
           <PanelDesigner doc={doc} apply={(patch) => change({ ...doc, ...patch })} />
           {doc.panel && <PanelFields ctx={ctx} />}
           <DataModel doc={doc} apply={(patch) => change({ ...doc, ...patch })} />

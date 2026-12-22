@@ -5483,11 +5483,13 @@ test('FE02 author an entry grid and paste, import, correct and post rows from th
   await entry.getByLabel('区域 1').evaluate((node) => {
     const data = new DataTransfer();
     data.setData('text/plain', '华东\t125\n华北\t-5');
-    node.dispatchEvent(
-      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
-    );
+    // Firefox drops the supplied DataTransfer in synthetic ClipboardEvent constructors.
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: data });
+    node.dispatchEvent(paste);
   });
   await entry.getByRole('button', { name: /提交填报|Submit entry/ }).click();
+  await expect(entry.getByLabel('订单总额 2')).toHaveValue('-5');
   await expect(entry.getByRole('alert')).toContainText(/2.*订单总额/);
   await entry.getByLabel('订单总额 2').fill('200');
   const XLSX = await import('xlsx'),
@@ -5501,7 +5503,7 @@ test('FE02 author an entry grid and paste, import, correct and post rows from th
     '预算',
   );
   const upload = async (file: typeof book) =>
-    entry.locator('input[type=file]').setInputFiles({
+    entry.locator('input[type=file]:not([data-testid=entry-workbook])').setInputFiles({
       name: 'budget.xlsx',
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       buffer: XLSX.write(file, { type: 'buffer', bookType: 'xlsx', compression: true }),
@@ -5865,11 +5867,8 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
     }
   });
 
-test('FE05 submit a customer and linked orders without trusting client links and reject changed source records', async ({
-  request,
-}) => {
-  const code = id(),
-    dsl = orderEntry(code);
+function linkedEntry(code: string) {
+  const dsl = orderEntry(code);
   const master = {
     id: 'customers',
     source: { kind: 'model', modelCode: 'e2et_customer' },
@@ -5893,6 +5892,14 @@ test('FE05 submit a customer and linked orders without trusting client links and
     single: true,
     columns: master.fields.map((f) => ({ field: f.id, required: true })),
   });
+  return dsl;
+}
+
+test('FE05 submit a customer and linked orders without trusting client links and reject changed source records', async ({
+  request,
+}) => {
+  const code = id(),
+    dsl = linkedEntry(code);
   const { pid } = await save(request, code, dsl);
   await post(request, '/api/report-publications/' + pid, {
     action: 'PUBLISH',
@@ -11735,3 +11742,185 @@ test('R8 editors resolve conflicting titles and serialize simultaneous updates f
     await request.delete(api);
   }
 });
+
+for (const block of [true, false])
+  test(
+    'R10 ' +
+      (block ? 'Block' : 'CellGrid') +
+      ' designs linked entry, checks a workbook, locates issues and posts both areas',
+    async ({ page, request }, info) => {
+      test.setTimeout(120000);
+      const code = id(),
+        dsl = linkedEntry(code);
+      const detail = dsl.fill.tables[1];
+      delete detail.link;
+      if (block) {
+        const chart = load('charts.block');
+        dsl.layout = { kind: 'block', blocks: chart.layout.blocks.slice(0, 1) };
+        dsl.measures = chart.measures.slice(0, 1);
+        delete detail.columns[0].cell;
+      }
+      const { pid } = await save(request, code, dsl);
+      await page.goto('/report-designer/' + pid);
+      const designer = page.getByTestId('entry-designer');
+      await designer.locator('summary').click({ timeout: 25000 });
+      await designer
+        .locator('[data-entry-field="e2et_order_title"]')
+        .getByLabel(/跨区联动|Region link/)
+        .selectOption('customers|e2et_cust_code|broadcast');
+      await designer.screenshot({ path: info.outputPath('regions.png') });
+      await command(page, /重新编译|Recompile/).click();
+      await expect(page.getByTestId('report-plan')).toBeVisible();
+      await command(page, /保存报表|Save report/).click();
+      await expect
+        .poll(
+          async () =>
+            (await (await request.get('/api/report-definitions/' + pid)).json()).data.version,
+        )
+        .toBe(2);
+      await post(request, '/api/report-publications/' + pid, {
+        action: 'PUBLISH',
+        revision: 2,
+        expected: 0,
+        role: '*',
+      });
+      await page.goto('/reports/view/' + pid);
+      const entry = page.getByTestId('report-entry');
+      await entry.getByLabel(/填报期间|Entry period/).fill('2026-11', { timeout: 20000 });
+      await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+      const tools = entry.getByTestId('entry-tools');
+      const downloading = page.waitForEvent('download');
+      await tools.getByRole('button', { name: /下载填报模板|Download entry template/ }).click();
+      const x = await import('xlsx');
+      const book = x.read(readFileSync(await (await downloading).path()), { type: 'buffer' });
+      expect(book.SheetNames).toEqual(['1-客户', '2-订单明细']);
+      const orders = book.Sheets[book.SheetNames[1]];
+      x.utils.sheet_add_aoa(book.Sheets[book.SheetNames[0]], [[code, code, 'north']], {
+        origin: 'A2',
+      });
+      x.utils.sheet_add_aoa(
+        orders,
+        [
+          ['East', -8, 'untrusted', 'normal', 'draft', false],
+          ['East', 30, 'untrusted', 'normal', 'draft', false],
+        ],
+        { origin: 'A2' },
+      );
+      const upload = () =>
+        tools.getByTestId('entry-workbook').setInputFiles({
+          name: 'entry.xlsx',
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          buffer: x.write(book, { type: 'buffer', bookType: 'xlsx' }),
+        });
+      orders.B3.f = '15+15';
+      await upload();
+      await expect(tools.getByRole('alert')).toContainText('2-订单明细!B3');
+      const master = entry.locator('#entry-1-1-1');
+      await expect(master).toHaveValue('');
+      delete orders.B3.f;
+      await upload();
+      const staged = tools.getByTestId('entry-staged');
+      await expect(staged).toContainText('2-订单明细');
+      await expect(master).toHaveValue('');
+      await expect(staged.getByRole('cell', { name: 'East', exact: true })).toHaveCount(2);
+      await expect(staged).not.toContainText('untrusted');
+      await tools.screenshot({ path: info.outputPath('staged.png') });
+      await staged.getByRole('button', { name: /放弃导入|Discard import/ }).click();
+      await expect(master).toHaveValue('');
+      await upload();
+      await expect(staged).toBeVisible();
+      await staged.getByRole('button', { name: /载入并纠错|Load for correction/ }).click();
+      const issues = tools.getByTestId('entry-issues');
+      await expect(issues.getByRole('button')).toHaveCount(2);
+      await issues.getByRole('button').last().click();
+      await expect(entry.locator('#entry-2-2-1')).toBeFocused();
+      await entry.locator('#entry-2-2-1').fill('West');
+      await issues.getByRole('button').first().click();
+      await expect(entry.locator('#entry-2-1-2')).toBeFocused();
+      await entry.locator('#entry-2-1-2').fill('15');
+      await expect(issues.getByRole('button')).toHaveCount(0);
+      await master.fill(code + 'x');
+      await expect(entry.locator('#entry-2-2-3')).toHaveValue(code + 'x');
+      await master.fill(code);
+      await expect(entry.locator('#entry-2-1-3')).toHaveValue(code);
+      await entry.getByRole('button', { name: /提交填报|Submit entry/ }).click();
+      await expect(entry.getByRole('status').filter({ hasText: /已入账|Posted/ })).toBeVisible();
+      await entry.screenshot({ path: info.outputPath('posted.png') });
+      const result = await post(request, preview(pid), {});
+      if (!block)
+        expect(result.instances.map((x: { value: string }) => x.value).sort()).toEqual([
+          'East',
+          'West',
+        ]);
+      else expect(Number(result.totals.actual)).toBe(45);
+    },
+  );
+
+if (process.env.REPORT_SNAPSHOT_TEST === '1')
+  test('R10 rollback a customer and its first order on failure of the last detail', async ({
+    request,
+  }) => {
+    const code = id(),
+      dsl = linkedEntry(code);
+    const detail = dsl.fill.tables[1];
+    delete detail.link;
+    detail.columns[2].region = { dataset: 'customers', field: 'e2et_cust_code', mode: 'broadcast' };
+    const { pid } = await save(request, code, dsl);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    const rows = {
+      customers: [
+        {
+          key: 'a',
+          values: { e2et_cust_code: code, e2et_cust_name: code, e2et_cust_region: 'north' },
+        },
+      ],
+      main: ['East', 'West'].map((key, i) => ({
+        key,
+        values: {
+          e2et_order_title: 'ignored',
+          e2et_order_remark: key,
+          e2et_order_amount: i ? '10000000000000000' : '250',
+        },
+      })),
+    };
+    const cmd = () => ({
+      pid,
+      generation: 1,
+      revision: 1,
+      period: '2026-09',
+      action: 'SUBMIT',
+      expected: 0,
+      rows,
+      requestId: randomUUID(),
+    });
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const db = new Client(PG_CONN);
+    await db.connect();
+    try {
+      const result = await request.post(entryApi, { data: cmd() });
+      expect(result.status()).toBe(422);
+      expect(await result.text()).toContain('ENTRY_BUSINESS/2/2');
+      const counts = async () =>
+        (
+          await db.query(
+            'select (select count(*)::int from mt_e2et_customer where e2et_cust_code=$1) customers,(select count(*)::int from mt_e2et_order where e2et_order_title=$1) orders',
+            [code],
+          )
+        ).rows[0];
+      expect(await counts()).toEqual({ customers: 0, orders: 0 });
+      rows.main[1].values.e2et_order_amount = '45';
+      const posted = await post(request, entryApi, cmd());
+      expect(posted.rows.main[1].values.e2et_order_title).toBe(code);
+      expect(await counts()).toEqual({ customers: 1, orders: 2 });
+    } finally {
+      await db.end();
+    }
+  });
