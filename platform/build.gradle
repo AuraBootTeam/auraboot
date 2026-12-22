@@ -722,6 +722,16 @@ def configureBackendTestMemory = { testTask ->
 
 // 配置测试任务使用JUnit Platform
 test {
+    def tdengineLive = providers.environmentVariable('IOT_TDENGINE_IT_PORT').getOrElse('').trim() ||
+            ['IOT_TDENGINE_IT_TESTCONTAINERS', 'IOT_TSPORT_IT_REAL'].any {
+                providers.environmentVariable(it).getOrElse('false').toBoolean()
+            }
+    inputs.property('tdengineLive', tdengineLive)
+    if (tdengineLive) {
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf('TDengine integration tests require a live server') { true }
+    }
+
     // FreezingArchRule removes resolved violations. Keep those generated updates
     // outside tracked source files while still checking the committed baseline.
     def runtimeArchunitStore = file("${buildDir}/test-fixtures/archunit_store")
