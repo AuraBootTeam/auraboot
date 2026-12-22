@@ -1,3 +1,5 @@
+import { OutputCheck } from '../OutputCheck';
+import { amountCells, type OutputChart } from '../outputPolicy';
 import './paper.css';
 import { SealedPlot } from '../charts/Board';
 import type { Series } from '../charts/model';
@@ -118,6 +120,7 @@ type Segment = {
   reason: string;
 };
 export type Plan = {
+  outputCharts?: OutputChart[];
   chartPreview?: {
     run: string;
     drawn: number;
@@ -565,7 +568,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
   const [plan, setPlan] = useState<Plan>();
   const [index, setIndex] = useState(0);
   const [zoom, setZoom] = useState(75);
-  const [contribution, setContribution] = useState('');
+  const [contribution, setContribution] = useState<string | null>(null);
   const [width, setWidth] = useState(0);
   const [repeat, setRepeat] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -593,7 +596,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
       version: 1,
       sliceMm: width,
       repeatColumns: repeat,
-      contribution: contribution || null,
+      contribution,
     },
   };
   type Entry = typeof payload & { digest: string };
@@ -754,11 +757,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
     right: t('右', 'Right'),
     bottom: t('下', 'Bottom'),
   };
-  const amounts = doc.layout.cells.filter(
-    (c) =>
-      ['formula', 'detailAggregate', 'measure'].includes(c.content.kind) &&
-      c.format?.kind !== 'percent',
-  );
+  const amounts = amountCells(doc.layout);
   return (
     <>
       <details className="rounded-lg border bg-white p-3" data-testid="paper-panel">
@@ -857,12 +856,39 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <label className="grid gap-1 text-xs">
+              {t('模板默认合计列', 'Template subtotal column')}
+              <select
+                data-testid="subtotal-source"
+                className={inputClass}
+                value={page.subtotalSource ?? ''}
+                onChange={(e) => {
+                  setContribution(null);
+                  changePage({ subtotalSource: e.target.value || undefined });
+                }}
+              >
+                <option value="">{t('无', 'None')}</option>
+                {page.subtotalSource && !amounts.some((c) => c.id === page.subtotalSource) && (
+                  <option disabled value={page.subtotalSource}>
+                    {t('来源已失效', 'Invalid source')}
+                  </option>
+                )}
+                {amounts.map((c) => (
+                  <option value={c.id} key={c.id}>
+                    {address(idx.point(c.id))}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs">
               {t('本次打印 · 页内合计', 'Page subtotal for this run')}
               <select
                 className={inputClass}
-                value={contribution}
-                onChange={(e) => setContribution(e.target.value)}
+                value={contribution ?? '@default'}
+                onChange={(e) =>
+                  setContribution(e.target.value === '@default' ? null : e.target.value)
+                }
               >
+                <option value="@default">{t('跟随模板', 'Use template')}</option>
                 <option value="">{t('无', 'None')}</option>
                 {amounts.map((c) => (
                   <option value={c.id} key={c.id}>
@@ -920,6 +946,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
               </ul>
             </details>
           )}
+          {plan && <OutputCheck charts={plan.outputCharts} />}
           {plan && current && (
             <>
               <div className="flex flex-wrap items-center gap-2">

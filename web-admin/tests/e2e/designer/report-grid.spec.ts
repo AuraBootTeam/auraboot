@@ -562,7 +562,7 @@ for (const block of [true, false])
       });
       expect(doc.datasets[0].filters.at(-1).value.param).toBe(doc.parameters[0].id);
       const runtime = page.getByTestId('report-runtime');
-      await runtime.locator('summary').click({ timeout: 30000 });
+      await runtime.locator(':scope > summary').click({ timeout: 30000 });
       const seal = () => runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
       await seal();
       await expect(runtime.getByTestId('sealed-preview')).toContainText('650', { timeout: 15000 });
@@ -603,7 +603,7 @@ test('M02 Block binds independent model projections and retains measure identity
   await page.waitForURL(/report-designer\/[^/]+$/, { timeout: 15000 });
   await page.reload();
   const runtime = page.getByTestId('report-runtime');
-  await runtime.locator('summary').click({ timeout: 30000 });
+  await runtime.locator(':scope > summary').click({ timeout: 30000 });
   await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
   for (const text of ['610', '平均订单金额', '305'])
     await expect(runtime.getByTestId('sealed-preview')).toContainText(text, { timeout: 15000 });
@@ -1486,7 +1486,7 @@ test('LK02 calculate two independently filtered sheets and reuse unaffected inst
   expect(first.B5.v).toBe(825);
   await paper.locator('summary').first().click();
   const runtime = page.getByTestId('report-runtime');
-  await runtime.locator('summary').click();
+  await runtime.locator(':scope > summary').click();
   await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
   await expect(runtime.getByTestId('sealed-preview')).toContainText('75', { timeout: 15000 });
 });
@@ -1552,13 +1552,13 @@ test('DA01 import, calculate, resize and round-trip cross-sheet dynamic arrays',
   expect(wb.Sheets['区域分析'].B2.v).toBe(410);
   await panel.locator('summary').first().click();
   const runtime = page.getByTestId('report-runtime');
-  await runtime.locator('summary').click();
+  await runtime.locator(':scope > summary').click();
   await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
   const sealed = runtime.getByTestId('sealed-preview');
   for (const value of ['华北', '260', '995'])
     await expect(sealed).toContainText(value, { timeout: 15000 });
   await sealed.screenshot({ path: test.info().outputPath('sealed.png') });
-  await runtime.locator('summary').click();
+  await runtime.locator(':scope > summary').click();
   await enter(page, 'C2', '300');
   await expect(slot(page, 'B4')).toHaveText('');
   await expect(slot(page, 'D2')).toHaveText(/735/);
@@ -2871,6 +2871,9 @@ test('GC08 multi-page sources stay linked through native Excel and match printed
   await preview();
   const sheets = panel.getByTestId('paper-sheet');
   await expect(sheets).toHaveCount(2);
+  await expect(panel.getByTestId('output-check')).toContainText(
+    /Excel 为原生图表|native Excel chart/,
+  );
   const figure = sheets.last().getByTestId('paper-grid-chart');
   await expect(sheets.first().getByTestId('paper-grid-chart')).toHaveCount(0);
   await expect(figure.getByRole('button')).toHaveCount(8);
@@ -4101,7 +4104,7 @@ test('PV05 keyboard model setup through published charts, private pivot and a fr
   const runtime = page.getByTestId('report-runtime'),
     pivot = page.getByTestId('pivot');
   const open = async () => {
-    await runtime.locator('summary').click();
+    await runtime.locator(':scope > summary').click();
     const response = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
     );
@@ -4928,7 +4931,7 @@ test('PG07 compose and repeat a three-level Block header in sealed PDF and Excel
   const pid = await saveAuditReport(page);
   await page.reload();
   const runtime = page.getByTestId('report-runtime');
-  await runtime.locator('summary').click({ timeout: 30000 });
+  await runtime.locator(':scope > summary').click({ timeout: 30000 });
   const response = page.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
   );
@@ -5385,3 +5388,470 @@ test('R9 CellGrid verifies dependency impact and rollback without changing the s
   await expect(slot(page, 'D1')).toHaveText('22');
   await expect(q.getByTestId('repair-rollback')).toHaveCount(0);
 });
+
+async function releaseOutput(
+  page: Page,
+  request: import('@playwright/test').APIRequestContext,
+  block: boolean,
+  expected: Map<string, number>,
+) {
+  const { execFileSync } = await import('node:child_process');
+  const { writeFileSync } = await import('node:fs');
+  const pid = await saveAuditReport(page);
+  await page.reload();
+  const saved = page.getByLabel(/模板默认合计列|Template subtotal column/);
+  await expect(saved).not.toHaveValue('', { timeout: 30000 });
+  if (!block) await expect(saved.locator('option:checked')).toHaveText('C2');
+  const pub = page.getByTestId('publication');
+  await pub.locator(':scope > summary').click({ timeout: 30000 });
+  await pub.getByLabel(/可读角色编码|Reader role code/).fill('*');
+  await pub.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
+  await pub.getByRole('link', { name: /打开阅读器|Open reader/ }).click({ timeout: 20000 });
+  await page.waitForURL('**/reports/view/' + pid);
+  const runtime = page.getByTestId('report-runtime');
+  await runtime.locator(':scope > summary').click({ timeout: 30000 });
+  const pending = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+    { timeout: 30000 },
+  );
+  await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  const sealedResponse = await pending;
+  const run = (await sealedResponse.json()).data;
+  const command = sealedResponse.request().postDataJSON();
+  const total = block ? 2 : 3;
+  expect(run.pages).toBe(total);
+  const view = runtime.getByTestId('sealed-preview'),
+    sheet = view.getByTestId('paper-sheet');
+  const output = (file: string) => test.info().outputPath(file);
+  const screens: string[] = [];
+  for (let n = 1; n <= total; n++) {
+    if (n > 1) {
+      const next = page.waitForResponse((r) => r.url().endsWith('/' + run.runId + '/pages/' + n));
+      await view.getByRole('button', { name: /向后翻页|Forward/ }).click();
+      await next;
+    }
+    await expect(view).toContainText(n + ' / ' + total, { timeout: 25000 });
+    await expect(sheet).toContainText(block ? 'Revenue' : '资产负债表');
+    await sheet.evaluate(() => document.fonts.ready.then(() => true));
+    screens.push(await sheet.innerText());
+    await sheet.screenshot({ path: output('sheet-' + n + '.png') });
+  }
+  const root = '/api/report-runs/' + run.runId;
+  const link = view.getByRole('link', { name: /打开带水印打印副本|Open watermarked print copy/ });
+  await expect(link).toHaveAttribute('href', root + '/print');
+  // The fixture POSTs use the repository header. Let the browser honor
+  // rel=noreferrer for this link, as it does outside Playwright.
+  await page.context().setExtraHTTPHeaders({});
+  const print = page.context().waitForEvent('response', {
+    predicate: (r) => r.url().endsWith(root + '/print'),
+    timeout: 30000,
+  });
+  const popup = page.waitForEvent('popup', { timeout: 30000 });
+  await link.click();
+  const [tab, response] = await Promise.all([popup, print]);
+  expect(response.ok()).toBeTruthy();
+  expect(response.headers()['content-type']).toContain('application/pdf');
+  await tab.close();
+  const copy = await page.request.get(root + '/print');
+  expect(copy.ok()).toBeTruthy();
+  writeFileSync(output('print.pdf'), await copy.body());
+  for (const format of ['pdf', 'xlsx']) {
+    const queued = page.waitForResponse(
+      (r) => r.url().endsWith(root + '/exports?format=' + format),
+      { timeout: 30000 },
+    );
+    await view
+      .getByRole('button', { name: new RegExp('(后台导出 |Queue )' + format.toUpperCase()) })
+      .click();
+    const job = (await (await queued).json()).data.jobId;
+    const anchor = runtime.locator('a[href="/api/report-artifacts/' + job + '/content"]');
+    await expect(anchor).toBeVisible({ timeout: 45000 });
+    const download = page.waitForEvent('download', { timeout: 30000 });
+    await anchor.click();
+    await (await download).saveAs(output('export.' + format));
+  }
+  const pdfs = ['export.pdf', 'print.pdf'].map((file) =>
+    execFileSync('pdftotext', ['-layout', output(file), '-'], { encoding: 'utf8' })
+      .trim()
+      .split('\f'),
+  );
+  const x = await import('xlsx'),
+    book = x.read(readFileSync(output('export.xlsx')));
+  expect(book.SheetNames).toHaveLength(total);
+  for (const pages of pdfs) expect(pages).toHaveLength(total);
+  const seen: string[] = [];
+  const totals = block
+    ? [
+        [0, 325, 325],
+        [325, 285, 610],
+      ]
+    : [
+        [0, -74.75, -74.75],
+        [-74.75, 88.25, 13.5],
+        [13.5, -13.5, 0],
+      ];
+  const check = (text: string, i: number) => {
+    const match = text.match(/承前\s*(-?[\d.]+)\s*本页\s*(-?[\d.]+)\s*累计\s*(-?[\d.]+)/);
+    expect(match?.slice(1).map(Number)).toEqual(totals[i]);
+  };
+  for (const [i, name] of book.SheetNames.entries()) {
+    const ws = book.Sheets[name];
+    const views = [screens[i], pdfs[0][i], pdfs[1][i], x.utils.sheet_to_csv(ws)];
+    for (const text of views) check(text, i);
+    if (block && i === total - 1) for (const text of views) expect(text).toContain('610');
+    for (const text of views) expect(text).toContain(block ? 'Revenue' : '资产负债表');
+    if (block) expect(ws['!merges']?.some((m) => m.e.r - m.s.r === 2)).toBeTruthy();
+    const perPage = block ? 1 : 2;
+    const keys = [...expected.keys()].sort().slice(i * perPage, (i + 1) * perPage);
+    for (const text of views)
+      for (const key of expected.keys())
+        expect(text.split(key).length - 1, 'Row ' + key + ' on page ' + (i + 1)).toBe(
+          keys.includes(key) ? 1 : 0,
+        );
+    for (const key of keys) {
+      seen.push(key);
+      const number = expected.get(key)! / 100;
+      const rows = x.utils.sheet_to_json<unknown[]>(ws, { header: 1 });
+      const row = rows.find((r) => r.includes(key))!.filter((c) => c != null);
+      expect(row[2]).toBe(number);
+      for (const text of views.slice(0, 3)) {
+        const amounts = text.split(key)[1].match(/-?\d+(?:\.\d+)?/g);
+        expect(Number(amounts?.[block ? 0 : 1])).toBe(number);
+      }
+    }
+  }
+  expect(seen.sort()).toEqual([...expected.keys()].sort());
+  if (test.info().project.name === 'chromium') {
+    const { Client } = await import('pg');
+    const { PG_CONN } = await import('../../helpers/environments');
+    expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+    const path = '/api/report-schedules/runtime';
+    const registration = await request.post(path, {
+      headers: { 'Idempotency-Key': randomUUID() },
+      data: { input: command, format: 'xlsx', zone: 'Asia/Shanghai', cron: '0 0 8 * * *' },
+    });
+    expect(registration.ok(), (await registration.text()).slice(0, 200)).toBeTruthy();
+    const id = (await registration.json()).data;
+    const db = new Client(PG_CONN);
+    try {
+      await db.connect();
+      expect(
+        (
+          await db.query(
+            "update ab_report_subscription set next_at=now()-interval '1 hour' where id=$1 and report_pid=$2",
+            [id, pid],
+          )
+        ).rowCount,
+      ).toBe(1);
+      const job = async () =>
+        (await (await request.get('/api/report-runs?pid=' + pid)).json()).data.find(
+          (j: { subscriptionId: string }) => j.subscriptionId === id,
+        );
+      await expect.poll(async () => (await job())?.state, { timeout: 30000 }).toBe('SUCCEEDED');
+      const task = await job();
+      const file = await request.get('/api/report-artifacts/' + task.jobId + '/content');
+      expect(file.ok()).toBeTruthy();
+      const scheduled = x.read(await file.body());
+      expect(scheduled.SheetNames).toHaveLength(total);
+      scheduled.SheetNames.forEach((n, i) => check(x.utils.sheet_to_csv(scheduled.Sheets[n]), i));
+    } finally {
+      await db.end();
+      expect((await request.delete(path + '/' + id)).ok()).toBeTruthy();
+    }
+  }
+  const api = '/api/report-definitions/' + pid;
+  const { dsl, version } = (await (await request.get(api)).json()).data;
+  expect(dsl.page.subtotalSource).toBeTruthy();
+  delete dsl.page.subtotalSource;
+  const revision = await request.put(api, { data: { revision: version, title: dsl.title, dsl } });
+  expect(revision.ok()).toBeTruthy();
+  const original = await request.get(root + '/pages/' + total);
+  expect((await original.json()).data.pages[0].cumulative).toBeDefined();
+  const reprint = await request.get(root + '/print');
+  expect(reprint.ok()).toBeTruthy();
+  writeFileSync(output('reprint.pdf'), await reprint.body());
+  execFileSync('pdftotext', ['-layout', output('reprint.pdf'), '-'], { encoding: 'utf8' })
+    .trim()
+    .split('\f')
+    .forEach(check);
+  writeFileSync(
+    output('audit.json'),
+    JSON.stringify({ pid, runId: run.runId, total, screens, totals }, null, 2),
+  );
+}
+test('A03 Block compose and repeat a three-level Block header in sealed PDF and Excel', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(150000);
+  await modelGrid(page, await seedModel(request), false, true);
+  const editor = page.getByTestId('block-editor');
+  await editor.getByTestId('canvas-table').first().click();
+  await editor.getByTestId('table-geometry').locator('summary').click();
+  await designProductionHeader(page);
+  await editor.getByLabel(/每页明细上限|Details per page/).fill('1');
+  await expect(editor.getByTestId('canvas-table').first()).toContainText('Revenue');
+  await editor.screenshot({ path: test.info().outputPath('designer.png') });
+  const source = page.getByLabel(/模板默认合计列|Template subtotal column/);
+  await source.selectOption({ index: 1 });
+  await expect(source.locator('option:checked')).toContainText('Sales');
+  await releaseOutput(
+    page,
+    request,
+    true,
+    new Map([
+      ['East', 32500],
+      ['West', 28500],
+    ]),
+  );
+});
+test('A03 CellGrid reconcile a signed balance sheet across preview, PDF and Excel print areas', async ({
+  page,
+  request,
+}) => {
+  const code = 'balance' + randomUUID().replaceAll('-', '').slice(0, 10);
+  test.setTimeout(150000);
+  const cents = new Map([
+    ['Cash', 12535],
+    ['Receivables', 7015],
+    ['Inventory', 30050],
+    ['Payables', -8365],
+    ['Debt', -20010],
+    ['Equity', -21225],
+  ]);
+  for (const [account, value] of cents) {
+    const res = await request.post('/api/dynamic/e2et_order/create', {
+      data: {
+        e2et_order_title: code,
+        e2et_order_remark: account,
+        e2et_order_desc: value < 0 ? 'Credit' : 'Debit',
+        e2et_order_amount: Math.abs(value) / 100,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+        e2et_order_urgent: false,
+      },
+    });
+    expect((await res.json()).data).toBeTruthy();
+  }
+  await modelGrid(page, code, false, false, true, true);
+  const editor = page.getByTestId('grid-editor');
+  await enter(page, 'A1', '资产负债表');
+  await enter(page, 'B1', '原值');
+  await enter(page, 'C1', '借正贷负');
+  await enter(page, 'D1', '方向');
+  await slot(page, 'A3').click();
+  for (let i = 0; i < 14; i++) await editor.getByLabel(/行操作|Row actions/).selectOption('delete');
+  await editor.locator('[data-binding="field:e2et_order_remark"]').dragTo(slot(page, 'A2'));
+  await editor.locator('[data-binding="field:e2et_order_amount"]').dragTo(slot(page, 'B2'));
+  await editor.getByLabel(/数据展示|Display/).selectOption('sum');
+  await editor.locator('[data-binding="field:e2et_order_desc"]').dragTo(slot(page, 'D2'));
+  await enter(page, 'C2', '=B2-2*SUMIFS(B2,D2,"Credit")');
+  const panel = page.getByTestId('paper-panel');
+  await panel.locator('summary').first().click();
+  await panel.getByLabel(/每页数据行|Rows per page/).fill('2');
+  await panel.getByLabel(/重复表头行|Header rows/).fill('1');
+  await panel.getByLabel(/模板默认合计列|Template subtotal column/).selectOption({ label: 'C2' });
+  const override = panel.getByLabel(/页内合计|Page subtotal/);
+  await override.selectOption('');
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  await expect(panel.getByTestId('paper-sheet').first()).toContainText('Cash');
+  await expect(panel.getByTestId('paper-sheet').first()).not.toContainText('承前');
+  await override.selectOption('@default');
+  await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+  await panel.getByLabel(/连续|Continuous/).check();
+  const sheets = panel.getByTestId('paper-sheet');
+  await expect(sheets).toHaveCount(3);
+  for (const [i, value] of ['-74.75', '88.25', '-13.5'].entries()) {
+    await expect(sheets.nth(i)).toContainText('承前');
+    await expect(sheets.nth(i)).toContainText(value);
+    await sheets.nth(i).screenshot({ path: test.info().outputPath('trial-' + (i + 1) + '.png') });
+  }
+  await sheets.first().screenshot({ path: test.info().outputPath('designer.png') });
+  await releaseOutput(page, request, false, cents);
+});
+
+for (const block of [true, false])
+  test(
+    'A02 ' +
+      (block ? 'Block' : 'CellGrid') +
+      ' discloses interactive-only visuals and rejects required charts before publication',
+    async ({ page, request }) => {
+      test.setTimeout(90000);
+      await modelGrid(page, await seedModel(request), false, block);
+      if (!block) {
+        await enter(page, 'A1', '区域金额汇总');
+        await page
+          .getByTestId('grid-editor')
+          .locator('[data-binding="field:e2et_order_amount"]')
+          .dragTo(slot(page, 'A2'));
+      }
+      const setup = page.getByTestId('chart-designer');
+      await setup.locator(':scope > summary').click();
+      await setup.getByRole('button', { name: /新增图表|Add chart/ }).click();
+      await setup.getByLabel(/图表标题|Chart title/).fill('季度区域分析');
+      await setup.getByLabel(/钻取维度 1|Dimension 1/).selectOption('e2et_order_remark');
+      await setup.getByLabel(/数值字段|Value field/).selectOption('e2et_order_amount');
+      const check = page.getByTestId('output-check').first();
+      await expect(check).toContainText('季度区域分析');
+      await expect(check).toContainText(/仅运行时交互|Interactive only/);
+      await page.getByLabel(/发布时要求所有图表|Require all charts/).check();
+      await expect(check.getByRole('alert')).toBeVisible();
+      const pid = await saveAuditReport(page);
+      await page.reload();
+      const pub = page.getByTestId('publication');
+      await pub.locator(':scope > summary').click({ timeout: 30000 });
+      await pub.getByLabel(/可读角色编码|Reader role code/).fill('*');
+      await expect(
+        pub.getByRole('button', { name: /发布当前版本|Publish revision/ }),
+      ).toBeDisabled();
+      await expect(check.getByRole('alert')).toBeVisible();
+      await check.screenshot({ path: test.info().outputPath('blocked.png') });
+      const api = '/api/report-publications/' + pid;
+      const data = { action: 'PUBLISH', expected: 0, revision: 1, role: '*' };
+      const denied = await request.post(api, { data });
+      expect(denied.status()).toBe(422);
+      expect(await denied.text()).toContain('CHART_REQUIRED');
+      expect((await (await request.get(api)).json()).data).toHaveLength(0);
+      await page.getByLabel(/发布时要求所有图表|Require all charts/).uncheck();
+      await action(page, /重新编译|Recompile/).click();
+      await expect(page.getByTestId('report-plan')).toBeVisible();
+      await action(page, /保存报表|Save report/).click();
+      const button = pub.getByRole('button', { name: /发布当前版本|Publish revision/ });
+      await pub.locator(':scope > summary').click();
+      await expect(button).toContainText('v2');
+      await pub.getByLabel(/可读角色编码|Reader role code/).fill('*');
+      await button.click();
+      await pub.getByRole('link', { name: /打开阅读器|Open reader/ }).click();
+      const runtime = page.getByTestId('report-runtime');
+      await runtime.locator(':scope > summary').click({ timeout: 30000 });
+      await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+      await expect(runtime.getByTestId('output-check')).toContainText('季度区域分析', {
+        timeout: 30000,
+      });
+      await expect(runtime.getByTestId('output-check')).toContainText(
+        /仅运行时交互|Interactive only/,
+      );
+    },
+  );
+
+test('A03 preserve long headings, 15 and 16 digits, zero, blanks and half-even ties', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(100000);
+  const { execFileSync } = await import('node:child_process');
+  const { writeFileSync } = await import('node:fs');
+  await modelGrid(page, await seedModel(request));
+  const title = '华东地区季度应收账款核销明细及异常金额复核表';
+  await enter(page, 'A1', title);
+  await slot(page, 'F1').click({ modifiers: ['Shift'] });
+  await action(page, /^合并$|^Merge$/).click();
+  for (const [key, value] of [
+    ['A2', '123456789012345'],
+    ['A3', '1234567890123456'],
+    ['A4', '0'],
+    ['A6', '-2.345'],
+  ]) {
+    await enter(page, key, value);
+  }
+  const pid = await saveAuditReport(page);
+  const api = '/api/report-definitions/' + pid;
+  const { dsl, version } = (await (await request.get(api)).json()).data;
+  // Rounding is a document policy. Preserve the authored cells and change only print settings.
+  dsl.policy.rounding = 'halfEven';
+  dsl.layout.columns[0].widthMm = 66;
+  dsl.layout.cells.find((c: { row: string }) => c.row === dsl.layout.rows[5].id).format = {
+    kind: 'number',
+    scale: 2,
+  };
+  const update = await request.put(api, { data: { revision: version, title: dsl.title, dsl } });
+  expect(update.ok(), (await update.text()).slice(0, 200)).toBeTruthy();
+  const published = await request.post('/api/report-publications/' + pid, {
+    data: { action: 'PUBLISH', revision: version + 1, expected: 0, role: '*' },
+  });
+  expect(published.ok(), (await published.text()).slice(0, 200)).toBeTruthy();
+  await page.goto('/reports/view/' + pid);
+  const runtime = page.getByTestId('report-runtime');
+  await runtime.locator(':scope > summary').click({ timeout: 30000 });
+  const pending = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+  );
+  await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  const run = (await (await pending).json()).data;
+  expect(run.pages).toBe(1);
+  const sheet = runtime.getByTestId('paper-sheet');
+  await expect(sheet).toContainText(title);
+  await expect(sheet.getByText('123456789012345', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('1234567890123456', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('0', { exact: true })).toBeVisible();
+  await expect(sheet).toContainText('-2.34');
+  const root = '/api/report-runs/' + run.runId;
+  for (const format of ['print', 'pdf', 'xlsx']) {
+    let url = root + '/print';
+    if (format !== 'print') {
+      const queued = await request.post(root + '/exports?format=' + format, {
+        headers: { 'Idempotency-Key': randomUUID() },
+      });
+      const job = (await queued.json()).data.jobId;
+      await expect
+        .poll(
+          async () => (await (await request.get('/api/report-jobs/' + job)).json()).data.state,
+          { timeout: 30000 },
+        )
+        .toBe('SUCCEEDED');
+      url = '/api/report-artifacts/' + job + '/content';
+    }
+    const res = await request.get(url);
+    expect(res.ok()).toBeTruthy();
+    const file = test.info().outputPath(format === 'print' ? 'print.pdf' : 'precision.' + format);
+    writeFileSync(file, await res.body());
+    if (format === 'xlsx') {
+      const x = await import('xlsx');
+      const book = x.read(readFileSync(file), { cellNF: true });
+      const ws = book.Sheets[book.SheetNames[0]];
+      expect(ws.A1.v).toBe(title);
+      expect(ws.A2.v).toBe(123456789012345);
+      expect(ws.A3.v).toBe('1234567890123456');
+      expect(ws.A4.v).toBe(0);
+      expect(ws.A5?.v ?? '').toBe('');
+      expect(ws.A6.v).toBe(-2.345);
+      expect(ws.A6.z).toContain('-2.34');
+    } else {
+      const text = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
+      expect(text.replace(/\s/g, '')).toContain(title);
+      for (const v of ['123456789012345', '1234567890123456', '0', '-2.34'])
+        expect(text.split(/\s+/)).toContain(v);
+    }
+  }
+});
+
+for (const block of [true, false])
+  test(
+    'A06 ' +
+      (block ? 'Block' : 'CellGrid') +
+      ' locates a broken subtotal binding and allows correction',
+    async ({ page, request }) => {
+      await modelGrid(page, await seedModel(request), false, block);
+      const source = page.getByTestId('subtotal-source');
+      if (block) {
+        await page.getByTestId('canvas-table').first().click();
+        await source.selectOption({ index: 1 });
+        const fields = page.getByRole('group', { name: /显示字段|Fields/ });
+        await fields.getByRole('checkbox').last().uncheck();
+      } else {
+        await enter(page, 'A2', '=1+2');
+        await page.getByRole('button', { name: /纸面与输出|Paper and output/ }).click();
+        await source.selectOption({ label: 'A2' });
+        await enter(page, 'A2', '金额说明');
+      }
+      const issue = page.getByTestId('output-check').first();
+      await expect(issue.getByRole('alert')).toBeVisible();
+      await issue.screenshot({ path: test.info().outputPath('invalid.png') });
+      await issue.getByRole('button', { name: /定位合计设置|Locate subtotal settings/ }).click();
+      await expect(source).toBeFocused();
+      await expect(source.locator('option:checked')).toHaveText(/来源已失效|Invalid source/);
+      await source.selectOption('');
+      await expect(issue).toHaveCount(0);
+    },
+  );

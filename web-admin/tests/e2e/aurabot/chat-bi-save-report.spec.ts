@@ -256,6 +256,10 @@ metrics:
         const paper = await preview;
         expect(paper.status(), (await paper.text()).slice(0, 500)).toBe(200);
         await expect(review.getByTestId('analysis-paper')).toContainText(title);
+        if (semantic)
+          await expect(review.getByTestId('output-check')).toContainText(
+            mode === 'block' ? '静态图片' : '仅运行时交互',
+          );
         if (semantic && mode === 'block') {
           const plot = review.getByTestId('native-plot');
           await expect(plot).toBeVisible();

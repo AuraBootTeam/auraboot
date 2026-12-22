@@ -1,3 +1,5 @@
+import { OutputCheck } from './OutputCheck';
+import { inspectOutput } from './outputPolicy';
 import { Dialogue } from './Dialogue';
 import { QualityPanel, useQuality } from './QualityPanel';
 import { RepairDesk } from './RepairDesk';
@@ -187,6 +189,7 @@ export function ContractPanel({
     setError('');
     setSelected('');
   }
+  const output = doc && inspectOutput(doc);
   const layout = doc?.layout;
   const items = layout?.kind === 'cellGrid' ? layout.cells : layout?.blocks || [];
   const cellLabels = React.useMemo(
@@ -568,13 +571,37 @@ export function ContractPanel({
             })}
           </div>
         )}
+        {!recover.entry && manage && doc && output && (
+          <div className="rounded border bg-white p-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!doc.page.requireCharts}
+                disabled={busy}
+                onChange={(e) =>
+                  journal.commit(doc, {
+                    ...doc,
+                    page: { ...doc.page, requireCharts: e.target.checked },
+                  })
+                }
+              />
+              {text({
+                zh: '发布时要求所有图表随报表输出',
+                en: 'Require all charts in published output',
+              })}
+            </label>
+            <OutputCheck {...output} />
+          </div>
+        )}
         {!recover.entry && manage && saved && initial.pid && revision && doc && (
           <PublicationPanel
-            blocked={!quality.ready || !!recover.newer || conflict || busy}
+            blocked={!!output?.blocked || !quality.ready || !!recover.newer || conflict || busy}
             status={
               recover.newer || conflict
                 ? text({ zh: '版本已变化，请先对比', en: 'Compare the newer revision first' })
-                : quality.status
+                : output?.blocked
+                  ? text({ zh: '请处理输出预检问题', en: 'Resolve output issues first' })
+                  : quality.status
             }
             key={initial.pid + revision}
             pid={initial.pid}

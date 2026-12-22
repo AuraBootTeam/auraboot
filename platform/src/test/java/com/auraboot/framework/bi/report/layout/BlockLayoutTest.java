@@ -257,4 +257,40 @@ class BlockLayoutTest {
                         .flatMap(l -> l.boxes().stream())
                         .anyMatch(b -> "暂无数据".equals(b.raw())));
     }
+
+    @Test
+    void countsOnlySelectedDetailsAndKeepsTheRevisionImmutable() {
+        var page = (ObjectNode) doc.get("page");
+        page.put("subtotalSource", "facts:actual");
+        var plan = BlockLayout.render(doc, facts, "snapshot");
+        var running = BigDecimal.ZERO;
+        for (var p : plan.pages()) {
+            assertEquals(0, running.compareTo(new BigDecimal(p.brought())));
+            running = running.add(new BigDecimal(p.subtotal()));
+            assertEquals(0, running.compareTo(new BigDecimal(p.cumulative())));
+        }
+        assertEquals(3512, running.intValueExact());
+        var override = BlockLayout.render(doc, facts, "override",
+                new PaperLayout.Options(1, 0, 0, "facts:orders"));
+        assertEquals(5790, new BigDecimal(override.pages().getLast().cumulative()).intValueExact());
+        var disabled = BlockLayout.render(doc, facts, "off",
+                new PaperLayout.Options(1, 0, 0, ""));
+        assertNull(disabled.pages().getFirst().subtotal());
+        assertEquals("facts:actual", page.path("subtotalSource").asText());
+        page.put("subtotalSource", "facts:regionId");
+        assertThrows(BusinessException.class, () -> BlockLayout.render(doc, facts, "bad"));
+        assertEquals(3512, new BigDecimal(plan.pages().getLast().cumulative()).intValueExact());
+    }
+
+    @Test
+    void rechecksRequiredChartsAgainstThePhysicalPlan() {
+        ((ObjectNode) doc.get("page")).put("requireCharts", true);
+        var actual = BlockLayout.render(doc, facts, "page");
+        assertEquals("image", actual.outputCharts().getFirst().mode());
+        assertTrue(OutputPolicy.satisfies(doc, actual.outputCharts()));
+        var empty = new PaperLayout.Plan(210, 297, 0, 0, 0, 0, 0, 0, 1, 0,
+                "no-matching-rows", List.of(), null, null).withOutput(doc);
+        assertEquals("missing", empty.outputCharts().getFirst().reason());
+        assertFalse(OutputPolicy.satisfies(doc, empty.outputCharts()));
+    }
 }

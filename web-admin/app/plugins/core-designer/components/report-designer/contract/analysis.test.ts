@@ -1,3 +1,4 @@
+import { inspectOutput } from './outputPolicy';
 import { analysisSpec } from '~/framework/smart/charts/analysis-chart';
 import { describe, it, expect } from 'vitest';
 import { bindAnalysis } from './analysisBinding';
@@ -157,5 +158,36 @@ describe('interactive and printed chart projections', () => {
       { field: 'value2', aggregate: 'max', group: 'analysis' },
       { field: 'value3', aggregate: 'max', group: 'analysis' },
     ]);
+  });
+});
+
+describe('published chart policy', () => {
+  it.each([
+    ['pie', 14],
+    ['horizontalBar', 27],
+    ['line', 80],
+  ] as const)('keeps %s at capacity and blocks a required fallback one row over', (mark, max) => {
+    for (const mode of ['block', 'cellGrid'] as const)
+      for (const limit of [max, max + 1]) {
+        const source = { ...raw, limit };
+        const doc = analysisReport(
+          bindAnalysis(source, ['ticket', 'region'])!,
+          {},
+          'Orders',
+          mode,
+          analysisSpec(source, mark),
+          'No.',
+          '',
+        );
+        const ok = mode === 'block' && limit === max;
+        expect(inspectOutput(doc).charts.map((c) => c.mode)).toEqual([ok ? 'image' : 'detail']);
+        expect(inspectOutput(doc).blocked).toBe(false);
+        doc.page.requireCharts = true;
+        expect(inspectOutput(doc).blocked).toBe(!ok);
+        if (ok && doc.layout.kind === 'block') {
+          doc.layout.blocks = doc.layout.blocks.filter((b) => b.kind !== 'chart');
+          expect(inspectOutput(doc).blocked).toBe(true);
+        }
+      }
   });
 });
