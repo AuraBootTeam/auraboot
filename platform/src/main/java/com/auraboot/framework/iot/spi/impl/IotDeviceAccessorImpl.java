@@ -233,21 +233,17 @@ public class IotDeviceAccessorImpl implements BackgroundDeviceAccessor {
     }
 
     private <T> T withTenant(long tenantId, java.util.function.Supplier<T> work) {
-        boolean had = MetaContext.exists();
-        Long priorTenant = had ? MetaContext.getCurrentTenantId() : null;
-        Long priorUser = had ? MetaContext.getCurrentUserId() : null;
-        String priorUserPid = had ? MetaContext.getCurrentUserPid() : null;
-        String priorUsername = had ? MetaContext.getCurrentUsername() : null;
-        java.util.Set<Long> priorRoles = had ? MetaContext.getCurrentRoleIds() : java.util.Set.of();
-        MetaContext.setContext(tenantId, SYSTEM_USER_ID, null, "system");
-        try {
-            return work.get();
-        } finally {
-            if (had) {
-                MetaContext.setContext(priorTenant, priorUser, priorUserPid, priorUsername, priorRoles);
-            } else {
-                MetaContext.clear();
-            }
-        }
+        // A background lookup must not inherit a human member, session or outer command.
+        var prior = MetaContext.snapshot();
+        var system = new MetaContext.Snapshot(tenantId, SYSTEM_USER_ID, null, "system", java.util.Set.of(),
+                null, MetaContext.getCurrentEnvironmentId(), prior == null ? null : prior.otelTraceId(), null);
+        var result = new java.util.concurrent.atomic.AtomicReference<T>();
+        MetaContext.runWithSnapshot(system, () -> {
+            // Global IoT ID lookup has no tenant assertion and must not receive this grant.
+            result.set(tenantId > 0
+                    ? MetaContext.runWithCommandPermitPlan("ALL", null, MODEL_CODE, null, work)
+                    : work.get());
+        });
+        return result.get();
     }
 }
