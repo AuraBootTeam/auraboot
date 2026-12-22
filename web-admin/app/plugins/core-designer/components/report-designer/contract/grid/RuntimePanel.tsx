@@ -206,7 +206,7 @@ function RuntimeContent({
   const outputs = (j: Task) =>
     exportable && (
       <>
-        {['pdf', 'xlsx'].map((f) => (
+        {['pdf', 'xlsx', 'json'].map((f) => (
           <button
             key={f}
             className={buttonClass}

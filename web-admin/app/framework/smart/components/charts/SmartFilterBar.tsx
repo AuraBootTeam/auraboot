@@ -8,6 +8,7 @@
  * server-side (useChartData merges them into the chart-data request, where
  * AggregateQueryServiceImpl applies them against the Named Query field whitelist).
  */
+import { useI18n } from '~/contexts/I18nContext';
 import React, { useCallback, useMemo, useState } from 'react';
 import type { FilterConfig } from '~/framework/smart/types/chart';
 
@@ -54,12 +55,14 @@ export interface SmartFilterBarProps {
 
 type FieldValues = Record<string, string | string[] | { from?: string; to?: string }>;
 
-const LABEL_SEP = ' · ';
-
-function labelOf(value: SmartBilingualLabel | string | undefined, fallback: string): string {
+function labelOf(
+  value: SmartBilingualLabel | string | undefined,
+  fallback: string,
+  zh: boolean,
+): string {
   if (!value) return fallback;
   if (typeof value === 'string') return value;
-  return `${value['zh-CN']}${LABEL_SEP}${value.en}`;
+  return (zh ? value['zh-CN'] : value.en) || value['zh-CN'] || value.en || fallback;
 }
 
 function isEmpty(v: unknown): boolean {
@@ -85,6 +88,7 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
   className,
   style,
 }) => {
+  const zh = useI18n().locale.startsWith('zh');
   const [local, setValues] = useState<FieldValues>({});
   const values = useMemo(() => {
     if (!linkageFilters) return local;
@@ -160,7 +164,7 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
     () =>
       filterFields.map((f) => {
         const v = values[f.id];
-        const lbl = labelOf(f.label, f.id);
+        const lbl = labelOf(f.label, f.id, zh);
         if (f.type === 'select') {
           return (
             <label
@@ -173,7 +177,7 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
                 value={(v as string) ?? ''}
                 onChange={(e) => update(f.id, e.target.value)}
               >
-                <option value="">{labelOf(f.placeholder, '全部')}</option>
+                <option value="">{labelOf(f.placeholder, zh ? '全部' : 'All', zh)}</option>
                 {(f.options ?? []).map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -257,20 +261,20 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
               type="text"
               className={inputCls}
               value={(v as string) ?? ''}
-              placeholder={labelOf(f.placeholder, '')}
+              placeholder={labelOf(f.placeholder, '', zh)}
               onChange={(e) => update(f.id, e.target.value)}
             />
           </label>
         );
       }),
-    [filterFields, values, update],
+    [filterFields, values, update, zh],
   );
 
   return (
     <div className={wrapCls} style={style} data-widget="smart-filter-bar">
       {title ? (
         <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
-          {labelOf(title, '')}
+          {labelOf(title, '', zh)}
         </span>
       ) : null}
       {items}
@@ -279,7 +283,7 @@ export const SmartFilterBar: React.FC<SmartFilterBarProps> = ({
         onClick={reset}
         className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-500 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-400 dark:hover:bg-gray-700"
       >
-        重置 Reset
+        {zh ? '重置' : 'Reset'}
       </button>
     </div>
   );

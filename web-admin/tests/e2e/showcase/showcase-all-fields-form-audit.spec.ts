@@ -382,6 +382,9 @@ test.describe('showcase_all_fields form audit', () => {
     );
     expect(String(record.sc_ai_summary || '')).toContain('AI summary seeded');
 
+    await test.info().attach('fields-detail', {
+      body: await page.screenshot(), contentType: 'image/png',
+    });
     // The runtime detail page may render a compact configured block set rather
     // than every field; full field rendering is covered by the edit-form audit.
     await expect(page.locator('main, [role="main"]').first()).toContainText(
@@ -523,6 +526,9 @@ test.describe('showcase_all_fields form audit', () => {
     );
     await expect(ownerTrigger).not.toContainText(/^请选择$/);
 
+    await test.info().attach('fields-reopened', {
+      body: await page.screenshot({ fullPage: true }), contentType: 'image/png',
+    });
     const cancelBtn = page.locator('[data-testid="form-btn-cancel"]').first();
     await expect(cancelBtn).toBeVisible({ timeout: 5_000 });
     await cancelBtn.click();

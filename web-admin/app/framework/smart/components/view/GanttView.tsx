@@ -5,6 +5,7 @@
  * Reads gantt configuration from ViewConfig and renders the Gantt chart.
  */
 
+import { useI18n } from '~/contexts/I18nContext';
 import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import { Gantt, ViewMode, type Task as GanttTask } from 'gantt-task-react';
 import 'gantt-task-react/dist/index.css';
@@ -70,6 +71,28 @@ interface GanttIssueRecord {
 /**
  * GanttView - Bridges SavedView ViewConfig to gantt-task-react
  */
+const ChineseTaskHeader: NonNullable<React.ComponentProps<typeof Gantt>['TaskListHeader']> = ({
+  headerHeight,
+  rowWidth,
+  fontFamily,
+  fontSize,
+}) => (
+  <div
+    className="flex items-center border-b border-gray-200"
+    style={{ height: headerHeight, fontFamily, fontSize }}
+  >
+    {['任务名称', '开始日期', '完成日期'].map((label) => (
+      <div
+        key={label}
+        className="border-r border-gray-200 px-2 font-medium"
+        style={{ width: rowWidth }}
+      >
+        {label}
+      </div>
+    ))}
+  </div>
+);
+
 export const GanttView: React.FC<GanttViewProps> = ({
   viewConfig,
   modelCode,
@@ -81,6 +104,8 @@ export const GanttView: React.FC<GanttViewProps> = ({
   linkageFilters,
   className,
 }) => {
+  const { locale } = useI18n();
+  const zh = locale.startsWith('zh');
   const [tasks, setTasks] = useState<GanttTask[]>([]);
   const [taskRecordPidMap, setTaskRecordPidMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
@@ -290,7 +315,8 @@ export const GanttView: React.FC<GanttViewProps> = ({
       }
     } catch (error) {
       // CPM is non-critical — silently degrade to no highlighting
- console.warn('[GanttView] previously-silent catch', error);    }
+      console.warn('[GanttView] previously-silent catch', error);
+    }
   }, [modelCode, dependencyField]);
 
   useEffect(() => {
@@ -408,8 +434,9 @@ export const GanttView: React.FC<GanttViewProps> = ({
         data-testid="gantt-view-status"
         className="mx-4 mt-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800"
       >
-        Switched to Gantt view. Renderable tasks: {diagnostics.validRecords}/
-        {diagnostics.totalRecords}.
+        {zh ? '甘特图可展示任务数' : 'Switched to Gantt view. Renderable tasks:'}{' '}
+        {diagnostics.validRecords}/{diagnostics.totalRecords}
+        {zh ? '' : '.'}
       </div>
 
       <DataLimitBanner
@@ -422,7 +449,9 @@ export const GanttView: React.FC<GanttViewProps> = ({
       {/* Toolbar */}
       <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-gray-700">{tasks.length} tasks</span>
+          <span className="text-sm font-medium text-gray-700">
+            {tasks.length} {zh ? '个任务' : 'tasks'}
+          </span>
           {criticalPathIds.size > 0 && (
             <span className="flex items-center gap-1 text-xs text-red-600">
               <span className="inline-block h-3 w-3 rounded bg-red-400" />
@@ -446,7 +475,7 @@ export const GanttView: React.FC<GanttViewProps> = ({
                   : 'text-gray-500 hover:bg-gray-100',
               )}
             >
-              {mode}
+              {zh ? { Day: '日', Week: '周', Month: '月' }[mode] : mode}
             </button>
           ))}
         </div>
@@ -479,7 +508,8 @@ export const GanttView: React.FC<GanttViewProps> = ({
             barFill={65}
             fontSize="12px"
             todayColor="rgba(59, 130, 246, 0.06)"
-            locale="en"
+            TaskListHeader={zh ? ChineseTaskHeader : undefined}
+            locale={locale}
           />
         ) : !loading ? (
           <ViewDiagnostics

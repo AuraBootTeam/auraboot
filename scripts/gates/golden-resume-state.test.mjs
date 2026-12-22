@@ -208,3 +208,20 @@ for (const [label, mutate] of Object.entries({
 })) test(`refuses changed ${label} before resume`, () => {
   const f = privateRedisFixture(); mutate(f); assert.throws(() => verifyResumeState(f));
 });
+
+test('private demo configuration is exclusive, stable and checked before reuse', async t => {
+  const { demoKeyDigest } = await import('../lib/golden-resume-state.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'delivery-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(demoKeyDigest(root), null);
+  const fingerprint = demoKeyDigest(root, true);
+  assert.match(fingerprint, /^[a-f0-9]{64}$/);
+  assert.equal(demoKeyDigest(root), fingerprint);
+  assert.throws(() => demoKeyDigest(root, true), /EEXIST/);
+  const file = join(root, 'demo-encryption.properties');
+  chmodSync(file, 0o644);
+  assert.throws(() => demoKeyDigest(root), /private demo/);
+  chmodSync(file, 0o600);
+  writeFileSync(file, 'invalid');
+  assert.throws(() => demoKeyDigest(root), /encryption/);
+});

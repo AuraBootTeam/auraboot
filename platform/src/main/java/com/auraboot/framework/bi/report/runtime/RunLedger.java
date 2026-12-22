@@ -349,7 +349,7 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
             require(found.getFirst().format().equals(output), 409, "IDEMPOTENCY_CONFLICT");
             return found.getFirst();
         }
-        require(read(t, run).formats().contains(format(output)), 403, "FORMAT_DISABLED");
+        require(read(t, run).formats().contains("json".equals(output) ? output : format(output)), 403, "FORMAT_DISABLED");
         quota(t);
         UUID id = UUID.randomUUID();
         db.update(

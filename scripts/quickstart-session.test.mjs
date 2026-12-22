@@ -104,3 +104,28 @@ test('demo initializes an empty instance before importing the project', async ()
   assert.equal(result.calls[1].path, '/api/bootstrap/setup');
   assert.ok(result.calls.some(call => call.body?.path?.endsWith('/project-management')));
 });
+
+test('demo rejects invalid schedules and unusable output before bootstrap', async t => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const root = mkdtempSync(join(tmpdir(), 'delivery-check-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let calls = 0;
+  const server = http.createServer((req, res) => { calls++; res.end('{}'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const script = fileURLToPath(new URL('./project-delivery-demo.sh', import.meta.url));
+  for (const [date, dir, error] of [['2026-02-30', root, 'DELIVERY_REFERENCE_DATE'],
+    ['2026-01-01', script, 'DELIVERY_EVIDENCE_ROOT']]) {
+    const child = spawn('bash', [script], {env: {...process.env,
+      BACKEND_URL:'http://127.0.0.1:' + server.address().port,
+      DELIVERY_REFERENCE_DATE:date, DELIVERY_EVIDENCE_ROOT:dir}});
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    const status = await new Promise(resolve => child.on('close', resolve));
+    assert.notEqual(status, 0);
+    assert.ok(stderr.includes(error));
+  }
+  assert.equal(calls, 0);
+});

@@ -5,6 +5,7 @@
  * Reads calendar configuration from ViewConfig and renders the FullCalendar component.
  */
 
+import { useI18n } from '~/contexts/I18nContext';
 import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
@@ -66,6 +67,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   linkageFilters,
   className,
 }) => {
+  const { locale } = useI18n();
+  const zh = locale.startsWith('zh');
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -341,13 +344,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         eventDrop={handleEventDrop}
         select={handleDateSelect}
         height="auto"
-        locale="zh-cn"
-        buttonText={{
-          today: 'Today',
-          month: 'Month',
-          week: 'Week',
-          list: 'List',
-        }}
+        locale={locale}
+        buttonText={
+          zh
+            ? { today: '今天', month: '月', week: '周', list: '列表' }
+            : {
+                today: 'Today',
+                month: 'Month',
+                week: 'Week',
+                list: 'List',
+              }
+        }
         eventDisplay="block"
         eventTimeFormat={{
           hour: '2-digit',

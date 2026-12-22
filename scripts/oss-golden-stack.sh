@@ -714,6 +714,13 @@ PYLOG
   <root level="INFO"><appender-ref ref="FILE"/></root>
 </configuration>
 XML
+  if [ "$delivery_demo" = 1 ]; then
+    node --input-type=module - "$SCRIPT_DIR/lib/golden-resume-state.mjs" "$sd" <<'JS'
+import { pathToFileURL } from 'node:url';
+const { demoKeyDigest } = await import(pathToFileURL(process.argv[2]));
+demoKeyDigest(process.argv[3], true);
+JS
+  fi
   log "5/9 start backend (java -jar) on $server_port"
   local storage_action=prepare
   if [ "$require_new_db" = 1 ]; then storage_action=prepare-new; fi
@@ -727,6 +734,10 @@ XML
   # (observed 2026-10-28: slot69 goal14 flipped DOWN mid-run and masked the real stack
   # state all night). A golden stack's health gate must answer "is this stack serving",
   # so the business backlog signal is disabled here exactly like MANAGEMENT_HEALTH_DB_ENABLED.
+  local demo_config=()
+  if [ -f "$sd/demo-encryption.properties" ]; then
+    demo_config=("-Dspring.config.additional-location=file:$sd/demo-encryption.properties")
+  fi
   spawn_detached "$sd/backend.pid" "$REPO_ROOT/platform" "$sd/logs/backend-console.log" \
     env AURA_FILE_STORAGE_PATH="$sd/file-storage" MANAGEMENT_HEALTH_DB_ENABLED=false MANAGEMENT_HEALTH_RELIABLEINTEGRATION_ENABLED=false AURA_RUNTIME_NAME="$name" AURA_RUNTIME_OWNERSHIP_TOKEN="$runtime_token" LOGGING_CONFIG="file:$sd/backend-logback.xml" LOGGING_FILE_NAME="$sd/logs/backend.log" SERVER_PORT="$server_port" SERVER_ADDRESS=127.0.0.1 \
       SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:5432/${pg_db}?charSet=UTF8" \
@@ -743,7 +754,7 @@ XML
       AURA_BUILTIN_PLUGINS_DIR="$REPO_ROOT/plugins" \
       AGENT_LLM_STUB_MODE="${AGENT_LLM_STUB_MODE:-true}" \
       ${renderer_env_args[@]+"${renderer_env_args[@]}"} \
-      java -jar "$run_jar"
+      java ${demo_config[@]+"${demo_config[@]}"} -jar "$run_jar"
   node "$SCRIPT_DIR/lib/golden-process-stop.mjs" register-backend "$name" "$REPO_ROOT" "$DEV" "$(cat "$sd/backend.pid")" \
     || die "backend launch process registration failed"
   echo "$server_port $vite_port $bff_port" >"$sd/ports"
@@ -1177,6 +1188,10 @@ cmd_resume_retained() {
   if [ -f "$sd/report-renderer.env" ]; then
     while IFS= read -r line; do renderer_env_args+=("$line"); done <"$sd/report-renderer.env"
   fi
+  local demo_config=()
+  if [ -f "$sd/demo-encryption.properties" ]; then
+    demo_config=("-Dspring.config.additional-location=file:$sd/demo-encryption.properties")
+  fi
   spawn_detached "$sd/backend.pid" "$REPO_ROOT/platform" "$sd/backend.log" \
     env "${logging_args[@]}" ${telemetry_env_args[@]+"${telemetry_env_args[@]}"} AURA_FILE_STORAGE_PATH="$sd/file-storage" MANAGEMENT_HEALTH_DB_ENABLED=false MANAGEMENT_HEALTH_RELIABLEINTEGRATION_ENABLED=false AURA_RUNTIME_NAME="$name" AURA_RUNTIME_OWNERSHIP_TOKEN="$runtime_token" SERVER_PORT="$server_port" SERVER_ADDRESS=127.0.0.1 \
       SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:5432/${pg_db}?charSet=UTF8" \
@@ -1193,7 +1208,7 @@ cmd_resume_retained() {
       AURA_BUILTIN_PLUGINS_DIR="$REPO_ROOT/plugins" \
       AGENT_LLM_STUB_MODE="$llm_stub_mode" \
       ${renderer_env_args[@]+"${renderer_env_args[@]}"} \
-      java -jar "$run_jar"
+      java ${demo_config[@]+"${demo_config[@]}"} -jar "$run_jar"
   node "$SCRIPT_DIR/lib/golden-process-stop.mjs" register-backend "$name" "$REPO_ROOT" "$DEV" "$(cat "$sd/backend.pid")" \
     || die "backend launch process registration failed"
   poll_http "http://127.0.0.1:$server_port/actuator/health" '"status":"UP"' 150 backend \
