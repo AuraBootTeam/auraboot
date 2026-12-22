@@ -1139,6 +1139,7 @@ export type NativeChart = {
     level?: SymbolId;
     label?: string;
     rings: Array<Array<Array<number>>>;
+    parent?: string;
   }>;
 };
 

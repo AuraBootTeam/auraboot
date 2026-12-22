@@ -14,6 +14,33 @@ class ChartProjectionTest {
     private final ObjectMapper json = new ObjectMapper();
 
     @Test
+    void splitsDirectedEndpointsWithinOneBusinessKey() {
+        var spec =
+                json.createObjectNode()
+                        .put("mark", "flow")
+                        .put("aggregate", "sum")
+                        .put("field", "amount");
+        spec.putArray("levels").add("city");
+        spec.putObject("channels")
+                .put("x", "lon")
+                .put("toX", "dest")
+                .put("y", "lat")
+                .put("toY", "lat");
+        var ds = json.createObjectNode();
+        ds.putArray("fields").addObject().put("id", "city").put("label", "City");
+        var chart = new ChartProjection(spec, ds);
+        for (var x : List.of("1", "1.00", "3", "200"))
+            chart.accept(Map.of("city", "A", "lon", x, "dest", 4, "lat", 2, "amount", "1.25"));
+        chart.accept(Map.of("city", "A", "dest", 4, "lat", 2, "amount", 2));
+        var leaves = chart.result().leaves();
+        assertEquals(4, leaves.size());
+        assertEquals("2.50", leaves.getFirst().value());
+        assertEquals(2, leaves.getFirst().count());
+        assertFalse(leaves.getLast().channels().containsKey("x"));
+        assertTrue(leaves.stream().allMatch(l -> l.path().equals(List.of("A"))));
+    }
+
+    @Test
     void auxiliaryChannelsPreserveMissingSamplesAndRouteOrder() {
         var spec = json.createObjectNode().put("aggregate", "sum").put("field", "amount");
         spec.putArray("levels").add("city");
