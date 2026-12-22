@@ -2491,6 +2491,7 @@ async function sealBlock(page: Page) {
   await panel.locator('summary').click({ timeout: 45000 });
   const response = page.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+    { timeout: 30000 },
   );
   await panel.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
   const res = await response;
@@ -2561,10 +2562,24 @@ test('B02 publish nine blocks, read sealed chart and verify PDF and workbook', a
   page,
   request,
 }) => {
+  await verifyOperations(page, request, false);
+});
+test('R12 compare sealed donut, print copy, PDF and Excel with the web page', async ({
+  page,
+  request,
+}) => {
+  await verifyOperations(page, request, true);
+});
+async function verifyOperations(page: Page, request: APIRequestContext, donut: boolean) {
   const code = id();
   await monthlyOrders(request, code);
   const master = await budgetQuery(request, code);
   const doc = load('operations.block');
+  if (donut) {
+    const chart = doc.layout.blocks.find((b: { kind: string }) => b.kind === 'chart');
+    chart.shape = 'donut';
+    chart.series = chart.series.slice(0, 1);
+  }
   doc.datasets[0].source = master.datasets[0].source;
   const { pid } = await save(request, id(), doc);
   await post(request, '/api/report-publications/' + pid, {
@@ -2587,9 +2602,53 @@ test('B02 publish nine blocks, read sealed chart and verify PDF and workbook', a
         .evaluate((img: HTMLImageElement) => img.naturalWidth),
     )
     .toBeGreaterThan(0);
-  await shown
-    .getByTestId('paper-sheet')
-    .screenshot({ path: test.info().outputPath('block-reader.png') });
+  const sheet = shown.getByTestId('paper-sheet');
+  expect(
+    await sheet.evaluate(async (el) => {
+      const faces = await document.fonts.load('400 9pt "Aura Report"', '销售');
+      return [getComputedStyle(el).fontFamily.includes('Aura Report'), faces[0]?.status];
+    }),
+  ).toEqual([true, 'loaded']);
+  const base = '/api/report-runs/' + run.runId;
+  const plan = (await (await request.get(base + '/pages/1')).json()).data;
+  const chart = plan.pages[0].lines.find((l: { plot?: unknown }) => l.plot);
+  await expect(sheet.getByTestId('print-plot').first()).toHaveAttribute(
+    'src',
+    'data:image/png;base64,' + chart.png,
+  );
+  if (donut) {
+    const plot = sheet.getByTestId('native-plot').first();
+    await expect(plot).toHaveAttribute('data-shape', 'donut');
+    await expect(plot).toContainText('3512');
+    expect(chart.plot.slices.length).toBe(7);
+    for (const [i, slice] of chart.plot.slices.entries()) {
+      const key = plot.locator('[data-sector="' + i + '"]');
+      await expect(key).toContainText(slice.share);
+      await expect(key).toContainText(slice.label);
+      await expect(key.locator('circle')).toHaveAttribute('fill', slice.color);
+    }
+    await expect(plot.locator('path').first()).toHaveAttribute('fill', '#2964EA');
+  }
+  if (!donut) {
+    for (const axis of ['left', 'right']) {
+      const ticks = chart.plot.scales[axis].ticks;
+      expect(ticks).toHaveLength(5);
+      for (const tick of ticks)
+        await expect(sheet.getByTestId('native-plot').first()).toContainText(tick);
+    }
+  }
+  await sheet.screenshot({ path: test.info().outputPath('block-reader.png') });
+  const { execFileSync } = await import('node:child_process');
+  const print = await request.get(base + '/print');
+  expect(print.ok()).toBeTruthy();
+  const file = test.info().outputPath('copy.pdf');
+  writeFileSync(file, await print.body());
+  const printed = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
+  expect(printed.split('\f').length - 1).toBe(run.pages);
+  expect(printed).toContain('3,512');
+  await expect(sheet).toContainText('55.7%');
+  expect(printed).toContain('55.7%');
+  expect(execFileSync('pdffonts', [file], { encoding: 'utf8' })).toContain('NotoSansSC');
   for (const format of ['pdf', 'xlsx']) {
     const res = await request.post('/api/report-runs/' + run.runId + '/exports?format=' + format, {
       headers: { 'Idempotency-Key': id() },
@@ -2614,15 +2673,31 @@ test('B02 publish nine blocks, read sealed chart and verify PDF and workbook', a
         },
       );
       expect(text).toContain('3,512');
+      expect(text).toContain('55.7%');
       expect(text.split('\f').length - 1).toBe(run.pages);
     } else {
       const XLSX = await import('xlsx');
       const book = XLSX.read(bytes, { type: 'buffer' });
       expect(book.SheetNames.length).toBe(run.pages);
-      expect(Object.values(book.Sheets[book.SheetNames[0]]).some((c) => c.v === 3512)).toBeTruthy();
+      expect(
+        Object.values(book.Sheets[book.SheetNames[0]]).some((c) => c.v === 3512 && c.w === '3,512'),
+      ).toBeTruthy();
+      const ratios = Object.values(book.Sheets[book.SheetNames[0]]).filter((c) =>
+        c.w?.endsWith('%'),
+      );
+      expect(ratios.length).toBeGreaterThan(10);
+      expect(ratios.every((c) => c.t === 'n')).toBeTruthy();
+      expect(ratios.find((c) => c.w === '55.7%')?.v).toBeCloseTo(3512 / 6300, 13);
+      const xlsx = test.info().outputPath('operations.xlsx');
+      const files = execFileSync('unzip', ['-Z1', xlsx], { encoding: 'utf8' }).split('\n');
+      expect(
+        files
+          .filter((f) => f.startsWith('xl/media/'))
+          .some((f) => execFileSync('unzip', ['-p', xlsx, f]).toString('base64') === chart.png),
+      ).toBeTruthy();
     }
   }
-});
+}
 
 const catalogApi = '/api/report-datasets';
 const command = (page: Page, name: RegExp) => page.getByRole('button', { name });

@@ -1,3 +1,4 @@
+import './paper.css';
 import { SealedPlot } from '../charts/Board';
 import type { Series } from '../charts/model';
 import { useBus } from '../panel/Panel';
@@ -92,7 +93,7 @@ function Decorated({ ink }: { ink: Box['ink'] }) {
   );
 }
 type Line = {
-  plot?: { shape: string; series: Series[]; legend: boolean };
+  plot?: import('../charts/Plot').PaperPlot;
   component?: string;
   categories?: string[];
   png?: string;
@@ -225,7 +226,7 @@ export function Sheet({
   if (plan.imprint)
     return (
       <article
-        className="relative shrink-0 bg-white shadow-md"
+        className="report-paper relative shrink-0 bg-white shadow-md"
         data-testid="paper-sheet"
         style={{ width: mm(plan.width), height: mm(plan.height) }}
       >
@@ -309,7 +310,7 @@ export function Sheet({
               }
             : undefined
         }
-        className="relative shrink-0 bg-white text-slate-800 shadow-md"
+        className="report-paper relative shrink-0 bg-white text-slate-800 shadow-md"
         data-testid="paper-sheet"
         style={{
           width: mm(plan.width),

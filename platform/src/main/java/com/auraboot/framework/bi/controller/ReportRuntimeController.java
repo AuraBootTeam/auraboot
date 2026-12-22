@@ -42,6 +42,16 @@ public class ReportRuntimeController {
     }
 
 
+    @GetMapping(value = "/api/report-runs/fonts/{weight:400|700}", produces = "font/ttf")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<org.springframework.core.io.Resource> font(@PathVariable int weight) {
+        String name = weight == 700 ? "Bold" : "Regular";
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(7)).cachePrivate())
+                .body(new org.springframework.core.io.ClassPathResource(
+                        "fonts/report/NotoSansSC-" + name + ".ttf"));
+    }
+
     @GetMapping("/api/report-runs/statistics")
     @RequirePermission(REPORT_DEFINITION_VIEW)
     public ResponseEntity<ApiResponse<Map<String, Object>>> statistics(@RequestParam String pid) {

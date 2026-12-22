@@ -34500,6 +34500,9 @@
           "numeric": {
             "type": "boolean"
           },
+          "roundedMetric": {
+            "type": "string"
+          },
           "size": {
             "format": "double",
             "type": "number"
@@ -45790,6 +45793,12 @@
           "legend": {
             "type": "boolean"
           },
+          "scales": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Scale"
+            },
+            "type": "object"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/PlotSeries"
@@ -45797,6 +45806,15 @@
             "type": "array"
           },
           "shape": {
+            "type": "string"
+          },
+          "slices": {
+            "items": {
+              "$ref": "#/components/schemas/Sector"
+            },
+            "type": "array"
+          },
+          "total": {
             "type": "string"
           }
         },
@@ -53841,6 +53859,25 @@
         },
         "type": "object"
       },
+      "Scale": {
+        "properties": {
+          "max": {
+            "format": "double",
+            "type": "number"
+          },
+          "min": {
+            "format": "double",
+            "type": "number"
+          },
+          "ticks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "Schedule": {
         "properties": {
           "catchUp": {
@@ -54385,6 +54422,20 @@
             "$ref": "#/components/schemas/View"
           },
           "token": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Sector": {
+        "properties": {
+          "color": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "share": {
             "type": "string"
           }
         },
@@ -113907,6 +113958,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseRunProtocolView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-runs/fonts/{weight}": {
+      "get": {
+        "operationId": "font",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "weight",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "font/ttf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
                 }
               }
             },

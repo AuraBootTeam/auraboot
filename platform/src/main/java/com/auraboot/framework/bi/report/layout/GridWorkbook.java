@@ -101,9 +101,56 @@ public final class GridWorkbook {
         return style;
     }
 
+    // Excel General drops trailing zeros. Preserve the sealed scale without
+    // turning numbers into labels. A tie under half-even needs an exception:
+    // Excel always rounds halves away from zero. Scope it to the original
+    // value so that subsequent edits still use the ordinary number format.
+    static String numberFormat(String pattern, BigDecimal raw, String display) {
+        if (pattern.isBlank()) {
+            int places = raw.scale();
+            return places > 0 && places <= 30 ? "0." + "0".repeat(places) : pattern;
+        }
+        boolean percent = pattern.endsWith("%");
+        int dot = pattern.indexOf('.');
+        int places = dot < 0 ? 0 : pattern.length() - dot - 1 - (percent ? 1 : 0);
+        var value = (percent ? raw.movePointRight(2) : raw).stripTrailingZeros();
+        if (value.scale() != places + 1 || value.precision() > 15 || raw.scale() > 30)
+            return pattern;
+        var even = value.setScale(places, java.math.RoundingMode.HALF_EVEN);
+        if (even.equals(value.setScale(places, java.math.RoundingMode.HALF_UP))) return pattern;
+        var formatter =
+                new java.text.DecimalFormat(
+                        pattern, java.text.DecimalFormatSymbols.getInstance(Locale.ROOT));
+        if (!formatter.format(raw).equals(display)) return pattern;
+        return "[=" + raw.stripTrailingZeros().toPlainString() + "]\"" + display + "\";" + pattern;
+    }
+
+    // Excel stores only fifteen significant digits. Never shorten source
+    // literals. For a derived measure, retain all fifteen digits only if they
+    // reproduce the sealed result at the requested display scale.
+    static Double excelNumber(BigDecimal raw, String roundedMetric) {
+        var value = raw.stripTrailingZeros();
+        var number = value.doubleValue();
+        if (!Double.isFinite(number)) return null;
+        if (value.precision() <= 15 && BigDecimal.valueOf(number).compareTo(value) == 0)
+            return number;
+        if (roundedMetric == null) return null;
+        var target = new BigDecimal(roundedMetric);
+        var candidate = value.round(new java.math.MathContext(15, java.math.RoundingMode.HALF_UP));
+        if (!candidate.setScale(target.scale(), java.math.RoundingMode.HALF_UP).equals(target))
+            candidate = target;
+        if (candidate.stripTrailingZeros().precision() > 15
+                || !Double.isFinite(candidate.doubleValue())
+                || BigDecimal.valueOf(candidate.doubleValue()).compareTo(candidate) != 0)
+            return null;
+        return candidate.doubleValue();
+    }
+
     private static void labels(HeaderFooter band, List<Label> labels) {
         for (var l : labels) {
-            var text = l.text().replace("&", "&&");
+            // Terminate the size with a font command so a leading page
+            // number cannot turn a nine-point footer into e.g. 91 points.
+            var text = "&09&\"Noto Sans SC,Regular\"" + l.text().replace("&", "&&");
             switch (l.align()) {
                 case "center" -> band.setCenter(text);
                 case "right" -> band.setRight(text);
@@ -140,6 +187,13 @@ public final class GridWorkbook {
         try (var book = new XSSFWorkbook();
                 var bytes = new ByteArrayOutputStream()) {
             Map<Style, XSSFCellStyle> styles = new HashMap<>();
+            var summary = book.createCellStyle();
+            var summaryFont = book.createFont();
+            summaryFont.setFontName("Noto Sans SC");
+            summaryFont.setFontHeightInPoints((short) 9);
+            summaryFont.setBold(true);
+            summary.setFont(summaryFont);
+            summary.setAlignment(HorizontalAlignment.RIGHT);
             var pages = new ArrayList<>(bookPlan.pages());
             var formulas = new WorkbookFormulas();
             var charts = new WorkbookCharts();
@@ -205,40 +259,26 @@ public final class GridWorkbook {
                                 height += page.lines().get(i + j).height();
                             marks(sheet, i, box, width, height);
                         }
+                        var exact = ink.numeric() ? new BigDecimal(box.raw()) : null;
                         var key =
                                 new Style(
                                         ink.align(),
-                                        ink.format(),
+                                        exact == null
+                                                ? ink.format()
+                                                : numberFormat(ink.format(), exact, ink.text()),
                                         ink.bold(),
                                         ink.size(),
                                         ink.fill(),
                                         ink.color());
                         cell.setCellStyle(styles.computeIfAbsent(key, k -> style(book, k)));
-                        if (ink.numeric()) {
-                            var exact = new BigDecimal(box.raw());
-                            // Preserve a computed percentage as a number when Excel will display
-                            // the same rounded result. Keep the exact-value guard for source data.
-                            boolean percent =
-                                    page.frame() != null
-                                            && page.frame().formulas().containsKey(box.id())
-                                            && ink.format() != null
-                                            && ink.format().endsWith("%")
-                                            && Double.isFinite(exact.doubleValue())
-                                            && Math.abs(exact.doubleValue()) < 1E13
-                                            && new java.text.DecimalFormat(ink.format())
-                                                    .format(exact)
-                                                    .equals(
-                                                            new java.text.DecimalFormat(
-                                                                            ink.format())
-                                                                    .format(exact.doubleValue()));
-                            if (percent
-                                    || exact.precision() <= 15
-                                            && Double.isFinite(exact.doubleValue())
-                                            && BigDecimal.valueOf(exact.doubleValue())
-                                                            .compareTo(exact)
-                                                    == 0) cell.setCellValue(exact.doubleValue());
-                            else cell.setCellValue(box.raw());
-                        } else if (box.raw() != null) cell.setCellValue(box.child() == null ? ink.text() : box.raw());
+                        if (exact != null) {
+                            var number = excelNumber(exact, ink.roundedMetric());
+                            if (number != null) cell.setCellValue(number);
+                            else
+                                cell.setCellValue(
+                                        ink.roundedMetric() == null ? box.raw() : ink.text());
+                        } else if (box.raw() != null)
+                            cell.setCellValue(box.child() == null ? ink.text() : box.raw());
                         if (page.frame() != null) formulas.register(page.frame(), box, cell);
                         if (box.colspan() > 1 || box.rowspan() > 1)
                             sheet.addMergedRegionUnsafe(
@@ -255,14 +295,15 @@ public final class GridWorkbook {
                     picture(book, sheet, page.overlay(), 0, i, page.widths().size());
                 if (page.subtotal() != null) {
                     var row = sheet.createRow(i++);
-                    row.createCell(0)
-                            .setCellValue(
-                                    "承前 "
-                                            + page.brought()
-                                            + "    本页 "
-                                            + page.subtotal()
-                                            + "    累计 "
-                                            + page.cumulative());
+                    var cell = row.createCell(0);
+                    cell.setCellStyle(summary);
+                    cell.setCellValue(
+                            "承前 "
+                                    + page.brought()
+                                    + "    本页 "
+                                    + page.subtotal()
+                                    + "    累计 "
+                                    + page.cumulative());
                     if (page.widths().size() > 1)
                         sheet.addMergedRegionUnsafe(
                                 new CellRangeAddress(i - 1, i - 1, 0, page.widths().size() - 1));

@@ -2813,15 +2813,21 @@ test('GC08 multi-page sources stay linked through native Excel and match printed
   page,
   request,
   context,
+  browserName,
 }) => {
   await modelGrid(page, await seedModel(request));
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.evaluate(() =>
-    navigator.clipboard.writeText('East\t100\t10\nWest\t-30\t20\nSouth\t250\t0\nNorth\t425\t45'),
-  );
-  await slot(page, 'A1').click();
-  await page.getByTestId('grid-editor').getByRole('grid').focus();
-  await page.keyboard.press('ControlOrMeta+v');
+  const matrix = 'East\t100\t10\nWest\t-30\t20\nSouth\t250\t0\nNorth\t425\t45';
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.evaluate((data) => navigator.clipboard.writeText(data), matrix);
+    await slot(page, 'A1').click();
+    await page.getByTestId('grid-editor').getByRole('grid').focus();
+    await page.keyboard.press('ControlOrMeta+v');
+  } else {
+    for (const [row, line] of matrix.split('\n').entries())
+      for (const [col, value] of line.split('\t').entries())
+        await enter(page, 'ABC'[col] + (row + 1), value);
+  }
   await expect(slot(page, 'C4')).toContainText('45');
   await slot(page, 'A2').click();
   await page.getByLabel(/行后分页|Break after row/).check();
@@ -2940,6 +2946,11 @@ test('GC08 multi-page sources stay linked through native Excel and match printed
     );
     expect(match, file + ' should contain exactly the chart shown in preview').toBe(true);
   }
+  const chartXml = execFileSync('unzip', ['-p', path, 'xl/charts/chart1.xml'], {
+    encoding: 'utf8',
+  });
+  expect(chartXml).toContain('typeface="Noto Sans SC"');
+  expect(chartXml).toContain('legendPos val="t"');
   let imported = path;
   if (process.env.REPORT_CHART_ROUNDTRIP === '1') {
     const { mkdirSync } = await import('node:fs');
@@ -3749,8 +3760,9 @@ test('PG02 a four-page contract keeps the signature pair together and repeats th
         const xml = execFileSync('unzip', ['-p', file, 'xl/worksheets/sheet' + (i + 1) + '.xml'], {
           encoding: 'utf8',
         });
-        expect(xml).toContain('<oddHeader>&amp;L' + titles[i] + '</oddHeader>');
-        expect(xml).toContain('<oddFooter>&amp;R' + (i + 1) + '</oddFooter>');
+        const font = '&amp;09&amp;"Noto Sans SC,Regular"';
+        expect(xml).toContain('<oddHeader>&amp;L' + font + titles[i] + '</oddHeader>');
+        expect(xml).toContain('<oddFooter>&amp;R' + font + (i + 1) + '</oddFooter>');
       }
     } else {
       const pages = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' })

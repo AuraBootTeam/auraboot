@@ -16,7 +16,7 @@ public final class BlockLayout {
     private final TableGeometry geometry;
     private final List<Line> tiers = new ArrayList<>();
 
-    private record Item(String label, Object value, JsonNode spec) {}
+    private record Item(String label, Object value, JsonNode spec, boolean metric) {}
 
     private record Frame(Line line, boolean detail) {}
 
@@ -100,7 +100,7 @@ public final class BlockLayout {
                             var key = s.path("measure").asText();
                             series.add(
                                     new PlotSeries(
-                                            measures.get(key).path("label").asText(),
+                                            BlockGraphics.title(s, measures),
                                             s.path("mark").asText(),
                                             s.path("color").asText(),
                                             s.path("axis").asText(),
@@ -113,20 +113,12 @@ public final class BlockLayout {
                                                                                     .toPlainString())
                                                     .toList()));
                         }
+                        var plot = BlockGraphics.plot(b, labels, series);
                         image(
                                 h,
-                                graphics.chart(
-                                        b,
-                                        labels,
-                                        new ArrayList<>(data.values()),
-                                        measures,
-                                        space,
-                                        h),
+                                graphics.chart(plot, labels, space, h),
                                 labels,
-                                new Plot(
-                                        b.path("shape").asText(),
-                                        series,
-                                        b.path("legend").asBoolean()));
+                                plot);
                     }
                 }
                 case "barcode" -> {
@@ -247,13 +239,13 @@ public final class BlockLayout {
     }
 
     private Item text(String s, JsonNode spec) {
-        return new Item(s, s, spec);
+        return new Item(s, s, spec, false);
     }
 
     private Item metric(String m, Map<String, BigDecimal> values) {
         var def = measures.get(m);
         require(def != null && dataset.equals(def.path("dataset").asText()), "MEASURE_DATASET");
-        return new Item(def.path("label").asText(), values.get(m), def);
+        return new Item(def.path("label").asText(), values.get(m), def, true);
     }
 
     private void line(List<Item> items, boolean head, boolean total, boolean data) {
@@ -281,7 +273,8 @@ public final class BlockLayout {
                     if (item.spec.has(k)) t.set(k, item.spec.get(k));
             Object value = head ? item.label : item.value;
             String raw = value == null ? null : value.toString();
-            t.putObject("content").put("kind", value instanceof Number ? "number" : "text");
+            String kind = value instanceof Number ? (item.metric ? "measure" : "number") : "text";
+            t.putObject("content").put("kind", kind);
             var c = new Cell(id, List.of(), List.of(), raw);
             var ink =
                     metrics.ink(
@@ -362,7 +355,7 @@ public final class BlockLayout {
             var cells = new ArrayList<Item>();
             for (var col : columns) {
                 String f = col.path("field").asText();
-                cells.add(new Item(f, row.get(f), col));
+                cells.add(new Item(f, row.get(f), col, false));
             }
             line(cells, false, false, true, null, columns.size());
         }

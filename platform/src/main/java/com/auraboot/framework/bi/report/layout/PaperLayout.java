@@ -40,7 +40,17 @@ public final class PaperLayout {
     public record PlotSeries(
             String label, String mark, String color, String axis, List<String> values) {}
 
-    public record Plot(String shape, List<PlotSeries> series, boolean legend) {}
+    public record Sector(String label, String color, String share) {}
+
+    public record Scale(double min, double max, List<String> ticks) {}
+
+    public record Plot(
+            String shape,
+            List<PlotSeries> series,
+            boolean legend,
+            List<Sector> slices,
+            String total,
+            Map<String, Scale> scales) {}
 
     public record Line(
             int index,
