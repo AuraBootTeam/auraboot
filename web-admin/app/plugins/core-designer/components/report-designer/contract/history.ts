@@ -11,6 +11,7 @@ export const actions = [
   'import',
   'repair',
   'restore',
+  'dialogue',
 ] as const;
 export type Action = (typeof actions)[number];
 type Step = { doc: ReportDocument; action: Action; at?: number };

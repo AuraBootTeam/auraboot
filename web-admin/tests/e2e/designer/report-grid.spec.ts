@@ -5090,3 +5090,155 @@ test('PG10 align two multi-row lane groups with unequal record counts and verify
     }
   }
 });
+
+for (const block of [true, false]) {
+  test(`R6 ${block ? 'Block' : 'CellGrid'} review two turns, reject, run on orders, undo and persist`, async ({
+    page,
+    request,
+  }, info) => {
+    const code = await seedModel(request);
+    await modelGrid(page, code, false, block);
+    const panel = page.getByTestId('report-dialog');
+    await panel.locator('summary').first().click();
+    const input = panel.getByRole('textbox');
+    const diff = panel.getByTestId('dialog-diff');
+    const submit = panel.getByRole('button', {
+      name: /生成修改建议|Propose changes|追加修改|Refine proposal/,
+    });
+    const heading = page.locator('main h1').filter({ hasText: /区域销售核算|发布前核对/ });
+    let writes = 0;
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().endsWith('/api/report-definitions')) writes++;
+    });
+    await input.fill('标题改为 不应生效；发布报表');
+    await submit.click();
+    await expect(panel.getByRole('alert')).toBeVisible();
+    await expect(diff).toHaveCount(0);
+    await input.fill(block ? '标题改为 不应生效' : '标题改为 不应生效；A1 写入 临时');
+    await submit.click();
+    await expect(diff).toContainText('不应生效');
+    await panel.getByRole('button', { name: /拒绝全部|Reject all/ }).click();
+    await expect(heading).toHaveText('区域销售核算');
+    await input.fill(
+      block
+        ? '标题改为 发布前核对；添加柱状图 备注,订单总额'
+        : '标题改为 发布前核对；A1 写入 区域；添加指标 销售=求和(订单总额)；A2 维度 备注；B2 指标 销售',
+    );
+    await submit.click();
+    await expect(diff).toContainText('发布前核对');
+    await expect(heading).toHaveText('区域销售核算');
+    await input.fill(block ? '改为折线图；纵向打印' : 'C2 =B2*2；B列宽 36');
+    await submit.click();
+    await expect(diff.locator('ins').last()).toHaveText(block ? /纵向|Portrait/ : /36 mm/);
+    await panel.screenshot({ path: info.outputPath('review.png') });
+    const paper = page.waitForRequest((r) => r.url().endsWith('/api/report-definitions/paper'));
+    await panel.getByRole('button', { name: /应用并预览|Apply and preview/ }).click();
+    const preview = page.getByTestId('studio-preview');
+    const sheet = preview.getByTestId('paper-sheet');
+    await expect(sheet.first()).toContainText('East', { timeout: 15000 });
+    await expect(sheet.first()).toContainText('West');
+    const dsl = (await paper).postDataJSON().trial.dsl;
+    expect(dsl.title).toBe('发布前核对');
+    if (block) expect(dsl.layout.blocks.at(-1).series[0].mark).toBe('line');
+    else {
+      await expect(sheet.first()).toContainText('650');
+      await expect(sheet.first()).toContainText('570');
+    }
+    await page.screenshot({ path: info.outputPath('runtime.png') });
+    await preview.getByRole('button', { name: /返回设计|Back to design/ }).click();
+    const tools = page.getByTestId('studio-tools');
+    await tools.getByRole('button', { name: /回退一步|Step back/ }).click();
+    await expect(heading).toHaveText('区域销售核算');
+    if (!block) await expect(slot(page, 'B2')).toBeEmpty();
+    await tools.getByRole('button', { name: /前进一步|Step forward/ }).click();
+    await expect(heading).toHaveText('发布前核对');
+    expect(writes).toBe(0);
+    await input.fill(block ? '删除区块3' : 'C2 =B2*3');
+    await submit.click();
+    await expect(diff).toBeVisible();
+    await tools.getByRole('button', { name: /回退一步|Step back/ }).click();
+    await expect(diff).toHaveCount(0);
+    await tools.getByRole('button', { name: /前进一步|Step forward/ }).click();
+    await expect(diff).toHaveCount(0);
+    await input.fill('每页20行');
+    await submit.click();
+    await panel.getByRole('button', { name: /应用到草稿|Apply to draft/ }).click();
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith('/api/report-definitions') && r.request().method() === 'POST',
+    );
+    await action(page, /保存报表|Save report/).click();
+    const record = (await (await saved).json()).data;
+    expect(writes).toBe(1);
+    const actual = (await (await request.get('/api/report-definitions/' + record.pid)).json()).data
+      .dsl;
+    expect(actual.layout).toEqual(dsl.layout);
+    expect(actual.page.maxDataRows).toBe(20);
+  });
+}
+
+test('R6 window calculations and native chart compile on a real calendar and reconcile sparse periods', async ({
+  page,
+  request,
+}, info) => {
+  const code = 'cmp' + randomUUID().replaceAll('-', '').slice(0, 10);
+  await calendarBook(page, request, code, [['East', '2025-11', 100]]);
+  const panel = page.getByTestId('report-dialog');
+  await panel.locator('summary').first().click();
+  await panel
+    .getByRole('textbox')
+    .fill('D3 同比 B3；E3 环比 B3；添加交互柱状图 备注,订单总额；交互图1改为折线图');
+  await panel.getByRole('button', { name: /生成修改建议|Propose changes/ }).click();
+  await expect(panel.getByTestId('dialog-diff')).toContainText('D3');
+  await panel.getByRole('button', { name: /应用到草稿|Apply to draft/ }).click();
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith('/report-definitions/calculate') && r.request().method() === 'POST',
+  );
+  await action(page, /增量试算|Recalculate/).click();
+  const result = await response;
+  const doc = result.request().postDataJSON().dsl;
+  expect(doc.charts[0]).toMatchObject({
+    mark: 'line',
+    levels: ['e2et_order_remark'],
+    field: 'e2et_order_amount',
+  });
+  const rows = (await result.json()).data.preview.instances;
+  for (const [col, months, expected] of [
+    [3, 12, 0.5],
+    [4, 1, 0.2],
+  ]) {
+    const cell = doc.layout.cells.find(
+      (c: { column: string; content: { kind: string } }) =>
+        c.column === doc.layout.columns[col].id && c.content?.kind === 'window',
+    );
+    expect(cell.content.operation.months).toBe(months);
+    expect(
+      rows
+        .filter((r: { id: string }) => r.id === cell.id)
+        .map((r: { value: string | null }) => (r.value === null ? null : Number(r.value))),
+    ).toEqual([expected, null]);
+  }
+  await page.getByTestId('instance-matrix').screenshot({ path: info.outputPath('growth.png') });
+});
+if (process.env.REPORT_AGENT_STUB === '1') {
+  test('R6 stub Agent receives only display metadata and cannot apply an unsupported response', async ({
+    page,
+    request,
+  }) => {
+    const code = await seedModel(request);
+    await modelGrid(page, code, false, true);
+    const panel = page.getByTestId('report-dialog');
+    await panel.locator('summary').first().click();
+    await panel.getByRole('checkbox').check();
+    await panel.getByRole('textbox').fill('给这份报表补一张销售趋势图');
+    const pending = page.waitForResponse((r) => r.url().endsWith('/api/meta/ai/generate'));
+    await panel.getByRole('button', { name: /生成修改建议|Propose changes/ }).click();
+    const result = await pending;
+    expect(result.status()).toBe(200);
+    expect(result.request().postData()).not.toContain(code);
+    expect(result.request().postData()).not.toContain('e2et_order');
+    expect((await result.json()).data).toMatchObject({ success: true, content: '[stub response]' });
+    await expect(panel.getByRole('alert')).toBeVisible();
+    await expect(panel.getByTestId('dialog-diff')).toHaveCount(0);
+    await expect(page.getByTestId('canvas-table')).toHaveCount(1);
+  });
+}
