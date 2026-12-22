@@ -6107,7 +6107,25 @@ test('PO02 inherited audience and operation limits revoke old files and hide his
     const sealed = reader.page.getByTestId('sealed-preview');
     await expect(sealed.getByRole('link', { name: /打印副本|print copy/ })).toBeVisible();
     await expect(sealed.getByRole('button', { name: /后台导出|Queue/ })).toHaveCount(0);
+    const lineageUrl = '/api/report-runs/' + newRun.runId + '/lineage';
+    await test.step('R7 reader gets an anonymous sealed graph only', async () => {
+      const response = await client.get(lineageUrl);
+      expect(response.ok()).toBeTruthy();
+      expect(response.headers()['cache-control']).toContain('no-store');
+      const graph = (await response.json()).data;
+      expect(graph).toMatchObject({ detailed: false, publication: 1, revision: 1 });
+      expect(graph.nodes.length).toBeGreaterThan(1);
+      expect(JSON.stringify(graph)).not.toContain('e2et_order');
+      expect((await client.post('/api/report-definitions/lineage', { data: doc })).status()).toBe(
+        403,
+      );
+      const trace = sealed.getByTestId('result-lineage');
+      await trace.locator('summary').first().click();
+      await expect(trace.getByTestId('lineage-access')).toContainText(/阅读权限|Reader view/);
+      await trace.screenshot({ path: test.info().outputPath('reader.png') });
+    });
     await post(request, adminApi, { ...policy, revision: 2 });
+    expect((await client.get(lineageUrl)).status()).toBe(403);
     expect((await printCopy(newRun.runId)).status()).toBe(403);
     expect((await client.get(url)).ok()).toBeFalsy();
     const other = await actor(page, browser, [], 'all', false);
@@ -11238,6 +11256,15 @@ test('R5 shared dataset pins the revision and refuses a reader deep link', async
   const payload = (await trial).postDataJSON();
   expect(payload.dsl.datasets[0].source).toEqual({ kind: 'shared', code, version: 1 });
   await expect(page.getByTestId('explore-result')).toContainText('90');
+  await test.step('R7 follow the total into its pinned shared recipe', async () => {
+    const trace = page.getByTestId('explore-result').getByTestId('result-lineage');
+    await trace.locator('summary').first().click();
+    await expect(trace.getByTestId('lineage-focus')).toContainText('90');
+    await expect(trace.getByTestId('lineage-inputs')).toContainText(code + ' v1');
+    await expect(trace.getByTestId('trace-values')).toBeVisible();
+    await expect(trace.getByTestId('trace-context')).toBeVisible();
+    await trace.screenshot({ path: test.info().outputPath('steps.png') });
+  });
   await page.screenshot({ path: test.info().outputPath('shared.png'), fullPage: true });
   const reader = await actor(
     page,

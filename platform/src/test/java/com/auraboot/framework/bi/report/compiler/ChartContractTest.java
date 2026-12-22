@@ -100,4 +100,21 @@ class ChartContractTest {
         c.putArray("levels").add("x").add("x");
         reject(d, "SCHEMA");
     }
+
+    @Test
+    void cellArtworkAndNativeChartsHaveDistinctSources() throws Exception {
+        var doc = sample("cellgrid");
+        var cell = (ObjectNode) doc.at("/layout/cells/0");
+        var target = doc.at("/layout/cells/1/id").asText();
+        var chart = cell.putObject("chart");
+        chart.put("category", cell.path("id").asText());
+        chart.putArray("series").addObject().put("source", target).put("label", "Orders")
+                .put("axis", "left").put("mark", "line").put("color", "#123456");
+        var nodes = ResultLineage.draft(doc).nodes();
+        var artwork = nodes.stream().filter(n -> "GRID_CHART".equals(n.kind())).findFirst().orElseThrow();
+        assertEquals(2, artwork.inputs().size());
+        assertTrue(artwork.inputs().stream().map(nodes::get).anyMatch(n -> target.equals(n.target())));
+        var nativeChart = nodes.stream().filter(n -> "CHART".equals(n.kind())).findFirst().orElseThrow();
+        assertTrue(nativeChart.inputs().stream().map(nodes::get).anyMatch(n -> "FIELD".equals(n.kind())));
+    }
 }

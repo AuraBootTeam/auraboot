@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
+import { ResultLineage } from '~/plugins/core-designer/components/report-designer/contract/ResultLineage';
 import { Plot } from '~/plugins/core-designer/components/report-designer/contract/charts/Plot';
 import {
   buttonClass as button,
@@ -94,6 +95,7 @@ export function Results({
   };
   return (
     <section data-testid="explore-result" className="space-y-3 overflow-auto text-sm">
+      <ResultLineage doc={block(p)} totals={data.totals} sources={data.sources} />
       <div className="flex flex-wrap items-center gap-3 text-slate-600">
         <strong>{l('筛选后总计', 'Filtered totals')}</strong>
         {p.measures.map((m, i) => (
