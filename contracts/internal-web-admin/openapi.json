@@ -34670,6 +34670,79 @@
         },
         "type": "object"
       },
+      "InstanceRead": {
+        "properties": {
+          "childAddress": {
+            "type": "string"
+          },
+          "column": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "conditions": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "container": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "parents": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "positions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "possibleCells": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reads": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "row": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "target": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "InstanceSnapshot": {
+        "properties": {
+          "instances": {
+            "items": {
+              "$ref": "#/components/schemas/InstanceRead"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "IntentAnalysisRequest": {
         "properties": {
           "content": {
@@ -35672,6 +35745,9 @@
         "properties": {
           "detailed": {
             "type": "boolean"
+          },
+          "instances": {
+            "$ref": "#/components/schemas/InstanceSnapshot"
           },
           "nodes": {
             "items": {

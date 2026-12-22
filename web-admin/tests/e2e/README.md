@@ -256,3 +256,45 @@ weights on loopback port 17956 via mlx_lm.server, and enable report-mlx only
 in the isolated test tenant. Remove that configuration after testing. The
 fixture ignores keys and endpoint overrides. Production provider settings stay
 unchanged. Requalify any different tenant model against the same gate.
+
+## P1 B02 sealed instance lineage
+
+For a successful CellGrid run, open Result lineage and impact in the sealed
+preview. Pick a printed result or select a template and a row/column instance.
+Use Actual reads, Parents and Formatting reads to follow individual edges.
+Back returns to the previous instance. Picking a nested value expands its own
+child path. The template graph remains available for possible dependencies,
+including unexecuted alternatives. The coordinate baseline is the
+[FineReport hierarchical coordinate model](https://help.fanruan.com/finereport/edition-view-23785-14.html).
+
+- Instance ordinals are one-based within a template, independently of pagination.
+  Physical locations use page number, zero-based line offset and box column.
+  Nested paths append the same triple for each child. Equal formatted values
+  never serve as identifiers. Missing positions do not fall back to row one.
+- The compiler supplies potential edges. Execution records projected cell inputs
+  under the current child scope. A lookup over a matrix reads the projected
+  range. The trace describes projection dependencies, not individual SQL rows.
+  Aggregate fields and chart channels continue through the existing source
+  graph to the shared dataset code and version. Block uses the template graph.
+- The worker seals the index in the protected checkpoint. No values, dimension
+  keys, SQL or parameter values are copied into the index. The lineage endpoint
+  rechecks run access and returns instance details only with definition access.
+  Existing draft and reader graphs have no instance index.
+- Limits per run are 4096 instances and 32768 read and child-template edges.
+  Each instance retains up to 128 distinct inputs per read category and 32
+  physical positions. A warning denotes incomplete evidence. These limits do
+  not limit calculation or change report totals.
+
+Run on OSS and Enterprise with authenticated Chromium and isolated report fixtures.
+
+```sh
+pnpm exec playwright test designer/report-dataset.spec.ts --project=chromium \
+  --workers=1 --retries=0 -g 'P1 B02 |CP03 |PG09 |PO02 |A04 two|A05 open|R5 shared'
+```
+
+The two cross-sheet IF results both display 77. North reads the low branch
+and South reads the high branch. The 130-row sum retains 128 detail reads.
+CP03 and PG09 verify distinct child scopes, month-to-quarter parents, a child
+formula picked on paper, and typed PDF/Excel output. PO02 checks reader
+redaction and revocation. Source version checks compare the sealed graph
+before and after upgrading the shared dataset and require denial on withdrawal.

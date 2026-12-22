@@ -71,6 +71,49 @@ public final class ReportInstances {
 
     private final List<String> rows;
     private final GridIndex grid;
+    private final Map<String, ReportCompiler.Step> templates = new HashMap<>();
+    private InstanceLineage lineage;
+    private int container;
+
+    private static LocalDate axisStart(LocalDate month, String level) {
+        return switch (level) {
+            case "quarter" -> month.withMonth(1 + 3 * ((month.getMonthValue() - 1) / 3));
+            case "year" -> month.withMonth(1);
+            default -> month;
+        };
+    }
+
+    private void observeParent(String parent, Map<String, Object> context) {
+        if (parent.isBlank()) return;
+        var dims = shape(parent).fields();
+        if (!context.keySet().containsAll(dims)) return;
+        var key = DatasetReducer.key(context, dims);
+        var content = cells.get(parent).path("content");
+        if ("axisMember".equals(content.path("kind").asText())) {
+            String field = axes.get(content.path("axis").asText()).path("field").asText();
+            int at = dims.indexOf(field);
+            if (at >= 0 && key.get(at) instanceof LocalDate month) {
+                key = new ArrayList<>(key);
+                key.set(at, axisStart(month, content.path("level").asText()));
+            }
+        }
+        lineage.parent(parent, key);
+    }
+
+    private Set<String> parents(JsonNode cell) {
+        var ids = new LinkedHashSet<String>();
+        ids.add(grid.parent(cell, "left"));
+        ids.add(grid.parent(cell, "top"));
+        int row = rows.indexOf(cell.path("row").asText());
+        for (var band : bands.values()) {
+            if (row >= rows.indexOf(band.path("firstRow").asText())
+                    && row <= rows.indexOf(band.path("lastRow").asText()))
+                ids.add(band.path("anchor").asText());
+        }
+        ids.remove(cell.path("id").asText());
+        ids.remove("");
+        return ids;
+    }
     private final JsonNode policy;
     private final int cap;
     private final Map<String, List<LocalDate>> domains = new HashMap<>();
@@ -95,7 +138,10 @@ public final class ReportInstances {
             var id = n.path("id").asText();
             switch (step.op()) {
                 case READ -> datasets.put(id, n);
-                case CELL, WINDOW, CHILD -> cells.put(id, n);
+                case CELL, WINDOW, CHILD -> {
+                    cells.put(id, n);
+                    templates.put(id, step);
+                }
                 case BAND -> bands.put(id, n);
                 case AXIS -> axes.put(id, n);
                 case GROUP -> relations.put(id, n);
@@ -288,6 +334,7 @@ public final class ReportInstances {
             var table = spills.get(target);
             check(table != null, "SPILL_REF");
             spend(table.values().size());
+            if (lineage != null) lineage.read(target, List.of());
             return table;
         }
         if (!"range".equals(ref.path("kind").asText())) {
@@ -347,7 +394,9 @@ public final class ReportInstances {
         var dims = shape(id).fields();
         if (context.keySet().containsAll(dims)) {
             spend(1);
-            return Collections.singletonList(target.get(DatasetReducer.key(context, dims)));
+            var key = DatasetReducer.key(context, dims);
+            if (lineage != null && target.containsKey(key)) lineage.read(id, key);
+            return Collections.singletonList(target.get(key));
         }
         spend(target.size());
         var out = new ArrayList<Object>();
@@ -358,6 +407,7 @@ public final class ReportInstances {
                 if (context.containsKey(field) && !context.get(field).equals(entry.getKey().get(i)))
                     continue outer;
             }
+            if (lineage != null) lineage.read(id, entry.getKey());
             out.add(entry.getValue());
         }
         return out;
@@ -408,6 +458,8 @@ public final class ReportInstances {
 
     void compute(
             String id, FormulaRun run, ChildTable children, int depth, ChildTable.Budget budget) {
+        lineage = budget.lineage;
+        container = budget.container;
         var cell = cells.get(id);
         var n = cell.path("content");
         var kind = n.path("kind").asText();
@@ -453,11 +505,7 @@ public final class ReportInstances {
                 && domains.containsKey(shape.across.getFirst())) {
             across = new LinkedHashSet<>();
             for (var month : domains.get(shape.across.getFirst())) {
-                var day = month;
-                if ("year".equals(n.path("level").asText())) day = day.withMonth(1);
-                if ("quarter".equals(n.path("level").asText()))
-                    day = day.withMonth(1 + 3 * ((day.getMonthValue() - 1) / 3));
-                across.add(List.of(day));
+                across.add(List.of(axisStart(month, n.path("level").asText())));
             }
         }
         check((long) down.size() * across.size() + output.size() <= cap, "INSTANCE_LIMIT");
@@ -467,14 +515,26 @@ public final class ReportInstances {
                         ? null
                         : FormulaRun.signature(n.path("expr"), policy, fields);
         Map<List<Object>, Object> values = new LinkedHashMap<>();
+        var parents = lineage == null ? Set.<String>of() : parents(cell);
+        int ordinal = 0;
         for (var row : down)
             for (var col : across) {
                 var key = new ArrayList<Object>(row);
                 key.addAll(col);
                 var context = new LinkedHashMap<String, Object>();
                 for (int i = 0; i < fields.size(); i++) context.put(fields.get(i), key.get(i));
+                int instance = -1;
+                if (lineage != null) {
+                    instance = lineage.begin(container, id, key, ordinal / across.size() + 1,
+                            ordinal % across.size() + 1);
+                    if (container >= 0) lineage.childTemplate(grid, templates.get(id));
+                    ordinal++;
+                    for (var parent : parents) observeParent(parent, context);
+                }
                 if (child != null && child.plan() != null) {
+                    budget.container = instance;
                     var plan = children.nested(child, context, depth, budget);
+                    budget.container = container;
                     var raw = new StringJoiner("\n");
                     for (var section : plan.pages()) for (var line : section.lines()) {
                         var parts = new StringJoiner(" · ");
@@ -599,6 +659,7 @@ public final class ReportInstances {
             if (tests == null) continue;
             var key = new ArrayList<Object>(v.row());
             key.addAll(v.column());
+            if (lineage != null) lineage.condition(container, v.id(), key);
             var fields = shape(v.id()).fields();
             var context = new HashMap<String, Object>();
             for (int j = 0; j < fields.size(); j++) context.put(fields.get(j), key.get(j));
