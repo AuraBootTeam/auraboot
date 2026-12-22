@@ -153,7 +153,13 @@ final class WorkbookCharts {
             if (projected) chart.setPlotOnlyVisibleCells(false);
             chart.setTitleText(f.title());
             chart.setTitleOverlay(false);
-            chart.getOrAddLegend().setPosition(LegendPosition.BOTTOM);
+            chart.getOrAddLegend().setPosition(LegendPosition.TOP);
+            var text = chart.getCTChartSpace().addNewTxPr();
+            text.addNewBodyPr();
+            text.addNewLstStyle();
+            var font = text.addNewP().addNewPPr().addNewDefRPr();
+            font.addNewLatin().setTypeface("Noto Sans SC");
+            font.addNewEa().setTypeface("Noto Sans SC");
             var categories =
                     XDDFDataSourcesFactory.fromArray(
                             f.categories().toArray(String[]::new), refs.getFirst());

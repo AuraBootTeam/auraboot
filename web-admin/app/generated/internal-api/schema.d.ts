@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: b6dac213f6e55830897bf5e765b60becae5df64ea4886ae810589db598fee455
+ * Contract SHA-256: adf6c4ee7cd024f1587ac6345bbfc91303080f1c75a8d6248037a65b80b7d6f1
  */
 export interface paths {
     "/api/activities": {
@@ -22103,6 +22103,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-runs/fonts/{weight}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["font"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-runs/statistics": {
         parameters: {
             query?: never;
@@ -36619,6 +36635,7 @@ export interface components {
             height?: number;
             marks?: components["schemas"]["Marks"];
             numeric?: boolean;
+            roundedMetric?: string;
             /** Format: double */
             size?: number;
             style?: string;
@@ -40737,8 +40754,13 @@ export interface components {
         };
         Plot: {
             legend?: boolean;
+            scales?: {
+                [key: string]: components["schemas"]["Scale"];
+            };
             series?: components["schemas"]["PlotSeries"][];
             shape?: string;
+            slices?: components["schemas"]["Sector"][];
+            total?: string;
         };
         PlotSeries: {
             axis?: string;
@@ -43303,6 +43325,13 @@ export interface components {
             /** Format: int64 */
             expectedVersion: number;
         };
+        Scale: {
+            /** Format: double */
+            max?: number;
+            /** Format: double */
+            min?: number;
+            ticks?: string[];
+        };
         Schedule: {
             catchUp?: boolean;
             channel?: string;
@@ -43510,6 +43539,11 @@ export interface components {
             installationPid?: string;
             metadata?: components["schemas"]["View"];
             token?: string;
+        };
+        Sector: {
+            color?: string;
+            label?: string;
+            share?: string;
         };
         SemanticDiffEntry: {
             newValue?: unknown;
@@ -82497,6 +82531,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBoolean"];
+                };
+            };
+        };
+    };
+    font: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                weight: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "font/ttf": Blob;
                 };
             };
         };

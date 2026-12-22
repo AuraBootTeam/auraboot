@@ -98,17 +98,92 @@ final class BlockGraphics {
                 });
     }
 
-    String chart(
-            JsonNode block,
-            List<String> labels,
-            List<Map<String, BigDecimal>> values,
-            Map<String, JsonNode> measures,
-            double width,
-            double height) {
+    static String title(JsonNode series, Map<String, JsonNode> measures) {
+        return measures.get(series.path("measure").asText()).path("label").asText()
+                + (axis(series) == 1 ? " (R)" : "");
+    }
+
+    private static PaperLayout.Scale scale(List<PaperLayout.PlotSeries> series, boolean right) {
+        BigDecimal lo = BigDecimal.ZERO, hi = BigDecimal.ZERO;
+        for (var s : series) {
+            if ("right".equals(s.axis()) != right) continue;
+            for (String value : s.values()) {
+                if (value == null) continue;
+                var number = new BigDecimal(value);
+                require(Double.isFinite(number.doubleValue()), "CHART_VALUE");
+                lo = lo.min(number);
+                hi = hi.max(number);
+            }
+        }
+        if (lo.compareTo(hi) == 0) hi = lo.add(BigDecimal.ONE);
+        var step = hi.subtract(lo).divide(BigDecimal.valueOf(4));
+        var ticks = new ArrayList<String>();
+        for (int k = 0; k <= 4; k++) {
+            var value = lo.add(step.multiply(BigDecimal.valueOf(k))).stripTrailingZeros();
+            String label = value.toPlainString();
+            ticks.add(label.length() <= 9 ? label : String.format(Locale.ROOT, "%.3e", value));
+        }
+        return new PaperLayout.Scale(lo.doubleValue(), hi.doubleValue(), List.copyOf(ticks));
+    }
+
+    static PaperLayout.Plot plot(
+            JsonNode block, List<String> labels, List<PaperLayout.PlotSeries> series) {
+        String shape = block.path("shape").asText();
+        boolean legend = block.path("legend").asBoolean();
+        if (!Set.of("pie", "donut").contains(shape))
+            return new PaperLayout.Plot(
+                    shape,
+                    series,
+                    legend,
+                    List.of(),
+                    null,
+                    Map.of("left", scale(series, false), "right", scale(series, true)));
+        require(series.size() == 1, "PIE_SIZE");
+        var s = series.getFirst();
+        var numbers =
+                s.values().stream()
+                        .map(v -> v == null ? BigDecimal.ZERO : new BigDecimal(v))
+                        .toList();
+        BigDecimal total = numbers.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        require(total.signum() > 0, "PIE_TOTAL");
+        var slices = new ArrayList<PaperLayout.Sector>();
+        var base = Color.decode(s.color());
+        float hue = Color.RGBtoHSB(base.getRed(), base.getGreen(), base.getBlue(), null)[0];
+        for (int i = 0; i < labels.size(); i++) {
+            BigDecimal value = numbers.get(i);
+            require(value.signum() >= 0, "PIE_SIZE");
+            String share =
+                    value.movePointRight(2)
+                                    .divide(total, 1, java.math.RoundingMode.HALF_UP)
+                                    .toPlainString()
+                            + "%";
+            String color =
+                    i == 0
+                            ? s.color()
+                            : String.format(
+                                    Locale.ROOT,
+                                    "#%06X",
+                                    Color.HSBtoRGB((hue + i * .618034f) % 1, .68f, .83f)
+                                            & 0xffffff);
+            var label = labels.get(i);
+            if (label.codePointCount(0, label.length()) > 13)
+                label = label.substring(0, label.offsetByCodePoints(0, 12)) + "…";
+            slices.add(new PaperLayout.Sector(label, color, share));
+        }
+        return new PaperLayout.Plot(
+                shape,
+                series,
+                legend,
+                List.copyOf(slices),
+                total.stripTrailingZeros().toPlainString(),
+                Map.of());
+    }
+
+    String chart(PaperLayout.Plot plot, List<String> labels, double width, double height) {
         int w = (int) (width * 6), h = (int) (height * 6);
-        var series = block.path("series");
-        boolean horizontal = "horizontalBar".equals(block.path("shape").asText());
-        boolean pie = Set.of("pie", "donut").contains(block.path("shape").asText());
+        var series = plot.series();
+        boolean horizontal = "horizontalBar".equals(plot.shape());
+        boolean pie = Set.of("pie", "donut").contains(plot.shape());
         require(
                 h >= 140
                         && w >= 320
@@ -116,18 +191,6 @@ final class BlockGraphics {
                         && series.size() <= 12
                         && labels.size() <= 80,
                 "CHART_SIZE");
-        double[] lo = {0, 0}, hi = {0, 0};
-        for (var s : series) {
-            int a = axis(s);
-            for (var row : values) {
-                var value = row.get(s.path("measure").asText());
-                if (value == null) continue;
-                double v = value.doubleValue();
-                require(Double.isFinite(v), "CHART_VALUE");
-                lo[a] = Math.min(lo[a], v);
-                hi[a] = Math.max(hi[a], v);
-            }
-        }
         return draw(
                 w,
                 h,
@@ -135,55 +198,57 @@ final class BlockGraphics {
                     g.setColor(Color.WHITE);
                     g.fillRect(0, 0, w, h);
                     if (pie) {
-                        require(
-                                series.size() == 1
-                                        && lo[0] >= 0
-                                        && lo[1] >= 0
-                                        && labels.size() * 24 <= h - 10,
-                                "PIE_SIZE");
-                        var key = series.get(0).path("measure").asText();
-                        double sum =
-                                values.stream()
-                                        .map(v -> v.get(key))
-                                        .filter(Objects::nonNull)
-                                        .mapToDouble(BigDecimal::doubleValue)
-                                        .sum();
-                        require(sum > 0, "PIE_TOTAL");
-                        int d = Math.min(w / 2, h - 24);
+                        require(!plot.legend() || labels.size() * 24 <= h - 10, "PIE_SIZE");
+                        var total = new BigDecimal(plot.total());
+                        int d = Math.min((plot.legend() ? w / 2 : w) - 32, h - 24);
+                        int x = ((plot.legend() ? w / 2 : w) - d) / 2;
                         double angle = 90;
                         for (int i = 0; i < labels.size(); i++) {
+                            var value = series.getFirst().values().get(i);
                             double fraction =
-                                    Optional.ofNullable(values.get(i).get(key))
-                                                    .orElse(BigDecimal.ZERO)
-                                                    .doubleValue()
-                                            / sum;
-                            g.setColor(Color.getHSBColor((.6f + i * .618f) % 1, .68f, .83f));
+                                    value == null
+                                            ? 0
+                                            : new BigDecimal(value)
+                                                    .divide(total, java.math.MathContext.DECIMAL64)
+                                                    .doubleValue();
+                            var slice = plot.slices().get(i);
+                            g.setColor(Color.decode(slice.color()));
                             g.fill(
                                     new Arc2D.Double(
-                                            20, 10, d, d, angle, -360 * fraction, Arc2D.PIE));
+                                            x, 10, d, d, angle, -360 * fraction, Arc2D.PIE));
                             angle -= 360 * fraction;
+                            if (!plot.legend()) continue;
                             g.fillRect(w / 2 + 20, 12 + i * 24, 14, 14);
                             g.setColor(Color.DARK_GRAY);
                             g.drawString(
-                                    labels.get(i)
-                                            + "  "
-                                            + String.format(Locale.ROOT, "%.1f%%", 100 * fraction),
-                                    w / 2 + 42,
-                                    25 + i * 24);
+                                    slice.label() + "  " + slice.share(), w / 2 + 42, 25 + i * 24);
                         }
-                        if ("donut".equals(block.path("shape").asText())) {
+                        if ("donut".equals(plot.shape())) {
                             g.setColor(Color.WHITE);
-                            g.fillOval(20 + d / 4, 10 + d / 4, d / 2, d / 2);
+                            g.fillOval(x + d / 4, 10 + d / 4, d / 2, d / 2);
+                            g.setColor(Color.DARK_GRAY);
+                            int tw = g.getFontMetrics().stringWidth(plot.total());
+                            if (tw > d * .42)
+                                g.setFont(g.getFont().deriveFont((float) (16 * d * .42 / tw)));
+                            g.drawString(
+                                    plot.total(),
+                                    x + (d - g.getFontMetrics().stringWidth(plot.total())) / 2,
+                                    10 + d / 2 + g.getFontMetrics().getAscent() / 3);
                         }
                         return;
                     }
-                    int top = block.path("legend").asBoolean() ? 46 : 15,
-                            left = 110,
-                            pw = w - 220,
-                            ph = h - top - 40;
+                    int top = plot.legend() ? 46 : 15, left = 110, pw = w - 220, ph = h - top - 40;
                     double step = (horizontal ? ph : pw) / (double) labels.size();
                     require(step >= 10, "CHART_DENSITY");
-                    for (int a = 0; a < 2; a++) if (hi[a] == lo[a]) hi[a] = lo[a] + 1;
+                    var leftScale = plot.scales().get("left");
+                    var rightScale = plot.scales().get("right");
+                    boolean dual = series.stream().anyMatch(s -> "right".equals(s.axis()));
+                    long bars =
+                            series.stream()
+                                    .filter(s -> horizontal || "bar".equals(s.mark()))
+                                    .count();
+                    double bar = step * .68 / Math.max(1, bars);
+                    int ordinal = 0;
                     for (int i = 0; i <= 4; i++) {
                         int y = top + i * ph / 4;
                         g.setColor(new Color(225, 231, 241));
@@ -191,17 +256,13 @@ final class BlockGraphics {
                         g.setColor(Color.DARK_GRAY);
                         if (!horizontal)
                             for (int a = 0; a < 2; a++) {
-                                if (a == 1 && !hasRight(series)) continue;
+                                if (a == 1 && !dual) continue;
                                 g.drawString(
-                                        tick(hi[a] - (hi[a] - lo[a]) * i / 4),
+                                        (a == 0 ? leftScale : rightScale).ticks().get(4 - i),
                                         a == 0 ? 8 : w - 98,
                                         y + 5);
                             }
-                        else
-                            g.drawString(
-                                    tick(lo[0] + (hi[0] - lo[0]) * i / 4),
-                                    left + pw * i / 4 - 14,
-                                    h - 10);
+                        else g.drawString(leftScale.ticks().get(i), left + pw * i / 4 - 14, h - 10);
                     }
                     for (int i = 0; i < labels.size(); i++) {
                         int pos = (int) ((i + .5) * step);
@@ -226,13 +287,13 @@ final class BlockGraphics {
                     int legend = left;
                     for (int j = 0; j < series.size(); j++) {
                         var s = series.get(j);
-                        int a = axis(s);
-                        String key = s.path("measure").asText();
-                        Color color = Color.decode(s.path("color").asText());
-                        if (block.path("legend").asBoolean()) {
-                            String title =
-                                    measures.get(key).path("label").asText()
-                                            + (a == 1 ? " (右)" : "");
+                        boolean right = "right".equals(s.axis());
+                        var scale = right ? rightScale : leftScale;
+                        double range = scale.max() - scale.min();
+                        int offset = horizontal || "bar".equals(s.mark()) ? ordinal++ : 0;
+                        Color color = Color.decode(s.color());
+                        if (plot.legend()) {
+                            String title = s.label();
                             g.setColor(color);
                             g.fillRect(legend, 10, 14, 14);
                             g.setColor(Color.DARK_GRAY);
@@ -241,26 +302,26 @@ final class BlockGraphics {
                             require(legend < w + 30, "CHART_LEGEND");
                         }
                         g.setColor(color);
-                        double base = -lo[a] / (hi[a] - lo[a]), bar = step * .68 / series.size();
+                        double base = -scale.min() / range;
                         double lastX = 0, lastY = 0;
                         boolean prev = false;
-                        for (int i = 0; i < values.size(); i++) {
-                            var value = values.get(i).get(key);
+                        for (int i = 0; i < s.values().size(); i++) {
+                            var value = s.values().get(i);
                             if (value == null) {
                                 prev = false;
                                 continue;
                             }
-                            double pct = (value.doubleValue() - lo[a]) / (hi[a] - lo[a]);
-                            double pos = (i + .16) * step + bar * j;
+                            double pct = (Double.parseDouble(value) - scale.min()) / range;
+                            double pos = (i + .16) * step + bar * offset;
                             if (horizontal) {
-                                require(a == 0, "HORIZONTAL_AXIS");
+                                require(!right, "HORIZONTAL_AXIS");
                                 g.fill(
                                         new Rectangle2D.Double(
                                                 left + pw * Math.min(base, pct),
                                                 top + pos,
                                                 pw * Math.abs(pct - base),
                                                 bar));
-                            } else if ("bar".equals(s.path("mark").asText()))
+                            } else if ("bar".equals(s.mark()))
                                 g.fill(
                                         new Rectangle2D.Double(
                                                 left + pos,
@@ -270,7 +331,7 @@ final class BlockGraphics {
                             else {
                                 double x = left + step * (i + .5), y = top + ph * (1 - pct);
                                 if (prev) {
-                                    if ("area".equals(s.path("mark").asText())) {
+                                    if ("area".equals(s.mark())) {
                                         int zero = (int) (top + ph * (1 - base));
                                         g.setColor(
                                                 new Color(
@@ -301,14 +362,5 @@ final class BlockGraphics {
 
     private static int axis(JsonNode s) {
         return "right".equals(s.path("axis").asText()) ? 1 : 0;
-    }
-
-    private static boolean hasRight(JsonNode series) {
-        for (var s : series) if (axis(s) == 1) return true;
-        return false;
-    }
-
-    private static String tick(double v) {
-        return String.format(Locale.ROOT, "%.4g", v);
     }
 }

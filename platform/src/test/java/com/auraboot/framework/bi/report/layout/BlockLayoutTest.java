@@ -128,7 +128,115 @@ class BlockLayoutTest {
             assertTrue(text.contains("3,512"), text);
             assertTrue(text.contains("SALES-BUDGET"));
             assertTrue(book.getAllPictures().size() >= 3);
+            var format = new org.apache.poi.ss.usermodel.DataFormatter(Locale.ROOT);
+            int percentages = 0;
+            for (int page = 0; page < copy.pages().size(); page++) {
+                var lines = copy.pages().get(page).lines();
+                for (int i = 0; i < lines.size(); i++)
+                    for (var box : lines.get(i).boxes()) {
+                        if (!box.ink().format().endsWith("%") || box.raw() == null) continue;
+                        var cell = book.getSheetAt(page).getRow(i).getCell(box.x());
+                        assertEquals(
+                                org.apache.poi.ss.usermodel.CellType.NUMERIC, cell.getCellType());
+                        assertEquals(box.ink().text(), format.formatCellValue(cell));
+                        percentages++;
+                    }
+            }
+            assertTrue(percentages > 20);
         }
+    }
+
+    @Test
+    void sectorsSurviveSealingAndUseTheSamePixelsInExcel() throws Exception {
+        var block = (ObjectNode) facts.blocks().get(2);
+        block.put("shape", "donut");
+        block.putArray("series")
+                .addObject()
+                .put("measure", "actual")
+                .put("mark", "bar")
+                .put("axis", "left")
+                .put("color", "#2964EA");
+        for (boolean visible : List.of(true, false)) {
+            block.put("legend", visible);
+            var plan =
+                    mapper.readValue(
+                            mapper.writeValueAsBytes(BlockLayout.render(doc, facts, "sealed")),
+                            PaperLayout.Plan.class);
+            var line =
+                    plan.pages().stream()
+                            .flatMap(p -> p.lines().stream())
+                            .filter(l -> l.plot() != null)
+                            .findFirst()
+                            .orElseThrow();
+            var plot = line.plot();
+            assertEquals(visible, plot.legend());
+            assertEquals("3512", plot.total());
+            assertEquals(
+                    7, plot.slices().stream().map(PaperLayout.Sector::color).distinct().count());
+            assertEquals("#2964EA", plot.slices().getFirst().color());
+            var bytes = Base64.getDecoder().decode(line.png());
+            var image = javax.imageio.ImageIO.read(new ByteArrayInputStream(bytes));
+            assertEquals(
+                    visible,
+                    image.getRGB(image.getWidth() / 2 + 32, 12)
+                            == java.awt.Color.decode("#2964EA").getRGB());
+            try (var book = new XSSFWorkbook(new ByteArrayInputStream(GridWorkbook.render(plan)))) {
+                assertTrue(
+                        book.getAllPictures().stream()
+                                .anyMatch(p -> Arrays.equals(bytes, p.getData())));
+                for (var sheet : book) {
+                    assertEquals(1, sheet.getPrintSetup().getFitWidth());
+                    assertEquals(1, sheet.getPrintSetup().getFitHeight());
+                    assertNotNull(book.getPrintArea(book.getSheetIndex(sheet)));
+                }
+            }
+        }
+    }
+
+    @Test
+    void computedRatiosMayUseExcelPrecisionButSourceIdentifiersNeverDo() {
+        var ratio = new BigDecimal("0.55746031746031746031746031746031746032");
+        assertNull(GridWorkbook.excelNumber(ratio, null));
+        assertNull(GridWorkbook.excelNumber(new BigDecimal("1234567890123456"), null));
+        assertEquals(0.557460317460317, GridWorkbook.excelNumber(ratio, "0.557"));
+        assertEquals(
+                0.124, GridWorkbook.excelNumber(new BigDecimal("0.1244999999999999999"), "0.124"));
+        assertEquals(12.0, GridWorkbook.excelNumber(new BigDecimal("12.000000000000000000"), null));
+    }
+
+    @Test
+    void workbookDistinguishesScaleAndRoundingWithoutChangingTheValue() {
+        assertEquals("0.000", GridWorkbook.numberFormat("", new BigDecimal("1.200"), "1.200"));
+        assertEquals("0.00", GridWorkbook.numberFormat("0.00", new BigDecimal("2.345"), "2.35"));
+        assertEquals(
+                "[=2.345]\"2.34\";0.00",
+                GridWorkbook.numberFormat("0.00", new BigDecimal("2.345"), "2.34"));
+        assertEquals(
+                "[=-0.0125]\"-1.2%\";0.0%",
+                GridWorkbook.numberFormat("0.0%", new BigDecimal("-0.0125"), "-1.2%"));
+    }
+
+    @Test
+    void sealedScalesIncludeZeroAndUseIndependentRightTicks() {
+        var block = mapper.createObjectNode().put("shape", "cartesian").put("legend", true);
+        var left =
+                new PaperLayout.PlotSeries("Total", "bar", "#003366", "left", List.of("-2", "6"));
+        var right =
+                new PaperLayout.PlotSeries(
+                        "Rate", "line", "#006633", "right", List.of("0.1", "0.2"));
+        var plot = BlockGraphics.plot(block, List.of("Small", "Large"), List.of(left, right));
+        assertEquals(List.of("-2", "0", "2", "4", "6"), plot.scales().get("left").ticks());
+        assertEquals(
+                List.of("0", "0.05", "0.1", "0.15", "0.2"), plot.scales().get("right").ticks());
+    }
+
+    @Test
+    void percentagesRoundWithoutBinaryFloatingPoint() {
+        var block = mapper.createObjectNode().put("shape", "pie").put("legend", true);
+        var s = new PaperLayout.PlotSeries("Total", "bar", "#003366", "left", List.of("1", "1999"));
+        var plot = BlockGraphics.plot(block, List.of("Small", "Large"), List.of(s));
+        assertEquals("0.1%", plot.slices().getFirst().share());
+        assertEquals("100.0%", plot.slices().getLast().share());
     }
 
     @Test

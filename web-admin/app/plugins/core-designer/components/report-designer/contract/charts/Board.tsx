@@ -7,7 +7,7 @@ import { request } from '../../services/reportDesignerService';
 import { useBus } from '../panel/Panel';
 import { useLabel, buttonClass } from '../grid/GridSetup';
 import { Plot } from './Plot';
-import { project, type Chart, type Key, type Selection, type Board, type Series } from './model';
+import { project, type Chart, type Key, type Selection, type Board } from './model';
 import { RefreshCw, ChevronRight, MousePointer2, ArrowDownToLine, RotateCcw } from 'lucide-react';
 
 import { StageView, type Rotation } from './Stage';
@@ -21,7 +21,7 @@ export function SealedPlot({
   labels,
 }: {
   id: string;
-  plot: { shape: string; series: Series[]; legend: boolean };
+  plot: import('../charts/Plot').PaperPlot;
   labels: string[];
 }) {
   const bus = useBus(),
@@ -37,6 +37,7 @@ export function SealedPlot({
   }
   return (
     <Plot
+      paper={plot}
       shape={plot.shape}
       legend={plot.legend}
       series={plot.series}

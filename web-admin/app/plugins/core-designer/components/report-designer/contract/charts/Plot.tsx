@@ -21,7 +21,16 @@ const format = (v: number) =>
   new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 2 }).format(v);
 import { advanced, advancedPlot } from './Advanced';
 import type { NativeChart } from '../report';
+export type PaperPlot = {
+  shape: string;
+  series: Series[];
+  legend: boolean;
+  slices?: { label: string; color: string; share: string }[];
+  total?: string;
+  scales?: Record<string, { min: number; max: number; ticks: string[] }>;
+};
 type Props = {
+  paper?: PaperPlot;
   matrix?: HeatLayout;
   axes?: (Record<string, number> | undefined)[];
   goal?: number;
@@ -46,6 +55,7 @@ export function Plot({
   onPick,
   onBrush,
   legend = true,
+  paper,
 }: Props) {
   const t = useLabel();
   const [hover, setHover] = useState<{ text: string; pos: Point }>();
@@ -126,36 +136,45 @@ export function Plot({
     const colors = palette.filter(
       (color) => Math.hypot(...rgb(color).map((v, i) => v - base[i])) > 56,
     );
+    const center = legend ? 202 : 300;
     let angle = -Math.PI / 2;
     return (
       <>
         {shape === 'donut' && (
-          <text x={202} y={147} textAnchor="middle" fontSize={22} fontWeight="600">
-            {format(sum)}
+          <text
+            x={center}
+            y={147}
+            textAnchor="middle"
+            fontSize={paper?.total ? Math.min(22, 160 / paper.total.length) : 22}
+            fontWeight="600"
+          >
+            {paper?.total ?? format(sum)}
           </text>
         )}
         {values.map((v, i) => {
           const a = angle,
             b = (angle += (v / sum) * Math.PI * 2),
             mid = (a + b) / 2;
-          const color = i ? colors[(i - 1) % colors.length] : s.color;
+          const slice = paper?.slices?.[i];
+          const color = slice?.color ?? (i ? colors[(i - 1) % colors.length] : s.color);
           return (
             <g key={i}>
               {v > 0 &&
                 mark(
                   i,
                   s,
-                  { x: 196 + Math.cos(mid) * 88, y: 134 + Math.sin(mid) * 88, w: 12, h: 12 },
+                  { x: center - 6 + Math.cos(mid) * 88, y: 134 + Math.sin(mid) * 88, w: 12, h: 12 },
                   <path
-                    transform="translate(202,140)"
+                    transform={`translate(${center},140)`}
                     d={arc(a, b, shape === 'donut' ? 66 : 0, 120)}
                     fill={color}
                     stroke="white"
                     strokeWidth={2}
                   />,
                 )}
-              {i < 9 && (
+              {legend && (slice || i < 9) && (
                 <g
+                  data-sector={i}
                   transform={'translate(370,' + (36 + i * 26) + ')'}
                   onClick={() => {
                     if (!suppress.current) onPick?.(i);
@@ -164,10 +183,10 @@ export function Plot({
                 >
                   <circle r={5} fill={color} />
                   <text x={12} y={4}>
-                    {short(labels[i], 13)}
+                    {slice?.label ?? short(labels[i], 13)}
                   </text>
                   <text x={204} y={4} textAnchor="end" fontWeight="600">
-                    {((100 * v) / sum).toFixed(1)}%
+                    {slice?.share ?? ((100 * v) / sum).toFixed(1) + '%'}
                   </text>
                 </g>
               )}
@@ -190,7 +209,8 @@ export function Plot({
     return (
       <>
         {axes.map((axis) => {
-          const { min, max } = domain(series, axis);
+          const frozen = paper?.scales?.[axis];
+          const { min, max } = frozen ?? domain(series, axis);
           return [0, 1, 2, 3, 4].map((k) => {
             const f = k / 4,
               y = bottom - span * f,
@@ -212,7 +232,7 @@ export function Plot({
                   textAnchor={horizontal ? 'middle' : axis === 'left' ? 'end' : 'start'}
                   fill="#64748b"
                 >
-                  {format(min + (max - min) * f)}
+                  {frozen?.ticks[k] ?? format(min + (max - min) * f)}
                 </text>
               </g>
             );
@@ -232,7 +252,8 @@ export function Plot({
             ),
         )}
         {series.map((s, j) => {
-          const { min, max } = domain(series, s.axis ?? 'left');
+          const side = s.axis ?? 'left';
+          const { min, max } = paper?.scales?.[side] ?? domain(series, side);
           const scale = (v: number) =>
             horizontal
               ? left + (span * (v - min)) / (max - min)
@@ -256,7 +277,7 @@ export function Plot({
                 >
                   <circle r={5} fill={s.color} />
                   <text x={10} y={4}>
-                    {short(s.label, Math.max(3, Math.floor(48 / series.length)))}
+                    {paper ? s.label : short(s.label, Math.max(3, Math.floor(48 / series.length)))}
                   </text>
                 </g>
               )}
@@ -342,7 +363,12 @@ export function Plot({
     <svg
       data-testid="native-plot"
       data-shape={shape}
-      viewBox={'0 0 ' + width + ' ' + height}
+      viewBox={
+        '0 0 ' +
+        width +
+        ' ' +
+        (polar && legend && paper?.slices?.length ? Math.max(height, 30 + n * 26) : height)
+      }
       className="block h-full w-full touch-pan-y text-slate-700 select-none"
       fill="currentColor"
       fontSize={13}
