@@ -2,7 +2,7 @@
 // Executes real commands through the pipeline and asserts the DB round-trip (via the
 // read API). Run against a live host-first stack: BACKEND_URL=http://127.0.0.1:6463 node this.
 
-import { login, execCommand, listModel, getRecord, makeReporter, uid, queryDb, scalar } from './harness.mjs';
+import { login, incomingSupervisor, execCommand, listModel, getRecord, makeReporter, uid, queryDb, scalar } from './harness.mjs';
 
 const sq = (s) => String(s).replace(/'/g, "''");
 
@@ -96,10 +96,19 @@ async function frHandover() {
   const hoPid = hoRow[0] ? hoRow[0][0] : '';
   R.check('FR-22', 'handover persisted (pending_ack, workstation linked)', hoRow[0] && hoRow[0][1] === 'pending_ack' && hoRow[0][2] === ws.recordId, `row=${JSON.stringify(hoRow[0])}`);
   if (!hoPid) return;
-  const ack = await execCommand(token, 'mfg_shift_handover:acknowledge_handover',
+  const self = await execCommand(token, 'mfg_shift_handover:acknowledge_handover',
+    { mfg_sho_incoming_person: 'Bob' }, hoPid, 'action', { allowError: true });
+  R.check('FR-22', 'outgoing actor cannot self-sign', !self.ok && /cannot acknowledge their own handover/i.test(JSON.stringify(self.raw))
+    && scalar(`select mfg_sho_status from mt_mfg_shift_handover where pid='${sq(hoPid)}'`) === 'pending_ack');
+  const incoming = await incomingSupervisor(token);
+  const ack = await execCommand(incoming, 'mfg_shift_handover:acknowledge_handover',
     { mfg_sho_incoming_person: 'Bob' }, hoPid, 'action', { allowError: true });
   R.check('FR-22', 'acknowledge_handover executes', ack.ok, `code=${ack.code} detail=${JSON.stringify(ack.raw?.context||'').slice(0,80)}`);
   const status = scalar(`select mfg_sho_status from mt_mfg_shift_handover where pid='${sq(hoPid)}'`);
+  const signatures = scalar(`select count(*) from mt_mfg_shift_handover where pid='${sq(hoPid)}'
+    and mfg_sho_outgoing_actor_pid <> mfg_sho_incoming_actor_pid
+    and mfg_sho_outgoing_signed_at is not null and mfg_sho_incoming_signed_at is not null`);
+  R.check('FR-22', 'two distinct authenticated actors signed the persisted handover', Number(signatures) === 1);
   R.check('FR-22', 'status → acknowledged (dual sign-off)', status === 'acknowledged', `status=${status}`);
 }
 try { await frHandover(); } catch (e) { R.check('FR-22', 'no exception', false, String(e.message).slice(0, 200)); }
