@@ -61,6 +61,7 @@ public final class ReportInstances {
     private final Map<String, List<Map<String, Object>>> facts = new HashMap<>();
     private final Map<String, Map<List<Object>, Object>> computed = new HashMap<>();
     private final List<Cell> output = new ArrayList<>();
+    RepairEvidence evidence;
     private final DatasetReducer reducer;
     private final String master;
     private final JsonNode bindings;
@@ -318,6 +319,7 @@ public final class ReportInstances {
                                 reducer.calculateCell(master, fields, key, amounts);
                                 result.put(key, amounts);
                             });
+                    if (evidence != null) evidence.groups(master, fields, data, result);
                     return result;
                 });
     }

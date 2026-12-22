@@ -298,3 +298,49 @@ CP03 and PG09 verify distinct child scopes, month-to-quarter parents, a child
 formula picked on paper, and typed PDF/Excel output. PO02 checks reader
 redaction and revocation. Source version checks compare the sealed graph
 before and after upgrading the shared dataset and require denial on withdrawal.
+
+## P1 B03 reviewed result repairs
+
+In the designer quality panel, select an aggregate and a compatible field or
+operation, then compare the results. For a strict division by a cell, use the
+diagnostic or test the dynamic divisor. The proposed IF guard returns zero
+for a zero divisor. Check this choice with the report owner before applying.
+
+The designer compares both compiler plans and local findings. The quality
+endpoint runs both drafts with fixed parameters under repeatable read and
+current report and source permissions. It compares projected row fingerprints
+and source revisions, including historical reads. Named queries read detail
+on both sides during verification. Normal preview and export retain pushdown.
+An independent decimal reduction checks the edited measure over authorized
+rows, including Block groups and CellGrid summaries. Guard checks use actual
+instance reads. A failing baseline uses nullable division for projection and
+marks the affected instances and dependents as errors. Errors and nulls have
+no numeric delta. The table includes unchanged totals and changed instances.
+Dimensions align instances internally. Only labels, ordinals, input locations
+and result values reach the comparison table.
+
+Confirmation repeats the authorized comparison and checks the prior proof.
+A changed draft, source, parameters, identity, policy revision, incomplete
+evidence or a new diagnostic prevents application. Applying creates one
+undoable draft change. History shows the verified results without publishing
+or rewriting the stored definition. The service retains no repair session.
+A broken import without a compilable baseline has only a structural review.
+The comparison fails closed for nested child plans, incompatible axes,
+truncated provenance, or a review exceeding 4096 logical instances. Ordinary
+report execution keeps its own limits.
+
+Run with the authenticated report fixtures in both editions from web-admin.
+
+```sh
+pnpm exec playwright test designer/report-{contract,dataset,grid}.spec.ts \
+  --project=chromium --workers=1 --retries=0 \
+  -g 'P1 B03 |WS23 |R9 |P1 B02 |A04 two|A05 open|WS17 |WS18 |PO02 '
+```
+
+Four named-query records initially contain one each. Rebinding to the
+sequence 1 through 4 changes three group values and moves the total and the
+dependent range sum from 4 to 10. Undo and average the original column to
+obtain 1. The tests also change the source, parameters and saved revision
+and try a reader account. The expanded division fixture has three rows and
+only the first fails. Its source total remains 6. WS23 checks static division,
+undo and redo. R9 covers failed compilation, invalidation and rollback.

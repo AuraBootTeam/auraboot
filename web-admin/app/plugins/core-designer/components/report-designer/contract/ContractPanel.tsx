@@ -364,6 +364,9 @@ export function ContractPanel({
       document.getElementById('report-source-' + selected)?.scrollIntoView({ block: 'nearest' });
   }, [selected, selection.focus, plan]);
 
+  const [repairInputs, keepInputs] = useState<{ schema: string; params: string }>();
+  const inputSchema = JSON.stringify([code, doc?.parameters, doc?.panel]);
+  const [trialParams, setTrialParams] = useState<string>();
   const [audit, setAudit] = useState<HTMLDivElement | null>(null);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState<HTMLDivElement | null>(null);
@@ -476,6 +479,7 @@ export function ContractPanel({
         )}
         {manage && !recover.entry && doc && (
           <QualityPanel
+            context={{ pid: initial.pid, revision, params: trialParams }}
             quality={quality}
             doc={doc}
             code={code}
@@ -494,6 +498,7 @@ export function ContractPanel({
             }
             apply={({ next, after, decision }) => {
               if (busy || editing || decision !== 'ok' || after.diagnostic || !after.digest) return;
+              if (trialParams) keepInputs({ schema: inputSchema, params: trialParams });
               journal.replace(record(journal.log, doc, next, 'repair'));
               edit(next);
               setPlan(after);
@@ -972,6 +977,11 @@ export function ContractPanel({
       value={{
         dock,
         audit,
+        trialParams: setTrialParams,
+        resumeTrial:
+          repairInputs?.schema === inputSchema && trialParams === repairInputs.params
+            ? trialParams
+            : undefined,
         inspect: inspectTarget,
         runtime:
           saved && initial.pid && revision

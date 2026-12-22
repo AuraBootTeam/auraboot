@@ -4890,10 +4890,18 @@ test('WS23 preview and undo a guarded division repair', async ({ page, request }
   await expect(fix).toContainText(/IF/i);
   await q.screenshot({ path: test.info().outputPath('WS23.png') });
   await fix.click();
+  const delta = q.getByTestId('repair-difference');
+  await expect(delta).toContainText('#DIV/0!', { timeout: 20000 });
+  await expect(delta.locator('[data-kind="cell"] td')).toHaveText([/C1.*B1/, '#DIV/0!', '0', '—']);
+  await delta.screenshot({ path: test.info().outputPath('checked-division.png') });
   await q.getByTestId('repair-confirm').click({ timeout: 15000 });
+  await expect(q.getByTestId('repair-restored').locator('[data-kind="cell"] td').last()).toHaveText(
+    '0',
+  );
   await expect(fix).toHaveCount(0);
   await action(page, /^撤销$|^Undo$/).click();
   await expect(fix).toBeVisible();
+  await expect(q.getByTestId('repair-restored')).toContainText('#DIV/0!');
   await action(page, /^重做$|^Redo$/).click();
   await expect(fix).toHaveCount(0);
   await enter(page, 'B1', '2');
@@ -5386,6 +5394,10 @@ test('R9 CellGrid verifies dependency impact and rollback without changing the s
   expect((await (await request.get(api)).json()).data.dsl).toEqual(dsl);
   await button.click();
   await review.getByTestId('repair-confirm').click();
+  await expect(q.getByTestId('repair-restored').locator('[data-kind="cell"] td').last()).toHaveText(
+    '1',
+  );
+  await expect(slot(page, 'D1')).toHaveText('1');
   await enter(page, 'B1', '2');
   await expect(slot(page, 'D1')).toHaveText('22');
   await expect(q.getByTestId('repair-rollback')).toHaveCount(0);

@@ -104,6 +104,10 @@ public class DatasetEngine {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public Calculation calculate(Trial trial, InstanceLineage lineage) {
+        return calculate(trial, lineage, null);
+    }
+
+    Calculation calculate(Trial trial, InstanceLineage lineage, RepairEvidence evidence) {
         check(
                 trial.code() != null && trial.code().matches("[A-Za-z][A-Za-z0-9_]{0,63}"),
                 "REPORT_CODE");
@@ -123,7 +127,7 @@ public class DatasetEngine {
                             trial.parameters() == null ? Map.of() : trial.parameters(),
                             run,
                             null,
-                            timings);
+                            timings, evidence);
             return new Calculation(result, run.finish(), List.copyOf(timings));
         } catch (ReportCompiler.Failure e) {
             throw new BusinessException(ResponseCode.BadParam, e.error.code());
@@ -131,11 +135,15 @@ public class DatasetEngine {
     }
 
     private Preview execute(Definition definition, Map<String, JsonNode> supplied, FormulaRun run) {
-        return execute(definition, supplied, run, null, null);
+        return execute(definition, supplied, run, null, null, null);
     }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public BlockFacts blocks(Trial trial) {
+        return blocks(trial, null);
+    }
+
+    BlockFacts blocks(Trial trial, RepairEvidence evidence) {
         check("block".equals(trial.dsl().at("/layout/kind").asText()), "BLOCK_REQUIRED");
         var tenant = MetaContext.getCurrentTenantId();
         var binding =
@@ -144,7 +152,7 @@ public class DatasetEngine {
         Map<String, JsonNode> args = trial.parameters() == null ? Map.of() : trial.parameters();
         var facts =
                 new BlockFacts(binding.plan(), parameters(trial.dsl().path("parameters"), args));
-        facts.attach(execute(new Definition(trial.dsl(), binding, 0), args, null, facts, null));
+        facts.attach(execute(new Definition(trial.dsl(), binding, 0), args, null, facts, null, evidence));
         return facts;
     }
 
@@ -153,7 +161,7 @@ public class DatasetEngine {
             Map<String, JsonNode> supplied,
             FormulaRun run,
             BlockFacts facts,
-            List<ReportReadTiming> timings) {
+            List<ReportReadTiming> timings, RepairEvidence evidence) {
         var binding = definition.binding();
         var doc = definition.doc();
         var book = binding.plan();
@@ -171,6 +179,7 @@ public class DatasetEngine {
             var reducer = sheet.reducer;
             var calendar = sheet.calendar;
             var instances = sheet.instances;
+            instances.evidence = evidence;
             var reads =
                     plan.steps().stream()
                             .filter(
@@ -195,16 +204,19 @@ public class DatasetEngine {
                             facts != null ? facts.levels(id, grain) : instances.levels(id, grain);
                 long start = System.nanoTime();
                 var sample = ReportAudit.start(grain);
+                // A repair must compare detail with detail even when only one side can push SUM.
+                boolean forceDetail = evidence != null && "namedQuery".equals(ds.at("/source/kind").asText());
                 var proof =
                         reader.read(
                                 ds,
                                 reducer.measures(id),
                                 params,
-                                reducer,
+                                forceDetail ? null : reducer,
                                 projections,
                                 batch,
                                 (int) Math.min(budget, cells / width),
                                 row -> {
+                                    if (evidence != null) evidence.add(sheet.name, id, false, row);
                                     if (sample != null) sample.accept(row);
                                     reducer.accept(id, grain, row);
                                     calendar.accept(id, row, false);
@@ -225,10 +237,11 @@ public class DatasetEngine {
                                     ds,
                                     isolated.measures(id),
                                     history,
-                                    isolated,
+                                    forceDetail ? null : isolated,
                                     batch,
                                     (int) Math.min(budget, cells / width),
                                     row -> {
+                                        if (evidence != null) evidence.add(sheet.name, id, true, row);
                                         if (historical != null) historical.accept(row);
                                         isolated.accept(id, grain, row);
                                         calendar.accept(id, row, true);

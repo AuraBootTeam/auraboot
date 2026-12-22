@@ -9,6 +9,27 @@ import type { ReportDocument } from './report';
 import { request } from '../services/reportDesignerService';
 import { submitValues, type Values } from './panel/engine';
 
+import { usePanel } from './panel/Panel';
+import type { Params } from './grid/TrialPanel';
+import type { Publication } from './panel/OptionPicker';
+
+// The editor remounts on history moves. Replay only the reviewed inputs for this schema.
+export function useTrialParameters(doc: ReportDocument, stored?: Publication) {
+  const encoded = useContext(Studio)?.resumeTrial;
+  const [initial] = useState<Values | undefined>(() =>
+    encoded
+      ? (Object.fromEntries(
+          Object.entries(JSON.parse(encoded)).map(([k, v]) => [k, v ?? '']),
+        ) as Values)
+      : undefined,
+  );
+  const ctx = usePanel(doc.panel, doc.parameters, stored, initial);
+  const [plain, setParams] = useState<Params>(() =>
+    !doc.panel && initial ? (initial as Params) : {},
+  );
+  return { ctx, plain, setParams, params: doc.panel ? ctx.state.values : plain };
+}
+
 export function StudioPreview(props: {
   doc: ReportDocument;
   params: Values;
@@ -16,6 +37,27 @@ export function StudioPreview(props: {
   children: ReactNode;
 }) {
   const host = useContext(Studio);
+  const publish = host?.trialParams;
+  const key = props.invalid
+    ? undefined
+    : JSON.stringify({
+        ...(!props.doc.panel &&
+          Object.fromEntries(
+            props.doc.parameters
+              .filter(
+                (p) =>
+                  p.input === 'user' &&
+                  p.default !== undefined &&
+                  !('defaultFrom' in p && p.defaultFrom),
+              )
+              .map((p) => [p.id, p.default]),
+          )),
+        ...submitValues(props.params, props.doc.panel),
+      });
+  useEffect(() => {
+    publish?.(key);
+    return () => publish?.(undefined);
+  }, [key, publish]);
   if (!host) return null;
   return (
     <>
