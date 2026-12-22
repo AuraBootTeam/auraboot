@@ -12428,3 +12428,263 @@ test('A05 open CellGrid snapshot and dashboard lose access within ten seconds an
     await peer.context.close();
   }
 });
+
+if (process.env.REPORT_SHARED_LIVE === '1')
+  test('P1 B01 shared recipe through Agent, pivot, two layouts, two restricted readers and withdrawal', async ({
+    request,
+    page,
+    browser,
+  }, info) => {
+    test.setTimeout(240000);
+    const code = id(),
+      area = 'e2et_order_remark',
+      value = 'e2et_order_amount',
+      time = 'e2et_order_desc';
+    const create = async (region: string, amount: number) => {
+      const u = await actor(
+        page,
+        browser,
+        [
+          'model.e2et_order.create',
+          'model.e2et_order.read',
+          'e2et.order.read',
+          'e2et.order.manage',
+          'dashboard.read',
+        ],
+        'self',
+        false,
+      );
+      expect(u.permissions).not.toContain('report.definition.manage');
+      for (const [month, n] of [
+        ['2026-03', amount],
+        ['2026-02', amount + 50],
+      ]) {
+        await post(u.page.request, '/api/dynamic/e2et_order/create', {
+          e2et_order_title: code,
+          e2et_order_remark: region,
+          e2et_order_desc: month,
+          e2et_order_amount: n,
+          e2et_order_status: 'draft',
+          e2et_order_type: 'normal',
+          e2et_order_urgent: false,
+        });
+      }
+      return u;
+    };
+    const north = await create('North', 183),
+      south = await create('South', 272);
+    try {
+      const document = block({ kind: 'model', modelCode: 'e2et_order' }, area, value);
+      document.title = code;
+      const ds = document.datasets[0];
+      ds.fields[0].label = '区域';
+      ds.fields[1].label = '原值';
+      ds.fields.push(
+        { id: time, type: 'string', label: '月份', nullable: false },
+        { id: 'e2et_order_title', type: 'string', label: '批次', nullable: false },
+      );
+      ds.grain = [area, time];
+      ds.filters = [
+        {
+          field: 'e2et_order_title',
+          operator: 'eq',
+          value: { kind: 'literal', value: code },
+          missing: 'reject',
+        },
+      ];
+      const detail = structuredClone(ds);
+      detail.id = 'lines';
+      document.datasets.push(detail);
+      document.measures.push({
+        ...document.measures[0],
+        id: 'paid',
+        dataset: 'lines',
+        label: '实付',
+      });
+      const recipe = {
+        document,
+        joins: [
+          {
+            dataset: 'lines',
+            keys: [
+              { master: area, detail: area },
+              { master: time, detail: time },
+            ],
+            unique: true,
+            rejectOrphans: true,
+            fillZero: false,
+          },
+        ],
+        steps: [
+          { kind: 'clean', field: area, op: 'trim' },
+          {
+            kind: 'group',
+            keys: [area, time],
+            metrics: [{ id: 'sales', op: 'sum', field: 'paid', label: '金额' }],
+          },
+        ],
+      };
+      await post(request, catalogApi, { code, expected: 0, action: 'PUBLISH', recipe });
+      await page.goto('/home', { waitUntil: 'domcontentloaded' });
+      const panel = page.getByTestId('aurabot-panel');
+      if (!(await panel.isVisible()))
+        await page.getByTestId('ai-panel-toggle').click({ timeout: 30000 });
+      await panel.getByTestId('aurabot-shared').click({ timeout: 30000 });
+      const chat = panel.getByTestId('aurabot-report-chat');
+      await chat.getByRole('button', { name: /引用共享数据集|Use shared dataset/ }).click();
+      await chat.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
+      await chat.getByRole('button', { name: /开始问数|Ask about data/ }).click();
+      const ask = chat.getByTestId('shared-input');
+      await expect(ask).toBeVisible({ timeout: 20000 });
+      await ask.fill('按区域看看情况');
+      await ask.press('Enter');
+      await chat
+        .getByRole('button', { name: /手动指定口径|Specify manually/ })
+        .click({ timeout: 35000 });
+      await expect(chat.getByTestId('ask-confirm')).toBeDisabled();
+      await ask.fill('2026年3月各区域的订单数');
+      const turn = page.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+      await ask.press('Enter');
+      const suggestion = await (await turn).json();
+      expect(suggestion.data.payload.tokens).toBeGreaterThan(0);
+      await expect(chat.getByTestId('ask-axis')).toHaveValue(area);
+      await expect(chat.getByTestId('ask-op')).toHaveValue('count');
+      await expect(chat.getByTestId('ask-from')).toHaveValue('2026-03-01');
+      await chat.getByTestId('ask-op').selectOption('sum');
+      await chat.getByTestId('ask-field').selectOption('sales');
+      await expect(chat.getByTestId('ask-until')).toHaveValue('2026-04-01');
+      await chat.getByTestId('shared-review').screenshot({ path: info.outputPath('review.png') });
+      const executed = page.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+      await chat.getByTestId('ask-confirm').click();
+      const response = await executed,
+        params = response.request().postDataJSON().params;
+      expect(response.ok(), (await response.text()).slice(0, 280)).toBeTruthy();
+      const answer = (await response.json()).data.payload;
+      expect(answer.source).toEqual({ kind: 'shared', code, version: 1 });
+      expect(answer.totals.answer).toBe(455);
+      expect(answer.totals.sampleCount).toBe(2);
+      expect(
+        answer.groups
+          .map((g: { key: string[]; values: { answer: number } }) => [g.key[0], g.values.answer])
+          .sort(),
+      ).toEqual([
+        ['North', 183],
+        ['South', 272],
+      ]);
+      await expect(chat.getByTestId('explore-result')).toContainText('455');
+      const trial = page.waitForResponse((r) => r.url().endsWith('/report-definitions/trial'));
+      await chat.getByRole('button', { name: /运行分析|Run analysis/ }).click();
+      const pivot = (await (await trial).json()).data;
+      expect(pivot.groups).toEqual(answer.groups);
+      expect(pivot.totals).toEqual(answer.totals);
+      const published: string[] = [];
+      for (const label of [
+        /发布只读分析|Publish read-only/,
+        /生成区块报表|Create Block/,
+        /生成自由表格|Create CellGrid/,
+      ]) {
+        const created = page.waitForResponse(
+          (r) => r.url().endsWith('/report-definitions') && r.request().method() === 'POST',
+        );
+        await chat.getByRole('button', { name: label }).click();
+        const saved = await created;
+        const input = saved.request().postDataJSON().dsl;
+        expect(input.datasets[0]).toEqual(params.sharedPlan.datasets[0]);
+        expect(input.measures).toEqual(params.sharedPlan.measures);
+        const pid = (await saved.json()).data.pid;
+        await post(request, '/api/report-publications/' + pid, {
+          action: 'PUBLISH',
+          expected: 0,
+          revision: 1,
+          role: '*',
+        });
+        published.push(pid);
+      }
+      const runs: { api: APIRequestContext; run: string; isView: boolean }[] = [];
+      for (const [user, own, hidden] of [
+        [north, '183', '272'],
+        [south, '272', '183'],
+      ] as const) {
+        const tab = user.page,
+          api = tab.request;
+        const denied = await api.post('/api/aurabot/v2/skill/execute', {
+          data: { skillName: 'chat-bi', params, idempotencyKey: randomUUID() },
+        });
+        expect(denied.status()).toBe(403);
+        for (const [i, pid] of published.entries()) {
+          await tab.goto('/reports/view/' + pid);
+          if (i === 0) {
+            const view = tab.getByTestId('published-analysis');
+            await expect(view).toContainText(own, { timeout: 30000 });
+            await expect(view).not.toContainText(hidden);
+            const verified = tab.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+            await view.getByTestId('verify-reader').click();
+            const receipt = await verified;
+            expect(receipt.ok(), (await receipt.text()).slice(0, 220)).toBeTruthy();
+            const data = (await receipt.json()).data.payload;
+            expect(data.totals.m0).toBe(Number(own));
+            expect(data.totals.m1).toBe(1);
+            expect(data.groups[0].key).toEqual([own === '183' ? 'North' : 'South']);
+            expect(data.groups).toHaveLength(1);
+            expect(JSON.stringify(data)).not.toContain('e2et_order');
+            runs.push({
+              api,
+              run: receipt.request().postDataJSON().params.readerRun,
+              isView: true,
+            });
+          } else {
+            const job = await sealBlock(tab);
+            runs.push({ api, run: job.runId, isView: false });
+            const sheet = tab.getByTestId('sealed-preview');
+            await expect(sheet).toContainText(own);
+            await expect(sheet).not.toContainText(hidden);
+            await expect(sheet).toContainText(own === '183' ? 'North' : 'South');
+            await expect(sheet.getByText('1', { exact: true }).first()).toBeVisible();
+          }
+        }
+      }
+      const changed = structuredClone(recipe);
+      changed.steps[1].metrics![0].id = 'netSales';
+      await post(request, catalogApi, { code, expected: 1, action: 'PUBLISH', recipe: changed });
+      await chat.getByRole('button', { name: /检查新版本|Check version/ }).click();
+      await expect(chat.getByText(/(字段已变更|Rebind changed fields).*金额/)).toBeVisible();
+      for (const { api, run } of runs) {
+        const sealed = await api.get('/api/report-runs/' + run + '/pages/1');
+        expect(sealed.ok()).toBeTruthy();
+        expect(await sealed.text()).toContain(api === north.page.request ? '183' : '272');
+      }
+      await post(request, catalogApi, { code, expected: 2, action: 'WITHDRAW' });
+      for (const { api, run, isView } of runs) {
+        expect((await api.get('/api/report-runs/' + run + '/pages/1')).ok()).toBeFalsy();
+        if (isView)
+          expect(
+            (
+              await api.post('/api/aurabot/v2/skill/execute', {
+                data: {
+                  skillName: 'chat-bi',
+                  params: { action: 'shared', readerRun: run },
+                  idempotencyKey: randomUUID(),
+                },
+              })
+            ).ok(),
+          ).toBeFalsy();
+      }
+      expect(
+        (
+          await request.post('/api/aurabot/v2/skill/execute', {
+            data: { skillName: 'chat-bi', params, idempotencyKey: randomUUID() },
+          })
+        ).ok(),
+      ).toBeFalsy();
+      expect(
+        (
+          await request.post('/api/report-definitions/trial', {
+            data: { code, dsl: params.sharedPlan },
+          })
+        ).ok(),
+      ).toBeFalsy();
+    } finally {
+      await north.context.close();
+      await south.context.close();
+    }
+  });

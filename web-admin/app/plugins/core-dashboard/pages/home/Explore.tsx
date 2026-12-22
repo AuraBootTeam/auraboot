@@ -8,13 +8,17 @@ import {
   useLabel,
   ModelSetup,
 } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
-import { SharedPicker } from '~/plugins/core-designer/components/report-designer/contract/SharedPicker';
+import {
+  SharedPicker,
+  UpgradeBinding,
+} from '~/plugins/core-designer/components/report-designer/contract/SharedPicker';
 import { shared } from '~/plugins/core-designer/components/report-designer/contract/catalog';
 import {
   reportDesignerService,
   request,
 } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
 import { dashboardService } from '../../services/dashboardService';
+import { SharedQuestion } from './SharedQuestion';
 import { ExploreFields } from './ExploreFields';
 import { run, Results, recommendation } from './ExploreWidget';
 import { start, plan, dimensions, drill, block, grid, type Plan, type Result } from './exploration';
@@ -24,7 +28,7 @@ async function list() {
   const data = await prefs.get<unknown[]>(key, { strict: true });
   return (data ?? []).map(plan);
 }
-export default function Explore() {
+export default function Explore({ assistant = false }: { assistant?: boolean } = {}) {
   const l = useLabel();
   const [saved, store] = useState<Plan[]>(),
     [p, open] = useState<Plan>(),
@@ -77,12 +81,16 @@ export default function Explore() {
         <>
           <h2 className="font-semibold">{l('选择分析数据源', 'Choose a source')}</h2>
           <div className="flex flex-wrap items-center gap-3">
-            <button className={btn} onClick={() => choose(!model)}>
-              {l('选择业务模型', 'Choose business model')}
-            </button>
+            {!assistant && (
+              <button className={btn} onClick={() => choose(!model)}>
+                {l('选择业务模型', 'Choose business model')}
+              </button>
+            )}
             <SharedPicker
               append
-              actionLabel={l('开始分析', 'Start analysis')}
+              actionLabel={
+                assistant ? l('开始问数', 'Ask about data') : l('开始分析', 'Start analysis')
+              }
               choose={(entry, r) => open(start(entry.title, shared(entry, r)))}
             />
             <label className={btn + ' cursor-pointer'}>
@@ -274,6 +282,29 @@ function Workspace({ initial, close, save, exists }: Props) {
           </button>
         )}
       </div>
+      {source.kind === 'shared' && (
+        <>
+          <UpgradeBinding
+            key={source.code + source.version}
+            dataset={p.ds}
+            apply={(ds) => change({ ds })}
+          />
+          <SharedQuestion
+            key={source.code + '.' + source.version}
+            p={p}
+            clear={() => {
+              show(undefined);
+              warn('');
+              to('');
+            }}
+            apply={(next, answer) => {
+              back(undefined);
+              set(next);
+              show(answer);
+            }}
+          />
+        </>
+      )}
       <ExploreFields key={parent ? 'detail' : 'summary'} p={p} change={change} />
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         <button
