@@ -5573,12 +5573,14 @@ test('FE02 author an entry grid and paste, import, correct and post rows from th
   for (const [key, value] of Object.entries({
     title: code,
     type: 'normal',
-    urgent: 'false',
     status: 'draft',
   }))
     await field(key)
       .getByLabel(/默认值|Default/)
       .fill(value);
+  const urgent = field('urgent').getByLabel(/默认值|Default/);
+  await urgent.selectOption('false');
+  await expect(urgent.locator('option:checked')).toHaveText(/^(否|No)$/);
   await field('type')
     .getByLabel(/候选列表|Allowed choices/)
     .fill('normal');
@@ -12054,10 +12056,22 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
           )
         ).rows[0];
       expect(await counts()).toEqual({ customers: 0, orders: 0 });
+      expect(await entryLedger(db, pid)).toEqual({
+        entries: 0,
+        revision: 0,
+        events: 0,
+        periods: 0,
+      });
       rows.main[1].values.e2et_order_amount = '45';
       const posted = await post(request, entryApi, cmd());
       expect(posted.rows.main[1].values.e2et_order_title).toBe(code);
       expect(await counts()).toEqual({ customers: 1, orders: 2 });
+      expect(await entryLedger(db, pid)).toEqual({
+        entries: 1,
+        revision: 1,
+        events: 1,
+        periods: 1,
+      });
     } finally {
       await db.end();
     }
@@ -13141,3 +13155,311 @@ test('P1 B03 only repairs the zero instance in an expanded formula', async ({
   await quality.getByTestId('repair-rollback').click();
   await expect(quality.getByTestId('repair-restored')).toContainText('#DIV/0!');
 });
+
+async function entryDatabase() {
+  const { Client } = await import('pg');
+  const { PG_CONN } = await import('../../helpers/environments');
+  expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+  expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+  const db = new Client(PG_CONN);
+  await db.connect();
+  return db;
+}
+
+async function entryLedger(db: Awaited<ReturnType<typeof entryDatabase>>, pid: string) {
+  return (
+    await db.query(
+      `select
+ (select count(*)::int from ab_report_entry where report_pid=$1) as entries,
+ (select coalesce(max(revision),0) from ab_report_entry where report_pid=$1) as revision,
+ (select count(*)::int from ab_report_entry_event where report_pid=$1) as events,
+ (select count(*)::int from ab_report_period where report_pid=$1) as periods`,
+      [pid],
+    )
+  ).rows[0];
+}
+
+if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+  for (const mode of ['broadcast', 'row', 'sum', 'count']) {
+    test(
+      'P1 B04 ' + mode + ' workbook, nulls, keys, reorder, writeback and replay',
+      async ({ page, request, baseURL }, info) => {
+        test.setTimeout(110000);
+        const english = mode === 'count' || mode === 'row';
+        if (!baseURL) throw new Error('Missing browser base URL');
+        await page
+          .context()
+          .addCookies([{ name: 'locale', value: english ? 'en-US' : 'zh-CN', url: baseURL }]);
+        const code = id(),
+          doc = orderEntry(code),
+          target = doc.fill.tables[0];
+        const upstream = structuredClone(doc.datasets[0]);
+        upstream.id = 'source';
+        upstream.filters[0].value.value = code + 'src';
+        doc.datasets.push(upstream);
+        const source = structuredClone(target);
+        source.dataset = 'source';
+        source.title = 'Inputs';
+        source.single = mode === 'broadcast';
+        delete source.columns[0].cell;
+        source.columns[1].required = false;
+        source.columns[2].initial = code + 'src';
+        target.columns[1].required = false;
+        target.columns[1].region = { mode, dataset: 'source', field: 'e2et_order_amount' };
+        doc.fill.tables.unshift(source);
+        const { pid } = await save(request, code, doc);
+        await post(request, '/api/report-publications/' + pid, {
+          action: 'PUBLISH',
+          revision: 1,
+          expected: 0,
+          role: '*',
+        });
+        await page.goto('/reports/view/' + pid);
+        const entry = page.getByTestId('report-entry');
+        await entry.getByLabel(/填报期间|Entry period/).fill('2026-11', { timeout: 20000 });
+        await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+        const tools = entry.getByTestId('entry-tools');
+        const download = page.waitForEvent('download');
+        await tools.getByRole('button', { name: /下载填报模板|Download entry template/ }).click();
+        const x = await import('xlsx');
+        const book = x.read(readFileSync(await (await download).path()), { type: 'buffer' });
+        const line = (k: string, n: number | null, title: string, b: string | boolean) => [
+          k,
+          n,
+          title,
+          'normal',
+          'draft',
+          b,
+        ];
+        x.utils.sheet_add_aoa(
+          book.Sheets[book.SheetNames[0]],
+          source.single
+            ? [line('A', null, code + 'src', false)]
+            : [
+                line('A', 0.1, code + 'src', false),
+                line('B', null, code + 'src', '是'),
+                line('C', 0.2, code + 'src', true),
+              ],
+          { origin: 'A2' },
+        );
+        x.utils.sheet_add_aoa(
+          book.Sheets[book.SheetNames[1]],
+          [line('X', 777, code, 'No'), line('X', 777, code, '是'), line('Z', 777, code, false)],
+          { origin: 'A2' },
+        );
+        await tools
+          .getByTestId('entry-workbook')
+          .setInputFiles({
+            name: 'entry.xlsx',
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            buffer: x.write(book, { type: 'buffer', bookType: 'xlsx' }),
+          });
+        const staged = tools.getByTestId('entry-staged');
+        await expect(staged).toBeVisible();
+        await expect(staged).not.toContainText(/777|false|true/i);
+        await expect(
+          staged.getByRole('cell', { name: english ? 'No' : '否', exact: true }).first(),
+        ).toBeVisible();
+        await expect(
+          staged.getByRole('cell', { name: english ? 'Yes' : '是', exact: true }).first(),
+        ).toBeVisible();
+        await staged.screenshot({ path: info.outputPath(mode + '-preview.png') });
+        await staged.getByRole('button', { name: /载入并纠错|Load for correction/ }).click();
+        const issues = tools.getByTestId('entry-issues');
+        await expect(issues.getByRole('button')).toHaveCount(1);
+        await issues.getByRole('button').click();
+        await expect(entry.locator('#entry-2-2-1')).toBeFocused();
+        await entry.locator('#entry-2-2-1').fill('Y');
+        const amounts = async () =>
+          Promise.all([1, 2, 3].map((i) => entry.locator('#entry-2-' + i + '-2').inputValue()));
+        const initial = source.single
+          ? ['', '', '']
+          : mode === 'row'
+            ? ['0.1', '', '0.2']
+            : Array(3).fill(mode === 'sum' ? '0.3' : '2');
+        expect(await amounts()).toEqual(initial);
+        if (!source.single)
+          await entry
+            .locator('#entry-area-0')
+            .getByRole('button', { name: /上移 2|Move up 2/ })
+            .click();
+        await entry
+          .locator('#entry-area-1')
+          .getByRole('button', { name: /上移 2|Move up 2/ })
+          .click();
+        await expect(entry.locator('#entry-2-1-1')).toHaveValue('Y');
+        const expected = mode === 'row' ? ['', '0.1', '0.2'] : initial;
+        expect(await amounts()).toEqual(expected);
+        await expect(issues.getByRole('button')).toHaveCount(0);
+        const submit = entry.getByRole('button', { name: /提交填报|Submit entry/ });
+        const sending = page.waitForResponse(
+          (r) => r.url().endsWith(entryApi) && r.request().postDataJSON().action === 'SUBMIT',
+          { timeout: 35000 },
+        );
+        await submit.click();
+        const response = await sending;
+        expect(response.status(), (await response.text()).slice(0, 250)).toBe(200);
+        const data = response.request().postDataJSON();
+        const posted = (await response.json()).data;
+        expect(posted.current.state).toBe('POSTED');
+        expect(
+          posted.rows.main.map((r: { values: { e2et_order_amount: number | null } }) =>
+            String(r.values.e2et_order_amount ?? ''),
+          ),
+        ).toEqual(expected);
+        const replay = await post(request, entryApi, data);
+        expect(replay.current.revision).toBe(1);
+        const conflicting = structuredClone(data);
+        conflicting.rows.main[0].values.e2et_order_remark = 'Other';
+        const conflict = await request.post(entryApi, { data: conflicting });
+        expect(conflict.status()).toBe(409);
+        expect(await conflict.text()).toContain('ENTRY_REPLAY');
+        const bad = structuredClone(data);
+        bad.period = '2026-10';
+        bad.requestId = randomUUID();
+        bad.rows.main[1].key = bad.rows.main[0].key;
+        const duplicate = await request.post(entryApi, { data: bad });
+        expect(duplicate.status()).toBe(422);
+        expect(await duplicate.text()).toContain('ENTRY_KEYS/2/2');
+        const db = await entryDatabase();
+        try {
+          expect(await entryLedger(db, pid)).toEqual({
+            entries: 1,
+            revision: 1,
+            events: 1,
+            periods: 1,
+          });
+          const stored = await db.query(
+            'select e2et_order_remark as k,e2et_order_amount as n,e2et_order_urgent as flag from mt_e2et_order where e2et_order_title=$1 order by k',
+            [code],
+          );
+          expect(stored.rows.map((r) => r.k)).toEqual(['X', 'Y', 'Z']);
+          expect(stored.rows.map((r) => r.flag)).toEqual([false, true, false]);
+          expect(stored.rows.map((r) => (r.n === null ? '' : String(Number(r.n))))).toEqual([
+            expected[1],
+            expected[0],
+            expected[2],
+          ]);
+        } finally {
+          await db.end();
+        }
+      },
+    );
+  }
+}
+
+if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+  test('P1 B04 concurrent requests replay a committed result and reject a competing version', async ({
+    request,
+  }) => {
+    const db = await entryDatabase();
+    try {
+      for (const same of [true, false]) {
+        const { cmd, code } = await publishEntry(request);
+        const data = (amount: number) => ({
+          ...cmd,
+          action: 'SUBMIT',
+          expected: 0,
+          requestId: randomUUID(),
+          rows: {
+            main: [{ key: 'a', values: { e2et_order_remark: 'East', e2et_order_amount: amount } }],
+          },
+        });
+        const left = data(11),
+          right = same ? left : data(37);
+        const results = await Promise.all(
+          [left, right].map((data) => request.post(entryApi, { data, timeout: 35000 })),
+        );
+        expect(results.map((r) => r.status()).sort()).toEqual(same ? [200, 200] : [200, 409]);
+        const winner = results[0].ok() ? 0 : 1;
+        const posted = (await results[winner].json()).data;
+        if (same) expect((await results[1].json()).data.current.id).toBe(posted.current.id);
+        else expect(await results[1 - winner].text()).toContain('ENTRY_REVISION');
+        expect(await entryLedger(db, cmd.pid)).toEqual({
+          entries: 1,
+          events: 1,
+          revision: 1,
+          periods: 1,
+        });
+        expect(
+          (
+            await db.query(
+              'select e2et_order_amount::int as n from mt_e2et_order where e2et_order_title=$1',
+              [code],
+            )
+          ).rows,
+        ).toEqual([{ n: winner ? 37 : 11 }]);
+      }
+    } finally {
+      await db.end();
+    }
+  });
+  test('P1 B04 failed last row during revision preserves posted rows, version and history', async ({
+    page,
+    request,
+  }, info) => {
+    const { code, cmd } = await publishEntry(request);
+    const db = await entryDatabase();
+    try {
+      const rows = {
+        main: ['East', 'West'].map((key, i) => ({
+          key,
+          values: { e2et_order_remark: key, e2et_order_amount: i ? 20 : 10 },
+        })),
+      };
+      const posted = await post(request, entryApi, {
+        ...cmd,
+        rows,
+        action: 'SUBMIT',
+        requestId: randomUUID(),
+        expected: 0,
+      });
+      await post(request, entryApi, {
+        ...cmd,
+        id: posted.current.id,
+        action: 'REOPEN',
+        requestId: randomUUID(),
+        expected: 1,
+      });
+      const before = await entryLedger(db, cmd.pid);
+      expect(before).toEqual({ entries: 1, events: 2, revision: 2, periods: 1 });
+      const records = async () =>
+        (
+          await db.query(
+            'select pid,e2et_order_amount,updated_at from mt_e2et_order where e2et_order_title=$1 order by pid',
+            [code],
+          )
+        ).rows;
+      const previous = await records();
+      expect(previous).toHaveLength(2);
+      await page.goto('/reports/view/' + cmd.pid);
+      const entry = page.getByTestId('report-entry');
+      await entry.getByLabel(/填报期间|Entry period/).fill(cmd.period, { timeout: 20000 });
+      await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+      const submit = entry.getByRole('button', { name: /提交填报|Submit entry/ });
+      const last = entry.locator('#entry-1-2-2');
+      await entry.locator('#entry-1-1-2').fill('70');
+      await last.fill('-1');
+      await submit.click();
+      await expect(last).toBeFocused();
+      await last.fill('10000000000000000');
+      await submit.click();
+      await expect(entry.locator('#entry-row-1-2')).toBeFocused();
+      await expect(entry.getByRole('alert')).toContainText(/2.*业务校验|2.*business validation/);
+      await entry.screenshot({ path: info.outputPath('row-error.png') });
+      expect(await records()).toEqual(previous);
+      expect(await entryLedger(db, cmd.pid)).toEqual(before);
+      await last.fill('80');
+      await submit.click();
+      await expect(entry.getByRole('status').filter({ hasText: /已入账|Posted/ })).toContainText(
+        'v3',
+      );
+      expect(await entryLedger(db, cmd.pid)).toEqual({ ...before, revision: 3, events: 3 });
+      const changed = await records();
+      expect(changed.map((r) => r.pid)).toEqual(previous.map((r) => r.pid));
+      expect(changed.map((r) => Number(r.e2et_order_amount)).sort()).toEqual([70, 80]);
+    } finally {
+      await db.end();
+    }
+  });
+}

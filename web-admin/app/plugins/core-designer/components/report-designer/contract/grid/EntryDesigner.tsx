@@ -1,3 +1,4 @@
+import { entryFlag, entryLabel } from './entry';
 import { useState } from 'react';
 import { approvalAccess, useApprovalAccess } from '~/shared/services/approvalAccess';
 import type { ReportDocument, EntryColumn, EntryTable } from '../report';
@@ -421,7 +422,22 @@ export function EntryDesigner({
                       <span>{t('从主表带入', 'From parent')}</span>
                     ) : (
                       <>
-                        {!c.formula && (
+                        {!c.formula && f?.type === 'boolean' && (
+                          <select
+                            aria-label={t('默认值', 'Default')}
+                            className={input + ' w-32'}
+                            value={entryFlag(c.initial)}
+                            onChange={(e) => patch(j, { initial: e.target.value || undefined })}
+                          >
+                            <option value="">{t('无默认值', 'No default')}</option>
+                            {['true', 'false'].map((v) => (
+                              <option key={v} value={v}>
+                                {entryLabel(v, f, t)}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {!c.formula && f?.type !== 'boolean' && (
                           <input
                             className={input + ' w-32'}
                             placeholder={t('默认值', 'Default')}

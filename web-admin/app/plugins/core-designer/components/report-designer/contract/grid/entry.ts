@@ -15,6 +15,28 @@ export const fresh = (t: EntryTable): DataRow => ({
   key: crypto.randomUUID(),
   values: Object.fromEntries(t.columns.map((c) => [c.field, c.initial ?? ''])),
 });
+export function entryFlag(value: unknown) {
+  const raw = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  if (['true', 'yes', '是', '1'].includes(raw)) return 'true';
+  if (['false', 'no', '否', '0'].includes(raw)) return 'false';
+  return raw === '' ? '' : String(value);
+}
+export function entryLabel(value: unknown, field: Field, t: (cn: string, en: string) => string) {
+  if (field.type !== 'boolean') return String(value ?? '');
+  const flag = entryFlag(value);
+  return flag === 'true' ? t('是', 'Yes') : flag === 'false' ? t('否', 'No') : flag;
+}
+
+export function moveEntry(rows: DataRow[], index: number, delta: -1 | 1) {
+  const to = index + delta;
+  if (!rows[index] || !rows[to]) return rows;
+  const copy = rows.slice();
+  [copy[index], copy[to]] = [copy[to], copy[index]];
+  return copy;
+}
+
 export function evaluate(form: Form, rows: Rows) {
   const next = structuredClone(rows);
   const aggregates = new Map<object, string | number | null>();
@@ -47,6 +69,8 @@ export function evaluate(form: Form, rows: Rows) {
             values[c.field] = aggregates.get(c) ?? null;
           } else values[c.field] = source[mode === 'row' ? index : 0]?.values[field] ?? null;
         }
+        if (form.fields[t.dataset]?.[c.field]?.type === 'boolean')
+          values[c.field] = entryFlag(values[c.field]);
         if (c.formula) {
           const { left, right, op } = c.formula;
           try {
@@ -318,13 +342,26 @@ export function entryIssues(form: Form, rows: Rows) {
     ti: number;
     i: number;
     j: number;
-    reason: 'empty' | 'required' | 'type' | 'range' | 'duplicate' | 'choice' | 'size' | 'formula';
+    reason:
+      | 'rowKey'
+      | 'empty'
+      | 'required'
+      | 'type'
+      | 'range'
+      | 'duplicate'
+      | 'choice'
+      | 'size'
+      | 'formula';
   }[] = [];
   form.config.tables.forEach((table, ti) => {
     const list = rows[table.dataset] ?? [];
-    if (!list.length) issues.push({ ti, i: 0, j: 0, reason: 'empty' });
+    if (!list.length) issues.push({ ti, i: 0, j: -1, reason: 'empty' });
     const seen = new Set<string>();
-    list.forEach(({ values }, i) =>
+    const keys = new Set<string>();
+    list.forEach(({ key, values }, i) => {
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(key) || keys.has(key))
+        issues.push({ ti, i, j: -1, reason: 'rowKey' });
+      keys.add(key);
       table.columns.forEach((c, j) => {
         const add = (reason: (typeof issues)[number]['reason']) => {
           issues.push({ ti, i, j, reason });
@@ -339,7 +376,8 @@ export function entryIssues(form: Form, rows: Rows) {
             String(values[c.formula.right] ?? '').trim()
           )
             return add('formula');
-          if (c.required || table.unique === c.field) return add('required');
+          if (c.required || table.unique === c.field || table.link?.detail === c.field)
+            return add('required');
           return;
         }
         const type = form.fields[table.dataset][c.field].type;
@@ -381,8 +419,8 @@ export function entryIssues(form: Form, rows: Rows) {
           if (seen.has(key)) return add('duplicate');
           seen.add(key);
         }
-      }),
-    );
+      });
+    });
   });
   return issues;
 }

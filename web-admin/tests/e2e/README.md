@@ -344,3 +344,43 @@ obtain 1. The tests also change the source, parameters and saved revision
 and try a reader account. The expanded division fixture has three rows and
 only the first fails. Its source total remains 6. WS23 checks static division,
 undo and redo. R9 covers failed compilation, invalidation and rollback.
+
+## P1 B04 cross-region entry
+
+Both designers publish the existing fill contract. All input paths use the
+same field-aware conversion before calculating read-only columns. Native
+Excel booleans, true/false, 1/0, Yes/No and 是/否 are supported. The preview
+and controls display localized labels. Ordinary text columns retain their
+original spelling. Invalid booleans can be corrected in the draft.
+
+| Region mode | Oracle after import and movement |
+| --- | --- |
+| broadcast | A single blank optional source remains blank on all three targets. R10 also edits a populated source and checks its propagation. |
+| row | Moving the second upstream row above the first gives blank, 0.1 and 0.2 in target order. Row keys stay attached to their records. Unequal lengths block submission. |
+| sum | Exact 0.1 and 0.2 plus a blank give 0.3 on each row, independent of order. |
+| count | Two nonblank amounts give 2. Boolean false counts as present. |
+
+Every mode downloads the published workbook, imports both sheets, rejects a
+duplicate unique value, moves rows and verifies the database by business key.
+The automatic column ignores the supplied 777. Each case also replays an
+identical submission, changes a previously used request and duplicates a row
+key. The database must contain a single entry revision and event.
+
+Field diagnostics focus the bound control, including a merged slot. A business
+failure with no reliable field selects the row. Test both the first write and
+a revision with an overflowing final amount. Compare the records, versions and
+event counts before correction. Concurrent identical requests return the same
+committed entry. Competing requests at the same revision have one winner.
+These checks cover local PostgreSQL transactions. External workflow actions
+have their own delivery semantics.
+
+Use a dedicated local rpt_ database with the order and customer fixtures,
+REPORT_SNAPSHOT_TEST=1 and authenticated Chromium. Run separately on OSS and
+Enterprise. Run the output suite after the entry suite has finished because
+FE10 changes the field mask and reader scope during its checks.
+
+```sh
+pnpm exec playwright test designer/report-dataset.spec.ts --project=chromium \
+  --workers=1 --retries=0 \
+  -g 'P1 B04 |R10 |FE01 submit|FE0[23458] |FE10 recheck|A04 two|A05 open'
+```

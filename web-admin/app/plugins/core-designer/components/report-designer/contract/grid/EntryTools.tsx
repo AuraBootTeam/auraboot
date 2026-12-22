@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { buttonClass as btn, useLabel } from './GridSetup';
 import {
+  entryLabel,
   entryIssues,
   downloadTemplate,
   stageWorkbook,
@@ -33,6 +34,7 @@ export function EntryTools({
   const current = proposal?.original === rows ? proposal.data : undefined;
   const issues = checking || current ? entryIssues(form, current?.next ?? rows) : [];
   const reasons = {
+    rowKey: t('行标识重复或无效，请删除后重建', 'Invalid or duplicate row key. Recreate the row.'),
     empty: t('请添加明细', 'Add a row'),
     required: t('请填写', 'Required'),
     type: t('格式错误', 'Invalid format'),
@@ -153,7 +155,11 @@ export function EntryTools({
                             const bad = issues.some(
                               (x) => x.ti === ti && x.i === s.start + i && x.j === j,
                             );
-                            const value = String(row.values[c.field] ?? '');
+                            const value = entryLabel(
+                              row.values[c.field],
+                              form.fields[area.dataset][c.field],
+                              t,
+                            );
                             return (
                               <td
                                 key={c.field}
@@ -207,8 +213,19 @@ export function EntryTools({
                 className="block text-left text-red-700 enabled:underline"
                 onClick={() => locate(ti, i, j)}
               >
-                {table.title} · {t('行', 'Row')} {i + 1} · {t('列', 'Column')} {j + 1} ·{' '}
-                {form.fields[table.dataset][column.field].label} · {reasons[reason]}
+                {table.title} ·{' '}
+                {reason !== 'empty' && (
+                  <>
+                    {t('行', 'Row')} {i + 1} ·{' '}
+                  </>
+                )}
+                {column && (
+                  <>
+                    {t('列', 'Column')} {j + 1} · {form.fields[table.dataset][column.field].label}{' '}
+                    ·{' '}
+                  </>
+                )}
+                {reasons[reason]}
               </button>
             );
           })}
