@@ -4,6 +4,7 @@
   "sideEffects": false,
   "type": "module",
   "scripts": {
+    "test:report-output": "playwright test -c playwright.report-output.config.ts",
     "sync-plugins": "bash ../scripts/sync-platform-plugins.sh && node ../scripts/generate-plugin-routes.mjs",
     "sync-registry": "bash ../scripts/sync-dsl-registry.sh",
     "build": "pnpm sync-plugins && pnpm typecheck && react-router build && pnpm verify:production-react-runtime",

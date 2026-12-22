@@ -1,3 +1,4 @@
+import { OutputCheck } from '~/plugins/core-designer/components/report-designer/contract/OutputCheck';
 import { ResultLineage } from '~/plugins/core-designer/components/report-designer/contract/ResultLineage';
 import type { ChartSpec } from '~/framework/smart/charts/chart-spec';
 import type { Analysis } from '~/plugins/core-designer/components/report-designer/contract/analysisBinding';
@@ -129,6 +130,7 @@ export default function AnalysisReport({
           {binding.columns.map((k) => labels[k]).join(' · ')} · {t('最多', 'Limit')}{' '}
           {binding.query.limit} {t('行', 'rows')}
         </div>
+        {trial && <OutputCheck charts={trial.plan.outputCharts} />}
         {chart.type !== 'table' && (
           <p data-testid="analysis-output" className="text-xs text-slate-600">
             {mode === 'cellGrid'

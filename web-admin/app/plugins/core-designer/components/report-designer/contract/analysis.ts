@@ -1,3 +1,4 @@
+import { capacity } from './outputPolicy';
 import { analysisPresentation } from '~/framework/smart/charts/analysis-chart';
 import type { ChartSpec } from '~/framework/smart/charts/chart-spec';
 import { blank, write } from './grid/commands';
@@ -8,9 +9,7 @@ import type { Analysis } from './analysisBinding';
 // the query limit so a later refresh cannot overflow a previously valid chart.
 export function fitsAnalysisPaper(chart: ChartSpec, limit: number) {
   const { mark, legend } = analysisPresentation(chart);
-  if (mark === 'pie' || mark === 'donut') return limit <= 14;
-  if (mark === 'horizontalBar') return limit <= (legend ? 27 : 30);
-  return mark !== 'table' && limit <= 80;
+  return mark !== 'table' && limit <= capacity(mark, legend);
 }
 
 export function analysisReport(

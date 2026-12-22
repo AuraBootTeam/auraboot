@@ -58,8 +58,8 @@ public class ReportPaperController {
                     sha(
                             json.writeValueAsBytes(
                                     Arrays.asList(
-                                            data.digest(), data.sources(), trial.parameters())));
-            return BlockLayout.render(trial.dsl(), facts, digest);
+                                            data.digest(), data.sources(), trial.parameters(), input.options())));
+            return BlockLayout.render(trial.dsl(), facts, digest, input.options());
         }
         var calculation = engine.calculate(trial);
         var data = calculation.preview();

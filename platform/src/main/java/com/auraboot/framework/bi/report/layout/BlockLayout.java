@@ -34,14 +34,21 @@ public final class BlockLayout {
     private String dataset, id, overlay;
     private boolean repeatMark;
     private Line heading;
+    private final String subtotal;
+    private final Map<Integer, BigDecimal> contributions = new HashMap<>();
     private double used;
     private int detail, index, slots;
 
     public static Plan render(JsonNode doc, BlockFacts facts, String digest) {
-        return new BlockLayout(doc, facts).plan(digest);
+        return render(doc, facts, digest, null);
     }
 
-    private BlockLayout(JsonNode doc, BlockFacts facts) {
+    public static Plan render(JsonNode doc, BlockFacts facts, String digest, Options options) {
+        return new BlockLayout(doc, facts, options).plan(digest).withOutput(doc);
+    }
+
+    private BlockLayout(JsonNode doc, BlockFacts facts, Options options) {
+        subtotal = OutputPolicy.source(doc, options);
         this.doc = doc;
         this.facts = facts;
         metrics = new PrintMetrics(doc);
@@ -59,7 +66,7 @@ public final class BlockLayout {
         header = doc.at("/bands/header/heightMm").asDouble();
         footer = doc.at("/bands/footer/heightMm").asDouble();
         space = width - left - right;
-        body = height - top - bottom - header - footer;
+        body = height - top - bottom - header - footer - (subtotal == null ? 0 : 12);
         limit = p.path("maxDataRows").asInt();
         require(space > 10 && body > 10, "NO_BODY_SPACE");
         geometry = new TableGeometry(space, facts.blocks(), "width".equals(p.path("fit").asText()));
@@ -142,7 +149,13 @@ public final class BlockLayout {
         String date = LocalDate.now(ZoneId.of(doc.at("/policy/timeZone").asText())).toString();
         List<Page> output = new ArrayList<>();
         int count = pages.size();
+        BigDecimal running = BigDecimal.ZERO;
         for (int i = 1; i <= count; i++) {
+            var brought = running;
+            var amount = BigDecimal.ZERO;
+            for (var line : pages.get(i - 1))
+                amount = amount.add(contributions.getOrDefault(line.index(), BigDecimal.ZERO));
+            running = running.add(amount);
             output.add(
                     new Page(
                             i,
@@ -152,9 +165,9 @@ public final class BlockLayout {
                             pages.get(i - 1),
                             PaperLayout.labels(doc, date, "header", i, count),
                             PaperLayout.labels(doc, date, "footer", i, count),
-                            null,
-                            null,
-                            null,
+                            subtotal == null ? null : brought.toPlainString(),
+                            subtotal == null ? null : amount.toPlainString(),
+                            subtotal == null ? null : running.toPlainString(),
                             "flow",
                             i == 1 || repeatMark ? overlay : null));
         }
@@ -355,6 +368,8 @@ public final class BlockLayout {
             var cells = new ArrayList<Item>();
             for (var col : columns) {
                 String f = col.path("field").asText();
+                if ((id + ":" + f).equals(subtotal) && row.get(f) != null)
+                    contributions.put(index, new BigDecimal(row.get(f).toString()));
                 cells.add(new Item(f, row.get(f), col, false));
             }
             line(cells, false, false, true, null, columns.size());

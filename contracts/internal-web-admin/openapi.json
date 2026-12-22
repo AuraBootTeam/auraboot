@@ -43928,6 +43928,12 @@
             "format": "double",
             "type": "number"
           },
+          "outputCharts": {
+            "items": {
+              "$ref": "#/components/schemas/ReportOutputChart"
+            },
+            "type": "array"
+          },
           "pages": {
             "items": {
               "$ref": "#/components/schemas/PaperLayoutPage"
@@ -49532,6 +49538,20 @@
             "type": "string"
           },
           "state": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportOutputChart": {
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "title": {
             "type": "string"
           }
         },

@@ -1,3 +1,4 @@
+import { OutputCheck } from '../OutputCheck';
 import type { Plan } from './PaperPanel';
 import { ResultLineage } from '../ResultLineage';
 import { RunExplorers } from '../SemanticExplorer';
@@ -299,6 +300,7 @@ export function RuntimePanel({
                 >
                   {t('向后翻页', 'Forward')}
                 </button>
+                <OutputCheck charts={shown.plan.outputCharts} />
                 {outputs(shown.job)}
                 {fileAccess &&
                   permissions?.print &&

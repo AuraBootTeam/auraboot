@@ -1,3 +1,4 @@
+import { blockSources } from './outputPolicy';
 import { EntryDesigner } from './grid/EntryDesigner';
 import { HeaderDesigner, HeaderPreview } from './ProductionTools';
 import { datasetCaption } from './datasetCaption';
@@ -42,6 +43,13 @@ export function BlockEditor({
     pageBreak: t('分页符', 'Page break'),
   };
   const list = doc.layout.blocks;
+  const sources = blockSources(doc);
+  const [override, overrideForRun] = useState<string | null>(null);
+  const choices = sources.map((s) => (
+    <option key={s.id} value={s.id}>
+      {s.label}
+    </option>
+  ));
   const [selected, select] = useState(list[0]?.id);
   const { past, future } = journal.log;
   const ctx = usePanel(doc.panel, doc.parameters, stored);
@@ -188,6 +196,30 @@ export function BlockEditor({
             <strong className="mr-auto">
               {t('区块设计', 'Block design')} · {list.length}
             </strong>
+            <label>
+              {t('模板默认合计列', 'Template subtotal column')}
+              <select
+                data-testid="subtotal-source"
+                className={input}
+                value={doc.page.subtotalSource ?? ''}
+                onChange={(e) => {
+                  overrideForRun(null);
+                  change({
+                    ...doc,
+                    page: { ...doc.page, subtotalSource: e.target.value || undefined },
+                  });
+                }}
+              >
+                <option value="">{t('无', 'None')}</option>
+                {doc.page.subtotalSource &&
+                  !sources.some((s) => s.id === doc.page.subtotalSource) && (
+                    <option disabled value={doc.page.subtotalSource}>
+                      {t('来源已失效', 'Invalid source')}
+                    </option>
+                  )}
+                {choices}
+              </select>
+            </label>
             <label>
               {t('每页明细上限', 'Details per page')}{' '}
               <input
@@ -373,11 +405,25 @@ export function BlockEditor({
                 setParams={setParams}
               />
             )}
+            <label>
+              {t('本次运行合计列', 'Subtotal for this run')}
+              <select
+                className={input}
+                value={override ?? '@default'}
+                onChange={(e) =>
+                  overrideForRun(e.target.value === '@default' ? null : e.target.value)
+                }
+              >
+                <option value="@default">{t('跟随模板', 'Use template')}</option>
+                <option value="">{t('无', 'None')}</option>
+                {choices}
+              </select>
+            </label>
             <RuntimePanel
               input={{
                 ...stored,
                 parameters: submitValues(params, doc.panel),
-                options: { version: 1, sliceMm: 0, repeatColumns: 0, contribution: null },
+                options: { version: 1, sliceMm: 0, repeatColumns: 0, contribution: override },
               }}
               render={(plan: Plan) => <Sheet plan={plan} page={plan.pages[0]} />}
             />

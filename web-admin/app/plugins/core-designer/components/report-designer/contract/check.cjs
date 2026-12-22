@@ -116,6 +116,11 @@ const pack = (dsl) => ({ format: 'auraboot.report-template', version: 2, dsl });
 for (const d of [...docs, child]) {
   const m = d.layout.kind === 'block' ? 0 : 1;
   assert(current(d) && modes[m](d) && !modes[1 - m](d));
+  const page = { ...d.page, subtotalSource: m ? 'amount' : 'facts:actual', requireCharts: true };
+  const published = { ...d, page };
+  assert(current(published) && modes[m](published) && template(pack(published)));
+  assert(!current({ ...d, page: { ...page, subtotalSource: '' } }));
+  assert(!current({ ...d, page: { ...page, requireCharts: 'true' } }));
   assert(template(pack(d)) && !template({ ...pack(d), version: 1 }));
   assert(!current({ ...d, version: '2.0.0' }) && !current({ ...d, unknown: true }));
 }

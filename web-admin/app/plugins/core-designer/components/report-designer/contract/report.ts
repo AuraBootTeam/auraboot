@@ -53,6 +53,8 @@ export type Page = {
   fit: 'width' | 'actual';
   maxDataRows: number;
   keepGroup: boolean;
+  subtotalSource?: string;
+  requireCharts?: boolean;
   keepTotal: boolean;
 };
 

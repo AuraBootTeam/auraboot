@@ -232,6 +232,14 @@
         "keepGroup": {
           "type": "boolean"
         },
+        "subtotalSource": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "requireCharts": {
+          "type": "boolean"
+        },
         "keepTotal": {
           "type": "boolean"
         }

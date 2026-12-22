@@ -2581,6 +2581,7 @@ async function verifyOperations(page: Page, request: APIRequestContext, donut: b
     chart.series = chart.series.slice(0, 1);
   }
   doc.datasets[0].source = master.datasets[0].source;
+  doc.page.requireCharts = true;
   const { pid } = await save(request, id(), doc);
   await post(request, '/api/report-publications/' + pid, {
     action: 'PUBLISH',
@@ -2592,6 +2593,7 @@ async function verifyOperations(page: Page, request: APIRequestContext, donut: b
   const run = await sealBlock(page);
   expect(run.pages).toBeGreaterThan(1);
   const shown = page.getByTestId('sealed-preview');
+  await expect(shown.getByTestId('output-check')).toContainText(/静态图片|print image/);
   await expect(shown).toContainText('3,512');
   await expect(shown.getByTestId('block-art').first().getByTestId('native-plot')).toBeVisible();
   await expect
@@ -10895,7 +10897,8 @@ test('PG06 oversized receipt group keeps nested child totals across nine pages',
   ).toHaveText(/数据集 1|Dataset 1/);
   await reads.screenshot({ path: test.info().outputPath('PG06-reads.png') });
   const panel = page.getByTestId('paper-panel');
-  await panel.locator('summary').click({ timeout: 45000 });
+  await page.getByRole('button', { name: /纸面与输出|Paper and output/ }).click();
+  await expect(panel).toHaveAttribute('open', '');
   await panel
     .getByRole('combobox', { name: /页内合计|Page subtotal/ })
     .selectOption({ label: 'M6' });

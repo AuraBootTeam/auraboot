@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: adf6c4ee7cd024f1587ac6345bbfc91303080f1c75a8d6248037a65b80b7d6f1
+ * Contract SHA-256: 693adac4a45340f29755bacb7286a02dec5c0f88c2a69596ebdd7c43dd38eb3a
  */
 export interface paths {
     "/api/activities": {
@@ -40033,6 +40033,7 @@ export interface components {
             imprint?: components["schemas"]["Imprint"];
             /** Format: double */
             left?: number;
+            outputCharts?: components["schemas"]["ReportOutputChart"][];
             pages?: components["schemas"]["PaperLayoutPage"][];
             /** Format: int32 */
             repeat?: number;
@@ -42038,6 +42039,11 @@ export interface components {
             /** Format: uuid */
             id?: string;
             state?: string;
+        };
+        ReportOutputChart: {
+            mode?: string;
+            reason?: string;
+            title?: string;
         };
         ReportPaperRequest: {
             digest?: string;
