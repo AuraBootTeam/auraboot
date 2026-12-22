@@ -13,7 +13,6 @@ import type {
   Widget,
   WidgetConfig,
   LayoutConfig,
-  DashboardStatus,
   DashboardScope,
   ValidationResult,
   ValidationError,
@@ -170,8 +169,9 @@ export const useDashboardStore = create<DashboardStore>()(
               // The response is older than what is on screen when local content
               // mutated during the fetch or the designer moved to another
               // dashboard: applying it would visibly wipe unsaved user changes.
-              const stale = state.mutationGeneration !== requestedGeneration
-                || (state.dashboard !== null && state.dashboard.pid !== pid);
+              const stale =
+                state.mutationGeneration !== requestedGeneration ||
+                (state.dashboard !== null && state.dashboard.pid !== pid);
               if (stale) {
                 state.isLoading = false;
                 return;
@@ -274,6 +274,9 @@ export const useDashboardStore = create<DashboardStore>()(
 
           set((s) => {
             s.dashboard = savedDashboard;
+            if (s.layoutConfig.screen && savedDashboard.layoutConfig?.screen) {
+              s.layoutConfig.screen.revision = savedDashboard.layoutConfig.screen.revision;
+            }
             s.isDirty = false;
             s.isSaving = false;
           });
@@ -394,11 +397,15 @@ export const useDashboardStore = create<DashboardStore>()(
           y: widget.y + 1,
           config: {
             ...widget.config,
-            title: typeof widget.config.title === 'string'
-              ? `${widget.config.title} (${widgetText('panel.copySuffix')['zh-CN']})`
-              : Object.fromEntries(Object.entries(widget.config.title).map(([locale, title]) =>
-                [locale, `${title} (${getLocalizedText(widgetText('panel.copySuffix'), locale)})`],
-              )),
+            title:
+              typeof widget.config.title === 'string'
+                ? `${widget.config.title} (${widgetText('panel.copySuffix')['zh-CN']})`
+                : Object.fromEntries(
+                    Object.entries(widget.config.title).map(([locale, title]) => [
+                      locale,
+                      `${title} (${getLocalizedText(widgetText('panel.copySuffix'), locale)})`,
+                    ]),
+                  ),
           },
         };
 
@@ -423,7 +430,13 @@ export const useDashboardStore = create<DashboardStore>()(
         const positions = new Map(widgets.map((widget) => [widget.id, widget]));
         const changed = get().widgets.some((widget) => {
           const next = positions.get(widget.id);
-          return next && (widget.x !== next.x || widget.y !== next.y || widget.w !== next.w || widget.h !== next.h);
+          return (
+            next &&
+            (widget.x !== next.x ||
+              widget.y !== next.y ||
+              widget.w !== next.w ||
+              widget.h !== next.h)
+          );
         });
         // GridLayout also emits on mount. An unchanged layout is not an edit
         // and must not disable publishing immediately after a successful save.
@@ -528,11 +541,12 @@ export const useDashboardStore = create<DashboardStore>()(
 
           // Check data source
           // SmartTableChart also supports dynamic model rows without a chart data source.
-          const hasModelTableSource = widget.type === 'smart-table-chart'
-            && typeof widget.config.modelCode === 'string'
-            && widget.config.modelCode.trim().length > 0
-            && Array.isArray(widget.config.table?.columns)
-            && widget.config.table.columns.length > 0;
+          const hasModelTableSource =
+            widget.type === 'smart-table-chart' &&
+            typeof widget.config.modelCode === 'string' &&
+            widget.config.modelCode.trim().length > 0 &&
+            Array.isArray(widget.config.table?.columns) &&
+            widget.config.table.columns.length > 0;
           if (!widget.config.dataSource && !hasModelTableSource) {
             errors.push({
               widgetId: widget.id,

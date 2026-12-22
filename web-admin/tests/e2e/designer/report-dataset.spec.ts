@@ -11481,3 +11481,257 @@ test('R8 compose a live exploration, reuse, present, rotate, refresh, reflow and
   await page.keyboard.press('Escape');
   await expect(screen).toHaveCount(0);
 });
+
+test('R8 plus shared versions, rules, mobile, concurrent merge and live model push', async ({
+  page,
+  request,
+}, info) => {
+  test.setTimeout(200000);
+  const code = await exploreOrders(request);
+  await page.setViewportSize({ width: 1500, height: 1300 });
+  await page.goto('/home?workspace=analysis');
+  await page.getByRole('link', { name: /自助分析|^Explore$/ }).click({ timeout: 45000 });
+  await command(page, /选择业务模型|Choose business model/).click();
+  await page.getByLabel(/报表标题|Report title/).fill('销售总览 ' + code);
+  await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
+  for (const name of ['title', 'remark', 'amount', 'status']) {
+    const field = page.locator('input[type=checkbox][value="e2et_order_' + name + '"]');
+    await field.check();
+    if (name === 'amount') await field.locator('../..').getByRole('checkbox').last().check();
+  }
+  await command(page, /开始设计|Start designing/).click();
+  await page.getByLabel(/筛选字段|Filter field/).selectOption('e2et_order_title');
+  await page.getByLabel(/筛选值|Filter value/).fill(code);
+  await command(page, /添加筛选|Add filter/).click();
+  for (const [f, a] of [
+    ['remark', 'rows'],
+
+    ['amount', 'measures'],
+  ]) {
+    await page.getByTestId('field-e2et_order_' + f).dragTo(page.getByTestId('axis-' + a));
+  }
+  await command(page, /运行分析|Run analysis/).click();
+  await expect(page.getByTestId('explore-result')).toContainText('90');
+  await command(page, /生成个人看板|Create dashboard/).click();
+  await page.getByRole('link', { name: /打开生成结果|Open result/ }).click();
+  await page.waitForURL('**/dashboards/view/*');
+  const screen = page.getByTestId('big-screen-mode');
+  const open = async () => {
+    await page.getByTestId('screen-open').click({ timeout: 20000 });
+    await expect(screen).toBeVisible({ timeout: 15000 });
+  };
+  await open();
+  const result = screen.getByTestId('explore-result');
+  await expect(result).toContainText('90', { timeout: 15000 });
+  await screen.getByTestId('screen-edit').click();
+  await screen.getByTestId('slide-title').fill('区域销售概览');
+  await screen.getByTestId('screen-filter').fill('销售区域');
+  await screen.getByTestId('screen-choices').fill('North,South');
+  await screen.getByTestId('screen-field').selectOption('e2et_order_remark');
+  const tab = async (n: number) => screen.getByTestId('studio-tab-' + n).click();
+  const commit = async () => {
+    const response = page.waitForResponse(
+      (r) => r.url().includes('/api/dashboards/') && r.request().method() === 'PUT',
+      { timeout: 15000 },
+    );
+    await screen.getByTestId('screen-save').click();
+    const responseBody = await (await response).json();
+    expect(String(responseBody.code)).toMatch(/^(0|200)$/);
+    await expect(screen.getByTestId('screen-edit')).toBeVisible({ timeout: 12000 });
+    return responseBody.data;
+  };
+  await tab(1);
+  await screen.getByTestId('template-focus').click();
+  await screen.getByTestId('template-publish').click();
+  await screen.screenshot({ path: info.outputPath('templates.png') });
+  await tab(2);
+  await screen.getByTestId('asset-publish').click();
+  await screen.getByTestId('asset-publish').click();
+  await tab(3);
+  await screen.getByTestId('dimension-add').click();
+  await screen.getByTestId('dimension-label').fill('订单状态');
+  await screen.getByTestId('dimension-options').fill('draft,closed');
+  await screen.getByTestId('dimension-map').fill('e2et_order_status');
+  await screen.getByTestId('rule-add').click();
+  await screen.getByTestId('rule-test').fill('South');
+  await screen.getByTestId('rule-action').selectOption('set');
+  await screen.getByTestId('rule-value').fill('draft');
+  await screen.screenshot({ path: info.outputPath('orchestration.png') });
+  await tab(4);
+  await screen.getByTestId('mobile-height').fill('456');
+  await expect(screen.getByTestId('mobile-preview').getByTestId('screen-tile')).toHaveCSS(
+    'height',
+    '456px',
+  );
+  await tab(5);
+  await screen.getByLabel(/刷新动画|Refresh effect/).selectOption('rise');
+  await screen.getByTestId('live-model').fill('e2et_order');
+  const source = await commit();
+  expect(source.layoutConfig.screen.assets).toHaveLength(2);
+  const altered = structuredClone(source.layoutConfig);
+  altered.screen.assets[0].widget.config.title = 'Altered';
+  const mutation = await request.put('/api/dashboards/' + source.pid, {
+    data: { layoutConfig: altered },
+  });
+  expect(String((await mutation.json()).code)).not.toMatch(/^(0|200)$/);
+  const panel = screen.getByTestId('global-panel');
+  await panel.getByRole('button', { name: 'South', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'draft', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(result.getByRole('table')).toContainText('50');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(screen.getByTestId('screen-tile')).toHaveCSS('height', '456px');
+  await page.setViewportSize({ width: 1500, height: 1150 });
+  await expect(screen.getByTestId('live-events')).toContainText(/推送订阅|Live subscription/, {
+    timeout: 18000,
+  });
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_remark: 'South',
+    e2et_order_amount: 70,
+    e2et_order_urgent: false,
+    e2et_order_status: 'draft',
+    e2et_order_type: 'normal',
+  });
+  await expect(screen.getByTestId('live-events')).toContainText(/· [1-9]/, { timeout: 18000 });
+  await expect(result.getByRole('table')).toContainText('120', { timeout: 15000 });
+  await screen.screenshot({ path: info.outputPath('live.png') });
+  await post(request, '/api/dashboards/' + source.pid + '/publish', {});
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByTestId('screen-open').click({ timeout: 30000 });
+  await other.getByTestId('screen-edit').click();
+  await other.getByTestId('slide-title').fill('协作经营看板');
+  await screen.getByTestId('screen-edit').click();
+  await screen.getByTestId('screen-rotate-interval').selectOption('30');
+  const current = await commit();
+  const stale = await request.put('/api/dashboards/' + source.pid, {
+    data: { layoutConfig: source.layoutConfig },
+  });
+  expect(String((await stale.json()).code)).not.toMatch(/^(0|200)$/);
+  await expect(other.getByTestId('merge')).toBeVisible({ timeout: 15000 });
+  await other.getByTestId('merge').click();
+  await expect(other.getByTestId('screen-rotate-interval')).toHaveValue('30');
+  await expect(other.getByTestId('slide-title')).toHaveValue('协作经营看板');
+  await other.getByTestId('screen-save').click();
+  await expect(other.getByTestId('screen-edit')).toBeVisible();
+  await other.close();
+  const target = await post(request, '/api/dashboards', {
+    title: '引用看板 ' + code,
+    scope: 'personal',
+    layoutConfig: { columns: 12, rowHeight: 60 },
+    widgets: current.widgets,
+  });
+  await page.goto('/dashboards/view/' + target.code);
+  await open();
+  await screen.getByTestId('screen-edit').click();
+  await tab(1);
+  await screen.getByTestId('template-use').filter({ hasText: code }).click({ timeout: 15000 });
+  await tab(2);
+  const versions = screen.getByTestId('asset-use').filter({ hasText: code });
+  await expect(versions).toHaveCount(2, { timeout: 15000 });
+  await versions.last().click();
+  await versions.first().click();
+  await screen.screenshot({ path: info.outputPath('library.png') });
+  const stored = await commit();
+  expect(stored.layoutConfig.screen.theme).toBe('marine');
+  expect(stored.layoutConfig.screen.slides[0].items[1].shared.version).toBe(1);
+  await expect(result).toHaveCount(2, { timeout: 15000 });
+  await post(request, '/api/dashboards/' + source.pid + '/unpublish', {});
+  await screen.getByTestId('screen-refresh').click();
+  await expect(screen.getByRole('alert')).toContainText(/组件已下架|retired/, { timeout: 15000 });
+});
+
+test('R8 editors resolve conflicting titles and serialize simultaneous updates from two accounts', async ({
+  browser,
+  page,
+  request,
+}, info) => {
+  const dash = await post(request, '/api/dashboards', {
+    title: '经营简报 ' + id(),
+    scope: 'global',
+    layoutConfig: { columns: 12, rowHeight: 60 },
+    widgets: [],
+  });
+  await post(request, '/api/dashboards/' + dash.pid + '/publish', {});
+  const peer = await actor(page, browser, ['dashboard.read', 'dashboard.update']);
+  const api = '/api/dashboards/' + dash.pid;
+  const layoutConfig = {
+    ...dash.layoutConfig,
+    screen: {
+      version: 1,
+      theme: 'marine',
+      filter: '',
+      choices: '',
+      rotate: 0,
+      refresh: 0,
+      ratio: 'wide',
+      slides: [
+        {
+          title: 'Overview',
+          items: [
+            {
+              source: 'heading',
+              ref: '',
+              title: '经营情况',
+              x: 0,
+              y: 0,
+              w: 900,
+              h: 80,
+              locked: false,
+              field: '',
+            },
+          ],
+        },
+      ],
+    },
+  };
+  try {
+    const editors = [page, peer.page];
+    const compete = async (layout: typeof layoutConfig) => {
+      const results = await Promise.all(
+        editors.map(async (actor, i) => {
+          const response = await actor.request.put(api, {
+            data: {
+              layoutConfig: {
+                ...layout,
+                screen: { ...layout.screen, refresh: layout.screen.refresh + (i ? 30 : 15) },
+              },
+            },
+          });
+          return response.json();
+        }),
+      );
+      const winners = results.filter((r) => ['0', '200'].includes(String(r.code)));
+      expect(winners).toHaveLength(1);
+      expect(
+        results.some((r) => JSON.stringify(r).includes('SCREEN_REVISION_CONFLICT')),
+      ).toBeTruthy();
+      return winners[0].data.layoutConfig;
+    };
+    const next = await compete(layoutConfig);
+    await compete(next);
+    for (const p of editors) {
+      await p.goto('/dashboards/view/' + dash.code);
+      await p.getByTestId('screen-open').click({ timeout: 20000 });
+      await p.getByTestId('screen-edit').click({ timeout: 15000 });
+    }
+    await page.getByTestId('slide-title').fill('管理层简报');
+    await peer.page.getByTestId('slide-title').fill('运营简报');
+    await page.getByTestId('screen-save').click();
+    await expect(page.getByTestId('screen-edit')).toBeVisible();
+    const conflicts = peer.page.getByTestId('coedit');
+    await expect(conflicts).toContainText(/1 处冲突|1 conflicts/, { timeout: 16000 });
+    await conflicts.screenshot({ path: info.outputPath('conflict.png') });
+    await conflicts.getByRole('button', { name: /冲突处保留我的|Keep my/ }).click();
+    await peer.page.getByTestId('screen-save').click();
+    await expect(peer.page.getByTestId('screen-edit')).toBeVisible();
+    const stored = await (await request.get(api)).json();
+    expect(stored.data.layoutConfig.screen.slides[0].title).toBe('运营简报');
+  } finally {
+    await peer.context.close();
+    await request.delete(api);
+  }
+});

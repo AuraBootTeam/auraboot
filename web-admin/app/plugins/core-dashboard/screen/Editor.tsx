@@ -1,3 +1,4 @@
+import { Tools } from './Tools';
 import { useEffect, useState } from 'react';
 import {
   inputClass as input,
@@ -28,7 +29,7 @@ export function Editor({ board, deck, slide, index, change }: Props) {
     H = height(deck.ratio);
   const selected = Math.min(chosen, items.length - 1),
     active = items[selected];
-  const widget = board.widgets.find((w) => w.id === active?.ref);
+  const widget = active?.shared ? undefined : board.widgets.find((w) => w.id === active?.ref);
   const exploration = widget?.config.visualization?.exploration as
     | { ds?: { fields?: { id: string; label: string }[] } }
     | undefined;
@@ -203,6 +204,15 @@ export function Editor({ board, deck, slide, index, change }: Props) {
           .reverse()}
       </aside>
       <main className="min-w-0 space-y-3">
+        <Tools
+          board={board}
+          deck={deck}
+          slide={slide}
+          index={selected}
+          change={change}
+          edit={edit}
+          add={add}
+        />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span>1200 × {H}</span>
           <label>
@@ -266,6 +276,9 @@ export function Editor({ board, deck, slide, index, change }: Props) {
             onChange={(e) => patch({ theme: e.target.value as Deck['theme'] })}
           >
             <option value="ink">{t('深色', 'Dark')}</option>
+            <option value="marine">{t('深海', 'Ocean')}</option>
+            <option value="forest">{t('松绿', 'Forest')}</option>
+            <option value="sunset">{t('霞光', 'Sunset')}</option>
             <option value="light">{t('浅色', 'Light')}</option>
           </select>
         </div>

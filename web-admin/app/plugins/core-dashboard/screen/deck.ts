@@ -7,10 +7,39 @@ import type {
 
 const text = z.string().max(160);
 const pixels = z.number().int().min(0).max(1200);
+const key = z.string().regex(/^d[a-z0-9]{1,32}$/);
+const dimension = z.object({ id: key, label: text, choices: z.string().max(1024) });
+const rule = z.object({
+  source: text,
+  condition: z.enum(['eq', 'ne', 'filled', 'empty']),
+  test: text,
+  action: z.enum(['clear', 'set', 'hide', 'show', 'enable', 'disable', 'refresh']),
+  target: text,
+  value: text,
+});
+const asset = z.object({
+  id: text,
+  name: text,
+  version: z.number().int().positive(),
+  retired: z.boolean(),
+  widget: z.custom<Widget>(
+    (v) =>
+      !!v &&
+      typeof v === 'object' &&
+      'id' in v &&
+      typeof v.id === 'string' &&
+      'config' in v &&
+      !!v.config &&
+      typeof v.config === 'object',
+  ),
+});
 const tile = z.object({
   source: z.enum(['widget', 'report', 'heading']),
   view: z.enum(['table', 'bar', 'line']).optional(),
   ref: text,
+  fields: z.record(key, text).optional(),
+  mobile: z.object({ order: pixels, height: pixels.min(72), hidden: z.boolean() }).optional(),
+  shared: z.object({ pid: text, version: z.number().int().positive() }).optional(),
   title: text,
   field: text,
   x: pixels,
@@ -20,10 +49,31 @@ const tile = z.object({
   locked: z.boolean(),
 });
 const duration = z.union([z.literal(0), z.number().int().min(5).max(86400)]);
+const theme = z.enum(['ink', 'light', 'marine', 'forest', 'sunset']);
 const schema = z.object({
+  templates: z
+    .array(
+      z.object({
+        name: text,
+        theme,
+        ratio: z.enum(['wide', 'standard']),
+        slots: z
+          .array(tile.pick({ x: true, y: true, w: true, h: true, mobile: true }))
+          .min(1)
+          .max(60),
+      }),
+    )
+    .max(12)
+    .optional(),
   version: z.literal(1),
   ratio: z.enum(['wide', 'standard']),
-  theme: z.enum(['ink', 'light']),
+  theme,
+  revision: text.optional(),
+  dimensions: z.array(dimension).max(8).optional(),
+  rules: z.array(rule).max(32).optional(),
+  assets: z.array(asset).max(48).optional(),
+  live: z.string().max(1024).optional(),
+  motion: z.enum(['fade', 'rise', 'off']).optional(),
   refresh: duration,
   rotate: duration,
   filter: text,
@@ -86,6 +136,12 @@ export function readDeck(raw: unknown): Deck | undefined {
   const result = schema.safeParse(raw);
   if (!result.success) return;
   const deck = result.data;
+  const ids = new Set((deck.dimensions ?? []).map((d) => d.id));
+  if (ids.size !== (deck.dimensions?.length ?? 0) || deck.dimensions?.some((d) => !d.label.trim()))
+    return;
+  if (deck.filter.trim()) ids.add('selection');
+  if (deck.rules?.some((r) => !ids.has(r.source) || (r.action !== 'refresh' && !ids.has(r.target))))
+    return;
   for (const slide of deck.slides)
     slide.items = slide.items.map((item) => fit(item, height(deck.ratio)));
   return deck;
@@ -142,18 +198,61 @@ export function binding(deck: Deck) {
           : { ...common, kind: 'text' },
       ]
     : [];
+  for (const d of deck.dimensions ?? []) {
+    const options = [
+      ...new Set(
+        d.choices
+          .split(/[,，]/)
+          .map((x) => x.trim())
+          .filter(Boolean),
+      ),
+    ];
+    params.push(
+      options.length
+        ? {
+            ...common,
+            id: d.id,
+            label: d.label,
+            kind: 'select',
+            options: options.map((value) => ({ value, label: value })),
+          }
+        : { ...common, id: d.id, label: d.label, kind: 'text' },
+    );
+  }
   const panel: ParameterPanel = {
-    columns: 1,
-    controls: [{ parameter: 'selection', widget: choices.length ? 'chips' : 'auto', span: 1 }],
-    rules: [
-      {
-        event: 'pick',
-        source: 'screen',
-        conditions: [],
-        actions: [{ kind: 'set', parameter: 'selection', value: { fromKind: 'event' } }],
-      },
-    ],
+    columns: Math.min(3, Math.max(1, params.length)),
+    controls: params.map((p) => ({
+      parameter: p.id,
+      widget: p.kind === 'select' ? 'chips' : 'auto',
+      span: 1,
+    })),
+    rules: params.map((p) => ({
+      event: 'pick',
+      source: p.id === 'selection' ? 'screen' : p.id,
+      conditions: [],
+      actions: [{ kind: 'set', parameter: p.id, value: { fromKind: 'event' } }],
+    })),
   };
+  for (const r of deck.rules ?? []) {
+    panel.rules.push({
+      event: 'change',
+      source: r.source,
+      conditions: [
+        {
+          left: { fromKind: 'parameter', parameter: r.source },
+          op: r.condition,
+          right: { fromKind: 'literal', text: r.test },
+        },
+      ],
+      actions: [
+        {
+          kind: r.action,
+          parameter: r.action === 'refresh' ? undefined : r.target,
+          value: r.action === 'set' ? { fromKind: 'literal', text: r.value } : undefined,
+        },
+      ],
+    });
+  }
   return { params, panel: params.length ? panel : undefined };
 }
 

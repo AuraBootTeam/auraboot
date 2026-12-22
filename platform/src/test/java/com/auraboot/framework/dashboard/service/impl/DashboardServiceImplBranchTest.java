@@ -145,7 +145,7 @@ class DashboardServiceImplBranchTest {
         Dashboard d = fixture("t1", "team", null);
         d.setTeamId("team-x");
         d.setCreatedBy("u-1"); // creator → write allowed
-        when(dashboardMapper.findByPid("t1")).thenReturn(d);
+        when(dashboardMapper.lockForUpdate("t1")).thenReturn(d);
         when(currentUserTeamResolver.resolveCurrentUserTeamIds()).thenReturn(List.of("other"));
 
         // validateCurrentUserInTeam should reject because user is not in team-x
@@ -158,7 +158,7 @@ class DashboardServiceImplBranchTest {
         Dashboard d = fixture("t1", "team", null);
         d.setTeamId("team-x");
         d.setCreatedBy("u-other");
-        when(dashboardMapper.findByPid("t1")).thenReturn(d);
+        when(dashboardMapper.lockForUpdate("t1")).thenReturn(d);
         when(userPermissionService.hasPermission(eq(1L), any(String.class))).thenReturn(false);
         assertThrows(ValidationException.class, () -> service.update("t1", new DashboardUpdateRequest()));
     }
@@ -169,7 +169,7 @@ class DashboardServiceImplBranchTest {
         Dashboard d = fixture("t1", "team", null);
         d.setTeamId("team-x");
         d.setCreatedBy("u-other");
-        when(dashboardMapper.findByPid("t1")).thenReturn(d);
+        when(dashboardMapper.lockForUpdate("t1")).thenReturn(d);
         when(userPermissionService.hasPermission(eq(1L), any(String.class))).thenReturn(true);
         when(currentUserTeamResolver.resolveCurrentUserTeamIds()).thenReturn(List.of("team-x"));
         d.setTeamId("team-x");
@@ -183,7 +183,7 @@ class DashboardServiceImplBranchTest {
     @DisplayName("update applies layoutConfig, widgets, scope, teamId, extension when provided")
     void updateAllFieldsApplied() throws Exception {
         Dashboard d = fixture("p1", "personal", "u-1");
-        when(dashboardMapper.findByPid("p1")).thenReturn(d);
+        when(dashboardMapper.lockForUpdate("p1")).thenReturn(d);
 
         DashboardUpdateRequest req = new DashboardUpdateRequest();
         req.setLayoutConfig(objectMapper.readTree("{\"columns\":24}"));
@@ -204,7 +204,7 @@ class DashboardServiceImplBranchTest {
     void updateGlobalIsDefaultSkipsPersonalClear() {
         Dashboard d = fixture("g1", "global", null);
         d.setCreatedBy("u-1"); // creator allowed
-        when(dashboardMapper.findByPid("g1")).thenReturn(d);
+        when(dashboardMapper.lockForUpdate("g1")).thenReturn(d);
 
         DashboardUpdateRequest req = new DashboardUpdateRequest();
         req.setIsDefault(true);

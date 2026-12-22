@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { usePush } from './Live';
+import { reconcile } from './studio';
+import { dashboardService } from '../services/dashboardService';
 import { createPortal } from 'react-dom';
 import { useLabel } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
 import {
@@ -15,7 +18,7 @@ type Props = {
   board: Dashboard;
   exit: () => void;
   applyToDraft?: boolean;
-  save?: (deck: Deck) => Promise<void>;
+  save?: (deck: Deck) => Promise<Deck | void>;
   link?: DashboardViewerProps['reportLink'];
 };
 import { control, primary } from './controls';
@@ -66,6 +69,53 @@ export default function ScreenStudio({ board, exit, applyToDraft, save, link }: 
   const multiple = link?.multiple ?? ctx.state.region?.keys;
   const active = !designing && !hidden && !busy;
   const tick = () => refresh((n) => n + 1);
+  const push = usePush(deck.live, active, tick);
+  const [remote, receive] = useState<Deck>();
+  const [offline, disconnect] = useState(false);
+  useEffect(() => {
+    if (!editing || applyToDraft || busy || !board.pid) return;
+    const pid = board.pid;
+    let stopped = false,
+      checking = false;
+    async function check() {
+      if (checking || document.hidden) return;
+      checking = true;
+      try {
+        const latest = await dashboardService.findByPid(pid);
+        if (stopped) return;
+        const other = readDeck(latest.layoutConfig?.screen);
+        receive(other?.revision !== saved.revision ? other : undefined);
+        disconnect(false);
+      } catch {
+        if (!stopped) disconnect(true);
+      } finally {
+        checking = false;
+      }
+    }
+    void check();
+    const timer = setInterval(check, 5000);
+    window.addEventListener('focus', check);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', check);
+    };
+  }, [editing, applyToDraft, busy, board.pid, saved.revision]);
+  const difference = remote && reconcile(saved, deck, remote);
+  function integrate(side?: 'mine' | 'theirs') {
+    if (!remote) return;
+    const merged = reconcile(saved, deck, remote, side).deck;
+    if (!merged) {
+      warn(t('合并后的配置无效', 'Invalid merged layout'));
+      return;
+    }
+    record([remote, merged]);
+    remember(remote);
+    seek(1);
+    index(Math.min(slide, merged.slides.length - 1));
+    receive(undefined);
+    warn('');
+  }
   const go = (delta: number) => index((n) => advance(n, count, delta));
   useClock(deck.refresh, active, tick);
   useClock(deck.rotate, active && !paused && count > 1, () => go(1));
@@ -127,9 +177,10 @@ export default function ScreenStudio({ board, exit, applyToDraft, save, link }: 
     wait(true);
     warn('');
     try {
-      await save(valid);
-      remember(valid);
-      record([valid]);
+      const committed = (await save(valid)) || valid;
+      remember(committed);
+      receive(undefined);
+      record([committed]);
       seek(0);
       edit(false);
       show(false);
@@ -140,8 +191,8 @@ export default function ScreenStudio({ board, exit, applyToDraft, save, link }: 
       );
     } catch (e) {
       warn(
-        e instanceof Error && e.message === 'CHANGED'
-          ? t('看板布局已变更，请重新打开', 'Layout changed. Reopen the dashboard.')
+        e instanceof Error && /CHANGED|SCREEN_REVISION_CONFLICT/.test(e.message)
+          ? t('布局已变更，请合并最新版本', 'Layout changed. Merge the latest version.')
           : t('保存失败，请检查权限后重试', 'Save failed. Check permissions and retry.'),
       );
     } finally {
@@ -168,6 +219,9 @@ export default function ScreenStudio({ board, exit, applyToDraft, save, link }: 
           },
         }
       : undefined);
+  const dimensions = Object.fromEntries(
+    (deck.dimensions ?? []).map((d) => [d.id, String(ctx.state.values[d.id] ?? '')]),
+  );
   return createPortal(
     <dialog
       ref={root}
@@ -300,6 +354,47 @@ export default function ScreenStudio({ board, exit, applyToDraft, save, link }: 
             {t('退出大屏', 'Exit presentation')}
           </button>
         </header>
+        {designing && !applyToDraft && (
+          <div
+            className="flex flex-wrap items-center gap-2 bg-blue-50 px-3 py-1 text-sm"
+            data-testid="coedit"
+          >
+            {remote && difference ? (
+              <>
+                {t('协作者已保存新版本', 'Another editor saved a new revision')} ·{' '}
+                {difference.conflicts.length} {t('处冲突', 'conflicts')}
+                {!difference.conflicts.length ? (
+                  <button className={control} data-testid="merge" onClick={() => integrate()}>
+                    {t('合并修改', 'Merge changes')}
+                  </button>
+                ) : (
+                  <>
+                    <button className={control} onClick={() => integrate('mine')}>
+                      {t('冲突处保留我的', 'Keep my conflicting edits')}
+                    </button>
+                    <button className={control} onClick={() => integrate('theirs')}>
+                      {t('冲突处采用远端', 'Use remote conflicting edits')}
+                    </button>
+                  </>
+                )}
+              </>
+            ) : offline ? (
+              t('无法核对远端版本', 'Cannot check remote revision')
+            ) : (
+              t('协同编辑 · 自动检查已保存的更改', 'Collaboration · checking committed edits')
+            )}
+          </div>
+        )}
+        {deck.live && !designing && (
+          <p className="px-3 text-xs" data-testid="live-events">
+            {push.state === 'ready'
+              ? t('推送订阅', 'Live subscription')
+              : push.state === 'error'
+                ? t('订阅失败', 'Subscription failed')
+                : t('等待推送连接', 'Waiting for push')}{' '}
+            · {push.events}
+          </p>
+        )}
         {error && (
           <p role="alert" className="bg-red-50 p-2 text-red-800">
             {error}
@@ -320,7 +415,7 @@ export default function ScreenStudio({ board, exit, applyToDraft, save, link }: 
               'min-h-0 flex-1 overflow-auto p-2 ' +
               (deck.theme === 'ink' ? 'bg-slate-900' : 'bg-slate-100')
             }
-            data-generation={generation}
+            data-generation={generation + ctx.state.refresh}
           >
             {link ? (
               <div className="mb-2 flex items-center gap-3 rounded bg-white p-2">
@@ -357,8 +452,8 @@ export default function ScreenStudio({ board, exit, applyToDraft, save, link }: 
                 board={board}
                 deck={deck}
                 slide={slide}
-                generation={generation}
-                screen={screen}
+                generation={generation + ctx.state.refresh}
+                screen={screen && { ...screen, dimensions }}
                 reportLink={link}
               />
             </div>
