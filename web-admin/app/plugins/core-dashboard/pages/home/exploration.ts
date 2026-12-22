@@ -213,7 +213,11 @@ export function drill(p: Plan, g: Group): Plan {
     view: 'table',
   };
 }
-export function ranked(p: Plan, groups: Group[]) {
+export type DisplayPlan = Pick<Plan, 'top' | 'sort' | 'rank' | 'view' | 'rows' | 'columns'> & {
+  ds: { fields: { id: string; label: string }[] };
+  measures: { id: string; label: string; format: { kind: string; scale?: number } }[];
+};
+export function ranked(p: DisplayPlan, groups: Group[]) {
   const id = p.rank ?? p.measures[0].id;
   if (!p.top && p.sort === 'source') return groups;
   return [...groups]

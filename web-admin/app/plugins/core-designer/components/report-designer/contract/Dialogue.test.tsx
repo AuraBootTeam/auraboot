@@ -152,3 +152,40 @@ it('rejects producer diagnostics and unrecognized model output', async () => {
   expect(request).toHaveBeenCalledTimes(2);
   expect(screen.queryByTestId('dialog-diff')).toBeNull();
 });
+
+it('keeps the draft and question on provider timeout and retries without applying', async () => {
+  const apply = vi.fn();
+  const before = structuredClone(doc);
+  render(<Dialogue doc={doc} code="RetryReport" apply={apply} disabled={false} />);
+  fireEvent.click(document.querySelector('summary')!);
+  fireEvent.click(screen.getByRole('checkbox'));
+  const box = screen.getByRole('textbox');
+  fireEvent.change(box, { target: { value: 'Rename to Revenue' } });
+  request.mockImplementationOnce(
+    (_url, { signal }) =>
+      new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(Error('TIMEOUT')));
+      }),
+  );
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByRole('button', { name: /Propose changes/ }));
+    await act(() => vi.advanceTimersByTimeAsync(30001));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(screen.getByRole('alert')).toBeVisible();
+  expect(box).toHaveValue('Rename to Revenue');
+  expect(screen.queryByTestId('dialog-diff')).toBeNull();
+  request.mockResolvedValueOnce({ success: true, content: 'publish without confirmation' });
+  fireEvent.click(screen.getByRole('button', { name: /Propose changes/ }));
+  await waitFor(() => expect(screen.getByRole('alert')).toBeVisible());
+  expect(box).toHaveValue('Rename to Revenue');
+  request
+    .mockResolvedValueOnce({ success: true, content: 'title Revenue' })
+    .mockResolvedValueOnce({ steps: 1 });
+  fireEvent.click(screen.getByRole('button', { name: /Propose changes/ }));
+  expect(await screen.findByTestId('dialog-diff')).toHaveTextContent('Revenue');
+  expect(doc).toEqual(before);
+  expect(apply).not.toHaveBeenCalled();
+});

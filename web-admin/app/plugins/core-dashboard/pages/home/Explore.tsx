@@ -188,7 +188,7 @@ function Workspace({ initial, close, save, exists }: Props) {
     set(v);
     return action(async () => show(await run(plan(v))));
   }
-  async function generate(kind: 'board' | 'grid' | 'block') {
+  async function generate(kind: 'board' | 'grid' | 'block' | 'reader') {
     const v = plan(p),
       title = v.title;
     if (kind === 'board') {
@@ -213,7 +213,23 @@ function Workspace({ initial, close, save, exists }: Props) {
       if (!board.code) throw Error('MISSING_CODE');
       to('/dashboards/view/' + encodeURIComponent(board.code));
     } else {
-      const dsl = kind === 'grid' ? grid(v) : block(v),
+      const dsl =
+          kind === 'grid'
+            ? grid(v)
+            : kind === 'reader'
+              ? {
+                  ...block(v),
+                  readerView: {
+                    view: v.view,
+                    sort: v.sort,
+                    top: v.top,
+                    rank: Math.max(
+                      0,
+                      v.measures.findIndex((m) => m.id === v.rank),
+                    ),
+                  },
+                }
+              : block(v),
         code = 'explore_' + crypto.randomUUID().replaceAll('-', '');
       await request('/api/report-definitions/paper', {
         method: 'POST',
@@ -381,6 +397,13 @@ function Workspace({ initial, close, save, exists }: Props) {
                 {l('生成个人看板', 'Create dashboard')}
               </button>
             )}
+            <button
+              className={btn}
+              data-testid="prepare-reader"
+              onClick={() => action(() => generate('reader'))}
+            >
+              {l('发布只读分析…', 'Publish read-only analysis…')}
+            </button>
             <button className={btn} onClick={() => action(() => generate('block'))}>
               {l('生成区块报表', 'Create Block')}
             </button>

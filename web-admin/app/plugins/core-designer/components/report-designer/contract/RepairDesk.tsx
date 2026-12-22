@@ -42,6 +42,7 @@ function Plan({ title, plan, errors }: { title: string; plan: Result; errors: nu
 
 function Advice({ data, items }: { data: Review; items: Finding[] }) {
   const t = useLabel();
+  const [concern, describe] = useState('');
   const [reply, set] = useState<Check | 'busy' | 'unavailable'>();
   const ctl = useRef<AbortController | null>(null);
   useEffect(() => () => ctl.current?.abort(), []);
@@ -74,7 +75,7 @@ function Advice({ data, items }: { data: Review; items: Finding[] }) {
     ctl.current = controller;
     set('busy');
     try {
-      const choice = await suggestCheck(data, items, controller.signal);
+      const choice = await suggestCheck(data, items, controller.signal, concern);
       if (!controller.signal.aborted) set(choice ?? 'unavailable');
     } catch {
       if (!controller.signal.aborted) set('unavailable');
@@ -82,6 +83,19 @@ function Advice({ data, items }: { data: Review; items: Finding[] }) {
   }
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
+      <label>
+        {t('复核重点（选填）', 'Review focus (optional)')}
+        <input
+          className="ml-2 rounded border px-2 py-1"
+          value={concern}
+          maxLength={240}
+          disabled={reply === 'busy'}
+          onChange={(e) => {
+            describe(e.target.value);
+            set(undefined);
+          }}
+        />
+      </label>
       <button
         type="button"
         data-testid="repair-agent"
@@ -93,7 +107,10 @@ function Advice({ data, items }: { data: Review; items: Finding[] }) {
       </button>
       <span>
         {!reply
-          ? t('仅发送问题类别和统计摘要。', 'Sends categories and counts only.')
+          ? t(
+              '发送复核重点、问题类别与统计摘要，请勿填写敏感信息。',
+              'Sends your focus, categories and counts. Omit sensitive details.',
+            )
           : reply === 'busy'
             ? t('正在分析…', 'Analyzing…')
             : reply === 'unavailable'

@@ -708,7 +708,9 @@ PYLOG
 </configuration>
 XML
   log "5/9 start backend (java -jar) on $server_port"
-  node "$SCRIPT_DIR/lib/golden-file-storage.mjs" prepare "$name" "$REPO_ROOT" "$DEV" >/dev/null \
+  local storage_action=prepare
+  if [ "$require_new_db" = 1 ]; then storage_action=prepare-new; fi
+  node "$SCRIPT_DIR/lib/golden-file-storage.mjs" "$storage_action" "$name" "$REPO_ROOT" "$DEV" >/dev/null \
     || die "cannot retain runtime file storage"
   mkdir -p "$sd/pf4j-plugins"
   # MANAGEMENT_HEALTH_RELIABLEINTEGRATION_ENABLED: the reliable-integration outbox

@@ -11385,17 +11385,12 @@ test('R5 shared dataset pins the revision and refuses a reader deep link', async
   }
 });
 
-test('R8 compose a live exploration, reuse, present, rotate, refresh, reflow and run a published report', async ({
-  page,
-  request,
-}, info) => {
-  test.setTimeout(150000);
-  const code = await exploreOrders(request);
+async function regionView(page: Page, code: string, title: string) {
   await page.setViewportSize({ width: 1500, height: 1300 });
   await page.goto('/home?workspace=analysis');
   await page.getByRole('link', { name: /自助分析|^Explore$/ }).click({ timeout: 45000 });
   await command(page, /选择业务模型|Choose business model/).click();
-  await page.getByLabel(/报表标题|Report title/).fill('区域销售看板');
+  await page.getByLabel(/报表标题|Report title/).fill(title);
   await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
   for (const name of ['title', 'remark', 'amount', 'status']) {
     const field = page.locator('input[type=checkbox][value="e2et_order_' + name + '"]');
@@ -11414,6 +11409,14 @@ test('R8 compose a live exploration, reuse, present, rotate, refresh, reflow and
     await page.getByTestId('field-e2et_order_' + f).dragTo(page.getByTestId('axis-' + a));
   }
   await command(page, /运行分析|Run analysis/).click();
+}
+test('R8 compose a live exploration, reuse, present, rotate, refresh, reflow and run a published report', async ({
+  page,
+  request,
+}, info) => {
+  test.setTimeout(150000);
+  const code = await exploreOrders(request);
+  await regionView(page, code, '区域销售看板');
   await expect(page.getByTestId('explore-result')).toContainText('90');
   const report = block(
     { kind: 'model', modelCode: 'e2et_order' },
@@ -12158,4 +12161,270 @@ test('R11 reconciles distinct directed endpoints in one category and excludes ou
   await expect(area.locator('details')).toContainText('10, 10 → 20, 20');
   await area.evaluate((node) => node.scrollIntoView({ block: 'center' }));
   await area.screenshot({ path: info.outputPath('flows.png') });
+});
+
+async function readerBoard(request: APIRequestContext, pid: string) {
+  const title = id();
+  const board = await post(request, '/api/dashboards', {
+    title,
+    scope: 'global',
+    widgets: [],
+    layoutConfig: {
+      columns: 12,
+      rowHeight: 60,
+      screen: {
+        version: 1,
+        ratio: 'wide',
+        theme: 'ink',
+        rotate: 0,
+        refresh: 0,
+        filter: '',
+        choices: '',
+        slides: [
+          {
+            title,
+            items: [
+              {
+                source: 'report',
+                ref: pid,
+                publication: 1,
+                title,
+                field: '',
+                x: 40,
+                y: 40,
+                w: 900,
+                h: 510,
+                locked: false,
+              },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  await post(request, '/api/dashboards/' + board.pid + '/publish', {});
+  return '/dashboards/view/' + board.code;
+}
+
+test('A04 two self-scoped readers consume one published pivot without its private source', async ({
+  page,
+  browser,
+  request,
+}, info) => {
+  test.setTimeout(180000);
+  const code = id();
+  const setup = async (region: string, amount: number) => {
+    const user = await actor(
+      page,
+      browser,
+      [
+        'model.e2et_order.create',
+        'model.e2et_order.read',
+        'e2et.order.read',
+        'e2et.order.manage',
+        'dashboard.read',
+      ],
+      'self',
+      false,
+    );
+    await post(user.page.request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+    expect(user.permissions).not.toContain('report.definition.manage');
+    return user;
+  };
+  const first = await setup('North', 183),
+    second = await setup('South', 272);
+  try {
+    await regionView(page, code, code);
+    await expect(page.getByTestId('explore-result')).toContainText('455');
+    await page.getByTestId('prepare-reader').click();
+    await page.getByRole('link', { name: /打开生成结果|Open result/ }).click();
+    await page.waitForURL('**/report-designer/*');
+    const pid = page.url().split('/').pop()!;
+    const panel = page.getByTestId('publication');
+    await panel.locator(':scope > summary').click({ timeout: 30000 });
+    await panel.getByRole('textbox').fill('*');
+    await panel.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
+    await expect(panel).toContainText('#1', { timeout: 10000 });
+    const definition = '/api/report-definitions/' + pid;
+    const source = await jobStatus(request, definition);
+    const title = 'Draft ' + id();
+    const draft = { revision: source.version, title, dsl: { ...source.dsl, title } };
+    expect((await request.put(definition, { data: draft })).ok()).toBeTruthy();
+    const board = await readerBoard(request, pid);
+    const consume = async (member: Page, own: string, amount: number, hidden: string) => {
+      await member.goto('/home?workspace=analysis');
+      await member.getByTestId('center-views').click({ timeout: 30000 });
+      await member.getByRole('searchbox').fill(code);
+      const projection = member.waitForResponse((r) => r.url().endsWith('/exploration'), {
+        timeout: 25000,
+      });
+      await member
+        .getByTestId('asset-report-' + pid)
+        .getByRole('link')
+        .click();
+      const response = await projection;
+      expect(response.ok()).toBeTruthy();
+      const data = (await response.json()).data;
+      expect(data.groups).toEqual([{ key: [own], values: { m0: amount } }]);
+      expect(data.totals).toEqual({ m0: amount });
+      expect(JSON.stringify(data)).not.toMatch(
+        new RegExp(hidden + '|e2et_order_title|' + code + '|modelCode|filters'),
+      );
+      const view = member.getByTestId('published-analysis');
+      await expect(view).toContainText(own);
+      await expect(view).not.toContainText(hidden);
+      await view.getByRole('button', { name: /柱状图|^Bar$/ }).click();
+      await expect(view.locator('[data-mark]').first()).toHaveAttribute(
+        'aria-label',
+        new RegExp(own + '.*' + amount),
+      );
+      await expect(member.getByTestId('publication')).toHaveCount(0);
+      await expect(member.getByTestId('prepare-reader')).toHaveCount(0);
+      await expect(member.getByRole('heading', { name: new RegExp(code + '.*v1') })).toBeVisible();
+      expect((await member.request.get(definition)).status()).toBe(403);
+      expect(
+        (await member.request.put(definition, { data: { ...draft, revision: 2 } })).status(),
+      ).toBe(403);
+      expect(
+        (
+          await member.request.post('/api/report-definitions', {
+            data: { code: id(), title, dsl: source.dsl },
+          })
+        ).status(),
+      ).toBe(403);
+      expect(
+        (
+          await member.request.post('/api/report-definitions/trial', {
+            data: { code: id(), dsl: source.dsl, parameters: {} },
+          })
+        ).status(),
+      ).toBe(403);
+      return new URL(response.url()).pathname;
+    };
+    const path = await consume(first.page, 'North', 183, 'South');
+    await first.page.screenshot({ path: info.outputPath('reader.png') });
+    await consume(second.page, 'South', 272, 'North');
+    expect((await second.page.request.get(path)).status()).toBe(404);
+    await second.page.goto(board);
+    await second.page.getByTestId('screen-open').click();
+    const view = second.page.getByTestId('published-analysis');
+    await expect(view).toContainText('272', { timeout: 20000 });
+    await expect(view).not.toContainText('North');
+    await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 1 });
+    await Promise.all(
+      [first.page, second.page].map((p) =>
+        expect(p.getByTestId('reader-shield')).toBeVisible({ timeout: 9500 }),
+      ),
+    );
+    expect((await first.page.request.get(path)).ok()).toBeFalsy();
+    await first.page.reload();
+    await expect(
+      first.page.getByRole('alert').filter({ hasText: /报表不可用|Check publication/ }),
+    ).toBeVisible();
+  } finally {
+    await first.context.close();
+    await second.context.close();
+  }
+});
+
+test('A05 open CellGrid snapshot and dashboard lose access within ten seconds and stay closed on reconnect', async ({
+  page,
+  browser,
+  request,
+}, info) => {
+  test.setTimeout(150000);
+  const { doc } = await seed(request, request, true);
+  const { pid } = await save(request, id(), doc);
+  const grants = [
+    'model.e2et_order.read',
+    'e2et.order.read',
+    'report.export.execute',
+    'dashboard.read',
+  ];
+  const reader = await actor(page, browser, grants, 'all', false);
+  const peer = await actor(page, browser, grants, 'all', false);
+  try {
+    const tab = reader.page,
+      client = tab.request;
+    const folder = id();
+    await post(request, adminApi, { action: 'MOVE', folder, pid, revision: 0 });
+    const policy = {
+      action: 'POLICY',
+      folder,
+      revision: 0,
+      kind: 'role',
+      subject: reader.roleCode,
+      print: true,
+      share: false,
+      export: true,
+      entry: false,
+      schedule: false,
+    };
+    await post(request, adminApi, policy);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+    const board = await readerBoard(request, pid);
+    const link = '/reports/view/' + pid;
+    await tab.goto(link);
+    const run = await sealBlock(tab);
+    const base = '/api/report-runs/' + run.runId;
+    const file = await client.post(base + '/exports?format=pdf', {
+      headers: { 'Idempotency-Key': id() },
+    });
+    const job = (await file.json()).data.jobId;
+    await expect
+      .poll(async () => (await jobStatus(client, '/api/report-jobs/' + job)).state, {
+        timeout: 20000,
+      })
+      .toBe('SUCCEEDED');
+    const url = '/api/report-artifacts/' + job + '/content';
+    expect((await client.get(url)).ok()).toBeTruthy();
+    const screen = await reader.context.newPage();
+    await screen.goto(board);
+    await screen.getByTestId('screen-open').click({ timeout: 30000 });
+    await expect(screen.getByTestId('screen-report')).toBeVisible({ timeout: 20000 });
+    await screen.screenshot({ path: info.outputPath('before.png') });
+    const begin = Date.now();
+    await post(request, adminApi, { ...policy, revision: 1, subject: peer.roleCode });
+    await Promise.all(
+      [tab, screen].map((p) =>
+        expect(p.getByTestId('reader-shield')).toBeVisible({ timeout: 9500 }),
+      ),
+    );
+    const elapsed = Date.now() - begin;
+    expect(elapsed).toBeLessThan(10000);
+    info.annotations.push({ type: 'revoke-ms', description: String(elapsed) });
+    await expect(tab.getByTestId('report-runtime')).toHaveCount(0);
+    await expect(screen.getByTestId('big-screen-mode')).toHaveCount(0);
+    await screen.screenshot({ path: info.outputPath('shield.png') });
+    for (const path of [url, base + '/access', base + '/pages/1', base + '/print'])
+      expect((await client.get(path)).ok()).toBeFalsy();
+    await peer.page.goto(link);
+    await sealBlock(peer.page);
+    await peer.context.setOffline(true);
+    await expect(peer.page.getByTestId('reader-shield')).toBeVisible();
+    await expect(peer.page.getByTestId('sealed-preview')).toHaveCount(0);
+    await post(request, adminApi, { ...policy, revision: 2 });
+    await peer.context.setOffline(false);
+    await expect(peer.page.getByTestId('reader-shield')).toContainText(/重新打开|Reopen/);
+    await expect(peer.page.getByTestId('report-runtime')).toHaveCount(0);
+    await peer.page.goto(link);
+    await expect(
+      peer.page.getByRole('alert').filter({ hasText: /报表不可用|Check publication/ }),
+    ).toBeVisible();
+  } finally {
+    await reader.context.close();
+    await peer.context.close();
+  }
 });

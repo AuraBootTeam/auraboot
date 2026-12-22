@@ -23,7 +23,21 @@ import { dashboardService } from '~/plugins/core-dashboard/services/dashboardSer
 import { resolveDashboardRuntimeValue } from '~/plugins/core-dashboard/utils/drillDownNavigation';
 import type { Dashboard } from '~/plugins/core-dashboard/types';
 
+import { ReaderAccess } from '~/plugins/core-designer/components/report-designer/contract/ReaderAccess';
 export default function DashboardViewByCode() {
+  const { code } = useParams<{ code: string }>();
+  return (
+    <ReaderAccess
+      key={code}
+      probe={async (signal) =>
+        !!code && (await dashboardService.findByCode(code, signal))?.code === code
+      }
+    >
+      <DashboardContent />
+    </ReaderAccess>
+  );
+}
+function DashboardContent() {
   const { showSuccessToast } = useToastContext();
   const { locale, t } = useI18n();
   const { hasPermission } = usePermissions();

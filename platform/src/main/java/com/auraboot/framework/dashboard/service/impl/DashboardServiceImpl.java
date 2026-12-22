@@ -298,6 +298,7 @@ public class DashboardServiceImpl implements DashboardService {
                 tenantId, currentUserPid, teamIds, request.getStatus(), request.getTitle(), request.getScope());
 
         return dashboards.stream()
+                .filter(this::reportScreenVisible)
                 .map(this::toDTO)
                 .collect(Collectors.toList());
     }
@@ -310,6 +311,7 @@ public class DashboardServiceImpl implements DashboardService {
         List<Dashboard> dashboards = dashboardMapper.findPersonalDashboards(tenantId, currentUserPid);
 
         return dashboards.stream()
+                .filter(this::reportScreenVisible)
                 .map(this::toDTO)
                 .collect(Collectors.toList());
     }
@@ -321,6 +323,7 @@ public class DashboardServiceImpl implements DashboardService {
         List<Dashboard> dashboards = dashboardMapper.findGlobalDashboards(tenantId);
 
         return dashboards.stream()
+                .filter(this::reportScreenVisible)
                 .map(this::toDTO)
                 .collect(Collectors.toList());
     }
@@ -333,7 +336,7 @@ public class DashboardServiceImpl implements DashboardService {
 
         Dashboard defaultDashboard = dashboardMapper.findDefaultDashboard(tenantId, currentUserPid, teamIds);
 
-        return defaultDashboard != null ? toDTO(defaultDashboard) : null;
+        return defaultDashboard != null && reportScreenVisible(defaultDashboard) ? toDTO(defaultDashboard) : null;
     }
 
     @Override
@@ -445,8 +448,8 @@ public class DashboardServiceImpl implements DashboardService {
         request.setTitle(newTitle);
         request.setDescription(sourceDashboard.getDescription());
         request.setScope("personal"); // Duplicates are always personal
-        request.setLayoutConfig(sourceDashboard.getLayoutConfig());
-        request.setWidgets(sourceDashboard.getWidgets());
+        request.setLayoutConfig(visibleConfig(sourceDashboard.getLayoutConfig()));
+        request.setWidgets(visibleConfig(sourceDashboard.getWidgets()));
         request.setIsDefault(false);
         request.setSortOrder(sourceDashboard.getSortOrder());
         JsonNode sourceExtension = sourceDashboard.getExtension();
@@ -882,7 +885,41 @@ public class DashboardServiceImpl implements DashboardService {
         }
     }
 
+    // Published report tiles contain references only. Embedded exploration plans, including
+    // those nested in screen component versions, are designer inputs and stay private.
+    private JsonNode visibleConfig(JsonNode config) {
+        if (config == null || config.findValue("exploration") == null) return config;
+        Long user = MetaContext.getCurrentUserId();
+        if (user != null && userPermissionService.hasPermission(user, MetaPermission.REPORT_DEFINITION_MANAGE)) {
+            return config;
+        }
+        JsonNode copy = config.deepCopy();
+        stripPlans(copy);
+        return copy;
+    }
+
+    private static void stripPlans(JsonNode node) {
+        if (node instanceof ObjectNode object) object.remove("exploration");
+        node.forEach(DashboardServiceImpl::stripPlans);
+    }
+
+    private boolean reportScreenVisible(Dashboard board) {
+        if (board.isPersonal() || StatusConstants.PUBLISHED.equals(board.getStatus())
+                || board.getLayoutConfig() == null
+                || board.getLayoutConfig().path("screen").findValuesAsText("source").stream().noneMatch("report"::equals)) {
+            return true;
+        }
+        String pid = MetaContext.getCurrentUserPid();
+        if (pid != null && pid.equals(board.getCreatedBy())) return true;
+        Long user = MetaContext.getCurrentUserId();
+        return user != null && (userPermissionService.hasPermission(user, MetaPermission.DASHBOARD_MANAGE)
+                || (board.isTeam() && userPermissionService.hasPermission(user, MetaPermission.DASHBOARD_TEAM_MANAGE)));
+    }
+
     private void validateReadAccess(Dashboard dashboard) {
+        if (!reportScreenVisible(dashboard)) {
+            throw new ValidationException(ResponseCode.NOT_FOUND, "Report screen is not published");
+        }
         String currentUserPid = MetaContext.getCurrentUserPid();
 
         if (dashboard.isGlobal()) {
@@ -1026,8 +1063,8 @@ public class DashboardServiceImpl implements DashboardService {
                 .scope(entity.getScope())
                 .ownerId(entity.getOwnerId())
                 .teamId(entity.getTeamId())
-                .layoutConfig(entity.getLayoutConfig())
-                .widgets(entity.getWidgets())
+                .layoutConfig(visibleConfig(entity.getLayoutConfig()))
+                .widgets(visibleConfig(entity.getWidgets()))
                 .status(entity.getStatus())
                 .isDefault(entity.getIsDefault())
                 .sortOrder(entity.getSortOrder())

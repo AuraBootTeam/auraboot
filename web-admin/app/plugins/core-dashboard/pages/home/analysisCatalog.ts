@@ -14,6 +14,7 @@ export type Asset = {
   favorite?: boolean;
   seen?: string;
   analysis?: boolean;
+  exploration?: boolean;
   status?: string;
 } & ({ kind: 'report' | 'design'; pid: string } | { kind: 'dashboard' | 'dataset'; code: string });
 
@@ -55,7 +56,7 @@ async function reports(signal: AbortSignal): Promise<Asset[]> {
     request<Schema['Personal'][]>(portal, { signal }),
   ]);
   const history = new Map(personal.map((row) => [row.pid, row]));
-  return library.flatMap(({ pid, title, place, revision }) => {
+  return library.flatMap(({ pid, title, place, revision, analysis }) => {
     if (!pid || !title) return [];
     const entry = history.get(pid);
     return [
@@ -64,6 +65,7 @@ async function reports(signal: AbortSignal): Promise<Asset[]> {
         pid,
         title,
         version: revision,
+        exploration: analysis,
         folder: place?.folder,
         favorite: !!entry?.favorite,
         seen: entry?.seen,
@@ -138,12 +140,21 @@ export async function toggleFavorite(row: Asset, signal: AbortSignal) {
     await userPreferenceService.set(dashboardFavorites, [...next]);
   }
 }
-export type Section = 'all' | 'favorite' | 'recent' | 'dataset' | 'explore' | 'tasks' | 'manage';
+export type Section =
+  | 'views'
+  | 'all'
+  | 'favorite'
+  | 'recent'
+  | 'dataset'
+  | 'explore'
+  | 'tasks'
+  | 'manage';
 export function selectAssets(rows: Asset[], section: Section, kind: string, query: string) {
   const text = query.trim().toLowerCase();
   const matches = rows.filter(
     (r) =>
       (section === 'dataset' ? r.kind === 'dataset' : r.kind !== 'dataset') &&
+      (section !== 'views' || r.exploration) &&
       (section !== 'favorite' || r.favorite) &&
       (section !== 'recent' || r.seen) &&
       (!kind || r.kind === kind) &&

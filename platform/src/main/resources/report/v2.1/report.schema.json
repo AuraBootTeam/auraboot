@@ -3212,6 +3212,42 @@
         },
         "fill": {
           "$ref": "#/$defs/EntryForm"
+        },
+        "readerView": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "view": {
+              "enum": [
+                "table",
+                "bar",
+                "line"
+              ]
+            },
+            "sort": {
+              "enum": [
+                "source",
+                "asc",
+                "desc"
+              ]
+            },
+            "top": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "rank": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            }
+          },
+          "required": [
+            "view",
+            "sort",
+            "top",
+            "rank"
+          ]
         }
       },
       "required": [

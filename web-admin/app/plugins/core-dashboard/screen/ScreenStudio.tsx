@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AccessFallback } from '~/plugins/core-designer/components/report-designer/contract/ReaderAccess';
 import { usePush } from './Live';
 import { reconcile } from './studio';
 import { dashboardService } from '../services/dashboardService';
@@ -35,7 +36,19 @@ function useClock(seconds: number, enabled: boolean, fire: () => void) {
   }, [seconds, enabled]);
 }
 
-export default function ScreenStudio({ board, exit, applyToDraft, save, link }: Props) {
+export default function ScreenStudio(props: Props) {
+  const { code } = props.board;
+  if (props.applyToDraft || !code) return <Content {...props} />;
+  return (
+    <AccessFallback
+      key={code}
+      probe={async (signal) => (await dashboardService.findByCode(code, signal))?.code === code}
+    >
+      <Content {...props} />
+    </AccessFallback>
+  );
+}
+function Content({ board, exit, applyToDraft, save, link }: Props) {
   const t = useLabel(),
     root = useRef<HTMLDialogElement>(null);
   const [saved, remember] = useState(() => readDeck(board.layoutConfig?.screen) ?? seed(board));

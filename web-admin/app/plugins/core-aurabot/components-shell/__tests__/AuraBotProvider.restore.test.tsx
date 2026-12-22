@@ -50,3 +50,22 @@ describe('full-page colleague history restoration', () => {
     expect(screen.getByTestId('chat-state')).toHaveTextContent('"currentConversationId":null');
   });
 });
+
+it('keeps the conversation open while an analysis review owns Escape', () => {
+  render(<AuraBotProvider><Chat /></AuraBotProvider>);
+  fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+  const state = screen.getByTestId('chat-state');
+  expect(state).toHaveTextContent('"panelState":"expanded"');
+  const review = document.createElement('div');
+  review.setAttribute('role', 'dialog');
+  review.dataset.state = 'open';
+  document.body.append(review);
+  try {
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(state).toHaveTextContent('"panelState":"expanded"');
+  } finally {
+    review.remove();
+  }
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(state).toHaveTextContent('"panelState":"collapsed"');
+});

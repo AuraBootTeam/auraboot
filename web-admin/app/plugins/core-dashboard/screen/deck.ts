@@ -37,6 +37,7 @@ const tile = z.object({
   source: z.enum(['widget', 'report', 'heading']),
   view: z.enum(['table', 'bar', 'line']).optional(),
   ref: text,
+  publication: z.number().int().positive().optional(),
   fields: z.record(key, text).optional(),
   mobile: z.object({ order: pixels, height: pixels.min(72), hidden: z.boolean() }).optional(),
   shared: z.object({ pid: text, version: z.number().int().positive() }).optional(),

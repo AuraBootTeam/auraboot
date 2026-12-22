@@ -767,6 +767,12 @@ export type BlockReport = {
   chartRefreshSeconds?: number;
   stage?: ReportStage;
   fill?: EntryForm;
+  readerView?: {
+    view: 'table' | 'bar' | 'line';
+    sort: 'source' | 'asc' | 'desc';
+    top: number;
+    rank: number;
+  };
 };
 
 export type CellGridReport = {

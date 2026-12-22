@@ -1,3 +1,4 @@
+import { leaseDirectory } from './golden-file-storage.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -39,7 +40,9 @@ export function verifyGoldenProduct({ report, repo, environments, commands, toke
   }
   const backend = environments.backend;
   requireIdentity(fileStorage?.runtime === report.runtime && fileStorage.repo === repo &&
-    fileStorage.directory === join(report.stateDir, 'runtime-data', report.runtime, 'files') &&
+    (fileStorage.directory === join(report.stateDir, 'runtime-data', report.runtime, 'files') ||
+      (fileStorage.createdAt && Number.isInteger(fileStorage.slot) && fileStorage.directory ===
+        leaseDirectory(report.stateDir, report.runtime, fileStorage.slot, fileStorage.createdAt))) &&
     backend.AURA_FILE_STORAGE_PATH === fileStorage.alias,
   'Persistent file storage identity mismatch');
   const jarIndex = commands.backend.indexOf('-jar');
@@ -92,8 +95,24 @@ export function liveEnvironment(pid) {
   let entries;
   if (process.platform === 'linux') entries = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
   else if (process.platform === 'darwin') {
-    const text = run('ps', ['eww', '-p', String(pid), '-o', 'command=']);
-    entries = text.match(/(?:^|\s)[A-Z][A-Z0-9_]*=[^\s]*/g)?.map(value => value.trim()) ?? [];
+    // ps flattens arguments and npm script values. Read NUL-delimited process data instead.
+    entries = run('python3', ['-I', '-c', String.raw`
+import ctypes as c, struct, sys
+buf = c.create_string_buffer(1048576)
+size = c.c_size_t(len(buf))
+mib = (c.c_int * 3)(1, 49, int(sys.argv[1]))  # CTL_KERN, KERN_PROCARGS2
+if c.CDLL(None).sysctl(mib, 3, buf, c.byref(size), None, 0):
+    raise SystemExit(1)
+data = buf.raw[:size.value]
+argc, = struct.unpack_from('i', data)
+args = data[4:].split(b'\0', 1)[1].lstrip(b'\0').split(b'\0')
+keys = {key.encode() for key in sys.argv[2:]}
+for item in args[argc:]:
+    if not item:
+        break
+    if item.partition(b'=')[0] in keys:
+        sys.stdout.buffer.write(item + b'\0')
+`, String(pid), ...environmentKeys]).split('\0').filter(Boolean);
   } else throw new Error('Live environment inspection is unsupported on this platform');
   return Object.fromEntries(entries.map(entry => {
     const index = entry.indexOf('='); return [entry.slice(0, index), entry.slice(index + 1)];

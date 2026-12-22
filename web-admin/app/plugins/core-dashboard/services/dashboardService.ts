@@ -608,8 +608,8 @@ export const dashboardService = {
   /**
    * Get dashboard by code
    */
-  async findByCode(code: string): Promise<Dashboard> {
-    const raw = await request<Dashboard>(`/code/${code}`);
+  async findByCode(code: string, signal?: AbortSignal): Promise<Dashboard> {
+    const raw = await request<Dashboard>(`/code/${code}`, { signal, cache: 'no-store' });
     return normalizeDashboard(raw);
   },
 

@@ -210,3 +210,18 @@ test('primary file rebind rejects a stale marker token before changing its owner
   assert.throws(() => f.apply({ expected: '0'.repeat(64) }), /compare-and-swap/);
   assert.deepEqual(readFileSync(f.marker), before);
 });
+
+test('fresh database gets a separate stable store without moving a previous lease', t => {
+  const f = fixture(t);
+  f.prepare();
+  writeFileSync(join(f.alias, 'old'), 'preserve');
+  rmSync(f.alias);
+  f.meta.AURA_RUNTIME_CREATED_AT = 'new-start';
+  assert.throws(f.prepare, /another lease/);
+  const next = retainFileStorage(f.manager, f.name, f.repo, { prepare: true, newDatabase: true });
+  assert.notEqual(next.directory, f.persistent);
+  assert.deepEqual(readdirSync(f.alias), []);
+  assert.deepEqual(f.verify(), next);
+  assert.deepEqual(f.prepare(), next);
+  assert.equal(readFileSync(join(f.persistent, 'old'), 'utf8'), 'preserve');
+});

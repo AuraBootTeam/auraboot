@@ -52,6 +52,7 @@ export default function AnalysisCenter() {
   if (reports || boards) {
     tabs.all = label('全部资产', 'Assets');
     tabs.favorite = label('我的收藏', 'Favorites');
+    if (reports) tabs.views = label('只读分析', 'Published analyses');
     if (reports) tabs.recent = label('最近报表', 'Recent reports');
     if (manage) tabs.dataset = label('共享数据集', 'Shared datasets');
     if (manage) tabs.explore = label('自助分析', 'Explore');
@@ -169,15 +170,23 @@ function Catalog({
   useEffect(() => () => write.current?.abort(), []);
   useEffect(() => {
     let controller: AbortController | undefined;
-    const refresh = () => {
+    let deadline: number | undefined;
+    const refresh = (quiet = false) => {
+      window.clearTimeout(deadline);
       controller?.abort();
-      set(undefined);
-      if (document.hidden) return;
+      if (!quiet || document.hidden || !navigator.onLine) set(undefined);
+      if (document.hidden || !navigator.onLine) return;
       controller = new AbortController();
       const { signal } = controller;
+      if (quiet)
+        deadline = window.setTimeout(() => {
+          controller?.abort();
+          set(undefined);
+          warn(true);
+        }, 3500);
       void loadCatalog(
         {
-          boards: boards && !resources && section !== 'recent',
+          boards: boards && !resources && section !== 'views' && section !== 'recent',
           reports: reports && !resources,
           manage: manage && (resources || section === 'all'),
         },
@@ -185,21 +194,36 @@ function Catalog({
         resources,
       )
         .then((result) => {
-          if (!signal.aborted) set(result);
+          if (!signal.aborted) {
+            window.clearTimeout(deadline);
+            set(result);
+            warn(false);
+          }
         })
         .catch(() => {
-          if (!signal.aborted) warn(true);
+          if (!signal.aborted) {
+            set(undefined);
+            warn(true);
+          }
         });
     };
+    const reset = () => refresh();
+    const timer = window.setInterval(() => refresh(true), 5000);
     refresh();
-    window.addEventListener('focus', refresh);
-    window.addEventListener('pageshow', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('offline', reset);
+    window.addEventListener('online', reset);
+    window.addEventListener('focus', reset);
+    window.addEventListener('pageshow', reset);
+    document.addEventListener('visibilitychange', reset);
     return () => {
       controller?.abort();
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('pageshow', refresh);
-      document.removeEventListener('visibilitychange', refresh);
+      window.clearTimeout(deadline);
+      window.clearInterval(timer);
+      window.removeEventListener('offline', reset);
+      window.removeEventListener('online', reset);
+      window.removeEventListener('focus', reset);
+      window.removeEventListener('pageshow', reset);
+      document.removeEventListener('visibilitychange', reset);
     };
   }, [boards, reports, manage, resources, section, nonce]);
   async function star(row: Asset) {
@@ -266,7 +290,7 @@ function Catalog({
             }}
           />
         </label>
-        {!resources && section !== 'recent' && types.length > 1 && (
+        {!resources && section !== 'views' && section !== 'recent' && types.length > 1 && (
           <select
             aria-label={l('资产类型', 'Asset type')}
             className={button}
@@ -327,6 +351,11 @@ function Catalog({
                     <Icon size={17} />
                   </span>
                   {names[row.kind]}
+                  {row.exploration && (
+                    <span className="rounded bg-blue-50 px-2 py-1 text-blue-800">
+                      {l('只读分析', 'Published analysis')}
+                    </span>
+                  )}
                   {row.analysis && (
                     <span className="rounded bg-teal-50 px-2 py-1 text-teal-800">
                       {l('问数', 'Chat BI')}

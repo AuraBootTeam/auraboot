@@ -1,6 +1,8 @@
 package com.auraboot.framework.bi.controller;
 
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
+
+import com.auraboot.framework.bi.report.runtime.ReaderProjection;
 import static com.auraboot.framework.permission.constants.MetaPermission.*;
 
 import com.auraboot.framework.bi.report.compiler.ResultLineage;
@@ -234,6 +236,22 @@ public class ReportRuntimeController {
     @RequirePermission(REPORT_DEFINITION_VIEW)
     public ApiResponse<View> job(@PathVariable UUID id) {
         return ApiResponse.success(ledger.status(id));
+    }
+
+    @GetMapping("/api/report-runs/{id}/access")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<Boolean>> verify(@PathVariable UUID id) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(ledger.verify(id)));
+    }
+
+    @GetMapping("/api/report-runs/{id}/exploration")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<ReaderProjection>> exploration(@PathVariable UUID id) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(ledger.exploration(id)));
     }
 
     @GetMapping("/api/report-runs/{id}/pages/{number}")

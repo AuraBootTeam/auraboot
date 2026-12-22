@@ -1399,8 +1399,9 @@ export function AuraBotProvider({ children }: AuraBotProviderProps) {
         togglePanel();
       }
 
-      // Escape: Close panel
+      // A modal review owns Escape, including the interval before focus enters its portal.
       if (e.key === 'Escape' && state.panelState === 'expanded') {
+        if (e.defaultPrevented || document.querySelector('[role="dialog"][data-state="open"]')) return;
         e.preventDefault();
         closePanel();
       }

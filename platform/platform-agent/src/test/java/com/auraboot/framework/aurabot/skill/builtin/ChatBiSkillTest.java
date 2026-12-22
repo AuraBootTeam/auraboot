@@ -2,6 +2,7 @@ package com.auraboot.framework.aurabot.skill.builtin;
 
 import com.auraboot.framework.aurabot.skill.SkillRequest;
 import com.auraboot.framework.aurabot.skill.SkillResult;
+import com.auraboot.framework.aurabot.skill.error.SkillErrorCode;
 import com.auraboot.framework.aurabot.skill.error.SkillSpiException;
 import com.auraboot.framework.meta.dto.AggregateQueryRequest;
 import com.auraboot.framework.meta.dto.AggregateQueryResponse;
@@ -207,6 +208,18 @@ class ChatBiSkillTest {
         assertThat(payload.at("/dataSource/timeRange/preset").asText()).isEqualTo("mtd");
         assertThat(payload.at("/dataSource/limit").asInt()).isEqualTo(5);
         assertThat(payload.at("/columns/0").asText()).isEqualTo("revenue");
+    }
+
+    @Test
+    void accessDenialIsNotAnInternalErrorAndDoesNotExposeSourceNames() {
+        when(aggregateQueryService.execute(any())).thenThrow(
+                new org.springframework.security.access.AccessDeniedException("private_model.read"));
+        assertThatThrownBy(() -> run(baseParams()))
+                .isInstanceOfSatisfying(SkillSpiException.class, error -> {
+                    assertThat(error.getErrorCode()).isEqualTo(SkillErrorCode.PERMISSION_DENIED);
+                    assertThat(error.getMessage()).doesNotContain("private_model");
+                });
+        org.mockito.Mockito.verify(journey).failed("analysis-1");
     }
 
     @Test

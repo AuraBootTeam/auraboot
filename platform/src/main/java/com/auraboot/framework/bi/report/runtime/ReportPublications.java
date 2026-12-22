@@ -49,6 +49,7 @@ public class ReportPublications {
             JsonNode parameters,
             JsonNode panel,
             boolean fill,
+            boolean analysis,
             ReportDirectory.Place place) {}
 
     private static final String HISTORY =
@@ -118,7 +119,7 @@ public class ReportPublications {
                 .query(
                         """
 select p.report_pid,p.generation,p.revision,p.title,case when ?::text is null then '[]'::jsonb else
- coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel, jsonb_exists(p.dsl,'fill')
+ coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel, jsonb_exists(p.dsl,'fill'), jsonb_exists(p.dsl,'readerView')
 from ab_report h join lateral (
 select * from ab_report_publication where tenant_id=h.tenant_id and report_pid=h.pid and env_id=?
 order by generation desc limit 1) p on true
@@ -140,6 +141,7 @@ and (?::text is null or h.pid=?) and p.action<>'WITHDRAW' and
                                                 ? null
                                                 : security.parse(r.getString(6), JsonNode.class),
                                         r.getBoolean(7),
+                                        r.getBoolean(8),
                                         places.getOrDefault(r.getString(1), ReportDirectory.ROOT)
                                                 .place()),
                         pid,
@@ -296,6 +298,7 @@ and
                             doc,
                             ref -> reports.findByCode(tenant, ref));
             require(bound.diagnostic() == null, 422, "INVALID_BINDING");
+            ReaderProjection.validate(doc);
             ReleaseQuality.check(doc);
             var fresh = security.sourceStamp(tenant, security.references(doc));
             require(
