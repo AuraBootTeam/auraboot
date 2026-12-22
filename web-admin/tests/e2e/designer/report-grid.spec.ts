@@ -3760,8 +3760,9 @@ test('PG02 a four-page contract keeps the signature pair together and repeats th
         const xml = execFileSync('unzip', ['-p', file, 'xl/worksheets/sheet' + (i + 1) + '.xml'], {
           encoding: 'utf8',
         });
-        expect(xml).toContain('<oddHeader>&amp;L' + titles[i] + '</oddHeader>');
-        expect(xml).toContain('<oddFooter>&amp;R' + (i + 1) + '</oddFooter>');
+        const font = '&amp;09&amp;"Noto Sans SC,Regular"';
+        expect(xml).toContain('<oddHeader>&amp;L' + font + titles[i] + '</oddHeader>');
+        expect(xml).toContain('<oddFooter>&amp;R' + font + (i + 1) + '</oddFooter>');
       }
     } else {
       const pages = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' })

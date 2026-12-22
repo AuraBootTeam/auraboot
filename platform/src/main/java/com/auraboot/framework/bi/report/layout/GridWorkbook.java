@@ -148,7 +148,9 @@ public final class GridWorkbook {
 
     private static void labels(HeaderFooter band, List<Label> labels) {
         for (var l : labels) {
-            var text = "&\"Noto Sans SC,Regular\"&09" + l.text().replace("&", "&&");
+            // Terminate the size with a font command so a leading page
+            // number cannot turn a nine-point footer into e.g. 91 points.
+            var text = "&09&\"Noto Sans SC,Regular\"" + l.text().replace("&", "&&");
             switch (l.align()) {
                 case "center" -> band.setCenter(text);
                 case "right" -> band.setRight(text);
