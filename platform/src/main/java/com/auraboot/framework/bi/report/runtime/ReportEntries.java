@@ -146,6 +146,29 @@ public class ReportEntries {
         return hash(security.encode(snapshot));
     }
 
+    // Only structured, bound field identifiers may refine a row failure. Never parse exception text.
+    static Problem businessFailure(Throwable failure, int table, int row, Set<String> fields) {
+        String path = "ENTRY_BUSINESS/" + table + "/" + row;
+        for (int depth = 0; failure != null && depth < 12; depth++, failure = failure.getCause()) {
+            Object field = null;
+            if (failure instanceof com.auraboot.framework.meta.exception.ValidationException validation) {
+                var result = validation.getValidationResult();
+                if (result != null && result.getExtraInfo() != null) {
+                    var info = result.getExtraInfo();
+                    field = info.getOrDefault("fieldCode", info.get("field"));
+                }
+            } else if (failure instanceof org.postgresql.util.PSQLException postgres
+                    && postgres.getServerErrorMessage() != null) {
+                field = postgres.getServerErrorMessage().getColumn();
+            } else if (failure instanceof com.auraboot.framework.meta.exception.TemporalParseException temporal) {
+                field = temporal.getField();
+            }
+            if (field instanceof String code && fields.contains(code))
+                return new Problem(422, path + "/" + (new ArrayList<>(fields).indexOf(code) + 1));
+        }
+        return new Problem(422, path);
+    }
+
     private Map<String, Target> apply(
             Form form,
             Map<String, String> names,
@@ -206,8 +229,9 @@ public class ReportEntries {
                     targets.put(
                             key, new Target(model, pid, stamp(model, pid, row.values().keySet())));
                 } catch (org.springframework.dao.DataIntegrityViolationException
+                        | com.auraboot.framework.meta.exception.TemporalParseException
                         | com.auraboot.framework.meta.exception.MetaServiceException ex) {
-                    throw new Problem(422, "ENTRY_BUSINESS/" + ti + "/" + ri);
+                    throw businessFailure(ex, ti, ri, form.fields().get(table.getKey()).keySet());
                 }
             }
         }
@@ -220,6 +244,17 @@ public class ReportEntries {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 45)
     public View execute(Request req) {
+        return execute(req, false);
+    }
+
+    // A new repeatable-read transaction can see a concurrently committed request.
+    // Do not re-execute writes or start a second workflow on the conflict path.
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 45, readOnly = true)
+    public View replay(Request req) {
+        return execute(req, true);
+    }
+
+    private View execute(Request req, boolean replay) {
         require(
                 req != null
                         && req.pid != null
@@ -263,7 +298,7 @@ public class ReportEntries {
         var names = access(doc, form);
 
         Object[] period = {tenant, environment, req.pid, req.period};
-        if (!read) {
+        if (!read && !replay) {
             require(req.requestId != null && req.expected >= 0, 422, "ENTRY_INPUT");
             db.update(
                     "insert into ab_report_period(tenant_id,env_id,report_pid,period)"
@@ -274,7 +309,7 @@ public class ReportEntries {
                 db.queryForList(
                         "select locked from ab_report_period where "
                                 + PERIOD
-                                + (read ? "" : " for update"),
+                                + (read || replay ? "" : " for update"),
                         Boolean.class,
                         period);
         boolean locked = !locks.isEmpty() && locks.getFirst();
@@ -295,7 +330,8 @@ public class ReportEntries {
                 db.queryForList(
                         "select id,owner_id,state,revision,body from ab_report_entry where "
                                 + FILTER
-                                + clause,
+                                + clause
+                                + (read || replay ? "" : " for update"),
                         scoped);
         require(req.id == null || !existing.isEmpty(), 404, "ENTRY_MISSING");
         var current = existing.isEmpty() ? null : existing.getFirst();
@@ -335,6 +371,7 @@ public class ReportEntries {
                             tenant,
                             req.requestId,
                             member);
+            require(!replay || !prior.isEmpty(), 409, "ENTRY_REVISION");
             if (!prior.isEmpty())
                 require(prior.getFirst().equals(fingerprint), 409, "ENTRY_REPLAY");
             else {

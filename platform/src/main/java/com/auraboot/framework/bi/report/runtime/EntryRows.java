@@ -50,6 +50,15 @@ public final class EntryRows {
         return new Form(doc.path("fill"), fields, EntrySheet.describe(doc));
     }
 
+    // XLSX native booleans, pasted labels and the wire representation share one vocabulary.
+    static Boolean flag(String text) {
+        return switch (text.strip().toLowerCase(Locale.ROOT)) {
+            case "true", "yes", "是", "1" -> true;
+            case "false", "no", "否", "0" -> false;
+            default -> null;
+        };
+    }
+
     private static Object typed(String type, JsonNode c, Object value, String at) {
         if (value == null || value.toString().isBlank()) {
             require(!c.path("required").asBoolean(), 422, "REQUIRED" + at);
@@ -65,8 +74,9 @@ public final class EntryRows {
         try {
             return switch (type) {
                 case "boolean" -> {
-                    require(s.equals("true") || s.equals("false"), 422, "BOOLEAN" + at);
-                    yield Boolean.valueOf(s);
+                    var flag = flag(s);
+                    require(flag != null, 422, "BOOLEAN" + at);
+                    yield flag;
                 }
                 case "integer", "decimal" -> {
                     var n = new BigDecimal(s);
@@ -90,12 +100,18 @@ public final class EntryRows {
         }
     }
 
+    private static BigDecimal operand(Object value, String at) {
+        // Draft operands may still contain unchecked input. Bound the scale before arithmetic.
+        return (BigDecimal) typed("decimal", com.fasterxml.jackson.databind.node.MissingNode.getInstance(), value, at);
+    }
+
     static Object calculate(JsonNode formula, Map<String, Object> values, String at) {
         Object l = values.get(formula.path("left").asText()),
                 r = values.get(formula.path("right").asText());
         if (l == null || r == null) return null;
-        var a = new BigDecimal(l.toString());
-        var b = new BigDecimal(r.toString());
+        var a = operand(l, at);
+        var b = operand(r, at);
+        if (a == null || b == null) return null;
         return switch (formula.path("op").asText()) {
             case "add" -> a.add(b);
             case "subtract" -> a.subtract(b);
@@ -123,10 +139,13 @@ public final class EntryRows {
             case "sum" ->
                     rows.stream()
                             .map(r -> r.values.get(field))
+                            .map(v -> operand(v, at))
                             .filter(Objects::nonNull)
-                            .map(v -> new BigDecimal(v.toString()))
                             .reduce(BigDecimal.ZERO, BigDecimal::add);
-            case "count" -> rows.stream().filter(r -> r.values.get(field) != null).count();
+            case "count" -> rows.stream()
+                            .map(r -> r.values.get(field))
+                            .filter(v -> v != null && !v.toString().isBlank())
+                            .count();
             default -> throw new Problem(422, "LINK" + at);
         };
     }
@@ -152,6 +171,7 @@ public final class EntryRows {
             out.put(id, rows);
             int ri = 0;
             for (var row : input) {
+                String rowPath = ptr + "/" + (++ri);
                 require(++count <= 300, 413, "ENTRY_LIMIT");
                 require(
                         row != null
@@ -161,13 +181,14 @@ public final class EntryRows {
                                 && row.values != null
                                 && fields.keySet().containsAll(row.values.keySet()),
                         422,
-                        "ENTRY_KEYS");
+                        "ENTRY_KEYS" + rowPath);
                 Map<String, Object> values = new LinkedHashMap<>();
-                String rowPath = ptr + "/" + (++ri);
                 int ci = 0;
                 for (var c : t.path("columns")) {
                     String f = c.path("field").asText(), at = rowPath + "/" + (++ci);
-                    Object v = row.values.get(f);
+                    boolean automatic = c.has("region") || c.has("formula")
+                            || f.equals(t.at("/link/detail").asText());
+                    Object v = automatic ? null : row.values.get(f);
                     require(
                             v == null
                                     || v instanceof String
@@ -178,7 +199,8 @@ public final class EntryRows {
                     if (v != null) require(v.toString().length() <= 4096, 413, "LENGTH" + at);
                     if (!row.values.containsKey(f) && c.has("initial"))
                         v = c.get("initial").asText();
-                    if (!draft) {
+                    String type = fields.get(f).path("type").asText();
+                    try {
                         if (c.has("region"))
                             v = linked(c.get("region"), out, ri - 1, input.size(), at);
                         if (c.has("formula")) v = calculate(c.get("formula"), values, at);
@@ -186,7 +208,14 @@ public final class EntryRows {
                             v = master == null ? null : master.get(t.at("/link/master").asText());
                             require(v != null, 422, "LINK" + at);
                         }
-                        v = typed(fields.get(f).path("type").asText(), c, v, at);
+                        if (!draft || automatic || "boolean".equals(type))
+                            v = typed(type, c, v, at);
+                    } catch (Problem incomplete) {
+                        if (!draft) throw incomplete;
+                        // Retain invalid manual input for correction, never trust a derived value.
+                        if (automatic) v = null;
+                    }
+                    if (!draft) {
                         if (f.equals(t.path("unique").asText()))
                             require(
                                     v != null
