@@ -456,19 +456,3 @@ actual module JUnit records; absent, failed, or skipped classes cannot pass.
 `test-selection.json` and `focused-test-results.json` explicitly mark this mode
 as ineligible for full nightly qualification. With no arguments the original
 complete test command and nightly denominator are retained.
-
-## Product delivery and database checks
-
-| script | category | purpose |
-|---|---|---|
-| `application/core-web-runtime.mjs` | tooling | Verify Web Shell inputs and select a runtime directory with sufficient free space. |
-| `application/distribution-licenses.mjs` | tooling | Collect distribution licenses and notices. |
-| `application/module-history.mjs` | tooling | Read module migration history for product upgrades. |
-| `application/module-migrate.mjs` | tooling | Apply product module migrations. |
-| `application/plugin-role-grants.mjs` | tooling | Apply plugin role templates to existing roles. |
-| `application/test-module-upgrade.sh` | gate | Check the module upgrade path. |
-| `ci/previous-core-source.mjs` | tooling | Identify the source version that produced a previous release archive. |
-| `db/check-migration-order-vs-base.sh` | gate | Require new migration versions to follow the latest migration on the base branch. |
-| `docker/postgres-health.sh` | entrypoint | Check PostgreSQL container readiness. |
-| `docker/postgres-init.sh` | entrypoint | Apply the bootstrap schema in one transaction. |
-| `internal-api/staged.mjs` | gate | Compare staged internal API contracts and generated Web Admin types. |
