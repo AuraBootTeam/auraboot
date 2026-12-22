@@ -12,6 +12,8 @@ import { useLabel } from '~/plugins/core-designer/components/report-designer/con
 import { DashboardViewer, type DashboardViewerProps } from '../components/DashboardViewer';
 import type { Dashboard, Widget } from '../types';
 import { flow, height, present, move, type Deck, type Tile } from './deck';
+import { Shared, Motion } from './Live';
+import { mapped, themes, stack } from './studio';
 import { ReportTile } from './ReportTile';
 
 export function useTileLabel(board: Dashboard) {
@@ -92,10 +94,22 @@ export function Canvas({ board, deck, slide, editing, screen, generation, report
     if (commit && state && state.next !== state.item) editing?.commit(state.i, state.next);
   }
   const items = deck.slides[slide].items;
-  function tile(item: Tile, i: number, render: (w: Widget) => ReactNode) {
+  const paint = themes[deck.theme][0];
+  const gradient = paint.startsWith('linear-') ? paint : undefined;
+  const custom = narrow && items.some((i) => i.mobile);
+  function tile(
+    item: Tile,
+    i: number,
+    render: (w: Widget, filters?: Record<string, string>) => ReactNode,
+  ) {
+    const filters = mapped(item, screen?.dimensions);
     const widget = board.widgets.find((w) => w.id === item.ref);
     const position: CSSProperties = narrow
-      ? { height: item.source === 'heading' ? 70 : Math.max(310, Math.min(420, item.h)) }
+      ? {
+          height:
+            item.mobile?.height ??
+            (item.source === 'heading' ? 70 : Math.max(310, Math.min(420, item.h))),
+        }
       : {
           position: 'absolute',
           left: item.x / 12 + '%',
@@ -119,7 +133,12 @@ export function Canvas({ board, deck, slide, editing, screen, generation, report
         key={
           (item.source === 'report' ? 0 : generation) + ':' + i + ':' + item.source + ':' + item.ref
         }
-        style={position}
+        style={{
+          ...position,
+          borderTop: !['ink', 'light'].includes(deck.theme)
+            ? '3px solid ' + themes[deck.theme][1]
+            : undefined,
+        }}
         data-testid="screen-tile"
         className={
           'relative min-w-0 rounded-lg ' +
@@ -135,29 +154,34 @@ export function Canvas({ board, deck, slide, editing, screen, generation, report
           }
           inert={!!editing}
         >
-          {item.source === 'heading' ? (
-            label
-          ) : item.source === 'report' ? (
-            editing ? (
-              <div className="grid h-full place-items-center text-center text-sm">
-                {t('已发布报表', 'Published report')} · {label}
-              </div>
+          <Motion effect={editing ? 'off' : deck.motion}>
+            {item.shared ? (
+              <Shared tile={item} filters={filters} screen={screen} />
+            ) : item.source === 'heading' ? (
+              label
+            ) : item.source === 'report' ? (
+              editing ? (
+                <div className="grid h-full place-items-center text-center text-sm">
+                  {t('已发布报表', 'Published report')} · {label}
+                </div>
+              ) : (
+                <ReportTile
+                  key={JSON.stringify([item.field, screen?.value, screen?.multiple, filters])}
+                  item={item}
+                  filters={filters}
+                  value={screen?.value ?? ''}
+                  multiple={screen?.multiple}
+                  generation={generation}
+                />
+              )
+            ) : widget ? (
+              render(present(widget, item, enabled), filters)
             ) : (
-              <ReportTile
-                key={JSON.stringify([item.field, screen?.value, screen?.multiple])}
-                item={item}
-                value={screen?.value ?? ''}
-                multiple={screen?.multiple}
-                generation={generation}
-              />
-            )
-          ) : widget ? (
-            render(present(widget, item, enabled))
-          ) : (
-            <p role="alert">
-              {t('原组件已移除，请重新绑定', 'Original widget removed. Rebind it in the editor.')}
-            </p>
-          )}
+              <p role="alert">
+                {t('原组件已移除，请重新绑定', 'Original widget removed. Rebind it in the editor.')}
+              </p>
+            )}
+          </Motion>
         </div>
         {editing && (
           <>
@@ -207,21 +231,18 @@ export function Canvas({ board, deck, slide, editing, screen, generation, report
       data-flow={narrow ? 'stack' : 'free'}
       className={
         'relative mx-auto w-full ' +
-        (narrow ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : '') +
+        (narrow ? (width < 640 ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-2 gap-3') : '') +
         ' ' +
-        (deck.theme === 'ink' ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-900')
+        (deck.theme !== 'light' ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-900')
       }
-      style={
-        narrow
-          ? undefined
-          : {
-              aspectRatio: '1200 / ' + H,
-              backgroundImage: editing
-                ? 'radial-gradient(#94a3b855 1px, transparent 1px)'
-                : undefined,
-              backgroundSize: '1.66667% ' + 2000 / H + '%',
-            }
-      }
+      style={{
+        backgroundColor: gradient ? undefined : paint,
+        aspectRatio: narrow ? undefined : '1200 / ' + H,
+        backgroundImage: editing
+          ? ['radial-gradient(#94a3b855 1px, transparent 1px)', gradient].filter(Boolean).join(',')
+          : gradient,
+        backgroundSize: editing ? '1.66667% ' + 2000 / H + '%, cover' : undefined,
+      }}
     >
       <DashboardViewer
         widgets={board.widgets}
@@ -231,7 +252,7 @@ export function Canvas({ board, deck, slide, editing, screen, generation, report
         screen={screen}
         reportLink={reportLink}
         surface={(render) =>
-          flow(items, narrow ? width : 1200).map(({ item, i }) =>
+          (custom ? stack(items) : flow(items, narrow ? width : 1200)).map(({ item, i }) =>
             tile(ghost?.i === i ? ghost.item : item, i, render),
           )
         }

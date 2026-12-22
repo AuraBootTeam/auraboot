@@ -21,11 +21,13 @@ export function ReportTile({
   value,
   multiple,
   generation,
+  filters,
 }: {
   item: Tile;
   value: string;
   multiple?: string[];
   generation: number;
+  filters?: Record<string, string>;
 }) {
   const t = useLabel();
   const [failed, set] = useState(false);
@@ -51,11 +53,12 @@ export function ReportTile({
     },
     [finish],
   );
-  const source = JSON.stringify(
-    item.field && (value || multiple?.length)
+  const source = JSON.stringify({
+    ...filters,
+    ...(item.field && (value || multiple?.length)
       ? { [item.field]: multiple?.length ? multiple : value }
-      : {},
-  );
+      : {}),
+  });
   if (failed)
     return <p role="alert">{t('报表或参数不可用', 'Report or parameters unavailable')}</p>;
   return (

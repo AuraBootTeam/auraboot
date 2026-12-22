@@ -35,8 +35,15 @@ import '~/plugins/core-dashboard';
 type LinkageFiltersMap = Record<string, FilterConfig[]>;
 
 export interface DashboardViewerProps {
-  surface?: (render: (widget: Widget) => React.ReactNode) => React.ReactNode;
-  screen?: { value: string; multiple?: string[]; emit: (value: string, keys?: string[]) => void };
+  surface?: (
+    render: (widget: Widget, filters?: Record<string, string>) => React.ReactNode,
+  ) => React.ReactNode;
+  screen?: {
+    dimensions?: Record<string, string>;
+    value: string;
+    multiple?: string[];
+    emit: (value: string, keys?: string[]) => void;
+  };
   reportLink?: {
     multiple?: string[];
     group: string;
@@ -155,7 +162,11 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
     [widgets],
   );
 
-  const renderViewerWidget = (widget: Widget, autoHeight = false) => {
+  const renderViewerWidget = (
+    widget: Widget,
+    autoHeight = false,
+    dimensions?: Record<string, string>,
+  ) => {
     const linkageConfig = widget.config.linkage;
     const drillDownConfig = widget.config.drillDown;
     const cardDrillDownEnabled = Array.isArray(widget.config.cards)
@@ -181,7 +192,17 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
     const chartElement = renderWidget({
       widget,
       autoHeight,
-      linkageFilters: widgetLinkageFilters,
+      linkageFilters:
+        dimensions && Object.keys(dimensions).length
+          ? [
+              ...(widgetLinkageFilters ?? []),
+              ...Object.entries(dimensions).map(([field, value]) => ({
+                field,
+                value,
+                operator: 'eq' as const,
+              })),
+            ]
+          : widgetLinkageFilters,
       onLinkageEmit: linkageConfig?.emitFilter
         ? (filters: FilterConfig[]) => {
             if (!linked) return handleLinkageEmit(groupId, filters);
@@ -234,7 +255,7 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
     );
   };
 
-  if (surface) return <>{surface(renderViewerWidget)}</>;
+  if (surface) return <>{surface((w, filters) => renderViewerWidget(w, false, filters))}</>;
   if (widgets.length === 0) {
     return (
       <div className={`flex h-64 flex-col items-center justify-center text-gray-400 ${className}`}>

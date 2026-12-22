@@ -22,12 +22,13 @@ export function ScreenLaunch({
   const manage = usePermissions().hasPermission('dashboard.update');
   if (!board.pid) return null;
   async function save(deck: Deck) {
-    const layoutConfig = { ...board.layoutConfig, screen: deck };
     const latest = await dashboardService.findByPid(board.pid!);
-    if (JSON.stringify(latest.layoutConfig) !== JSON.stringify(board.layoutConfig))
-      throw Error('CHANGED');
-    await dashboardService.update(board.pid!, { layoutConfig });
-    saved?.({ ...board, layoutConfig });
+    if (latest.layoutConfig.screen?.revision !== deck.revision) throw Error('CHANGED');
+    const stored = await dashboardService.update(board.pid!, {
+      layoutConfig: { ...latest.layoutConfig, screen: deck },
+    });
+    saved?.({ ...board, layoutConfig: stored.layoutConfig });
+    return stored.layoutConfig.screen;
   }
   return (
     <>
