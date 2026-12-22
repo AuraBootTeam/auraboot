@@ -27,9 +27,10 @@ public class RunAnalysis {
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public ResultLineage.LineageGraph lineage(UUID id) {
         var scope = resolve(id);
-        return ResultLineage.build(scope.doc(), security.mayInspectDefinition(),
+        var graph = ResultLineage.build(scope.doc(), security.mayInspectDefinition(),
                 scope.cmd().revision(), scope.cmd().publication(),
                 engine.boundParameterNames(scope.doc(), scope.cmd().parameters()));
+        return graph.detailed() ? graph.sealed(ledger.read(actor().tenantId(), id).instances()) : graph;
     }
 
     private final RunDrill drill;

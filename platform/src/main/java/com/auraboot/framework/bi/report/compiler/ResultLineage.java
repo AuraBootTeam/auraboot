@@ -19,7 +19,12 @@ public final class ResultLineage {
             List<Integer> inputs) {}
 
     public record LineageGraph(
-            Integer revision, Integer publication, boolean detailed, List<LineageNode> nodes) {}
+            Integer revision, Integer publication, boolean detailed, List<LineageNode> nodes,
+            com.auraboot.framework.bi.report.dataset.InstanceLineage.InstanceSnapshot instances) {
+        public LineageGraph sealed(com.auraboot.framework.bi.report.dataset.InstanceLineage.InstanceSnapshot snapshot) {
+            return new LineageGraph(revision, publication, detailed, nodes, detailed ? snapshot : null);
+        }
+    }
 
     public static LineageGraph draft(JsonNode input) {
         return build(ReportContract.unpack(input), true, null, null, null);
@@ -94,7 +99,7 @@ public final class ResultLineage {
                     Integer.toString(++chartIndex),
                     inputs);
         }
-        return new LineageGraph(revision, publication, detailed, List.copyOf(graph.nodes));
+        return new LineageGraph(revision, publication, detailed, List.copyOf(graph.nodes), null);
     }
 
     private static Map<String, Integer> positions(JsonNode list) {

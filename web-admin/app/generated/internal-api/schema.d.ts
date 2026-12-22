@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 7f6ac16fe4ef192a998b7a30ee5a8986c10a2e0e2e4c0f74e08d7cac63054e92
+ * Contract SHA-256: c1ea3f5fa32a05f70e05c5fc4a994204ec262da178e343c9406d00f54352ddb9
  */
 export interface paths {
     "/api/activities": {
@@ -36724,6 +36724,26 @@ export interface components {
             options?: components["schemas"]["PackageInstallOptions"];
             path?: string;
         };
+        InstanceRead: {
+            childAddress?: string;
+            /** Format: int32 */
+            column?: number;
+            conditions?: number[];
+            /** Format: int32 */
+            container?: number;
+            parents?: number[];
+            positions?: string[];
+            possibleCells?: string[];
+            reads?: number[];
+            /** Format: int32 */
+            row?: number;
+            target?: string;
+            truncated?: boolean;
+        };
+        InstanceSnapshot: {
+            instances?: components["schemas"]["InstanceRead"][];
+            truncated?: boolean;
+        };
         IntentAnalysisRequest: {
             content?: string;
             format?: string;
@@ -37165,6 +37185,7 @@ export interface components {
         };
         LineageGraph: {
             detailed?: boolean;
+            instances?: components["schemas"]["InstanceSnapshot"];
             nodes?: components["schemas"]["LineageNode"][];
             /** Format: int32 */
             publication?: number;
