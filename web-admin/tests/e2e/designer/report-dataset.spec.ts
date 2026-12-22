@@ -12900,6 +12900,29 @@ test('P1 B02 truncates only the provenance of a 130-row reduction', async ({
   request,
 }, info) => {
   const { code } = await sequenceFixture(request, 130);
+  const doc = reductionFixture(code);
+  const { pid } = await save(request, id(), doc);
+  await page.goto('/report-designer/' + pid);
+  const job = await sealBlock(page);
+  const graph = await sealedLineage(request, job.runId);
+  expect(graph.instances?.truncated).toBe(true);
+  const total = graph.instances!.instances!.find((v) => v.target === 'allRows')!;
+  expect(total.truncated).toBe(true);
+  expect(total.reads).toHaveLength(128);
+  const sealed = page.getByTestId('sealed-preview'),
+    trace = sealed.getByTestId('result-lineage');
+  await trace.locator('summary').first().click();
+  await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+  const cell = sealed.locator('[data-source="allRows"]');
+  await expect(cell).toContainText('130');
+  await cell.click();
+  const trail = trace.getByTestId('instance-trail');
+  await expect(trail.getByRole('status')).toContainText(/上限|limit/);
+  await expect(trail.getByText(/此实例的依赖已截断|This instance was truncated/)).toBeVisible();
+  await trail.getByRole('status').screenshot({ path: info.outputPath('cap.png') });
+});
+
+function reductionFixture(code: string) {
   const doc = block({ kind: 'namedQuery', queryCode: code, args: [] }, 'seq', 'amount');
   doc.datasets[0].fields[0].type = 'integer';
   const none = { mode: 'none' },
@@ -12943,23 +12966,178 @@ test('P1 B02 truncates only the provenance of a 130-row reduction', async ({
       },
     ],
   };
+  return doc;
+}
+for (const mode of ['block', 'cellGrid']) {
+  test(
+    'P1 B03 ' + mode + ' compare, recheck and undo measure repairs',
+    async ({ page, request, browser }, info) => {
+      const { code, record } = await sequenceFixture(request, 4);
+      const doc = reductionFixture(code);
+      doc.parameters = [
+        { id: 'batch', kind: 'text', label: 'Batch', required: true, input: 'user', default: code },
+      ];
+      if (mode === 'block')
+        doc.layout = {
+          kind: 'block',
+          blocks: [
+            {
+              kind: 'groupedTable',
+              id: 'grouped',
+              dataset: 'orders',
+              repeatHeader: true,
+              grandTotal: true,
+              groups: [{ field: 'seq', subtotal: true }],
+              measures: ['amount'],
+            },
+          ],
+        };
+      const { pid } = await save(request, id(), doc);
+      await page.goto('/report-designer/' + pid);
+      const q = page.getByTestId('report-quality');
+      await q.locator('summary').first().click();
+      const path = '/api/report-definitions/quality/repair';
+      if (mode === 'cellGrid')
+        await page
+          .getByTestId('trial-panel')
+          .getByText(/试算参数|Trial parameters/)
+          .click();
+      const batch = page.getByRole('textbox', { name: 'Batch', exact: true }).first();
+      await batch.fill(code + 'X');
+      const field = q.getByTestId('repair-field');
+      await field.selectOption('seq');
+      const review = q.getByTestId('repair-review-results');
+      const response = page.waitForResponse((r) => r.url().endsWith(path), { timeout: 20000 });
+      await review.click();
+      const first = await response;
+      expect(first.status(), await first.text()).toBe(200);
+      const data = first.request().postDataJSON();
+      expect(data.parameters.batch).toBe(code + 'X');
+      const proof = (await first.json()).data.proof;
+      const table = q.getByTestId('repair-difference');
+      const total = table.locator('[data-kind="total"] td');
+      await expect(total).toHaveText([/Total|合计/, '4', '10', '6']);
+      const cells = table.locator('[data-kind="' + (mode === 'block' ? 'block' : 'cell') + '"]');
+      await expect(cells).toHaveCount(mode === 'block' ? 3 : 4);
+      await expect(cells.filter({ hasText: /^[^←]*\[4, 1\]/ }).locator('td')).toHaveText([
+        /.+/,
+        '1',
+        '4',
+        '3',
+      ]);
+      if (mode === 'cellGrid')
+        await expect(cells.filter({ hasText: /^1!B1/ }).locator('td')).toHaveText([
+          /B1.*B2.*B2.*B2.*B2/,
+          '4',
+          '10',
+          '6',
+        ]);
+      await table.screenshot({ path: info.outputPath(mode + '-diff.png') });
+      const confirm = q.getByTestId('repair-confirm');
+      await confirm.click();
+      const receipt = q.getByTestId('repair-restored');
+      await expect(receipt.locator('[data-kind="total"] td').last()).toHaveText('10');
+      const api = '/api/report-definitions/' + pid;
+      const original = (await (await request.get(api)).json()).data;
+      expect(original.dsl.measures[0].field).toBe('amount');
+      await q.getByTestId('repair-rollback').click();
+      await expect(receipt.locator('[data-kind="total"] td').last()).toHaveText('4');
+      await expect(field).toHaveValue('amount');
+      await q.getByTestId('repair-operation').selectOption('avg');
+      const again = page.waitForRequest((r) => r.url().endsWith(path), { timeout: 20000 });
+      await review.click();
+      expect((await again).postDataJSON().parameters.batch).toBe(code + 'X');
+      await expect(total).toHaveText([/Total|合计/, '4', '1', '-3']);
+      if (mode === 'cellGrid') {
+        await confirm.click();
+        await expect(receipt.locator('[data-kind="total"] td').last()).toHaveText('1');
+        await q.getByTestId('repair-rollback').click();
+        await expect(receipt.locator('[data-kind="total"] td').last()).toHaveText('4');
+        const update = await request.put('/api/dynamic/e2et_order/' + record.pid, {
+          data: { e2et_order_amount: 7 },
+        });
+        expect(String((await update.json()).code)).toMatch(/^(0|200)$/);
+        const changed = await request.post(path, { data: { ...data, expected: proof } });
+        expect(changed.status()).toBe(409);
+        expect(await changed.text()).toContain('STALE_PROOF');
+      } else {
+        const denied = await actor(page, browser, [], 'all', false);
+        try {
+          expect(
+            (await denied.page.request.post(path, { data: { ...data, expected: proof } })).status(),
+          ).toBe(403);
+        } finally {
+          await denied.context.close();
+        }
+        expect(
+          (
+            await request.post(path, {
+              data: { ...data, parameters: { batch: 'other' }, expected: proof },
+            })
+          ).status(),
+        ).toBe(409);
+        const changed = await request.put(api, {
+          data: { revision: original.version, title: doc.title, dsl: doc },
+        });
+        expect(changed.ok()).toBeTruthy();
+        await confirm.click();
+        await expect(q.getByTestId('repair-review').getByRole('alert')).toContainText(
+          /已变化|changed/,
+        );
+        await expect(confirm).toHaveCount(0);
+      }
+    },
+  );
+}
+
+test('P1 B03 only repairs the zero instance in an expanded formula', async ({
+  page,
+  request,
+}, info) => {
+  const { code } = await sequenceFixture(request, 3);
+  const doc = reductionFixture(code);
+  doc.policy.divisionByZero = 'error';
+  doc.measures[0].field = 'seq';
+  const one = { kind: 'number', value: '1' };
+  const ref = (cell: string) => ({
+    kind: 'cell',
+    cell,
+    columnMode: 'relative',
+    rowMode: 'relative',
+  });
+  for (const [id, column, op, left, right] of [
+    ['denominator', 'c', 'sub', ref('detail'), one],
+    ['ratio', 'd', 'div', one, ref('denominator')],
+  ]) {
+    doc.layout.columns.push({ id: column, widthMm: 32 });
+    doc.layout.cells.push({
+      id,
+      row: 'line',
+      column,
+      scope: doc.layout.cells[2].scope,
+      content: { kind: 'formula', expr: { kind: 'binary', op, left, right } },
+    });
+  }
   const { pid } = await save(request, id(), doc);
   await page.goto('/report-designer/' + pid);
-  const job = await sealBlock(page);
-  const graph = await sealedLineage(request, job.runId);
-  expect(graph.instances?.truncated).toBe(true);
-  const total = graph.instances!.instances!.find((v) => v.target === 'allRows')!;
-  expect(total.truncated).toBe(true);
-  expect(total.reads).toHaveLength(128);
-  const sealed = page.getByTestId('sealed-preview'),
-    trace = sealed.getByTestId('result-lineage');
-  await trace.locator('summary').first().click();
-  await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
-  const cell = sealed.locator('[data-source="allRows"]');
-  await expect(cell).toContainText('130');
-  await cell.click();
-  const trail = trace.getByTestId('instance-trail');
-  await expect(trail.getByRole('status')).toContainText(/上限|limit/);
-  await expect(trail.getByText(/此实例的依赖已截断|This instance was truncated/)).toBeVisible();
-  await trail.getByRole('status').screenshot({ path: info.outputPath('cap.png') });
+  const quality = page.getByTestId('report-quality');
+  await quality.locator('summary').first().click();
+  await quality.getByTestId('repair-dynamic').click();
+  const difference = quality.getByTestId('repair-difference');
+  await expect(difference.locator('[data-kind="cell"] td')).toHaveText([
+    /D2.*C2/,
+    '#DIV/0!',
+    '0',
+    '—',
+  ]);
+  await expect(difference.locator('[data-kind="total"] td')).toHaveText([
+    /Total|合计/,
+    '6',
+    '6',
+    '0',
+  ]);
+  await difference.screenshot({ path: info.outputPath('expanded.png') });
+  await quality.getByTestId('repair-confirm').click();
+  await quality.getByTestId('repair-rollback').click();
+  await expect(quality.getByTestId('repair-restored')).toContainText('#DIV/0!');
 });

@@ -1,3 +1,10 @@
+import {
+  DynamicRepair,
+  MeasureRepair,
+  Difference,
+  type Comparison,
+  type Context,
+} from './RepairResults';
 import { RepairDesk } from './RepairDesk';
 import type { Review } from './repairReview';
 import { useEffect, useMemo, useState } from 'react';
@@ -103,6 +110,7 @@ export function useQuality(
 
 export function QualityPanel({
   quality: q,
+  context,
   doc,
   code,
   rollback,
@@ -112,6 +120,7 @@ export function QualityPanel({
   editing,
   focusInput,
 }: {
+  context?: Context;
   quality: ReturnType<typeof useQuality>;
   locate: (target: Target, code?: string) => void;
   doc: ReportDocument;
@@ -123,17 +132,35 @@ export function QualityPanel({
   focusInput: (code: string) => void;
 }) {
   const t = useLabel();
+  const [receipt, save] = useState<{
+    before: string;
+    after: string;
+    data: Comparison;
+    key: string;
+  }>();
+  const key = JSON.stringify([code, context]);
+  const current =
+    receipt && !disabled && !editing && receipt.key === key ? JSON.stringify(doc) : undefined;
   const [proposal, open] = useState<{
     doc: ReportDocument;
     code: string;
     items: Finding[];
     id: number;
+    key: string;
   }>();
   useEffect(() => {
-    if (proposal && (doc !== proposal.doc || code !== proposal.code || editing || disabled))
+    if (
+      proposal &&
+      (key !== proposal.key ||
+        doc !== proposal.doc ||
+        code !== proposal.code ||
+        editing ||
+        disabled)
+    )
       open(undefined);
-  }, [doc, code, editing, disabled, proposal]);
-  const start = (items: Finding[]) => open((old) => ({ doc, code, items, id: (old?.id ?? 0) + 1 }));
+  }, [doc, code, editing, disabled, proposal, key]);
+  const start = (items: Finding[]) =>
+    open((old) => ({ doc, code, items, key, id: (old?.id ?? 0) + 1 }));
   const [filter, select] = useState('all');
   const [limit, show] = useState(20);
   const [query, search] = useState('');
@@ -233,21 +260,49 @@ export function QualityPanel({
             {q.result.edges} {t('依赖', 'dependencies')} · {q.result.stages} {t('阶段', 'stages')}
           </p>
         )}
-        {proposal && proposal.doc === doc && proposal.code === code && !editing && !disabled && (
-          <RepairDesk
-            key={proposal.id}
-            doc={doc}
-            code={code}
-            disabled={disabled}
-            items={proposal.items}
-            close={() => open(undefined)}
-            locate={locate}
-            apply={(r) => {
-              open(undefined);
-              apply(r);
-            }}
-          />
+        {!proposal && context && (
+          <>
+            <MeasureRepair doc={doc} disabled={disabled || editing} start={start} />
+            {q.result?.digest && (
+              <DynamicRepair doc={doc} disabled={disabled || editing} start={start} />
+            )}
+          </>
         )}
+        {!proposal &&
+          receipt &&
+          current &&
+          (current === receipt.before || current === receipt.after) && (
+            <Difference
+              data={receipt.data}
+              side={current === receipt.before ? 'before' : 'after'}
+            />
+          )}
+        {proposal &&
+          proposal.key === key &&
+          proposal.doc === doc &&
+          proposal.code === code &&
+          !editing &&
+          !disabled && (
+            <RepairDesk
+              key={proposal.id}
+              context={context}
+              doc={doc}
+              code={code}
+              disabled={disabled}
+              items={proposal.items}
+              close={() => open(undefined)}
+              locate={locate}
+              apply={(r, data) => {
+                save(
+                  data
+                    ? { before: JSON.stringify(doc), after: JSON.stringify(r.next), data, key }
+                    : undefined,
+                );
+                open(undefined);
+                apply(r);
+              }}
+            />
+          )}
         {!proposal && rollback && (
           <div
             className="flex flex-wrap items-center gap-2 rounded border border-emerald-200 bg-emerald-50 p-2"

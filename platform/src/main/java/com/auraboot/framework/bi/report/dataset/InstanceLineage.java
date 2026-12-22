@@ -128,6 +128,10 @@ public final class InstanceLineage {
 
     public InstanceSnapshot freeze(PaperLayout.Plan plan) {
         locate(plan, -1, "");
+        return snapshot();
+    }
+
+    InstanceSnapshot snapshot() {
         var result = new ArrayList<InstanceRead>();
         for (var e : entries) {
             var parents = new ArrayList<Integer>();

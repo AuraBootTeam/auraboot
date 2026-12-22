@@ -24,6 +24,28 @@ import java.util.concurrent.Semaphore;
 @RequiredArgsConstructor
 public class ReportQualityController {
     private final DatasetEngine engine;
+    private final RepairComparison repairs;
+
+    @PostMapping("/repair")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<RepairComparison.ReportDifference>> compareRepair(
+            @RequestBody RepairComparison.RepairInput input) {
+        var rules = policy();
+        require(slots.tryAcquire(), 429, "QUALITY_BUSY");
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(ApiResponse.success(repairs.compare(input, rules)));
+        } catch (Problem known) {
+            throw known;
+        } catch (AccessDeniedException denied) {
+            throw new Problem(403, "DENIED");
+        } catch (RuntimeException invalid) {
+            throw new Problem(422, "TRIAL_FAILED");
+        } finally {
+            slots.release();
+        }
+    }
+
     private final ReportStorageService storage;
     private final ObjectMapper json;
     private final Optional<QualityPolicy> repository;

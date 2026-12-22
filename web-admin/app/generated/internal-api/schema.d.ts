@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: c1ea3f5fa32a05f70e05c5fc4a994204ec262da178e343c9406d00f54352ddb9
+ * Contract SHA-256: 3bb8baca6f2f972acbe459b01ea72a7ce49ce1ab0a0a9deaaaeeff0363222f9b
  */
 export interface paths {
     "/api/activities": {
@@ -21559,6 +21559,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-definitions/quality/repair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["compareRepair"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-definitions/quality/rules": {
         parameters: {
             query?: never;
@@ -30292,6 +30308,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ReportDefinitionResponse"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseReportDifference: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReportDifference"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -41916,6 +41940,30 @@ export interface components {
         ReorderRequest: {
             orderedIds?: number[];
         };
+        RepairDelta: {
+            after?: string;
+            before?: string;
+            /** Format: int32 */
+            column?: number;
+            delta?: string;
+            inputs?: string[];
+            kind?: string;
+            label?: string;
+            /** Format: int32 */
+            row?: number;
+        };
+        RepairInput: {
+            after?: components["schemas"]["JsonNode"];
+            before?: components["schemas"]["JsonNode"];
+            code?: string;
+            expected?: string;
+            parameters?: {
+                [key: string]: components["schemas"]["JsonNode"];
+            };
+            pid?: string;
+            /** Format: int32 */
+            revision?: number;
+        };
         ReplayHistoryView: {
             /** Format: int32 */
             attempt?: number;
@@ -42024,6 +42072,12 @@ export interface components {
             /** Format: int32 */
             revision: number;
             title?: string;
+        };
+        ReportDifference: {
+            /** Format: int32 */
+            checked?: number;
+            proof?: string;
+            rows?: components["schemas"]["RepairDelta"][];
         };
         ReportEntriesEvent: {
             action?: string;
@@ -81667,6 +81721,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReportQualityInspection"];
+                };
+            };
+        };
+    };
+    compareRepair: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepairInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReportDifference"];
                 };
             };
         };

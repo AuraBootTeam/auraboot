@@ -15815,6 +15815,32 @@
         },
         "type": "object"
       },
+      "ApiResponseReportDifference": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportDifference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseReportEntriesView": {
         "properties": {
           "code": {
@@ -49139,6 +49165,70 @@
         },
         "type": "object"
       },
+      "RepairDelta": {
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "column": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "delta": {
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "row": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "RepairInput": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "before": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "code": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonNode"
+            },
+            "type": "object"
+          },
+          "pid": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ReplayHistoryView": {
         "properties": {
           "attempt": {
@@ -49444,6 +49534,24 @@
           "dsl",
           "revision"
         ],
+        "type": "object"
+      },
+      "ReportDifference": {
+        "properties": {
+          "checked": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "proof": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RepairDelta"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "ReportEntriesEvent": {
@@ -112844,6 +112952,36 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReportQualityInspection"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-quality-controller"
+        ]
+      }
+    },
+    "/api/report-definitions/quality/repair": {
+      "post": {
+        "operationId": "compareRepair",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepairInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReportDifference"
                 }
               }
             },
