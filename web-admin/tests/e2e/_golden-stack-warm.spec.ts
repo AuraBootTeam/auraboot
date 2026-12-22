@@ -11,7 +11,7 @@
  *     golden spec runs. web-admin/vite.config.ts already pre-bundles the
  *     heavy deps via optimizeDeps.include (#947); this is the
  *     belt-and-suspenders client-side warm for the route chunks themselves.
- *   - Asserts the designer actually mounted (block-palette visible) so the
+ *   - Asserts the designer actually mounted (block-library visible) so the
  *     warm is a real load, not a 302-to-/login (which would mean auth is
  *     broken and the operator should see it now, not mid-golden).
  *
@@ -26,10 +26,23 @@ import { createEditablePageRecord, createPublishedRefreshFormPage } from './page
 test.describe('@golden-warm host-first golden stack pre-warm', () => {
   test('warm /report-designer (heavy lazy chunk)', async ({ page }) => {
     await page.goto('/report-designer', { waitUntil: 'domcontentloaded' });
-    // A real authenticated mount — block-palette only renders when the
+    await page.getByRole('button', { name: /导入报表模板|Import report template/ }).click({ timeout: 30000 });
+    await page.getByLabel(/报表编码|Report code/).fill(uniqueId('warm').replace(/-/g, '_'));
+    await page.getByRole('button', { name: /新建区块报表|New block report/ }).click();
+    await page.getByLabel(/报表标题|Report title/).fill('Warmup');
+    await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order');
+    await page.locator('input[value="e2et_order_title"]').check();
+    await page.locator('input[value="e2et_order_amount"]').check();
+    const group = page.locator('input[value="e2et_order_remark"]');
+    await group.check();
+    await group.locator('../..').getByRole('checkbox').last().check();
+    await page.getByRole('button', { name: /开始设计|Start designing/ }).click();
+    // A real authenticated mount — block-library only renders when the
     // designer chunk loaded AND the session was accepted (no /login bounce).
-    await expect(page.getByTestId('block-palette')).toBeVisible({ timeout: 30000 });
-    await expect(page.getByTestId('report-canvas')).toBeVisible({ timeout: 30000 });
+    await expect(page.getByTestId('block-library')).toBeVisible({ timeout: 30000 });
+    await page.getByTestId('add-cards').click();
+    await expect(page.getByTestId('canvas-cards')).toBeVisible();
+    await expect(page.getByTestId('block-editor')).toBeVisible({ timeout: 30000 });
   });
 
   test('warm /dashboard', async ({ page }) => {

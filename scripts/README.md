@@ -102,6 +102,17 @@ the original review behavior; pause idle services through their product owner.
 | `check-scripts-index.mjs` | 2 | — | Falsifiable freshness gate for scripts/README.md (the scripts index). |
 | `check-test-system.sh` | 0 | 2026-07-23 | Umbrella gate for the test system's own integrity. exit code = result. |
 | `check-version-sync.sh` | 1 | 2026-06-18 | Gate: VERSION (release version, single source of truth) must equal |
+| `application/core-web-runtime.mjs` | 0 | 2026-12-22 | Assemble the Core web runtime for application verification. |
+| `application/distribution-licenses.mjs` | 0 | 2026-12-22 | Collect distribution license notices. |
+| `application/module-history.mjs` | 0 | 2026-12-22 | Inspect product module migration history. |
+| `application/module-migrate.mjs` | 0 | 2026-12-22 | Apply application module migrations. |
+| `application/plugin-role-grants.mjs` | 0 | 2026-12-22 | Apply plugin role grants. |
+| `application/test-module-upgrade.sh` | 0 | 2026-12-22 | Verify product module upgrades. |
+| `ci/previous-core-source.mjs` | 0 | 2026-12-22 | Resolve the previous Core source for CI comparisons. |
+| `db/check-migration-order-vs-base.sh` | 0 | 2026-12-22 | Check migration order against a base revision. |
+| `docker/postgres-health.sh` | 0 | 2026-12-22 | Probe container PostgreSQL readiness. |
+| `docker/postgres-init.sh` | 0 | 2026-12-22 | Initialize the container PostgreSQL database. |
+| `internal-api/staged.mjs` | 0 | 2026-12-22 | Run staged internal API checks. |
 | `application/run-product-release-archive-stage.sh` | 1 | 2026-10-25 | Run the product release archive stage and preserve its release evidence. |
 | `project-delivery-demo.sh` | 1 | 2026-10-25 | Drive the project delivery walkthrough against an explicitly selected runtime. |
 | `application/deployment-target-attestation.it.mjs` | 0 | 2026-09-25 | Verify target reservation and signed deployment observation through the protected executor. |
@@ -456,3 +467,21 @@ actual module JUnit records; absent, failed, or skipped classes cannot pass.
 `test-selection.json` and `focused-test-results.json` explicitly mark this mode
 as ineligible for full nightly qualification. With no arguments the original
 complete test command and nightly denominator are retained.
+
+### First local project delivery walkthrough
+
+On a fresh local evaluation instance, **before** the standard quickstart, run
+`bash scripts/project-delivery-demo.sh` from the repository root. Set
+`BACKEND_URL` to the local HTTP API and `FRONTEND_BASE_URL` to the web origin
+if they differ. Use the local administrator credentials through the environment.
+This opt-in path installs the delivery extension, creates fictional records
+and configures the demo administrator's personal home dashboard. It refuses
+an existing project dataset. Do not run it against a business instance.
+
+Sign in and open Home → Projects → 华辰制造 · 供应链协同平台. Compare the
+tasks and milestones with the dashboard. The printed receipt directory
+includes start.json with the exact workspace, dashboard and report paths.
+Dates follow the installation day unless DELIVERY_REFERENCE_DATE (YYYY-MM-DD)
+is set. For isolated verification use --project-delivery-demo together with
+--require-new-db --no-warm on oss-golden-stack.sh up. Run the standard warm
+and regression suite separately so test records stay out of the walkthrough.

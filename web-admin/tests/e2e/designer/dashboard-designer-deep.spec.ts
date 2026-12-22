@@ -268,7 +268,7 @@ test.describe('DataSourceConfig — All Fields', () => {
 test.describe('LinkageConfig — All Fields', () => {
   test('DD-LK-01: Enable chart linkage checkbox', async ({ page }) => {
     await openDashboardWithWidget(page);
-    const checkbox = page.getByRole('checkbox', { name: /启用图表联动/ });
+    const checkbox = page.getByTestId('widget-property-panel').getByRole('switch', { name: '启用联动' });
     await expect(checkbox).toBeVisible({ timeout: 5000 });
     if (!(await checkbox.isChecked())) await checkbox.click();
     expect(await checkbox.isChecked()).toBe(true);
@@ -276,14 +276,14 @@ test.describe('LinkageConfig — All Fields', () => {
 
   test('DD-LK-02: Linkage group select visible when enabled', async ({ page }) => {
     await openDashboardWithWidget(page);
-    const checkbox = page.getByRole('checkbox', { name: /启用图表联动/ });
+    const checkbox = page.getByTestId('widget-property-panel').getByRole('switch', { name: '启用联动' });
     if (!(await checkbox.isChecked())) await checkbox.click();
     await expect(page.locator('label', { hasText: /联动分组/ })).toBeVisible({ timeout: 3000 });
   });
 
   test('DD-LK-03: Send filter checkbox', async ({ page }) => {
     await openDashboardWithWidget(page);
-    const enableCb = page.getByRole('checkbox', { name: /启用图表联动/ });
+    const enableCb = page.getByTestId('widget-property-panel').getByRole('switch', { name: '启用联动' });
     if (!(await enableCb.isChecked())) await enableCb.click();
     const sendCb = page.getByRole('checkbox', { name: /发送过滤器/ });
     await expect(sendCb).toBeVisible({ timeout: 3000 });
@@ -291,7 +291,7 @@ test.describe('LinkageConfig — All Fields', () => {
 
   test('DD-LK-04: Receive filter checkbox', async ({ page }) => {
     await openDashboardWithWidget(page);
-    const enableCb = page.getByRole('checkbox', { name: /启用图表联动/ });
+    const enableCb = page.getByTestId('widget-property-panel').getByRole('switch', { name: '启用联动' });
     if (!(await enableCb.isChecked())) await enableCb.click();
     const recvCb = page.getByRole('checkbox', { name: /接收过滤器/ });
     await expect(recvCb).toBeVisible({ timeout: 3000 });
@@ -299,7 +299,7 @@ test.describe('LinkageConfig — All Fields', () => {
 
   test('DD-LK-05: Disable linkage hides sub-config', async ({ page }) => {
     await openDashboardWithWidget(page);
-    const checkbox = page.getByRole('checkbox', { name: /启用图表联动/ });
+    const checkbox = page.getByTestId('widget-property-panel').getByRole('switch', { name: '启用联动' });
     if (await checkbox.isChecked()) await checkbox.click();
     await expect(page.locator('label', { hasText: /联动分组/ })).not.toBeVisible({ timeout: 3000 });
   });
@@ -507,7 +507,7 @@ test.describe('Widget Operations', () => {
     const iconLabel = panel.locator('label', { hasText: /^图标$/ }).first();
     await expect(iconLabel).toBeVisible({ timeout: 5000 });
 
-    const iconTrigger = iconLabel.locator('xpath=following-sibling::*[1]').getByRole('button');
+    const iconTrigger = panel.getByRole('button', { name: '选择图标' });
     await expect(iconTrigger).toBeVisible({ timeout: 5000 });
     await iconTrigger.click();
 
@@ -515,7 +515,7 @@ test.describe('Widget Operations', () => {
     await expect(warningIcon).toBeVisible({ timeout: 5000 });
     await warningIcon.click();
 
-    await expect(iconTrigger).toContainText('警告');
+    await expect(panel.getByRole('button', { name: '警告', exact: true })).toContainText('警告');
     const saveButton = page.locator('[data-testid="designer-toolbar-btn-save"]');
     await expect(saveButton).toBeEnabled({ timeout: 5000 });
     await saveButton.click();

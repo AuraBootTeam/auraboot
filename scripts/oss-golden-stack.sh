@@ -30,6 +30,8 @@
 #                   snapshot (db/snapshots/schema-current.sql is a pg_dump — plain CREATE
 #                   TABLE, so it cannot back-fill columns into tables that already exist).
 #       --require-new-db: create an absent database; refuse existing databases without dropping them.
+#       --project-delivery-demo: run the public initializer before login on a fresh standalone
+#                   evaluation stack. Requires --require-new-db --no-warm; keep test fixtures separate.
 #       --product-migration-root: repeatable directory of product-owned V*.sql migrations.
 #                   Requires a fresh database flag and applies after the Core snapshot but before backend
 #                   startup, recording path + SHA-256 in the runtime state directory.
@@ -399,7 +401,7 @@ cmd_up() {
   local requested_args=("$@") source_specs=("core=$REPO_ROOT")
   local workspace_source_root="" report_renderer=0 renderer_env_args=()
   local slot="" ttl="6h" runtime_mode="development" system_mode="single" agent_mode="with-agent" frontend=1 warm=1 fresh_db=0 require_new_db=0
-  local plugin_profile="" import_plugins=() extra_plugin_roots=() product_migration_roots=()
+  local delivery_demo=0 plugin_profile="" import_plugins=() extra_plugin_roots=() product_migration_roots=()
   local parallel_reason="" redis_host="127.0.0.1" redis_port="6379" isolated_redis_port="" web_mode="development"
   local extra_root migration_root plugin_item
   while [ $# -gt 0 ]; do case "$1" in
@@ -430,6 +432,7 @@ cmd_up() {
     --no-redis) redis_host=""; shift;;
     --isolated-redis-port) isolated_redis_port="${2:?--isolated-redis-port requires a port}"; shift 2;;
     --fresh-db) fresh_db=1; shift;;
+    --project-delivery-demo) delivery_demo=1; shift;;
     --require-new-db) require_new_db=1; shift;;
     --product-migration-root)
       [ -d "$2" ] || die "product migration root does not exist: $2"
@@ -470,6 +473,10 @@ cmd_up() {
     [ -n "${SESSION_SECRET_FILE:-}" ] && [ -r "$SESSION_SECRET_FILE" ] || die "production requires explicit SESSION_SECRET_FILE"
   fi
   [ -n "$slot" ] || die "--slot N is required for 'up' (pick a free slot: $DEV runtime list)"
+  if [ "$delivery_demo" = 1 ]; then
+    [ "$require_new_db" = 1 ] && [ "$warm" = 0 ] && [ -z "$plugin_profile" ] && [ "${#import_plugins[@]}" = 0 ] \
+      || die "--project-delivery-demo requires --require-new-db --no-warm and no additional plugin imports"
+  fi
   [ "$fresh_db$require_new_db" != "11" ] || die "--fresh-db and --require-new-db are mutually exclusive"
   if [ -n "$isolated_redis_port" ]; then
     [ -n "$redis_host" ] || die "--isolated-redis-port conflicts with --no-redis"
@@ -773,7 +780,15 @@ XML
     || die "login round-trip failed after bootstrap"
   log "    bootstrap OK (admin credential=SET)"
 
-  if [ -n "$plugin_profile" ] || [ "${#import_plugins[@]}" -gt 0 ]; then
+  if [ "$delivery_demo" = 1 ]; then
+    # Managed runs need the canonical activation and PF4J import receipts.
+    cmd_import "$name" --plugin-profile none --plugins core-meta,platform-admin,page-manager,org-management,project-management,customer-delivery-extension
+    DELIVERY_BACKEND_URL="http://127.0.0.1:$server_port" FRONTEND_BASE_URL="http://127.0.0.1:$vite_port" \
+      ADMIN_EMAIL="$ADMIN_EMAIL" ADMIN_PASSWORD="$ADMIN_PASSWORD" DELIVERY_NEW_LOCAL_HOME=1 \
+      DELIVERY_EVIDENCE_ROOT="$sd/logs/project-delivery" \
+      python3 "$REPO_ROOT/plugins/project-management/scripts/seed-delivery.py" >"$sd/logs/delivery.log" 2>&1 \
+      || die "project delivery setup failed; see $sd/logs/delivery.log"
+  elif [ -n "$plugin_profile" ] || [ "${#import_plugins[@]}" -gt 0 ]; then
     local import_args=(--plugin-profile "${plugin_profile:-none}")
     if [ "${#extra_plugin_roots[@]}" -gt 0 ]; then
       for extra_root in "${extra_plugin_roots[@]}"; do

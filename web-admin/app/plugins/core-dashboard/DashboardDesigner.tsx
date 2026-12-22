@@ -207,7 +207,7 @@ const AuthorizedDashboardDesigner: React.FC<DashboardDesignerProps> = ({
 
   const handleSave = useCallback(async () => {
     // Validate before saving
-    const validationResult = validate();
+    const validationResult = validate(locale);
     if (!validationResult.valid) {
       const errorMessages = validationResult.errors
         .filter((e) => e.type === 'error')
@@ -274,7 +274,7 @@ const AuthorizedDashboardDesigner: React.FC<DashboardDesignerProps> = ({
     }
 
     // Validate before publishing
-    const validationResult = validate();
+    const validationResult = validate(locale);
     if (!validationResult.valid) {
       const errorMessages = validationResult.errors
         .filter((e) => e.type === 'error')
