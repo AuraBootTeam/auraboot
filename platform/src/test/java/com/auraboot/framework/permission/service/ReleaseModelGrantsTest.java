@@ -11,6 +11,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import com.auraboot.framework.meta.service.impl.pipeline.phases.ReleaseHandlerFrame;
+import com.auraboot.framework.meta.dto.CommandDefinitionDTO;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -61,5 +63,47 @@ class ReleaseModelGrantsTest {
         scope.setScopeType("self");
         definition.setDataScopes(List.of(scope));
         assertNull(grants.resolve(3L, "theme", "read", code));
+    }
+
+    @Test void handlerEffectCannotBecomeStandaloneReadOrIgnoreRoleScope() {
+        var role = new RoleDefinitionDTO();
+        role.setCode("teacher");
+        role.setPermissions(List.of("school.manage"));
+        var command = new CommandDefinitionDTO();
+        command.setCode("school:apply");
+        command.setModelCode("school");
+        command.setExecutionConfig("""
+                {"handlerParams":{"releaseEffects":{"school:apply":{
+                  "model.theme.read":{"roles":["teacher"],"fields":["title"]}
+                }}}}
+                """);
+        var assignment = new RoleMapper.ReleaseRole();
+        assignment.setRoleCode("teacher");
+        assignment.setRoleId(9L);
+        assignment.setAssignmentId(8L);
+        when(catalog.findModel(1L,"school","theme")).thenReturn(Optional.of(mock(ModelDefinition.class)));
+        when(catalog.roles(1L,"school")).thenReturn(List.of(role));
+        when(catalog.findCommand(1L,"school","school:apply")).thenReturn(Optional.of(command));
+        when(roles.findBoundReleaseRoles(1L,2L,3L,code)).thenReturn(List.of(assignment));
+        assertNull(grants.resolve(3L,"theme","read",code));
+        try (var frame = mockStatic(ReleaseHandlerFrame.class)) {
+            frame.when(ReleaseHandlerFrame::active).thenReturn(true);
+            frame.when(() -> ReleaseHandlerFrame.handlerFor("school")).thenReturn("school:apply");
+            MetaContext.runWithCommandPermitPlan("ALL", null, "school", null, () -> {
+                MetaContext.runWithAuthorizedCommandCode("school:apply", () -> {
+                    var row = grants.resolve(3L,"theme","read",code).rows().getFirst();
+                    var fields = BusinessGrantFieldScope.select(new com.fasterxml.jackson.databind.ObjectMapper(),
+                            row.getFieldScopeJson(),"theme").orElseThrow();
+                    assertFalse(fields.unrestricted());
+                    assertEquals(java.util.Set.of("title"), fields.readable());
+                    assertTrue(fields.writable().isEmpty());
+                    var scope = new RoleDataScopeDefinitionDTO();
+                    scope.setPermissionCode(code);
+                    role.setDataScopes(List.of(scope));
+                    assertNull(grants.resolve(3L,"theme","read",code));
+                });
+            });
+        }
+        assertNull(grants.resolve(3L,"theme","read",code));
     }
 }
