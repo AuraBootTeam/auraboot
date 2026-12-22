@@ -86,6 +86,21 @@ class BlockLayoutTest {
     }
 
     @Test
+    void normalizedDecimalsStayReadableInUnformattedCells() {
+        var metrics = new PrintMetrics(doc);
+        var spec = mapper.createObjectNode();
+        spec.putObject("content").put("kind", "number");
+        for (String value : List.of("100", "42000", "128000", "0.0000001", "-200")) {
+            var cell = new com.auraboot.framework.bi.report.dataset.ReportInstances.Cell(
+                    "amount", List.of(), List.of(), new BigDecimal(value).stripTrailingZeros().toString());
+            var placed = new GridTracks.Positioned(spec, cell, 0, 1, 1);
+            var ink = metrics.ink(placed, 80, 1, false, false);
+            assertTrue(ink.numeric());
+            assertEquals(value, ink.text());
+        }
+    }
+
+    @Test
     void invalidDraftCodeDoesNotReadData() {
         var engine = mock(DatasetEngine.class);
         var trial = new DatasetEngine.Trial("bad code", doc, Map.of(), null, null);
@@ -292,5 +307,17 @@ class BlockLayoutTest {
                 "no-matching-rows", List.of(), null, null).withOutput(doc);
         assertEquals("missing", empty.outputCharts().getFirst().reason());
         assertFalse(OutputPolicy.satisfies(doc, empty.outputCharts()));
+    }
+
+    @Test
+    void sealedJsonOnlyExposesPrintedCells() throws Exception {
+        var plan = BlockLayout.render(doc, facts, "sealed");
+        var result = GridText.project(plan, "mark");
+        assertEquals("mark", result.watermark());
+        assertEquals(plan.pages().size(), result.pages().size());
+        assertTrue(result.pages().stream().anyMatch(p -> !p.rows().isEmpty()));
+        var text = mapper.writeValueAsString(result);
+        assertFalse(text.contains("\"raw\""));
+        assertFalse(text.contains("\"digest\""));
     }
 }

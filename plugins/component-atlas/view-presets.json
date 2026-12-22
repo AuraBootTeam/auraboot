@@ -1,0 +1,91 @@
+{
+  "table": {},
+  "kanban": {
+    "groupByField": "atq_status",
+    "titleField": "atq_item",
+    "descriptionField": "atq_category",
+    "cardFields": [
+      {
+        "field": "atq_assignee",
+        "label": "负责人",
+        "type": "text"
+      },
+      {
+        "field": "atq_deadline",
+        "label": "计划完成",
+        "type": "date"
+      },
+      {
+        "field": "atq_amount",
+        "label": "报价",
+        "type": "number"
+      }
+    ],
+    "showCount": true,
+    "showAggregations": true,
+    "kanbanAggregations": [
+      {
+        "field": "atq_amount",
+        "function": "sum",
+        "label": "报价合计"
+      }
+    ],
+    "draggable": false
+  },
+  "calendar": {
+    "calendarDateField": "atq_start",
+    "calendarEndDateField": "atq_deadline",
+    "calendarTitleField": "atq_item",
+    "calendarColorField": "atq_status",
+    "calendarDefaultView": "dayGridMonth"
+  },
+  "gallery": {
+    "galleryImageField": "atq_image",
+    "galleryTitleField": "atq_item",
+    "galleryDescriptionField": "atq_category",
+    "galleryColumns": 3,
+    "galleryAspectRatio": "16:9",
+    "galleryShowTitle": true,
+    "galleryShowDescription": true,
+    "galleryDisplayFields": [
+      "atq_assignee",
+      "atq_amount"
+    ]
+  },
+  "gantt": {
+    "ganttStartDateField": "atq_start",
+    "ganttEndDateField": "atq_deadline",
+    "ganttTitleField": "atq_item",
+    "ganttProgressField": "atq_line_progress",
+    "ganttDefaultView": "Month"
+  },
+  "tree": {
+    "treeParentField": "atq_parent",
+    "treeTitleField": "atq_item",
+    "treeDisplayFields": [
+      "atq_status",
+      "atq_assignee",
+      "atq_amount"
+    ]
+  },
+  "timeline": {
+    "timelineStartField": "atq_start",
+    "timelineEndField": "atq_deadline",
+    "timelineResourceField": "atq_assignee",
+    "timelineTitleField": "atq_item"
+  },
+  "form": {
+    "formFields": [
+      "atq_item",
+      "atq_category",
+      "atq_assignee",
+      "atq_start",
+      "atq_deadline",
+      "atq_amount",
+      "atq_quote_id"
+    ],
+    "formTitle": "登记交付事项",
+    "formDescription": "输入交付内容与计划，保存后进入同一模型。",
+    "formSubmitLabel": "保存交付事项"
+  }
+}

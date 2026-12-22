@@ -34,6 +34,7 @@ export function usePush(codes: string | undefined, active: boolean, tick: () => 
     ),
   ];
   // The server replaces the entire model set on subscribe. Own a stream so we never displace the page's subscriptions.
+  const subscribed = useRef(false);
   useSSE({
     url: '/api/notifications/stream',
     enabled,
@@ -52,7 +53,12 @@ export function usePush(codes: string | undefined, active: boolean, tick: () => 
             body: JSON.stringify({ connectionId, modelCodes: models }),
           })
             .then((r) => {
-              if (!ctl.signal.aborted) status(r.ok ? 'ready' : 'error');
+              if (ctl.signal.aborted) return;
+              status(r.ok ? 'ready' : 'error');
+              if (r.ok) {
+                if (subscribed.current) fire.current();
+                subscribed.current = true;
+              }
             })
             .catch(() => {
               if (!ctl.signal.aborted) status('error');

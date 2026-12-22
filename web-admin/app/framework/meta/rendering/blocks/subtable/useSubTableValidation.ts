@@ -94,20 +94,20 @@ export function useSubTableValidation({ t, config, parentRecordData, locale }: U
         }
 
         let violated = false;
-        switch (rule.operator) {
+        switch (rule.operator.toLowerCase()) {
           case 'lte':
             violated = aggregated > threshold;
             break;
           case 'gte':
             violated = aggregated < threshold;
             break;
-          case 'LT':
+          case 'lt':
             violated = aggregated >= threshold;
             break;
-          case 'GT':
+          case 'gt':
             violated = aggregated <= threshold;
             break;
-          case 'EQ':
+          case 'eq':
             violated = aggregated !== threshold;
             break;
         }
@@ -118,13 +118,13 @@ export function useSubTableValidation({ t, config, parentRecordData, locale }: U
               ? t(rule.message) !== rule.message
                 ? t(rule.message)
                 : rule.message
-              : (rule.message as any)?.['zh-CN'] || (rule.message as any)?.['en-US'] || '';
+              : (rule.message as any)?.[locale] || (rule.message as any)?.['zh-CN'] || (rule.message as any)?.['en-US'] || '';
           errors.push(msg);
         }
       }
       return errors;
     },
-    [config.crossRowRules, parentRecordData, t],
+    [config.crossRowRules, parentRecordData, t, locale],
   );
   return { validateFieldValue, validateCrossRowRules };
 }

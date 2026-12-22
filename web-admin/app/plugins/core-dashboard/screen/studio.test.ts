@@ -1,3 +1,4 @@
+import { trackPlayback, restorePlayback } from './playback';
 import { it, expect } from 'vitest';
 import { binding, seed, createTile, readDeck } from './deck';
 import {
@@ -107,4 +108,96 @@ it('shares only geometry, preserving the recipients own references and field nam
     field: 'state',
     w: template.slots[0].w,
   });
+});
+
+const layer = (uid: string) => ({ ...item, uid, title: uid });
+const layers = (...items: (typeof item)[]) => ({
+  ...deck,
+  slides: [{ uid: 'page', title: 'Summary', items }],
+});
+it('matches repeated references by instance through deletion, movement and insertion', () => {
+  const a = layer('a'),
+    b = layer('b'),
+    c = layer('c');
+  const merged = reconcile(
+    layers(a, b, c),
+    layers(c, a, layer('d')),
+    layers({ ...a, x: 80 }, b, { ...c, y: 100 }, layer('e')),
+  );
+  expect(merged.conflicts).toEqual([]);
+  expect(merged.deck?.slides[0].items.map((i) => [i.uid, i.x, i.y])).toEqual([
+    ['c', 40, 100],
+    ['a', 80, 40],
+    ['d', 40, 40],
+    ['e', 40, 40],
+  ]);
+});
+it('keeps delete vs edit distinct from property conflicts', () => {
+  const a = layer('a'),
+    b = layer('b');
+  const base = layers(a, b),
+    left = layers({ ...a, x: 20, y: 10 }),
+    right = layers({ ...a, x: 30, y: 60 }, { ...b, w: 300 });
+  const { conflicts } = reconcile(base, left, right);
+  const prefix = 'screen.slides.page.items.';
+  expect(conflicts).toEqual([prefix + 'a.x', prefix + 'a.y', prefix + 'b']);
+  const picked = reconcile(base, left, right, {
+    [prefix + 'a.x']: 'mine',
+    [prefix + 'a.y']: 'theirs',
+    [prefix + 'b']: 'mine',
+  });
+  expect(picked.deck?.slides[0].items).toEqual([{ ...a, x: 20, y: 60 }]);
+});
+it('requires an order decision on incompatible moves but preserves changes on both sides', () => {
+  const a = layer('a'),
+    b = layer('b'),
+    c = layer('c');
+  const r = reconcile(
+    layers(a, b, c),
+    layers(b, { ...a, x: 55 }, c),
+    layers(a, { ...c, w: 500 }, b),
+    'mine',
+  );
+  expect(r.conflicts).toEqual(['screen.slides.page.items.order']);
+  expect(r.deck?.slides[0].items).toEqual([b, { ...a, x: 55 }, { ...c, w: 500 }]);
+});
+it('assigns deterministic identities once and rejects duplicate ids', () => {
+  const raw = { ...deck, slides: [{ title: 'First', items: [item, item] }] };
+  expect(readDeck(raw)).toEqual(readDeck(readDeck(raw)));
+  expect(readDeck(raw)?.slides[0].items.map((i) => i.uid)).toEqual(['t0', 't1']);
+  expect(readDeck(layers(layer('a'), layer('a')))).toBeUndefined();
+  expect(readDeck({ ...deck, slides: [deck.slides[0], deck.slides[0]] })).toBeUndefined();
+});
+it('rejects an oversized combined layout without clipping either branch', () => {
+  const items = Array.from({ length: 59 }, (_, i) => layer('a' + i));
+  expect(
+    reconcile(layers(...items), layers(...items, layer('left')), layers(...items, layer('right')))
+      .deck,
+  ).toBeUndefined();
+});
+
+it('limits offline recovery to the same tab scope and dashboard, consuming it on resume', () => {
+  const state = {
+    scope: 'tenant/user/board',
+    pid: 'one',
+    slide: 's2',
+    paused: true,
+    values: { selection: 'South' },
+  };
+  const stop = trackPlayback(state);
+  try {
+    window.dispatchEvent(new Event('offline'));
+    expect(restorePlayback('other', 'one')).toBeUndefined();
+    expect(restorePlayback(state.scope, 'one')).toMatchObject({
+      slide: 's2',
+      paused: true,
+      values: { selection: 'South' },
+    });
+    expect(restorePlayback(state.scope, 'other')).toBeUndefined();
+    window.dispatchEvent(new Event('offline'));
+    trackPlayback(state)();
+    expect(restorePlayback(state.scope, 'one')).toBeUndefined();
+  } finally {
+    stop();
+  }
 });

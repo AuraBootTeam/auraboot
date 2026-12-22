@@ -29,8 +29,16 @@ public class ReportEntryController {
     @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
     public ResponseEntity<ApiResponse<ReportEntries.View>> change(
             @RequestBody ReportEntries.Request request) {
+        ReportEntries.View result;
+        try {
+            result = entries.execute(request);
+        } catch (org.springframework.dao.ConcurrencyFailureException
+                | org.springframework.dao.DuplicateKeyException conflict) {
+            if (request.requestId() == null || !"SUBMIT".equals(request.action())) throw conflict;
+            result = entries.replay(request);
+        }
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(ApiResponse.success(entries.execute(request)));
+                .body(ApiResponse.success(result));
     }
 }

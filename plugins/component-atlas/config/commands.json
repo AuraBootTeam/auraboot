@@ -1,0 +1,171 @@
+[
+  {
+    "code": "atq:create_quote",
+    "displayName:zh-CN": "新增报价单",
+    "displayName:en": "create atq_quote",
+    "type": "create",
+    "modelCode": "atq_quote",
+    "inputFields": [
+      "atq_name",
+      "atq_customer",
+      "atq_owner",
+      "atq_date",
+      "atq_due",
+      "atq_budget",
+      "atq_phase",
+      "atq_scope",
+      "atq_notes",
+      "atq_lead",
+      "atq_organization",
+      "atq_services",
+      "atq_region",
+      "atq_domain",
+      "atq_priority",
+      "atq_progress",
+      "atq_confidence",
+      "atq_remote",
+      "atq_confirmed",
+      "atq_window",
+      "atq_brief",
+      "atq_files",
+      "atq_color"
+    ],
+    "permissions": [
+      "atq.manage"
+    ],
+    "idempotent": false
+  },
+  {
+    "code": "atq:update_quote",
+    "displayName:zh-CN": "修改报价单",
+    "displayName:en": "update atq_quote",
+    "type": "update",
+    "modelCode": "atq_quote",
+    "inputFields": [
+      "atq_name",
+      "atq_customer",
+      "atq_owner",
+      "atq_date",
+      "atq_due",
+      "atq_budget",
+      "atq_phase",
+      "atq_scope",
+      "atq_notes",
+      "atq_lead",
+      "atq_organization",
+      "atq_services",
+      "atq_region",
+      "atq_domain",
+      "atq_priority",
+      "atq_progress",
+      "atq_confidence",
+      "atq_remote",
+      "atq_confirmed",
+      "atq_window",
+      "atq_brief",
+      "atq_files",
+      "atq_color"
+    ],
+    "permissions": [
+      "atq.manage"
+    ],
+    "idempotent": true
+  },
+  {
+    "code": "atq:delete_quote",
+    "displayName:zh-CN": "删除报价单",
+    "displayName:en": "delete atq_quote",
+    "type": "delete",
+    "modelCode": "atq_quote",
+    "inputFields": [],
+    "permissions": [
+      "atq.manage"
+    ],
+    "idempotent": true
+  },
+  {
+    "code": "atq:create_line",
+    "displayName:zh-CN": "新增报价明细",
+    "displayName:en": "create atq_line",
+    "type": "create",
+    "modelCode": "atq_line",
+    "inputFields": [
+      "atq_quote_id",
+      "atq_item",
+      "atq_category",
+      "atq_quantity",
+      "atq_unit",
+      "atq_unit_price",
+      "atq_amount",
+      "atq_assignee",
+      "atq_deadline",
+      "atq_start",
+      "atq_status",
+      "atq_parent",
+      "atq_image",
+      "atq_line_progress"
+    ],
+    "permissions": [
+      "atq.manage"
+    ],
+    "idempotent": false
+  },
+  {
+    "code": "atq:update_line",
+    "displayName:zh-CN": "修改报价明细",
+    "displayName:en": "update atq_line",
+    "type": "update",
+    "modelCode": "atq_line",
+    "inputFields": [
+      "atq_quote_id",
+      "atq_item",
+      "atq_category",
+      "atq_quantity",
+      "atq_unit",
+      "atq_unit_price",
+      "atq_amount",
+      "atq_assignee",
+      "atq_deadline",
+      "atq_start",
+      "atq_status",
+      "atq_parent",
+      "atq_image",
+      "atq_line_progress"
+    ],
+    "permissions": [
+      "atq.manage"
+    ],
+    "idempotent": true
+  },
+  {
+    "code": "atq:delete_line",
+    "displayName:zh-CN": "删除报价明细",
+    "displayName:en": "delete atq_line",
+    "type": "delete",
+    "modelCode": "atq_line",
+    "inputFields": [],
+    "permissions": [
+      "atq.manage"
+    ],
+    "idempotent": true
+  },
+  {
+    "code": "atq:start_delivery",
+    "displayName:zh-CN": "确认方案并开始交付",
+    "displayName:en": "Confirm and start delivery",
+    "type": "state_transition",
+    "modelCode": "atq_quote",
+    "stateField": "atq_phase",
+    "fromStates": [
+      "方案复核"
+    ],
+    "toState": "实施交付",
+    "inputFields": [
+      "atq_notes"
+    ],
+    "permissions": [
+      "atq.manage"
+    ],
+    "idempotent": false
+  }
+]

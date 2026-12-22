@@ -81,47 +81,109 @@ export function mapped(tile: Tile, values: Record<string, string> = {}) {
       .map(([id, key]) => [key, values[id]]),
   );
 }
-// Merge independent properties only. Structural edits and overlapping changes require an explicit choice.
-export function reconcile(base: Deck, mine: Deck, theirs: Deck, choice?: 'mine' | 'theirs') {
+
+type Side = 'mine' | 'theirs';
+type Node = { uid: string; title: string };
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// Preserve changed pairwise ordering, including anchors of new layers. A cycle
+// requires an explicit order decision, never discarding either author's content.
+function ordered(ids: string[], lists: string[][], choose: () => Side) {
+  const [base, left, right] = lists.map((list) => new Map(list.map((id, i) => [id, i])));
+  const before = (map: Map<string, number>, a: string, b: string) =>
+    map.has(a) && map.has(b) ? map.get(a)! < map.get(b)! : undefined;
+  const edges = new Map(ids.map((id) => [id, new Set<string>()]));
+  for (const [i, a] of ids.entries())
+    for (const b of ids.slice(i + 1)) {
+      const old = before(base, a, b),
+        l = before(left, a, b),
+        r = before(right, a, b);
+      const first = l === old ? (r ?? l) : (l ?? r);
+      if (first !== undefined) edges.get(first ? b : a)!.add(first ? a : b);
+    }
+  const out: string[] = [];
+  while (edges.size) {
+    const next = [...edges.keys()].find((id) => !edges.get(id)!.size);
+    if (!next) {
+      const selected = lists[choose() === 'mine' ? 1 : 2];
+      return [...new Set([...selected.filter((id) => ids.includes(id)), ...ids])];
+    }
+    out.push(next);
+    edges.delete(next);
+    edges.forEach((set) => set.delete(next));
+  }
+  return out;
+}
+
+export function reconcile(
+  base: Deck,
+  mine: Deck,
+  theirs: Deck,
+  choice?: Side | Record<string, Side>,
+) {
   const conflicts: string[] = [];
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  function merge(a: unknown, b: unknown, c: unknown, path: string): unknown {
+  const details: { path: string; mine: unknown; theirs: unknown; label: string }[] = [];
+  function decide(path: string, b: unknown, c: unknown, label: string) {
+    conflicts.push(path);
+    details.push({ path, mine: b, theirs: c, label });
+    return (typeof choice === 'string' ? choice : choice?.[path]) ?? 'theirs';
+  }
+  function merge(a: unknown, b: unknown, c: unknown, path: string, label = ''): unknown {
     if (same(a, b)) return c;
     if (same(a, c) || same(b, c)) return b;
     if (
       Array.isArray(a) &&
       Array.isArray(b) &&
       Array.isArray(c) &&
-      a.length === b.length &&
-      a.length === c.length &&
       /\.(slides|items)$/.test(path)
     ) {
-      if (
-        path.endsWith('.slides') ||
-        a.every(
-          (v, i) =>
-            v.ref === b[i].ref &&
-            v.ref === c[i].ref &&
-            v.source === b[i].source &&
-            v.source === c[i].source,
-        )
-      )
-        return a.map((v, i) => merge(v, b[i], c[i], path + '.' + (i + 1)));
+      const lists = [a, b, c] as Node[][];
+      const [x, y, z] = lists.map((list) => new Map(list.map((v) => [v.uid, v])));
+      const result = new Map<string, unknown>();
+      const ids = [...new Set([...x.keys(), ...y.keys(), ...z.keys()])];
+      for (const [index, id] of ids.entries()) {
+        const node = x.get(id) ?? y.get(id) ?? z.get(id)!;
+        const name = node.title || String(index + 1);
+        const value = merge(
+          x.get(id),
+          y.get(id),
+          z.get(id),
+          path + '.' + id,
+          [label, name].filter(Boolean).join(' / '),
+        );
+        if (value !== undefined) result.set(id, value);
+      }
+      const order = ordered(
+        [...result.keys()],
+        lists.map((l) => l.map((v) => v.uid)),
+        () =>
+          decide(
+            path + '.order',
+            b.map((v) => v.title),
+            c.map((v) => v.title),
+            label,
+          ),
+      );
+      return order.map((id) => result.get(id));
     }
     if ([a, b, c].every((o) => o && typeof o === 'object' && !Array.isArray(o))) {
       const [x, y, z] = [a, b, c] as Record<string, unknown>[];
       return Object.fromEntries(
         [...new Set([...Object.keys(x), ...Object.keys(y), ...Object.keys(z)])].map((k) => [
           k,
-          merge(x[k], y[k], z[k], path + '.' + k),
+          merge(x[k], y[k], z[k], path + '.' + k, label),
         ]),
       );
     }
-    conflicts.push(path);
-    return choice === 'mine' ? b : c;
+    return decide(path, b, c, label) === 'mine' ? b : c;
   }
   const result = merge(base, mine, theirs, 'screen') as Deck;
-  return { conflicts, deck: readDeck({ ...result, revision: theirs.revision }) };
+  return { conflicts, details, deck: readDeck({ ...result, revision: theirs.revision }) };
+}
+
+export function position(deck: Deck, uid?: string, fallback = 0) {
+  const i = deck.slides.findIndex((s) => uid && s.uid === uid);
+  return i < 0 ? Math.min(fallback, deck.slides.length - 1) : i;
 }
 
 export function capture(deck: Deck, slide: number) {

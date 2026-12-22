@@ -1,0 +1,836 @@
+{
+  "pageKey": "atq_quote_form",
+  "name:zh-CN": "交付报价单",
+  "name:en": "Delivery quotation",
+  "modelCode": "atq_quote",
+  "kind": "form",
+  "schemaVersion": 4,
+  "title": {
+    "zh-CN": "交付报价单",
+    "en-US": "Delivery quotation"
+  },
+  "layout": {
+    "type": "stack"
+  },
+  "blocks": [
+    {
+      "id": "identity",
+      "blockType": "form-section",
+      "title": {
+        "zh-CN": "客户、负责人及交付日期",
+        "en-US": "Customer, owner and delivery dates"
+      },
+      "fields": [
+        {
+          "field": "atq_name",
+          "colSpan": 12,
+          "required": true,
+          "props": {
+            "placeholder": {
+              "zh-CN": "请填写报价主题",
+              "en-US": "Enter value"
+            }
+          },
+          "label": {
+            "zh-CN": "报价主题",
+            "en-US": "报价主题"
+          },
+          "dataType": "string",
+          "component": "input",
+          "layout": {
+            "colSpan": 12
+          }
+        },
+        {
+          "field": "atq_customer",
+          "colSpan": 6,
+          "required": true,
+          "props": {
+            "placeholder": {
+              "zh-CN": "请填写客户",
+              "en-US": "Enter value"
+            }
+          },
+          "label": {
+            "zh-CN": "客户",
+            "en-US": "客户"
+          },
+          "dataType": "reference",
+          "component": "select",
+          "layout": {
+            "colSpan": 6
+          }
+        },
+        {
+          "field": "atq_owner",
+          "colSpan": 6,
+          "required": true,
+          "props": {
+            "placeholder": {
+              "zh-CN": "请填写交付负责人",
+              "en-US": "Enter value"
+            }
+          },
+          "label": {
+            "zh-CN": "交付负责人",
+            "en-US": "交付负责人"
+          },
+          "dataType": "string",
+          "component": "input",
+          "layout": {
+            "colSpan": 6
+          }
+        },
+        {
+          "field": "atq_lead",
+          "colSpan": 6,
+          "required": false,
+          "props": {
+            "placeholder": "选择本租户的项目经理"
+          },
+          "label": {
+            "zh-CN": "项目经理",
+            "en-US": "项目经理"
+          },
+          "dataType": "string",
+          "component": "memberpicker",
+          "layout": {
+            "colSpan": 6
+          }
+        },
+        {
+          "field": "atq_organization",
+          "colSpan": 6,
+          "required": false,
+          "props": {
+            "placeholder": "选择交付团队"
+          },
+          "label": {
+            "zh-CN": "交付组织",
+            "en-US": "交付组织"
+          },
+          "dataType": "string",
+          "component": "organizationselect",
+          "layout": {
+            "colSpan": 6
+          }
+        },
+        {
+          "field": "atq_date",
+          "colSpan": 6,
+          "required": true,
+          "props": {
+            "placeholder": {
+              "zh-CN": "请填写报价日期",
+              "en-US": "Enter value"
+            }
+          },
+          "label": {
+            "zh-CN": "报价日期",
+            "en-US": "报价日期"
+          },
+          "dataType": "date",
+          "component": "datepicker",
+          "layout": {
+            "colSpan": 6
+          }
+        },
+        {
+          "field": "atq_due",
+          "colSpan": 6,
+          "required": false,
+          "props": {
+            "placeholder": {
+              "zh-CN": "请填写交付日期",
+              "en-US": "Enter value"
+            }
+          },
+          "label": {
+            "zh-CN": "交付日期",
+            "en-US": "交付日期"
+          },
+          "dataType": "date",
+          "component": "datepicker",
+          "layout": {
+            "colSpan": 6
+          }
+        }
+      ]
+    },
+    {
+      "id": "quote_lines",
+      "blockType": "sub-table",
+      "title": {
+        "zh-CN": "交付报价明细",
+        "en-US": "交付报价明细"
+      },
+      "subTable": {
+        "childModel": "atq_line",
+        "parentField": "atq_quote_id",
+        "readOnly": false,
+        "columns": [
+          {
+            "field": "atq_item",
+            "label": {
+              "zh-CN": "交付事项",
+              "en-US": "交付事项"
+            },
+            "width": 224,
+            "required": true
+          },
+          {
+            "field": "atq_category",
+            "label": {
+              "zh-CN": "交付类别",
+              "en-US": "交付类别"
+            },
+            "width": 105,
+            "required": true
+          },
+          {
+            "field": "atq_quantity",
+            "label": {
+              "zh-CN": "数量",
+              "en-US": "数量"
+            },
+            "width": 72,
+            "required": true
+          },
+          {
+            "field": "atq_unit",
+            "label": {
+              "zh-CN": "单位",
+              "en-US": "单位"
+            },
+            "width": 64,
+            "required": false
+          },
+          {
+            "field": "atq_unit_price",
+            "label": {
+              "zh-CN": "参考单价（元）",
+              "en-US": "参考单价（元）"
+            },
+            "width": 122,
+            "required": false,
+            "align": "right",
+            "format": "currency",
+            "precision": 2
+          },
+          {
+            "field": "atq_amount",
+            "label": {
+              "zh-CN": "报价金额（元）",
+              "en-US": "报价金额（元）"
+            },
+            "width": 132,
+            "required": true,
+            "align": "right",
+            "format": "currency",
+            "precision": 2
+          },
+          {
+            "field": "atq_assignee",
+            "label": {
+              "zh-CN": "责任人",
+              "en-US": "责任人"
+            },
+            "width": 95,
+            "required": false
+          },
+          {
+            "field": "atq_deadline",
+            "label": {
+              "zh-CN": "完成日期",
+              "en-US": "完成日期"
+            },
+            "width": 120,
+            "required": false
+          }
+        ],
+        "commands": {
+          "create": "atq:create_line",
+          "update": "atq:update_line",
+          "delete": "atq:delete_line"
+        },
+        "allowInlineEdit": true,
+        "rowValidation": true,
+        "summary": {
+          "position": "bottom",
+          "fields": [
+            {
+              "field": "atq_quantity",
+              "aggregation": "sum",
+              "label": {
+                "zh-CN": "数量合计",
+                "en-US": "数量合计"
+              }
+            },
+            {
+              "field": "atq_amount",
+              "aggregation": "sum",
+              "label": {
+                "zh-CN": "报价合计",
+                "en-US": "报价合计"
+              }
+            }
+          ]
+        },
+        "crossRowRules": [
+          {
+            "id": "within-budget",
+            "field": "atq_amount",
+            "aggregation": "sum",
+            "operator": "lte",
+            "value": "${record.atq_budget}",
+            "message": {
+              "zh-CN": "报价合计不能超过预算上限，请调整明细金额或先修改预算。",
+              "en-US": "报价合计不能超过预算上限，请调整明细金额或先修改预算。"
+            }
+          }
+        ],
+        "emptyState": {
+          "title": {
+            "zh-CN": "补充第一项交付内容",
+            "en-US": "补充第一项交付内容"
+          },
+          "description": {
+            "zh-CN": "逐项列出交付事项、数量与报价；金额为人工确认的报价金额。",
+            "en-US": "逐项列出交付事项、数量与报价；金额为人工确认的报价金额。"
+          },
+          "actionLabel": {
+            "zh-CN": "新增明细",
+            "en-US": "新增明细"
+          }
+        }
+      }
+    },
+    {
+      "id": "workspace-tabs",
+      "blockType": "tabs",
+      "tabs": [
+        {
+          "key": "plan",
+          "label": {
+            "zh-CN": "范围与计划",
+            "en-US": "范围与计划"
+          },
+          "blocks": [
+            {
+              "id": "scope",
+              "blockType": "form-section",
+              "title": {
+                "zh-CN": "范围与实施安排",
+                "en-US": "Scope and delivery plan"
+              },
+              "fields": [
+                {
+                  "field": "atq_window",
+                  "colSpan": 6,
+                  "required": false,
+                  "props": {
+                    "placeholder": {
+                      "zh-CN": "请填写现场实施窗口",
+                      "en-US": "Enter value"
+                    },
+                    "inline": false
+                  },
+                  "label": {
+                    "zh-CN": "现场实施窗口",
+                    "en-US": "On-site delivery window"
+                  },
+                  "dataType": "json",
+                  "component": "daterange",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                },
+                {
+                  "field": "atq_budget",
+                  "colSpan": 6,
+                  "required": true,
+                  "props": {
+                    "placeholder": {
+                      "zh-CN": "请填写预算上限（元）",
+                      "en-US": "Enter value"
+                    }
+                  },
+                  "label": {
+                    "zh-CN": "预算上限（元）",
+                    "en-US": "Budget limit (CNY)"
+                  },
+                  "dataType": "decimal",
+                  "component": "moneyinput",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                },
+                {
+                  "field": "atq_services",
+                  "colSpan": 6,
+                  "required": false,
+                  "props": {
+                    "options": [
+                      {
+                        "value": "客户管理",
+                        "label": "客户管理"
+                      },
+                      {
+                        "value": "项目协同",
+                        "label": "项目协同"
+                      },
+                      {
+                        "value": "规则审批",
+                        "label": "规则审批"
+                      },
+                      {
+                        "value": "经营分析",
+                        "label": "经营分析"
+                      },
+                      {
+                        "value": "接口集成",
+                        "label": "接口集成"
+                      }
+                    ]
+                  },
+                  "label": {
+                    "zh-CN": "服务模块",
+                    "en-US": "服务模块"
+                  },
+                  "dataType": "json",
+                  "component": "multiselect",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                },
+                {
+                  "field": "atq_domain",
+                  "colSpan": 6,
+                  "required": false,
+                  "props": {
+                    "treeData": [
+                      {
+                        "key": "制造",
+                        "value": "制造",
+                        "label": "制造业务",
+                        "children": [
+                          {
+                            "key": "供应链",
+                            "value": "供应链",
+                            "label": "供应链协同"
+                          },
+                          {
+                            "key": "生产",
+                            "value": "生产",
+                            "label": "生产执行"
+                          }
+                        ]
+                      },
+                      {
+                        "key": "服务",
+                        "value": "服务",
+                        "label": "专业服务",
+                        "children": [
+                          {
+                            "key": "交付",
+                            "value": "交付",
+                            "label": "项目交付"
+                          }
+                        ]
+                      }
+                    ],
+                    "searchable": true,
+                    "leafOnly": true
+                  },
+                  "label": {
+                    "zh-CN": "业务领域",
+                    "en-US": "业务领域"
+                  },
+                  "dataType": "string",
+                  "component": "treeselect",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                },
+                {
+                  "field": "atq_region",
+                  "colSpan": 12,
+                  "required": false,
+                  "props": {
+                    "options": [
+                      {
+                        "value": "华东",
+                        "label": "华东",
+                        "children": [
+                          {
+                            "value": "江苏",
+                            "label": "江苏",
+                            "children": [
+                              {
+                                "value": "苏州",
+                                "label": "苏州"
+                              },
+                              {
+                                "value": "南京",
+                                "label": "南京"
+                              }
+                            ]
+                          },
+                          {
+                            "value": "浙江",
+                            "label": "浙江",
+                            "children": [
+                              {
+                                "value": "杭州",
+                                "label": "杭州"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ],
+                    "levels": 3,
+                    "levelLabels": [
+                      "区域",
+                      "省份",
+                      "城市"
+                    ]
+                  },
+                  "label": {
+                    "zh-CN": "实施区域",
+                    "en-US": "实施区域"
+                  },
+                  "dataType": "json",
+                  "component": "cascadeselect",
+                  "layout": {
+                    "colSpan": 12
+                  }
+                },
+                {
+                  "field": "atq_phase",
+                  "colSpan": 6,
+                  "required": false,
+                  "props": {
+                    "placeholder": {
+                      "zh-CN": "请填写当前阶段",
+                      "en-US": "Enter value"
+                    }
+                  },
+                  "label": {
+                    "zh-CN": "当前阶段",
+                    "en-US": "当前阶段"
+                  },
+                  "dataType": "string",
+                  "component": "input",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                },
+                {
+                  "field": "atq_priority",
+                  "colSpan": 6,
+                  "required": false,
+                  "props": {
+                    "options": [
+                      {
+                        "value": "常规",
+                        "label": "常规"
+                      },
+                      {
+                        "value": "重要",
+                        "label": "重要"
+                      },
+                      {
+                        "value": "紧急",
+                        "label": "紧急"
+                      }
+                    ],
+                    "direction": "horizontal"
+                  },
+                  "label": {
+                    "zh-CN": "交付优先级",
+                    "en-US": "Delivery priority"
+                  },
+                  "dataType": "string",
+                  "component": "radio",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "team",
+          "label": {
+            "zh-CN": "协作与进度",
+            "en-US": "协作与进度"
+          },
+          "blocks": [
+            {
+              "id": "progress",
+              "blockType": "form-section",
+              "title": {
+                "zh-CN": "进度与交付条件",
+                "en-US": "进度与交付条件"
+              },
+              "fields": [
+                {
+                  "field": "atq_progress",
+                  "colSpan": 6,
+                  "required": false,
+                  "props": {
+                    "placeholder": {
+                      "zh-CN": "请填写总体完成度",
+                      "en-US": "Enter value"
+                    }
+                  },
+                  "label": {
+                    "zh-CN": "总体完成度",
+                    "en-US": "总体完成度"
+                  },
+                  "dataType": "integer",
+                  "component": "progress",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                },
+                {
+                  "field": "atq_confidence",
+                  "colSpan": 6,
+                  "required": false,
+                  "props": {
+                    "placeholder": {
+                      "zh-CN": "请填写方案成熟度",
+                      "en-US": "Enter value"
+                    }
+                  },
+                  "label": {
+                    "zh-CN": "方案成熟度",
+                    "en-US": "方案成熟度"
+                  },
+                  "dataType": "integer",
+                  "component": "rating",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                },
+                {
+                  "field": "atq_remote",
+                  "colSpan": 6,
+                  "required": false,
+                  "props": {
+                    "placeholder": {
+                      "zh-CN": "请填写支持远程交付",
+                      "en-US": "Enter value"
+                    }
+                  },
+                  "label": {
+                    "zh-CN": "支持远程交付",
+                    "en-US": "支持远程交付"
+                  },
+                  "dataType": "boolean",
+                  "component": "switch",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                },
+                {
+                  "field": "atq_confirmed",
+                  "colSpan": 6,
+                  "required": false,
+                  "props": {
+                    "placeholder": {
+                      "zh-CN": "请填写客户已确认范围",
+                      "en-US": "Enter value"
+                    }
+                  },
+                  "label": {
+                    "zh-CN": "客户已确认范围",
+                    "en-US": "客户已确认范围"
+                  },
+                  "dataType": "boolean",
+                  "component": "checkbox",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                },
+                {
+                  "field": "atq_color",
+                  "colSpan": 6,
+                  "required": false,
+                  "props": {
+                    "placeholder": {
+                      "zh-CN": "请填写项目标识色",
+                      "en-US": "Enter value"
+                    }
+                  },
+                  "label": {
+                    "zh-CN": "项目标识色",
+                    "en-US": "项目标识色"
+                  },
+                  "dataType": "string",
+                  "component": "colorpicker",
+                  "layout": {
+                    "colSpan": 6
+                  }
+                }
+              ]
+            },
+            {
+              "id": "brief",
+              "blockType": "form-section",
+              "title": {
+                "zh-CN": "方案与验收说明",
+                "en-US": "方案与验收说明"
+              },
+              "fields": [
+                {
+                  "field": "atq_brief",
+                  "colSpan": 12,
+                  "required": false,
+                  "props": {
+                    "placeholder": "写清本期交付范围、验收标准和责任边界"
+                  },
+                  "label": {
+                    "zh-CN": "方案与验收说明",
+                    "en-US": "方案与验收说明"
+                  },
+                  "dataType": "text",
+                  "component": "richtext",
+                  "layout": {
+                    "colSpan": 12
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "files",
+          "label": {
+            "zh-CN": "附件与约定",
+            "en-US": "附件与约定"
+          },
+          "blocks": [
+            {
+              "id": "documents",
+              "blockType": "form-section",
+              "title": {
+                "zh-CN": "交付材料",
+                "en-US": "交付材料"
+              },
+              "fields": [
+                {
+                  "field": "atq_files",
+                  "colSpan": 12,
+                  "required": false,
+                  "props": {
+                    "multiple": true,
+                    "maxSize": 10,
+                    "accept": ".pdf,.txt,.png,.jpg"
+                  },
+                  "label": {
+                    "zh-CN": "交付附件",
+                    "en-US": "交付附件"
+                  },
+                  "dataType": "json",
+                  "component": "upload",
+                  "layout": {
+                    "colSpan": 12
+                  }
+                },
+                {
+                  "field": "atq_scope",
+                  "colSpan": 12,
+                  "required": false,
+                  "props": {
+                    "placeholder": {
+                      "zh-CN": "请填写交付范围与验收要求",
+                      "en-US": "Enter value"
+                    }
+                  },
+                  "label": {
+                    "zh-CN": "交付范围与验收要求",
+                    "en-US": "交付范围与验收要求"
+                  },
+                  "dataType": "text",
+                  "component": "textarea",
+                  "layout": {
+                    "colSpan": 12
+                  }
+                },
+                {
+                  "field": "atq_notes",
+                  "colSpan": 12,
+                  "required": false,
+                  "props": {
+                    "placeholder": {
+                      "zh-CN": "请填写商务与交付说明",
+                      "en-US": "Enter value"
+                    }
+                  },
+                  "label": {
+                    "zh-CN": "商务与交付说明",
+                    "en-US": "商务与交付说明"
+                  },
+                  "dataType": "text",
+                  "component": "textarea",
+                  "layout": {
+                    "colSpan": 12
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "save",
+      "blockType": "form-buttons",
+      "buttons": [
+        {
+          "code": "create",
+          "action": "save",
+          "commandCode": "atq:create_quote",
+          "primary": true,
+          "label": {
+            "zh-CN": "保存报价单",
+            "en-US": "保存报价单"
+          },
+          "visibleWhen": "!form.pid"
+        },
+        {
+          "code": "update",
+          "action": "save",
+          "commandCode": "atq:update_quote",
+          "primary": true,
+          "label": {
+            "zh-CN": "保存报价单",
+            "en-US": "保存报价单"
+          },
+          "visibleWhen": "!!form.pid"
+        },
+        {
+          "code": "cancel",
+          "action": "cancel",
+          "label": {
+            "zh-CN": "取消",
+            "en-US": "取消"
+          }
+        }
+      ]
+    }
+  ],
+  "extension": {
+    "formPresentation": {
+      "width": "wide",
+      "density": "compact",
+      "columns": 2,
+      "actions": "sticky",
+      "surface": "card"
+    }
+  }
+}

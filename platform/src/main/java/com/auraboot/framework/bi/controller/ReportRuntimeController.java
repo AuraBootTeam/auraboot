@@ -302,10 +302,13 @@ public class ReportRuntimeController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .contentType(
-                        file.format().equals("pdf")
-                                ? MediaType.APPLICATION_PDF
-                                : MediaType.parseMediaType(
-                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                        switch (file.format()) {
+                            case "pdf" -> MediaType.APPLICATION_PDF;
+                            case "json" -> MediaType.APPLICATION_JSON;
+                            case "xlsx" -> MediaType.parseMediaType(
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+                            default -> throw new IllegalArgumentException("Unsupported report output");
+                        })
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"report-" + id + "." + file.format() + "\"")

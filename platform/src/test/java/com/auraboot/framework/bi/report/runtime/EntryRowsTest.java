@@ -142,4 +142,44 @@ class EntryRowsTest {
         assertEquals("Budget", template.slots().getLast().caption());
         assertFalse(json.writeValueAsString(template).contains("private"));
     }
+
+    @Test
+    void onlyStructuredBoundFieldsRefineBusinessFailure() {
+        var fields = new LinkedHashSet<>(List.of("amount", "active"));
+        var info = com.auraboot.framework.meta.dto.ValidationResult.builder()
+                .extraInfo(Map.of("fieldCode", "active")).build();
+        var cause = new com.auraboot.framework.meta.exception.ValidationException("hidden", info);
+        assertEquals("ENTRY_BUSINESS/1/3/2", ReportEntries.businessFailure(
+                new RuntimeException(cause), 1, 3, fields).getMessage());
+        assertEquals("ENTRY_BUSINESS/1/3", ReportEntries.businessFailure(
+                cause, 1, 3, Set.of("amount")).getMessage());
+        assertEquals("ENTRY_BUSINESS/1/3", ReportEntries.businessFailure(
+                new RuntimeException("amount: hidden"), 1, 3, fields).getMessage());
+    }
+
+    @Test
+    void localizesBooleanInputsAndCountsFalseWithoutTrustingPostedTotals() throws Exception {
+        var form = describe(json.readTree("""
+          {"datasets":[{"id":"a","fields":[{"id":"active","type":"boolean"}]},
+            {"id":"b","fields":[{"id":"n","type":"integer"}]}],
+            "fill":{"tables":[{"dataset":"a","columns":[{"field":"active"}]},
+            {"dataset":"b","columns":[{"field":"n","region":{"mode":"count","dataset":"a","field":"active"}}]}]}}
+          """));
+        var data = new HashMap<String,List<Row>>();
+        data.put("a", List.of(new Row("x",Map.of("active","否")),
+                new Row("y", Map.of("active"," Yes ")), new Row("z",Map.of("active"," "))));
+        data.put("b", List.of(new Row("x",Map.of("n",99))));
+        for (boolean draft : List.of(true,false)) {
+            var result = validate(form,data,draft);
+            assertEquals(false,result.get("a").getFirst().values().get("active"));
+            assertEquals(true,result.get("a").get(1).values().get("active"));
+            assertEquals(2L,result.get("b").getFirst().values().get("n"));
+        }
+        data.put("a",List.of(new Row("x",Map.of("active","maybe"))));
+        assertEquals("BOOLEAN/1/1/1",assertThrows(RunProtocol.Problem.class,
+                () -> validate(form,data,false)).getMessage());
+        data.put("a",List.of(new Row("x",Map.of()),new Row("x",Map.of())));
+        assertEquals("ENTRY_KEYS/1/2",assertThrows(RunProtocol.Problem.class,
+                () -> validate(form,data,false)).getMessage());
+    }
 }

@@ -1,0 +1,9 @@
+[
+  {
+    "code": "atq.manage",
+    "name:zh-CN": "管理演示报价",
+    "name:en": "Manage demonstration quotations",
+    "resourceType": "operation",
+    "module": "atq"
+  }
+]

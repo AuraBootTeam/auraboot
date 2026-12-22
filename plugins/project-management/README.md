@@ -132,3 +132,31 @@ Create an AI colleague from the **Project Delivery Assistant** preset under AI C
 The colleague reads current authorized facts for progress/risk questions, asks about ambiguous projects or missing inputs, drafts proposals from notes, and invokes a real command only for an explicit write request. Current authorization, confirmation and approval remain authoritative. A pending result is never reported as saved; acknowledged writes must be read back.
 
 The separate **AI task intake** menu uses the existing DSL task form and `form_draft_fill`. Select the project first, extract one task, review its evidence and manually save through `tpm:create_task`. Extraction itself never saves; normal form saving is distinct from the colleague's governed chat approval journey. Existing task forms are unchanged.
+
+### First-run quotation journey (current source)
+
+Use a fresh checkout and empty local evaluation with the full Docker Compose profile.
+Run these commands from the repository root. Existing data is never reset. The
+previous RC1 archive does not include this journey.
+
+```sh
+python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation
+docker compose --profile full up --build -d
+bash scripts/project-delivery-demo.sh
+```
+
+Sign in as the local administrator and expand **Quotation and analysis** (交付报价与分析).
+The printed links and local start.json also lead to these three stops.
+
+1. Open Delivery quotations → 华辰制造. Six items total CNY 120,000 and 62 person-days.
+   Check the attachment. Try lowering the budget to 110,000. Save must be blocked.
+   Restore 128,000, edit the title, save and reopen.
+2. Open Delivery items and views. Choose the table, Kanban, calendar, gallery,
+   Gantt, tree, timeline or intake form from the view selector. These personal
+   presets belong to the initial administrator. Dates follow the installation day.
+3. Open Quotation dashboard. Select 应用搭建 to see two items, CNY 48,000 and
+   24 person-days. Reset and click the amount to return to the original quotation.
+
+This opt-in sample uses fictional values, ordinary commands, file uploads and
+per-installation record IDs. It requires no external AI service. The standard
+quickstart without the delivery option does not install this sample.

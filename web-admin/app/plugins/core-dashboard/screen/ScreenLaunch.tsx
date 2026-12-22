@@ -6,19 +6,22 @@ import type { DashboardViewerProps } from '../components/DashboardViewer';
 import { dashboardService } from '../services/dashboardService';
 import type { Deck } from './deck';
 
+import type { Playback } from './playback';
 export const ScreenStudio = lazy(() => import('./ScreenStudio'));
 export function ScreenLaunch({
   board,
   link,
   saved,
+  playback,
 }: {
   board: Dashboard;
   link?: DashboardViewerProps['reportLink'];
+  playback?: Playback;
   saved?: (dashboard: Dashboard) => void;
 }) {
   const { locale } = useI18n(),
     zh = locale.startsWith('zh');
-  const [open, show] = useState(false);
+  const [open, show] = useState(!!board.pid && playback?.pid === board.pid);
   const manage = usePermissions().hasPermission('dashboard.update');
   if (!board.pid) return null;
   async function save(deck: Deck) {
@@ -45,7 +48,16 @@ export function ScreenLaunch({
           <ScreenStudio
             board={board}
             link={link}
-            exit={() => show(false)}
+            playback={playback}
+            exit={() => {
+              if (playback) {
+                playback.pid = undefined;
+                playback.slide = undefined;
+                playback.values = undefined;
+                playback.paused = false;
+              }
+              show(false);
+            }}
             save={manage && saved ? save : undefined}
           />
         </Suspense>

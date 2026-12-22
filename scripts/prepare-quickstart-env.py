@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepare a new private local evaluation or preserve existing protocol signing material."""
 import argparse
+import base64
 import os
 from pathlib import Path
 import re
@@ -147,6 +148,7 @@ def prepare_new_local_evaluation(path: Path, run=None):
     values = dict(COMPOSE_PROJECT_NAME=project, AURABOOT_BIND_ADDRESS='127.0.0.1',
                   POSTGRES_BIND_ADDRESS='127.0.0.1', **ports,
                   JWT_SECRET=secrets.token_hex(32), SESSION_SECRET=secrets.token_hex(32),
+                  FIELD_ENCRYPTION_KEY=base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
                   POSTGRES_PASSWORD=secrets.token_urlsafe(32),
                   OPEN_PLATFORM_PROTOCOL_SIGNING_KEY=secrets.token_hex(32))
     lines = template.read_text().splitlines()

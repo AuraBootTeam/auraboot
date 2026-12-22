@@ -84,6 +84,10 @@ PLUGINS=(
 if [[ "$PROJECT_DELIVERY" == 1 ]]; then
   # Keep the first-use journey scoped to its actual platform dependencies.
   PLUGINS=(core-meta platform-admin page-manager org-management project-management customer-delivery-extension)
+  # Only the fresh demo provisions the linked dashboard behind the atlas menu.
+  if [[ "${AURA_DEMO_REQUIRE_EMPTY:-0}" == 1 ]]; then
+    PLUGINS+=(component-atlas)
+  fi
 fi
 
 GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[0;33m'; DIM='\033[2m'; NC='\033[0m'

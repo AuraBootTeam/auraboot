@@ -33,7 +33,12 @@ const asset = z.object({
       typeof v.config === 'object',
   ),
 });
+const uid = z
+  .string()
+  .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+  .optional();
 const tile = z.object({
+  uid,
   source: z.enum(['widget', 'report', 'heading']),
   view: z.enum(['table', 'bar', 'line']).optional(),
   ref: text,
@@ -80,7 +85,7 @@ const schema = z.object({
   filter: text,
   choices: z.string().max(1024),
   slides: z
-    .array(z.object({ title: text, items: z.array(tile).max(60) }))
+    .array(z.object({ uid, title: text, items: z.array(tile).max(60) }))
     .min(1)
     .max(30),
 });
@@ -143,8 +148,14 @@ export function readDeck(raw: unknown): Deck | undefined {
   if (deck.filter.trim()) ids.add('selection');
   if (deck.rules?.some((r) => !ids.has(r.source) || (r.action !== 'refresh' && !ids.has(r.target))))
     return;
-  for (const slide of deck.slides)
-    slide.items = slide.items.map((item) => fit(item, height(deck.ratio)));
+  for (const [i, slide] of deck.slides.entries()) {
+    slide.uid ??= 's' + i;
+    slide.items = slide.items.map((item, j) =>
+      fit({ ...item, uid: item.uid ?? 't' + j }, height(deck.ratio)),
+    );
+    if (new Set(slide.items.map((t) => t.uid)).size !== slide.items.length) return;
+  }
+  if (new Set(deck.slides.map((s) => s.uid)).size !== deck.slides.length) return;
   return deck;
 }
 export function seed(board: Dashboard): Deck {
@@ -156,9 +167,11 @@ export function seed(board: Dashboard): Deck {
     const w = 1200 / cols,
       h = Math.floor(675 / Math.ceil(widgets.length / cols));
     slides.push({
+      uid: 's' + slides.length,
       title: board.title.slice(0, 160),
       items: widgets.map((widget, j) => ({
         ...createTile('widget', widget.id, ''),
+        uid: 't' + j,
         x: (j % cols) * w + 6,
         y: Math.floor(j / cols) * h + 6,
         w: w - 12,

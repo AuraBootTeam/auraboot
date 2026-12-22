@@ -97,6 +97,11 @@ final class PrintMetrics {
         String roundedMetric = null;
         if (numeric) {
             BigDecimal number = new BigDecimal(raw);
+            // Normalized decimals can arrive as 1E+2. Keep the numeric value intact
+            // and render ordinary business magnitudes consistently across outputs.
+            if ((raw.contains("E") || raw.contains("e")) && Math.abs((long) number.scale()) <= 256) {
+                text = number.toPlainString();
+            }
             if (fmt.has("scale") || "percent".equals(fmt.path("kind").asText())) {
                 int decimals = fmt.path("scale").asInt(2);
                 boolean percent = "percent".equals(fmt.path("kind").asText());

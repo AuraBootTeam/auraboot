@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest';
 import {
+  entryFlag,
+  entryLabel,
+  moveEntry,
   entryIssues,
   templateParts,
   entryUrl,
@@ -234,4 +237,47 @@ it('disambiguates identical sheet titles and column labels', () => {
   const parts = templateParts(regions());
   expect(parts.map((x) => x.sheet)).toEqual(['1-A_B', '2-A_B']);
   expect(parts[1].headers).toEqual(['1 · Amount', '2 · Amount']);
+});
+
+it('keeps both boolean polarities through localized paste and preview', () => {
+  const f = regions(),
+    [a, b] = f.config.tables;
+  f.fields.input.value.type = 'boolean';
+  b.columns[0].region!.mode = 'row';
+  f.fields.out.total.type = 'boolean';
+  const input = paste(
+    a,
+    [],
+    [['否'], ['Yes'], ['FALSE'], ['1'], ['0'], ['是'], ['NO'], ['']],
+    0,
+    0,
+  );
+  const next = evaluate(f, { input, out: input.map(() => fresh(b)) });
+  expect(next.out.map((r) => r.values.total)).toEqual([
+    'false',
+    'true',
+    'false',
+    'true',
+    'false',
+    'true',
+    'false',
+    '',
+  ]);
+  expect(next.out[0].values.size).toBe(7);
+  expect(entryLabel(false, f.fields.input.value, (_, en) => en)).toBe('No');
+  expect(entryLabel(true, f.fields.input.value, (cn) => cn)).toBe('是');
+  expect(entryLabel('true', { ...f.fields.input.value, type: 'string' }, (cn) => cn)).toBe('true');
+  expect(entryFlag('unknown')).toBe('unknown');
+});
+it('keeps row identity while reordering, re-evaluates positional links and flags duplicate keys without a column', () => {
+  const f = regions(),
+    [a, b] = f.config.tables;
+  b.columns[0].region!.mode = 'row';
+  const input = paste(a, [], [['4'], ['6']], 0, 0);
+  const next = evaluate(f, { input: moveEntry(input, 1, -1), out: [fresh(b), fresh(b)] });
+  expect(next.input[0].key).toBe(input[1].key);
+  expect(next.out.map((x) => x.values.total)).toEqual(['6', '4']);
+  expect(moveEntry(input, 0, -1)).toBe(input);
+  next.input[1].key = next.input[0].key;
+  expect(entryIssues(f, next)).toContainEqual({ ti: 0, i: 1, j: -1, reason: 'rowKey' });
 });

@@ -3,13 +3,15 @@ import { MemoryRouter, useParams, useSearchParams } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardViewByCode from '../view.$code';
 
-const { findByCode, dashboardViewer, hasPermission } = vi.hoisted(() => ({
+const { findByCode, dashboardViewer, hasPermission, identity } = vi.hoisted(() => ({
+  identity: vi.fn(),
   findByCode: vi.fn(),
   dashboardViewer: vi.fn(),
   hasPermission: vi.fn(),
 }));
 
 vi.mock('~/contexts/AuthContext', () => ({
+  useAuth: identity,
   usePermissions: () => ({ hasPermission }),
 }));
 
@@ -44,6 +46,7 @@ vi.mock('~/contexts/I18nContext', () => ({
 
 describe('DashboardViewByCode responsive header', () => {
   beforeEach(() => {
+    identity.mockReturnValue({ user: { tenantId: 1, pid: 'reader' } });
     hasPermission.mockReset().mockReturnValue(true);
     dashboardViewer.mockReset();
     vi.mocked(useParams).mockReturnValue({ code: 'billing_dashboard' });
@@ -56,6 +59,16 @@ describe('DashboardViewByCode responsive header', () => {
       widgets: [],
       layoutConfig: { columns: 12, rowHeight: 80, gap: 16 },
     });
+  });
+
+  it('drops the previous dashboard immediately when the playback identity changes', async () => {
+    const view = render(<MemoryRouter><DashboardViewByCode /></MemoryRouter>);
+    await screen.findByTestId('dashboard-viewer');
+    identity.mockReturnValue({ user: { tenantId: 2, pid: 'reader' } });
+    findByCode.mockRejectedValue(new Error('Denied'));
+    view.rerender(<MemoryRouter><DashboardViewByCode /></MemoryRouter>);
+    expect(screen.queryByTestId('dashboard-viewer')).not.toBeInTheDocument();
+    expect(await screen.findByText(/未找到仪表盘/)).toBeVisible();
   });
 
   it('keeps the dashboard visible without offering edit to a read-only user', async () => {

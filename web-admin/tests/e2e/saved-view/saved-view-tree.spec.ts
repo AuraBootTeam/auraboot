@@ -210,7 +210,7 @@ test.describe('SavedView — TREE View', () => {
     await expect(treeContainer).toBeVisible({ timeout: 15000 });
     await expect(treeContainer.getByTestId('tree-toolbar')).toBeVisible();
     await expect(page.getByTestId('ab:list:e2et_order:table')).toBeHidden();
-    await expect(page.getByTestId('tree-node-count')).toContainText(/\d+ nodes/);
+    await expect(page.getByTestId('tree-node-count')).toContainText(/\d+ (?:nodes|个节点)/);
     await page.screenshot({
       path: `${SCREENSHOT_DIR}/tree-view-rendered.png`,
       fullPage: true,

@@ -1,0 +1,77 @@
+{
+  "pageKey": "atq_quote_list",
+  "name:zh-CN": "交付报价单",
+  "name:en": "Delivery quotation",
+  "modelCode": "atq_quote",
+  "kind": "list",
+  "schemaVersion": 4,
+  "title": {
+    "zh-CN": "交付报价单",
+    "en-US": "交付报价单"
+  },
+  "layout": {
+    "type": "stack"
+  },
+  "blocks": [
+    {
+      "id": "tools",
+      "blockType": "toolbar",
+      "buttons": [
+        {
+          "code": "create",
+          "action": "create",
+          "primary": true,
+          "label": {
+            "zh-CN": "新建报价单",
+            "en-US": "新建报价单"
+          }
+        }
+      ]
+    },
+    {
+      "id": "rows",
+      "blockType": "table",
+      "columns": [
+        {
+          "field": "atq_name"
+        },
+        {
+          "field": "atq_customer"
+        },
+        {
+          "field": "atq_owner"
+        },
+        {
+          "field": "atq_date"
+        },
+        {
+          "field": "atq_due"
+        },
+        {
+          "field": "atq_budget"
+        },
+        {
+          "field": "atq_phase"
+        }
+      ],
+      "rowActions": [
+        {
+          "code": "view",
+          "action": "view",
+          "label": {
+            "zh-CN": "查看",
+            "en-US": "查看"
+          }
+        },
+        {
+          "code": "edit",
+          "action": "edit",
+          "label": {
+            "zh-CN": "编辑",
+            "en-US": "编辑"
+          }
+        }
+      ]
+    }
+  ]
+}

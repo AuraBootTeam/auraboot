@@ -6,6 +6,7 @@
  * Follows the same adapter pattern as GanttView and KanbanView.
  */
 
+import { useI18n } from '~/contexts/I18nContext';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { ViewConfig } from '~/framework/smart/types/savedView';
 import type { FilterConfig } from '~/framework/smart/types/chart';
@@ -104,6 +105,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
   linkageFilters,
   className,
 }) => {
+  const { locale } = useI18n();
+  const zh = locale.startsWith('zh');
   const [records, setRecords] = useState<Record<string, any>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -330,7 +333,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       >
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-gray-700" data-testid="tree-node-count">
-            {totalNodes} nodes
+            {totalNodes} {zh ? '个节点' : 'nodes'}
           </span>
           {loading && (
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />
@@ -343,7 +346,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             data-testid="tree-expand-all"
             className="rounded-md px-3 py-1 text-xs text-gray-500 transition-colors hover:bg-gray-100"
           >
-            Expand All
+            {zh ? '全部展开' : 'Expand All'}
           </button>
           <button
             type="button"
@@ -351,7 +354,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             data-testid="tree-collapse-all"
             className="rounded-md px-3 py-1 text-xs text-gray-500 transition-colors hover:bg-gray-100"
           >
-            Collapse All
+            {zh ? '全部收起' : 'Collapse All'}
           </button>
         </div>
       </div>

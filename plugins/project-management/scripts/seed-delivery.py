@@ -103,13 +103,19 @@ def sample_pdf(label):
  xref=len(data);data+=b'xref\n0 6\n0000000000 65535 f \n'+b''.join(f'{v:010d} 00000 n \n'.encode() for v in offsets[1:])
  return data+b'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+str(xref).encode()+b'\n%%EOF\n'
 files=[]
-for name,label in [('项目需求范围说明.pdf','Approved reference fixture: scope and acceptance requirements.'),('技术实施方案.pdf','Approved reference fixture: implementation and integration plan.')]:
- data=sample_pdf(label);boundary='AuraDeliveryFixtureBoundary'
- multipart=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: application/pdf\r\n\r\n').encode()+data+f'\r\n--{boundary}--\r\n'.encode()
+def upload_file(name, data, mime):
+ boundary='AuraDeliveryFixtureBoundary'
+ multipart=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: {mime}\r\n\r\n').encode()+data+f'\r\n--{boundary}--\r\n'.encode()
  headers={**h,'Content-Type':'multipart/form-data; boundary='+boundary}
  with urllib.request.urlopen(urllib.request.Request(base+'/api/file/upload',data=multipart,method='POST',headers=headers),timeout=120) as response:upload=json.load(response)
- assert str(upload['code'])=='0',upload
- item=upload['data'];files.append({'name':name,'url':'/api/file/download/'+item['fileId'],'size':len(data),'type':'application/pdf','fileId':item['fileId']})
+ item=m.response_data(upload,'delivery file')
+ if item['url']!='/api/file/download/'+item['fileId']:
+  raise ValueError('Unexpected delivery file URL')
+ return item
+for name,label in [('项目需求范围说明.pdf','Approved reference fixture: scope and acceptance requirements.'),('技术实施方案.pdf','Approved reference fixture: implementation and integration plan.')]:
+ data=sample_pdf(label)
+ item=upload_file(name,data,'application/pdf')
+ files.append({'name':name,'url':item['url'],'size':len(data),'type':'application/pdf','fileId':item['fileId']})
  (out/name).write_bytes(data)
 cmd('tpm:update_project',{'tpm_pj_files':files},projects[0]['pid'])
 relation=req('/api/file/relation','POST',{'entityType':'tpm_project','entityId':projects[0]['pid'],'fieldName':'tpm_pj_files','fileIds':[f['fileId'] for f in files]},h)
@@ -139,6 +145,21 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
 
 if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
     import shutil
+    import quotation
+
+    def call(path, data=None):
+        response = req(path, 'GET' if data is None else 'POST', data, h)
+        return m.response_data(response, path)
+
+    def execute(code, payload, target=None):
+        result = cmd(code, payload, target)
+        return target or pid(result)
+
+    atlas = quotation.install(
+        core/'plugins/component-atlas', as_of, customers['华辰制造'], participants[0]['userPid'], call,
+        execute,
+        lambda path, mime: upload_file(path.name, path.read_bytes(), mime))
+    (out/'quotation.json').write_text(json.dumps(atlas, ensure_ascii=False, indent=2))
     root, web = out, os.environ.get('FRONTEND_BASE_URL',base).rstrip('/')
     shutil.copyfile(resources/'scripts/acceptance-matrix.json', root/'acceptance-matrix.json')
     fixture = json.loads((root/'fixture.json').read_text())
@@ -155,6 +176,9 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
         'Workspace': '/p/c/cde_delivery_workspace',
         'Dashboard': '/dashboards/view/' + assets['dashboardCode'],
         'Report': '/report-designer/' + assets['reportPid'],
+        'Quotation': '/p/atq_quote/view/' + atlas['quotePid'],
+        'Delivery views': '/p/atq_line',
+        'Quotation dashboard': '/dashboards/view/' + atlas['dashboardCode'],
     }
     (root/'start.json').write_text(json.dumps(links, ensure_ascii=False, indent=2))
     print('Project delivery is ready. All eight projects and customers are fictional.')

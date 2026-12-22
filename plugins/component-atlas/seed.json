@@ -1,0 +1,213 @@
+{
+  "id": "component-atlas",
+  "version": 1,
+  "fictional": true,
+  "quote": {
+    "atq_due": {
+      "$date": 47
+    },
+    "atq_budget": 128000,
+    "atq_scope": "本期交付客户项目、规则审批、接口联调与经营分析；六项明细逐项验收，保留附件和核验依据。",
+    "atq_region": [
+      "华东",
+      "江苏",
+      "苏州"
+    ],
+    "atq_window": {
+      "end": {
+        "$date": 35
+      },
+      "start": {
+        "$date": 18
+      }
+    },
+    "atq_date": {
+      "$date": 0
+    },
+    "atq_organization": {
+      "$binding": "organizationPid"
+    },
+    "atq_owner": "林晓",
+    "atq_confirmed": false,
+    "atq_brief": "<p>本期交付客户与项目协同、规则审批和经营分析。</p><p>验收要求：完成六项交付事项，附件齐全，关键流程可追溯。</p>",
+    "atq_notes": "六项交付清单待复核，确认方案后通过业务按钮开始交付。",
+    "atq_confidence": 4,
+    "atq_phase": "方案复核",
+    "atq_domain": "供应链",
+    "atq_name": "华辰制造 · 供应链协同平台交付报价",
+    "atq_services": [
+      "客户管理",
+      "规则审批"
+    ],
+    "atq_priority": "重要",
+    "atq_remote": true,
+    "atq_lead": {
+      "$binding": "memberPid"
+    },
+    "atq_progress": 68,
+    "atq_customer": {
+      "$binding": "customerPid"
+    }
+  },
+  "attachment": "交付范围确认.txt",
+  "lines": [
+    {
+      "key": "discovery",
+      "payload": {
+        "atq_assignee": "林晓",
+        "atq_quantity": 12,
+        "atq_status": "待开始",
+        "atq_line_progress": 0,
+        "atq_unit": "人日",
+        "atq_item": "需求与流程梳理",
+        "atq_image": {
+          "$fixture": "line-1.png"
+        },
+        "atq_category": "咨询设计",
+        "atq_unit_price": 2000,
+        "atq_amount": 24000,
+        "atq_deadline": {
+          "$date": 7
+        },
+        "atq_start": {
+          "$date": 0
+        }
+      }
+    },
+    {
+      "key": "modeling",
+      "payload": {
+        "atq_assignee": "陈晨",
+        "atq_quantity": 18,
+        "atq_status": "已完成",
+        "atq_line_progress": 100,
+        "atq_unit": "人日",
+        "atq_item": "数据模型与业务页面",
+        "atq_image": {
+          "$fixture": "line-6.png"
+        },
+        "atq_category": "应用搭建",
+        "atq_unit_price": 2000,
+        "atq_amount": 36000,
+        "atq_deadline": {
+          "$date": 19
+        },
+        "atq_start": {
+          "$date": 8
+        }
+      }
+    },
+    {
+      "key": "integration",
+      "payload": {
+        "atq_assignee": "周宁",
+        "atq_quantity": 12,
+        "atq_status": "进行中",
+        "atq_line_progress": 85,
+        "atq_unit": "人日",
+        "atq_item": "业务规则与接口联调",
+        "atq_image": {
+          "$fixture": "line-5.png"
+        },
+        "atq_category": "系统集成",
+        "atq_unit_price": 2500,
+        "atq_amount": 30000,
+        "atq_deadline": {
+          "$date": 29
+        },
+        "atq_start": {
+          "$date": 20
+        },
+        "atq_parent": {
+          "$line": "modeling"
+        }
+      }
+    },
+    {
+      "key": "quality",
+      "payload": {
+        "atq_assignee": "陈晨",
+        "atq_quantity": 6,
+        "atq_status": "进行中",
+        "atq_line_progress": 60,
+        "atq_unit": "人日",
+        "atq_item": "数据治理与质量核对",
+        "atq_image": {
+          "$fixture": "line-4.png"
+        },
+        "atq_category": "应用搭建",
+        "atq_unit_price": 2000,
+        "atq_amount": 12000,
+        "atq_deadline": {
+          "$date": 35
+        },
+        "atq_start": {
+          "$date": 27
+        }
+      }
+    },
+    {
+      "key": "training",
+      "payload": {
+        "atq_assignee": "林晓",
+        "atq_quantity": 4,
+        "atq_status": "待开始",
+        "atq_line_progress": 35,
+        "atq_unit": "人日",
+        "atq_item": "操作培训与验收支持",
+        "atq_image": {
+          "$fixture": "line-3.png"
+        },
+        "atq_category": "交付保障",
+        "atq_unit_price": 2000,
+        "atq_amount": 8000,
+        "atq_deadline": {
+          "$date": 42
+        },
+        "atq_start": {
+          "$date": 36
+        }
+      }
+    },
+    {
+      "key": "support",
+      "payload": {
+        "atq_assignee": "周宁",
+        "atq_quantity": 10,
+        "atq_status": "待开始",
+        "atq_line_progress": 0,
+        "atq_unit": "人日",
+        "atq_item": "上线陪跑与问题跟进",
+        "atq_image": {
+          "$fixture": "line-2.png"
+        },
+        "atq_category": "交付保障",
+        "atq_unit_price": 1000,
+        "atq_amount": 10000,
+        "atq_deadline": {
+          "$date": 47
+        },
+        "atq_start": {
+          "$date": 43
+        }
+      }
+    }
+  ],
+  "expected": {
+    "lineCount": 6,
+    "amount": 120000,
+    "personDays": 62,
+    "budget": 128000,
+    "categoryTotals": {
+      "咨询设计": 24000,
+      "应用搭建": 48000,
+      "系统集成": 30000,
+      "交付保障": 18000
+    }
+  },
+  "notes": [
+    "Amounts are authored business values, not an automatic pricing rule.",
+    "Initial phase is review; approvals, SLA and automation history are not fabricated.",
+    "Bindings are resolved per owned runtime, never stored as fixed PIDs in this recipe."
+  ]
+}

@@ -16654,7 +16654,7 @@ CREATE TABLE public.ab_report_job (
     artifact text,
     checksum character varying(64),
     byte_count bigint,
-    CONSTRAINT ab_report_job_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying, 'view'::character varying])::text[]))),
+    CONSTRAINT ab_report_job_format_check CHECK (((format)::text = ANY ((ARRAY['pdf'::character varying, 'xlsx'::character varying, 'view'::character varying, 'json'::character varying])::text[]))),
     CONSTRAINT ab_report_job_state_check CHECK (((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'RUNNING'::character varying, 'WAIT_RETRY'::character varying, 'SUCCEEDED'::character varying, 'FAILED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
 

@@ -1,3 +1,4 @@
+import { ArrowUp, ArrowDown } from 'lucide-react';
 import { EntryTools } from './EntryTools';
 import { Input } from '~/ui/ui/input';
 import { EntryCanvas } from './EntryCanvas';
@@ -9,6 +10,8 @@ import { request } from '../../services/reportDesignerService';
 import type { EntryTable } from '../report';
 import {
   type Form,
+  entryLabel,
+  moveEntry,
   approvalCount,
   readEntryLink,
   recoverDecision,
@@ -60,13 +63,27 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
     [taskId, assign] = useState<string>();
   const [inPlace, layout] = useState<Record<string, boolean>>({});
   const [positions, selectRow] = useState<Record<string, number>>({});
-  const invalid = useRef<string | null>(null);
+  const [location, point] = useState<{ ti: number; i: number; j: number }>();
+  function locate(ti: number, i: number, j: number) {
+    const dataset = view?.form.config.tables[ti]?.dataset;
+    if (!dataset) return;
+    if (j < 0) layout((prev) => ({ ...prev, [dataset]: false }));
+    selectRow((prev) => ({ ...prev, [dataset]: i }));
+    point({ ti, i, j });
+  }
   useEffect(() => {
-    if (!busy && error && invalid.current) {
-      document.getElementById(invalid.current)?.focus();
-      invalid.current = null;
-    }
-  }, [busy, error]);
+    if (!location || busy) return;
+    const { ti, i, j } = location;
+    const cell =
+      j >= 0 ? document.getElementById('entry-' + [ti + 1, i + 1, j + 1].join('-')) : null;
+    const node =
+      (cell?.matches(':disabled') ? cell.parentElement : cell) ??
+      document.getElementById('entry-row-' + (ti + 1) + '-' + (i + 1)) ??
+      document.getElementById('entry-area-' + ti);
+    node?.scrollIntoView({ block: 'center' });
+    node?.focus();
+    point(undefined);
+  }, [location, busy]);
   const opened = useRef(false);
   const openLinked = useEffectEvent(() => {
     if (opened.current || !taskSearch || (!submit && !review)) return;
@@ -147,7 +164,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
       const executeCommand = (payload: string) =>
         request<Result>('/api/report-entries', { method: 'POST', body: payload });
       const data =
-        decision || action === 'RECOVER'
+        decision || action === 'RECOVER' || action === 'SUBMIT'
           ? await recoverDecision(body, executeCommand)
           : await executeCommand(body);
       if (view && ['LOCK', 'UNLOCK'].includes(action)) {
@@ -183,8 +200,13 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
       mark(false);
     } catch (e) {
       const message = e instanceof Error ? e.message : '',
-        loc = message.match(/([A-Z_]+)\/(\d+)\/(\d+)\/(\d+)/);
+        loc = message.match(/([A-Z_]+)\/(\d+)\/(\d+)(?:\/(\d+))?/);
       const reason: Record<string, string> = {
+        ENTRY_KEYS: t('行标识冲突或包含未知字段', 'Conflicting row key or unknown field'),
+        ENTRY_BUSINESS: t(
+          '未通过业务校验，整批未写入',
+          'Failed business validation. No changes saved.',
+        ),
         ROW_COUNT: t('同行联动需要相同行数', 'Linked areas must have equal row counts'),
         RANGE: t('超出上下限', 'Out of range'),
         REQUIRED: t('必填', 'Required'),
@@ -196,7 +218,6 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
         CHOICE: t('不在候选项中', 'Invalid choice'),
         LINK: t('缺少主表值', 'Missing master value'),
       };
-      const business = message.match(/ENTRY_BUSINESS\/(\d+)\/(\d+)/);
       if (e instanceof Error && 'status' in e && (e.status === 403 || e.status === 401)) {
         show(undefined);
         edit({});
@@ -205,7 +226,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
         selectRow({});
         layout({});
         mark(false);
-        invalid.current = null;
+        point(undefined);
         warn(
           t(
             '当前无权执行此操作，已清空页面中的填报数据。请确认权限后重新打开。',
@@ -226,30 +247,23 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
             'Check staff assignments, sum field and posting progress, then reload.',
           ),
         );
-      else if (business && view) {
-        const table = view.form.config.tables[Number(business[1]) - 1];
-        selectRow((prev) => ({ ...prev, [table.dataset]: Number(business[2]) - 1 }));
-        invalid.current = 'entry-' + [business[1], business[2], 1].join('-');
-        warn(
-          table.title +
-            ' · ' +
-            t('第 ', 'Row ') +
-            business[2] +
-            t(' 行未通过业务校验，整批未写入', ' failed business validation. No changes saved.'),
-        );
-      } else if (loc && view) {
-        const table = view.form.config.tables[Number(loc[2]) - 1],
-          column = table.columns[Number(loc[4]) - 1];
+      else if (loc && view?.form.config.tables[Number(loc[2]) - 1]) {
+        const ti = Number(loc[2]) - 1,
+          i = Number(loc[3]) - 1,
+          table = view.form.config.tables[ti];
+        const j = loc[4] ? Number(loc[4]) - 1 : -1,
+          column = table.columns[j];
+        locate(ti, i, column ? j : -1);
         warn(
           [
             table.title,
             t('第 ', 'Row ') + loc[3] + t(' 行', ''),
-            view.form.fields[table.dataset][column.field].label,
+            column && view.form.fields[table.dataset][column.field].label,
             reason[loc[1]] ?? t('请检查输入', 'Check value'),
-          ].join(' · '),
+          ]
+            .filter(Boolean)
+            .join(' · '),
         );
-        selectRow((prev) => ({ ...prev, [table.dataset]: Number(loc[3]) - 1 }));
-        invalid.current = 'entry-' + loc.slice(2).join('-');
       } else
         warn(
           /ENTRY_REVISION|ENTRY_CHANGED/.test(message)
@@ -527,18 +541,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
             warn('');
             selectRow({});
           }}
-          locate={(ti, i, j) => {
-            const ds = visible.form.config.tables[ti].dataset;
-            selectRow((prev) => ({ ...prev, [ds]: i }));
-            layout((prev) => ({ ...prev, [ds]: false }));
-            requestAnimationFrame(() => {
-              const input =
-                document.getElementById('entry-' + [ti + 1, i + 1, j + 1].join('-')) ??
-                document.getElementById('entry-area-' + ti);
-              input?.scrollIntoView({ block: 'center' });
-              input?.focus();
-            });
-          }}
+          locate={locate}
         />
       )}
       {visible?.form.config.tables.map((table, ti) => {
@@ -553,6 +556,32 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
         );
         const canvas = !!(bound && inPlace[ds] && list.length);
         const index = Math.min(positions[ds] ?? 0, list.length - 1);
+        function movement(i: number) {
+          if (!editable || table.single || list.length < 2) return null;
+          return ([-1, 1] as const).map((delta) => {
+            const label = delta < 0 ? t('上移', 'Move up') : t('下移', 'Move down');
+            return (
+              <button
+                type="button"
+                key={delta}
+                className={btn + ' inline-flex items-center justify-center align-middle'}
+                title={label}
+                disabled={!list[i + delta]}
+                aria-label={label + ' ' + (i + 1)}
+                onClick={() => {
+                  selectRow((prev) => ({ ...prev, [ds]: i + delta }));
+                  replace(table, moveEntry(list, i, delta));
+                }}
+              >
+                {delta < 0 ? (
+                  <ArrowUp size={15} aria-hidden />
+                ) : (
+                  <ArrowDown size={15} aria-hidden />
+                )}
+              </button>
+            );
+          });
+        }
         function control(i: number, j: number) {
           const row = list[i],
             c = table.columns[j];
@@ -576,11 +605,12 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
           };
           return (
             <div
-              className="p-1"
+              className="p-1 focus:ring-2"
+              tabIndex={-1}
               key={c.field}
               onPaste={(e) => {
                 const data = e.clipboardData.getData('text/plain');
-                if (!locked && /[\t\n]/.test(data)) {
+                if (!locked && (/[\t\n]/.test(data) || (f.type === 'boolean' && data))) {
                   e.preventDefault();
                   insert(
                     table,
@@ -605,9 +635,14 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
               {c.choices || f.type === 'boolean' ? (
                 <select {...common}>
                   <option value="" />
+                  {f.type === 'boolean' && value && !['true', 'false'].includes(value) && (
+                    <option disabled value={value}>
+                      {t('值无效，请重选', 'Invalid value, choose again')}
+                    </option>
+                  )}
                   {(c.choices ?? ['true', 'false']).map((x) => (
                     <option value={x} key={x}>
-                      {f.type === 'boolean' ? (x === 'true' ? t('是', 'Yes') : t('否', 'No')) : x}
+                      {entryLabel(x, f, t)}
                     </option>
                   ))}
                 </select>
@@ -665,6 +700,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
                         ))}
                       </select>
                     </label>
+                    {movement(index)}
                     {editable && (
                       <button
                         type="button"
@@ -705,7 +741,9 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
                     {list.map((row, i) => (
                       <tr
                         key={row.key}
-                        className="max-md:block max-md:rounded-lg max-md:border max-md:bg-slate-50 max-md:p-2 max-md:[&_td]:block"
+                        id={'entry-row-' + (ti + 1) + '-' + (i + 1)}
+                        tabIndex={-1}
+                        className="focus:ring-2 focus:ring-red-500 focus:ring-inset max-md:block max-md:rounded-lg max-md:border max-md:bg-slate-50 max-md:p-2 max-md:[&_td]:block"
                       >
                         <td className="max-md:font-semibold">
                           <span className="md:hidden">{t('明细', 'Row')} </span>
@@ -714,7 +752,8 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
                         {table.columns.map((c, j) => (
                           <td key={c.field}>{control(i, j)}</td>
                         ))}
-                        <td>
+                        <td className="whitespace-nowrap">
+                          {movement(i)}
                           {editable && !table.single && (
                             <button
                               type="button"

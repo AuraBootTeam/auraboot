@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessFallback } from '~/plugins/core-designer/components/report-designer/contract/ReaderAccess';
+import { trackPlayback, type Playback } from './playback';
 import { usePush } from './Live';
-import { reconcile } from './studio';
+import { reconcile, position } from './studio';
 import { dashboardService } from '../services/dashboardService';
 import { createPortal } from 'react-dom';
 import { useLabel } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
@@ -17,6 +18,7 @@ import { advance, binding, height, readDeck, seed, type Deck } from './deck';
 
 type Props = {
   board: Dashboard;
+  playback?: Playback;
   exit: () => void;
   applyToDraft?: boolean;
   save?: (deck: Deck) => Promise<Deck | void>;
@@ -48,7 +50,7 @@ export default function ScreenStudio(props: Props) {
     </AccessFallback>
   );
 }
-function Content({ board, exit, applyToDraft, save, link }: Props) {
+function Content({ board, playback, exit, applyToDraft, save, link }: Props) {
   const t = useLabel(),
     root = useRef<HTMLDialogElement>(null);
   const [saved, remember] = useState(() => readDeck(board.layoutConfig?.screen) ?? seed(board));
@@ -57,8 +59,8 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
     [busy, wait] = useState(false);
   const [history, record] = useState([saved]),
     [cursor, seek] = useState(0);
-  const [slide, index] = useState(0),
-    [paused, pause] = useState(false),
+  const [slide, index] = useState(() => position(saved, playback?.slide)),
+    [paused, pause] = useState(playback?.paused ?? false),
     [hidden, hide] = useState(document.hidden);
   const [generation, refresh] = useState(0),
     [error, warn] = useState(''),
@@ -68,7 +70,20 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
   const changed = JSON.stringify(saved) !== JSON.stringify(deck);
   const designing = editing && !preview;
   const { panel, params } = binding(deck);
-  const ctx = usePanel(panel, params);
+  const ctx = usePanel(panel, params, undefined, playback?.values);
+  const [zoom, enlarge] = useState<string>();
+  const current = deck.slides[slide];
+  useEffect(() => {
+    if (zoom && !current.items.some((item) => item.uid === zoom)) enlarge(undefined);
+  }, [current, zoom]);
+  useEffect(() => {
+    if (!playback) return;
+    playback.pid = board.pid;
+    playback.slide = current.uid;
+    playback.values = ctx.state.values;
+    playback.paused = paused;
+  }, [playback, board.pid, current.uid, ctx.state.values, paused]);
+  useEffect(() => playback && trackPlayback(playback), [playback]);
   const raw = link?.value ?? String(ctx.state.values.selection ?? '');
   const [value, set] = useState(raw);
   useEffect(() => {
@@ -85,53 +100,61 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
   const push = usePush(deck.live, active, tick);
   const [remote, receive] = useState<Deck>();
   const [offline, disconnect] = useState(false);
+  const [choices, choose] = useState<Record<string, 'mine' | 'theirs'>>({});
+  const [liveBoard, display] = useState(board);
   useEffect(() => {
-    if (!editing || applyToDraft || busy || !board.pid) return;
+    if (applyToDraft || busy || !board.pid) return;
     const pid = board.pid;
     let stopped = false,
       checking = false;
+    const accept = (latest: Dashboard) => {
+      if (stopped || latest.pid !== pid) return;
+      const other = readDeck(latest.layoutConfig?.screen);
+      if (other && other.revision !== saved.revision) {
+        display(playback ? latest : { ...board, layoutConfig: latest.layoutConfig });
+        receive((prev) => (prev?.revision === other.revision ? prev : other));
+      }
+      disconnect(false);
+    };
+    if (playback) playback.update = accept;
     async function check() {
       if (checking || document.hidden) return;
       checking = true;
       try {
-        const latest = await dashboardService.findByPid(pid);
-        if (stopped) return;
-        const other = readDeck(latest.layoutConfig?.screen);
-        receive(other?.revision !== saved.revision ? other : undefined);
-        disconnect(false);
+        accept(await dashboardService.findByPid(pid));
       } catch {
         if (!stopped) disconnect(true);
       } finally {
         checking = false;
       }
     }
-    void check();
-    const timer = setInterval(check, 5000);
-    window.addEventListener('focus', check);
+    if (!playback) void check();
+    const timer = playback ? undefined : setInterval(check, 5000);
     return () => {
       stopped = true;
       clearInterval(timer);
-      window.removeEventListener('focus', check);
+      if (playback) playback.update = undefined;
     };
-  }, [editing, applyToDraft, busy, board.pid, saved.revision]);
-  const difference = remote && reconcile(saved, deck, remote);
-  function integrate(side?: 'mine' | 'theirs') {
+  }, [editing, applyToDraft, busy, board, playback, saved.revision]);
+  const difference = remote && reconcile(saved, deck, remote, choices);
+  useEffect(() => choose({}), [remote, deck]);
+  function integrate(merged: Deck) {
     if (!remote) return;
-    const merged = reconcile(saved, deck, remote, side).deck;
-    if (!merged) {
-      warn(t('合并后的配置无效', 'Invalid merged layout'));
-      return;
-    }
-    record([remote, merged]);
+    const dirty = JSON.stringify(remote) !== JSON.stringify(merged);
+    record(dirty ? [remote, merged] : [remote]);
     remember(remote);
-    seek(1);
-    index(Math.min(slide, merged.slides.length - 1));
+    seek(dirty ? 1 : 0);
+    index(position(merged, current.uid, slide));
     receive(undefined);
     warn('');
+    if (editing) notice(t('已合并协作者的修改', 'Merged collaborator changes'));
   }
+  useEffect(() => {
+    if (remote && difference?.deck && !difference.conflicts.length) integrate(difference.deck);
+  });
   const go = (delta: number) => index((n) => advance(n, count, delta));
   useClock(deck.refresh, active, tick);
-  useClock(deck.rotate, active && !paused && count > 1, () => go(1));
+  useClock(deck.rotate, active && !paused && !zoom && count > 1, () => go(1));
   useEffect(() => {
     const element = root.current!;
     element.showModal();
@@ -143,6 +166,10 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
     };
   }, []);
   function close() {
+    if (zoom) {
+      enlarge(undefined);
+      return;
+    }
     if (busy) return;
     if (preview) {
       show(false);
@@ -191,6 +218,7 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
     warn('');
     try {
       const committed = (await save(valid)) || valid;
+      display({ ...board, layoutConfig: { ...board.layoutConfig, screen: committed } });
       remember(committed);
       receive(undefined);
       record([committed]);
@@ -247,6 +275,7 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
       onKeyDown={(e) => {
         e.stopPropagation();
         if (
+          zoom ||
           designing ||
           e.target instanceof HTMLInputElement ||
           e.target instanceof HTMLSelectElement ||
@@ -261,7 +290,10 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
       className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-slate-100 p-0 text-slate-900"
     >
       <div className="flex h-full flex-col">
-        <header className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-white px-3 py-2">
+        <header
+          inert={!!zoom}
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-white px-3 py-2"
+        >
           <h2 className="mr-auto max-w-full min-w-0 truncate text-base font-semibold">
             {label || board.title}
             {changed ? ' *' : ''}
@@ -288,7 +320,7 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
               <button
                 data-testid="screen-save"
                 className={primary}
-                disabled={busy}
+                disabled={busy || !!remote}
                 onClick={() => void commit()}
               >
                 {applyToDraft
@@ -369,26 +401,86 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
         </header>
         {designing && !applyToDraft && (
           <div
-            className="flex flex-wrap items-center gap-2 bg-blue-50 px-3 py-1 text-sm"
+            className="flex max-h-[35dvh] shrink-0 flex-wrap items-center gap-2 overflow-auto bg-blue-50 px-3 py-1 text-sm"
             data-testid="coedit"
           >
             {remote && difference ? (
               <>
                 {t('协作者已保存新版本', 'Another editor saved a new revision')} ·{' '}
                 {difference.conflicts.length} {t('处冲突', 'conflicts')}
-                {!difference.conflicts.length ? (
-                  <button className={control} data-testid="merge" onClick={() => integrate()}>
-                    {t('合并修改', 'Merge changes')}
+                {difference.details.map(({ path, label, mine, theirs }) => {
+                  const field = path.split('.').at(-1)!;
+                  const names: Record<string, string> = {
+                    title: t('标题', 'Title'),
+                    filter: t('筛选', 'Filter'),
+                    order: t('顺序', 'Order'),
+                    theme: t('主题', 'Theme'),
+                    rotate: t('轮播', 'Rotation'),
+                    refresh: t('刷新', 'Refresh'),
+                    x: 'X',
+                    y: 'Y',
+                    w: t('宽', 'Width'),
+                    h: t('高', 'Height'),
+                    field: t('绑定字段', 'Binding'),
+                  };
+                  const describe = (v: unknown) =>
+                    v === undefined
+                      ? t('删除', 'Delete')
+                      : typeof v === 'object'
+                        ? Array.isArray(v) && v.every((x) => typeof x === 'string')
+                          ? v.join(' → ')
+                          : t('保留配置', 'Keep configuration')
+                        : String(v) || t('空', 'Empty');
+                  return (
+                    <div
+                      className="flex w-full flex-wrap items-center gap-2"
+                      key={path}
+                      data-testid="merge-item"
+                    >
+                      <span className="max-w-xs truncate font-medium">
+                        {label} · {names[field] ?? t('配置', 'Configuration')}
+                      </span>
+                      {(['mine', 'theirs'] as const).map((side) => {
+                        const value = describe(side === 'mine' ? mine : theirs);
+                        return (
+                          <button
+                            key={side}
+                            type="button"
+                            data-testid={'choose-' + side}
+                            aria-pressed={choices[path] === side}
+                            className={
+                              (choices[path] === side ? primary : control) + ' max-w-xs truncate'
+                            }
+                            title={value}
+                            onClick={() => choose({ ...choices, [path]: side })}
+                          >
+                            {side === 'mine' ? t('保留我的', 'Mine') : t('采用远端', 'Remote')} ·{' '}
+                            {value}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+                {difference.conflicts.length > 0 && (
+                  <button
+                    className={primary}
+                    data-testid="merge"
+                    disabled={
+                      !difference.deck || difference.conflicts.some((path) => !choices[path])
+                    }
+                    onClick={() => difference.deck && integrate(difference.deck)}
+                  >
+                    {t('确认合并', 'Confirm merge')}
                   </button>
-                ) : (
-                  <>
-                    <button className={control} onClick={() => integrate('mine')}>
-                      {t('冲突处保留我的', 'Keep my conflicting edits')}
-                    </button>
-                    <button className={control} onClick={() => integrate('theirs')}>
-                      {t('冲突处采用远端', 'Use remote conflicting edits')}
-                    </button>
-                  </>
+                )}
+                {!difference.deck && (
+                  <span role="alert">
+                    {t(
+                      '合并后配置无效，请调整冲突项或本地布局',
+                      'Invalid combination. Adjust choices or layout.',
+                    )}
+                  </span>
                 )}
               </>
             ) : offline ? (
@@ -420,7 +512,7 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
         )}
         {designing ? (
           <fieldset disabled={busy} className="min-h-0 min-w-0 flex-1 overflow-auto">
-            <Editor board={board} deck={deck} change={change} slide={slide} index={index} />
+            <Editor board={liveBoard} deck={deck} change={change} slide={slide} index={index} />
           </fieldset>
         ) : (
           <div
@@ -440,7 +532,7 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
               </div>
             ) : (
               panel && (
-                <div className="mb-2">
+                <div inert={!!zoom} className="mb-2">
                   <PanelFields compact ctx={ctx} />
                   {multiple?.length && (
                     <button className={control} onClick={ctx.reset}>
@@ -462,7 +554,9 @@ function Content({ board, exit, applyToDraft, save, link }: Props) {
               }}
             >
               <Canvas
-                board={board}
+                board={liveBoard}
+                zoom={zoom}
+                enlarge={enlarge}
                 deck={deck}
                 slide={slide}
                 generation={generation + ctx.state.refresh}
