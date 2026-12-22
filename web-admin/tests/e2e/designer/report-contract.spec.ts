@@ -273,3 +273,60 @@ test('WS08 locates a cross-sheet step and its invalid condition without replacin
   await alert.getByRole('button').click();
   await expect(page.getByTestId('condition-rule').first().locator('button').first()).toBeFocused();
 });
+
+for (const kind of ['block', 'cellgrid']) {
+  test(
+    'R9 ' +
+      kind +
+      ' requires explicit chart rebinding before compiling and loading a rejected template',
+    async ({ page }, info) => {
+      const doc = fixture('charts.' + kind);
+      const original = doc.charts[0].field;
+      doc.charts[0].field = 'retiredAmount';
+      await start(page, key());
+      const failed = await upload(page, doc);
+      expect(failed.diagnostic).toBeTruthy();
+      const desk = page.getByTestId('repair-review');
+      const binding = desk.getByTestId('repair-binding');
+      await expect(binding).toHaveValue('');
+      await expect(desk.getByTestId('repair-confirm')).toHaveCount(0);
+      await expect(binding.locator('option')).toHaveCount(2);
+      await binding.selectOption(original);
+      await expect(desk.getByTestId('repair-plans')).toContainText(/编译未通过|Compile failed/);
+      await expect(desk.getByTestId('repair-plans')).toContainText(/编译通过|Compiled/);
+      await desk.screenshot({ path: info.outputPath('bindings.png') });
+      await desk.getByTestId('repair-confirm').click();
+      await expect(page.getByTestId('report-plan')).toBeVisible();
+      await page.getByRole('button', { name: /撤销修复导入|Undo repaired import/ }).click();
+      await expect(page.getByTestId('report-plan')).toHaveCount(0);
+      await upload(page, doc);
+      await binding.selectOption(original);
+      await desk.getByTestId('repair-confirm').click();
+      await page.getByRole('button', { name: /保存报表|Save report/ }).click();
+      await page.waitForURL(/report-designer\/[^/]+$/);
+      const stored = await page.request.get(
+        '/api/report-definitions/' + page.url().split('/').pop(),
+      );
+      doc.charts[0].field = original;
+      expect((await stored.json()).data.dsl).toEqual(doc);
+    },
+  );
+}
+
+test('R9 rejects a partial repair when a second broken chart still fails compilation', async ({
+  page,
+}) => {
+  const doc = fixture('charts.block');
+  const field = doc.charts[0].field;
+  doc.charts[0].field = 'firstMissing';
+  doc.charts[1].field = 'secondMissing';
+  await start(page, key());
+  expect((await upload(page, doc)).diagnostic).toBeTruthy();
+  const desk = page.getByTestId('repair-review');
+  await desk.getByTestId('repair-binding').selectOption(field);
+  await expect(desk).toContainText(/候选仍有编译错误|candidate failed compilation/);
+  await expect(desk.getByTestId('repair-confirm')).toBeDisabled();
+  await desk.getByRole('button', { name: /放弃建议|Discard proposal/ }).click();
+  await expect(desk).toHaveCount(0);
+  await expect(page.getByTestId('report-plan')).toHaveCount(0);
+});
