@@ -108,6 +108,29 @@ public final class EntryRows {
         };
     }
 
+    // The compiler permits edges to earlier regions only. Always read canonical rows.
+    private static Object linked(
+            JsonNode binding, Map<String, List<Row>> prior, int index, int size, String at) {
+        List<Row> rows = prior.get(binding.path("dataset").asText());
+        require(rows != null && !rows.isEmpty(), 422, "LINK" + at);
+        String field = binding.path("field").asText();
+        return switch (binding.path("mode").asText()) {
+            case "broadcast" -> rows.get(0).values.get(field);
+            case "row" -> {
+                require(rows.size() == size, 422, "ROW_COUNT" + at);
+                yield rows.get(index).values.get(field);
+            }
+            case "sum" ->
+                    rows.stream()
+                            .map(r -> r.values.get(field))
+                            .filter(Objects::nonNull)
+                            .map(v -> new BigDecimal(v.toString()))
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+            case "count" -> rows.stream().filter(r -> r.values.get(field) != null).count();
+            default -> throw new Problem(422, "LINK" + at);
+        };
+    }
+
     static Map<String, List<Row>> validate(Form form, Map<String, List<Row>> raw, boolean draft) {
         require(raw != null && raw.keySet().equals(form.fields.keySet()), 422, "ENTRY_TABLES");
         Map<String, List<Row>> out = new LinkedHashMap<>();
@@ -156,6 +179,8 @@ public final class EntryRows {
                     if (!row.values.containsKey(f) && c.has("initial"))
                         v = c.get("initial").asText();
                     if (!draft) {
+                        if (c.has("region"))
+                            v = linked(c.get("region"), out, ri - 1, input.size(), at);
                         if (c.has("formula")) v = calculate(c.get("formula"), values, at);
                         if (f.equals(t.at("/link/detail").asText())) {
                             v = master == null ? null : master.get(t.at("/link/master").asText());
