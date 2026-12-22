@@ -1,3 +1,4 @@
+import { Dialogue } from './Dialogue';
 import { QualityPanel, useQuality } from './QualityPanel';
 import { repair } from './quality';
 import { RevisionDesk } from './RevisionDesk';
@@ -24,7 +25,7 @@ import { request, reportDesignerService } from '../services/reportDesignerServic
 import type { BlockReport, CellGridReport, ReportDocument, ReportTemplate } from './report';
 
 export type Definition = { version?: number; pid?: string; code?: string; dsl?: ReportDocument };
-type Preview = {
+export type Preview = {
   steps: number;
   edges: number;
   stages: number;
@@ -332,6 +333,7 @@ export function ContractPanel({
       document.getElementById('report-source-' + selected)?.scrollIntoView({ block: 'nearest' });
   }, [selected, selection.focus, plan]);
 
+  const [audit, setAudit] = useState<HTMLDivElement | null>(null);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState<HTMLDivElement | null>(null);
   const [reading, read] = useState(false);
@@ -413,6 +415,21 @@ export function ContractPanel({
             </button>
           )}
         </header>
+        {manage && !recover.entry && doc && (
+          <Dialogue
+            doc={doc}
+            code={code}
+            disabled={busy || editing || conflict || !!recover.newer || reading}
+            apply={(next, result, run, ms) => {
+              journal.replace(record(journal.log, doc, next, 'dialogue'));
+              edit(next);
+              setPlan(result);
+              duration(ms);
+              remount((g) => g + 1);
+              if (run) switchMode(true);
+            }}
+          />
+        )}
         {manage && (
           <Workbench
             doc={recover.entry ? undefined : doc}
@@ -444,6 +461,7 @@ export function ContractPanel({
             }}
           />
         )}
+        {manage && !recover.entry && doc && <div ref={setAudit} />}
         {manage && (
           <RevisionDesk
             doc={doc}
@@ -827,6 +845,7 @@ export function ContractPanel({
     <Studio.Provider
       value={{
         dock,
+        audit,
         inspect: inspectTarget,
         runtime:
           saved && initial.pid && revision

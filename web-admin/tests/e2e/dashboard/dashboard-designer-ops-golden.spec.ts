@@ -69,7 +69,7 @@ test.describe('Dashboard designer ops golden', () => {
       .toBeGreaterThanOrEqual(list.length + 1);
   });
 
-  test('DOPS-02 publish and unpublish cycle updates the status badge', async ({ page, request }) => {
+  test('DOPS-02 publish and unpublish cycle updates the status badge', async ({ page }) => {
     await nameViaSettings(page, `dops_pub_${Date.now()}`);
     await dp.addWidget('富文本');
     await dp.save();
@@ -81,12 +81,28 @@ test.describe('Dashboard designer ops golden', () => {
   });
 
   test('DOPS-03 BigScreen presentation mode enters and exits', async ({ page }) => {
+    await page.setViewportSize({ width: 1680, height: 1050 });
     await nameViaSettings(page, `dops_big_${Date.now()}`);
     await dp.addWidget('富文本');
     await dp.save();
     await dp.waitUntilSaved();
+    await page.waitForURL(/dashboard-designer\/[^/?]+$/);
+    await expect(dp.widgets.first()).toBeVisible();
     await page.getByTestId('toolbar-btn-presentation').click();
     await expect(page.getByTestId('big-screen-exit')).toBeVisible({ timeout: 20000 });
+    await page.getByTestId('screen-edit').click();
+    await page.getByTestId('slide-title').fill('经营速览');
+    await page.getByTestId('screen-save').click();
+    await expect(
+      page.getByTestId('screen-edit'),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await dp.save();
+    await dp.waitUntilSaved();
+    await page.reload();
+    await expect(dp.widgets.first()).toBeVisible();
+    await page.getByTestId('toolbar-btn-presentation').click();
+    await expect(page.getByTestId('big-screen-mode')).toContainText('经营速览');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('big-screen-exit')).toHaveCount(0);
     await expect(dp.canvas).toBeVisible();

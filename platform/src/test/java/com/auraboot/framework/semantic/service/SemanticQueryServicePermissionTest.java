@@ -9,7 +9,6 @@ import com.auraboot.framework.semantic.compiler.UserContext;
 import com.auraboot.framework.semantic.entity.AbSemanticModel;
 import com.auraboot.framework.semantic.mapper.AbSemanticMetricMapper;
 import com.auraboot.framework.semantic.mapper.AbSemanticModelMapper;
-import com.auraboot.framework.semantic.mapper.AbSemanticQueryLogMapper;
 import com.auraboot.framework.semantic.parser.SemanticYamlParser;
 import com.auraboot.framework.semantic.parser.SemanticYamlValidator;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,7 +70,7 @@ class SemanticQueryServicePermissionTest {
                 new MetricCompiler(new com.auraboot.framework.semantic.compiler.AccessPolicyCompiler()),
                 modelMapper,
                 mock(AbSemanticMetricMapper.class),
-                mock(AbSemanticQueryLogMapper.class),
+                mock(SemanticQueryJournal.class),
                 metaModelService,
                 userPermissionService,
                 mock(SemanticFieldProtection.class),

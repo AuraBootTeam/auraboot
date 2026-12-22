@@ -3,6 +3,7 @@ package com.auraboot.framework.bi.controller;
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 import static com.auraboot.framework.permission.constants.MetaPermission.*;
 
+import com.auraboot.framework.bi.report.compiler.ResultLineage;
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.bi.report.dataset.RunDrill;
 import com.auraboot.framework.bi.report.layout.PaperLayout;
@@ -103,6 +104,14 @@ public class ReportRuntimeController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success(analysis.query(id, query)));
+    }
+
+    @GetMapping("/api/report-runs/{id}/lineage")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<ResultLineage.LineageGraph>> runLineage(@PathVariable UUID id) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.lineage(id)));
     }
 
     @GetMapping("/api/report-runs/{id}/metrics")

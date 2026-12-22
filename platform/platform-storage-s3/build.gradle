@@ -21,7 +21,7 @@ dependencies {
     compileOnly project(':')  // Platform core (StorageProvider, StorageProperties, StorageType)
 
     // AWS SDK v2
-    implementation platform('software.amazon.awssdk:bom:2.57.2')
+    implementation platform('software.amazon.awssdk:bom:2.61.4')
     implementation 'software.amazon.awssdk:s3'
 
     compileOnly 'org.projectlombok:lombok:1.18.48'
@@ -41,8 +41,8 @@ dependencies {
     testImplementation 'org.springframework:spring-beans:7.0.10'  // DisposableBean
     testImplementation 'org.springframework.boot:spring-boot-autoconfigure:4.1.2'  // @ConditionalOnProperty
     testImplementation 'org.springframework:spring-context:7.0.10'  // @Component
-    testImplementation 'com.baomidou:mybatis-plus-annotation:3.5.18'  // @EnumValue
-    testImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.22'  // @JsonValue
+    testImplementation 'com.baomidou:mybatis-plus-annotation:3.5.19'  // @EnumValue
+    testImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.23'  // @JsonValue
     testImplementation 'org.projectlombok:lombok:1.18.48'
     testAnnotationProcessor 'org.projectlombok:lombok:1.18.48'
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'

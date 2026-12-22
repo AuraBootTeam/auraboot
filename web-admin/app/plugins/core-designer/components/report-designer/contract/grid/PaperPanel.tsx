@@ -4,7 +4,8 @@ import { useBus } from '../panel/Panel';
 import { submitValues, type Values } from '../panel/engine';
 import { ImprintEditor, updatePaper } from './ImprintEditor';
 import { RuntimePanel } from './RuntimePanel';
-import { useEffect, useRef, useState } from 'react';
+import { PaperPick } from './paperPick';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Printer, ChevronLeft, ChevronRight } from 'lucide-react';
 import { usePermission } from '~/contexts/AuthContext';
 import type { CellGridReport, Page, Paper } from '../report';
@@ -91,7 +92,7 @@ function Decorated({ ink }: { ink: Box['ink'] }) {
   );
 }
 type Line = {
-  plot?: { shape: string; series: Series[] };
+  plot?: { shape: string; series: Series[]; legend: boolean };
   component?: string;
   categories?: string[];
   png?: string;
@@ -213,6 +214,7 @@ export function Sheet({
   triggers?: import('./AnalysisPanel').Inspect[];
 }) {
   const t = useLabel();
+  const trace = useContext(PaperPick);
   plan = page.frame?.paper ?? plan;
   const bus = useBus();
   const components = new Set(page.lines.map((l) => l.component));
@@ -289,6 +291,24 @@ export function Sheet({
         ) : null,
       )}
       <article
+        onClickCapture={
+          trace
+            ? (event) => {
+                if (!(event.target instanceof Element)) return;
+                const cell = event.target.closest<HTMLElement>('[data-source],[data-lineage]');
+                if (!cell || cell.closest('[data-testid=nested-grid]')) return;
+                const id = cell.dataset.source ?? cell.dataset.lineage;
+                if (!id) return;
+                event.preventDefault();
+                event.stopPropagation();
+                trace(
+                  id,
+                  cell.dataset.physical ? cell.innerText : undefined,
+                  cell.dataset.testid === 'paper-grid-chart',
+                );
+              }
+            : undefined
+        }
         className="relative shrink-0 bg-white text-slate-800 shadow-md"
         data-testid="paper-sheet"
         style={{
@@ -326,6 +346,7 @@ export function Sheet({
             line.plot && line.component && line.categories ? (
               <div
                 data-testid="block-art"
+                data-lineage={line.component}
                 key={'plot' + y}
                 className="min-h-0 min-w-0"
                 style={{ gridColumn: '1 / -1', gridRow: y + 1 }}
@@ -346,6 +367,7 @@ export function Sheet({
               <img
                 alt={t('报表图形', 'Report graphic')}
                 data-testid="block-art"
+                data-lineage={line.component}
                 key={'art' + y}
                 className="h-full w-full"
                 src={'data:image/png;base64,' + line.png}
@@ -364,7 +386,7 @@ export function Sheet({
                   data-source={b.id}
                   data-physical={address({ r: y, c: b.x })}
                   data-panel-pick={active || undefined}
-                  disabled={!inspect && !trigger && !active}
+                  disabled={!trace && !inspect && !trigger && !active}
                   data-drill={trigger ? 'true' : undefined}
                   title={trigger ? t('点击钻取', 'Drill down') : undefined}
                   onClick={() => {
@@ -605,7 +627,10 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
         RULE_DOMAIN: t('条件格式范围无效', 'Invalid rule domain'),
         RULE_EFFECT: t('请选择条件效果', 'Choose a rule effect'),
         LANE_KEYS: t('分栏各行的记录键须一致', 'Match record keys across rows'),
-        CHILD_PAGINATION: t('请将子表调整为单页', 'Fit child to one page'),
+        CHILD_PAGINATION: t(
+          '请将多页子表移到独立明细行，避开重复标题、跨行合并和分栏',
+          'Place a multi-page child on a detail row outside headers, row spans and lanes',
+        ),
         CHILD_WIDTH: t('请加宽子表区域', 'Widen the child area'),
         IMPRINT_SINGLE_PAGE: t('套打仅支持单页', 'Use a single page for imprint'),
         IMPRINT_INSTANCE: t('请选择仅出现一次的普通单元格', 'Choose a single non-nested cell'),

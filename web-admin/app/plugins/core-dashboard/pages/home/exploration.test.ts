@@ -1,0 +1,107 @@
+import { describe, it, expect } from 'vitest';
+import {
+  start,
+  plan,
+  block,
+  grid,
+  drill,
+  pivot,
+  ranked,
+  type Group,
+  type Plan,
+} from './exploration';
+import { validateGrid } from '~/plugins/core-designer/components/report-designer/contract/grid/commands';
+function example(): Plan {
+  const p = start('Analysis', {
+    id: 'orders',
+    source: { kind: 'shared', code: 'sales', version: 3 },
+    fields: ['region', 'status', 'amount'].map((id) => ({
+      id,
+      label: id,
+      type: id === 'amount' ? 'decimal' : 'string',
+      nullable: false,
+    })),
+    grain: ['amount'],
+    filters: [],
+    orderBy: [],
+  });
+  p.rows = ['region'];
+  p.columns = ['status'];
+  p.measures = [
+    {
+      kind: 'aggregate',
+      dataset: 'orders',
+      id: 'sales',
+      label: 'Amount',
+      format: { kind: 'number' },
+      field: 'amount',
+      op: 'sum',
+    },
+  ];
+  return p;
+}
+const groups: Group[] = [
+  { key: ['east', 'sent'], values: { sales: 15 } },
+  { key: ['west', 'new'], values: { sales: null } },
+  { key: ['east', 'new'], values: { sales: 30 } },
+];
+describe('Exploration', () => {
+  it('keeps source revision and metric bindings through both conversions', () => {
+    const p = plan(example());
+    expect(block(p).layout.blocks[0]).toMatchObject({
+      kind: 'crossTab',
+      rows: ['region'],
+      columns: ['status'],
+      measures: ['sales'],
+    });
+    const doc = grid(p);
+    validateGrid(doc.layout);
+    expect(doc.datasets[0].source).toEqual({ kind: 'shared', code: 'sales', version: 3 });
+    const cells = doc.layout.cells.filter((c) => c.content.kind !== 'text');
+    expect(cells.slice(1).map((c) => c.scope.left)).toEqual(
+      cells.slice(0, 2).map((c) => ({ mode: 'explicit', cell: c.id })),
+    );
+    expect(block({ ...p, rows: [] }).layout.blocks[0]).toMatchObject({
+      kind: 'groupedTable',
+      groups: [{ field: 'status' }],
+    });
+  });
+  it('round trips only configuration and rejects foreign sources, orphan fields and cycles', () => {
+    const p = example();
+    expect(plan({ ...p, groups })).toEqual(p);
+    expect(() => plan({ ...p, ds: { ...p.ds, source: { kind: 'sql' } } })).toThrow();
+    expect(() => plan({ ...p, rows: ['unknown'] })).toThrow();
+    expect(() => plan({ ...p, columns: p.rows })).toThrow();
+    expect(() =>
+      plan({
+        ...p,
+        measures: [
+          { ...p.measures[0], kind: 'derived', expr: { kind: 'measure', measure: 'sales' } },
+        ],
+      }),
+    ).toThrow();
+  });
+  it('ranks tuples without mutating input and keeps missing cells distinct from null', () => {
+    const p = example();
+    expect(ranked({ ...p, top: 1 }, groups)).toEqual([groups[2]]);
+    expect(ranked({ ...p, sort: 'asc' }, groups)).toEqual([groups[0], groups[2], groups[1]]);
+    const { rows, cols, cells } = pivot(groups, 1);
+    expect(rows).toHaveLength(2);
+    expect(cols).toHaveLength(2);
+    expect(cells.get(rows[1][0])?.has(cols[0][0])).toBe(false);
+    expect(cells.get(rows[1][0])?.get(cols[1][0])?.values.sales).toBeNull();
+  });
+  it('keeps typed drill keys and existing filters, never broadens null drill', () => {
+    const p = example();
+    p.ds.filters = [
+      { field: 'amount', operator: 'gt', missing: 'reject', value: { kind: 'literal', value: 0 } },
+    ];
+    const detail = drill(p, groups[0]);
+    expect(detail.ds.filters.map((f) => f.value)).toEqual(
+      [0, 'east', 'sent'].map((value) => ({ kind: 'literal', value })),
+    );
+    expect(detail.rows).toEqual(p.ds.grain);
+    expect(p.ds.filters).toHaveLength(1);
+    expect(() => drill(p, { key: ['east', null], values: {} })).toThrow();
+  });
+});

@@ -176,4 +176,47 @@ class ReportCompilerTest {
                 BusinessException.class,
                 () -> ReportCompilation.validateWrite(report, null, k -> null));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"operations.block", "orderList.block", "budget.cellgrid", "reconciliation.cellgrid"})
+    void lineageKeepsOnlyStructuralDependenciesForReaders(String file) throws Exception {
+        var doc = read(file);
+        var reader = ResultLineage.build(doc, false, 8, 3, java.util.Set.of());
+        var designer = ResultLineage.build(doc, true, 8, 3, java.util.Set.of());
+        assertEquals(8, reader.revision());
+        assertEquals(3, reader.publication());
+        assertEquals(designer.nodes().size(), reader.nodes().size());
+        assertTrue(designer.nodes().stream().anyMatch(n -> n.field() != null));
+        for (int i = 0; i < reader.nodes().size(); i++) {
+            var n = reader.nodes().get(i);
+            assertNull(n.shared());
+            assertNull(n.field());
+            assertNull(n.target());
+            assertTrue(n.label() == null || n.label().matches("([0-9]+![A-Z]+)?[0-9]+"));
+            assertEquals(designer.nodes().get(i).inputs(), n.inputs());
+            for (int input : n.inputs()) assertTrue(0 <= input && input < i);
+        }
+        for (var step : compile(doc).steps()) {
+            if (step.op() == Op.LAYOUT || step.op() == Op.READ) continue;
+            var node = designer.nodes().stream().filter(n -> step.op().name().equals(n.kind())
+                    && step.spec().path("id").asText().equals(n.target())).findFirst().orElseThrow();
+            for (String edge : step.inputs())
+                if (!edge.startsWith("read/"))
+                    assertTrue(node.inputs().stream().map(designer.nodes()::get).anyMatch(n ->
+                            edge.equals(n.kind().toLowerCase(java.util.Locale.ROOT) + "/" + n.target())));
+        }
+    }
+
+    @Test
+    void lineageDistinguishesConfiguredFromAppliedPredicates() throws Exception {
+        var doc = read("operations.block");
+        var configured = ResultLineage.draft(doc);
+        var withoutRegion = ResultLineage.build(doc, true, 1, null, java.util.Set.of("period"));
+        var withRegion = ResultLineage.build(doc, true, 1, null, java.util.Set.of("period", "region"));
+        assertEquals(configured.nodes(), withRegion.nodes());
+        assertEquals(1, withoutRegion.nodes().stream().filter(n -> n.kind().equals("FILTER")).count());
+        assertEquals(2, withRegion.nodes().stream().filter(n -> n.kind().equals("FILTER")).count());
+        assertTrue(withRegion.nodes().stream().anyMatch(n -> "regionId · @region".equals(n.label())));
+        assertFalse(withoutRegion.nodes().stream().anyMatch(n -> "regionId · @region".equals(n.label())));
+    }
 }

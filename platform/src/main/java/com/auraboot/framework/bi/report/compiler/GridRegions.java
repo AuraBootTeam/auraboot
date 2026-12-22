@@ -10,7 +10,7 @@ import java.util.*;
  * Template coordinates, independent of physical page offsets. Region zero is the surrounding form.
  */
 public final class GridRegions {
-    public record Frame(int top, int bottom, int left, int right, int lanes, boolean across) {
+    public record Frame(int top, int bottom, int left, int right, int lanes, boolean across, int headers) {
         boolean intersects(int a, int b, int x, int y) {
             return top <= b && bottom >= a && left <= y && right >= x;
         }
@@ -41,6 +41,7 @@ public final class GridRegions {
         var cols = new HashMap<String, Integer>();
         for (var t : grid.path("rows")) rows.put(t.path("id").asText(), rows.size());
         for (var t : grid.path("columns")) cols.put(t.path("id").asText(), cols.size());
+        int repeat = grid.path("repeatHeaderRows").asInt();
         var ids = new HashSet<String>();
         for (var n : grid.path("regions")) {
             String p = "/layout/regions/" + frames.size();
@@ -51,10 +52,12 @@ public final class GridRegions {
                             cols.getOrDefault(n.path("firstColumn").asText(), -1),
                             cols.getOrDefault(n.path("lastColumn").asText(), -1),
                             n.path("lanes").asInt(),
-                            n.path("flow").asText().equals("across"));
+                            n.path("flow").asText().equals("across"),
+                            n.path("laneHeaderRows").asInt());
             require(
                     ids.add(n.path("id").asText())
                             && f.top >= grid.path("repeatHeaderRows").asInt()
+                            && f.headers >= 0 && f.headers <= repeat && (f.headers == 0 || f.lanes > 1)
                             && f.left >= 0
                             && f.bottom >= f.top
                             && f.right >= f.left
@@ -63,10 +66,13 @@ public final class GridRegions {
                     p);
             for (var prior : frames)
                 require(
-                        !prior.intersects(f.top, f.bottom, f.left, f.right)
+                        !(prior.headers > 0 && f.headers > 0 && prior.left <= f.right && f.left <= prior.right)
+                                && !prior.intersects(f.top, f.bottom, f.left, f.right)
                                 && (prior.bottom < f.top
                                         || prior.top > f.bottom
-                                        || (!prior.ownsRows() && !f.ownsRows())),
+                                        || (!prior.ownsRows() && !f.ownsRows())
+                                        || (prior.ownsRows() && f.ownsRows()
+                                                && prior.top == f.top && prior.bottom == f.bottom)),
                         "REGION_OVERLAP",
                         p);
             for (var b : grid.at("/analytics/bands"))
@@ -88,8 +94,15 @@ public final class GridRegions {
                     right = c + (m == null ? 1 : m.path("columnSpan").asInt()) - 1;
             for (int i = 0; i < frames.size(); i++) {
                 var f = frames.get(i);
+                if (f.headers > 0 && r < repeat && bottom >= repeat - f.headers
+                        && c <= f.right && right >= f.left)
+                    require(r >= repeat - f.headers && bottom < repeat && c >= f.left
+                                    && right <= f.right && !cell.has("chart"),
+                            "REGION_MERGE", "/layout/regions/" + i);
                 if (f.lanes > 1 && f.top != f.bottom && r <= f.bottom && bottom >= f.top)
-                    require(f.contains(r, c) && bottom == r, "LANE_ROW", "/layout/regions/" + i);
+                    require(bottom == r && frames.stream().anyMatch(peer ->
+                                    peer.top == f.top && peer.bottom == f.bottom && peer.contains(r, c)),
+                            "LANE_ROW", "/layout/regions/" + i);
                 if (!f.intersects(r, bottom, c, right)) continue;
                 require(
                         f.contains(r, c) && f.contains(bottom, right),

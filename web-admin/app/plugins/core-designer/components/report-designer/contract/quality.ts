@@ -1,3 +1,4 @@
+import { formulaRepair } from './diagnostics';
 import { parseDefault } from './panel/defaultFormula';
 import type { ReportDocument, CellGridReport, PanelValue } from './report';
 import { ruleTarget, type Label, type Target } from './inspection';
@@ -17,7 +18,7 @@ export type Finding = {
   target?: Target;
   code?: string;
   warning?: boolean;
-  fix?: { caption: string; change: (copy: ReportDocument) => void };
+  fix?: { manual?: boolean; caption: string; change: (copy: ReportDocument) => void };
 };
 export type Result = {
   sourceId?: string;
@@ -237,7 +238,20 @@ export function audit(doc: ReportDocument, t: Label) {
           SPILL_BOUNDS: t('数组超出工作表范围。', 'Array extends beyond this sheet.'),
           SPILL_BLOCKED: t('数组溢出区域被占用。', 'Clear the spill range.'),
         };
+        const guard = v.code === 'DIV_ZERO' ? formulaRepair(doc, id) : undefined;
         out.push({
+          fix: guard
+            ? {
+                manual: true,
+                caption:
+                  t('分母为零时返回 0', 'Return zero for zero divisor') +
+                  ' · ' +
+                  guard.before +
+                  ' → ' +
+                  guard.after,
+                change: guard.change,
+              }
+            : undefined,
           area: 'formula',
           where: idx.label(id),
           target: { kind: 'canvas', id },

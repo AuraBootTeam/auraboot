@@ -16,7 +16,6 @@ import com.auraboot.framework.semantic.entity.AbSemanticModel;
 import com.auraboot.framework.semantic.entity.AbSemanticQueryLog;
 import com.auraboot.framework.semantic.mapper.AbSemanticMetricMapper;
 import com.auraboot.framework.semantic.mapper.AbSemanticModelMapper;
-import com.auraboot.framework.semantic.mapper.AbSemanticQueryLogMapper;
 import com.auraboot.framework.semantic.parser.SemanticYamlParser;
 import com.auraboot.framework.semantic.parser.SemanticYamlValidator;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -64,7 +63,7 @@ public class SemanticQueryService {
     private final MetricCompiler compiler;
     private final AbSemanticModelMapper modelMapper;
     private final AbSemanticMetricMapper metricMapper;
-    private final AbSemanticQueryLogMapper queryLogMapper;
+    private final SemanticQueryJournal journal;
     private final MetaModelService metaModelService;
     private final UserPermissionService userPermissionService;
     private final SemanticFieldProtection fieldProtection;
@@ -286,7 +285,7 @@ public class SemanticQueryService {
             row.setCacheHit(out.isCacheHit());
             row.setSqlFingerprint(c.compiled.getSqlFingerprint());
             row.setExecutedAt(Instant.now());
-            queryLogMapper.insert(row);
+            journal.append(row);
         } catch (Exception e) {
             // Audit MUST NOT fail the request; warn and continue.
             log.warn("Failed to insert semantic query audit log: {}", e.getMessage());

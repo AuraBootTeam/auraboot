@@ -49,7 +49,7 @@ console.log('\n[FR-08] expired material lot must be blocked on bind');
   const expiredCode = uid('LOT-EXP');
   await execCommand(token, 'inv:create_lot', { inv_lot_code: expiredCode, inv_lot_type: 'batch', inv_lot_product_id: s.matId, inv_lot_expiry_date: '2020-01-01' }, undefined, 'create', { allowError: true });
   const expBind = await execCommand(token, 'mfg_work_order_pcba_execution:validate_material_binding',
-    { work_order_id: s.woId, scanned_material_id: s.matId, scanned_lot_no: expiredCode, qty_consumed: 5, work_order_op_id: s.opId }, undefined, 'action', { allowError: true });
+    { work_order_id: s.woId, scanned_material_id: s.matId, scanned_lot_no: expiredCode, qty_consumed: 5, work_order_op_id: s.opId }, s.woId, 'action', { allowError: true });
   R.check('FR-08', 'EXPIRED lot bind is BLOCKED (command fails)', !expBind.ok, `ok=${expBind.ok} status=${expBind.status}`);
   R.check('FR-08', 'block reason names expiry', /expire|FR-08 batch-expiry/i.test(errText(expBind)), errText(expBind));
 
@@ -57,7 +57,7 @@ console.log('\n[FR-08] expired material lot must be blocked on bind');
   const goodCode = uid('LOT-OK');
   await execCommand(token, 'inv:create_lot', { inv_lot_code: goodCode, inv_lot_type: 'batch', inv_lot_product_id: s.matId, inv_lot_expiry_date: '2099-12-31' }, undefined, 'create', { allowError: true });
   const okBind = await execCommand(token, 'mfg_work_order_pcba_execution:validate_material_binding',
-    { work_order_id: s.woId, scanned_material_id: s.matId, scanned_lot_no: goodCode, qty_consumed: 5, work_order_op_id: s.opId }, undefined, 'action', { allowError: true });
+    { work_order_id: s.woId, scanned_material_id: s.matId, scanned_lot_no: goodCode, qty_consumed: 5, work_order_op_id: s.opId }, s.woId, 'action', { allowError: true });
   R.check('FR-08', 'non-expired lot binds fine (selective block, not blanket)', okBind.ok, `ok=${okBind.ok}`);
 
   // Still valid today, but expires before the work order's +30d planned end.
@@ -70,7 +70,7 @@ console.log('\n[FR-08] expired material lot must be blocked on bind');
   }, undefined, 'create', { allowError: true });
   const nearBind = await execCommand(token, 'mfg_work_order_pcba_execution:validate_material_binding',
     { work_order_id: s.woId, scanned_material_id: s.matId, scanned_lot_no: nearCode, qty_consumed: 5, work_order_op_id: s.opId },
-    undefined, 'action', { allowError: true });
+    s.woId, 'action', { allowError: true });
   R.check('FR-08', 'still-valid lot expiring inside remaining production window is BLOCKED',
     !nearBind.ok, `ok=${nearBind.ok} status=${nearBind.status}`);
   R.check('FR-08', 'near-expiry reason names the remaining production window',
@@ -85,7 +85,7 @@ console.log('\n[FR-12] a component serial can be built into exactly one finished
   const finA = uid('FIN-A');
   const finB = uid('FIN-B');
   const bindA = await execCommand(token, 'mfg_work_order_pcba_execution:validate_material_binding',
-    { work_order_id: s.woId, scanned_material_id: s.matId, scanned_serial_no: compSn, finished_sn: finA, qty_consumed: 1, work_order_op_id: s.opId }, undefined, 'action', { allowError: true });
+    { work_order_id: s.woId, scanned_material_id: s.matId, scanned_serial_no: compSn, finished_sn: finA, qty_consumed: 1, work_order_op_id: s.opId }, s.woId, 'action', { allowError: true });
   R.check('FR-12', 'component SN binds into finished unit A', bindA.ok, `ok=${bindA.ok} detail=${errText(bindA)}`);
   const genA = scalar(`select count(*) from mt_mfg_sn_genealogy_pcba_execution where mfg_sg_component_sn='${sq(compSn)}' and mfg_sg_finished_sn='${sq(finA)}'`);
   R.check('FR-12', 'genealogy A←component row persisted', Number(genA) === 1, `rows=${genA}`);
@@ -93,14 +93,14 @@ console.log('\n[FR-12] a component serial can be built into exactly one finished
   R.check('FR-12', 'initial identity version is active', !!activeId, `id=${activeId}`);
 
   const bindB = await execCommand(token, 'mfg_work_order_pcba_execution:validate_material_binding',
-    { work_order_id: s.woId, scanned_material_id: s.matId, scanned_serial_no: compSn, finished_sn: finB, qty_consumed: 1, work_order_op_id: s.opId }, undefined, 'action', { allowError: true });
+    { work_order_id: s.woId, scanned_material_id: s.matId, scanned_serial_no: compSn, finished_sn: finB, qty_consumed: 1, work_order_op_id: s.opId }, s.woId, 'action', { allowError: true });
   R.check('FR-12', 'SAME component SN into a DIFFERENT finished unit is BLOCKED', !bindB.ok, `ok=${bindB.ok}`);
   R.check('FR-12', 'block reason names serial uniqueness', /already built|FR-12 serial/i.test(errText(bindB)), errText(bindB));
   const genB = scalar(`select count(*) from mt_mfg_sn_genealogy_pcba_execution where mfg_sg_component_sn='${sq(compSn)}' and mfg_sg_finished_sn='${sq(finB)}'`);
   R.check('FR-12', 'no genealogy row for the blocked B link', Number(genB) === 0, `rows=${genB}`);
 
   const bindAgain = await execCommand(token, 'mfg_work_order_pcba_execution:validate_material_binding',
-    { work_order_id: s.woId, scanned_material_id: s.matId, scanned_serial_no: compSn, finished_sn: finA, qty_consumed: 1, work_order_op_id: s.opId }, undefined, 'action', { allowError: true });
+    { work_order_id: s.woId, scanned_material_id: s.matId, scanned_serial_no: compSn, finished_sn: finA, qty_consumed: 1, work_order_op_id: s.opId }, s.woId, 'action', { allowError: true });
   R.check('FR-12', 're-scan of the SAME (finished,component) pair is idempotent (not blocked)', bindAgain.ok, `ok=${bindAgain.ok}`);
   const afterRescan = scalar(`select count(*) from mt_mfg_sn_genealogy_pcba_execution where mfg_sg_component_sn='${sq(compSn)}'`);
   R.check('FR-12', 'idempotent re-scan did not append a duplicate genealogy row', Number(afterRescan) === 1, `rows=${afterRescan}`);
@@ -123,7 +123,7 @@ console.log('\n[FR-12] a component serial can be built into exactly one finished
 
   const oldLabelReuse = await execCommand(token, 'mfg_work_order_pcba_execution:validate_material_binding',
     { work_order_id: s.woId, scanned_material_id: s.matId, scanned_serial_no: compSn, finished_sn: finA, qty_consumed: 1, work_order_op_id: s.opId },
-    undefined, 'action', { allowError: true });
+    s.woId, 'action', { allowError: true });
   R.check('FR-12', 'old relabelled serial is immediately rejected on scan', !oldLabelReuse.ok,
     `ok=${oldLabelReuse.ok} detail=${errText(oldLabelReuse)}`);
 
@@ -222,7 +222,7 @@ console.log('\n[FR-14] passing retest verifies the original defect (closed loop)
   const finishedSn = uid('FIN-REPAIR');
   const install = await execCommand(token, 'mfg_work_order_pcba_execution:validate_material_binding',
     { work_order_id: s.woId, scanned_material_id: s.matId, scanned_serial_no: originalSn, finished_sn: finishedSn, qty_consumed: 1, work_order_op_id: s.opId },
-    undefined, 'action', { allowError: true });
+    s.woId, 'action', { allowError: true });
   R.check('FR-14', 'original As-built component installed before repair', install.ok,
     `ok=${install.ok} detail=${errText(install)}`);
   const originalId = scalar(`select pid from mt_mfg_sn_genealogy_pcba_execution where mfg_sg_component_sn='${sq(originalSn)}' and coalesce(mfg_sg_status,'active')='active' limit 1`);

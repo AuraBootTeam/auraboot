@@ -247,9 +247,8 @@ class ChildTable {
                         reducer.finish(), calendar.finish(), null, this, depth + 1, budget);
         budget.debit(cells.size());
         var page = PaperLayout.render(doc, cells, p.plan.digest(), null);
-        check(page.pages().size() == 1, "CHILD_PAGINATION");
-        var inner = page.pages().getFirst();
-        budget.debit(Math.multiplyExact(inner.widths().size(), inner.lines().size()));
+        for (var inner : page.pages())
+            budget.debit(Math.multiplyExact(inner.widths().size(), inner.lines().size()));
         return page;
     }
 }

@@ -287,7 +287,7 @@ ext {
     pf4jVersion = '3.16.0'
     pf4jSpringVersion = '0.10.0'
     springKafkaVersion = '4.1.2'
-    kafkaClientsVersion = '4.2.2'
+    kafkaClientsVersion = '4.4.0'
     mcpSdkVersion = '2.1.0'
     testWorkerNum = project.findProperty('workerNum') ?: '1'
 }
@@ -309,7 +309,7 @@ configurations {
 
 }
 
-def jacocoToolVersion = '0.8.14'
+def jacocoToolVersion = '0.8.16'
 
 dependencies {
     // Declarative validation accepts configurable patterns; never use a backtracking engine.
@@ -435,7 +435,7 @@ dependencies {
     // spring-boot-dependencies materializes as a resolved node differs between
     // resolution environments (macOS vs Linux CI), and dependency locking
     // requires an identical node set everywhere. See CONTRIBUTING lock notes.
-    testImplementation platform('org.junit:junit-bom:6.0.3')
+    testImplementation platform('org.junit:junit-bom:6.1.3')
     // Same anchoring for the test-runtime XML validation trio: their presence
     // in the resolved graph is also environment-dependent, and the lockfile
     // lists them for testRuntimeClasspath.
@@ -497,7 +497,7 @@ dependencies {
     // JUnit 5 Platform
     // Keep the declared platform aligned with the existing locked JUnit 5.12.2 graph.
     // Otherwise Gradle rejects testCompileClasspath because the locked BOM is never requested.
-    testImplementation platform('org.junit:junit-bom:6.0.3')
+    testImplementation platform('org.junit:junit-bom:6.1.3')
     testImplementation 'org.junit.jupiter:junit-jupiter-api'
     testImplementation 'org.junit.jupiter:junit-jupiter-engine'
     testImplementation 'org.junit.platform:junit-platform-launcher'

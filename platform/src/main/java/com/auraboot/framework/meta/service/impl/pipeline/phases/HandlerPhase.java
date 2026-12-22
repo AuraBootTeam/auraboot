@@ -939,7 +939,7 @@ public class HandlerPhase implements CommandPhase {
                                         if(documentArtifacts==null)throw new AccessDeniedException("Document source projection is unavailable");
                                         return documentArtifacts.prepare(pipelineContext);
                                     },
-                                    () -> inventoryReceiptProvenance == null ? selectedHandler.execute(pluginContext)
+                                    () -> inventoryReceiptProvenance == null ? ReleaseHandlerFrame.invoke(commandCode, selectedHandler, pluginContext)
                                             : inventoryReceiptProvenance.route(selectedHandler, pluginContext));
                             if(businessScope!=null)result=businessScope.projectResult(result);
                             if (result instanceof Map) {
@@ -965,7 +965,7 @@ public class HandlerPhase implements CommandPhase {
                         }
                         log.info("Executing chained secondary handler {} for command {}",
                                 secondary.getClass().getName(), handlerCode);
-                        Object secResult = inventoryReceiptProvenance == null ? secondary.execute(pluginContext)
+                        Object secResult = inventoryReceiptProvenance == null ? ReleaseHandlerFrame.invoke(commandCode, secondary, pluginContext)
                                 : inventoryReceiptProvenance.route(secondary, pluginContext);
                         if (secResult instanceof Map) {
                             @SuppressWarnings("unchecked")

@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 14ffc4f5a5a54f6e7b00cf77c08ad82bca2d19a3cd18015230af47ed6d24dcba
+ * Contract SHA-256: b6dac213f6e55830897bf5e765b60becae5df64ea4886ae810589db598fee455
  */
 export interface paths {
     "/api/activities": {
@@ -4450,6 +4450,70 @@ export interface paths {
         get: operations["identity"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approval-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["access"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approval-access/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["catalog_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approval-access/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["current"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approval-access/templates/{command}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["template"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21383,6 +21447,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-definitions/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["draftLineage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-definitions/options": {
         parameters: {
             query?: never;
@@ -21441,6 +21521,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["batch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-definitions/quality/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reportQualityBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-definitions/quality/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reportQualityInspect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-definitions/quality/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reportQualitySettings"];
+        put: operations["reportQualityUpdate"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -21873,6 +22001,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-runs/{id}/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["runLineage"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -27431,6 +27575,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseLineageGraph: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["LineageGraph"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListAbSemanticPreagg: {
             code?: string;
             context?: unknown;
@@ -28567,6 +28719,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ReportPublicationsEntry"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListReportQualityInspection: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReportQualityInspection"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -30100,6 +30260,22 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ReportPublicationsEntry"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseReportQualityInspection: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReportQualityInspection"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseReportQualitySettings: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReportQualitySettings"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -36918,6 +37094,25 @@ export interface components {
             /** Format: int32 */
             track?: number;
         };
+        LineageGraph: {
+            detailed?: boolean;
+            nodes?: components["schemas"]["LineageNode"][];
+            /** Format: int32 */
+            publication?: number;
+            /** Format: int32 */
+            revision?: number;
+        };
+        LineageNode: {
+            field?: string;
+            inputs?: number[];
+            kind?: string;
+            label?: string;
+            operation?: string;
+            shared?: string;
+            target?: string;
+            /** Format: int32 */
+            version?: number;
+        };
         LinkMemberRequest: {
             deptPid: string;
             employeeCode?: string;
@@ -40541,6 +40736,7 @@ export interface components {
             tenantPid: string;
         };
         Plot: {
+            legend?: boolean;
             series?: components["schemas"]["PlotSeries"][];
             shape?: string;
         };
@@ -41895,6 +42091,89 @@ export interface components {
             revision?: number;
             role?: string;
             title?: string;
+        };
+        ReportQualityAssessment: {
+            blocked?: boolean;
+            issues?: components["schemas"]["ReportQualityIssue"][];
+            /** Format: int32 */
+            score?: number;
+        };
+        ReportQualityInspection: {
+            assessment?: components["schemas"]["ReportQualityAssessment"];
+            failure?: string;
+            mode?: string;
+            pid?: string;
+            /** Format: int32 */
+            policyRevision?: number;
+            reads?: components["schemas"]["ReportQualityRead"][];
+            /** Format: int32 */
+            revision?: number;
+            title?: string;
+        };
+        ReportQualityIssue: {
+            blocking?: boolean;
+            /** Format: int32 */
+            deduction?: number;
+            kind?: string;
+            /** Format: int32 */
+            read?: number;
+            rule?: string;
+        };
+        ReportQualityOperator: {
+            /** Format: double */
+            cost?: number;
+            /** Format: int32 */
+            depth?: number;
+            kind?: string;
+            /** Format: int64 */
+            rows?: number;
+        };
+        ReportQualityPolicy: {
+            /** Format: int32 */
+            revision?: number;
+            rules?: components["schemas"]["ReportQualityRule"][];
+        };
+        ReportQualityRead: {
+            /** Format: int32 */
+            dataset?: number;
+            history?: boolean;
+            /** Format: int64 */
+            millis?: number;
+            /** Format: int64 */
+            missing?: number;
+            plan?: components["schemas"]["ReportQualityOperator"][];
+            /** Format: int64 */
+            repeated?: number;
+            /** Format: int64 */
+            rows?: number;
+            /** Format: int64 */
+            scanned?: number;
+            sheet?: string;
+            strategy?: string;
+            unavailable?: boolean;
+        };
+        ReportQualityRule: {
+            blocking?: boolean;
+            /** @enum {string} */
+            comparison?: "ABOVE" | "BELOW";
+            /** @enum {string} */
+            metric?: "ROWS" | "MISSING" | "REPEATED" | "SCANNED" | "MILLIS" | "COST";
+            name?: string;
+            /** Format: int32 */
+            penalty?: number;
+            scope?: string;
+            /** Format: double */
+            threshold?: number;
+        };
+        ReportQualitySelection: {
+            parameters?: {
+                [key: string]: components["schemas"]["JsonNode"];
+            };
+            pids?: string[];
+        };
+        ReportQualitySettings: {
+            editable?: boolean;
+            policy?: components["schemas"]["ReportQualityPolicy"];
         };
         ReportReadTiming: {
             dataset?: string;
@@ -52386,6 +52665,96 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApplicationIdentity"];
+                };
+            };
+        };
+    };
+    access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    catalog_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    current: {
+        parameters: {
+            query: {
+                instance: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMapStringObject"];
+                };
+            };
+        };
+    };
+    template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMapStringObject"];
                 };
             };
         };
@@ -81002,6 +81371,30 @@ export interface operations {
             };
         };
     };
+    draftLineage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLineageGraph"];
+                };
+            };
+        };
+    };
     draftOptions: {
         parameters: {
             query?: never;
@@ -81096,6 +81489,98 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    reportQualityBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportQualitySelection"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListReportQualityInspection"];
+                };
+            };
+        };
+    };
+    reportQualityInspect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Trial"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReportQualityInspection"];
+                };
+            };
+        };
+    };
+    reportQualitySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReportQualitySettings"];
+                };
+            };
+        };
+    };
+    reportQualityUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportQualityPolicy"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReportQualitySettings"];
                 };
             };
         };
@@ -81875,6 +82360,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseRunProtocolView"];
+                };
+            };
+        };
+    };
+    runLineage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLineageGraph"];
                 };
             };
         };

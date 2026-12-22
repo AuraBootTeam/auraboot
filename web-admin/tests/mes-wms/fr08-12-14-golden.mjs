@@ -82,7 +82,7 @@ async function frMaterialBindingAndGenealogy() {
   // --- FR-08 错料阻断: scan a material NOT in the BOM → the command MUST fail (handler throws) ---
   const mis = await execCommand(token, 'mfg_work_order_pcba_execution:validate_material_binding',
     { work_order_id: wo.recordId, scanned_material_id: wrong.recordId, qty_consumed: 5 },
-    undefined, 'action', { allowError: true });
+    wo.recordId, 'action', { allowError: true });
   R.check('FR-08', 'mis-material scan is BLOCKED (command fails)',
     mis.ok === false, `ok=${mis.ok} status=${mis.status} code=${mis.code}`);
   // Falsifiable for the RIGHT reason: it must fail *because* the material is not in the BOM,
@@ -96,7 +96,7 @@ async function frMaterialBindingAndGenealogy() {
   const good = await execCommand(token, 'mfg_work_order_pcba_execution:validate_material_binding',
     { work_order_id: wo.recordId, scanned_material_id: mat.recordId, scanned_lot_no: lotCode,
       scanned_serial_no: componentSn, qty_consumed: 5, finished_sn: finishedSn, work_order_op_id: opId },
-    undefined, 'action', { allowError: true });
+    wo.recordId, 'action', { allowError: true });
   R.check('FR-08', 'correct material scan passes', good.ok && good.data?.valid === true,
     `ok=${good.ok} valid=${good.data?.valid} consumption_recorded=${good.data?.consumption_recorded} genealogy_recorded=${good.data?.genealogy_recorded} detail=${errText(good)}`);
 

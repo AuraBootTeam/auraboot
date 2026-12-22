@@ -1,3 +1,4 @@
+import { palettes } from '~/framework/smart/charts/chart-palettes';
 import { layer } from './layers';
 import { useState } from 'react';
 import type { NativeChart, ReportDocument, Dataset } from '../report';
@@ -41,7 +42,7 @@ function defaults(ds: Dataset): Pick<NativeChart, 'levels' | 'aggregate' | 'fiel
     field,
   };
 }
-const accents = ['#2563eb', '#0d9488', '#7c3aed', '#db6b23', '#be4274'];
+const accents = palettes.default;
 const button = buttonClass + ' inline-flex items-center justify-center gap-1.5';
 export function ChartDesigner({
   doc,

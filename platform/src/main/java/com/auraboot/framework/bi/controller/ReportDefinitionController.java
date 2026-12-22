@@ -1,5 +1,6 @@
 package com.auraboot.framework.bi.controller;
 
+import com.auraboot.framework.bi.report.compiler.ResultLineage;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.bi.report.compiler.ReportCompilation;
 import com.auraboot.framework.bi.dao.entity.ReportEntity;
@@ -55,6 +56,12 @@ public class ReportDefinitionController {
     private final VersionHistoryService versionHistoryService;
     private final com.auraboot.framework.behavior.service.AnalyticsArtifactService analyticsArtifacts;
 
+    @PostMapping("/lineage")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ApiResponse<ResultLineage.LineageGraph> draftLineage(@RequestBody JsonNode document) {
+        return ApiResponse.success(ResultLineage.draft(document));
+    }
+
     @PostMapping("/compile")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     @Operation(summary = "Compile a report or template into a design-time summary")
@@ -70,6 +77,9 @@ public class ReportDefinitionController {
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<ReportDefinitionResponse> create(@Valid @RequestBody ReportDefinitionCreateRequest request) {
         String analysisId = request.getSourceAnalysisId();
+        if (analysisId == null || analysisId.isBlank()) {
+            analysisId = request.getDsl().at("/datasets/0/source/analysisId").asText(null);
+        }
         String queryHash = analysisId != null && !analysisId.isBlank()
                 ? analyticsArtifacts.verifyReportQuery(analysisId, request.getDsl()) : null;
         ReportEntity entity = new ReportEntity();

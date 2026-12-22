@@ -1,3 +1,5 @@
+import { ResultLineage } from './ResultLineage';
+import { AuditPanel } from './AuditPanel';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Studio } from './Studio';
@@ -14,10 +16,25 @@ export function StudioPreview(props: {
   children: ReactNode;
 }) {
   const host = useContext(Studio);
-  if (!host?.preview) return null;
-  return createPortal(
-    <Paper {...props} code={host.code} close={() => host.show(false)} />,
-    host.preview,
+  if (!host) return null;
+  return (
+    <>
+      {host.audit &&
+        createPortal(
+          <AuditPanel
+            doc={props.doc}
+            code={host.code}
+            params={props.params}
+            disabled={host.busy || props.invalid}
+          />,
+          host.audit,
+        )}
+      {host.preview &&
+        createPortal(
+          <Paper {...props} code={host.code} close={() => host.show(false)} />,
+          host.preview,
+        )}
+    </>
   );
 }
 function Paper({
@@ -134,11 +151,13 @@ function Paper({
       ) : !plan ? (
         <p role="status">{t('正在查询和排版…', 'Loading data and laying out pages…')}</p>
       ) : plan.pages[index] ? (
-        <div className="overflow-auto rounded-lg bg-slate-200 p-4">
-          <div className="mx-auto w-fit bg-white shadow" style={{ zoom: scale / 100 }}>
-            <Sheet plan={plan} page={plan.pages[index]} />
+        <ResultLineage doc={doc} page={plan.pages[index]}>
+          <div className="overflow-auto rounded-lg bg-slate-200 p-4">
+            <div className="mx-auto w-fit bg-white shadow" style={{ zoom: scale / 100 }}>
+              <Sheet plan={plan} page={plan.pages[index]} />
+            </div>
           </div>
-        </div>
+        </ResultLineage>
       ) : (
         <p>{t('当前条件没有可展示的页面', 'No pages for these filters')}</p>
       )}
