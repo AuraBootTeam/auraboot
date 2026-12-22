@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'java-test-fixtures'
-    id 'org.springframework.boot' version '4.1.2'
+    id 'org.springframework.boot' version '4.2.1'
     id 'io.spring.dependency-management' version '1.1.7'
     id 'maven-publish'
     id 'jacoco'
@@ -270,6 +270,7 @@ compileTestJava {
 
 // 版本管理
 ext {
+    springBootBom = org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES
     jacksonVersion = '2.22.3'
     tencentCloudSdkVersion = '3.1.1516'
     commonsConfigurationVersion = '2.15.1'
@@ -286,7 +287,9 @@ ext {
     // PF4J Plugin Framework
     pf4jVersion = '3.16.0'
     pf4jSpringVersion = '0.10.0'
-    springKafkaVersion = '4.1.2'
+    springBootVersion = springBootBom.tokenize(':').last()
+    springFrameworkVersion = '7.1.1'
+    springKafkaVersion = '4.2.1'
     kafkaClientsVersion = '4.4.0'
     mcpSdkVersion = '2.1.0'
     testWorkerNum = project.findProperty('workerNum') ?: '1'
