@@ -1,7 +1,7 @@
 // Native Gradle consumers must receive the same BOM relationships as Maven consumers.
 // Spring's dependency-management plugin exports POM imports but not Gradle module dependencies.
 dependencies {
-    api platform('org.springframework.boot:spring-boot-dependencies:4.1.2')
+    api platform(rootProject.springBootBom)
     api platform("io.sentry:sentry-bom:${sentryVersion}")
     api platform("com.baomidou:mybatis-plus-bom:${mybatisPlusVersion}")
     api platform("com.fasterxml.jackson:jackson-bom:${jacksonVersion}")
@@ -13,7 +13,7 @@ dependencies {
 // Shared managed versions for core and its application/agent consumers.
 dependencyManagement {
     imports {
-        mavenBom 'org.springframework.boot:spring-boot-dependencies:4.1.2'
+        mavenBom rootProject.springBootBom
         mavenBom "io.sentry:sentry-bom:${sentryVersion}"
         mavenBom "com.baomidou:mybatis-plus-bom:${mybatisPlusVersion}"
         // Align complete families; pinning core/yaml alone left Databind on

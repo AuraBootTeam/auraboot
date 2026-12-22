@@ -160,6 +160,12 @@ tasks.register('verifyApplicationAssembly') {
                 throw new GradleException('Application launcher is missing')
             }
             def libraries = zip.entries().findAll { it.name.startsWith('BOOT-INF/lib/') }*.name
+            def bootLibraries = libraries.findAll { it.startsWith('BOOT-INF/lib/spring-boot-') }
+            def expectedBoot = rootProject.springBootVersion
+            if (!bootLibraries.contains("BOOT-INF/lib/spring-boot-${expectedBoot}.jar".toString())
+                    || bootLibraries.any { !it.endsWith("-${expectedBoot}.jar") }) {
+                throw new GradleException("Expected Spring Boot ${expectedBoot} throughout the application: ${bootLibraries}")
+            }
             ['platform-mq-kafka', 'platform-storage-minio', 'platform-storage-s3',
              'platform-storage-oss', 'platform-storage-cos'].each { name ->
                 if (libraries.count { it.startsWith("BOOT-INF/lib/${name}-") } != 1) {

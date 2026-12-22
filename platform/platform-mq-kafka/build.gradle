@@ -28,11 +28,11 @@ dependencies {
     annotationProcessor 'org.projectlombok:lombok:1.18.48'
 
     // Spring conditional
-    compileOnly 'org.springframework.boot:spring-boot-autoconfigure:4.1.2'
-    compileOnly 'org.springframework:spring-context:7.0.10'
+    compileOnly "org.springframework.boot:spring-boot-autoconfigure:${rootProject.springBootVersion}"
+    compileOnly "org.springframework:spring-context:${rootProject.springFrameworkVersion}"
 
     // Spring Boot Actuator (HealthIndicator SPI) — runtime optional
-    compileOnly 'org.springframework.boot:spring-boot-health:4.1.2'
+    compileOnly "org.springframework.boot:spring-boot-health:${rootProject.springBootVersion}"
 
     // Root platform classes reference Jackson annotations; keep the compileOnly API visible
     // when this provider compiles against project(':') without the full root runtime graph.
@@ -45,9 +45,9 @@ dependencies {
     testImplementation(project(':')) {
         transitive = false
     }
-    testImplementation 'org.springframework:spring-beans:7.0.10'
-    testImplementation 'org.springframework.boot:spring-boot:4.1.2'
-    testImplementation 'org.springframework.boot:spring-boot-health:4.1.2'
+    testImplementation "org.springframework:spring-beans:${rootProject.springFrameworkVersion}"
+    testImplementation "org.springframework.boot:spring-boot:${rootProject.springBootVersion}"
+    testImplementation "org.springframework.boot:spring-boot-health:${rootProject.springBootVersion}"
     testImplementation 'org.slf4j:slf4j-api:2.0.20'
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
