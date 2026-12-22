@@ -28,10 +28,12 @@ RUNTIME_JAR="$(node -e '
   process.stdout.write(name);
 ' "$ARTIFACT_ROOT/application.lock")"
 STATE_ROOT="${AURA_STATE_ROOT:-}"
-if [[ -n "${AURA_LOCAL_RELEASE_ROOT:-}" && -z "$STATE_ROOT" ]]; then
-  [[ "${AURA_RUNTIME_REPO:-}" == auraboot && "${AURA_WORKSPACE_SLOT:-}" == "$SLOT" ]] ||
+if [[ -n "${AURA_LOCAL_RELEASE_ROOT:-}" ]]; then
+  [[ "${AURA_RUNTIME_REPO:-}" == auraboot && "${AURA_WORKSPACE_SLOT:-}" == "$SLOT" &&
+     ( -z "$STATE_ROOT" || "$STATE_ROOT" == "$AURA_LOCAL_RELEASE_ROOT/state" ) ]] ||
     { echo 'Core runtime allocation mismatch' >&2; exit 2; }
   STATE_ROOT="$AURA_LOCAL_RELEASE_ROOT/state"
+  export AURA_TRACE_LOG_DIR="${AURA_TRACE_LOG_DIR:-$AURA_LOCAL_RELEASE_ROOT/state/logs/traces}"
 fi
 STATE_ROOT="${STATE_ROOT:-$PWD/.aura-runtime/core-$SLOT}"
 DB_NAME="${PGDATABASE:-aura_core_$SLOT}"
@@ -212,6 +214,10 @@ verify() {
   [[ "$actual_identity" == "$expected_identity" ]]
   curl -fsS "$WEB_URL/api/bootstrap/status" | grep -q '"initialized":true'
   curl -fsS "$WEB_URL/" >/dev/null
+  if [[ -n "${AURA_RELEASE_DRIVER:-}" && -n "${AURA_LOCAL_RELEASE_ROOT:-}" &&
+        "$ARTIFACT_ROOT" == "$AURA_LOCAL_RELEASE_ROOT"/artifacts/[abc] ]]; then
+    node "$AURA_RELEASE_DRIVER" activate auraboot "$ARTIFACT_ROOT"
+  fi
   echo "PASS auraboot-core artifact=$ARTIFACT_ROOT backend=$APP_PORT web=$WEB_PORT database=$DB_NAME"
 }
 # Reuse the same ownership contract as managed development runtimes. Native

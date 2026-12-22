@@ -57,3 +57,11 @@ test('legacy exact installs remain stoppable and redirected directories fail clo
   writeFileSync(join(root,'artifact-catalog.json'),'{"artifacts":[]}');
   assert.throws(()=>webInputs(root,true),/catalog/);
 });
+
+test('ready markers must be regular files opened without following links', t=>{
+  const {root,state,release}=fixture(t);
+  const inputs=release('a');
+  mkdirSync(join(state,'web-a'));
+  symlinkSync(join(root,'application.lock'),join(state,'web-a','.ready'));
+  assert.throws(()=>webDirectory(state,inputs,true), {code:'ELOOP'});
+});

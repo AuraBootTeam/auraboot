@@ -141,14 +141,24 @@ function assertFreshAvailableInitialized(whId, scenario) {
 
 // Create a production issue demand through the Inventory owner intake, then allocate its pick task.
 async function generatePick(whId, prodId, outDateDays, reqQty) {
-  const sourcePid = uid('MES-DEMAND');
+  const name = uid('MES-DEMAND');
+  const bom = await execCommand(token, 'eng_bom_pcba_mbom:create',
+    { eng_bom_name: name, eng_bom_product_id: prodId, eng_bom_version: 'A', eng_bom_output_qty: 1 }, undefined, 'create');
+  if (!bom.recordId) throw new Error('Cannot create production BOM');
+  const material = await execCommand(token, 'eng_bom_line_pcba_mbom:create',
+    { eng_bom_line_bom_id: bom.recordId, eng_bom_line_material_id: prodId, eng_bom_line_qty: 1, eng_bom_line_unit: 'pcs' }, undefined, 'create');
+  if (!material.recordId) throw new Error('Cannot create source material');
+  const order = await execCommand(token, 'mfg_work_order_pcba_execution:create',
+    { mfg_wo_name: name, mfg_wo_product_id: prodId, mfg_wo_bom_id: bom.recordId, mfg_wo_plan_qty: reqQty }, undefined, 'create');
+  const sourcePid = order.recordId;
+  if (!sourcePid) throw new Error('Cannot create source work order');
   const intake = await execCommand(
     token,
     'inv:receive_source_issue_demand',
     {
       sourceType: 'mes_work_order',
       sourcePid,
-      sourceNo: sourcePid,
+      sourceNo: scalar(`select mfg_wo_code from mt_mfg_work_order_pcba_execution where pid='${sq(sourcePid)}'`),
       warehouseId: whId,
       requiredDate: dstr(outDateDays),
       lines: [{ productId: prodId, quantity: reqQty }],
