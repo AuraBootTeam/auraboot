@@ -236,6 +236,7 @@ const AuthorizedDashboardDesigner: React.FC<DashboardDesignerProps> = ({
       showErrorToast(message);
     }
   }, [
+    locale,
     saveDashboard,
     validate,
     showSuccessToast,
@@ -295,6 +296,7 @@ const AuthorizedDashboardDesigner: React.FC<DashboardDesignerProps> = ({
       showErrorToast(message);
     }
   }, [
+    locale,
     isDirty,
     publishDashboard,
     refreshVersions,
