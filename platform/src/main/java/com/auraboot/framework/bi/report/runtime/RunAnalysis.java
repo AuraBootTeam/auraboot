@@ -2,6 +2,7 @@ package com.auraboot.framework.bi.report.runtime;
 
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
+import com.auraboot.framework.bi.report.compiler.ResultLineage;
 import com.auraboot.framework.bi.report.compiler.WorkbookGrid;
 import com.auraboot.framework.bi.report.dataset.ChartProjection;
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
@@ -23,6 +24,14 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class RunAnalysis {
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public ResultLineage.LineageGraph lineage(UUID id) {
+        var scope = resolve(id);
+        return ResultLineage.build(scope.doc(), security.mayInspectDefinition(),
+                scope.cmd().revision(), scope.cmd().publication(),
+                engine.boundParameterNames(scope.doc(), scope.cmd().parameters()));
+    }
+
     private final RunDrill drill;
     private final RunLedger ledger;
 

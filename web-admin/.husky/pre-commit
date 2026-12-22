@@ -1,1 +1,2 @@
-cd web-admin && npx lint-staged
+(cd web-admin && npx lint-staged) || exit 1
+node scripts/internal-api/staged.mjs

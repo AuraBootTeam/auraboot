@@ -2,7 +2,7 @@
  * Dashboard Designer Types
  */
 
-import type { EnhancedGridCellConfig, EnhancedGridConfig } from '~/framework/smart/types/dashboard';
+import type { EnhancedGridCellConfig } from '~/framework/smart/types/dashboard';
 import type { DrillDownConfig } from '~/framework/smart/types/chart';
 import type {
   PropertySchema as SharedPropertySchema,
@@ -27,6 +27,7 @@ export type DashboardText = string | LocalizedText;
  * Widget type
  */
 export type WidgetType =
+  | 'smart-exploration'
   | 'smart-filter-bar'
   | 'smart-number-card'
   | 'smart-bar-chart'

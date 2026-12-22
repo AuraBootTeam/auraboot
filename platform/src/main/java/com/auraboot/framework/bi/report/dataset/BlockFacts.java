@@ -81,6 +81,20 @@ public final class BlockFacts {
         preview = data;
     }
 
+    /** Ordered tuple used by the interactive preview of a single table or chart. */
+    public static List<String> previewAxes(JsonNode block) {
+        return switch (block.path("kind").asText()) {
+            case "chart" -> List.of(block.path("category").asText());
+            case "groupedTable" -> names(block.path("groups"), "field");
+            case "crossTab" -> {
+                var fields = new ArrayList<>(names(block.path("rows"), null));
+                fields.addAll(names(block.path("columns"), null));
+                yield fields;
+            }
+            default -> List.of();
+        };
+    }
+
     public DatasetEngine.Preview preview() {
         return preview;
     }

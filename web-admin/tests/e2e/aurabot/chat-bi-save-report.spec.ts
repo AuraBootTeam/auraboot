@@ -202,6 +202,7 @@ metrics:
         const viewer = await page.context().newPage();
         const fetchData = viewer.waitForResponse(
           (r) => r.url().includes('/widgets/chatbi_chart/data') && r.request().method() === 'POST',
+          { timeout: 20000 },
         );
         await viewer.goto('/home');
         await viewer.getByTestId('open-analysis-center').click();
@@ -260,6 +261,22 @@ metrics:
           await expect(plot).toBeVisible();
           await expect(plot.locator('text').filter({ hasText: '订单数' })).toHaveCount(0);
         }
+        await test.step('R7 trace the BI aggregation behind the presentation measure', async () => {
+          const trace = review.getByTestId('result-lineage');
+          await trace.locator('summary').first().click();
+          const select = trace.getByRole('combobox');
+          const metric = select.locator('option[data-kind=MEASURE]').first();
+          await expect(metric).toBeAttached();
+          await select.selectOption((await metric.getAttribute('value')) ?? '');
+          await expect(trace.getByTestId('lineage-inputs')).toContainText(
+            /智能问数|Agent analysis/,
+          );
+          await expect(
+            trace.getByTestId('lineage-inputs').locator('[data-kind=FIELD]').first(),
+          ).toContainText(/求和|非空数|平均|去重数|最大|最小|Sum|Count|Average|Distinct|Max|Min/);
+          await shot(mode + '-lineage');
+          await trace.locator('summary').first().click();
+        });
         await shot(mode + '-preview');
         const createdPromise = page.waitForResponse(
           (r) =>
@@ -359,6 +376,25 @@ metrics:
         const run = (await (await response).json()).data;
         await expect(runtime.getByTestId('sealed-preview')).toContainText(title, {
           timeout: 30000,
+        });
+        await test.step('R7 recheck the sealed source, native chart and current report impact', async () => {
+          const trace = runtime.getByTestId('sealed-preview').getByTestId('result-lineage');
+          await trace.locator('summary').first().click();
+          const select = trace.getByRole('combobox');
+          const target = select
+            .locator(semantic ? 'option[data-kind=CHART]' : 'option[data-kind=MEASURE]')
+            .first();
+          await expect(target).toBeAttached();
+          await select.selectOption((await target.getAttribute('value'))!);
+          await expect(trace.getByTestId('lineage-inputs')).toContainText(
+            /智能问数|Agent analysis/,
+          );
+          await expect(trace.getByTestId('lineage-access')).toContainText(/已复核|verified/);
+          const impact = trace.getByTestId('review-impact');
+          await impact.locator('summary').click();
+          await expect(impact).toContainText(/活动订阅|Active subscriptions/);
+          await trace.screenshot({ path: info.outputPath(mode + '-sealed-lineage.png') });
+          await trace.locator('summary').first().click();
         });
         if (semantic) {
           const board = runtime.getByTestId('native-board');

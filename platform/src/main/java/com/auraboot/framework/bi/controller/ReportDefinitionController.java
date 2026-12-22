@@ -1,5 +1,6 @@
 package com.auraboot.framework.bi.controller;
 
+import com.auraboot.framework.bi.report.compiler.ResultLineage;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.bi.report.compiler.ReportCompilation;
 import com.auraboot.framework.bi.dao.entity.ReportEntity;
@@ -54,6 +55,12 @@ public class ReportDefinitionController {
     private final ObjectMapper objectMapper;
     private final VersionHistoryService versionHistoryService;
     private final com.auraboot.framework.behavior.service.AnalyticsArtifactService analyticsArtifacts;
+
+    @PostMapping("/lineage")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ApiResponse<ResultLineage.LineageGraph> draftLineage(@RequestBody JsonNode document) {
+        return ApiResponse.success(ResultLineage.draft(document));
+    }
 
     @PostMapping("/compile")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
