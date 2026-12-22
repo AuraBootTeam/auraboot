@@ -795,7 +795,7 @@ JS
 
   if [ "$delivery_demo" = 1 ]; then
     # Managed runs need the canonical activation and PF4J import receipts.
-    cmd_import "$name" --plugin-profile none --plugins core-meta,platform-admin,page-manager,org-management,project-management,customer-delivery-extension
+    cmd_import "$name" --plugin-profile none --plugins core-meta,platform-admin,page-manager,org-management,project-management,customer-delivery-extension,component-atlas
     DELIVERY_BACKEND_URL="http://127.0.0.1:$server_port" FRONTEND_BASE_URL="http://127.0.0.1:$vite_port" \
       ADMIN_EMAIL="$ADMIN_EMAIL" ADMIN_PASSWORD="$ADMIN_PASSWORD" DELIVERY_NEW_LOCAL_HOME=1 \
       DELIVERY_EVIDENCE_ROOT="$sd/logs/project-delivery" \

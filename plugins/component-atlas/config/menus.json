@@ -1,0 +1,41 @@
+[
+  {
+    "code": "atq_root",
+    "name:zh-CN": "交付报价与分析",
+    "name:en": "Quotation and analysis",
+    "type": 0,
+    "orderNo": 49,
+    "icon": "IconLayers",
+    "visible": true
+  },
+  {
+    "code": "atq_quotes",
+    "parentCode": "atq_root",
+    "name:zh-CN": "交付报价单",
+    "name:en": "Delivery quotations",
+    "type": 1,
+    "path": "/p/atq_quote",
+    "orderNo": 1,
+    "visible": true
+  },
+  {
+    "code": "atq_lines",
+    "parentCode": "atq_root",
+    "name:zh-CN": "交付事项 · 多视图",
+    "name:en": "Delivery items and views",
+    "type": 1,
+    "path": "/p/atq_line",
+    "orderNo": 2,
+    "visible": true
+  },
+  {
+    "code": "atq_overview",
+    "parentCode": "atq_root",
+    "name:zh-CN": "报价驾驶舱",
+    "name:en": "Quotation dashboard",
+    "path": "/dashboards/view/atq_delivery_overview",
+    "type": 1,
+    "orderNo": 3,
+    "visible": true
+  }
+]

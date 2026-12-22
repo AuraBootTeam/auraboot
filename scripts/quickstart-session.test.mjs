@@ -64,6 +64,18 @@ test('project delivery opt-in imports the template with a business-space session
   const imports = result.calls.filter(call => call.path === '/api/plugins/import/import-directory-sync');
   assert.equal(imports.length, 6);
   assert.ok(imports.at(-1).body.path.endsWith('/customer-delivery-extension'));
+  assert.ok(!imports.some(call => call.body.path.endsWith('/component-atlas')));
+  assert.ok(!imports.some(call => call.body.path.endsWith('/agent-control-plane')));
+  assert.ok(imports.some(call => call.body.path.endsWith('/project-management')));
+  assert.ok(imports.every(call => call.authorization === 'Bearer fixture-business-token'));
+});
+test('fresh delivery demo imports the linked quotation sample with a business-space session', async () => {
+  const result = await runQuickstart([business], ['--project-delivery'], { AURA_DEMO_REQUIRE_EMPTY: '1' }, false);
+  assert.equal(result.code, 0, result.output);
+  const imports = result.calls.filter(call => call.path === '/api/plugins/import/import-directory-sync');
+  assert.equal(imports.length, 7);
+  assert.ok(imports.at(-2).body.path.endsWith('/customer-delivery-extension'));
+  assert.ok(imports.at(-1).body.path.endsWith('/component-atlas'));
   assert.ok(!imports.some(call => call.body.path.endsWith('/agent-control-plane')));
   assert.ok(imports.some(call => call.body.path.endsWith('/project-management')));
   assert.ok(imports.every(call => call.authorization === 'Bearer fixture-business-token'));

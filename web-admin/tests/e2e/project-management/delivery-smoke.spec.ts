@@ -286,3 +286,68 @@ test('assigned view resolves the signed-in member and preserves shared attachmen
   matrix.find((row: { id: string }) => row.id === 'P21').status = 'captured';
   await fs.writeFile(path.join(evidence, 'acceptance-matrix.json'), JSON.stringify(matrix, null, 2));
 });
+
+test('first login exposes the quotation, eight personal views and linked dashboard @smoke', async ({ page }) => {
+  test.setTimeout(150_000);
+  const atlas = JSON.parse(await fs.readFile(path.join(evidence!, 'quotation.json'), 'utf8'));
+  await page.goto('/login');
+  await expect(page.getByTestId('login-page-root')).toHaveAttribute('data-hydrated', 'true');
+  await page.locator('#identifier').fill(process.env.ADMIN_EMAIL!);
+  await page.locator('#password').fill(process.env.ADMIN_PASSWORD!);
+  await page.locator('form button[type=submit]').click();
+  await page.waitForURL(url => !url.pathname.includes('/login'));
+  const sidebar = page.getByTestId('sidebar');
+  const menu = async (name: string) => {
+    const link = sidebar.getByRole('link', { name, exact: true });
+    await expect(sidebar.getByText('交付报价与分析', { exact: true })).toBeVisible();
+    if (!await link.isVisible()) await sidebar.getByText('交付报价与分析', { exact: true }).click();
+    await link.click();
+  };
+  const main = page.locator('main');
+  const capture = async (name: string) => {
+    await page.mouse.move(5, 5);
+    await page.screenshot({ path: path.join(evidence!, 'atlas-' + name + '.png'), fullPage: true });
+  };
+  await menu('交付报价单');
+  await expect(main).toContainText('华辰制造 · 供应链协同平台交付报价');
+  await capture('quotes');
+  await menu('交付事项 · 多视图');
+  await expect(page).toHaveURL(url => url.pathname === '/p/atq_line');
+  await expect(page.getByTestId('view-selector-trigger')).toContainText('交付清单');
+  const views = [
+    ['table', '交付清单', '需求与流程梳理'], ['kanban', '执行看板', '数据模型与业务页面'],
+    ['calendar', '计划日历', '今天'], ['gallery', '交付画册', '需求与流程梳理'],
+    ['gantt', '甘特进度', '6 个任务'], ['tree', '事项层级', '6 个节点'],
+    ['timeline', '人员排期', '林晓'], ['form', '事项登记', '登记交付事项'],
+  ];
+  for (const [kind, name, content] of views) {
+    const selector = page.getByTestId('view-selector-trigger');
+    await selector.click();
+    await page.getByRole('option').filter({ hasText: name }).first().click();
+    await expect(selector).toContainText(name);
+    await expect(main).toContainText(content);
+    if (kind === 'gallery') {
+      const images = main.locator('img[src*="/api/file/download/"]');
+      await expect(images).toHaveCount(6);
+      await images.evaluateAll(async nodes => Promise.all(nodes.map(node => (node as HTMLImageElement).decode())));
+    }
+    await capture(kind);
+  }
+  await menu('报价驾驶舱');
+  const amount = main.getByText('¥120,000', { exact: true }).first();
+  await expect(amount).toBeVisible();
+  await expect(main).toContainText('上线陪跑与问题跟进');
+  await capture('dashboard');
+  await main.locator('select').first().selectOption({ label: '应用搭建' });
+  await expect(main.getByText('¥48,000', { exact: true }).first()).toBeVisible();
+  await expect(main).toContainText('数据模型与业务页面');
+  await expect(main).not.toContainText('上线陪跑与问题跟进');
+  await capture('filtered');
+  await main.getByRole('button', { name: /重置/ }).first().click();
+  await expect(amount).toBeVisible();
+  await page.reload();
+  await amount.click();
+  await expect(page).toHaveURL(url => url.pathname === '/p/atq_quote/view/' + atlas.quotePid);
+  await expect(main).toContainText('华辰制造 · 供应链协同平台交付报价');
+  await capture('quotation');
+});

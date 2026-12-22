@@ -481,6 +481,9 @@ an existing project dataset. Do not run it against a business instance.
 Sign in and open Home → Projects → 华辰制造 · 供应链协同平台. Compare the
 tasks and milestones with the dashboard. The printed receipt directory
 includes start.json with the exact workspace, dashboard and report paths.
+The same setup also adds [the quotation journey](../plugins/project-management/README.md#first-run-quotation-journey-current-source)
+with six line items, eight personal views and a filterable dashboard. See
+quotation.json in the receipt for the generated quotation and item IDs.
 Dates follow the installation day unless DELIVERY_REFERENCE_DATE (YYYY-MM-DD)
 is set. For isolated verification use --project-delivery-demo together with
 --require-new-db --no-warm on oss-golden-stack.sh up. Run the standard warm

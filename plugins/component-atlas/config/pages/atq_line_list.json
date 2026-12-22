@@ -1,0 +1,80 @@
+{
+  "pageKey": "atq_line_list",
+  "name:zh-CN": "交付事项",
+  "name:en": "Delivery items",
+  "modelCode": "atq_line",
+  "kind": "list",
+  "schemaVersion": 4,
+  "title": {
+    "zh-CN": "交付事项",
+    "en-US": "Delivery item"
+  },
+  "layout": {
+    "type": "stack"
+  },
+  "blocks": [
+    {
+      "id": "tools",
+      "blockType": "toolbar",
+      "buttons": [
+        {
+          "code": "create",
+          "action": "create",
+          "primary": true,
+          "label": {
+            "zh-CN": "新增交付事项",
+            "en-US": "Create delivery item"
+          }
+        }
+      ]
+    },
+    {
+      "id": "rows",
+      "blockType": "table",
+      "columns": [
+        {
+          "field": "atq_item"
+        },
+        {
+          "field": "atq_category"
+        },
+        {
+          "field": "atq_assignee"
+        },
+        {
+          "field": "atq_status"
+        },
+        {
+          "field": "atq_line_progress"
+        },
+        {
+          "field": "atq_start"
+        },
+        {
+          "field": "atq_deadline"
+        },
+        {
+          "field": "atq_amount"
+        }
+      ],
+      "rowActions": [
+        {
+          "code": "view",
+          "action": "view",
+          "label": {
+            "zh-CN": "查看",
+            "en-US": "查看"
+          }
+        },
+        {
+          "code": "edit",
+          "action": "edit",
+          "label": {
+            "zh-CN": "编辑",
+            "en-US": "编辑"
+          }
+        }
+      ]
+    }
+  ]
+}

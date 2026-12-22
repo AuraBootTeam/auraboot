@@ -1,0 +1,517 @@
+[
+  {
+    "code": "atq_name",
+    "displayName:zh-CN": "报价主题",
+    "displayName:en": "报价主题",
+    "dataType": "string",
+    "constraints": {
+      "required": true
+    },
+    "feature": {
+      "searchable": true,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_customer",
+    "displayName:zh-CN": "客户",
+    "displayName:en": "客户",
+    "dataType": "reference",
+    "constraints": {
+      "required": true
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    },
+    "refTarget": {
+      "targetModel": "tpm_customer",
+      "targetField": "tpm_cu_name",
+      "displayField": "tpm_cu_name",
+      "valueField": "pid"
+    },
+    "extension": {
+      "referenceModelCode": "tpm_customer"
+    }
+  },
+  {
+    "code": "atq_owner",
+    "displayName:zh-CN": "交付负责人",
+    "displayName:en": "交付负责人",
+    "dataType": "string",
+    "constraints": {
+      "required": true
+    },
+    "feature": {
+      "searchable": true,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_date",
+    "displayName:zh-CN": "报价日期",
+    "displayName:en": "报价日期",
+    "dataType": "date",
+    "constraints": {
+      "required": true
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_due",
+    "displayName:zh-CN": "交付日期",
+    "displayName:en": "交付日期",
+    "dataType": "date",
+    "constraints": {
+      "required": false
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_budget",
+    "displayName:zh-CN": "预算上限（元）",
+    "displayName:en": "预算上限（元）",
+    "dataType": "decimal",
+    "constraints": {
+      "required": true,
+      "precision": 18,
+      "scale": 2,
+      "min": 0
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    },
+    "extension": {
+      "renderComponent": "moneyinput"
+    }
+  },
+  {
+    "code": "atq_phase",
+    "displayName:zh-CN": "当前阶段",
+    "displayName:en": "当前阶段",
+    "dataType": "string",
+    "constraints": {
+      "required": false
+    },
+    "feature": {
+      "searchable": true,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_scope",
+    "displayName:zh-CN": "交付范围与验收要求",
+    "displayName:en": "交付范围与验收要求",
+    "dataType": "text",
+    "constraints": {
+      "required": false
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_notes",
+    "displayName:zh-CN": "商务与交付说明",
+    "displayName:en": "商务与交付说明",
+    "dataType": "text",
+    "constraints": {
+      "required": false
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_quote_id",
+    "displayName:zh-CN": "所属报价单",
+    "displayName:en": "所属报价单",
+    "dataType": "reference",
+    "constraints": {
+      "required": true
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    },
+    "refTarget": {
+      "targetModel": "atq_quote",
+      "targetField": "atq_name",
+      "displayField": "atq_name",
+      "valueField": "pid"
+    },
+    "extension": {
+      "referenceModelCode": "atq_quote"
+    }
+  },
+  {
+    "code": "atq_item",
+    "displayName:zh-CN": "交付事项",
+    "displayName:en": "交付事项",
+    "dataType": "string",
+    "constraints": {
+      "required": true
+    },
+    "feature": {
+      "searchable": true,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_category",
+    "displayName:zh-CN": "交付类别",
+    "displayName:en": "交付类别",
+    "dataType": "string",
+    "constraints": {
+      "required": true
+    },
+    "feature": {
+      "searchable": true,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_quantity",
+    "displayName:zh-CN": "数量",
+    "displayName:en": "数量",
+    "dataType": "integer",
+    "constraints": {
+      "required": true,
+      "min": 1
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_unit",
+    "displayName:zh-CN": "单位",
+    "displayName:en": "单位",
+    "dataType": "string",
+    "constraints": {
+      "required": false
+    },
+    "feature": {
+      "searchable": true,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_unit_price",
+    "displayName:zh-CN": "参考单价（元）",
+    "displayName:en": "参考单价（元）",
+    "dataType": "decimal",
+    "constraints": {
+      "required": false,
+      "precision": 18,
+      "scale": 2,
+      "min": 0
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    },
+    "extension": {
+      "renderComponent": "moneyinput"
+    }
+  },
+  {
+    "code": "atq_amount",
+    "displayName:zh-CN": "报价金额（元）",
+    "displayName:en": "报价金额（元）",
+    "dataType": "decimal",
+    "constraints": {
+      "required": true,
+      "precision": 18,
+      "scale": 2,
+      "min": 0
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    },
+    "extension": {
+      "renderComponent": "moneyinput"
+    }
+  },
+  {
+    "code": "atq_assignee",
+    "displayName:zh-CN": "责任人",
+    "displayName:en": "责任人",
+    "dataType": "string",
+    "constraints": {
+      "required": false
+    },
+    "feature": {
+      "searchable": true,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_deadline",
+    "displayName:zh-CN": "完成日期",
+    "displayName:en": "完成日期",
+    "dataType": "date",
+    "constraints": {
+      "required": false
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_lead",
+    "displayName:zh-CN": "项目经理",
+    "displayName:en": "项目经理",
+    "dataType": "string",
+    "extension": {
+      "renderComponent": "memberpicker"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_organization",
+    "displayName:zh-CN": "交付组织",
+    "displayName:en": "交付组织",
+    "dataType": "string",
+    "extension": {
+      "renderComponent": "organizationselect"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_services",
+    "displayName:zh-CN": "服务模块",
+    "displayName:en": "服务模块",
+    "dataType": "json",
+    "extension": {
+      "renderComponent": "multiselect"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_region",
+    "displayName:zh-CN": "实施区域",
+    "displayName:en": "实施区域",
+    "dataType": "json",
+    "extension": {
+      "renderComponent": "cascadeselect"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_domain",
+    "displayName:zh-CN": "业务领域",
+    "displayName:en": "业务领域",
+    "dataType": "string",
+    "extension": {
+      "renderComponent": "treeselect"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_priority",
+    "displayName:zh-CN": "交付优先级",
+    "displayName:en": "交付优先级",
+    "dataType": "string",
+    "extension": {
+      "renderComponent": "radio"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_progress",
+    "displayName:zh-CN": "总体完成度",
+    "displayName:en": "总体完成度",
+    "dataType": "integer",
+    "extension": {
+      "renderComponent": "progress"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_confidence",
+    "displayName:zh-CN": "方案成熟度",
+    "displayName:en": "方案成熟度",
+    "dataType": "integer",
+    "extension": {
+      "renderComponent": "rating"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_remote",
+    "displayName:zh-CN": "支持远程交付",
+    "displayName:en": "支持远程交付",
+    "dataType": "boolean",
+    "extension": {
+      "renderComponent": "switch"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_confirmed",
+    "displayName:zh-CN": "客户已确认范围",
+    "displayName:en": "客户已确认范围",
+    "dataType": "boolean",
+    "extension": {
+      "renderComponent": "checkbox"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_window",
+    "displayName:zh-CN": "现场实施窗口",
+    "displayName:en": "现场实施窗口",
+    "dataType": "json",
+    "extension": {
+      "renderComponent": "daterange"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_brief",
+    "displayName:zh-CN": "方案与验收说明",
+    "displayName:en": "方案与验收说明",
+    "dataType": "text",
+    "extension": {
+      "renderComponent": "richtext"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_files",
+    "displayName:zh-CN": "交付附件",
+    "displayName:en": "交付附件",
+    "dataType": "json",
+    "extension": {
+      "renderComponent": "upload"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_color",
+    "displayName:zh-CN": "项目标识色",
+    "displayName:en": "项目标识色",
+    "dataType": "string",
+    "extension": {
+      "renderComponent": "colorpicker"
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": false
+    }
+  },
+  {
+    "code": "atq_start",
+    "displayName:zh-CN": "计划开始",
+    "displayName:en": "计划开始",
+    "dataType": "date",
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_status",
+    "displayName:zh-CN": "执行状态",
+    "displayName:en": "执行状态",
+    "dataType": "string",
+    "feature": {
+      "searchable": true,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_parent",
+    "displayName:zh-CN": "上级交付事项",
+    "displayName:en": "上级交付事项",
+    "dataType": "reference",
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    },
+    "refTarget": {
+      "targetModel": "atq_line",
+      "targetField": "atq_item",
+      "displayField": "atq_item",
+      "valueField": "pid"
+    },
+    "extension": {
+      "referenceModelCode": "atq_line"
+    }
+  },
+  {
+    "code": "atq_image",
+    "displayName:zh-CN": "成果封面",
+    "displayName:en": "成果封面",
+    "dataType": "file",
+    "feature": {
+      "searchable": true,
+      "sortable": true
+    }
+  },
+  {
+    "code": "atq_line_progress",
+    "displayName:zh-CN": "完成度",
+    "displayName:en": "完成度",
+    "dataType": "integer",
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    },
+    "extension": {
+      "renderComponent": "progress"
+    }
+  }
+]

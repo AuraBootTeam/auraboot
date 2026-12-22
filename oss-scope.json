@@ -45,6 +45,7 @@
     "page-manager",
     "platform-admin",
     "project-management",
+    "component-atlas",
     "showcase",
     "simple-inventory",
     "core-dashboard",
@@ -74,6 +75,7 @@
     "golden-path",
     "hr-essentials",
     "project-management",
+    "component-atlas",
     "showcase",
     "simple-inventory"
   ],
