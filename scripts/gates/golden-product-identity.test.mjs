@@ -129,3 +129,21 @@ test('live environment captures local storage configuration without unrelated st
     assert.doesNotMatch(JSON.stringify(observed),/synthetic-hidden-value/);
   } finally { const exited=once(child,'exit');child.kill('SIGTERM');await exited; }
 });
+
+test('live port ignores assignments in arguments and package script values', async t => {
+  const child = spawn(process.execPath, ['-e', 'console.log("ready");setInterval(()=>{},1000)', 'VITE_PORT=5123'],
+    { env: { VITE_PORT: '5340', npm_package_scripts_test: 'test VITE_PORT=5174 BFF_PORT=6174' } });
+  t.after(() => child.kill());
+  await once(child.stdout, 'data');
+  assert.deepEqual(liveEnvironment(child.pid), { VITE_PORT: '5340' });
+});
+
+test('product verification accepts only the directory derived from the active lease', async () => {
+  const { leaseDirectory } = await import('../lib/golden-file-storage.mjs');
+  const f = fixture();
+  Object.assign(f.fileStorage, { slot: 211, createdAt: 'lease-2',
+    directory: leaseDirectory('/state', 'owned', 211, 'lease-2') });
+  assert.equal(verifyGoldenProduct(f).fileStorage.directory, f.fileStorage.directory);
+  f.fileStorage.createdAt = 'lease-3';
+  assert.throws(() => verifyGoldenProduct(f), /storage identity mismatch/);
+});

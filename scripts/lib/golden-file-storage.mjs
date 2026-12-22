@@ -34,7 +34,12 @@ function regularTree(path) {
   }
 }
 
-export function fileStorageIdentity(manager, name, repo, { requireContainers = true } = {}) {
+export function leaseDirectory(state, name, slot, createdAt) {
+  const key = createHash('sha256').update(JSON.stringify([name, slot, createdAt])).digest('hex');
+  return join(state, 'runtime-data', name + '.lease.' + key, 'files');
+}
+
+export function fileStorageIdentity(manager, name, repo, { requireContainers = true, newDatabase = false } = {}) {
   need(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(name), 'Invalid file storage runtime');
   const allocation = manager.requireAllocation(name), meta = manager.requireMeta(name);
   need(meta.AURA_RUNTIME_NAME === name && meta.AURA_RUNTIME_REPO === allocation.repo &&
@@ -46,9 +51,25 @@ export function fileStorageIdentity(manager, name, repo, { requireContainers = t
   if (requireContainers) directory(manager.runtimeDir(name));
   const stack = goldenStackState(state, name);
   if (requireContainers) directory(stack);
+  const slot = allocation.slot, createdAt = meta.AURA_RUNTIME_CREATED_AT;
+  const isolated = leaseDirectory(state, name, slot, createdAt);
+  const legacy = join(state, 'runtime-data', name, 'files');
+  // A new DB may start empty. Never reassign or relocate a previous lease's data.
+  let directoryPath = legacy;
+  if (stat(dirname(isolated))) directoryPath = isolated;
+  else if (newDatabase && stat(dirname(legacy))) {
+    directory(join(state, 'runtime-data')); directory(dirname(legacy));
+    const prior = readOwner(join(dirname(legacy), 'owner.json'));
+    need(prior.runtime === name && prior.workspace === manager.root && prior.directory === legacy &&
+      prior.schemaVersion === 1 && prior.createdAt, 'Unexpected persistent storage owner');
+    if (prior.createdAt !== createdAt || prior.slot !== slot) {
+      need(!stat(join(stack, 'file-storage')), 'Existing alias requires manual lease review');
+      directoryPath = isolated;
+    }
+  }
   return { schemaVersion: 1, runtime: name, repo, workspace: manager.root,
     allocationRepo: allocation.repo, slot: allocation.slot, createdAt: meta.AURA_RUNTIME_CREATED_AT,
-    alias: join(stack, 'file-storage'), directory: join(state, 'runtime-data', name, 'files') };
+    alias: join(stack, 'file-storage'), directory: directoryPath };
 }
 
 function privateBytes(path) {
@@ -65,8 +86,9 @@ function readOwner(path) { return JSON.parse(privateBytes(path)); }
 
 // Call under the existing Workspace lock. The alias remains the storage base path:
 // existing FileEntity.localPath values are absolute and must keep their lexical prefix.
-export function retainFileStorage(manager, name, repo, { prepare = false } = {}) {
-  const identity = fileStorageIdentity(manager, name, repo);
+export function retainFileStorage(manager, name, repo, { prepare = false, newDatabase = false } = {}) {
+  need(!newDatabase || prepare, 'New file storage requires preparation');
+  const identity = fileStorageIdentity(manager, name, repo, { newDatabase });
   if (prepare) {
     manager.assertPortsStopped(name);
     manager.assertNoGradleClient(name);
@@ -172,14 +194,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const [action, name, repo, cli, generation, mode, expected] = process.argv.slice(2);
     const rebind = action === 'rebind-source';
     need(rebind ? ((process.argv.length === 8 && mode === '--dry-run') || (process.argv.length === 9 && mode === '--expect'))
-      : (process.argv.length === 6 && ['prepare', 'verify'].includes(action)), 'Invalid file storage arguments');
+      : (process.argv.length === 6 && ['prepare', 'prepare-new', 'verify'].includes(action)), 'Invalid file storage arguments');
     const workspace = dirname(realpathSync(cli));
     const { RuntimeManager } = await import(pathToFileURL(join(workspace, 'tools/workspace-runtime/lib/runtime-manager.mjs')));
     const manager = new RuntimeManager({ workspaceRoot: workspace,
       stateDir: process.env.AURA_WORKSPACE_STATE_DIR || join(workspace, '.workspace') });
     console.log(JSON.stringify(manager.withLock(() => rebind
       ? rebindFileStorageSource(manager, name, realpathSync(repo), { generation, dryRun: mode === '--dry-run', expected })
-      : retainFileStorage(manager, name, realpathSync(repo), { prepare: action === 'prepare' }))));
+      : retainFileStorage(manager, name, realpathSync(repo), { prepare: action !== 'verify', newDatabase: action === 'prepare-new' }))));
   } catch (error) {
     console.error(`File storage retention refused: ${error.message}`);
     process.exitCode = 1;
