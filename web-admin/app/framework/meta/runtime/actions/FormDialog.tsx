@@ -552,7 +552,10 @@ function FormDialogHost() {
         !validRecordList(value, field.props as RecordListConfig)
       ) {
         const label = field.label ? getLocalizedText(field.label, locale, t) : field.field;
-        newErrors[field.field] = buildRequiredFieldMessage(label, { dataType: 'text', locale, t });
+        newErrors[field.field] =
+          Array.isArray(value) && value.length > 0
+            ? getLocalizedText(FORM_DIALOG_TEXT.invalidRecords, locale, t)
+            : buildRequiredFieldMessage(label, { dataType: 'text', locale, t });
       }
       if (field.type === 'string-map') {
         const maximum = field.props?.maxValueLength;
