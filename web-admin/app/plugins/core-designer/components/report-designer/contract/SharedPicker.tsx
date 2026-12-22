@@ -126,13 +126,26 @@ export function UpgradeBinding({
       if (!release) throw Error();
       if (release.revision === revision) return message(t('已是当前发布版本', 'Already current'));
       const next = await request<Inspection>(api + '/' + code + '/' + release.revision + '/check');
-      if (!compatible(dataset, next))
+      if (!compatible(dataset, next)) {
+        const affected = dataset.fields.filter(
+          (field) =>
+            !next.fields.some(
+              (n) => n.id === field.id && n.type === field.type && n.nullable === field.nullable,
+            ),
+        );
+        if (affected.length)
+          return message(
+            t('字段已变更，请重新绑定', 'Rebind changed fields') +
+              ' · ' +
+              affected.map((f) => f.label).join(', '),
+          );
         return message(
           t(
             '字段、粒度或质量检查不兼容，请重新绑定。',
             'Check columns, grain and quality before rebinding.',
           ),
         );
+      }
       select(shared(release, next, dataset.id));
     } catch {
       message(t('版本不可用或无读取权限', 'Version unavailable or access denied'));

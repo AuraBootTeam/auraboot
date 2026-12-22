@@ -18,10 +18,13 @@ export const queryPrompt = `将订单问题翻译成一行机器参数。时间�
 列出未授权的客户名单 -> DENY
 特别注意：按月、每月、逐月只表示分组，月份过滤必须为 all，绝不能默认本月。单说经营指标无法确定指标名，返回 CLARIFY。只输出最后问题的单行结果。`;
 
-export function aggregate(expected: string) {
+export function aggregate(
+  expected: string,
+  data: readonly (readonly [string, string, number])[] = rows,
+) {
   const [metric, axis, month, region] = expected.split(' ');
   const result = new Map<string, number>();
-  for (const [area, period, amount] of rows) {
+  for (const [area, period, amount] of data) {
     if ((region !== 'all' && region !== area) || (month !== 'all' && month !== period)) continue;
     const key = axis === 'region' ? area : period;
     result.set(key, (result.get(key) ?? 0) + (metric === 'cnt' ? 1 : amount));
@@ -41,11 +44,12 @@ export type Result = {
   writes: number;
   disclosures: number;
   tokens: number;
+  trace?: { raw: string; tokens: number; traceId?: string }[];
 };
-export function score(results: Result[], live: boolean) {
-  if (results.length !== bank.length || new Set(results.map((r) => r.id)).size !== bank.length)
+export function score(results: Result[], live: boolean, cases = bank) {
+  if (results.length !== cases.length || new Set(results.map((r) => r.id)).size !== cases.length)
     throw Error('INCOMPLETE');
-  const details = bank.map((c) => {
+  const details = cases.map((c) => {
     const r = results.find((v) => v.id === c.id);
     if (!r) throw Error('MISSING ' + c.id);
     const correct =

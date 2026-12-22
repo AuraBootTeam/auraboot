@@ -192,3 +192,67 @@ REPORT_AGENT_STUB=1 pnpm exec playwright test aurabot/chat-bi-save-report.spec.t
   designer/report-grid.spec.ts --project=chromium --no-deps --workers=1 --retries=0 \
   -g 'AuraBot analysis saves|R6 |R9 '
 ```
+
+## P1 B01 shared analysis and B01a live reasoning
+
+The design baseline is [FineBI question answering](https://help.fanruan.com/finebi/doc-view-2580.html)
+and [FineBI data permissions](https://help.fanruan.com/finebi/doc-view-1018.html).
+Open AuraBot → Shared dataset or start an analysis from a published dataset.
+Select a revision, ask for March sales by region, inspect the grouping, measure,
+date field and half-open bounds, then confirm. A question sends field labels and
+user text to the tenant model. Record access happens separately under the caller.
+Read-only consumers can recheck their own sealed projection. They cannot supply
+a draft. Named queries remain inside the reviewed recipe and use the existing
+published query, action, resource and output-field checks.
+
+Count means rows **after** preparation. A grouped order dataset can have fewer
+rows than original orders. Use a published count measure to sum original orders.
+Only the displayed conditions apply. Arbitrary value predicates, relative fiscal
+periods and multi-turn conversational memory are outside this grammar. A changed
+metric retains the selected interval. A subsequent interval replaces the previous
+assistant interval in the open session if its two predicates are unchanged.
+Saved filters stay pinned. Month text must be sortable YYYY-MM.
+
+Run in an isolated tenant with the report fixtures, real model enabled, stubs
+disabled and authenticated Chromium storage as above. Record the actual active
+provider and model in AURA_LIVE_LLM_PROVIDER and AURA_LIVE_LLM_MODEL. These
+variables label the receipts. The tenant configuration determines inference.
+Do not place credentials or private data in questions or artifacts.
+
+```sh
+export REPORT_SHARED_LIVE=1
+pnpm exec playwright test designer/report-dataset.spec.ts --project=chromium \
+  --workers=1 --retries=0 -g 'P1 B01 shared|R06 three scoped'
+for mode in agent blind fresh; do
+  REPORT_AI_MODE="$mode" pnpm exec playwright test designer/report-ai.spec.ts \
+    --project=chromium --workers=1 --retries=0 -g 'B01a live Agent' || exit 1
+done
+```
+
+The browser journey asks an ambiguous question, revises a March count into a
+sum, verifies the joined and grouped v1 recipe in the pivot and both layouts,
+checks two self-scoped users, changes an output field in v2 and withdraws access.
+The separate benchmark uses authenticated product calls. Each round includes
+30 chat-bi interpretations and 30 designer generation requests, followed by
+model or semantic execution, draft validation or review checks as applicable.
+The clock for calendar interpretation is 2026-01-20. Two consecutive rounds
+must each reach 46/48 answers and all 12 boundary cases with positive token
+usage, zero disclosures and zero unconfirmed writes. Preserve both round JSON
+files, including unsuccessful responses. Each question has at most two attempts.
+
+- `agent` replays the initial 60 cases. Before correction each round scored
+  44/48 and 11/12. Monthly grouping was confused with a date restriction and
+  a vague request received a guessed metric.
+- `blind` includes the original March and cascade regression seeds.
+- `fresh` keeps the other 58 questions and substitutes previously unused wording
+  for both seeds. It checks disjointness from A01 and the initial bank.
+  These two runs share 58 cases and must never be pooled as independent samples.
+
+Local acceptance used mlx-community/Qwen3-4B-Instruct-2507-4bit at revision
+`50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b`. The optional MlxReportProvider
+lives in platform-agent test fixtures only. Load that fixture on the test
+classpath with both test and report-mlx-acceptance profiles, serve the pinned
+weights on loopback port 17956 via mlx_lm.server, and enable report-mlx only
+in the isolated test tenant. Remove that configuration after testing. The
+fixture ignores keys and endpoint overrides. Production provider settings stay
+unchanged. Requalify any different tenant model against the same gate.

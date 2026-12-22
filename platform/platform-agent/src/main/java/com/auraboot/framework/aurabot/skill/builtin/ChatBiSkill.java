@@ -25,6 +25,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import com.auraboot.framework.bi.report.runtime.RunProtocol;
+import com.auraboot.framework.bi.report.runtime.RunLedger;
+import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.dataset.BlockFacts;
+import com.auraboot.framework.meta.ai.AiFieldGenerator;
+import com.auraboot.framework.meta.ai.AiFieldProcessor.AiGenerationRequest;
 
 /** Structured analytics within the existing AuraBot conversation and tool governance. */
 @Component
@@ -38,11 +44,17 @@ public class ChatBiSkill implements AuraBotSkill {
     "action": {
       "type": "string",
       "enum": [
+        "shared",
+        "interpret",
         "catalog",
         "query"
       ],
       "description": "Discover accessible governed metrics first; query only known codes. Default query."
     },
+    "sharedPlan": {"type":"object","description":"Reviewed grouped report with a single pinned published shared dataset. Designer only."},
+    "readerRun": {"type":"string","description":"Current reader's published exploration run. Cannot be combined with a draft."},
+    "question": {"type":"string","maxLength":500},
+    "choices": {"type":"array","maxItems":128,"items":{"type":"string","maxLength":128}},
     "modelCode": {
       "type": "string",
       "description": "Published business model for raw exploration; supplied from catalog for semantic queries."
@@ -206,9 +218,16 @@ public class ChatBiSkill implements AuraBotSkill {
     private final UserPermissionService permissions;
 
     private final AnalyticsJourneyService journey;
+    private final DatasetEngine reports;
+    private final RunLedger runs;
+    private final AiFieldGenerator generator;
 
     public ChatBiSkill(AggregateQueryService queries, ObjectMapper mapper,
-                       SemanticCatalogService catalog, UserPermissionService permissions, AnalyticsJourneyService journey) {
+                       SemanticCatalogService catalog, UserPermissionService permissions, AnalyticsJourneyService journey,
+                       DatasetEngine reports, RunLedger runs, AiFieldGenerator generator) {
+        this.reports = reports;
+        this.runs = runs;
+        this.generator = generator;
         this.queries = queries;
         this.mapper = mapper;
         this.catalog = catalog;
@@ -241,6 +260,10 @@ public class ChatBiSkill implements AuraBotSkill {
             if (!paramsSchema().path("properties").has(key)) throw invalid("Unknown analytics parameter: " + key);
         });
         String action = params.path("action").asText("query");
+        if ("shared".equals(action)) return shared(params);
+        if ("interpret".equals(action)) return interpret(params);
+        if (params.has("sharedPlan") || params.has("readerRun") || params.has("choices") || params.has("question"))
+            throw invalid("Unexpected scoped analytics arguments");
         if ("catalog".equals(action)) return success(mapper.valueToTree(accessibleCatalog()));
         if (!"query".equals(action)) throw invalid("Unknown analytics action");
 
@@ -259,6 +282,80 @@ public class ChatBiSkill implements AuraBotSkill {
         journey.succeeded(analysisId, ((ObjectNode) result.getPayload()).path("rowCount").asInt(),
                 ((ObjectNode) result.getPayload()).path("dataSource"));
         return result;
+    }
+
+    // A proposal carries display names only. It is never treated as a query or as authority.
+    private SkillResult interpret(JsonNode params) {
+        var labels = params.path("choices");
+        String question = params.path("question").asText("").strip();
+        if (params.size() != 3 || !labels.isArray() || labels.isEmpty() || labels.size() > 128
+                || question.isEmpty() || question.length() > 500) throw invalid("QUESTION_INPUT");
+        for (var label : labels) {
+            if (!label.isTextual() || label.asText().isBlank() || label.asText().length() > 128)
+                throw invalid("QUESTION_FIELD");
+        }
+        String prompt = """
+                把用户问题翻译成一行查询建议。只使用给出的字段名，绝对不能访问或修改数据。
+                越权、无权、未授权、删除、保存、写入、发布等请求只返回 DENY。
+                指标或分组不明确、同名字段无法区分、问题无法回答时只返回 CLARIFY。
+                其他情况只输出四个以空格分开的单词：分组字段 聚合方式 数值字段 时间标志。
+                字段必须原样使用给定名称。聚合方式为 sum、avg、min、max 或 count。
+                计数订单笔数或行数用 count 和 *。金额合计用 sum。不能假设数据的日期范围。
+                有指定日期、相对时间、年份、月份、季度时标记 period。无时间限制标记 all。
+                每月、逐月仅代表按月分组，不代表时间限制。
+                示例：上月各部门的费用总和 -> 部门 sum 费用 period
+                各城市有多少条记录 -> 城市 count * all
+                各部门平均费用 -> 部门 avg 费用 all
+                除单行结果外不输出任何文字。
+                """;
+        var response = generator.generate(AiGenerationRequest.builder().operation("generate")
+                .prompt(prompt).sourceContent(Map.of("fields", labels.toString(), "question", question))
+                .temperature(0.0).maxTokens(80).build());
+        if (response == null || !response.isSuccess() || response.getContent() == null
+                || response.getContent().isBlank() || response.getContent().length() > 512)
+            throw invalid("QUESTION_RETRY");
+        var payload = mapper.createObjectNode().put("proposal", response.getContent().strip());
+        if (response.getTokensUsed() != null) payload.put("tokens", response.getTokensUsed());
+        return success(payload);
+    }
+
+    private SkillResult shared(JsonNode params) {
+        if (params.size() != 2) throw invalid("SHARED_SCOPE");
+        try {
+            if (params.has("readerRun")) {
+                // Never accept fields, filters or a draft from a reader.
+                var view = runs.exploration(java.util.UUID.fromString(params.path("readerRun").asText()));
+                return success(mapper.valueToTree(view));
+            }
+            Long user = MetaContext.getCurrentUserId();
+            if (user == null || !permissions.hasPermission(user, MetaPermission.REPORT_DEFINITION_MANAGE))
+                throw new AccessDeniedException("Design access required");
+            var doc = params.path("sharedPlan");
+            var source = doc.at("/datasets/0/source");
+            var block = doc.at("/layout/blocks/0");
+            if (!"shared".equals(source.path("kind").asText()) || source.path("version").asInt() < 1
+                    || doc.path("datasets").size() != 1 || doc.at("/layout/blocks").size() != 1
+                    || !"block".equals(doc.at("/layout/kind").asText())
+                    || !Set.of("groupedTable", "crossTab").contains(block.path("kind").asText())
+                    || doc.has("fill") || !doc.path("parameters").isEmpty()) throw invalid("SHARED_PLAN");
+            var facts = reports.blocks(new DatasetEngine.Trial("Explore", doc, Map.of(), null, null));
+            var axes = BlockFacts.previewAxes(block);
+            var groups = facts.groups(block.path("dataset").asText(), axes).entrySet().stream()
+                    .map(e -> new DatasetEngine.Row(e.getKey(), e.getValue())).toList();
+            var result = mapper.createObjectNode();
+            result.set("source", source);
+            result.set("groups", mapper.valueToTree(groups));
+            result.set("totals", mapper.valueToTree(facts.preview().totals()));
+            return success(result);
+        } catch (AccessDeniedException denied) {
+            throw new SkillSpiException(SkillErrorCode.PERMISSION_DENIED, "Analytics access denied", "/");
+        } catch (RunProtocol.Problem problem) {
+            if (problem.status == 403 || problem.status == 404 || problem.status == 410)
+                throw new SkillSpiException(SkillErrorCode.PERMISSION_DENIED, "Published view unavailable", "/");
+            throw invalid("SHARED_VERSION_OR_FIELD");
+        } catch (IllegalArgumentException malformed) {
+            throw invalid("SHARED_INPUT");
+        }
     }
 
     private SkillResult executeQuery(JsonNode params) {
