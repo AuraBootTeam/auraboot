@@ -1,5 +1,6 @@
 package com.auraboot.framework.iot.security;
 
+import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.crypto.FieldEncryptionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,18 @@ class IotCredentialEncryptionServiceTest {
         assertThat(enc).isNotEqualTo("super-secret-token-abc");
         assertThat(enc).startsWith("ENC:");
         assertThat(svc.decrypt(42L, enc)).isEqualTo("super-secret-token-abc");
+    }
+
+    @Test
+    void decryptRejectsMismatchedRequestTenant() {
+        var caller = new MetaContext.Snapshot(42L, 7L, null, "caller", java.util.Set.of(),
+                3L, null, null, null);
+        MetaContext.runWithSnapshot(caller, () -> {
+            String encrypted = svc.encrypt(42L, "example");
+            assertThat(svc.decrypt(42L, encrypted)).isEqualTo("example");
+            assertThatThrownBy(() -> svc.decrypt(43L, encrypted))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("active tenant");
+        });
     }
 
     @Test
