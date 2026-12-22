@@ -1,7 +1,7 @@
 import { goldenStackState } from './golden-stack-state.mjs';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, realpathSync, readdirSync, statSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { closeSync, readSync, constants, existsSync, fstatSync, openSync, readFileSync, realpathSync, readdirSync, statSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { liveEnvironment } from './golden-product-identity.mjs';
@@ -107,6 +107,36 @@ export function verifyResumeState({ report, repo, plan, planHash, manifest, depe
     ...(plan.logging ? { loggingConfig: plan.logging.path } : {}) };
 }
 
+// Only a new isolated demo may create this file. Never rotate it on resume.
+export function demoKeyDigest(directory, create = false) {
+  const file = join(directory, 'demo-encryption.properties');
+  const mode = create ? constants.O_RDWR | constants.O_CREAT | constants.O_EXCL : constants.O_RDONLY;
+  let fd;
+  try {
+    fd = openSync(file, mode | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+  } catch (error) {
+    if (!create && error.code === 'ENOENT') return null;
+    throw error;
+  }
+  try {
+    const stat = fstatSync(fd);
+    need(stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o077) === 0 &&
+      stat.nlink === 1 && stat.size < 128, 'Invalid private demo configuration');
+    if (create) {
+      const key = randomBytes(32).toString('base64');
+      writeFileSync(fd, 'security.field-encryption.key=' + key + '\n');
+    }
+    const bytes = Buffer.alloc(128);
+    const length = readSync(fd, bytes, 0, bytes.length, 0);
+    const content = bytes.toString('utf8', 0, length);
+    need(/^security\.field-encryption\.key=[a-zA-Z0-9+/]{43}=\n$/.test(content),
+      'Invalid demo encryption configuration');
+    return hash(content);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function loggingInput(report, name) {
   const file = join(goldenStackState(report.stateDir, name), 'backend-logback.xml');
   return existsSync(file) ? { path: realpathSync(file), hash: hash(readFileSync(file)) } : null;
@@ -149,6 +179,8 @@ export function recordResumeState(name, repo, cli) {
     plan.sessionSecretFile = fingerprintDirectory(liveEnv.SESSION_SECRET_FILE);
     manifest.frontendBuild = plan.frontendBuild;
   }
+  const digest = demoKeyDigest(goldenStackState(report.stateDir, name));
+  if (digest) plan.demoKeyHash = digest;
   const planFile = join(root, 'resume.json');
   const planHash = hash(JSON.stringify(plan, null, 2) + '\n');
   verifyResumeState({ report, repo, plan, planHash, manifest: { ...manifest, resumePlan: { hash: planHash } },
@@ -168,6 +200,8 @@ export function loadResumeState(name, repo, cli) {
   const root = join(report.stateDir, 'runtimes', name, 'oss-golden-stack');
   const bytes = readFileSync(join(root, 'resume.json')), plan = JSON.parse(bytes);
   const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
+  need((plan.demoKeyHash ?? null) === demoKeyDigest(goldenStackState(report.stateDir, name)),
+    'Retained demo encryption configuration changed');
   return verifyResumeState({ report, repo, plan, planHash: hash(bytes), manifest,
     dependencies: fingerprintDirectory(join(repo, 'web-admin/node_modules')),
     plugins: fingerprintDirectory(join(goldenStackState(report.stateDir, name), 'pf4j-plugins')),

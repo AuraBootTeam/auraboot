@@ -1,0 +1,24 @@
+[
+  {
+    "code": "atq_quote",
+    "displayName:zh-CN": "交付报价单",
+    "displayName:en": "Delivery quotation",
+    "modelType": "entity",
+    "modelCategory": "entity",
+    "extension": {
+      "titleField": "atq_name",
+      "icon": "FileText"
+    }
+  },
+  {
+    "code": "atq_line",
+    "displayName:zh-CN": "交付报价明细",
+    "displayName:en": "Delivery quotation line",
+    "modelType": "entity",
+    "modelCategory": "entity",
+    "extension": {
+      "titleField": "atq_item",
+      "icon": "FileText"
+    }
+  }
+]

@@ -12,6 +12,7 @@
  * - timelineTitleField: label shown on bars (defaults to "name")
  */
 
+import { useI18n } from '~/contexts/I18nContext';
 import React, { useState, useEffect, useMemo } from 'react';
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
@@ -49,6 +50,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   onSwitchToTableView,
   className,
 }) => {
+  const { locale } = useI18n();
+  const zh = locale.startsWith('zh');
   const [data, setData] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
@@ -262,7 +265,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             className="flex-shrink-0 border-r border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500"
             style={{ width: 200 }}
           >
-            {resourceField ? 'Resource' : 'Items'}
+            {resourceField ? (zh ? '资源' : 'Resource') : zh ? '事项' : 'Items'}
           </div>
           <div className="relative flex-1">
             {dayHeaders.map((dh, i) => (

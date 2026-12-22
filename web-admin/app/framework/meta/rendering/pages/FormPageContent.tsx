@@ -1,3 +1,4 @@
+import { DetailChecks, useDetailChecks } from '../formDetailChecks';
 import { type PageContentProps } from '@auraboot/runtime-kernel';
 import { useFormPageState } from './formPage/useFormPageState';
 import { useFormPageRuntime } from './formPage/useFormPageRuntime';
@@ -149,6 +150,7 @@ export function FormPageContent(props: PageContentProps) {
     token,
     syncRuntimeFieldValue,
   });
+  const checks = useDetailChecks();
   const { validateFormBeforeSubmit, notifyValidationFailure } = useFormValidation({
     schema,
     recordPid,
@@ -174,7 +176,11 @@ export function FormPageContent(props: PageContentProps) {
     fieldMetaLoaded,
     showInfoToast,
     t,
-    validateFormBeforeSubmit,
+    validateFormBeforeSubmit: () => {
+      const validation = validateFormBeforeSubmit();
+      for (const check of checks) validation.summaryErrors.push(...check());
+      return validation;
+    },
     notifyValidationFailure,
     setSubmitting,
     showErrorToast,
@@ -239,7 +245,7 @@ export function FormPageContent(props: PageContentProps) {
     urlDefaultValues,
     clearFormDraftRef,
   });
-  return renderFormPageView({
+  const content = renderFormPageView({
     schema,
     urlCommandCode,
     mainRecordLoaded,
@@ -291,4 +297,5 @@ export function FormPageContent(props: PageContentProps) {
     loading,
     submitting,
   });
+  return <DetailChecks.Provider value={checks}>{content}</DetailChecks.Provider>;
 }

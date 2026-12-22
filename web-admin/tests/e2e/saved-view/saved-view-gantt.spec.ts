@@ -118,7 +118,7 @@ test.describe('SavedView — GANTT View', () => {
     // GanttView renders a toolbar with "{n} tasks" text and Day/Week/Month buttons,
     // or an "unconfigured" message. Match any of these.
     const content = page
-      .getByText(/\d+ tasks/i)
+      .getByText(/\d+ (?:tasks|个任务)/i)
       .or(page.getByText('甘特图未配置'))
       .or(page.locator('[data-testid="gantt-empty-diagnostics"]'))
       .or(page.getByText('not configured'));
@@ -135,21 +135,21 @@ test.describe('SavedView — GANTT View', () => {
 
     // Wait for gantt content — toolbar shows "{n} tasks" or unconfigured message
     const ganttContent = page
-      .getByText(/\d+ tasks/i)
+      .getByText(/\d+ (?:tasks|个任务)/i)
       .or(page.getByText('甘特图未配置'))
       .or(page.locator('[data-testid="gantt-empty-diagnostics"]'))
       .or(page.getByText('not configured'));
     await expect(ganttContent.first()).toBeVisible({ timeout: 8000 });
 
     // Look for view mode buttons (Day/Week/Month)
-    const dayBtn = page.locator('button').filter({ hasText: /^Day$/i }).first();
+    const dayBtn = page.locator('button').filter({ hasText: /^(?:Day|日)$/i }).first();
     const weekBtn = page
       .locator('button')
-      .filter({ hasText: /^Week$/i })
+      .filter({ hasText: /^(?:Week|周)$/i })
       .first();
     const monthBtn = page
       .locator('button')
-      .filter({ hasText: /^Month$/i })
+      .filter({ hasText: /^(?:Month|月)$/i })
       .first();
 
     for (const btn of [dayBtn, weekBtn, monthBtn]) {

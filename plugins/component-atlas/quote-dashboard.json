@@ -1,0 +1,545 @@
+{
+  "format": "auraboot.dashboard",
+  "version": 1,
+  "dashboard": {
+    "title": "华辰制造 · 交付报价驾驶舱",
+    "description": "按交付类别查看报价与投入，点击报价合计回到原单。金额为报价，非收入。",
+    "layoutConfig": {
+      "columns": 12,
+      "rowHeight": 64,
+      "gap": 16,
+      "compactType": "vertical"
+    },
+    "widgets": [
+      {
+        "id": "category-filter",
+        "type": "smart-filter-bar",
+        "componentType": "smart-filter-bar",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 2,
+        "props": {},
+        "config": {
+          "filterFields": [
+            {
+              "id": "category",
+              "type": "select",
+              "field": "atq_category",
+              "label": "交付类别",
+              "options": [
+                {
+                  "value": "咨询设计",
+                  "label": "咨询设计"
+                },
+                {
+                  "value": "应用搭建",
+                  "label": "应用搭建"
+                },
+                {
+                  "value": "系统集成",
+                  "label": "系统集成"
+                },
+                {
+                  "value": "交付保障",
+                  "label": "交付保障"
+                }
+              ]
+            }
+          ],
+          "linkage": {
+            "enabled": true,
+            "groupId": "quote",
+            "emitFilter": true
+          },
+          "style": {
+            "display": "flex",
+            "alignItems": "center",
+            "justifyContent": "center",
+            "gap": 12,
+            "padding": 12
+          },
+          "title": {
+            "zh-CN": "筛选范围",
+            "en": "Category"
+          }
+        }
+      },
+      {
+        "id": "quote-total",
+        "type": "smart-number-card",
+        "componentType": "smart-number-card",
+        "x": 0,
+        "y": 2,
+        "w": 4,
+        "h": 2,
+        "props": {},
+        "config": {
+          "title": {
+            "zh-CN": "报价合计",
+            "en": "报价合计"
+          },
+          "dataSource": {
+            "type": "aggregate",
+            "modelCode": "atq_line",
+            "dimensions": [],
+            "metrics": [
+              {
+                "field": "atq_amount",
+                "aggregation": "sum",
+                "alias": "value"
+              }
+            ],
+            "filters": [
+              {
+                "field": "atq_quote_id",
+                "operator": "eq",
+                "value": "__QUOTE_PID__"
+              }
+            ]
+          },
+          "precision": 0,
+          "format": "currency",
+          "currency": "CNY",
+          "color": "#315ee7",
+          "linkage": {
+            "enabled": true,
+            "receiveFilter": true,
+            "groupId": "quote"
+          },
+          "drillDown": {
+            "enabled": true,
+            "action": "navigate",
+            "targetPage": "/p/atq_quote/view/__QUOTE_PID__"
+          }
+        }
+      },
+      {
+        "id": "line-count",
+        "type": "smart-number-card",
+        "componentType": "smart-number-card",
+        "x": 4,
+        "y": 2,
+        "w": 4,
+        "h": 2,
+        "props": {},
+        "config": {
+          "title": {
+            "zh-CN": "交付事项",
+            "en": "交付事项"
+          },
+          "dataSource": {
+            "type": "aggregate",
+            "modelCode": "atq_line",
+            "dimensions": [],
+            "metrics": [
+              {
+                "field": "id",
+                "aggregation": "count",
+                "alias": "value"
+              }
+            ],
+            "filters": [
+              {
+                "field": "atq_quote_id",
+                "operator": "eq",
+                "value": "__QUOTE_PID__"
+              }
+            ]
+          },
+          "precision": 0,
+          "format": "number",
+          "currency": "CNY",
+          "color": "#7663dd",
+          "linkage": {
+            "enabled": true,
+            "receiveFilter": true,
+            "groupId": "quote"
+          }
+        }
+      },
+      {
+        "id": "day-count",
+        "type": "smart-number-card",
+        "componentType": "smart-number-card",
+        "x": 8,
+        "y": 2,
+        "w": 4,
+        "h": 2,
+        "props": {},
+        "config": {
+          "title": {
+            "zh-CN": "计划投入（人日）",
+            "en": "计划投入（人日）"
+          },
+          "dataSource": {
+            "type": "aggregate",
+            "modelCode": "atq_line",
+            "dimensions": [],
+            "metrics": [
+              {
+                "field": "atq_quantity",
+                "aggregation": "sum",
+                "alias": "value"
+              }
+            ],
+            "filters": [
+              {
+                "field": "atq_quote_id",
+                "operator": "eq",
+                "value": "__QUOTE_PID__"
+              }
+            ]
+          },
+          "precision": 0,
+          "format": "number",
+          "currency": "CNY",
+          "color": "#16a085",
+          "linkage": {
+            "enabled": true,
+            "receiveFilter": true,
+            "groupId": "quote"
+          }
+        }
+      },
+      {
+        "id": "category-share",
+        "type": "smart-pie-chart",
+        "componentType": "smart-pie-chart",
+        "x": 0,
+        "y": 4,
+        "w": 4,
+        "h": 5,
+        "props": {},
+        "config": {
+          "title": {
+            "zh-CN": "各类交付 · 报价占比",
+            "en": "各类交付 · 报价占比"
+          },
+          "dataSource": {
+            "type": "aggregate",
+            "modelCode": "atq_line",
+            "dimensions": [
+              "atq_category"
+            ],
+            "metrics": [
+              {
+                "field": "atq_amount",
+                "aggregation": "sum",
+                "alias": "value"
+              }
+            ],
+            "filters": [
+              {
+                "field": "atq_quote_id",
+                "operator": "eq",
+                "value": "__QUOTE_PID__"
+              }
+            ]
+          },
+          "ring": true,
+          "showLabel": true,
+          "labelPosition": "inside",
+          "linkage": {
+            "enabled": true,
+            "receiveFilter": true,
+            "groupId": "quote"
+          },
+          "chartOptions": {
+            "color": [
+              "#3569e8",
+              "#26a69a",
+              "#8874dd",
+              "#e8ad55"
+            ],
+            "animation": false
+          }
+        }
+      },
+      {
+        "id": "item-budget",
+        "type": "smart-bar-chart",
+        "componentType": "smart-bar-chart",
+        "x": 4,
+        "y": 4,
+        "w": 8,
+        "h": 5,
+        "props": {},
+        "config": {
+          "title": {
+            "zh-CN": "交付事项 · 报价比较",
+            "en": "交付事项 · 报价比较"
+          },
+          "dataSource": {
+            "type": "aggregate",
+            "modelCode": "atq_line",
+            "dimensions": [
+              "atq_item"
+            ],
+            "metrics": [
+              {
+                "field": "atq_amount",
+                "aggregation": "sum",
+                "alias": "value"
+              }
+            ],
+            "filters": [
+              {
+                "field": "atq_quote_id",
+                "operator": "eq",
+                "value": "__QUOTE_PID__"
+              }
+            ]
+          },
+          "metricLabels": {
+            "value": "报价金额（元）"
+          },
+          "orientation": "horizontal",
+          "showLabel": true,
+          "linkage": {
+            "enabled": true,
+            "receiveFilter": true,
+            "groupId": "quote"
+          },
+          "chartOptions": {
+            "animation": false
+          }
+        }
+      },
+      {
+        "id": "effort-price",
+        "type": "smart-scatter-chart",
+        "componentType": "smart-scatter-chart",
+        "x": 0,
+        "y": 9,
+        "w": 6,
+        "h": 5,
+        "props": {},
+        "config": {
+          "title": {
+            "zh-CN": "投入与单价 · 交付结构",
+            "en": "投入与单价 · 交付结构"
+          },
+          "dataSource": {
+            "type": "aggregate",
+            "modelCode": "atq_line",
+            "dimensions": [
+              "atq_item"
+            ],
+            "metrics": [
+              {
+                "field": "atq_quantity",
+                "aggregation": "sum",
+                "alias": "effort"
+              },
+              {
+                "field": "atq_unit_price",
+                "aggregation": "avg",
+                "alias": "price"
+              }
+            ],
+            "filters": [
+              {
+                "field": "atq_quote_id",
+                "operator": "eq",
+                "value": "__QUOTE_PID__"
+              }
+            ]
+          },
+          "metricLabels": {
+            "effort": "计划投入（人日）",
+            "price": "参考单价（元）"
+          },
+          "xAxisLabel": "计划投入（人日）",
+          "yAxisLabel": "参考单价（元）",
+          "linkage": {
+            "enabled": true,
+            "receiveFilter": true,
+            "groupId": "quote"
+          },
+          "chartOptions": {
+            "xAxis": {
+              "type": "value",
+              "name": "计划投入（人日）",
+              "nameLocation": "middle",
+              "nameGap": 27
+            },
+            "yAxis": {
+              "type": "value",
+              "name": "参考单价（元）"
+            },
+            "grid": {
+              "left": 90,
+              "right": 40,
+              "bottom": 55,
+              "top": 60
+            },
+            "animation": false
+          }
+        }
+      },
+      {
+        "id": "effort-category",
+        "type": "smart-bar-chart",
+        "componentType": "smart-bar-chart",
+        "x": 6,
+        "y": 9,
+        "w": 6,
+        "h": 5,
+        "props": {},
+        "config": {
+          "title": {
+            "zh-CN": "类别投入 · 人日分配",
+            "en": "类别投入 · 人日分配"
+          },
+          "dataSource": {
+            "type": "aggregate",
+            "modelCode": "atq_line",
+            "dimensions": [
+              "atq_category"
+            ],
+            "metrics": [
+              {
+                "field": "atq_quantity",
+                "aggregation": "sum",
+                "alias": "value"
+              }
+            ],
+            "filters": [
+              {
+                "field": "atq_quote_id",
+                "operator": "eq",
+                "value": "__QUOTE_PID__"
+              }
+            ]
+          },
+          "metricLabels": {
+            "value": "计划投入（人日）"
+          },
+          "showLabel": true,
+          "linkage": {
+            "enabled": true,
+            "receiveFilter": true,
+            "groupId": "quote"
+          },
+          "chartOptions": {
+            "animation": false
+          }
+        }
+      },
+      {
+        "id": "line-details",
+        "type": "smart-table-chart",
+        "componentType": "smart-table-chart",
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 5,
+        "props": {},
+        "config": {
+          "title": {
+            "zh-CN": "交付报价明细 · 本场真实记录",
+            "en": "交付报价明细 · 本场真实记录"
+          },
+          "dataSource": {
+            "type": "aggregate",
+            "modelCode": "atq_line",
+            "dimensions": [
+              "atq_item",
+              "atq_category",
+              "atq_assignee"
+            ],
+            "metrics": [
+              {
+                "field": "atq_amount",
+                "aggregation": "sum",
+                "alias": "amount"
+              },
+              {
+                "field": "atq_quantity",
+                "aggregation": "sum",
+                "alias": "effort"
+              }
+            ],
+            "filters": [
+              {
+                "field": "atq_quote_id",
+                "operator": "eq",
+                "value": "__QUOTE_PID__"
+              }
+            ]
+          },
+          "table": {
+            "columns": [
+              {
+                "field": "atq_item",
+                "label": {
+                  "zh-CN": "交付事项",
+                  "en": "交付事项"
+                }
+              },
+              {
+                "field": "atq_category",
+                "label": {
+                  "zh-CN": "交付类别",
+                  "en": "交付类别"
+                }
+              },
+              {
+                "field": "atq_assignee",
+                "label": {
+                  "zh-CN": "责任人",
+                  "en": "责任人"
+                }
+              },
+              {
+                "field": "effort",
+                "label": {
+                  "zh-CN": "投入（人日）",
+                  "en": "投入（人日）"
+                },
+                "align": "right"
+              },
+              {
+                "field": "amount",
+                "label": {
+                  "zh-CN": "报价金额（元）",
+                  "en": "报价金额（元）"
+                },
+                "format": "currency",
+                "currency": "CNY",
+                "precision": 0,
+                "align": "right"
+              }
+            ]
+          },
+          "linkage": {
+            "enabled": true,
+            "receiveFilter": true,
+            "groupId": "quote"
+          },
+          "chartOptions": {
+            "animation": false
+          }
+        }
+      },
+      {
+        "id": "quote-heading",
+        "type": "smart-rich-text",
+        "componentType": "smart-rich-text",
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 2,
+        "props": {},
+        "config": {
+          "content": "<p>华辰制造 · 供应链协同平台</p><p>交付报价与计划投入　／　人民币 · 人日</p>",
+          "title": {
+            "zh-CN": "范围与口径",
+            "en": "Scope"
+          }
+        }
+      }
+    ]
+  }
+}

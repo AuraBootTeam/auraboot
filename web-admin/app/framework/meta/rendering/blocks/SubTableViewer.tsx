@@ -1,3 +1,4 @@
+import { useDetailCheck } from '../formDetailChecks';
 /**
  * SubTableViewer - Sub-table viewer with inline editing, row-level validation,
  * and summary row support.
@@ -125,6 +126,12 @@ export const SubTableViewer: React.FC<SubTableViewerProps> = ({
     config,
     parentRecordData,
   });
+  useDetailCheck(config.crossRowRules?.length ? () => {
+    if (error || loading || saving || editSaving || deletingId || isAdding || editingRowId) {
+      return [locale.startsWith('zh') ? '请等待明细加载完成并结束明细编辑后再保存。' : 'Finish loading and editing details before saving.'];
+    }
+    return validateCrossRowRules(rows);
+  } : null);
   const { handleAddRow, handleDeleteRow } = useSubTableMutations({
     config,
     effectiveColumns,

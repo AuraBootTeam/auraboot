@@ -705,6 +705,24 @@ test('DecisionOps Trace shows low-code model fact metadata and dict value labels
   expect(evaluation.traceId).toBeTruthy();
   expect(evaluation.unknownReasons ?? []).toEqual([]);
 
+  const miss = await postApi<DecisionResult>(page, '/api/decision/evaluate', {
+    decisionCode,
+    binding: 'LATEST',
+    callerType: 'E2E',
+    callerRef: 'decisionops-fact-metadata-trace',
+    correlationId: correlationId + '-low',
+    routingKey: suffix,
+    context: { record: { modelCode: 'showcase_all_fields', data: { sc_priority: 'low' } } },
+  });
+  expect(miss.matched).toBe(false);
+  expect(miss.traceId).toBeTruthy();
+  expect(miss.traceId).not.toBe(evaluation.traceId);
+  expect(miss.unknownReasons ?? []).toEqual([]);
+  await test.info().attach('priority-decisions', {
+    contentType: 'application/json',
+    body: JSON.stringify([evaluation, miss].map(({ traceId, status, matched }) => ({ traceId, status, matched }))),
+  });
+
   const logPage = await getApi<DecisionLogPage>(
     page,
     `/api/decision/logs/recent?decisionCode=${encodeURIComponent(decisionCode)}&keyword=${encodeURIComponent(

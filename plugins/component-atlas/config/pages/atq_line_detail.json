@@ -1,0 +1,141 @@
+{
+  "pageKey": "atq_line_detail",
+  "name:zh-CN": "交付事项",
+  "name:en": "Delivery items",
+  "modelCode": "atq_line",
+  "kind": "detail",
+  "schemaVersion": 4,
+  "title": {
+    "zh-CN": "交付事项",
+    "en-US": "Delivery item"
+  },
+  "layout": {
+    "type": "stack"
+  },
+  "blocks": [
+    {
+      "id": "tools",
+      "blockType": "toolbar",
+      "buttons": [
+        {
+          "code": "edit",
+          "action": "edit",
+          "label": {
+            "zh-CN": "编辑交付事项",
+            "en-US": "Edit delivery item"
+          },
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "line",
+      "blockType": "detail-section",
+      "title": {
+        "zh-CN": "交付内容",
+        "en-US": "交付内容"
+      },
+      "fields": [
+        {
+          "field": "atq_quote_id",
+          "colSpan": 6,
+          "required": true,
+          "props": {
+            "helpText": {
+              "zh-CN": "",
+              "en-US": ""
+            }
+          }
+        },
+        {
+          "field": "atq_item",
+          "colSpan": 6,
+          "required": true,
+          "props": {
+            "helpText": {
+              "zh-CN": "",
+              "en-US": ""
+            }
+          }
+        },
+        {
+          "field": "atq_category",
+          "colSpan": 6,
+          "required": true,
+          "props": {
+            "helpText": {
+              "zh-CN": "",
+              "en-US": ""
+            }
+          }
+        },
+        {
+          "field": "atq_quantity",
+          "colSpan": 6,
+          "required": true,
+          "props": {
+            "helpText": {
+              "zh-CN": "",
+              "en-US": ""
+            }
+          }
+        },
+        {
+          "field": "atq_unit",
+          "colSpan": 6,
+          "required": false,
+          "props": {
+            "helpText": {
+              "zh-CN": "",
+              "en-US": ""
+            }
+          }
+        },
+        {
+          "field": "atq_unit_price",
+          "colSpan": 6,
+          "required": false,
+          "props": {
+            "helpText": {
+              "zh-CN": "",
+              "en-US": ""
+            }
+          }
+        },
+        {
+          "field": "atq_amount",
+          "colSpan": 6,
+          "required": true,
+          "props": {
+            "helpText": {
+              "zh-CN": "",
+              "en-US": ""
+            }
+          }
+        },
+        {
+          "field": "atq_assignee",
+          "colSpan": 6,
+          "required": false,
+          "props": {
+            "helpText": {
+              "zh-CN": "",
+              "en-US": ""
+            }
+          }
+        },
+        {
+          "field": "atq_deadline",
+          "colSpan": 6,
+          "required": false,
+          "props": {
+            "helpText": {
+              "zh-CN": "",
+              "en-US": ""
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

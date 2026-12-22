@@ -162,6 +162,11 @@ class NewLocalEvaluationTests(unittest.TestCase):
         values = dict(line.split('=', 1) for line in self.path.read_text().splitlines())
         keys = ['JWT_SECRET', 'SESSION_SECRET', 'POSTGRES_PASSWORD', module.KEY]
         self.assertEqual(len({values[key] for key in keys}), 4)
+        import base64
+        field_key = values['FIELD_ENCRYPTION_KEY']
+        self.assertEqual(len(base64.b64decode(field_key, validate=True)), 32)
+        self.assertNotIn(field_key, str(result))
+        self.assertNotIn(field_key, [values[key] for key in keys])
         self.assertTrue(all(len(values[key]) >= 32 for key in keys))
         self.assertEqual(values['OTHER'], 'preserved')
         self.assertEqual(values['AURABOOT_BIND_ADDRESS'], '127.0.0.1')

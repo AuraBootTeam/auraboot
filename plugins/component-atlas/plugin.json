@@ -1,0 +1,29 @@
+{
+  "pluginId": "com.auraboot.showcase.component-atlas",
+  "namespace": "atq",
+  "version": "1.0.0",
+  "dslVersion": 1,
+  "pluginType": "config",
+  "displayName": "Component atlas case",
+  "displayName:zh-CN": "组件能力案例",
+  "description": "Fictional delivery quotation case using existing DSL blocks.",
+  "dependencies": [],
+  "resourceDirs": {
+    "models": "config/models.json",
+    "fields": "config/fields.json",
+    "modelFieldBindings": "config/bindings.json",
+    "commands": "config/commands.json",
+    "pages": "config/pages",
+    "permissions": "config/permissions.json",
+    "menus": "config/menus.json"
+  },
+  "importOptions": {
+    "conflictStrategy": "error",
+    "validateReferences": true,
+    "autoPublishModels": true,
+    "autoPublishFields": true,
+    "autoPublishCommands": true,
+    "autoPublishPages": true,
+    "createResourcePermissions": true
+  }
+}

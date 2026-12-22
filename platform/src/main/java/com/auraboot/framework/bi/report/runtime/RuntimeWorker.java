@@ -450,9 +450,13 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
                                         + id.toString().substring(0, 8)
                                 : null;
                 byte[] bytes =
-                        "pdf".equals(l.format())
-                                ? GridPdf.renderBatch(java.util.List.of(freeze.plan()), mark)
-                                : GridWorkbook.render(freeze.plan(), mark);
+                        switch (l.format()) {
+                            case "pdf" -> GridPdf.renderBatch(java.util.List.of(freeze.plan()), mark);
+                            case "xlsx" -> GridWorkbook.render(freeze.plan(), mark);
+                            case "json" -> security.encode(GridText.project(freeze.plan(), mark))
+                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                            default -> throw new IllegalArgumentException("Unsupported report output");
+                        };
                 count = (long) bytes.length;
                 checksum = hash(bytes);
                 artifact =

@@ -1,0 +1,298 @@
+[
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_name",
+    "sequence": 1,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_customer",
+    "sequence": 2,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_owner",
+    "sequence": 3,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_date",
+    "sequence": 4,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_due",
+    "sequence": 5,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_budget",
+    "sequence": 6,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_phase",
+    "sequence": 7,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_scope",
+    "sequence": 8,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_notes",
+    "sequence": 9,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_quote_id",
+    "sequence": 1,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_item",
+    "sequence": 2,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_category",
+    "sequence": 3,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_quantity",
+    "sequence": 4,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_unit",
+    "sequence": 5,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_unit_price",
+    "sequence": 6,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_amount",
+    "sequence": 7,
+    "required": true,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_assignee",
+    "sequence": 8,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_deadline",
+    "sequence": 9,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_lead",
+    "sequence": 19,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_organization",
+    "sequence": 20,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_services",
+    "sequence": 21,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_region",
+    "sequence": 22,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_domain",
+    "sequence": 23,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_priority",
+    "sequence": 24,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_progress",
+    "sequence": 25,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_confidence",
+    "sequence": 26,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_remote",
+    "sequence": 27,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_confirmed",
+    "sequence": 28,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_window",
+    "sequence": 29,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_brief",
+    "sequence": 30,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_files",
+    "sequence": 31,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_color",
+    "sequence": 32,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_start",
+    "sequence": 33,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_status",
+    "sequence": 34,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_parent",
+    "sequence": 35,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_image",
+    "sequence": 36,
+    "required": false,
+    "visible": true,
+    "editable": true
+  },
+  {
+    "modelCode": "atq_line",
+    "fieldCode": "atq_line_progress",
+    "sequence": 37,
+    "required": false,
+    "visible": true,
+    "editable": true
+  }
+]

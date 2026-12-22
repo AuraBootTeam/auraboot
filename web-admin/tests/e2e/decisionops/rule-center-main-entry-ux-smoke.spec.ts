@@ -227,6 +227,8 @@ test('RC-UX-01: rule center main entries stay usable in desktop and compact Chin
 }, testInfo) => {
   await loginViaUI(page, DEFAULT_TEST_ACCOUNT.email, DEFAULT_TEST_ACCOUNT.password);
   await expect(page).not.toHaveURL(/\/login(?:$|\?)/);
+  // Finish the home redirect and hydrate before starting the next document navigation.
+  await waitForHeaderHydrated(page);
   await prepareRuleList(page);
   await assertSidebarContainsRuleCenterEntries(page);
 
@@ -251,6 +253,8 @@ test('RC-UX-01: compact shell sidebar exposes rule center entries without horizo
 }, testInfo) => {
   await loginViaUI(page, DEFAULT_TEST_ACCOUNT.email, DEFAULT_TEST_ACCOUNT.password);
   await expect(page).not.toHaveURL(/\/login(?:$|\?)/);
+  // Finish the home redirect and hydrate before starting the next document navigation.
+  await waitForHeaderHydrated(page);
   await prepareRuleList(page);
   await clearSidebarCollapsedPreference(page);
   await page.setViewportSize({ width: 632, height: 900 });
