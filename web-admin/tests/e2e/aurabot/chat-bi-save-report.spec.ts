@@ -235,6 +235,7 @@ metrics:
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('analysis-report-review')).not.toBeVisible();
       expect(saves).toBe(0);
+      await expect(card).toBeVisible();
       for (const mode of ['block', 'cellGrid']) {
         await card.getByTestId('chatbi-save-report').click();
         const review = page.getByTestId('analysis-report-review');

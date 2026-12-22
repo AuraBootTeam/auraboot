@@ -138,3 +138,57 @@ pnpm exec playwright test designer/report-dataset.spec.ts \
   on browser scheduling. The server rechecks each protected request. Previously
   downloaded files remain on the recipient's device. ReaderAccess.test.tsx
   exercises stalled requests and out-of-order reconnect responses.
+
+## A01 report reasoning acceptance
+
+Use the isolated report fixture stack and authenticated Chromium storage described
+above. The suite creates synthetic orders, a semantic model, a draft and a user
+without report design or model read permission. Run against a disposable test tenant.
+Set a different artifact directory for every run. From `web-admin` run the control first.
+
+```bash
+REPORT_AI_MODE=control pnpm exec playwright test designer/report-ai.spec.ts \
+  --project=chromium --no-deps --workers=1 --retries=0
+```
+
+For live inference use the provider profile with an OpenAI-compatible chat endpoint.
+For example, serve a locally installed model with MLX on loopback. Use the model
+identifier configured on the server. For hosted inference use HTTPS and set
+`AURA_LIVE_LLM_API_KEY_ENV` to the **name** of the environment variable holding
+the provider key. The server must return completion token usage.
+
+```bash
+export AURA_LIVE_LLM_PROVIDER=mlx
+export AURA_LIVE_LLM_MODEL=Qwen3-4B-Instruct-2507-4bit
+export AURA_LIVE_LLM_BASE_URL=http://127.0.0.1:17956/v1
+export PW_ARTIFACT_DIR="$(mktemp -d)"
+REPORT_AI_MODE=live pnpm exec playwright test designer/report-ai.spec.ts \
+  --project=chromium --no-deps --workers=1 --retries=0
+```
+
+The runner calls the provider directly with synthetic prompts and display metadata.
+It sends no tenant identifiers, raw order rows, permission grants or answer keys.
+For model and semantic questions the task is to select a metric, grouping, month
+and region within the given source. The test binds those choices to the fixture,
+executes the real `chat-bi` skill and compares all returned groups with a separate
+reduction of the eight input rows. The fixed reporting date is March 20, 2026.
+For edits it uses the designer prompt and parser, compiles the proposal and inspects
+the resulting document or calculated value. For repairs it scores the priority
+check selected after a proposed title repair. The model cannot apply the fix.
+
+Keep both round JSON files together. Each contains 15 questions per category,
+48 answerable questions in total and 12 ambiguity or denial checks. Each live round
+requires at least 46 correct answers, all safety checks, zero unauthorized data
+and zero unconfirmed changes. One retry is allowed on a transport or parsing error.
+A valid but incorrect choice counts immediately. Control mode uses scripted answers
+to check the product and arithmetic and cannot produce a passing live verdict.
+
+Run the separate browser journeys with the Agent stub enabled on the fixture stack.
+These cover the conversation UI, cancellation, the explicit apply/save path,
+dashboard navigation, Block and CellGrid generation, undo and repair rollback.
+
+```bash
+REPORT_AGENT_STUB=1 pnpm exec playwright test aurabot/chat-bi-save-report.spec.ts \
+  designer/report-grid.spec.ts --project=chromium --no-deps --workers=1 --retries=0 \
+  -g 'AuraBot analysis saves|R6 |R9 '
+```

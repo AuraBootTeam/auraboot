@@ -18,6 +18,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -247,6 +248,9 @@ public class ChatBiSkill implements AuraBotSkill {
         SkillResult result;
         try {
             result = executeQuery(params);
+        } catch (AccessDeniedException denied) {
+            journey.failed(analysisId);
+            throw new SkillSpiException(SkillErrorCode.PERMISSION_DENIED, "Analytics access denied", "/");
         } catch (RuntimeException error) {
             journey.failed(analysisId);
             throw error;
