@@ -2,130 +2,44 @@ package com.auraboot.framework.iot.tsport.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.auraboot.framework.iot.tsport.TDengineFixture;
 import com.auraboot.framework.plugin.extension.iot.AggregatedPoint;
 import com.auraboot.framework.plugin.extension.iot.QueryParams;
 import com.auraboot.framework.plugin.extension.iot.TimeSeriesPoint;
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
-/**
- * Real-TDengine integration test for {@link TDengineTimeSeriesPort}.
- *
- * <p><b>Opt-in only.</b> Default behaviour is {@code assumeTrue(false)} which
- * shows the IT as skipped, keeping the platform unit-test build fast. To run:
- * <pre>
- *   IOT_TDENGINE_IT_TESTCONTAINERS=true ./gradlew :test \
- *       --tests com.auraboot.framework.iot.tsport.impl.TDengineTimeSeriesPortIT
- * </pre>
- *
- * <p>This mirrors the {@code Background*Accessor} contract-test pattern that
- * landed with M1.A (PR-2): the SPI contract has a shared in-memory contract
- * test that runs in the unit build for fast feedback, and a Testcontainers
- * variant that proves the production impl honours the same contract end-to-end
- * against a real TSDB.
- *
- * <p><b>Coverage matrix (extends contract base with vendor-specific scale + cross-tenant probes):</b>
- * <ul>
- *   <li>writeBatch — 1000 devices × 100 points = 100K samples in one call</li>
- *   <li>queryLatest — single-device O(1) LAST_ROW path</li>
- *   <li>queryRange — 1 hour window raw + downsampled</li>
- *   <li>queryAggregate — AVG, 5-minute groupBy</li>
- *   <li>Cross-tenant — tenant A writes, tenant B reads, MUST be empty</li>
- * </ul>
- *
- * <p>Uses {@code tdengine/tdengine:3.3.4.3} via REST protocol on port 6041
- * (taos-jdbcdriver REST mode). Native protocol (6030/UDP) needs libtaos.so on
- * the host — REST is the more portable Testcontainers choice.
- */
-@Testcontainers
+/** Real TDengine integration tests. See {@link TDengineFixture} for startup options. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class TDengineTimeSeriesPortIT {
 
     private static final long TENANT_A = 9001L;
     private static final long TENANT_B = 9002L;
 
-    private GenericContainer<?> tdengine;
-    private HikariDataSource ds;
+    private final TDengineFixture fixture = new TDengineFixture();
     private TDengineTimeSeriesPort port;
 
     @BeforeAll
-    void startContainer() {
-        // Default: skip — IT is opt-in so it stays out of the fast unit build.
-        boolean opted = "true".equalsIgnoreCase(
-                System.getenv("IOT_TDENGINE_IT_TESTCONTAINERS"));
-        Assumptions.assumeTrue(
-                opted,
-                "TDengine IT is opt-in; set IOT_TDENGINE_IT_TESTCONTAINERS=true to run");
-
-        tdengine =
-                new GenericContainer<>("tdengine/tdengine:3.3.4.3")
-                        .withExposedPorts(6041)
-                        .waitingFor(Wait.forListeningPort());
-        tdengine.start();
-
-        String host = tdengine.getHost();
-        int port6041 = tdengine.getMappedPort(6041);
-        String jdbcUrl =
-                String.format(
-                        "jdbc:TAOS-RS://%s:%d/?user=root&password=taosdata&batchfetch=true",
-                        host, port6041);
-
-        HikariConfig cfg = new HikariConfig();
-        cfg.setJdbcUrl(jdbcUrl);
-        cfg.setUsername("root");
-        cfg.setPassword("taosdata");
-        cfg.setMaximumPoolSize(4);
-        cfg.setAutoCommit(true);
-        ds = new HikariDataSource(cfg);
-
-        // Bootstrap dedicated test database with millisecond precision.
-        try (var conn = ds.getConnection();
-                var stmt = conn.createStatement()) {
-            stmt.execute("CREATE DATABASE IF NOT EXISTS iot_it PRECISION 'ms'");
-            stmt.execute("USE iot_it");
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to bootstrap iot_it database", e);
-        }
-
-        port = new TDengineTimeSeriesPort(ds);
-        port.ensureSuperTable();
-    }
-
-    @BeforeEach
-    void wipeBetweenTests() {
-        if (ds == null) return; // assumeTrue skipped us
-        try (var conn = ds.getConnection();
-                var stmt = conn.createStatement()) {
-            stmt.execute("USE iot_it");
-            stmt.execute("DROP STABLE IF EXISTS iot_points");
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to reset iot_points", e);
-        }
-        port.ensureSuperTable();
+    void startDatabase() throws SQLException {
+        port = fixture.start("IOT_TDENGINE_IT_TESTCONTAINERS");
     }
 
     @AfterAll
-    void stopContainer() {
-        if (ds != null) ds.close();
-        if (tdengine != null) tdengine.stop();
+    void stopDatabase() throws SQLException {
+        fixture.close();
     }
 
     @Test
     void writeBatchScaleAndQueryRoundTrip() {
-        Instant base = Instant.parse("2026-05-28T10:00:00Z");
+        Instant base = Instant.now().minus(Duration.ofHours(2)).truncatedTo(ChronoUnit.HOURS);
 
         // 100 devices × 10 datapoints × 10 samples = 10,000 points. (The
         // 1000×100 target in the spec is rate-tested in M1.B harness; here
@@ -189,7 +103,7 @@ class TDengineTimeSeriesPortIT {
 
     @Test
     void crossTenantWriteAReadBStrictIsolation() {
-        Instant t0 = Instant.parse("2026-05-28T10:00:00Z");
+        Instant t0 = Instant.now().minus(Duration.ofHours(2)).truncatedTo(ChronoUnit.HOURS);
         port.writeBatch(
                 TENANT_A,
                 List.of(new TimeSeriesPoint("d1", "temp", t0, 42.0, "GOOD")));

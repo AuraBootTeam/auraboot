@@ -230,3 +230,28 @@ scripts/dev/cleanup-artifacts.sh --slug=<slug> --days=7 --apply
 - A productized `aura dev ...` CLI wrapper (P1 #6 in the design doc) — `scripts/dev/env.sh` is the current shell entrypoint.
 - Enterprise-side isolated stack (P1 #8) — only OSS covered today.
 - Probe-based port allocation (P2 #11) — current code uses hash + walk-forward; long-term plan is a probing scheme.
+
+## TDengine integration tests
+
+Run from the OSS `platform` directory with Java 21. The backend CI runner enables
+both suites and clears any inherited local port. To use the same disposable
+Testcontainers instances locally, start Docker and run
+
+```bash
+IOT_TDENGINE_IT_TESTCONTAINERS=true IOT_TSPORT_IT_REAL=true \
+  ./gradlew :test --tests 'com.auraboot.framework.iot.*'
+```
+
+Alternatively, start TDengine 3.3.4.3 with taosAdapter on an isolated test host
+and forward its REST port 6041 to a loopback port, for example 16041. Use only
+a disposable server with the image's default credentials. Run
+
+```bash
+IOT_TDENGINE_IT_PORT=16041 ./gradlew :test --tests 'com.auraboot.framework.iot.*'
+```
+
+The local port takes precedence over the container switches. Each suite creates
+a unique database and drops it after the run. Check that all six controller
+cases and both port cases ran with zero skips. Without either setup the eight
+live cases skip. Keep JDBC in REST mode because the driver's batch fetch option
+requires a newer server for WebSocket transport.
