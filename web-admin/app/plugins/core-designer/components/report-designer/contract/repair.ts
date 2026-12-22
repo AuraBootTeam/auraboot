@@ -5,7 +5,7 @@ export function parentRepair(doc: ReportDocument, id: string | undefined, code: 
     return;
   const layout = doc.layout;
   const cell = layout.cells.find((c) => c.id === id);
-  const side = code === 'LEFT_PARENT' ? 'left' : 'top';
+  const side: 'left' | 'top' = code === 'LEFT_PARENT' ? 'left' : 'top';
   const old = cell?.scope[side];
   if (!cell || old?.mode !== 'explicit') return;
   const x = (col: string) => layout.columns.findIndex((c) => c.id === col);
@@ -28,5 +28,5 @@ export function parentRepair(doc: ReportDocument, id: string | undefined, code: 
   const updated = structuredClone(doc);
   if (updated.layout.kind !== 'cellGrid') return;
   updated.layout.cells.find((c) => c.id === id)!.scope[side] = { mode: 'explicit', cell: parent };
-  return { id, side, from: old.cell, to: parent, updated };
+  return { id, side, from: old.cell, to: parent, updated } as const;
 }

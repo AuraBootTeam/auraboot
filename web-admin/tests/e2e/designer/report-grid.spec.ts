@@ -4597,7 +4597,8 @@ test('WS17 diagnose an unfinished formula and a broken event, locate and undo a 
   await expect(source).toBeFocused();
   expect(await q.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await broken.getByRole('button', { name: /一键修复|Quick fix/ }).click();
+  await broken.getByRole('button', { name: /预览修复|Preview fix/ }).click();
+  await q.getByTestId('repair-confirm').click({ timeout: 15000 });
   await expect(source).toHaveValue(original);
   await expect(q.getByTestId('quality-status')).toContainText(/检查通过|Checks passed/);
   await action(page, /^撤销$|^Undo$/).click();
@@ -4644,7 +4645,8 @@ test('WS18 block release gate rejects a blank heading until repaired, saved and 
   expect((await (await request.get(url)).json()).data).toEqual([]);
   await pub.screenshot({ path: test.info().outputPath('WS18-blocked.png') });
   await q.locator('summary').click();
-  await bad.getByRole('button', { name: /一键修复|Quick fix/ }).click();
+  await bad.getByRole('button', { name: /预览修复|Preview fix/ }).click();
+  await q.getByTestId('repair-confirm').click({ timeout: 15000 });
   await expect(q.getByTestId('quality-status')).toContainText(/检查通过|Checks passed/);
   await save();
   await pub.locator(':scope > summary').click();
@@ -4871,6 +4873,7 @@ test('WS23 preview and undo a guarded division repair', async ({ page, request }
   await expect(fix).toContainText(/IF/i);
   await q.screenshot({ path: test.info().outputPath('WS23.png') });
   await fix.click();
+  await q.getByTestId('repair-confirm').click({ timeout: 15000 });
   await expect(fix).toHaveCount(0);
   await action(page, /^撤销$|^Undo$/).click();
   await expect(fix).toBeVisible();
@@ -5264,3 +5267,109 @@ if (process.env.REPORT_AGENT_STUB === '1') {
     await expect(page.getByTestId('canvas-table')).toHaveCount(1);
   });
 }
+
+test('R9 Block batches layout and chart fixes, compares, dismisses, invalidates and rolls back atomically', async ({
+  page,
+  request,
+}, info) => {
+  const code = await seedModel(request);
+  await modelGrid(page, code, false, true);
+  const editor = page.getByTestId('block-editor');
+  await editor.getByTestId('add-groupedTable').click();
+  const title = editor.getByLabel(/区块标题|Block title/);
+  await title.fill('   ');
+  const chart = page.getByTestId('chart-designer');
+  await chart.locator('summary').first().click();
+  await chart.getByRole('button', { name: /新增图表|Add chart/ }).click();
+  await chart.getByLabel(/钻取维度 1|Dimension 1/).selectOption('e2et_order_remark');
+  await chart.getByLabel(/数值字段|Value field/).selectOption('e2et_order_amount');
+  await chart.getByLabel(/图表标题|Chart title/).fill('  ');
+  const q = page.getByTestId('report-quality');
+  await q.locator('summary').click();
+  const batch = q.getByRole('button', { name: /批量预览|Review safe fixes/ });
+  const review = q.getByTestId('repair-review');
+  await expect(batch).toContainText('2');
+  await batch.click();
+  await expect(review.getByTestId('repair-confirm')).toBeEnabled();
+  await expect(title).toHaveValue('   ');
+  await review.getByRole('button', { name: /放弃建议|Discard proposal/ }).click();
+  await expect(review).toHaveCount(0);
+  await batch.click();
+  await expect(review.getByTestId('repair-plans')).toBeVisible();
+  await title.fill('有效标题');
+  await expect(review).toHaveCount(0);
+  await title.fill('   ');
+  await batch.click();
+  await expect(review.getByTestId('repair-confirm')).toBeEnabled();
+  if (process.env.REPORT_AGENT_STUB === '1') {
+    const pending = page.waitForResponse((r) => r.url().endsWith('/api/meta/ai/generate'));
+    await review.getByTestId('repair-agent').click();
+    const response = await pending;
+    expect(response.ok()).toBeTruthy();
+    const data = response.request().postDataJSON();
+    expect(Object.keys(JSON.parse(data.sourceContent.context)).sort()).toEqual(
+      ['compiled', 'dependents', 'issues', 'mode', 'remaining', 'semanticChange'].sort(),
+    );
+    expect(response.request().postData()).not.toContain(code);
+    expect(response.request().postData()).not.toContain('e2et_order');
+    await expect(review).toContainText(/未获得有效建议|No valid suggestion/);
+  }
+  await review.screenshot({ path: info.outputPath('batch.png') });
+  const sidebar = page.getByTestId('header-sidebar-toggle');
+  if ((await sidebar.getAttribute('aria-expanded')) === 'true') await sidebar.click();
+  await expect(sidebar).toHaveAttribute('aria-expanded', 'false');
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await review.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
+  await expect(page.getByTestId('sidebar')).not.toBeInViewport();
+  await review.screenshot({ path: info.outputPath('mobile.png') });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await review.getByTestId('repair-confirm').click();
+  await expect(q.getByTestId('quality-status')).toContainText(/检查通过|Checks passed/);
+  await q.getByTestId('repair-rollback').click();
+  await expect(batch).toContainText('2');
+  await action(page, /^重做$|^Redo$/).click();
+  await expect(q.getByTestId('quality-status')).toContainText(/检查通过|Checks passed/);
+  const pid = await saveAuditReport(page);
+  const stored = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+  expect(stored.charts[0].title.trim()).toBeTruthy();
+  expect(
+    stored.layout.blocks.find((b: { kind: string }) => b.kind === 'groupedTable').title,
+  ).toBeUndefined();
+});
+
+test('R9 CellGrid verifies dependency impact and rollback without changing the saved revision', async ({
+  page,
+  request,
+}, info) => {
+  await modelGrid(page, await seedModel(request));
+  await enter(page, 'A1', '42');
+  await enter(page, 'B1', '0');
+  await enter(page, 'C1', '=A1/B1');
+  await enter(page, 'D1', '=C1+1');
+  const api = '/api/report-definitions/' + (await saveAuditReport(page));
+  const { dsl, version } = (await (await request.get(api)).json()).data;
+  dsl.policy.divisionByZero = 'error';
+  const response = await request.put(api, { data: { revision: version, title: dsl.title, dsl } });
+  expect((await response.json()).data.version).toBe(2);
+  await page.reload();
+  const q = page.getByTestId('report-quality');
+  await q.locator('summary').click({ timeout: 30000 });
+  const button = q.getByRole('button', { name: /分母为零时返回 0|Return zero for zero divisor/ });
+  await button.click();
+  const review = q.getByTestId('repair-review');
+  await expect(review.getByTestId('repair-changes')).toContainText(/IF/i);
+  const downstream = review.getByTestId('repair-impact').getByRole('button', { name: /D1/ });
+  await downstream.click();
+  await expect(slot(page, 'D1')).toBeFocused();
+  await review.screenshot({ path: info.outputPath('formula.png') });
+  await review.getByTestId('repair-confirm').click();
+  await expect(slot(page, 'D1')).toHaveText('1');
+  await q.getByTestId('repair-rollback').click();
+  await expect(button).toBeVisible();
+  expect((await (await request.get(api)).json()).data.dsl).toEqual(dsl);
+  await button.click();
+  await review.getByTestId('repair-confirm').click();
+  await enter(page, 'B1', '2');
+  await expect(slot(page, 'D1')).toHaveText('22');
+  await expect(q.getByTestId('repair-rollback')).toHaveCount(0);
+});

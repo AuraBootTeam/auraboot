@@ -29,10 +29,13 @@ export function instructions(doc: ReportDocument, input: string): Wire['AiGenera
   };
 }
 export async function translate(doc: ReportDocument, input: string, signal: AbortSignal) {
+  return generate(instructions(doc, input), signal);
+}
+export async function generate(payload: Wire['AiGenerationRequest'], signal: AbortSignal) {
   const r = await request<Wire['AiGenerationResult']>('/api/meta/ai/generate', {
     method: 'POST',
     signal,
-    body: JSON.stringify(instructions(doc, input)),
+    body: JSON.stringify(payload),
   });
   if (!r.success || !r.content?.trim()) throw Error('AGENT');
   return r.content.trim();
