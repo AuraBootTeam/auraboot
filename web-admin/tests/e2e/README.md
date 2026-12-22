@@ -384,3 +384,32 @@ pnpm exec playwright test designer/report-dataset.spec.ts --project=chromium \
   --workers=1 --retries=0 \
   -g 'P1 B04 |R10 |FE01 submit|FE0[23458] |FE10 recheck|A04 two|A05 open'
 ```
+
+### B05 — Collaborative screen editing and playback recovery
+
+Run against an authenticated local stack with the order fixture and dashboard
+publishing enabled. Run the tests serially with retries disabled. The mobile
+cases each disconnect the browser for at least 60 real seconds.
+
+```sh
+pnpm exec playwright test designer/report-dataset.spec.ts --project=chromium \
+  --workers=1 --retries=0 -g 'B05 |R8 compose|R8 plus|R8 editors|A04 two|A05 open'
+```
+
+- Two accounts remove, add and move layers. Verify the stored component set,
+  independently select local X and remote Y, and check the new committed revision.
+  The server revision check must still reject a concurrent stale update.
+- A filtered published report must expand to actual size on a narrow screen,
+  switch to fit width and return without changing the selection.
+- With and without live updates, disconnect a paused viewer, reorder and rename
+  slides on the server, then reconnect. The previous canvas must disappear
+  while offline. Verify the new title, new page number, pause state, filter,
+  widget content and renewed subscription where enabled. The SSE case also
+  exercises page lifecycle events. A05 separately checks revocation.
+- Offline recovery uses tab storage scoped by tenant, identity, dashboard and record. Only playback controls and filter inputs are eligible for restoration for five minutes. They are cleared when playback resumes. Recovery does
+  not restore unsaved design changes after a full reload.
+- Physical-device acceptance remains separate. On a phone, tap to enlarge
+  an embedded report, rotate both ways, switch apps, change the dashboard
+  from another session and return. Check the latest authorized revision,
+  filters and paused slide, then repeat after revoking access. Record the
+  device, OS, browser and elapsed background time.

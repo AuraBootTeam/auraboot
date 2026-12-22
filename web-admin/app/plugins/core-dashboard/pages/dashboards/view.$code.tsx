@@ -16,7 +16,8 @@ import {
 import { ExportPdfButton } from '~/framework/smart/components/data-tools/ExportPdfButton';
 import { useToastContext } from '~/contexts/ToastContext';
 import { useI18n } from '~/contexts/I18nContext';
-import { usePermissions } from '~/contexts/AuthContext';
+import { useAuth, usePermissions } from '~/contexts/AuthContext';
+import { restorePlayback, type Playback } from '~/plugins/core-dashboard/screen/playback';
 import { ScreenLaunch } from '~/plugins/core-dashboard/screen/ScreenLaunch';
 import { DashboardViewer } from '~/plugins/core-dashboard/components/DashboardViewer';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
@@ -26,18 +27,37 @@ import type { Dashboard } from '~/plugins/core-dashboard/types';
 import { ReaderAccess } from '~/plugins/core-designer/components/report-designer/contract/ReaderAccess';
 export default function DashboardViewByCode() {
   const { code } = useParams<{ code: string }>();
+  const { user, impersonation } = useAuth();
+  const [query] = useSearchParams();
+  const recordPid = query.get('recordPid');
+  const scope = JSON.stringify([
+    user?.tenantId,
+    user?.pid ?? user?.id,
+    !!impersonation,
+    code,
+    recordPid,
+  ]);
+  const playback = useMemo<Playback>(() => ({ scope }), [scope]);
   return (
     <ReaderAccess
-      key={code}
-      probe={async (signal) =>
-        !!code && (await dashboardService.findByCode(code, signal))?.code === code
-      }
+      key={scope}
+      probe={async (signal) => {
+        if (!code) return false;
+        const update = playback.update;
+        const latest = await dashboardService.findByCode(code, signal);
+        if (signal.aborted || latest?.code !== code) return false;
+        update?.({
+          ...latest,
+          widgets: resolveDashboardRuntimeValue(latest.widgets, { recordPid }),
+        });
+        return true;
+      }}
     >
-      <DashboardContent />
+      <DashboardContent playback={playback} />
     </ReaderAccess>
   );
 }
-function DashboardContent() {
+function DashboardContent({ playback }: { playback: Playback }) {
   const { showSuccessToast } = useToastContext();
   const { locale, t } = useI18n();
   const { hasPermission } = usePermissions();
@@ -68,6 +88,8 @@ function DashboardContent() {
     setError(null);
     try {
       const data = await dashboardService.findByCode(code);
+      if (data.pid && !playback.pid)
+        Object.assign(playback, restorePlayback(playback.scope, data.pid));
       setDashboard(data);
     } catch (err) {
       setDashboard(null);
@@ -75,7 +97,7 @@ function DashboardContent() {
     } finally {
       setLoading(false);
     }
-  }, [code, l]);
+  }, [code, l, playback]);
 
   useEffect(() => {
     loadDashboard();
@@ -130,6 +152,7 @@ function DashboardContent() {
           )}
           {dashboard && (
             <ScreenLaunch
+              playback={playback}
               board={{ ...dashboard, widgets: runtimeWidgets }}
               saved={(next) => setDashboard({ ...dashboard, layoutConfig: next.layoutConfig })}
             />
