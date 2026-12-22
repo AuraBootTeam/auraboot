@@ -67,14 +67,16 @@ class OutboxCommitPrimaryPostgresIT {
 
     @BeforeEach void prepareOwnedIsolatedQueue() throws Exception {
         String runtime = System.getenv("AURA_RUNTIME_NAME");
-        assertTrue("procurement-scope-gaps".equals(runtime) || "mes-operator-stack".equals(runtime),
+        boolean workforce = "mes-p1-workforce".equals(runtime);
+        boolean mes = workforce || "mes-operator-stack".equals(runtime);
+        assertTrue("procurement-scope-gaps".equals(runtime) || mes,
                 "Test requires an explicitly supported local runtime");
-        boolean mes = "mes-operator-stack".equals(runtime);
         String url = System.getenv("TEST_DATABASE_URL");
         assertNotNull(url); assertTrue(url.startsWith("jdbc:postgresql://"));
         URI target = URI.create(url.substring(5));
         assertEquals("127.0.0.1", target.getHost()); assertTrue(target.getPort() > 0);
-        assertEquals(mes ? "/auraquote_3" : "/enterprise_1", target.getPath());
+        String expectedDatabase = mes ? "/auraquote_3" : "/enterprise_1";
+        assertEquals(workforce ? "/auraboot_235" : expectedDatabase, target.getPath());
         assertTrue(target.getQuery() == null || "charSet=UTF8".equals(target.getQuery()), "Only the owned runtime charset option is allowed");
         assertTrue(target.getUserInfo() == null, "Credentials must be supplied separately");
         String prefix = System.getenv("OUTBOX_COMMIT_PRIMARY_SCHEMA_PREFIX");

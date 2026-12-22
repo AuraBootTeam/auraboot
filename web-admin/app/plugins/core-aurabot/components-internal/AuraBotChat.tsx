@@ -7,6 +7,7 @@
  * @since 1.0.0
  */
 
+import { usePermission } from '~/contexts/AuthContext';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import React, { useState, useCallback, useRef, useEffect, type KeyboardEvent } from 'react';
@@ -765,6 +766,8 @@ export function AuraBotChat() {
 
   // P1 — vision: pending image attachments staged for the next send. Cleared
   // on send (success path) or via the per-chip remove button.
+  const [questionMode, setQuestionMode] = useState(false);
+  const canDesign = usePermission('report.definition.manage');
   const [attachments, setAttachments] = useState<ChatImageAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
@@ -875,6 +878,18 @@ export function AuraBotChat() {
   }, [dispatchSend, inputValue]);
 
   const hasMessages = messages.length > 0;
+  if (questionMode && canDesign) {
+    return (
+      <section data-testid="aurabot-report-chat" className="h-full space-y-3 overflow-auto p-3">
+        <button type="button" className="rounded border px-3 py-1 text-sm" onClick={() => setQuestionMode(false)}>
+          {t('aurabot.chat.back_to_chat', undefined, '返回对话')}
+        </button>
+        <React.Suspense fallback={<progress />}>
+          <SharedExplore assistant />
+        </React.Suspense>
+      </section>
+    );
+  }
   const lastRequest = messages.map((message) => message.sender).lastIndexOf('user');
   const hasPendingDecision =
     lastRequest >= 0 &&
@@ -884,6 +899,13 @@ export function AuraBotChat() {
 
   return (
     <div className="flex h-full flex-col">
+      {canDesign && (
+        <button type="button" data-testid="aurabot-shared" disabled={isLoading}
+          className="mx-4 mt-2 self-start rounded border px-3 py-1 text-sm"
+          onClick={() => setQuestionMode(true)}>
+          {t('aurabot.chat.shared_dataset', undefined, '共享数据集问数')}
+        </button>
+      )}
       {executionState && executionState !== 'idle' && (
         <div
           role={executionState === 'unavailable' ? 'alert' : 'status'}
@@ -1109,3 +1131,5 @@ export function AuraBotChat() {
 }
 
 export default AuraBotChat;
+
+const SharedExplore = React.lazy(() => import('~/plugins/core-dashboard/pages/home/Explore'));

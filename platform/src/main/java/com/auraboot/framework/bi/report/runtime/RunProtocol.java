@@ -47,7 +47,8 @@ public final class RunProtocol {
 
     public record Lease(Ticket job, UUID run, String format, int fence, boolean subscription) {}
 
-    public record Seal(PaperLayout.Plan plan, List<String> formats, String analysisHash, ReaderProjection exploration) {}
+    public record Seal(PaperLayout.Plan plan, List<String> formats, String analysisHash, ReaderProjection exploration,
+                       com.auraboot.framework.bi.report.dataset.InstanceLineage.InstanceSnapshot instances) {}
 
     @Schema(name = "RunProtocolView")
     public record View(

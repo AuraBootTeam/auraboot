@@ -99,13 +99,19 @@ public class DatasetEngine {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
     public Calculation calculate(Trial trial) {
+        return calculate(trial, null);
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public Calculation calculate(Trial trial, InstanceLineage lineage) {
         check(
                 trial.code() != null && trial.code().matches("[A-Za-z][A-Za-z0-9_]{0,63}"),
                 "REPORT_CODE");
         var tenant = MetaContext.getCurrentTenantId();
         var doc = trial.dsl();
         check(doc != null && "cellGrid".equals(doc.at("/layout/kind").asText()), "GRID_REQUIRED");
-        var run = FormulaRun.open(trial.code(), trial.previous(), trial.trace());
+        var run = FormulaRun.open(trial.code(), lineage == null ? trial.previous() : null, trial.trace());
+        run.lineage = lineage;
         try {
             var binding =
                     ReportCompilation.bindDocument(

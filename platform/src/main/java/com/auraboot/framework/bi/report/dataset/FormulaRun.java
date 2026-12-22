@@ -97,6 +97,7 @@ public final class FormulaRun {
     }
 
     private static final Store STORE = new Store();
+    InstanceLineage lineage;
     private final Store store;
     private final Owner owner;
     private final Map<String, Entry> prior;

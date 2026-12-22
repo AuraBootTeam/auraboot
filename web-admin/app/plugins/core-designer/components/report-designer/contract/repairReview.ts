@@ -289,7 +289,7 @@ export function verificationInstructions(
 明确要求自动推荐时才参考 context 的问题类别。只允许下列输出：
 binding 字段映射、类型、汇总口径
 formula 表达式、引用、空值、零分母
-event 参数级联、动作和联动
+event 检查级联触发、参数联动、动作和事件是否生效（这属于复核，必须返回 event）
 layout 标题、排版与打印分页
 trial 对账、核对明细和汇总、比对原始数据
 UNSUPPORTED 不复核、意图不明、保存、直接操作、无权限的数据。例如“帮我提交”必须输出 UNSUPPORTED。

@@ -1413,7 +1413,7 @@ test('R07 self scope cannot use another owner’s prior year even for matching s
   }
 });
 
-async function exportFixture(request: APIRequestContext, size: number, limit = size) {
+async function sequenceFixture(request: APIRequestContext, size: number, limit = size) {
   const code = id();
   const record = await post(request, '/api/dynamic/e2et_order/create', {
     e2et_order_title: code,
@@ -1446,6 +1446,11 @@ async function exportFixture(request: APIRequestContext, size: number, limit = s
       { fieldCode: 'amount', columnExpr: 'amount', dataType: 'number', operators: ['eq'] },
     ],
   });
+  return { code, record };
+}
+
+async function exportFixture(request: APIRequestContext, size: number, limit = size) {
+  const { code, record } = await sequenceFixture(request, size, limit);
   const d = block({ kind: 'namedQuery', queryCode: code, args: [] }, 'seq', 'amount');
   d.datasets[0].fields[0].type = 'integer';
   d.execution = load('reconciliation.cellgrid').execution;
@@ -4251,7 +4256,53 @@ for (const split of [false, true])
           ]);
         }
       }
-      await sealBlock(page);
+      const sealed = await sealBlock(page);
+      const graph = await sealedLineage(request, sealed.runId);
+      const instances = graph.instances!.instances!;
+      writeFileSync(test.info().outputPath('nested-reads.json'), JSON.stringify(graph.instances));
+      expect(instances.filter((v) => v.truncated)).toEqual([]);
+      expect(graph.instances!.truncated).toBe(false);
+      const months = instances.filter((v) => v.target === 'month');
+      expect(months.map((v) => instances[v.parents![0]].column)).toEqual([1, 2, 2]);
+      expect(months.every((v) => instances[v.parents![0]].target === 'quarter')).toBe(true);
+      const owners = instances.filter((v) => v.target === 'orderDetail').slice(0, 2);
+      expect(
+        owners.map(
+          (v) => v.parents!.map((i) => instances[i]).find((x) => x.target === 'agentKey')!.row,
+        ),
+      ).toEqual([1, 2]);
+      const paper = page.getByTestId('sealed-preview');
+      const trace = paper.getByTestId('result-lineage');
+      await trace.locator('summary').first().click();
+      await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+      await paper.getByTestId('nested-grid').first().getByText('250', { exact: true }).click();
+      const trail = trace.getByTestId('instance-trail');
+      await expect(trail.getByTestId('instance-possible')).toContainText('B2');
+      await expect(trail.getByTestId('instance-reads')).toContainText('B2');
+      await trail.screenshot({ path: test.info().outputPath('nested-trail.png') });
+      const hosts = instances.filter((v) => v.target === 'orderDetail');
+      expect(hosts.length).toBeGreaterThanOrEqual(2);
+      for (const host of hosts.slice(0, 2)) {
+        const child = instances.filter(
+          (v) => v.container === instances.indexOf(host) && v.target === 'computed',
+        );
+        expect(child.length).toBeGreaterThan(0);
+        for (const v of child) {
+          expect(v.childAddress).toBe('C2');
+          expect(v.possibleCells).toContain('B2');
+          expect(v.reads).toHaveLength(1);
+          expect(instances[v.reads![0]]).toMatchObject({
+            target: 'value',
+            row: v.row,
+            container: v.container,
+          });
+          expect(instances[v.parents![0]]).toMatchObject({
+            target: 'ref',
+            row: v.row,
+            container: v.container,
+          });
+        }
+      }
       await expect(
         page.getByTestId('sealed-preview').getByTestId('nested-grid').first(),
       ).toContainText(split ? '125' : '325');
@@ -6211,6 +6262,10 @@ test('PO02 inherited audience and operation limits revoke old files and hide his
       expect(response.headers()['cache-control']).toContain('no-store');
       const graph = (await response.json()).data;
       expect(graph).toMatchObject({ detailed: false, publication: 1, revision: 1 });
+      expect(graph.instances ?? null).toBeNull();
+      expect(JSON.stringify(graph)).not.toMatch(
+        /select\s|e2et_|\bNorth\b|\bSouth\b|positions|conditions/i,
+      );
       expect(graph.nodes.length).toBeGreaterThan(1);
       expect(JSON.stringify(graph)).not.toContain('e2et_order');
       expect((await client.post('/api/report-definitions/lineage', { data: doc })).status()).toBe(
@@ -12427,4 +12482,484 @@ test('A05 open CellGrid snapshot and dashboard lose access within ten seconds an
     await reader.context.close();
     await peer.context.close();
   }
+});
+
+if (process.env.REPORT_SHARED_LIVE === '1')
+  test('P1 B01 shared recipe through Agent, pivot, two layouts, two restricted readers and withdrawal', async ({
+    request,
+    page,
+    browser,
+  }, info) => {
+    test.setTimeout(240000);
+    const code = id(),
+      area = 'e2et_order_remark',
+      value = 'e2et_order_amount',
+      time = 'e2et_order_desc';
+    const create = async (region: string, amount: number) => {
+      const u = await actor(
+        page,
+        browser,
+        [
+          'model.e2et_order.create',
+          'model.e2et_order.read',
+          'e2et.order.read',
+          'e2et.order.manage',
+          'dashboard.read',
+        ],
+        'self',
+        false,
+      );
+      expect(u.permissions).not.toContain('report.definition.manage');
+      for (const [month, n] of [
+        ['2026-03', amount],
+        ['2026-02', amount + 50],
+      ]) {
+        await post(u.page.request, '/api/dynamic/e2et_order/create', {
+          e2et_order_title: code,
+          e2et_order_remark: region,
+          e2et_order_desc: month,
+          e2et_order_amount: n,
+          e2et_order_status: 'draft',
+          e2et_order_type: 'normal',
+          e2et_order_urgent: false,
+        });
+      }
+      return u;
+    };
+    const north = await create('North', 183),
+      south = await create('South', 272);
+    try {
+      const document = block({ kind: 'model', modelCode: 'e2et_order' }, area, value);
+      document.title = code;
+      const ds = document.datasets[0];
+      ds.fields[0].label = '区域';
+      ds.fields[1].label = '原值';
+      ds.fields.push(
+        { id: time, type: 'string', label: '月份', nullable: false },
+        { id: 'e2et_order_title', type: 'string', label: '批次', nullable: false },
+      );
+      ds.grain = [area, time];
+      ds.filters = [
+        {
+          field: 'e2et_order_title',
+          operator: 'eq',
+          value: { kind: 'literal', value: code },
+          missing: 'reject',
+        },
+      ];
+      const detail = structuredClone(ds);
+      detail.id = 'lines';
+      document.datasets.push(detail);
+      document.measures.push({
+        ...document.measures[0],
+        id: 'paid',
+        dataset: 'lines',
+        label: '实付',
+      });
+      const recipe = {
+        document,
+        joins: [
+          {
+            dataset: 'lines',
+            keys: [
+              { master: area, detail: area },
+              { master: time, detail: time },
+            ],
+            unique: true,
+            rejectOrphans: true,
+            fillZero: false,
+          },
+        ],
+        steps: [
+          { kind: 'clean', field: area, op: 'trim' },
+          {
+            kind: 'group',
+            keys: [area, time],
+            metrics: [{ id: 'sales', op: 'sum', field: 'paid', label: '金额' }],
+          },
+        ],
+      };
+      await post(request, catalogApi, { code, expected: 0, action: 'PUBLISH', recipe });
+      await page.goto('/home', { waitUntil: 'domcontentloaded' });
+      const panel = page.getByTestId('aurabot-panel');
+      if (!(await panel.isVisible()))
+        await page.getByTestId('ai-panel-toggle').click({ timeout: 30000 });
+      await panel.getByTestId('aurabot-shared').click({ timeout: 30000 });
+      const chat = panel.getByTestId('aurabot-report-chat');
+      await chat.getByRole('button', { name: /引用共享数据集|Use shared dataset/ }).click();
+      await chat.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
+      await chat.getByRole('button', { name: /开始问数|Ask about data/ }).click();
+      const ask = chat.getByTestId('shared-input');
+      await expect(ask).toBeVisible({ timeout: 20000 });
+      await ask.fill('按区域看看情况');
+      await ask.press('Enter');
+      await chat
+        .getByRole('button', { name: /手动指定口径|Specify manually/ })
+        .click({ timeout: 35000 });
+      await expect(chat.getByTestId('ask-confirm')).toBeDisabled();
+      await ask.fill('2026年3月各区域的订单数');
+      const turn = page.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+      await ask.press('Enter');
+      const suggestion = await (await turn).json();
+      expect(suggestion.data.payload.tokens).toBeGreaterThan(0);
+      await expect(chat.getByTestId('ask-axis')).toHaveValue(area);
+      await expect(chat.getByTestId('ask-op')).toHaveValue('count');
+      await expect(chat.getByTestId('ask-from')).toHaveValue('2026-03-01');
+      await chat.getByTestId('ask-op').selectOption('sum');
+      await chat.getByTestId('ask-field').selectOption('sales');
+      await expect(chat.getByTestId('ask-until')).toHaveValue('2026-04-01');
+      await chat.getByTestId('shared-review').screenshot({ path: info.outputPath('review.png') });
+      const executed = page.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+      await chat.getByTestId('ask-confirm').click();
+      const response = await executed,
+        params = response.request().postDataJSON().params;
+      expect(response.ok(), (await response.text()).slice(0, 280)).toBeTruthy();
+      const answer = (await response.json()).data.payload;
+      expect(answer.source).toEqual({ kind: 'shared', code, version: 1 });
+      expect(answer.totals.answer).toBe(455);
+      expect(answer.totals.sampleCount).toBe(2);
+      expect(
+        answer.groups
+          .map((g: { key: string[]; values: { answer: number } }) => [g.key[0], g.values.answer])
+          .sort(),
+      ).toEqual([
+        ['North', 183],
+        ['South', 272],
+      ]);
+      await expect(chat.getByTestId('explore-result')).toContainText('455');
+      const trial = page.waitForResponse((r) => r.url().endsWith('/report-definitions/trial'));
+      await chat.getByRole('button', { name: /运行分析|Run analysis/ }).click();
+      const pivot = (await (await trial).json()).data;
+      expect(pivot.groups).toEqual(answer.groups);
+      expect(pivot.totals).toEqual(answer.totals);
+      const published: string[] = [];
+      for (const label of [
+        /发布只读分析|Publish read-only/,
+        /生成区块报表|Create Block/,
+        /生成自由表格|Create CellGrid/,
+      ]) {
+        const created = page.waitForResponse(
+          (r) => r.url().endsWith('/report-definitions') && r.request().method() === 'POST',
+        );
+        await chat.getByRole('button', { name: label }).click();
+        const saved = await created;
+        const input = saved.request().postDataJSON().dsl;
+        expect(input.datasets[0]).toEqual(params.sharedPlan.datasets[0]);
+        expect(input.measures).toEqual(params.sharedPlan.measures);
+        const pid = (await saved.json()).data.pid;
+        await post(request, '/api/report-publications/' + pid, {
+          action: 'PUBLISH',
+          expected: 0,
+          revision: 1,
+          role: '*',
+        });
+        published.push(pid);
+      }
+      const runs: { api: APIRequestContext; run: string; isView: boolean }[] = [];
+      for (const [user, own, hidden] of [
+        [north, '183', '272'],
+        [south, '272', '183'],
+      ] as const) {
+        const tab = user.page,
+          api = tab.request;
+        const denied = await api.post('/api/aurabot/v2/skill/execute', {
+          data: { skillName: 'chat-bi', params, idempotencyKey: randomUUID() },
+        });
+        expect(denied.status()).toBe(403);
+        for (const [i, pid] of published.entries()) {
+          await tab.goto('/reports/view/' + pid);
+          if (i === 0) {
+            const view = tab.getByTestId('published-analysis');
+            await expect(view).toContainText(own, { timeout: 30000 });
+            await expect(view).not.toContainText(hidden);
+            const verified = tab.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+            await view.getByTestId('verify-reader').click();
+            const receipt = await verified;
+            expect(receipt.ok(), (await receipt.text()).slice(0, 220)).toBeTruthy();
+            const data = (await receipt.json()).data.payload;
+            expect(data.totals.m0).toBe(Number(own));
+            expect(data.totals.m1).toBe(1);
+            expect(data.groups[0].key).toEqual([own === '183' ? 'North' : 'South']);
+            expect(data.groups).toHaveLength(1);
+            expect(JSON.stringify(data)).not.toContain('e2et_order');
+            runs.push({
+              api,
+              run: receipt.request().postDataJSON().params.readerRun,
+              isView: true,
+            });
+          } else {
+            const job = await sealBlock(tab);
+            runs.push({ api, run: job.runId, isView: false });
+            const sheet = tab.getByTestId('sealed-preview');
+            await expect(sheet).toContainText(own);
+            await expect(sheet).not.toContainText(hidden);
+            await expect(sheet).toContainText(own === '183' ? 'North' : 'South');
+            await expect(sheet.getByText('1', { exact: true }).first()).toBeVisible();
+          }
+        }
+      }
+      const changed = structuredClone(recipe);
+      changed.steps[1].metrics![0].id = 'netSales';
+      await post(request, catalogApi, { code, expected: 1, action: 'PUBLISH', recipe: changed });
+      await chat.getByRole('button', { name: /检查新版本|Check version/ }).click();
+      await expect(chat.getByText(/(字段已变更|Rebind changed fields).*金额/)).toBeVisible();
+      for (const { api, run } of runs) {
+        const sealed = await api.get('/api/report-runs/' + run + '/pages/1');
+        expect(sealed.ok()).toBeTruthy();
+        expect(await sealed.text()).toContain(api === north.page.request ? '183' : '272');
+      }
+      await post(request, catalogApi, { code, expected: 2, action: 'WITHDRAW' });
+      for (const { api, run, isView } of runs) {
+        expect((await api.get('/api/report-runs/' + run + '/pages/1')).ok()).toBeFalsy();
+        if (isView)
+          expect(
+            (
+              await api.post('/api/aurabot/v2/skill/execute', {
+                data: {
+                  skillName: 'chat-bi',
+                  params: { action: 'shared', readerRun: run },
+                  idempotencyKey: randomUUID(),
+                },
+              })
+            ).ok(),
+          ).toBeFalsy();
+      }
+      expect(
+        (
+          await request.post('/api/aurabot/v2/skill/execute', {
+            data: { skillName: 'chat-bi', params, idempotencyKey: randomUUID() },
+          })
+        ).ok(),
+      ).toBeFalsy();
+      expect(
+        (
+          await request.post('/api/report-definitions/trial', {
+            data: { code, dsl: params.sharedPlan },
+          })
+        ).ok(),
+      ).toBeFalsy();
+    } finally {
+      await north.context.close();
+      await south.context.close();
+    }
+  });
+
+async function sealedLineage(request: APIRequestContext, run: string) {
+  const response = await request.get('/api/report-runs/' + run + '/lineage');
+  expect(response.status(), (await response.text()).slice(0, 200)).toBe(200);
+  return (await response.json())
+    .data as import('../../../app/plugins/core-designer/components/report-designer/contract/lineage').Graph;
+}
+
+test('P1 B02 sealed branch reads, scoped cross-sheet coordinates and shared chart provenance', async ({
+  page,
+  request,
+}, info) => {
+  const code = await exploreOrders(request);
+  const region = 'e2et_order_remark',
+    amount = 'e2et_order_amount';
+  const document = block({ kind: 'model', modelCode: 'e2et_order' }, region, amount);
+  document.title = code;
+  const ds = document.datasets[0];
+  ds.fields.push({ id: 'e2et_order_title', type: 'string', nullable: false, label: 'Batch' });
+  ds.filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+  ];
+  ds.grain = [amount];
+  await post(request, catalogApi, {
+    code,
+    expected: 0,
+    action: 'PUBLISH',
+    recipe: { document, joins: [] },
+  });
+  const checked = (await (await request.get(catalogApi + '/' + code + '/1/check')).json()).data;
+  const doc = structuredClone(document);
+  doc.datasets = [
+    {
+      id: 'orders',
+      fields: checked.fields,
+      grain: checked.grain,
+      orderBy: [],
+      filters: [],
+      source: { kind: 'shared', code, version: 1 },
+    },
+  ];
+  doc.charts = [{ ...load('charts.block').charts[0], levels: [region], dataset: 'orders' }];
+  const ref = (cell: string) => ({
+    kind: 'cell',
+    cell,
+    columnMode: 'relative',
+    rowMode: 'relative',
+  });
+  const dimension = { kind: 'dimension', field: region, expand: 'down', order: 'asc' };
+  const grid = (position: number, items: [string, object][]) => ({
+    kind: 'cellGrid',
+    dataset: 'orders',
+    sheet: { name: position ? 'Source' : 'Result', position },
+    rows: [{ id: 'r' + position, heightMm: 9 }],
+    columns: items.map(([id]) => ({ id: 'col' + id, widthMm: 34 })),
+    freeze: { rows: 0, columns: 0 },
+    repeatHeaderRows: 0,
+    merges: [],
+    cells: items.map(([id, content], i) => ({
+      id,
+      content,
+      row: 'r' + position,
+      column: 'col' + id,
+      style: i ? 'money' : 'note',
+      scope: {
+        left: i ? { mode: 'explicit', cell: items[0][0] } : { mode: 'none' },
+        top: { mode: 'none' },
+      },
+    })),
+  });
+  const source = grid(1, [
+    ['groupB', dimension],
+    ['salesB', { kind: 'measure', measure: 'amount' }],
+    ['highB', { kind: 'number', value: '77' }],
+    ['lowB', { kind: 'number', value: '77' }],
+  ]);
+  const result = grid(0, [
+    ['groupA', dimension],
+    [
+      'decision',
+      {
+        kind: 'formula',
+        expr: {
+          kind: 'if',
+          condition: {
+            kind: 'binary',
+            op: 'gt',
+            left: ref('salesB'),
+            right: { kind: 'number', value: '45' },
+          },
+          then: ref('highB'),
+          else: ref('lowB'),
+        },
+      },
+    ],
+  ]);
+  doc.layout = { ...result, tabs: [{ layout: source, page: doc.page }] };
+  const { pid } = await save(request, id(), doc);
+  await page.goto('/report-designer/' + pid);
+  const job = await sealBlock(page);
+  const graph = await sealedLineage(request, job.runId);
+  expect(graph.instances?.truncated).toBe(false);
+  const entries = graph.instances!.instances!;
+  const decisions = entries.filter((v) => v.target === 'decision');
+  expect(decisions).toHaveLength(2);
+  const nodes = graph.nodes!;
+  function ancestry(target: string) {
+    const seen = new Set([nodes.findIndex((v) => v.target === target)]);
+    for (const index of seen) for (const next of nodes[index].inputs ?? []) seen.add(next);
+    return [...seen].map((i) => nodes[i]);
+  }
+  for (const target of ['regional', 'decision'])
+    expect(ancestry(target)).toContainEqual(expect.objectContaining({ shared: code, version: 1 }));
+  expect(ancestry('decision').map((v) => v.target)).toEqual(
+    expect.arrayContaining(['highB', 'lowB', 'salesB']),
+  );
+  const sealed = page.getByTestId('sealed-preview'),
+    trace = sealed.getByTestId('result-lineage');
+  await trace.locator('summary').first().click();
+  const cells = sealed.locator('[data-source="decision"]');
+  await expect(cells).toHaveCount(2);
+  for (const [i, v] of decisions.entries()) {
+    expect(entries[v.parents![0]]).toMatchObject({ target: 'groupA', row: i + 1 });
+    expect(v.reads!.map((j) => entries[j].target)).toEqual(['salesB', i ? 'highB' : 'lowB']);
+    expect(v.reads!.map((j) => entries[j].row)).toEqual([i + 1, i + 1]);
+    await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+    await expect(cells.nth(i)).toContainText('77');
+    await cells.nth(i).click();
+    const trail = trace.getByTestId('instance-trail');
+    await expect(trail.locator('select')).toHaveValue(String(entries.indexOf(v)));
+    for (const address of ['2!C1', '2!D1'])
+      await expect(trail.getByTestId('instance-possible')).toContainText(address);
+    await expect(trail.getByTestId('instance-reads')).toContainText(i ? '2!C1' : '2!D1');
+    await expect(trail.getByTestId('instance-reads')).not.toContainText(i ? '2!D1' : '2!C1');
+    await trail.screenshot({ path: info.outputPath('branch-' + i + '.png') });
+  }
+  await post(request, catalogApi, {
+    code,
+    expected: 1,
+    action: 'PUBLISH',
+    recipe: { document, joins: [] },
+  });
+  expect(await sealedLineage(request, job.runId)).toEqual(graph);
+  await post(request, catalogApi, { code, expected: 2, action: 'WITHDRAW' });
+  expect((await request.get('/api/report-runs/' + job.runId + '/lineage')).ok()).toBeFalsy();
+});
+
+test('P1 B02 truncates only the provenance of a 130-row reduction', async ({
+  page,
+  request,
+}, info) => {
+  const { code } = await sequenceFixture(request, 130);
+  const doc = block({ kind: 'namedQuery', queryCode: code, args: [] }, 'seq', 'amount');
+  doc.datasets[0].fields[0].type = 'integer';
+  const none = { mode: 'none' },
+    scope = { left: none, top: none };
+  const ref = { kind: 'cell', cell: 'detail', columnMode: 'absolute', rowMode: 'absolute' };
+  doc.layout = {
+    kind: 'cellGrid',
+    dataset: 'orders',
+    freeze: { rows: 0, columns: 0 },
+    repeatHeaderRows: 0,
+    merges: [],
+    rows: ['summary', 'line'].map((id) => ({ id, heightMm: 8 })),
+    columns: ['a', 'b'].map((id) => ({ id, widthMm: 32 })),
+    cells: [
+      {
+        id: 'allRows',
+        row: 'summary',
+        column: 'b',
+        style: 'total',
+        scope,
+        content: {
+          kind: 'formula',
+          expr: { kind: 'reduce', op: 'sum', over: { kind: 'range', start: ref, end: ref } },
+        },
+      },
+      {
+        id: 'sequence',
+        row: 'line',
+        column: 'a',
+        style: 'note',
+        scope,
+        content: { kind: 'dimension', field: 'seq', expand: 'down', order: 'asc' },
+      },
+      {
+        id: 'detail',
+        row: 'line',
+        column: 'b',
+        style: 'money',
+        scope: { left: { mode: 'explicit', cell: 'sequence' }, top: none },
+        content: { kind: 'measure', measure: 'amount' },
+      },
+    ],
+  };
+  const { pid } = await save(request, id(), doc);
+  await page.goto('/report-designer/' + pid);
+  const job = await sealBlock(page);
+  const graph = await sealedLineage(request, job.runId);
+  expect(graph.instances?.truncated).toBe(true);
+  const total = graph.instances!.instances!.find((v) => v.target === 'allRows')!;
+  expect(total.truncated).toBe(true);
+  expect(total.reads).toHaveLength(128);
+  const sealed = page.getByTestId('sealed-preview'),
+    trace = sealed.getByTestId('result-lineage');
+  await trace.locator('summary').first().click();
+  await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+  const cell = sealed.locator('[data-source="allRows"]');
+  await expect(cell).toContainText('130');
+  await cell.click();
+  const trail = trace.getByTestId('instance-trail');
+  await expect(trail.getByRole('status')).toContainText(/上限|limit/);
+  await expect(trail.getByText(/此实例的依赖已截断|This instance was truncated/)).toBeVisible();
+  await trail.getByRole('status').screenshot({ path: info.outputPath('cap.png') });
 });
