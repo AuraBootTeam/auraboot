@@ -35,6 +35,14 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
   const completed = tab === 'completed';
   const history = tab === 'history';
   const [page, setPage] = useState(0);
+  const [filter, setFilter] = useState({ taskPid: '', failurePid: '' });
+  const [query, setQuery] = useState(filter);
+  const [anchors, setAnchors] = useState<Array<{ beforeAt: string; beforePid: string }>>([]);
+  function search(values: typeof filter) {
+    setQuery({ taskPid: values.taskPid.trim(), failurePid: values.failurePid.trim() });
+    setPage(0);
+    setAnchors([]);
+  }
   const [revision, refresh] = useState(0);
   const [rows, setRows] = useState<Page | null>(null);
   const [failed, setFailed] = useState(false);
@@ -48,7 +56,7 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
     setFailed(false);
     get<Page>(
       history ? '/api/automations/handoffs/history' : '/api/automations/handoffs',
-      history ? { page } : { completed, page },
+      history ? { ...query, ...(page ? anchors[page - 1] : {}) } : { completed, page },
     )
       .then((result) => {
         if (!active) return;
@@ -62,7 +70,7 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
     return () => {
       active = false;
     };
-  }, [completed, history, page, revision]);
+  }, [completed, history, page, revision, query, anchors]);
 
   async function recover() {
     if (!selected || lock.current) return;
@@ -149,6 +157,8 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
               className="rounded-md px-3 py-2 text-sm font-medium aria-pressed:bg-white aria-pressed:text-blue-700 aria-pressed:shadow-sm"
               onClick={() => {
                 setTab(target);
+                setFilter({ taskPid: '', failurePid: '' });
+                search({ taskPid: '', failurePid: '' });
                 setPage(0);
                 setNotice('');
               }}
@@ -169,6 +179,46 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
           {t('刷新', 'Refresh')}
         </button>
       </div>
+      {history && (
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            search(filter);
+          }}
+        >
+          {(['taskPid', 'failurePid'] as const).map((field) => (
+            <label className="min-w-0 flex-1 basis-64 text-sm" key={field}>
+              {field === 'taskPid' ? t('原任务编号', 'Task ID') : t('失败日志编号', 'Failure ID')}
+              <input
+                type="search"
+                name={field}
+                maxLength={64}
+                autoComplete="off"
+                className="mt-1 block w-full rounded-md border px-3 py-2"
+                placeholder={t('输入完整编号', 'Exact ID')}
+                value={filter[field]}
+                onChange={(e) => setFilter({ ...filter, [field]: e.target.value })}
+              />
+            </label>
+          ))}
+          <button type="submit" data-testid="history-search" className={primary}>
+            {t('查询', 'Search')}
+          </button>
+          <button
+            type="button"
+            data-testid="history-clear"
+            className={button}
+            onClick={() => {
+              const empty = { taskPid: '', failurePid: '' };
+              setFilter(empty);
+              search(empty);
+            }}
+          >
+            {t('清空', 'Clear')}
+          </button>
+        </form>
+      )}
       {tab !== 'pending' && (
         <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
           {history
@@ -276,7 +326,21 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
             {t('上一页', 'Previous')}
           </button>
           <span>{page + 1}</span>
-          <button className={button} disabled={!rows?.more} onClick={() => setPage(page + 1)}>
+          <button
+            className={button}
+            disabled={!rows?.more}
+            onClick={() => {
+              if (history) {
+                const last = rows?.items.at(-1);
+                if (!last?.recordedAt || !last.auditPid) return;
+                setAnchors([
+                  ...anchors.slice(0, page),
+                  { beforeAt: last.recordedAt, beforePid: last.auditPid },
+                ]);
+              }
+              setPage(page + 1);
+            }}
+          >
             {t('下一页', 'Next')}
           </button>
         </div>
