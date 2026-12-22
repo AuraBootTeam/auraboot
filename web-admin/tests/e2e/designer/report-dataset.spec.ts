@@ -1,7 +1,14 @@
 import { grantRolePermissionByCode } from '../../helpers/designer-role-fixtures';
 import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
 import { openAsRole, fetchRoleSnapshot } from '../rbac/rbac-helpers';
-import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Browser,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 const facts = JSON.parse(readFileSync('tests/e2e/designer/reconciliation-facts.json', 'utf8'));
@@ -11615,6 +11622,26 @@ test('R8 compose a live exploration, reuse, present, rotate, refresh, reflow and
     timeout: 15000,
   });
   expect(await screen.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
+  const paperTile = screen
+    .getByTestId('screen-tile')
+    .filter({ has: page.getByTestId('screen-report') });
+  const expand = paperTile.getByTestId('screen-zoom');
+  await expand.click();
+  await expect(expand).toHaveAttribute('aria-pressed', 'true');
+  await expect(paperTile).toHaveCSS('position', 'fixed');
+  await expect(paperTile.getByTestId('paper-sheet').first()).toBeVisible();
+  const fitWidth=paperTile.getByRole('button',{name:/适宽|Fit width/});
+  await expect(fitWidth).toBeVisible();
+  await screen.screenshot({ path: info.outputPath('expanded-paper.png') });
+  await fitWidth.click();
+  await expect(paperTile.getByRole('button',{name:'100%'})).toBeVisible();
+  await expand.click();
+  await expect(expand).toHaveAttribute('aria-pressed', 'false');
+  await expect(
+    screen.getByTestId('global-panel').getByRole('button', { name: 'South', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(paperTile).toContainText('South');
+  await expect(paperTile).not.toContainText('North');
   await screen.screenshot({ path: info.outputPath('mobile.png') });
   await result.locator('[data-mark] rect').first().click();
   await expect(result.locator('[data-mark]')).toHaveCount(2);
@@ -11758,9 +11785,7 @@ test('R8 plus shared versions, rules, mobile, concurrent merge and live model pu
     data: { layoutConfig: source.layoutConfig },
   });
   expect(String((await stale.json()).code)).not.toMatch(/^(0|200)$/);
-  await expect(other.getByTestId('merge')).toBeVisible({ timeout: 15000 });
-  await other.getByTestId('merge').click();
-  await expect(other.getByTestId('screen-rotate-interval')).toHaveValue('30');
+  await expect(other.getByTestId('screen-rotate-interval')).toHaveValue('30', { timeout: 15000 });
   await expect(other.getByTestId('slide-title')).toHaveValue('协作经营看板');
   await other.getByTestId('screen-save').click();
   await expect(other.getByTestId('screen-edit')).toBeVisible();
@@ -11872,7 +11897,8 @@ test('R8 editors resolve conflicting titles and serialize simultaneous updates f
     const conflicts = peer.page.getByTestId('coedit');
     await expect(conflicts).toContainText(/1 处冲突|1 conflicts/, { timeout: 16000 });
     await conflicts.screenshot({ path: info.outputPath('conflict.png') });
-    await conflicts.getByRole('button', { name: /冲突处保留我的|Keep my/ }).click();
+    await conflicts.getByTestId('choose-mine').click();
+    await conflicts.getByTestId('merge').click();
     await peer.page.getByTestId('screen-save').click();
     await expect(peer.page.getByTestId('screen-edit')).toBeVisible();
     const stored = await (await request.get(api)).json();
@@ -13463,3 +13489,210 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1') {
     }
   });
 }
+test('B05 collaborators merge additions, removal and movement, then independently resolve two edits', async ({
+  browser,
+  page,
+  request,
+}, info) => {
+  test.setTimeout(120000);
+  const peer = await actor(page, browser, ['dashboard.read', 'dashboard.update']);
+  const dash = await post(request, '/api/dashboards', {
+    title: '协作 ' + id(),
+    scope: 'global',
+    layoutConfig: { columns: 12, rowHeight: 60, gap: 12 },
+    widgets: [],
+  });
+  const api = '/api/dashboards/' + dash.pid;
+  const mine = page.getByTestId('big-screen-mode'),
+    other = peer.page.getByTestId('big-screen-mode');
+  const heading = /标题内容|Heading text/;
+  const add = async (root: Locator, title: string, y: number) => {
+    await root.getByRole('button', { name: /＋ (标题|Heading)/ }).click();
+    await root.getByLabel(heading).fill(title);
+    await root.getByTestId('screen-y').fill(String(y));
+  };
+  try {
+    await post(request, api + '/publish', {});
+    for (const p of [page, peer.page]) {
+      await p.setViewportSize({ width: 1480, height: 1060 });
+      await p.goto('/dashboards/view/' + dash.code);
+      await p.getByTestId('screen-open').click({ timeout: 20000 });
+      await p.getByTestId('screen-edit').click({ timeout: 15000 });
+      if (p === page) {
+        await add(mine, '销售', 30);
+        await add(mine, '旧数据', 200);
+        await mine.getByTestId('screen-save').click();
+        await mine.getByTestId('screen-edit').click();
+      }
+    }
+    await mine.getByRole('button', { name: '2 · 旧数据' }).click();
+    await mine.getByRole('button', { name: /^移除$|^Remove$/ }).click();
+    await add(mine, '订单', 300);
+    await other.getByTestId('screen-x').fill('170');
+    await add(other, '库存', 480);
+    await mine.getByTestId('screen-save').click();
+    await expect(mine.getByTestId('screen-edit')).toBeVisible();
+    await expect(other.getByRole('button', { name: '订单', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(other.getByRole('button', { name: '旧数据', exact: true })).toHaveCount(0);
+    await expect(other.getByLabel(heading)).toHaveValue('库存');
+    await other.getByTestId('screen-save').click();
+    await expect(other.getByTestId('screen-edit')).toBeVisible();
+    const result = (await (await request.get(api)).json()).data.layoutConfig.screen;
+    expect(result.slides[0].items).toHaveLength(3);
+    expect(result.slides[0].items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ title: '销售', x: 170 }),
+        expect.objectContaining({ title: '库存' }),
+        expect.objectContaining({ title: '订单' }),
+      ]),
+    );
+    await expect(mine.getByTestId('screen-tile')).toHaveCount(3, { timeout: 15000 });
+    for (const [i, root] of [mine, other].entries()) {
+      await root.getByTestId('screen-edit').click();
+      await root.getByTestId('screen-x').fill(i ? '250' : '200');
+      await root.getByTestId('screen-y').fill(i ? '120' : '80');
+    }
+    await mine.getByTestId('screen-save').click();
+    const conflicts = other.getByTestId('merge-item');
+    await expect(conflicts).toHaveCount(2, { timeout: 15000 });
+    await expect(other.getByTestId('screen-save')).toBeDisabled();
+    await conflicts.filter({ hasText: 'X' }).getByTestId('choose-mine').click();
+    await expect(other.getByTestId('merge')).toBeDisabled();
+    await conflicts.filter({ hasText: 'Y' }).getByTestId('choose-theirs').click();
+    await other.getByTestId('coedit').screenshot({ path: info.outputPath('choices.png') });
+    await other.getByTestId('merge').click();
+    await other.getByTestId('screen-save').click();
+    await expect(other.getByTestId('screen-edit')).toBeVisible();
+    const saved = (await (await request.get(api)).json()).data.layoutConfig.screen;
+    expect(saved.revision).not.toBe(result.revision);
+    expect(saved.slides[0].items[0]).toMatchObject({ title: '销售', x: 250, y: 80 });
+  } finally {
+    await peer.context.close();
+    await request.delete(api);
+  }
+});
+
+test.describe('B05 mobile playback', () => {
+  test.use({ hasTouch: true });
+  for (const live of [false, true])
+    test(
+      'reconnects after 60 seconds offline, retaining filters, bound widget and paused slide ' +
+        (live ? 'with SSE' : 'without SSE'),
+      async ({ page, request }, info) => {
+        test.setTimeout(155000);
+        const dash = await post(request, '/api/dashboards', {
+          title: '移动放映 ' + id(),
+          scope: 'global',
+          layoutConfig: { columns: 12, rowHeight: 60, gap: 12 },
+          widgets: [
+            {
+              id: 'sales',
+              type: 'smart-rich-text',
+              title: '销售',
+              x: 0,
+              y: 0,
+              w: 4,
+              h: 2,
+              config: { content: '销售经营总览' },
+            },
+          ],
+        });
+        const api = '/api/dashboards/' + dash.pid;
+        const screen = page.getByTestId('big-screen-mode');
+        try {
+          await post(request, api + '/publish', {});
+          await page.goto('/dashboards/view/' + dash.code);
+          await page.getByTestId('screen-open').click({ timeout: 20000 });
+          await screen.getByTestId('screen-edit').click({ timeout: 15000 });
+          await screen.getByTestId('screen-filter').fill('区域');
+          await screen.getByTestId('screen-choices').fill('North,South');
+          await screen.getByTestId('screen-rotate-interval').selectOption('30');
+          if (live) {
+            await screen.getByTestId('studio-tab-5').click();
+            await screen.getByTestId('live-model').fill('e2et_order');
+          }
+          await screen.getByTestId('copy-slide').click();
+          await screen.getByTestId('slide-title').fill('区域分布');
+          await screen.getByTestId('screen-save').click();
+          await screen.getByTestId('screen-pause').click();
+          const south = screen
+            .getByTestId('global-panel')
+            .getByRole('button', { name: 'South', exact: true });
+          await south.click();
+          await page.setViewportSize({ width: 390, height: 844 });
+          await expect(screen.getByTestId('screen-canvas')).toHaveAttribute('data-flow', 'stack');
+          await expect(screen.getByTestId('screen-tile')).toContainText('销售经营总览');
+          await screen.screenshot({
+            path: info.outputPath(live ? 'live-portrait.png' : 'portrait.png'),
+          });
+          await screen.getByTestId('screen-zoom').tap();
+          await page.setViewportSize({ width: 844, height: 390 });
+          await expect(screen.getByTestId('screen-zoom')).toHaveAttribute('aria-pressed', 'true');
+          await screen.screenshot({
+            path: info.outputPath(live ? 'live-expanded.png' : 'expanded.png'),
+          });
+          await screen.getByTestId('screen-zoom').tap();
+          await expect(screen.getByTestId('screen-page')).toHaveText('2 / 2');
+          if (live)
+            await expect(screen.getByTestId('live-events')).toContainText(
+              /推送订阅|Live subscription/,
+              { timeout: 15000 },
+            );
+          if (live) {
+            await page.evaluate(() =>
+              window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })),
+            );
+            await expect(page.getByTestId('reader-shield')).toBeVisible();
+            await page.evaluate(() =>
+              window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+            );
+            await expect(screen.getByTestId('screen-page')).toHaveText('2 / 2', { timeout: 10000 });
+            await expect(south).toHaveAttribute('aria-pressed', 'true');
+          }
+          const layoutConfig = (await (await request.get(api)).json()).data.layoutConfig;
+          if (!live) {
+            // A discarded tab can remount between the offline event and the next probe.
+            await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+            await expect(page.getByTestId('reader-shield')).toBeVisible();
+            await page.reload();
+            await expect(screen.getByTestId('screen-page')).toHaveText('2 / 2',{timeout:15000});
+            await expect(south).toHaveAttribute('aria-pressed','true');
+          }
+          await page.context().setOffline(true);
+          await expect(page.getByTestId('reader-shield')).toBeVisible();
+          await expect(screen).toHaveCount(0);
+          const start = Date.now();
+          layoutConfig.screen.slides.reverse();
+          layoutConfig.screen.slides[0].title = '区域分布 · 已更新';
+          const saved = await request.put(api, { data: { layoutConfig } });
+          expect(String((await saved.json()).code)).toMatch(/^(0|200)$/);
+          await expect
+            .poll(() => Date.now() - start, { intervals: [1000], timeout: 65000 })
+            .toBeGreaterThanOrEqual(60000);
+          await expect(screen).toHaveCount(0);
+          await page.context().setOffline(false);
+          await expect(screen.getByRole('heading', { name: '区域分布 · 已更新' })).toBeVisible({
+            timeout: 20000,
+          });
+          if (live)
+            await expect(screen.getByTestId('live-events')).toContainText(
+              /推送订阅|Live subscription/,
+              { timeout: 15000 },
+            );
+          await expect(screen.getByTestId('screen-page')).toHaveText('1 / 2');
+          await expect(screen.getByTestId('screen-pause')).toHaveText(/继续轮播|Resume/);
+          await expect(south).toHaveAttribute('aria-pressed', 'true');
+          await expect(screen.getByTestId('screen-tile')).toContainText('销售经营总览');
+          await page.setViewportSize({ width: 390, height: 844 });
+          await screen.screenshot({
+            path: info.outputPath(live ? 'live-resumed.png' : 'resumed.png'),
+          });
+        } finally {
+          await page.context().setOffline(false);
+          await request.delete(api);
+        }
+      },
+    );
+});

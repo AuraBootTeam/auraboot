@@ -21,13 +21,19 @@ type Props = {
 export function Editor({ board, deck, slide, index, change }: Props) {
   const t = useLabel(),
     name = useTileLabel(board);
-  const [chosen, select] = useState(0),
+  const [chosen, choose] = useState<string>(),
     [snap, toggle] = useState(true),
     [catalog, set] = useState<Published[] | null>();
   const page = deck.slides[slide],
     items = page.items,
     H = height(deck.ratio);
-  const selected = Math.min(chosen, items.length - 1),
+  const select = (i: number) => choose(items[i]?.uid);
+  const selected = items.length
+      ? Math.max(
+          0,
+          items.findIndex((item) => item.uid === chosen),
+        )
+      : -1,
     active = items[selected];
   const widget = active?.shared ? undefined : board.widgets.find((w) => w.id === active?.ref);
   const exploration = widget?.config.visualization?.exploration as
@@ -53,20 +59,32 @@ export function Editor({ board, deck, slide, index, change }: Props) {
   }
   function navigate(n: number) {
     index(n);
-    select(0);
+    choose(undefined);
   }
   function insert(next: Slide) {
-    patch({ slides: [...deck.slides.slice(0, slide + 1), next, ...deck.slides.slice(slide + 1)] });
+    patch({
+      slides: [
+        ...deck.slides.slice(0, slide + 1),
+        { ...next, uid: crypto.randomUUID() },
+        ...deck.slides.slice(slide + 1),
+      ],
+    });
     navigate(slide + 1);
   }
   function add(tile: Tile) {
     if (items.length >= 60) return;
-    select(items.length);
+    const uid = crypto.randomUUID();
+    choose(uid);
     update({
       items: [
         ...items,
         fit(
-          { ...tile, x: tile.x + (items.length % 8) * 16, y: tile.y + (items.length % 8) * 16 },
+          {
+            ...tile,
+            uid,
+            x: tile.x + (items.length % 8) * 16,
+            y: tile.y + (items.length % 8) * 16,
+          },
           H,
         ),
       ],
@@ -428,7 +446,7 @@ export function Editor({ board, deck, slide, index, change }: Props) {
                   disabled={active.locked || !items[selected + d]}
                   onClick={() => {
                     update({ items: reorder(items, selected, selected + d) });
-                    select(selected + d);
+                    choose(active.uid);
                   }}
                 >
                   {d > 0 ? t('上移一层', 'Raise') : t('下移一层', 'Lower')}

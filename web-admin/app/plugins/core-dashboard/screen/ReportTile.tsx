@@ -117,12 +117,14 @@ export function ReportTile({
   value,
   multiple,
   generation,
+  expanded,
   filters,
 }: {
   item: Tile;
   value: string;
   multiple?: string[];
   generation: number;
+  expanded?: boolean;
   filters?: Record<string, string>;
 }) {
   const t = useLabel();
@@ -161,6 +163,7 @@ export function ReportTile({
     <EmbeddedReader key={epoch} pid={item.ref} source={source} notify={notify}>
       {(values) => (
         <PublishedPage
+          expanded={expanded}
           publication={item.publication}
           pid={item.ref}
           values={values}
@@ -178,9 +181,11 @@ export function PublishedPage({
   pid,
   values,
   fresh,
+  expanded = false,
   finish = done,
 }: {
   publication?: number;
+  expanded?: boolean;
   finish?: () => void;
   pid: string;
   values: Values;
@@ -244,7 +249,13 @@ export function PublishedPage({
   }, [pid, values, key, fresh, finish, publication]);
   const viewport = useRef<HTMLDivElement>(null);
   const [width, resize] = useState(0),
-    [actual, zoom] = useState(false);
+    [inlineActual, inlineZoom] = useState(false),
+    [fullActual, fullZoom] = useState(true);
+  const actual = expanded ? fullActual : inlineActual;
+  const zoom = expanded ? fullZoom : inlineZoom;
+  useEffect(() => {
+    if (!expanded) fullZoom(true);
+  }, [expanded]);
   const paper = result?.plan.pages[0]?.frame?.paper ?? result?.plan;
   useEffect(() => {
     const area = viewport.current;
@@ -282,7 +293,7 @@ export function PublishedPage({
   }
   return (
     <div data-testid="screen-report" className="flex h-full flex-col">
-      <div className="flex items-center gap-3 p-2 text-sm">
+      <div className={'flex items-center gap-3 p-2 text-sm ' + (expanded ? '' : 'pr-20')}>
         <a
           className="mr-auto truncate font-medium text-blue-700"
           href={'/reports/view/' + encodeURIComponent(pid)}

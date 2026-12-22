@@ -39,12 +39,24 @@ type Props = {
   deck: Deck;
   slide: number;
   editing?: Editing;
+  zoom?: string;
+  enlarge?: (id?: string) => void;
   generation: number;
   reportLink?: DashboardViewerProps['reportLink'];
   screen?: DashboardViewerProps['screen'];
 };
 
-export function Canvas({ board, deck, slide, editing, screen, generation, reportLink }: Props) {
+export function Canvas({
+  board,
+  deck,
+  slide,
+  editing,
+  screen,
+  generation,
+  reportLink,
+  zoom,
+  enlarge,
+}: Props) {
   const t = useLabel(),
     name = useTileLabel(board);
   const root = useRef<HTMLDivElement>(null);
@@ -94,6 +106,10 @@ export function Canvas({ board, deck, slide, editing, screen, generation, report
     if (commit && state && state.next !== state.item) editing?.commit(state.i, state.next);
   }
   const items = deck.slides[slide].items;
+  useEffect(() => {
+    if (zoom && narrow && items.some((item) => item.uid === zoom && item.mobile?.hidden))
+      enlarge?.(undefined);
+  }, [zoom, narrow, items, enlarge]);
   const paint = themes[deck.theme][0];
   const gradient = paint.startsWith('linear-') ? paint : undefined;
   const custom = narrow && items.some((i) => i.mobile);
@@ -104,20 +120,23 @@ export function Canvas({ board, deck, slide, editing, screen, generation, report
   ) {
     const filters = mapped(item, screen?.dimensions);
     const widget = board.widgets.find((w) => w.id === item.ref);
-    const position: CSSProperties = narrow
-      ? {
-          height:
-            item.mobile?.height ??
-            (item.source === 'heading' ? 70 : Math.max(310, Math.min(420, item.h))),
-        }
-      : {
-          position: 'absolute',
-          left: item.x / 12 + '%',
-          top: (item.y * 100) / H + '%',
-          width: item.w / 12 + '%',
-          height: (item.h * 100) / H + '%',
-          zIndex: i + 1,
-        };
+    const expanded = !!zoom && zoom === item.uid;
+    const position: CSSProperties = expanded
+      ? { position: 'fixed', inset: 0, zIndex: 100, backgroundColor: 'white', paddingTop: 48 }
+      : narrow
+        ? {
+            height:
+              item.mobile?.height ??
+              (item.source === 'heading' ? 70 : Math.max(310, Math.min(420, item.h))),
+          }
+        : {
+            position: 'absolute',
+            left: item.x / 12 + '%',
+            top: (item.y * 100) / H + '%',
+            width: item.w / 12 + '%',
+            height: (item.h * 100) / H + '%',
+            zIndex: i + 1,
+          };
     const selected = editing?.selected === i;
     const enabled = !!screen && !!item.field;
     const label = name(item);
@@ -131,7 +150,15 @@ export function Canvas({ board, deck, slide, editing, screen, generation, report
     return (
       <section
         key={
-          (item.source === 'report' ? 0 : generation) + ':' + i + ':' + item.source + ':' + item.ref
+          (item.source === 'report' ? 0 : generation) +
+          ':' +
+          deck.slides[slide].uid +
+          ':' +
+          item.uid +
+          ':' +
+          item.source +
+          ':' +
+          item.ref
         }
         style={{
           ...position,
@@ -139,12 +166,24 @@ export function Canvas({ board, deck, slide, editing, screen, generation, report
             ? '3px solid ' + themes[deck.theme][1]
             : undefined,
         }}
+        inert={!!zoom && !expanded}
         data-testid="screen-tile"
         className={
           'relative min-w-0 rounded-lg ' +
           (selected ? 'outline-2 outline-offset-2 outline-cyan-500' : '')
         }
       >
+        {enlarge && item.source !== 'heading' && (
+          <button
+            type="button"
+            className="absolute top-2 right-2 z-10 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 shadow-sm"
+            data-testid="screen-zoom"
+            aria-pressed={expanded}
+            onClick={() => enlarge(expanded ? undefined : item.uid)}
+          >
+            {expanded ? t('返回大屏', 'Back to presentation') : t('放大', 'Expand')}
+          </button>
+        )}
         <div
           className={
             'h-full overflow-auto rounded-lg ' +
@@ -166,6 +205,7 @@ export function Canvas({ board, deck, slide, editing, screen, generation, report
                 </div>
               ) : (
                 <ReportTile
+                  expanded={expanded}
                   key={JSON.stringify([item.field, screen?.value, screen?.multiple, filters])}
                   item={item}
                   filters={filters}
