@@ -619,7 +619,9 @@ async function addRegional(page: Page, code: string, many = false) {
   await panel.getByLabel(/数据集编码|Dataset code/).fill('main');
   await expect(panel.getByRole('alert')).toBeVisible();
   await panel.getByLabel(/数据集编码|Dataset code/).fill('regional');
-  await panel.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
+  await panel
+    .getByRole('combobox', { name: /^(业务模型|Business model)/ })
+    .selectOption('e2et_order', { timeout: 20000 });
   for (const field of ['title', 'remark', 'amount']) {
     const check = panel.locator('input[type=checkbox][value="e2et_order_' + field + '"]');
     await check.check();
