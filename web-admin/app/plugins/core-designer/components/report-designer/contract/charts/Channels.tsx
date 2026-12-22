@@ -1,3 +1,4 @@
+import atlas from './newEngland.json';
 import { layer } from './layers';
 import { useRef, useState } from 'react';
 import type { Dataset, NativeChart } from '../report';
@@ -25,6 +26,12 @@ export function axes(mark: Mark, ds?: Dataset): Partial<NativeChart> {
 }
 type MatchField = 'name' | 'code' | 'adcode' | 'id';
 type Regions = NonNullable<NativeChart['regions']>;
+// US Census Bureau, 2024 Cartographic Boundary Files, 1:20m, New England subset.
+export function exampleBoundaries(levels: string[]): Regions {
+  return atlas
+    .filter((r) => !r.parent || levels.length > 1)
+    .map((r) => ({ ...r, level: levels[r.parent ? 1 : 0] }));
+}
 export function replaceLayer(
   chart: NativeChart,
   level: string,
@@ -41,6 +48,15 @@ export function replaceLayer(
     regions.reduce((count, r) => count + r.rings.reduce((n, ring) => n + ring.length, 0), 0) > 30000
   )
     throw Error();
+  for (const r of regions) {
+    if (!r.parent) continue;
+    const idx = chart.levels.indexOf(r.level ?? chart.levels[0]);
+    if (
+      idx < 1 ||
+      !layer(regions, chart.levels, chart.levels[idx - 1]).some((parent) => parent.key === r.parent)
+    )
+      throw Error();
+  }
   return { regions, channels: undefined };
 }
 export function polygons(input: string, match: MatchField = 'name', level?: string) {
@@ -55,8 +71,18 @@ export function polygons(input: string, match: MatchField = 'name', level?: stri
     const key = String(raw).trim();
     const label =
       typeof feature.properties?.name === 'string' ? feature.properties.name.trim() : '';
-    if (label.length > 120 || (names.has(key) && names.get(key) !== label)) throw Error();
-    names.set(key, label);
+    const rawParent = feature.properties?.parentCode;
+    if (
+      rawParent !== undefined &&
+      typeof rawParent !== 'string' &&
+      !Number.isSafeInteger(rawParent)
+    )
+      throw Error();
+    const parent = rawParent === undefined ? undefined : String(rawParent).trim();
+    if (parent !== undefined && (!parent || parent.length > 120)) throw Error();
+    const identity = JSON.stringify([label, parent]);
+    if (label.length > 120 || (names.has(key) && names.get(key) !== identity)) throw Error();
+    names.set(key, identity);
     const geom = feature.geometry;
     if (!key || key.length > 120 || !['Polygon', 'MultiPolygon'].includes(geom.type)) throw Error();
     for (const poly of geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates) {
@@ -83,6 +109,7 @@ export function polygons(input: string, match: MatchField = 'name', level?: stri
         key,
         rings,
         ...(level ? { level } : {}),
+        ...(parent ? { parent } : {}),
         ...(label && label !== key ? { label } : {}),
       });
     }
@@ -134,7 +161,15 @@ export function Channels({
   if (!channels[chart.mark]) return null;
   return (
     <div className="space-y-2 rounded-lg bg-slate-50 p-2">
-      {geo && !chart.regions && (
+      {chart.mark === 'flow' && (
+        <p>
+          {t(
+            '按业务分组和起终点分别汇总，坐标使用十进制度。同组路线共享联动。',
+            'Aggregate by category and directed endpoints in degrees. Links select the entire category.',
+          )}
+        </p>
+      )}
+      {geo && chart.mark !== 'flow' && !chart.regions && (
         <p>
           {t(
             '坐标按分组均值投影，使用十进制度。轨迹每个点应有唯一分组。',
@@ -144,6 +179,35 @@ export function Channels({
       )}
       {chart.mark === 'region' && (
         <>
+          <div className="rounded border bg-slate-50 p-2 text-xs">
+            <p>
+              {t(
+                '按代码精确匹配，前导零需要保留。子区可用 parentCode 关联上一层代码，先导入父区。',
+                'Use exact codes including leading zeros. Import parents first and use parentCode on child features.',
+              )}
+            </p>
+            {!chart.regions?.length && (
+              <button
+                type="button"
+                data-testid="map-example"
+                className="mt-2 rounded border bg-white px-2 py-1 text-blue-700"
+                onClick={() => {
+                  sequence.current++;
+                  fail(false);
+                  update({ regions: exampleBoundaries(chart.levels), channels: undefined });
+                  setTarget(chart.levels[0]);
+                }}
+              >
+                {t('载入真实边界示例 · 美国新英格兰', 'Load real boundaries · New England')}
+              </button>
+            )}
+            <p className="mt-1 text-slate-600">
+              {t(
+                '美国人口普查局 2024 · 州代码 25 → 县代码 25017、25025。前两级按州、县配置。',
+                'US Census 2024 · State 25 → counties 25017, 25025. Configure state and county as the first two levels.',
+              )}
+            </p>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <label>
               {t('边界层级', 'Boundary level')}
@@ -215,8 +279,8 @@ export function Channels({
           {bad && (
             <p role="alert">
               {t(
-                '未替换边界。请检查匹配属性、同码异名、坐标与闭合边界。各层合计最多 250 个多边形、三万个点。',
-                'Boundaries unchanged. Check keys, conflicting names and closed rings. Limit 250 polygons and 30,000 points across levels.',
+                '未替换边界。请检查父级代码、匹配属性、同码异名、坐标与闭合边界。各层合计最多 250 个多边形、三万个点。',
+                'Boundaries unchanged. Check parent codes, keys, conflicting names and closed rings. Limit 250 polygons and 30,000 points across levels.',
               )}
             </p>
           )}
@@ -229,8 +293,12 @@ export function Channels({
                 type="button"
                 onClick={() => {
                   sequence.current++;
-                  update(replaceLayer(chart, level, [], ds));
-                  fail(false);
+                  try {
+                    update(replaceLayer(chart, level, [], ds));
+                    fail(false);
+                  } catch {
+                    fail(true);
+                  }
                 }}
               >
                 {current.length} · {t('移除边界', 'Remove boundaries')}

@@ -36,12 +36,14 @@ export function useOperations() {
 }
 
 export function FieldTrace({
+  fixed,
   recipe,
   index,
   fields,
   stages,
   names,
 }: {
+  fixed?: boolean;
   recipe: Recipe;
   index: number;
   fields: Field[];
@@ -49,7 +51,7 @@ export function FieldTrace({
   names: Record<Stage['kind'], string>;
 }) {
   const t = useLabel();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!fixed);
   const [id, select] = useState('');
   const selected = fields.find((f) => f.id === id) ?? fields[0];
   const trace = open && selected ? fieldTrace(recipe, index, selected.id) : undefined;
@@ -124,6 +126,7 @@ export function FieldTrace({
   if (!selected) return null;
   return (
     <details
+      open={fixed || undefined}
       data-testid="field-trace"
       className="rounded-md border bg-slate-50 p-2 text-sm"
       onToggle={(e) => setOpen(e.currentTarget.open)}

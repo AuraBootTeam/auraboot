@@ -1,3 +1,5 @@
+import { OutputCheck } from '~/plugins/core-designer/components/report-designer/contract/OutputCheck';
+import { ResultLineage } from '~/plugins/core-designer/components/report-designer/contract/ResultLineage';
 import type { ChartSpec } from '~/framework/smart/charts/chart-spec';
 import type { Analysis } from '~/plugins/core-designer/components/report-designer/contract/analysisBinding';
 import { useState } from 'react';
@@ -128,6 +130,7 @@ export default function AnalysisReport({
           {binding.columns.map((k) => labels[k]).join(' · ')} · {t('最多', 'Limit')}{' '}
           {binding.query.limit} {t('行', 'rows')}
         </div>
+        {trial && <OutputCheck charts={trial.plan.outputCharts} />}
         {chart.type !== 'table' && (
           <p data-testid="analysis-output" className="text-xs text-slate-600">
             {mode === 'cellGrid'
@@ -190,9 +193,11 @@ export default function AnalysisReport({
           data-testid="analysis-paper"
           className="max-h-[34vh] overflow-auto rounded border bg-slate-100 p-2"
         >
-          <div style={{ zoom: zoom / 100 }}>
-            <Sheet plan={trial.plan} page={trial.plan.pages[page]} />
-          </div>
+          <ResultLineage doc={trial.doc} page={trial.plan.pages[page]}>
+            <div style={{ zoom: zoom / 100 }}>
+              <Sheet plan={trial.plan} page={trial.plan.pages[page]} />
+            </div>
+          </ResultLineage>
         </div>
       )}
       {error && (

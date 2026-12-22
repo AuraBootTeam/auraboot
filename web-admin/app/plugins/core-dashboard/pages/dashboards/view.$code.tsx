@@ -7,11 +7,17 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router';
-import { ArrowPathIcon, PencilSquareIcon, ArrowLeftIcon, ChartBarSquareIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowPathIcon,
+  PencilSquareIcon,
+  ArrowLeftIcon,
+  ChartBarSquareIcon,
+} from '@heroicons/react/24/outline';
 import { ExportPdfButton } from '~/framework/smart/components/data-tools/ExportPdfButton';
 import { useToastContext } from '~/contexts/ToastContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { usePermissions } from '~/contexts/AuthContext';
+import { ScreenLaunch } from '~/plugins/core-dashboard/screen/ScreenLaunch';
 import { DashboardViewer } from '~/plugins/core-dashboard/components/DashboardViewer';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
 import { resolveDashboardRuntimeValue } from '~/plugins/core-dashboard/utils/drillDownNavigation';
@@ -71,15 +77,23 @@ export default function DashboardViewByCode() {
       {/* Header */}
       <div className="flex flex-col gap-3 border-b border-gray-200 bg-white px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:px-6">
         <div className="flex min-w-0 flex-1 items-start">
-          <Link to="/dashboards" aria-label={l('返回仪表盘列表', 'Back to dashboards')}
-            className="mr-3 mt-1 shrink-0 text-gray-400 hover:text-gray-600">
+          <Link
+            to="/dashboards"
+            aria-label={l('返回仪表盘列表', 'Back to dashboards')}
+            className="mt-1 mr-3 shrink-0 text-gray-400 hover:text-gray-600"
+          >
             <ArrowLeftIcon className="h-5 w-5" />
           </Link>
           <ChartBarSquareIcon className="mr-3 h-7 w-7 shrink-0 text-blue-600" />
           <div className="min-w-0">
-            <h1 className="break-words text-xl font-semibold text-gray-900">{dashboardTitle}</h1>
+            <h1 className="text-xl font-semibold break-words text-gray-900">{dashboardTitle}</h1>
             {dashboardDescription && (
-              <p data-testid="dashboard-description" className="mt-1 break-words text-sm leading-relaxed text-gray-500">{dashboardDescription}</p>
+              <p
+                data-testid="dashboard-description"
+                className="mt-1 text-sm leading-relaxed break-words text-gray-500"
+              >
+                {dashboardDescription}
+              </p>
             )}
           </div>
         </div>
@@ -98,6 +112,12 @@ export default function DashboardViewByCode() {
               targetRef={dashboardRef}
               fileName={dashboardTitle || 'dashboard'}
               orientation="landscape"
+            />
+          )}
+          {dashboard && (
+            <ScreenLaunch
+              board={{ ...dashboard, widgets: runtimeWidgets }}
+              saved={(next) => setDashboard({ ...dashboard, layoutConfig: next.layoutConfig })}
             />
           )}
           {dashboard?.pid && hasPermission('dashboard.update') && (

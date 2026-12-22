@@ -1,6 +1,5 @@
 # Dependabot configuration for AuraBoot OSS
 # Reduces time-to-patch on third-party CVEs without flooding the team.
-# Tune after launch — first month we may want fewer auto-PRs.
 # Security-update jobs failing on main? Start with
 # docs/system-reference/dependabot-security-pins.md (failure-mode fingerprints
 # and the stale-pin playbook).
@@ -13,7 +12,7 @@ updates:
     directory: "/platform"
     schedule:
       interval: "monthly"
-    open-pull-requests-limit: 8
+    open-pull-requests-limit: 5
     groups:
       spring:
         patterns:
@@ -39,9 +38,21 @@ updates:
           - "org.assertj:assertj-core"
           - "com.tngtech.archunit:archunit-junit5"
           - "org.jacoco:org.jacoco.ant"
-      backend-integrations:
+      # Keep toolchain changes out of application dependency updates.
+      gradle-wrapper:
         patterns:
-          - "*"
+          - "gradle-wrapper"
+      shadow-plugin:
+        patterns:
+          - "com.gradleup.shadow"
+      backend-api-docs:
+        patterns:
+          - "org.springdoc:*"
+          - "io.swagger.core.v3:*"
+      backend-mocking:
+        patterns:
+          - "org.mockito:*"
+      # Unmatched integrations get individual PRs for independent verification.
     labels:
       - "dependencies"
       - "area: backend"
@@ -51,6 +62,9 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Shadow 9.3+ requires Gradle 9. Revisit with the wrapper migration.
+      - dependency-name: "com.gradleup.shadow"
+        versions: ["[9.3.0,10.0.0)"]
       # Existing runtime SQL pin: 5.4 reserves currently unquoted columns.
       - dependency-name: "com.github.jsqlparser:jsqlparser"
         versions: ["5.4"]
@@ -68,7 +82,10 @@ updates:
   - package-ecosystem: "npm"
     # pnpm-lock.yaml lives at the repository root. Scanning /web-admin updates
     # package.json without the workspace lockfile and creates born-red PRs.
-    directory: "/"
+    # The standalone CLI also has an npm lockfile for npm ci.
+    directories:
+      - "/"
+      - "/plugins/cli"
     schedule:
       interval: "monthly"
     # Pause aggregate npm version-update PRs until runtime and development
@@ -76,17 +93,20 @@ updates:
     # Dependabot security alerts and security updates remain enabled separately.
     open-pull-requests-limit: 0
     groups:
-      frontend-runtime:
-        dependency-type: "production"
+      # Cross-directory grouping is only supported for version updates.
+      workspace-versions:
+        group-by: dependency-name
         patterns:
           - "*"
-      frontend-development:
-        dependency-type: "development"
+      frontend-build-security:
+        applies-to: security-updates
         patterns:
-          - "*"
+          - "vite"
+          - "vitest"
+          - "@vitest/*"
+          - "rolldown"
     labels:
       - "dependencies"
-      - "area: frontend"
     commit-message:
       prefix: "chore(deps-frontend)"
     ignore:
@@ -101,7 +121,7 @@ updates:
     open-pull-requests-limit: 1
     labels:
       - "dependencies"
-      - "area: devops"
+      - "ci"
     commit-message:
       prefix: "chore(deps-docker)"
 
@@ -112,6 +132,6 @@ updates:
     open-pull-requests-limit: 1
     labels:
       - "dependencies"
-      - "area: devops"
+      - "ci"
     commit-message:
       prefix: "chore(deps-docker)"

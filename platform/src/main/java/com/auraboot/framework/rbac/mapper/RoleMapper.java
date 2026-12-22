@@ -50,6 +50,35 @@ public interface RoleMapper extends BaseMapper<Role> {
     List<String> findEffectiveFieldRoleCodes(@Param("tenantId") Long tenantId, @Param("userId") Long userId,
             @Param("memberId") Long memberId, @Param("contributedRoleIds") List<Long> contributedRoleIds);
 
+    @lombok.Data
+    class ReleaseRole {
+        private Long assignmentId;
+        private Long roleId;
+        private String roleCode;
+    }
+
+    // Release roles may only supply an otherwise absent local definition for their own tenant.
+    @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine = "true")
+    @Select("""
+        SELECT DISTINCT ur.id AS assignment_id, r.id AS role_id, r.code AS role_code FROM ab_role r
+        JOIN ab_user_role ur ON ur.role_id=r.id
+        JOIN ab_tenant_member m ON m.id=ur.member_id AND m.tenant_id=ur.tenant_id
+        JOIN ab_user u ON u.id=m.user_id
+        WHERE ur.tenant_id=#{tenantId} AND ur.member_id=#{memberId} AND m.user_id=#{userId}
+          AND r.tenant_id=#{tenantId}
+          AND r.status='active' AND r.deleted_flag=FALSE
+          AND ur.status='active' AND ur.deleted_flag=FALSE
+          AND (ur.effective_date IS NULL OR ur.effective_date<=CURRENT_DATE)
+          AND (ur.expiry_date IS NULL OR ur.expiry_date>=CURRENT_DATE)
+          AND m.status='active' AND m.deleted_flag=FALSE AND u.is_enabled=TRUE AND u.deleted_flag=FALSE
+          AND r.code IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM ab_permission p WHERE (p.tenant_id=#{tenantId} OR p.tenant_id IS NULL)
+                          AND p.code=#{code})
+        ORDER BY r.code
+        """)
+    List<ReleaseRole> findBoundReleaseRoles(@Param("tenantId") Long tenantId, @Param("userId") Long userId,
+            @Param("memberId") Long memberId, @Param("code") String code);
+
     /** Effective actor facts for business guards, read in the caller's authorization snapshot. */
     @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine = "true")
     @Select("""

@@ -3,6 +3,7 @@ package com.auraboot.framework.bi.controller;
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 import static com.auraboot.framework.permission.constants.MetaPermission.*;
 
+import com.auraboot.framework.bi.report.compiler.ResultLineage;
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.bi.report.dataset.RunDrill;
 import com.auraboot.framework.bi.report.layout.PaperLayout;
@@ -40,6 +41,16 @@ public class ReportRuntimeController {
         return ApiResponse.success(queue.apply(request));
     }
 
+
+    @GetMapping(value = "/api/report-runs/fonts/{weight:400|700}", produces = "font/ttf")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<org.springframework.core.io.Resource> font(@PathVariable int weight) {
+        String name = weight == 700 ? "Bold" : "Regular";
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(7)).cachePrivate())
+                .body(new org.springframework.core.io.ClassPathResource(
+                        "fonts/report/NotoSansSC-" + name + ".ttf"));
+    }
 
     @GetMapping("/api/report-runs/statistics")
     @RequirePermission(REPORT_DEFINITION_VIEW)
@@ -103,6 +114,14 @@ public class ReportRuntimeController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success(analysis.query(id, query)));
+    }
+
+    @GetMapping("/api/report-runs/{id}/lineage")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<ResultLineage.LineageGraph>> runLineage(@PathVariable UUID id) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.lineage(id)));
     }
 
     @GetMapping("/api/report-runs/{id}/metrics")

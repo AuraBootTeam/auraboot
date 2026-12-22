@@ -116,7 +116,8 @@ public final class BookLayout {
                             options.version(),
                             options.sliceMm(),
                             Math.min(options.repeatColumns(), g.path("columns").size() - 1),
-                            ids.contains(options.contribution()) ? options.contribution() : null);
+                            ids.contains(options.contribution()) || "".equals(options.contribution())
+                                    ? options.contribution() : null);
             var plan =
                     PaperLayout.sheet(
                             local,

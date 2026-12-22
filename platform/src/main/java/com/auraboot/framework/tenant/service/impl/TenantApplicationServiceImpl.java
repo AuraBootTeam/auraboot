@@ -247,48 +247,55 @@ public class TenantApplicationServiceImpl implements TenantApplicationService {
 
         var newMember = tenantMemberService.addMember(user.getId(),createdTenant.getId(), StatusConstants.ACTIVE);
 
-        // 使用新的TenantBootstrapService初始化默认RBAC数据
-        try {
-            TenantBootstrapService.BootstrapResult result = tenantBootstrapService.bootstrapTenant(
-                createdTenant.getId(),
-                user.getId()
-            );
-            log.info("租户初始化成功: {}", result.getMessage());
-        } catch (Exception e) {
-            log.error("租户初始化失败，回滚事务", e);
-            throw e;
-        }
-
-        // Bind the exact stable application release before projecting tenant-owned state.
-        boolean applicationBound = defaultApplicationCode != null && !defaultApplicationCode.isBlank();
-        if (applicationBound) {
-            var binding = applicationReleaseControlService.bindStable(
-                    createdTenant.getId(), defaultApplicationCode.trim(),
-                    "user:id:" + user.getId(), UlidGenerator.generate());
-            log.info("Bound tenant {} to application {} release {}",
-                    createdTenant.getId(), defaultApplicationCode.trim(), binding.releaseId());
-            if (tenantZeroImportEnabled) {
-                applicationReleaseTenantInitializer.initialize(
-                        createdTenant.getId(), defaultApplicationCode.trim());
+        // All role writes in this transaction belong to the newly created tenant.
+        // Do not propagate the platform member, role set, session or command permissions.
+        var target = new MetaContext.Snapshot(createdTenant.getId(), user.getId(), user.getPid(),
+                user.getEmail(), java.util.Set.of(), newMember == null ? null : newMember.getId(),
+                null, MetaContext.getOtelTraceId(), null);
+        MetaContext.runWithSnapshot(target, () -> {
+            // 使用新的TenantBootstrapService初始化默认RBAC数据
+            try {
+                TenantBootstrapService.BootstrapResult result = tenantBootstrapService.bootstrapTenant(
+                    createdTenant.getId(),
+                    user.getId()
+                );
+                log.info("租户初始化成功: {}", result.getMessage());
+            } catch (Exception e) {
+                log.error("租户初始化失败，回滚事务", e);
+                throw e;
             }
-        }
 
-        if (!tenantZeroImportEnabled || !applicationBound) {
-            builtinPluginImportService.importForTenant(createdTenant.getId(), user.getId());
-        }
-
-        // Bind the deployment-declared creator roles after tenant-owned role state exists.
-        if (tenantCreatorRoles != null && !tenantCreatorRoles.isBlank() && newMember != null) {
-            for (String roleCode : tenantCreatorRoles.split(",")) {
-                String trimmed = roleCode.trim();
-                if (trimmed.isEmpty()) {
-                    continue;
+            // Bind the exact stable application release before projecting tenant-owned state.
+            boolean applicationBound = defaultApplicationCode != null && !defaultApplicationCode.isBlank();
+            if (applicationBound) {
+                var binding = applicationReleaseControlService.bindStable(
+                        createdTenant.getId(), defaultApplicationCode.trim(),
+                        "user:id:" + user.getId(), UlidGenerator.generate());
+                log.info("Bound tenant {} to application {} release {}",
+                        createdTenant.getId(), defaultApplicationCode.trim(), binding.releaseId());
+                if (tenantZeroImportEnabled) {
+                    applicationReleaseTenantInitializer.initialize(
+                            createdTenant.getId(), defaultApplicationCode.trim());
                 }
-                userRoleService.assignRolesToMemberByRoleCodes(
-                        newMember.getPid(), List.of(trimmed), createdTenant.getId(), user.getId());
-                log.info("Bound creator role {} to member {} in tenant {}", trimmed, newMember.getPid(), createdTenant.getId());
             }
-        }
+
+            if (!tenantZeroImportEnabled || !applicationBound) {
+                builtinPluginImportService.importForTenant(createdTenant.getId(), user.getId());
+            }
+
+            // Bind the deployment-declared creator roles after tenant-owned role state exists.
+            if (tenantCreatorRoles != null && !tenantCreatorRoles.isBlank() && newMember != null) {
+                for (String roleCode : tenantCreatorRoles.split(",")) {
+                    String trimmed = roleCode.trim();
+                    if (trimmed.isEmpty()) {
+                        continue;
+                    }
+                    userRoleService.assignRolesToMemberByRoleCodes(
+                            newMember.getPid(), List.of(trimmed), createdTenant.getId(), user.getId());
+                    log.info("Bound creator role {} to member {} in tenant {}", trimmed, newMember.getPid(), createdTenant.getId());
+                }
+            }
+        });
 
         // 生成新的JWT令牌（包含租户信息 + memberId + security version）。
         // memberId is required: PermissionInterceptor/UserPermissionServiceImpl resolves

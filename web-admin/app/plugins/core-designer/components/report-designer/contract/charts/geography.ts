@@ -54,3 +54,33 @@ export function projectPaths(paths: number[][][], polygonIds?: number[]): Point[
     ),
   );
 }
+
+export const validPoint = (x: number, y: number) =>
+  Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) <= 180 && Math.abs(y) <= 90;
+
+// Offset overlapping directed links perpendicular to their common axis.
+// Use a canonical segment orientation so reverse trips occupy different lanes.
+export function separateRoutes(paths: Point[][]): Point[][] {
+  const groups = new Map<string, number[]>();
+  paths.forEach(([a, b], i) => {
+    const key = [a.join(','), b.join(',')].sort().join('|');
+    const ids = groups.get(key) ?? [];
+    ids.push(i);
+    groups.set(key, ids);
+  });
+  const result = paths.slice();
+  for (const ids of groups.values()) {
+    if (ids.length < 2) continue;
+    const [[x, y], [tx, ty]] = paths[ids[0]],
+      len = Math.hypot(tx - x, ty - y);
+    if (!len) continue;
+    const gap = Math.min(16, 40 / (ids.length - 1), len / 3);
+    ids.forEach((id, i) => {
+      const distance = (i - (ids.length - 1) / 2) * gap;
+      result[id] = paths[id].map(
+        ([px, py]): Point => [px - ((ty - y) * distance) / len, py + ((tx - x) * distance) / len],
+      );
+    });
+  }
+  return result;
+}

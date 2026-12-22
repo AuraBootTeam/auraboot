@@ -36,4 +36,42 @@ class ReleaseQualityTest {
         content.set("expr", branch);
         ReleaseQuality.check(doc);
     }
+
+    @Test
+    void checksChartCapacityAndRejectsInteractiveOnlyPublication() throws Exception {
+        for (var pair : java.util.Map.of("pie", 14, "donut", 14,
+                "horizontalBar", 27, "cartesian", 80).entrySet()) {
+            var doc = mapper.readTree("""
+                    {"title":"Quarter","page":{"requireCharts":true},
+                     "datasets":[{"id":"q","source":{"kind":"analysis","query":{"limit":%d}}}],
+                     "layout":{"kind":"block","blocks":[{"kind":"chart","id":"plot",
+                       "dataset":"q","shape":"%s","legend":true,"heightMm":60}]}}
+                    """.formatted(pair.getValue(), pair.getKey()));
+            ReleaseQuality.check(doc);
+            ((com.fasterxml.jackson.databind.node.ObjectNode) doc.at("/datasets/0/source/query"))
+                    .put("limit", pair.getValue() + 1);
+            assertEquals(422, assertThrows(RunProtocol.Problem.class,
+                    () -> ReleaseQuality.check(doc)).status);
+        }
+        var grid = mapper.readTree("""
+                {"title":"Sales","page":{"requireCharts":true},"layout":{"kind":"cellGrid"},
+                "charts":[{"title":"Online","mark":"line"}]}
+                """);
+        assertThrows(RunProtocol.Problem.class, () -> ReleaseQuality.check(grid));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) grid.get("page")).put("requireCharts", false);
+        ReleaseQuality.check(grid);
+    }
+
+    @Test
+    void validatesEachSheetSubtotalAgainstItsOwnLayout() throws Exception {
+        var doc = mapper.readTree("""
+                {"title":"Totals","layout":{"tabs":[{"page":{"subtotalSource":"amount"},
+                 "layout":{"rows":[{"id":"r"}],"cells":[{"id":"amount","row":"r",
+                 "content":{"kind":"formula"}}]}}]}}
+                """);
+        ReleaseQuality.check(doc);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) doc.at("/layout/tabs/0/layout"))
+                .put("repeatHeaderRows", 1);
+        assertThrows(RunProtocol.Problem.class, () -> ReleaseQuality.check(doc));
+    }
 }

@@ -4,6 +4,7 @@
   "sideEffects": false,
   "type": "module",
   "scripts": {
+    "test:report-output": "playwright test -c playwright.report-output.config.ts",
     "sync-plugins": "bash ../scripts/sync-platform-plugins.sh && node ../scripts/generate-plugin-routes.mjs",
     "sync-registry": "bash ../scripts/sync-dsl-registry.sh",
     "build": "pnpm sync-plugins && pnpm typecheck && react-router build && pnpm verify:production-react-runtime",
@@ -179,8 +180,7 @@
     "lucide-react": "^0.577.0",
     "match-sorter": "^6.3.1",
     "monaco-editor": "0.55.1",
-    "mysql2": "^3.23.1",
-    "papaparse": "^5.5.3",
+    "papaparse": "^5.7.1",
     "pg": "^8.21.0",
     "pino": "^9.9.0",
     "pino-pretty": "^13.1.1",

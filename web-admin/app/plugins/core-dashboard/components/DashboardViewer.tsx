@@ -34,7 +34,16 @@ import '~/plugins/core-dashboard';
 
 type LinkageFiltersMap = Record<string, FilterConfig[]>;
 
-interface DashboardViewerProps {
+export interface DashboardViewerProps {
+  surface?: (
+    render: (widget: Widget, filters?: Record<string, string>) => React.ReactNode,
+  ) => React.ReactNode;
+  screen?: {
+    dimensions?: Record<string, string>;
+    value: string;
+    multiple?: string[];
+    emit: (value: string, keys?: string[]) => void;
+  };
   reportLink?: {
     multiple?: string[];
     group: string;
@@ -62,6 +71,8 @@ interface DashboardViewerProps {
 
 export const DashboardViewer: React.FC<DashboardViewerProps> = ({
   reportLink,
+  surface,
+  screen,
   widgets,
   dashboardPid,
   layoutConfig,
@@ -151,7 +162,11 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
     [widgets],
   );
 
-  const renderViewerWidget = (widget: Widget, autoHeight = false) => {
+  const renderViewerWidget = (
+    widget: Widget,
+    autoHeight = false,
+    dimensions?: Record<string, string>,
+  ) => {
     const linkageConfig = widget.config.linkage;
     const drillDownConfig = widget.config.drillDown;
     const cardDrillDownEnabled = Array.isArray(widget.config.cards)
@@ -162,14 +177,41 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
     const groupId = linkageConfig?.groupId || 'default';
     const widgetTitle = getLocalizedText(widget.config.title, locale, t);
 
-    const widgetLinkageFilters = linkageConfig?.receiveFilter ? effective[groupId] : undefined;
+    const key = linkageConfig?.emitField;
+    const linked = screen && groupId === 'screen' && key;
+    const widgetLinkageFilters: FilterConfig[] | undefined = linked
+      ? screen.multiple?.length
+        ? [{ field: key, operator: 'in', value: screen.multiple }]
+        : screen.value
+          ? [{ field: key, operator: 'eq', value: screen.value }]
+          : []
+      : linkageConfig?.receiveFilter
+        ? effective[groupId]
+        : undefined;
 
     const chartElement = renderWidget({
       widget,
       autoHeight,
-      linkageFilters: widgetLinkageFilters,
+      linkageFilters:
+        dimensions && Object.keys(dimensions).length
+          ? [
+              ...(widgetLinkageFilters ?? []),
+              ...Object.entries(dimensions).map(([field, value]) => ({
+                field,
+                value,
+                operator: 'eq' as const,
+              })),
+            ]
+          : widgetLinkageFilters,
       onLinkageEmit: linkageConfig?.emitFilter
-        ? (filters: FilterConfig[]) => handleLinkageEmit(groupId, filters)
+        ? (filters: FilterConfig[]) => {
+            if (!linked) return handleLinkageEmit(groupId, filters);
+            const match = filters.find((f) => f.field === key);
+            if (!filters.length) screen.emit('');
+            else if (match?.operator === 'eq') screen.emit(String(match.value ?? ''));
+            else if (match?.operator === 'in' && Array.isArray(match.value))
+              screen.emit(String(match.value.length), match.value.map(String));
+          }
         : undefined,
       onDrillDown:
         drillDownConfig?.enabled || cardDrillDownEnabled
@@ -213,6 +255,7 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
     );
   };
 
+  if (surface) return <>{surface((w, filters) => renderViewerWidget(w, false, filters))}</>;
   if (widgets.length === 0) {
     return (
       <div className={`flex h-64 flex-col items-center justify-center text-gray-400 ${className}`}>

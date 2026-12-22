@@ -122,6 +122,9 @@ class NativeRecordFieldAuthorizationTest {
                 new BusinessGrantDecision(PermissionResult.allow(List.of()),100L,1L,5L,"project","record",List.of(
                         new BusinessGrantDecision.Grant(10L,12L,"model.project.create",
                                 new BusinessGrantDecision.Fields(false,Set.of(),Set.of("name"))))));
+        raw.put("__ab_auth_creator","1");
+        boundary.requireCreated("project","record",Map.of("name","new"));
+        raw.put("__ab_auth_creator",1L);
         boundary.requireCreated("project","record",Map.of("name","new"));
         assertThatThrownBy(() -> boundary.requireCreated("project","record",Map.of("name","new","secret","forbidden")))
                 .isInstanceOf(AccessDeniedException.class);
@@ -136,6 +139,11 @@ class NativeRecordFieldAuthorizationTest {
         when(authorization.resolveOrdinaryUpdate(eq(5L),eq("project"),anyMap())).thenReturn(allowed("record"));
         assertThatThrownBy(() -> boundary.requireCreated("project","record",Map.of("name","new")))
                 .isInstanceOf(AccessDeniedException.class);
+        for (String invalid : List.of("01", "1 ", "+1", "99")) {
+            raw.put("__ab_auth_creator", invalid);
+            assertThatThrownBy(() -> boundary.requireCreated("project","record",Map.of("name","new")))
+                    .isInstanceOf(AccessDeniedException.class).hasMessageContaining("ownership");
+        }
         raw.put("__ab_auth_creator",99L);
         assertThatThrownBy(() -> boundary.requireCreated("project","record",Map.of("name","new")))
                 .isInstanceOf(AccessDeniedException.class).hasMessageContaining("ownership");

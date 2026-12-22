@@ -1,4 +1,4 @@
-import { projectPaths } from './geography';
+import { projectPaths, separateRoutes, validPoint as geo } from './geography';
 import type { ReactNode } from 'react';
 import type { NativeChart } from '../report';
 import type { Box, Series } from './model';
@@ -19,8 +19,6 @@ export const advanced = [
 const format = (n: number) =>
   new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 2 }).format(n);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const geo = (x: number, y: number) =>
-  finite(x) && finite(y) && Math.abs(x) <= 180 && Math.abs(y) <= 90;
 const short = (v: string) => (v.length <= 12 ? v : v.slice(0, 11) + '…');
 const box = (x: number, y: number, r: number) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 });
 function scale(values: number[], a: number, b: number) {
@@ -128,7 +126,7 @@ export function advancedPlot(
           (shape !== 'track' || finite(a.order)),
     );
     if (shape === 'track') valid.sort((a, b) => a.a.order - b.a.order || a.i - b.i);
-    const paths = projectPaths(
+    const projected = projectPaths(
       area
         ? regions.flatMap((r) => r.rings)
         : shape === 'track'
@@ -143,6 +141,7 @@ export function advancedPlot(
             ),
       area ? regions.flatMap((r, i) => r.rings.map(() => i)) : undefined,
     );
+    const paths = shape === 'flow' ? separateRoutes(projected) : projected;
     let cursor = 0;
     const boundaries = area
       ? regions.map((r) => ({
@@ -409,6 +408,7 @@ export function advancedPlot(
           { x, y, w, h },
           shape === 'gauge' ? (
             <>
+              <rect x={x} y={y} width={w} height={h} fill="transparent" />
               <path
                 d={'M' + (cx - r) + ' ' + cy + 'a' + r + ' ' + r + ' 0 0 1 ' + r * 2 + ' 0'}
                 fill="none"

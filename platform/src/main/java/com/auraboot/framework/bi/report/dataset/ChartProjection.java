@@ -89,7 +89,26 @@ public final class ChartProjection {
     private final List<String> levels;
     private final String field, op;
     private final List<String> labels;
-    private final Map<List<String>, Bucket> data = new LinkedHashMap<>();
+
+    // A category can contain many distinct directed routes. Never average their endpoints.
+    private record Group(List<String> path, List<BigDecimal> endpoints) {}
+
+    private static final List<String> ENDPOINTS = List.of("x", "y", "toX", "toY");
+
+    private List<BigDecimal> endpoints(Map<String, Object> row) {
+        if (!"flow".equals(spec.path("mark").asText())) return List.of();
+        return ENDPOINTS.stream()
+                .map(
+                        axis -> {
+                            var raw = row.get(spec.path("channels").path(axis).asText());
+                            return raw == null
+                                    ? null
+                                    : new BigDecimal(raw.toString()).stripTrailingZeros();
+                        })
+                .toList();
+    }
+
+    private final Map<Group, Bucket> data = new LinkedHashMap<>();
     private int chars;
 
     ChartProjection(JsonNode spec, JsonNode dataset) {
@@ -116,9 +135,9 @@ public final class ChartProjection {
                         .toList();
         var b =
                 data.computeIfAbsent(
-                        path,
+                        new Group(path, endpoints(row)),
                         k -> {
-                            for (var s : k)
+                            for (var s : k.path())
                                 if (s != null) {
                                     chars += s.length();
                                     check(
@@ -149,7 +168,7 @@ public final class ChartProjection {
                 (k, v) ->
                         leaves.add(
                                 new Leaf(
-                                        k,
+                                        k.path(),
                                         v.count,
                                         v.value == null ? null : v.value.toPlainString(),
                                         Map.copyOf(v.stats))));

@@ -19,7 +19,7 @@ import { formulaText } from './grid/language';
 import { numeric } from './modeling';
 import type { Field } from './report';
 
-function useNames() {
+export function useNames() {
   const t = useLabel();
   return {
     source: t('画布结果', 'Canvas output'),

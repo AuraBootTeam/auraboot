@@ -17,11 +17,36 @@ export const fresh = (t: EntryTable): DataRow => ({
 });
 export function evaluate(form: Form, rows: Rows) {
   const next = structuredClone(rows);
+  const aggregates = new Map<object, string | number | null>();
   const master = next[form.config.tables[0].dataset]?.[0]?.values;
   for (const t of form.config.tables)
-    for (const { values } of next[t.dataset] ?? []) {
+    for (const [index, { values }] of (next[t.dataset] ?? []).entries()) {
       for (const c of t.columns) {
         if (t.link?.detail === c.field) values[c.field] = master?.[t.link.master] ?? '';
+        if (c.region) {
+          const { dataset, field, mode } = c.region;
+          const source = next[dataset] ?? [];
+          if (mode === 'sum' || mode === 'count') {
+            if (!aggregates.has(c)) {
+              const present = source
+                .map((r) => r.values[field])
+                .filter((v) => String(v ?? '').trim() !== '');
+              try {
+                if (mode === 'count') aggregates.set(c, present.length);
+                else {
+                  const sum = present.reduce<Decimal>(
+                    (acc, v) => acc.plus(String(v)),
+                    new Exact(0),
+                  );
+                  aggregates.set(c, sum.isFinite() && Math.abs(sum.e) < 80 ? sum.toFixed() : null);
+                }
+              } catch {
+                aggregates.set(c, null);
+              }
+            }
+            values[c.field] = aggregates.get(c) ?? null;
+          } else values[c.field] = source[mode === 'row' ? index : 0]?.values[field] ?? null;
+        }
         if (c.formula) {
           const { left, right, op } = c.formula;
           try {
@@ -61,7 +86,7 @@ export function paste(
     const row = out[start + i] ?? (out[start + i] = fresh(t));
     line.forEach((v, j) => {
       const c = t.columns[offset + j];
-      if (!c.formula && c.field !== t.link?.detail) row.values[c.field] = v;
+      if (!c.region && !c.formula && c.field !== t.link?.detail) row.values[c.field] = v;
     });
   });
   return out;
@@ -92,7 +117,7 @@ export function importSpace(table: EntryTable, rows: Rows, persisted = false) {
     !persisted &&
     list.length === 1 &&
     table.columns.every((c) => {
-      if (c.formula || c.field === table.link?.detail) return true;
+      if (c.region || c.formula || c.field === table.link?.detail) return true;
       return (list[0].values[c.field] ?? '') === (c.initial ?? '');
     });
   const start = table.single || blank ? 0 : list.length;
@@ -171,6 +196,15 @@ export function entryMatrix(
 export async function readEntries(file: File, labels: string[], capacity = 300) {
   const read = await openPackage(file);
   const first = (await read('xl/workbook.xml')).querySelector('sheets > sheet');
+  if (!first) throw Error('PACKAGE');
+  return readSheet(read, first, labels, capacity);
+}
+async function readSheet(
+  read: Awaited<ReturnType<typeof openPackage>>,
+  first: Element,
+  labels: string[],
+  capacity: number,
+) {
   const id = first?.getAttribute('r:id');
   const rels = await read('xl/_rels/workbook.xml.rels');
   const rel = [...rels.querySelectorAll('Relationship')].find((r) => r.getAttribute('Id') === id);
@@ -235,4 +269,120 @@ export function readEntryLink(search: string, generation: number) {
   )
     return null;
   return { period, id: id ?? undefined };
+}
+
+export function templateParts(form: Form) {
+  return form.config.tables.map((table, index) => {
+    const sheet = index + 1 + '-' + table.title.replace(/[\\/?*:\[\]']/g, '_').slice(0, 26);
+    const labels = table.columns.map((c) => form.fields[table.dataset][c.field].label);
+    const headers = labels.map((name, i) =>
+      labels.indexOf(name) === labels.lastIndexOf(name) ? name : i + 1 + ' · ' + name,
+    );
+    return { sheet, headers, table };
+  });
+}
+
+export async function downloadTemplate(form: Form) {
+  const x = await import('xlsx');
+  const book = x.utils.book_new();
+  for (const { sheet, headers } of templateParts(form)) {
+    const page = x.utils.aoa_to_sheet([headers]);
+    page['!cols'] = headers.map((h) => ({ wch: Math.max(18, h.length * 2 + 4) }));
+    x.utils.book_append_sheet(book, page, sheet);
+  }
+  x.writeFile(book, 'entry.xlsx');
+}
+
+// Stage the complete workbook on a separate copy. Never commit a successful prefix.
+export async function stageWorkbook(file: File, form: Form, rows: Rows, persisted: boolean) {
+  const read = await openPackage(file);
+  const pages = [...(await read('xl/workbook.xml')).querySelectorAll('sheets > sheet')];
+  const parts = templateParts(form);
+  const next = structuredClone(rows);
+  const changes = [];
+  if (pages.length !== parts.length) throw Error('SHEETS');
+  for (const { sheet, table, headers } of parts) {
+    const matches = pages.filter((p) => p.getAttribute('name') === sheet);
+    if (matches.length !== 1) throw new EntryImportError('HEADER', sheet, 'A1', sheet);
+    const { start, capacity } = importSpace(table, next, persisted);
+    const matrix = await readSheet(read, matches[0], headers, capacity);
+    const list = next[table.dataset];
+    next[table.dataset] = paste(table, list, matrix, start, 0);
+    changes.push({ sheet, start, count: matrix.length, replace: start < list.length });
+  }
+  return { changes, next: evaluate(form, next) };
+}
+
+export function entryIssues(form: Form, rows: Rows) {
+  const issues: {
+    ti: number;
+    i: number;
+    j: number;
+    reason: 'empty' | 'required' | 'type' | 'range' | 'duplicate' | 'choice' | 'size' | 'formula';
+  }[] = [];
+  form.config.tables.forEach((table, ti) => {
+    const list = rows[table.dataset] ?? [];
+    if (!list.length) issues.push({ ti, i: 0, j: 0, reason: 'empty' });
+    const seen = new Set<string>();
+    list.forEach(({ values }, i) =>
+      table.columns.forEach((c, j) => {
+        const add = (reason: (typeof issues)[number]['reason']) => {
+          issues.push({ ti, i, j, reason });
+        };
+        if (c.region?.mode === 'row' && list.length !== rows[c.region.dataset]?.length)
+          return add('size');
+        const raw = String(values[c.field] ?? '');
+        if (!raw.trim()) {
+          if (
+            c.formula?.op === 'divide' &&
+            Number(values[c.formula.right]) === 0 &&
+            String(values[c.formula.right] ?? '').trim()
+          )
+            return add('formula');
+          if (c.required || table.unique === c.field) return add('required');
+          return;
+        }
+        const type = form.fields[table.dataset][c.field].type;
+        let key = raw;
+        if (raw.length > 4096) return add('type');
+        if (type === 'boolean' && !['true', 'false'].includes(raw)) return add('type');
+        if (
+          type === 'date' &&
+          (!/^\d{4}-\d\d-\d\d$/.test(raw) ||
+            !Number.isFinite(Date.parse(raw)) ||
+            new Date(raw).toISOString().slice(0, 10) !== raw)
+        )
+          return add('type');
+        if (c.choices && !c.choices.includes(raw)) return add('choice');
+        if (type === 'integer' || type === 'decimal') {
+          try {
+            if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) return add('type');
+            const n = new Exact(raw);
+            if (
+              !n.isFinite() ||
+              Math.abs(n.e) > 76 ||
+              n.dp() > 18 ||
+              n.sd() > 38 ||
+              (type === 'integer' &&
+                (!n.isInteger() || n.lt('-9223372036854775808') || n.gt('9223372036854775807')))
+            )
+              return add('type');
+            if (
+              (c.minimum !== undefined && n.lt(c.minimum)) ||
+              (c.maximum !== undefined && n.gt(c.maximum))
+            )
+              return add('range');
+            key = n.toString();
+          } catch {
+            return add('type');
+          }
+        }
+        if (table.unique === c.field) {
+          if (seen.has(key)) return add('duplicate');
+          seen.add(key);
+        }
+      }),
+    );
+  });
+  return issues;
 }

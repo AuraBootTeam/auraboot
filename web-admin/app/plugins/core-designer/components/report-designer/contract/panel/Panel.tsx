@@ -278,7 +278,15 @@ function Search({
     </>
   );
 }
-export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
+export function PanelFields({
+  ctx,
+  scope,
+  compact,
+}: {
+  ctx: Context;
+  scope?: string;
+  compact?: boolean;
+}) {
   const t = useLabel(),
     { panel, state, parameters, send, invalid } = ctx;
   const controls = [
@@ -313,13 +321,19 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
   return (
     <section
       data-testid="global-panel"
-      className="space-y-3 rounded-xl border bg-white p-4 text-sm"
+      className={
+        compact
+          ? 'flex flex-wrap items-center gap-3 rounded-lg bg-white p-3 text-sm'
+          : 'space-y-3 rounded-xl border bg-white p-4 text-sm'
+      }
     >
       <div className="flex flex-wrap items-center gap-2">
         <strong>{t('全局参数', 'Global parameters')}</strong>
 
-        {!scope && <ParameterDebug ctx={ctx} />}
-        {!scope && <EventDebug state={state} parameters={parameters} rules={panel.rules} />}
+        {!scope && !compact && <ParameterDebug ctx={ctx} />}
+        {!scope && !compact && (
+          <EventDebug state={state} parameters={parameters} rules={panel.rules} />
+        )}
         <button className={button + ' ml-auto'} onClick={ctx.reset}>
           {t('恢复默认值', 'Reset defaults')}
         </button>
@@ -338,7 +352,7 @@ export function PanelFields({ ctx, scope }: { ctx: Context; scope?: string }) {
         )}
       </div>
       <div
-        className="grid gap-3"
+        className={compact ? 'grid min-w-0 flex-1 basis-48 gap-3' : 'grid gap-3'}
         style={{ gridTemplateColumns: 'repeat(' + panel.columns + ',minmax(0,1fr))' }}
       >
         {controls.map((c, i) => {

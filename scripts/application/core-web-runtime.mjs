@@ -1,8 +1,42 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readdirSync, statfsSync } from 'node:fs';
-import { join } from 'node:path';
+import { constants, openSync, closeSync, fstatSync, lstatSync, readFileSync, readdirSync, statfsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { sha256Path } from './application-contract.mjs';
+// Kept dependency-free for products built with pre-1.1 Web Shell packages.
+export function sha256(value) {
+  return `sha256:${createHash('sha256').update(value).digest('hex')}`;
+}
+
+function sha256RegularFile(path) {
+  const descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(descriptor).isFile()) throw new Error(`unsupported staged artifact type: ${path}`);
+    return sha256(readFileSync(descriptor));
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+export function sha256Path(path) {
+  const stat = lstatSync(path);
+  if (stat.isSymbolicLink()) throw new Error(`symbolic links are not valid staged artifacts: ${path}`);
+  if (stat.isFile()) return sha256RegularFile(path);
+  if (!stat.isDirectory()) throw new Error(`unsupported staged artifact type: ${path}`);
+  const entries = [];
+  const walk = (directory, prefix = '') => {
+    for (const name of readdirSync(directory).sort()) {
+      const child = resolve(directory, name);
+      const childRelative = prefix ? `${prefix}/${name}` : name;
+      const childStat = lstatSync(child);
+      if (childStat.isSymbolicLink()) throw new Error(`symbolic links are not valid staged artifacts: ${child}`);
+      if (childStat.isDirectory()) walk(child, childRelative);
+      else if (childStat.isFile()) entries.push(`${childRelative}\0${sha256RegularFile(child)}`);
+      else throw new Error(`unsupported staged artifact type: ${child}`);
+    }
+  };
+  walk(path);
+  return sha256(`${entries.join('\n')}\n`);
+}
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -35,9 +69,19 @@ export function webDirectory(state, inputs, start, free = () => {
     const root = join(state, name);
     if (!lstatSync(root).isDirectory()) throw Error('Invalid Core Web directory: ' + root);
     const ready = join(root, '.ready');
-    if (!existsSync(ready)) continue;
-    if (!lstatSync(ready).isFile()) throw Error('Invalid Core Web marker: ' + ready);
-    if (name === legacy || readFileSync(ready, 'utf8').trim() === inputs.key) {
+    let fd, marker;
+    try {
+      fd = openSync(ready, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size > 128) throw Error('Invalid Core Web marker: ' + ready);
+      marker = readFileSync(fd, 'utf8').trim();
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      throw error;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+    if (name === legacy || marker === inputs.key) {
       if (start && sha256Path(join(root, 'web-admin/build')) !== inputs.web)
         throw Error('Installed Core Web bytes changed: ' + root);
       return root;

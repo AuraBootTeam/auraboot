@@ -42,26 +42,48 @@ public class EmployeeHandoffRecovery implements EmployeeHandoffFailures {
 
     /** Read the business audit independently of expiring automation logs and tickets. */
     @Transactional(readOnly = true)
-    public HistoryPage history(int page) {
+    public HistoryPage history(int page, String taskPid, String failurePid, Instant beforeAt, String beforePid) {
         Long tenant = MetaContext.getCurrentTenantId();
         Long human = MetaContext.getCurrentUserId();
         Long member = MetaContext.getCurrentMemberId();
         if (tenant == null || human == null || member == null || ExecutionPrincipalContext.current().isPresent())
             throw denied();
         if (page < 0 || page > 1000000) throw new IllegalArgumentException("Invalid history page");
-        var rows = jdbc.query("""
+        if ((beforeAt == null) != (beforePid == null) || (beforeAt != null && page != 0))
+            throw new IllegalArgumentException("Use a complete cursor without a page offset");
+        String sql = """
                 SELECT payload_json->'_handoffRecovery'->>'failurePid',
                        payload_json->'_handoffRecovery'->>'receiptPid', pid,
                        payload_json->>'recordPid', created_at
                 FROM ab_drt_action_audit
                 WHERE tenant_id=? AND action_type='write_audit'
+                  AND payload_json->'_handoffRecovery' IS NOT NULL
                   AND payload_json->'_handoffRecovery'->>'initiator'=?
                   AND payload_json->'_handoffRecovery'->>'member'=?
                   AND payload_json->'_handoffRecovery'->>'environment'=?
-                ORDER BY created_at DESC, pid DESC LIMIT 21 OFFSET ?
-                """, (rs, n) -> new HistoryItem(rs.getString(1), rs.getString(2), rs.getString(3),
-                        rs.getString(4), rs.getTimestamp(5).toInstant().toString()),
-                tenant, human.toString(), member.toString(), String.valueOf(MetaContext.getCurrentEnvironmentId()), page * 20);
+                """;
+        var args = new java.util.ArrayList<Object>();
+        args.add(tenant);
+        args.add(human.toString());
+        args.add(member.toString());
+        args.add(String.valueOf(MetaContext.getCurrentEnvironmentId()));
+        if (taskPid != null && !taskPid.isBlank()) {
+            sql += " AND payload_json->>'recordPid'=?";
+            args.add(taskPid.strip());
+        }
+        if (failurePid != null && !failurePid.isBlank()) {
+            sql += " AND payload_json->'_handoffRecovery'->>'failurePid'=?";
+            args.add(failurePid.strip());
+        }
+        if (beforeAt != null) {
+            sql += " AND (created_at, pid) < (?, ?)";
+            args.add(java.sql.Timestamp.from(beforeAt));
+            args.add(beforePid);
+        }
+        sql += " ORDER BY created_at DESC, pid DESC LIMIT 21 OFFSET ?";
+        args.add(page * 20);
+        var rows = jdbc.query(sql, (rs, n) -> new HistoryItem(rs.getString(1), rs.getString(2), rs.getString(3),
+                        rs.getString(4), rs.getTimestamp(5).toInstant().toString()), args.toArray());
         return new HistoryPage(rows.stream().limit(20).toList(), rows.size() > 20);
     }
 

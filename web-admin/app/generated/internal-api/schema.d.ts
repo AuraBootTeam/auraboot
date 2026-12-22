@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: f07241537ee62489235d695737e2df731339f2c0eb129dee2f9fc17d40466933
+ * Contract SHA-256: 693adac4a45340f29755bacb7286a02dec5c0f88c2a69596ebdd7c43dd38eb3a
  */
 export interface paths {
     "/api/activities": {
@@ -21447,6 +21447,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-definitions/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["draftLineage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-definitions/options": {
         parameters: {
             query?: never;
@@ -21991,6 +22007,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-runs/{id}/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["runLineage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-runs/{id}/metrics": {
         parameters: {
             query?: never;
@@ -22065,6 +22097,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["revoke_4"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-runs/fonts/{weight}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["font"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -27539,6 +27587,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["LangResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseLineageGraph: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["LineageGraph"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -36579,6 +36635,7 @@ export interface components {
             height?: number;
             marks?: components["schemas"]["Marks"];
             numeric?: boolean;
+            roundedMetric?: string;
             /** Format: double */
             size?: number;
             style?: string;
@@ -37053,6 +37110,25 @@ export interface components {
             png?: string;
             /** Format: int32 */
             track?: number;
+        };
+        LineageGraph: {
+            detailed?: boolean;
+            nodes?: components["schemas"]["LineageNode"][];
+            /** Format: int32 */
+            publication?: number;
+            /** Format: int32 */
+            revision?: number;
+        };
+        LineageNode: {
+            field?: string;
+            inputs?: number[];
+            kind?: string;
+            label?: string;
+            operation?: string;
+            shared?: string;
+            target?: string;
+            /** Format: int32 */
+            version?: number;
         };
         LinkMemberRequest: {
             deptPid: string;
@@ -39957,6 +40033,7 @@ export interface components {
             imprint?: components["schemas"]["Imprint"];
             /** Format: double */
             left?: number;
+            outputCharts?: components["schemas"]["ReportOutputChart"][];
             pages?: components["schemas"]["PaperLayoutPage"][];
             /** Format: int32 */
             repeat?: number;
@@ -40678,8 +40755,13 @@ export interface components {
         };
         Plot: {
             legend?: boolean;
+            scales?: {
+                [key: string]: components["schemas"]["Scale"];
+            };
             series?: components["schemas"]["PlotSeries"][];
             shape?: string;
+            slices?: components["schemas"]["Sector"][];
+            total?: string;
         };
         PlotSeries: {
             axis?: string;
@@ -41957,6 +42039,11 @@ export interface components {
             /** Format: uuid */
             id?: string;
             state?: string;
+        };
+        ReportOutputChart: {
+            mode?: string;
+            reason?: string;
+            title?: string;
         };
         ReportPaperRequest: {
             digest?: string;
@@ -43244,6 +43331,13 @@ export interface components {
             /** Format: int64 */
             expectedVersion: number;
         };
+        Scale: {
+            /** Format: double */
+            max?: number;
+            /** Format: double */
+            min?: number;
+            ticks?: string[];
+        };
         Schedule: {
             catchUp?: boolean;
             channel?: string;
@@ -43451,6 +43545,11 @@ export interface components {
             installationPid?: string;
             metadata?: components["schemas"]["View"];
             token?: string;
+        };
+        Sector: {
+            color?: string;
+            label?: string;
+            share?: string;
         };
         SemanticDiffEntry: {
             newValue?: unknown;
@@ -55599,7 +55698,11 @@ export interface operations {
     history_4: {
         parameters: {
             query?: {
+                beforeAt?: string;
+                beforePid?: string;
+                failurePid?: string;
                 page?: number;
+                taskPid?: string;
             };
             header?: never;
             path?: never;
@@ -81308,6 +81411,30 @@ export interface operations {
             };
         };
     };
+    draftLineage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLineageGraph"];
+                };
+            };
+        };
+    };
     draftOptions: {
         parameters: {
             query?: never;
@@ -82277,6 +82404,28 @@ export interface operations {
             };
         };
     };
+    runLineage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLineageGraph"];
+                };
+            };
+        };
+    };
     runMetrics: {
         parameters: {
             query?: never;
@@ -82388,6 +82537,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBoolean"];
+                };
+            };
+        };
+    };
+    font: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                weight: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "font/ttf": Blob;
                 };
             };
         };

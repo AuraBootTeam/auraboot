@@ -6,7 +6,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.*;
 
-/** Restrict entry to projected model fields. Expressions read earlier columns in this row only. */
+/**
+ * Restrict entry to projected model fields. Dependencies must follow the declared area and column
+ * order.
+ */
 final class EntryContract {
     private static final Set<String> NUMERIC = Set.of("decimal", "integer");
     private static final Set<String> SYSTEM =
@@ -37,6 +40,7 @@ final class EntryContract {
         int i = 0;
         var tables = form.path("tables");
         var root = tables.get(0);
+        var previous = new HashMap<String, JsonNode>();
         for (var table : tables) {
             String path = "/fill/tables/" + i++, id = str(table, "dataset");
             require(
@@ -86,8 +90,37 @@ final class EntryContract {
                                 p);
                     }
                 }
+                if (c.has("region")) {
+                    var binding = c.get("region");
+                    var source = str(binding, "dataset");
+                    var key = str(binding, "field");
+                    var earlier = previous.get(source);
+                    require(
+                            earlier != null
+                                    && !c.has("formula")
+                                    && !c.has("initial")
+                                    && !field.equals(table.at("/link/detail").asText())
+                                    && java.util.stream.StreamSupport.stream(
+                                                    earlier.path("columns").spliterator(), false)
+                                            .anyMatch(column -> key.equals(str(column, "field"))),
+                            "ENTRY_REGION",
+                            p);
+                    String origin = str(fields.get(source).get(key), "type");
+                    require(
+                            switch (str(binding, "mode")) {
+                                case "broadcast" ->
+                                        earlier.path("single").asBoolean() && type.equals(origin);
+                                case "row" -> type.equals(origin);
+                                case "sum" -> NUMERIC.contains(type) && NUMERIC.contains(origin);
+                                case "count" -> NUMERIC.contains(type);
+                                default -> false;
+                            },
+                            "ENTRY_REGION_TYPE",
+                            p);
+                }
                 columns.add(field);
             }
+            previous.put(id, table);
             if (table.has("unique"))
                 require(columns.contains(str(table, "unique")), "ENTRY_UNIQUE", path);
             if (table.has("link")) {
@@ -97,7 +130,9 @@ final class EntryContract {
                         i > 1
                                 && root.path("single").asBoolean()
                                 && columns.contains(detail)
-                                && root.path("columns").findValuesAsText("field").contains(master)
+                                && java.util.stream.StreamSupport.stream(
+                                                root.path("columns").spliterator(), false)
+                                        .anyMatch(column -> master.equals(str(column, "field")))
                                 && types.get(detail)
                                         .path("type")
                                         .equals(

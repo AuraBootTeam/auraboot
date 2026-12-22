@@ -1208,20 +1208,6 @@
     "sensitive": true
   },
   {
-    "code": "sys.cap.timeseries_view",
-    "group": "数据交换与设备",
-    "displayGroupOrder": 107,
-    "name:zh-CN": "查询设备时序数据",
-    "name:en": "Query Device Time Series",
-    "description": "查询设备时序数据：仅组合该原生职责及读取依赖，沿用既有租户、记录和业务规则，不自动更新角色或开放隐藏模块。",
-    "includes": [
-      "iot.data_point.read"
-    ],
-    "tier": "viewer",
-    "order": 328,
-    "sensitive": true
-  },
-  {
     "code": "sys.cap.category_manage",
     "group": "元数据工具",
     "displayGroupOrder": 108,

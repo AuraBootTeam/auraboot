@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react';
 import { roleNavigationService } from './roleNavigationService';
 import RoleGrantFieldsEditor, {
   type GrantFieldChange,
@@ -584,7 +585,44 @@ export default function CapabilityRoleEditor({
     </li>
   );
   const previewContent = previewPlan ? (
-    <div className="space-y-4" data-testid="capability-preview-summary">
+    <div
+      className="space-y-4 [overflow-wrap:anywhere] whitespace-normal"
+      data-testid="capability-preview-summary"
+    >
+      <dl className="bg-subtle divide-border rounded-card grid grid-cols-3 divide-x py-3 text-center">
+        {[
+          {
+            label: t('permission.capability.details.addedItems', undefined, 'Added permissions'),
+            count: previewPlan.grantedCodes.length,
+            color: 'text-accent',
+          },
+          {
+            label: t(
+              'permission.capability.details.removedItems',
+              undefined,
+              'Removed permissions',
+            ),
+            count: previewPlan.revokedCodes.length,
+            color: 'text-status-red',
+          },
+          {
+            label: t(
+              'permission.capability.details.unchangedItems',
+              undefined,
+              'Unchanged permissions',
+            ),
+            count: previewPlan.preservedCodes.length,
+            color: 'text-text',
+          },
+        ].map(({ label, count, color }) => (
+          <div key={label} className="flex flex-col-reverse justify-end gap-1 px-1">
+            <dt className="text-text-2 text-xs">{label}</dt>
+            <dd className={`text-xl font-semibold tabular-nums ${count ? color : 'text-text-2'}`}>
+              {count}
+            </dd>
+          </div>
+        ))}
+      </dl>
       {!!draftPreview?.grantFieldChanges?.length && (
         <section
           data-testid="draft-preview-grant-fields"
@@ -662,32 +700,34 @@ export default function CapabilityRoleEditor({
       )}
 
       {draftPreview?.navigation && (
-        <section
-          data-testid="draft-preview-menus"
-          className="border-border rounded-control border p-3"
-        >
-          <h3 className="text-text-1 text-sm font-medium">
-            {t('roleNavigation.reviewMenus', undefined, 'Visible menu changes')}
-          </h3>
-          <p className="text-text-2 mt-1 text-xs">
-            {t(
-              'roleNavigation.selected',
-              { count: draftPreview.navigation.selectedMenuPids.length },
-              `${draftPreview.navigation.selectedMenuPids.length} selected`,
-            )}
-          </p>
-          <ul className="mt-2 text-xs">
+        <section data-testid="draft-preview-menus">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-text text-sm font-semibold">
+              {t('roleNavigation.reviewMenus', undefined, 'Visible menu changes')}
+            </h3>
+            <span className="text-accent text-xs font-medium">
+              {t(
+                'roleNavigation.selected',
+                { count: draftPreview.navigation.selectedMenuPids.length },
+                `${draftPreview.navigation.selectedMenuPids.length} selected`,
+              )}
+            </span>
+          </div>
+          <ul className="mt-2 flex flex-wrap gap-1.5 text-xs empty:hidden">
             {draftPreview.navigation.menus
               .filter(
                 (m) => !m.directory && draftPreview.navigation!.selectedMenuPids.includes(m.pid),
               )
               .map((m) => (
-                <li key={m.pid}>
+                <li
+                  key={m.pid}
+                  className="bg-subtle border-border rounded-control max-w-full border px-2 py-1"
+                >
                   {m.name || t('roleNavigation.removed', undefined, 'Removed menu')}
                 </li>
               ))}
           </ul>
-          <p className="text-text-2 mt-2 text-xs">
+          <p className="text-text-2 mt-2 text-xs leading-5 text-balance">
             {t(
               'roleNavigation.help',
               undefined,
@@ -696,7 +736,7 @@ export default function CapabilityRoleEditor({
           </p>
         </section>
       )}
-      <ul className="space-y-1">
+      <ul className="space-y-1 empty:hidden">
         {changes.map((cap) => (
           <li key={cap.code}>
             {selected.includes(cap.code)
@@ -706,17 +746,6 @@ export default function CapabilityRoleEditor({
           </li>
         ))}
       </ul>
-      <p>
-        {t(
-          'permission.capability.details.permissionDiff',
-          {
-            added: previewPlan.grantedCodes.length,
-            removed: previewPlan.revokedCodes.length,
-            preserved: previewPlan.preservedCodes.length,
-          },
-          `Add ${previewPlan.grantedCodes.length} permission items, remove ${previewPlan.revokedCodes.length}; ${previewPlan.preservedCodes.length} existing permission items remain unchanged.`,
-        )}
-      </p>
       {resulting.length > 0 && (
         <div className="space-y-1">
           <p
@@ -733,16 +762,20 @@ export default function CapabilityRoleEditor({
       )}
       <details
         data-testid="capability-preview-impact"
-        className="border-border rounded-card border p-3"
+        className="group/impact border-border border-y"
       >
-        <summary className="cursor-pointer font-medium">
+        <summary className="text-text hover:text-accent flex cursor-pointer list-none items-center justify-between gap-2 py-3 font-medium [&::-webkit-details-marker]:hidden">
           {t(
             'permission.capability.details.impactDetails',
             undefined,
             'Review related duty states, menus and permission details',
           )}
+          <ChevronDown
+            aria-hidden="true"
+            className="size-4 shrink-0 group-open/impact:rotate-180"
+          />
         </summary>
-        <div className="mt-3 space-y-3">
+        <div className="space-y-3 pb-3">
           <p
             data-testid="capability-preview-state-counts"
             data-full={fullCount}
@@ -860,7 +893,7 @@ export default function CapabilityRoleEditor({
           </ul>
         </div>
       )}
-      <p className="text-text-3">
+      <p className="text-text-2 text-xs leading-5 text-balance">
         {t(
           'admin.permission.editor.roleLocalV2',
           undefined,

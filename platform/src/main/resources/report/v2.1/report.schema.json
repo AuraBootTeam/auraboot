@@ -232,6 +232,14 @@
         "keepGroup": {
           "type": "boolean"
         },
+        "subtotalSource": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "requireCharts": {
+          "type": "boolean"
+        },
         "keepTotal": {
           "type": "boolean"
         }
@@ -3201,6 +3209,9 @@
         },
         "stage": {
           "$ref": "#/$defs/ReportStage"
+        },
+        "fill": {
+          "$ref": "#/$defs/EntryForm"
         }
       },
       "required": [
@@ -4798,6 +4809,11 @@
                     }
                   }
                 }
+              },
+              "parent": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
               }
             }
           }
@@ -5021,6 +5037,32 @@
             "left",
             "right",
             "op"
+          ],
+          "additionalProperties": false
+        },
+        "region": {
+          "type": "object",
+          "properties": {
+            "dataset": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "field": {
+              "$ref": "#/$defs/SymbolId"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "broadcast",
+                "row",
+                "sum",
+                "count"
+              ]
+            }
+          },
+          "required": [
+            "dataset",
+            "field",
+            "mode"
           ],
           "additionalProperties": false
         }

@@ -2,7 +2,7 @@
 // Executes real commands through the pipeline and asserts the DB round-trip (via the
 // read API). Run against a live host-first stack: BACKEND_URL=http://127.0.0.1:6463 node this.
 
-import { login, execCommand, listModel, getRecord, makeReporter, uid, queryDb, scalar } from './harness.mjs';
+import { login, incomingSupervisor, execCommand, listModel, getRecord, makeReporter, uid, queryDb, scalar } from './harness.mjs';
 
 const sq = (s) => String(s).replace(/'/g, "''");
 
@@ -96,10 +96,19 @@ async function frHandover() {
   const hoPid = hoRow[0] ? hoRow[0][0] : '';
   R.check('FR-22', 'handover persisted (pending_ack, workstation linked)', hoRow[0] && hoRow[0][1] === 'pending_ack' && hoRow[0][2] === ws.recordId, `row=${JSON.stringify(hoRow[0])}`);
   if (!hoPid) return;
-  const ack = await execCommand(token, 'mfg_shift_handover:acknowledge_handover',
+  const self = await execCommand(token, 'mfg_shift_handover:acknowledge_handover',
+    { mfg_sho_incoming_person: 'Bob' }, hoPid, 'action', { allowError: true });
+  R.check('FR-22', 'outgoing actor cannot self-sign', !self.ok && /cannot acknowledge their own handover/i.test(JSON.stringify(self.raw))
+    && scalar(`select mfg_sho_status from mt_mfg_shift_handover where pid='${sq(hoPid)}'`) === 'pending_ack');
+  const incoming = await incomingSupervisor(token);
+  const ack = await execCommand(incoming, 'mfg_shift_handover:acknowledge_handover',
     { mfg_sho_incoming_person: 'Bob' }, hoPid, 'action', { allowError: true });
   R.check('FR-22', 'acknowledge_handover executes', ack.ok, `code=${ack.code} detail=${JSON.stringify(ack.raw?.context||'').slice(0,80)}`);
   const status = scalar(`select mfg_sho_status from mt_mfg_shift_handover where pid='${sq(hoPid)}'`);
+  const signatures = scalar(`select count(*) from mt_mfg_shift_handover where pid='${sq(hoPid)}'
+    and mfg_sho_outgoing_actor_pid <> mfg_sho_incoming_actor_pid
+    and mfg_sho_outgoing_signed_at is not null and mfg_sho_incoming_signed_at is not null`);
+  R.check('FR-22', 'two distinct authenticated actors signed the persisted handover', Number(signatures) === 1);
   R.check('FR-22', 'status → acknowledged (dual sign-off)', status === 'acknowledged', `status=${status}`);
 }
 try { await frHandover(); } catch (e) { R.check('FR-22', 'no exception', false, String(e.message).slice(0, 200)); }
@@ -124,9 +133,14 @@ try { await frHold(); } catch (e) { R.check('FR-16', 'no exception', false, Stri
 async function frInterlock() {
   console.log('\n[FR-05] Start interlock — 7-check evaluator returns structured result');
   const code = uid('WOP');
-  // Precondition chain: work order → operation (references aren't FK-enforced, so dummy ids suffice).
+  const mat = await execCommand(token, 'prod:create_product',
+    { prod_name: `Mat ${code}`, prod_type: 'raw_material', prod_unit: 'pcs' }, undefined, 'create');
+  if (!mat.recordId) throw new Error('FR-05 product fixture failed');
+  const bom = await execCommand(token, 'eng_bom_pcba_mbom:create',
+    { eng_bom_name: `BOM ${code}`, eng_bom_product_id: mat.recordId, eng_bom_version: 'A', eng_bom_output_qty: 1 }, undefined, 'create');
+  if (!bom.recordId) throw new Error('FR-05 BOM fixture failed');
   const wo = await execCommand(token, 'mfg_work_order_pcba_execution:create',
-    { mfg_wo_name: `WO ${code}`, mfg_wo_product_id: `prod-${code}`, mfg_wo_bom_id: `bom-${code}`, mfg_wo_plan_qty: 100 }, undefined, 'create', { allowError: true });
+    { mfg_wo_name: `WO ${code}`, mfg_wo_product_id: mat.recordId, mfg_wo_bom_id: bom.recordId, mfg_wo_plan_qty: 100 }, undefined, 'create', { allowError: true });
   if (!R.check('FR-05', 'create work order', wo.recordId, `id=${wo.recordId} detail=${JSON.stringify(wo.raw?.context||'').slice(0,90)}`)) return;
   const op = await execCommand(token, 'mfg_work_order_operation_pcba_execution:create',
     { mfg_wop_work_order_id: wo.recordId, mfg_wop_seq: 10, mfg_wop_name: `SMT op ${code}`, mfg_wop_planned_qty: 100, mfg_wop_operator: 'Alice' }, undefined, 'create', { allowError: true });

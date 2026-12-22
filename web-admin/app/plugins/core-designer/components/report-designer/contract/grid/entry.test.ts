@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import {
+  entryIssues,
+  templateParts,
   entryUrl,
   readEntryLink,
   recoverDecision,
@@ -157,4 +159,79 @@ it('routes saved entries and new annual assignments only to the requested genera
     id: undefined,
   });
   expect(readEntryLink('?jobs=1', 3)).toBeUndefined();
+});
+
+function regions(): Form {
+  const source = {
+    dataset: 'input',
+    single: false,
+    title: 'A/B',
+    unique: 'value',
+    columns: [{ field: 'value', required: true, minimum: 0 }],
+  };
+  const totals: Form['config']['tables'][number] = {
+    dataset: 'out',
+    single: true,
+    title: 'A/B',
+    columns: [
+      { field: 'total', required: true, region: { dataset: 'input', field: 'value', mode: 'sum' } },
+      {
+        field: 'size',
+        required: true,
+        region: { dataset: 'input', field: 'value', mode: 'count' },
+      },
+    ],
+  };
+  const amount = { label: 'Amount', type: 'decimal' as const, nullable: false };
+  return {
+    config: { review: false, tables: [source, totals] },
+    fields: {
+      input: { value: { ...amount, id: 'value' } },
+      out: { total: { ...amount, id: 'total' }, size: { ...amount, id: 'size' } },
+    },
+  };
+}
+it('computes exact area totals, counts nonblank values and ignores pasted overwrites', () => {
+  const f = regions();
+  const [a, b] = f.config.tables;
+  const rows = {
+    input: paste(a, [], [['0.1'], ['0.2'], ['']], 0, 0),
+    out: paste(b, [], [['999', '999']], 0, 0),
+  };
+  const result = evaluate(f, rows);
+  expect(result.out[0].values).toEqual({ total: '0.3', size: 2 });
+  expect(rows.out[0].values).toEqual({ total: '', size: '' });
+  expect(entryIssues(f, result)).toEqual([{ ti: 0, i: 2, j: 0, reason: 'required' }]);
+});
+it('identifies all offending coordinates, normalizes numeric uniqueness and rejects invalid numbers', () => {
+  const f = regions(),
+    [a, b] = f.config.tables;
+  const rows = evaluate(f, {
+    input: paste(a, [], [['1'], ['1.00'], ['-2'], ['1e99999']], 0, 0),
+    out: [fresh(b)],
+  });
+  expect(entryIssues(f, rows)).toEqual([
+    { ti: 0, i: 1, j: 0, reason: 'duplicate' },
+    { ti: 0, i: 2, j: 0, reason: 'range' },
+    { ti: 0, i: 3, j: 0, reason: 'type' },
+    { ti: 1, i: 0, j: 0, reason: 'required' },
+  ]);
+});
+it('propagates changed values by row and flags unequal region sizes', () => {
+  const f = regions(),
+    [a, b] = f.config.tables;
+  b.columns[0].region!.mode = 'row';
+  const data = evaluate(f, { input: paste(a, [], [['4'], ['5']], 0, 0), out: [fresh(b)] });
+  expect(data.out[0].values.total).toBe('4');
+  expect(entryIssues(f, data)).toEqual([{ ti: 1, i: 0, j: 0, reason: 'size' }]);
+  data.input.pop();
+  data.input[0].values.value = '7';
+  const next = evaluate(f, data);
+  expect(next.out[0].values.total).toBe('7');
+  expect(entryIssues(f, next)).toEqual([]);
+});
+it('disambiguates identical sheet titles and column labels', () => {
+  const parts = templateParts(regions());
+  expect(parts.map((x) => x.sheet)).toEqual(['1-A_B', '2-A_B']);
+  expect(parts[1].headers).toEqual(['1 · Amount', '2 · Amount']);
 });

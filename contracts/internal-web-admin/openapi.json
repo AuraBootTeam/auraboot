@@ -7436,6 +7436,32 @@
         },
         "type": "object"
       },
+      "ApiResponseLineageGraph": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineageGraph"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListAbSemanticPreagg": {
         "properties": {
           "code": {
@@ -34474,6 +34500,9 @@
           "numeric": {
             "type": "boolean"
           },
+          "roundedMetric": {
+            "type": "string"
+          },
           "size": {
             "format": "double",
             "type": "number"
@@ -35577,6 +35606,62 @@
             "type": "string"
           },
           "track": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "LineageGraph": {
+        "properties": {
+          "detailed": {
+            "type": "boolean"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/LineageNode"
+            },
+            "type": "array"
+          },
+          "publication": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "LineageNode": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "shared": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "version": {
             "format": "int32",
             "type": "integer"
           }
@@ -43843,6 +43928,12 @@
             "format": "double",
             "type": "number"
           },
+          "outputCharts": {
+            "items": {
+              "$ref": "#/components/schemas/ReportOutputChart"
+            },
+            "type": "array"
+          },
           "pages": {
             "items": {
               "$ref": "#/components/schemas/PaperLayoutPage"
@@ -45708,6 +45799,12 @@
           "legend": {
             "type": "boolean"
           },
+          "scales": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Scale"
+            },
+            "type": "object"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/PlotSeries"
@@ -45715,6 +45812,15 @@
             "type": "array"
           },
           "shape": {
+            "type": "string"
+          },
+          "slices": {
+            "items": {
+              "$ref": "#/components/schemas/Sector"
+            },
+            "type": "array"
+          },
+          "total": {
             "type": "string"
           }
         },
@@ -49432,6 +49538,20 @@
             "type": "string"
           },
           "state": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportOutputChart": {
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "title": {
             "type": "string"
           }
         },
@@ -53759,6 +53879,25 @@
         },
         "type": "object"
       },
+      "Scale": {
+        "properties": {
+          "max": {
+            "format": "double",
+            "type": "number"
+          },
+          "min": {
+            "format": "double",
+            "type": "number"
+          },
+          "ticks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "Schedule": {
         "properties": {
           "catchUp": {
@@ -54303,6 +54442,20 @@
             "$ref": "#/components/schemas/View"
           },
           "token": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Sector": {
+        "properties": {
+          "color": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "share": {
             "type": "string"
           }
         },
@@ -74603,6 +74756,39 @@
               "default": 0,
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "taskPid",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "failurePid",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "beforeAt",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "beforePid",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -112262,6 +112448,36 @@
         ]
       }
     },
+    "/api/report-definitions/lineage": {
+      "post": {
+        "operationId": "draftLineage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonNode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseLineageGraph"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "Report Definitions"
+        ]
+      }
+    },
     "/api/report-definitions/options": {
       "post": {
         "operationId": "draftOptions",
@@ -113773,6 +113989,38 @@
         ]
       }
     },
+    "/api/report-runs/fonts/{weight}": {
+      "get": {
+        "operationId": "font",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "weight",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "font/ttf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
     "/api/report-runs/statistics": {
       "get": {
         "operationId": "statistics",
@@ -113942,6 +114190,37 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseRunProtocolView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-runs/{id}/lineage": {
+      "get": {
+        "operationId": "runLineage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseLineageGraph"
                 }
               }
             },

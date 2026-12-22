@@ -19,6 +19,7 @@ export function HistoryMenu({
     charts: t('图表', 'Charts'),
     page: t('纸张设置', 'Page setup'),
     import: t('导入模板', 'Import template'),
+    dialogue: t('对话编辑', 'Conversation edit'),
     restore: t('恢复版本', 'Restore revision'),
     repair: t('诊断修复', 'Issue repair'),
   };

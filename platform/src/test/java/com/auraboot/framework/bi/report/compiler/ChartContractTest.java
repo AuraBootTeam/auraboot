@@ -73,6 +73,29 @@ class ChartContractTest {
     }
 
     @Test
+    void childBoundaryReferencesThePreviousLevel() throws Exception {
+        var doc = sample("block");
+        var chart = (ObjectNode) doc.at("/charts/0");
+        chart.put("mark", "region");
+        var regions = chart.putArray("regions");
+        var parent =
+                regions.addObject().put("key", "25").put("level", chart.at("/levels/0").asText());
+        parent.set("rings", JSON.readTree("[[[1,2],[3,4],[1,3],[1,2]]]"));
+        var child =
+                parent.deepCopy()
+                        .put("key", "25025")
+                        .put("parent", "25")
+                        .put("level", chart.at("/levels/1").asText());
+        regions.add(child);
+        compile(doc);
+        child.put("parent", "44");
+        reject(doc, "CHART_REGION_PARENT");
+        child.put("parent", "25");
+        parent.put("parent", "25");
+        reject(doc, "CHART_REGION_PARENT");
+    }
+
+    @Test
     void scopeAndType() throws Exception {
         var d = sample("block");
         var c = (ObjectNode) d.at("/charts/0");
@@ -99,5 +122,22 @@ class ChartContractTest {
         d.put("chartRefreshSeconds", 60);
         c.putArray("levels").add("x").add("x");
         reject(d, "SCHEMA");
+    }
+
+    @Test
+    void cellArtworkAndNativeChartsHaveDistinctSources() throws Exception {
+        var doc = sample("cellgrid");
+        var cell = (ObjectNode) doc.at("/layout/cells/0");
+        var target = doc.at("/layout/cells/1/id").asText();
+        var chart = cell.putObject("chart");
+        chart.put("category", cell.path("id").asText());
+        chart.putArray("series").addObject().put("source", target).put("label", "Orders")
+                .put("axis", "left").put("mark", "line").put("color", "#123456");
+        var nodes = ResultLineage.draft(doc).nodes();
+        var artwork = nodes.stream().filter(n -> "GRID_CHART".equals(n.kind())).findFirst().orElseThrow();
+        assertEquals(2, artwork.inputs().size());
+        assertTrue(artwork.inputs().stream().map(nodes::get).anyMatch(n -> target.equals(n.target())));
+        var nativeChart = nodes.stream().filter(n -> "CHART".equals(n.kind())).findFirst().orElseThrow();
+        assertTrue(nativeChart.inputs().stream().map(nodes::get).anyMatch(n -> "FIELD".equals(n.kind())));
     }
 }

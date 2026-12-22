@@ -40,7 +40,17 @@ public final class PaperLayout {
     public record PlotSeries(
             String label, String mark, String color, String axis, List<String> values) {}
 
-    public record Plot(String shape, List<PlotSeries> series, boolean legend) {}
+    public record Sector(String label, String color, String share) {}
+
+    public record Scale(double min, double max, List<String> ticks) {}
+
+    public record Plot(
+            String shape,
+            List<PlotSeries> series,
+            boolean legend,
+            List<Sector> slices,
+            String total,
+            Map<String, Scale> scales) {}
 
     public record Line(
             int index,
@@ -135,7 +145,21 @@ public final class PaperLayout {
             Imprint imprint,
             @com.fasterxml.jackson.annotation.JsonInclude(
                             com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                    ChartPreview.Stats chartPreview) {
+                    ChartPreview.Stats chartPreview,
+            List<OutputPolicy.Chart> outputCharts) {
+        public Plan(double width, double height, double left, double right, double top,
+                double bottom, double headerHeight, double footerHeight, double scale,
+                int repeat, String digest, List<Page> pages, Imprint imprint,
+                ChartPreview.Stats chartPreview) {
+            this(width, height, left, right, top, bottom, headerHeight, footerHeight, scale,
+                    repeat, digest, pages, imprint, chartPreview, List.of());
+        }
+
+        Plan withOutput(JsonNode doc) {
+            return new Plan(width, height, left, right, top, bottom, headerHeight, footerHeight,
+                    scale, repeat, digest, pages, imprint, chartPreview, OutputPolicy.charts(doc, this));
+        }
+
         Plan withStats(ChartPreview.Stats stats) {
             return new Plan(
                     width,
@@ -151,7 +175,7 @@ public final class PaperLayout {
                     digest,
                     pages,
                     imprint,
-                    stats);
+                    stats, outputCharts);
         }
     }
 
@@ -233,12 +257,15 @@ public final class PaperLayout {
                 doc.at("/layout").has("sheet")
                         ? BookLayout.render(doc, instances, digest, setting, art)
                         : sheet(doc, instances, setting, digest, art);
-        return preview == null ? result : result.withStats(preview.finish());
+        return (preview == null ? result : result.withStats(preview.finish())).withOutput(doc);
     }
 
     static Plan sheet(
             JsonNode doc, List<Cell> instances, Options setting, String digest, GridArtwork art) {
-        return new PaperLayout(doc, instances, setting, art).plan(digest, instances);
+        var source = OutputPolicy.source(doc, setting);
+        return new PaperLayout(doc, instances,
+                new Options(setting.version(), setting.sliceMm(), setting.repeatColumns(), source),
+                art).plan(digest, instances);
     }
 
     static double[] dimensions(JsonNode paper) {

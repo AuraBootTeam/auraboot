@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ScreenLaunch } from '~/plugins/core-dashboard/screen/ScreenLaunch';
 import { DashboardViewer } from '~/plugins/core-dashboard/components/DashboardViewer';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
 import type { Dashboard } from '~/plugins/core-dashboard/types';
@@ -44,6 +45,16 @@ export default function BoundDashboard({
   return (
     <div data-testid="linked-dashboard">
       <h4 className="font-medium">{dash.title}</h4>
+      <ScreenLaunch
+        board={dash}
+        link={{
+          group: binding.group,
+          field: binding.field,
+          multiple,
+          value: typeof value === 'string' ? value : '',
+          emit,
+        }}
+      />
       <DashboardViewer
         hideWidgetActions
         dashboardPid={binding.pid}

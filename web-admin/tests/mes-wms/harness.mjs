@@ -30,10 +30,26 @@ async function req(path, { method = 'GET', token, body, allowError = false } = {
   return { status: resp.status, ok: resp.ok, json };
 }
 
-export async function login() {
+export async function incomingSupervisor(admin) {
+  const email = process.env.MES_INCOMING_EMAIL || 'mes-incoming@e2e.local';
+  const password = process.env.MES_INCOMING_PASSWORD || ADMIN_PASSWORD;
+  const created = await req('/api/admin/users', {
+    method: 'POST', token: admin, allowError: true,
+    body: { email, displayName: 'MES Incoming', initialPassword: password,
+      roleCodes: ['pe_production_supervisor'], sendInviteEmail: false },
+  });
+  if (!created.ok && ![409, 422].includes(created.status)) {
+    throw new Error('Incoming supervisor setup failed: ' + created.status + ' ' + created.json?.message);
+  }
+  // A repeated fixture can return 422 for an existing account. Require independent login
+  // and a successful signed command; the provisioning response alone proves neither.
+  return login(email, password);
+}
+
+export async function login(email = ADMIN_EMAIL, password = ADMIN_PASSWORD) {
   const r = await req('/api/auth/login', {
     method: 'POST',
-    body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+    body: { email, password },
   });
   let token = r.json?.data?.jwt || r.json?.data?.token || r.json?.data?.accessToken || r.json?.token;
   if (!token) throw new Error(`login: no token in ${JSON.stringify(r.json).slice(0, 300)}`);
@@ -44,10 +60,10 @@ export async function login() {
     const biz = list.find((x) => x.spaceType === 'business' && x.tenantId) || list[0];
     if (biz?.tenantId) {
       const sel = await req('/api/tenant-selection/process', {
-        method: 'POST', token, body: { tenantId: biz.tenantId, spaceType: biz.spaceType || 'business' },
+        method: 'POST', token, body: { action: 'select', tenantId: biz.tenantId, spaceType: biz.spaceType || 'business' },
         allowError: true,
       });
-      const t2 = sel.json?.data?.token || sel.json?.data?.accessToken;
+      const t2 = sel.json?.data?.jwt || sel.json?.data?.token || sel.json?.data?.accessToken;
       if (t2) token = t2;
     }
   } catch { /* single-mode may not require space binding */ }

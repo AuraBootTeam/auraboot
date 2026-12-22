@@ -152,6 +152,7 @@ function Desk({
     page: t('纸张设置', 'Page setup'),
     import: t('导入模板', 'Import template'),
     repair: t('诊断修复', 'Issue repair'),
+    dialogue: t('对话编辑', 'Conversation edit'),
     restore: t('恢复版本', 'Restore revision'),
   };
   const steps = [

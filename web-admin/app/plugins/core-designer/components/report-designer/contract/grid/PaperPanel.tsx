@@ -1,10 +1,14 @@
+import { OutputCheck } from '../OutputCheck';
+import { amountCells, type OutputChart } from '../outputPolicy';
+import './paper.css';
 import { SealedPlot } from '../charts/Board';
 import type { Series } from '../charts/model';
 import { useBus } from '../panel/Panel';
 import { submitValues, type Values } from '../panel/engine';
 import { ImprintEditor, updatePaper } from './ImprintEditor';
 import { RuntimePanel } from './RuntimePanel';
-import { useEffect, useRef, useState } from 'react';
+import { PaperPick } from './paperPick';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Printer, ChevronLeft, ChevronRight } from 'lucide-react';
 import { usePermission } from '~/contexts/AuthContext';
 import type { CellGridReport, Page, Paper } from '../report';
@@ -91,7 +95,7 @@ function Decorated({ ink }: { ink: Box['ink'] }) {
   );
 }
 type Line = {
-  plot?: { shape: string; series: Series[]; legend: boolean };
+  plot?: import('../charts/Plot').PaperPlot;
   component?: string;
   categories?: string[];
   png?: string;
@@ -116,6 +120,7 @@ type Segment = {
   reason: string;
 };
 export type Plan = {
+  outputCharts?: OutputChart[];
   chartPreview?: {
     run: string;
     drawn: number;
@@ -213,6 +218,7 @@ export function Sheet({
   triggers?: import('./AnalysisPanel').Inspect[];
 }) {
   const t = useLabel();
+  const trace = useContext(PaperPick);
   plan = page.frame?.paper ?? plan;
   const bus = useBus();
   const components = new Set(page.lines.map((l) => l.component));
@@ -223,7 +229,7 @@ export function Sheet({
   if (plan.imprint)
     return (
       <article
-        className="relative shrink-0 bg-white shadow-md"
+        className="report-paper relative shrink-0 bg-white shadow-md"
         data-testid="paper-sheet"
         style={{ width: mm(plan.width), height: mm(plan.height) }}
       >
@@ -289,7 +295,25 @@ export function Sheet({
         ) : null,
       )}
       <article
-        className="relative shrink-0 bg-white text-slate-800 shadow-md"
+        onClickCapture={
+          trace
+            ? (event) => {
+                if (!(event.target instanceof Element)) return;
+                const cell = event.target.closest<HTMLElement>('[data-source],[data-lineage]');
+                if (!cell || cell.closest('[data-testid=nested-grid]')) return;
+                const id = cell.dataset.source ?? cell.dataset.lineage;
+                if (!id) return;
+                event.preventDefault();
+                event.stopPropagation();
+                trace(
+                  id,
+                  cell.dataset.physical ? cell.innerText : undefined,
+                  cell.dataset.testid === 'paper-grid-chart',
+                );
+              }
+            : undefined
+        }
+        className="report-paper relative shrink-0 bg-white text-slate-800 shadow-md"
         data-testid="paper-sheet"
         style={{
           width: mm(plan.width),
@@ -326,6 +350,7 @@ export function Sheet({
             line.plot && line.component && line.categories ? (
               <div
                 data-testid="block-art"
+                data-lineage={line.component}
                 key={'plot' + y}
                 className="min-h-0 min-w-0"
                 style={{ gridColumn: '1 / -1', gridRow: y + 1 }}
@@ -346,6 +371,7 @@ export function Sheet({
               <img
                 alt={t('报表图形', 'Report graphic')}
                 data-testid="block-art"
+                data-lineage={line.component}
                 key={'art' + y}
                 className="h-full w-full"
                 src={'data:image/png;base64,' + line.png}
@@ -364,7 +390,7 @@ export function Sheet({
                   data-source={b.id}
                   data-physical={address({ r: y, c: b.x })}
                   data-panel-pick={active || undefined}
-                  disabled={!inspect && !trigger && !active}
+                  disabled={!trace && !inspect && !trigger && !active}
                   data-drill={trigger ? 'true' : undefined}
                   title={trigger ? t('点击钻取', 'Drill down') : undefined}
                   onClick={() => {
@@ -542,7 +568,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
   const [plan, setPlan] = useState<Plan>();
   const [index, setIndex] = useState(0);
   const [zoom, setZoom] = useState(75);
-  const [contribution, setContribution] = useState('');
+  const [contribution, setContribution] = useState<string | null>(null);
   const [width, setWidth] = useState(0);
   const [repeat, setRepeat] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -570,7 +596,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
       version: 1,
       sliceMm: width,
       repeatColumns: repeat,
-      contribution: contribution || null,
+      contribution,
     },
   };
   type Entry = typeof payload & { digest: string };
@@ -731,11 +757,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
     right: t('右', 'Right'),
     bottom: t('下', 'Bottom'),
   };
-  const amounts = doc.layout.cells.filter(
-    (c) =>
-      ['formula', 'detailAggregate', 'measure'].includes(c.content.kind) &&
-      c.format?.kind !== 'percent',
-  );
+  const amounts = amountCells(doc.layout);
   return (
     <>
       <details className="rounded-lg border bg-white p-3" data-testid="paper-panel">
@@ -834,12 +856,39 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <label className="grid gap-1 text-xs">
+              {t('模板默认合计列', 'Template subtotal column')}
+              <select
+                data-testid="subtotal-source"
+                className={inputClass}
+                value={page.subtotalSource ?? ''}
+                onChange={(e) => {
+                  setContribution(null);
+                  changePage({ subtotalSource: e.target.value || undefined });
+                }}
+              >
+                <option value="">{t('无', 'None')}</option>
+                {page.subtotalSource && !amounts.some((c) => c.id === page.subtotalSource) && (
+                  <option disabled value={page.subtotalSource}>
+                    {t('来源已失效', 'Invalid source')}
+                  </option>
+                )}
+                {amounts.map((c) => (
+                  <option value={c.id} key={c.id}>
+                    {address(idx.point(c.id))}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs">
               {t('本次打印 · 页内合计', 'Page subtotal for this run')}
               <select
                 className={inputClass}
-                value={contribution}
-                onChange={(e) => setContribution(e.target.value)}
+                value={contribution ?? '@default'}
+                onChange={(e) =>
+                  setContribution(e.target.value === '@default' ? null : e.target.value)
+                }
               >
+                <option value="@default">{t('跟随模板', 'Use template')}</option>
                 <option value="">{t('无', 'None')}</option>
                 {amounts.map((c) => (
                   <option value={c.id} key={c.id}>
@@ -897,6 +946,7 @@ export function PaperPanel({ stored, doc, code, params, run, select, idx, disabl
               </ul>
             </details>
           )}
+          {plan && <OutputCheck charts={plan.outputCharts} />}
           {plan && current && (
             <>
               <div className="flex flex-wrap items-center gap-2">

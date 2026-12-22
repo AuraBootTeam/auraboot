@@ -99,7 +99,11 @@ public class NativeRecordFieldAuthorization {
         }
         canonical.put("pid", pid);
         canonical.put("tenant_id", raw.get("__ab_auth_tenant"));
-        canonical.put("created_by", raw.get("__ab_auth_creator"));
+        // Some native tables store the host-issued numeric actor ID in a VARCHAR column.
+        // Only the exact canonical decimal representation denotes this actor.
+        Object creator = raw.get("__ab_auth_creator");
+        Long actor = MetaContext.getCurrentUserId();
+        canonical.put("created_by", actor != null && actor.toString().equals(creator) ? actor : creator);
         if (model.isSoftDelete()) canonical.put("deleted_flag", false);
         com.auraboot.framework.meta.util.JsonbFieldHelper.normalizeJsonReadValues(model, canonical);
         if ("create".equals(action) && !Objects.equals(canonical.get("created_by"), MetaContext.getCurrentUserId()))

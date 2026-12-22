@@ -2,6 +2,8 @@ package com.auraboot.framework.bi.report.runtime;
 
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.require;
 
+import com.auraboot.framework.bi.report.compiler.WorkbookGrid;
+import com.auraboot.framework.bi.report.layout.OutputPolicy;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
@@ -12,6 +14,15 @@ final class ReleaseQuality {
 
     static void check(JsonNode doc) {
         require(!doc.path("title").asText("").isBlank(), 422, "EMPTY_REPORT_TITLE");
+        for (var tab : WorkbookGrid.ordered(doc)) {
+            var source = tab.at("/page/subtotalSource");
+            require(source.isMissingNode() || OutputPolicy.validSource(tab, source.asText()),
+                    422, "PAGE_CONTRIBUTION");
+        }
+        var charts = OutputPolicy.charts(doc);
+        require(charts.stream().noneMatch(c -> "blocked".equals(c.mode())),
+                422, "CHART_CAPACITY");
+        require(OutputPolicy.satisfies(doc, charts), 422, "CHART_REQUIRED");
         var layout = doc.path("layout");
         for (var block : layout.path("blocks")) {
             require(!block.has("title") || !block.path("title").asText().isBlank(),

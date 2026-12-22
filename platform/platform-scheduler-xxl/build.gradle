@@ -21,11 +21,11 @@ dependencies {
     compileOnly project(':')
 
     // Spring Boot (conditional annotations, configuration properties)
-    compileOnly 'org.springframework.boot:spring-boot-autoconfigure:4.1.2'
-    compileOnly 'org.springframework.boot:spring-boot-restclient:4.1.2'
-    compileOnly 'org.springframework:spring-beans:7.0.10'
-    compileOnly 'org.springframework:spring-context:7.0.10'
-    compileOnly 'org.springframework:spring-web:7.0.10'
+    compileOnly "org.springframework.boot:spring-boot-autoconfigure:${rootProject.springBootVersion}"
+    compileOnly "org.springframework.boot:spring-boot-restclient:${rootProject.springBootVersion}"
+    compileOnly "org.springframework:spring-beans:${rootProject.springFrameworkVersion}"
+    compileOnly "org.springframework:spring-context:${rootProject.springFrameworkVersion}"
+    compileOnly "org.springframework:spring-web:${rootProject.springFrameworkVersion}"
 
     // SLF4J for @Slf4j
     compileOnly 'org.slf4j:slf4j-api:2.0.20'
@@ -33,8 +33,8 @@ dependencies {
     // Lifecycle annotations (@PreDestroy) and MyBatis-Plus mapper types
     // (ScheduledTaskMapper extends BaseMapper, whose signatures appear in this module)
     compileOnly 'jakarta.annotation:jakarta.annotation-api:2.1.1'
-    compileOnly 'com.baomidou:mybatis-plus-annotation:3.5.18'
-    compileOnly 'com.baomidou:mybatis-plus-core:3.5.18'
+    compileOnly 'com.baomidou:mybatis-plus-annotation:3.5.19'
+    compileOnly 'com.baomidou:mybatis-plus-core:3.5.19'
 
     // XXL-JOB executor/admin client.
     // LICENSE NOTE: xxl-job-core is distributed under GPL-3.0. This module is
@@ -42,7 +42,7 @@ dependencies {
     // distribution makes the combined work subject to GPL-3.0; review the
     // AuraBoot License FAQ before shipping it commercially.
     implementation 'com.xuxueli:xxl-job-core:3.5.0'
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.22.4'
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.1'
 
     // Lombok
     compileOnly 'org.projectlombok:lombok:1.18.48'
@@ -55,29 +55,29 @@ dependencies {
     // The non-transitive Core test graph still needs the sole patched MyBatis carrier
     // when Mockito/Spring introspects mapper interfaces inherited from BaseMapper.
     testRuntimeOnly project(':platform-mybatis-compat')
-    testImplementation 'org.springframework:spring-beans:7.0.10'
-    testImplementation 'org.springframework.boot:spring-boot:4.1.2'
-    testImplementation 'org.springframework.boot:spring-boot-restclient:4.1.2'
+    testImplementation "org.springframework:spring-beans:${rootProject.springFrameworkVersion}"
+    testImplementation "org.springframework.boot:spring-boot:${rootProject.springBootVersion}"
+    testImplementation "org.springframework.boot:spring-boot-restclient:${rootProject.springBootVersion}"
     testImplementation 'org.slf4j:slf4j-api:2.0.20'
-    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.22.4'
-    testImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.22'
-    testImplementation 'com.baomidou:mybatis-plus-annotation:3.5.18'
+    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.23.1'
+    testImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.23'
+    testImplementation 'com.baomidou:mybatis-plus-annotation:3.5.19'
 
-    testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.1.3'
     testImplementation 'org.mockito:mockito-core:5.24.0'
     testImplementation 'org.mockito:mockito-junit-jupiter:5.24.0'
     testImplementation 'org.assertj:assertj-core:3.27.7'
     // ConditionalOnProperty / ConditionalOnMissingBean must be on the test
     // RUNTIME classpath: an absent annotation type is silently ignored by the
     // JVM, which would make every @Bean in the configuration unconditional.
-    testImplementation 'org.springframework.boot:spring-boot-autoconfigure:4.1.2'
-    testImplementation 'org.springframework.boot:spring-boot-test:4.1.2'
-    testImplementation 'org.springframework:spring-test:7.0.10'
-    testImplementation 'org.springframework:spring-context:7.0.10'
-    testImplementation 'org.springframework:spring-web:7.0.10'
+    testImplementation "org.springframework.boot:spring-boot-autoconfigure:${rootProject.springBootVersion}"
+    testImplementation "org.springframework.boot:spring-boot-test:${rootProject.springBootVersion}"
+    testImplementation "org.springframework:spring-test:${rootProject.springFrameworkVersion}"
+    testImplementation "org.springframework:spring-context:${rootProject.springFrameworkVersion}"
+    testImplementation "org.springframework:spring-web:${rootProject.springFrameworkVersion}"
     testImplementation 'org.hamcrest:hamcrest:3.0'
-    testImplementation 'com.baomidou:mybatis-plus-core:3.5.18'
+    testImplementation 'com.baomidou:mybatis-plus-core:3.5.19'
 }
 
 compileJava {

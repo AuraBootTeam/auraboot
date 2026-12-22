@@ -69,6 +69,7 @@ final class PrintMetrics {
             String fill,
             boolean numeric,
             String format,
+            String roundedMetric,
             double height,ConditionalFormat.Marks marks) {}
 
     Ink ink(
@@ -93,6 +94,7 @@ final class PrintMetrics {
         var effect=conditions.apply(c,placed.value());
         var marks=effect.marks();
         String text = Objects.toString(raw, ""), style = effect.style(), pattern = "";
+        String roundedMetric = null;
         if (numeric) {
             BigDecimal number = new BigDecimal(raw);
             if (fmt.has("scale") || "percent".equals(fmt.path("kind").asText())) {
@@ -105,6 +107,9 @@ final class PrintMetrics {
                 var format = new DecimalFormat(pattern, DecimalFormatSymbols.getInstance(locale));
                 format.setRoundingMode(rounding);
                 text = format.format(number);
+                if (!"number".equals(kind))
+                    roundedMetric =
+                            number.setScale(decimals + (percent ? 2 : 0), rounding).toPlainString();
             }
         } else if (raw != null && "axisMember".equals(kind)) {
             LocalDate date = LocalDate.parse(raw);
@@ -148,6 +153,7 @@ final class PrintMetrics {
                 s.path("fill").asText(heading ? "#244466" : subtotal ? "#E2EFF8" : "#FFFFFF"),
                 numeric,
                 pattern,
+                roundedMetric,
                 height,marks);
     }
 

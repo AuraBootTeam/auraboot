@@ -76,3 +76,37 @@ Decision (2026-04-25): defer until the GA-E2E CI workflow
 Adding a parallel sidebar-nav suite roughly doubles smoke wall-clock
 time; we do not yet know whether the headroom exists. Re-evaluate
 after the first month of smoke CI data.
+
+## Report output gate
+
+Run from `web-admin` against each isolated edition with its own Web, BFF, backend,
+storage state and local PostgreSQL database. Use the standard authenticated test
+environment with the order fixtures and an `rpt_*` database. The tests publish
+synthetic reports, advance their own subscription clocks and read back generated
+artifacts. Install the Playwright browsers, Poppler tools and unzip first.
+
+```bash
+export REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1
+export REPORT_QUALITY_EDITION=oss
+export PW_ARTIFACT_DIR="$(mktemp -d)"
+export PW_STORAGE_DIR="$(mktemp -d)"
+export PW_ADMIN_STORAGE_STATE="$PW_STORAGE_DIR/admin.json"
+pnpm exec playwright test --project=auth --no-deps --workers=1
+export PLAYWRIGHT_JSON_OUTPUT_FILE="$PW_ARTIFACT_DIR/result.json"
+pnpm test:report-output --reporter=line,json &&
+  node scripts/check-report-output.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+```
+
+Repeat with `REPORT_QUALITY_EDITION=enterprise` against the Enterprise stack.
+Keep storage state private. The result checker rejects skipped, missing, repeated
+or unsuccessful cases. Preserve failed artifacts separately when diagnosing a case.
+
+- The two blank authoring journeys compare sealed Web pages, PDF, Excel and the
+  watermarked print PDF across Chromium, Firefox and WebKit. Chromium also checks
+  the scheduled workbook. Editing the draft must leave the sealed reprint intact.
+- Chromium exercises print precision, chart disclosure, server-side publication
+  rejection, invalid subtotal references, native Excel charts, image charts,
+  multi-page layouts and dynamic arrays. Print checks end at the PDF response.
+- Template subtotals use a cell ID or a detail table ID and field separated by
+  `:`. A null run override inherits the template. An empty override turns the
+  subtotal off for that run. Required charts must survive physical layout.

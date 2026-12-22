@@ -1,3 +1,5 @@
+import { RepairDesk } from './RepairDesk';
+import type { Review } from './repairReview';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, ChevronRight, RefreshCw } from 'lucide-react';
 import { request } from '../services/reportDesignerService';
@@ -101,6 +103,9 @@ export function useQuality(
 
 export function QualityPanel({
   quality: q,
+  doc,
+  code,
+  rollback,
   locate,
   apply,
   disabled,
@@ -109,12 +114,26 @@ export function QualityPanel({
 }: {
   quality: ReturnType<typeof useQuality>;
   locate: (target: Target, code?: string) => void;
-  apply: (items: Finding[]) => void;
+  doc: ReportDocument;
+  code: string;
+  rollback?: () => void;
+  apply: (result: Review) => void;
   disabled: boolean;
   editing: boolean;
   focusInput: (code: string) => void;
 }) {
   const t = useLabel();
+  const [proposal, open] = useState<{
+    doc: ReportDocument;
+    code: string;
+    items: Finding[];
+    id: number;
+  }>();
+  useEffect(() => {
+    if (proposal && (doc !== proposal.doc || code !== proposal.code || editing || disabled))
+      open(undefined);
+  }, [doc, code, editing, disabled, proposal]);
+  const start = (items: Finding[]) => open((old) => ({ doc, code, items, id: (old?.id ?? 0) + 1 }));
   const [filter, select] = useState('all');
   const [limit, show] = useState(20);
   const [query, search] = useState('');
@@ -202,9 +221,9 @@ export function QualityPanel({
               type="button"
               disabled={disabled || editing}
               className={buttonClass}
-              onClick={() => apply(fixes)}
+              onClick={() => start(fixes)}
             >
-              {t('修复筛选结果', 'Fix filtered issues')} · {fixes.length}
+              {t('批量预览安全修复', 'Review safe fixes')} · {fixes.length}
             </button>
           )}
         </div>
@@ -213,6 +232,43 @@ export function QualityPanel({
             {t('编译计划', 'Compiled plan')} · {q.result.steps} {t('步骤', 'steps')} ·{' '}
             {q.result.edges} {t('依赖', 'dependencies')} · {q.result.stages} {t('阶段', 'stages')}
           </p>
+        )}
+        {proposal && proposal.doc === doc && proposal.code === code && !editing && !disabled && (
+          <RepairDesk
+            key={proposal.id}
+            doc={doc}
+            code={code}
+            disabled={disabled}
+            items={proposal.items}
+            close={() => open(undefined)}
+            locate={locate}
+            apply={(r) => {
+              open(undefined);
+              apply(r);
+            }}
+          />
+        )}
+        {!proposal && rollback && (
+          <div
+            className="flex flex-wrap items-center gap-2 rounded border border-emerald-200 bg-emerald-50 p-2"
+            data-testid="repair-receipt"
+          >
+            <span>
+              {t(
+                '已更新草稿。可回滚这组修改，保存后可通过历史恢复。',
+                'Draft updated. Roll back this group or use history after saving.',
+              )}
+            </span>
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={disabled || editing}
+              data-testid="repair-rollback"
+              onClick={rollback}
+            >
+              {t('回滚本次修复', 'Roll back repair')}
+            </button>
+          </div>
         )}
         <ul className="max-h-72 overflow-auto">
           {visible.slice(0, limit).map((f, i) => (
@@ -236,14 +292,24 @@ export function QualityPanel({
                   {t('定位问题', 'Locate issue')}
                 </button>
               )}
+              {f.area === 'binding' && !f.fix && f.target && (
+                <button
+                  type="button"
+                  className={buttonClass}
+                  disabled={disabled || editing}
+                  onClick={() => start([f])}
+                >
+                  {t('检查替代绑定', 'Review replacement bindings')}
+                </button>
+              )}
               {f.fix && (
                 <button
                   type="button"
                   className={buttonClass}
                   disabled={disabled || editing}
-                  onClick={() => apply([f])}
+                  onClick={() => start([f])}
                 >
-                  {t('一键修复', 'Quick fix')} · {f.fix.caption}
+                  {t('预览修复', 'Preview fix')} · {f.fix.caption}
                 </button>
               )}
             </li>

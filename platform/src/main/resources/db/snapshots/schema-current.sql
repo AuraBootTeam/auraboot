@@ -30353,6 +30353,27 @@ CREATE INDEX idx_ge_run_suite_time ON public.ab_dataquality_validation_run USING
 
 
 --
+-- Name: idx_handoff_history_failure; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_handoff_history_failure ON public.ab_drt_action_audit USING btree (tenant_id, (((payload_json -> '_handoffRecovery'::text) ->> 'initiator'::text)), (((payload_json -> '_handoffRecovery'::text) ->> 'member'::text)), (((payload_json -> '_handoffRecovery'::text) ->> 'environment'::text)), (((payload_json -> '_handoffRecovery'::text) ->> 'failurePid'::text)), created_at DESC, pid DESC) WHERE ((action_type = 'write_audit'::text) AND ((payload_json -> '_handoffRecovery'::text) IS NOT NULL));
+
+
+--
+-- Name: idx_handoff_history_scope; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_handoff_history_scope ON public.ab_drt_action_audit USING btree (tenant_id, (((payload_json -> '_handoffRecovery'::text) ->> 'initiator'::text)), (((payload_json -> '_handoffRecovery'::text) ->> 'member'::text)), (((payload_json -> '_handoffRecovery'::text) ->> 'environment'::text)), created_at DESC, pid DESC) WHERE ((action_type = 'write_audit'::text) AND ((payload_json -> '_handoffRecovery'::text) IS NOT NULL));
+
+
+--
+-- Name: idx_handoff_history_task; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_handoff_history_task ON public.ab_drt_action_audit USING btree (tenant_id, (((payload_json -> '_handoffRecovery'::text) ->> 'initiator'::text)), (((payload_json -> '_handoffRecovery'::text) ->> 'member'::text)), (((payload_json -> '_handoffRecovery'::text) ->> 'environment'::text)), ((payload_json ->> 'recordPid'::text)), created_at DESC, pid DESC) WHERE ((action_type = 'write_audit'::text) AND ((payload_json -> '_handoffRecovery'::text) IS NOT NULL));
+
+
+--
 -- Name: idx_i18n_resource_key; Type: INDEX; Schema: public; Owner: -
 --
 

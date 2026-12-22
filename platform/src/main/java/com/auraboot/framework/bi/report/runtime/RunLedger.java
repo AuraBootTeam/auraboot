@@ -317,7 +317,7 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 v.digest(),
                 List.of(plan.pages().get(page - 1)),
                 plan.imprint(),
-                null);
+                null, plan.outputCharts());
     }
 
     @Transactional

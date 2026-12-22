@@ -23,8 +23,13 @@ public class EmployeeHandoffController {
 
     @GetMapping("/handoffs/history")
     @RequirePermission(MetaPermission.AUTOMATION_ADMIN)
-    public ApiResponse<EmployeeHandoffRecovery.HistoryPage> history(@RequestParam(defaultValue = "0") int page) {
-        return ApiResponse.success(recovery.history(page));
+    public ApiResponse<EmployeeHandoffRecovery.HistoryPage> history(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(required = false) String taskPid,
+            @RequestParam(required = false) String failurePid,
+            @RequestParam(required = false) java.time.Instant beforeAt,
+            @RequestParam(required = false) String beforePid) {
+        return ApiResponse.success(recovery.history(page, taskPid, failurePid, beforeAt, beforePid));
     }
 
     @GetMapping("/handoffs")

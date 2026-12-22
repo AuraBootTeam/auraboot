@@ -291,11 +291,48 @@ class TenantApplicationServiceImplTest {
         TenantSelectionRequest req = new TenantSelectionRequest();
         req.setTenantName("acme");
         req.setDisplayName("Acme Inc");
-        TenantSelectionResponse response = service.createTenantForUser(req, user(7L, "u@x.com"));
+        MetaContext.setContext(1L, 7L, "platform-user", "founder", java.util.Set.of(42L));
+        var caller = MetaContext.snapshot();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            assertEquals(99L, MetaContext.getCurrentTenantId());
+            assertEquals(java.util.Set.of(), MetaContext.snapshot().roleIds());
+            return null;
+        }).when(applicationReleaseTenantInitializer).initialize(99L, "aura-edu");
+        TenantSelectionResponse response;
+        try {
+            response = service.createTenantForUser(req, user(7L, "u@x.com"));
+            assertEquals(caller, MetaContext.snapshot());
+        } finally {
+            MetaContext.clear();
+        }
 
         assertEquals(StatusConstants.SUCCESS, response.getStatus());
         verify(applicationReleaseTenantInitializer).initialize(99L, "aura-edu");
         verify(builtinPluginImportService, never()).importForTenant(anyLong(), anyLong());
+    }
+
+    @Test
+    @DisplayName("failed tenant bootstrap restores the calling platform context")
+    void restoresCallerOnBootstrapFailure() {
+        when(systemModeService.isTenantSelfProvisioningAllowed()).thenReturn(true);
+        when(tenantService.createTenant(any(Tenant.class))).thenReturn(tenant(99L, "acme"));
+        when(tenantBootstrapService.bootstrapTenant(99L, 7L)).thenAnswer(invocation -> {
+            assertEquals(99L, MetaContext.getCurrentTenantId());
+            throw new IllegalStateException("bootstrap rejected");
+        });
+        TenantSelectionRequest req = new TenantSelectionRequest();
+        req.setTenantName("acme");
+        req.setDisplayName("Acme Inc");
+        MetaContext.setContext(1L, 7L, "platform-user", "founder", java.util.Set.of(42L));
+        var caller = MetaContext.snapshot();
+        try {
+            var error = assertThrows(IllegalStateException.class,
+                    () -> service.createTenantForUser(req, user(7L, "u@x.com")));
+            assertEquals("bootstrap rejected", error.getMessage());
+            assertEquals(caller, MetaContext.snapshot());
+        } finally {
+            MetaContext.clear();
+        }
     }
 
     @Test

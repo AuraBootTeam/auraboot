@@ -1,5 +1,9 @@
+import { OutputCheck } from './OutputCheck';
+import { inspectOutput } from './outputPolicy';
+import { Dialogue } from './Dialogue';
 import { QualityPanel, useQuality } from './QualityPanel';
-import { repair } from './quality';
+import { RepairDesk } from './RepairDesk';
+import { compileRepair, importBinding } from './repairReview';
 import { RevisionDesk } from './RevisionDesk';
 import type { Draft, PendingInput } from './draftBackup';
 import { Studio } from './Studio';
@@ -24,7 +28,8 @@ import { request, reportDesignerService } from '../services/reportDesignerServic
 import type { BlockReport, CellGridReport, ReportDocument, ReportTemplate } from './report';
 
 export type Definition = { version?: number; pid?: string; code?: string; dsl?: ReportDocument };
-type Preview = {
+export type Preview = {
+  digest?: string;
   steps: number;
   edges: number;
   stages: number;
@@ -71,6 +76,24 @@ export function ContractPanel({
   const [doc, setDoc] = useState(initial.dsl);
   const [plan, setPlan] = useState<Preview>();
   const [fix, offer] = useState<ReturnType<typeof parentRepair>>();
+  const [fileIssue, inspectFile] = useState<ReturnType<typeof importBinding>>();
+  const [loadedRepair, markLoaded] = useState<ReportDocument>();
+  const [parentCheck, checked] = useState<{ fix: typeof fix; code: string; result?: Preview }>();
+  useEffect(() => {
+    if (!fix) return;
+    const ctl = new AbortController();
+    void compileRepair(fix.updated, code, ctl.signal)
+      .then((result) => {
+        if (!ctl.signal.aborted)
+          checked({ fix, code, result: result.digest && !result.diagnostic ? result : undefined });
+      })
+      .catch(() => {
+        if (!ctl.signal.aborted) checked({ fix, code });
+      });
+    return () => ctl.abort();
+  }, [fix, code]);
+  const comparison =
+    parentCheck?.fix === fix && parentCheck?.code === code ? parentCheck : undefined;
   const [undoFix, remember] = useState<{
     doc?: ReportDocument;
     plan: Preview;
@@ -79,7 +102,7 @@ export function ContractPanel({
     log: Timeline;
   }>();
   async function applyRepair() {
-    if (!fix || !plan || busy) return;
+    if (!fix || !plan || busy || !comparison?.result) return;
     setBusy(true);
     setError('');
     try {
@@ -87,7 +110,8 @@ export function ContractPanel({
         method: 'POST',
         body: JSON.stringify(fix.updated),
       });
-      if (verified.diagnostic) throw Error();
+      if (verified.diagnostic || !verified.digest || verified.digest !== comparison.result.digest)
+        throw Error();
       remember({ doc, plan, fix, saved, log: journal.log });
       if (doc) journal.replace(record(journal.log, doc, fix.updated, 'repair'));
       setDoc(fix.updated);
@@ -148,6 +172,8 @@ export function ContractPanel({
   const [elapsed, duration] = useState(0);
 
   function edit(next: ReportDocument) {
+    inspectFile(undefined);
+    markLoaded(undefined);
     remember(undefined);
     offer(undefined);
     if (!doc && next.layout.kind === 'cellGrid') {
@@ -163,6 +189,7 @@ export function ContractPanel({
     setError('');
     setSelected('');
   }
+  const output = doc && inspectOutput(doc);
   const layout = doc?.layout;
   const items = layout?.kind === 'cellGrid' ? layout.cells : layout?.blocks || [];
   const cellLabels = React.useMemo(
@@ -216,6 +243,7 @@ export function ContractPanel({
     (fix && location(fix.updated, id)) ?? text({ zh: '无效引用', en: 'Invalid reference' });
 
   async function compile(file?: File) {
+    inspectFile(undefined);
     remember(undefined);
     offer(undefined);
     setBusy(true);
@@ -230,8 +258,11 @@ export function ContractPanel({
         body: JSON.stringify(input),
       });
       const candidate = 'dsl' in input ? input.dsl : input;
-      if (result.diagnostic)
-        offer(parentRepair(candidate, result.sourceId, result.diagnostic.code));
+      const parent =
+        result.diagnostic && file
+          ? parentRepair(candidate, result.sourceId, result.diagnostic.code)
+          : undefined;
+      if (file) offer(parent);
       if (file && !result.diagnostic) {
         if (doc) journal.replace(record(journal.log, doc, candidate, 'import'));
         setDoc(candidate);
@@ -242,6 +273,7 @@ export function ContractPanel({
       const label = result.diagnostic ? location(candidate, result.sourceId) : undefined;
       const pointer = result.diagnostic?.pointer ?? '';
       const tr = (zh: string, en: string) => text({ zh, en });
+      if (file && !doc && result.diagnostic && !parent) inspectFile(importBinding(candidate, tr));
       const rule = /\/cells\/\d+\/rules\/(\d+)/.exec(pointer);
       const indexed = ruleTarget(pointer, candidate, tr);
       const live = doc && ruleTarget(pointer, doc, tr);
@@ -414,6 +446,21 @@ export function ContractPanel({
             </button>
           )}
         </header>
+        {manage && !recover.entry && doc && (
+          <Dialogue
+            doc={doc}
+            code={code}
+            disabled={busy || editing || conflict || !!recover.newer || reading}
+            apply={(next, result, run, ms) => {
+              journal.replace(record(journal.log, doc, next, 'dialogue'));
+              edit(next);
+              setPlan(result);
+              duration(ms);
+              remount((g) => g + 1);
+              if (run) switchMode(true);
+            }}
+          />
+        )}
         {manage && (
           <Workbench
             doc={recover.entry ? undefined : doc}
@@ -430,17 +477,26 @@ export function ContractPanel({
         {manage && !recover.entry && doc && (
           <QualityPanel
             quality={quality}
-            disabled={busy}
+            doc={doc}
+            code={code}
+            rollback={
+              !saved && journal.log.past.at(-1)?.action === 'repair'
+                ? () => {
+                    if (journal.move(doc, -1)) remount((g) => g + 1);
+                  }
+                : undefined
+            }
+            disabled={busy || conflict || !!recover.newer || reading || !recover.online}
             editing={editing}
             locate={inspectTarget}
             focusInput={() =>
               root.current?.querySelector<HTMLInputElement>('[data-formula-input]')?.focus()
             }
-            apply={(issues) => {
-              if (busy || editing) return;
-              const next = repair(doc, issues);
+            apply={({ next, after, decision }) => {
+              if (busy || editing || decision !== 'ok' || after.diagnostic || !after.digest) return;
               journal.replace(record(journal.log, doc, next, 'repair'));
               edit(next);
+              setPlan(after);
               remount((g) => g + 1);
             }}
           />
@@ -515,13 +571,37 @@ export function ContractPanel({
             })}
           </div>
         )}
+        {!recover.entry && manage && doc && output && (
+          <div className="rounded border bg-white p-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!doc.page.requireCharts}
+                disabled={busy}
+                onChange={(e) =>
+                  journal.commit(doc, {
+                    ...doc,
+                    page: { ...doc.page, requireCharts: e.target.checked },
+                  })
+                }
+              />
+              {text({
+                zh: '发布时要求所有图表随报表输出',
+                en: 'Require all charts in published output',
+              })}
+            </label>
+            <OutputCheck {...output} />
+          </div>
+        )}
         {!recover.entry && manage && saved && initial.pid && revision && doc && (
           <PublicationPanel
-            blocked={!quality.ready || !!recover.newer || conflict || busy}
+            blocked={!!output?.blocked || !quality.ready || !!recover.newer || conflict || busy}
             status={
               recover.newer || conflict
                 ? text({ zh: '版本已变化，请先对比', en: 'Compare the newer revision first' })
-                : quality.status
+                : output?.blocked
+                  ? text({ zh: '请处理输出预检问题', en: 'Resolve output issues first' })
+                  : quality.status
             }
             key={initial.pid + revision}
             pid={initial.pid}
@@ -551,6 +631,7 @@ export function ContractPanel({
                   remember(undefined);
                   offer(undefined);
                   setCode(e.target.value.trim());
+                  inspectFile(undefined);
                   setPlan(undefined);
                 }}
               />
@@ -605,6 +686,53 @@ export function ContractPanel({
             {error}
           </p>
         )}
+        {fileIssue && !doc && manage && !recover.entry && (
+          <div className="space-y-2">
+            <p>
+              {text({
+                zh: '模板存在失效绑定。确认后会将修复的模板载入草稿。',
+                en: 'Broken template bindings. Confirm to load the repaired template as a draft.',
+              })}
+            </p>
+            <RepairDesk
+              doc={fileIssue.doc}
+              code={code}
+              items={fileIssue.items}
+              disabled={busy || editing || conflict || !!recover.newer || !recover.online}
+              close={() => inspectFile(undefined)}
+              apply={(result) => {
+                if (
+                  result.decision !== 'ok' ||
+                  busy ||
+                  editing ||
+                  conflict ||
+                  recover.newer ||
+                  !recover.online
+                )
+                  return;
+                edit(result.next);
+                markLoaded(result.next);
+                setPlan(result.after);
+                remount((g) => g + 1);
+              }}
+            />
+          </div>
+        )}
+        {loadedRepair && loadedRepair === doc && !saved && manage && (
+          <button
+            type="button"
+            className={secondary}
+            disabled={busy || editing}
+            onClick={() => {
+              setDoc(undefined);
+              markLoaded(undefined);
+              setPlan(undefined);
+              remount((g) => g + 1);
+            }}
+          >
+            {text({ zh: '撤销修复导入', en: 'Undo repaired import' })}
+          </button>
+        )}
         {fix && manage && (
           <section
             data-testid="repair-diff"
@@ -623,9 +751,23 @@ export function ContractPanel({
                 : text({ zh: '上父格', en: 'Top parent' })}{' '}
               · <del>{repairLabel(fix.from)}</del> → <ins>{repairLabel(fix.to)}</ins>
             </p>
+            <p data-testid="parent-comparison">
+              {text({ zh: '原模板编译未通过', en: 'Original failed compilation' })} →{' '}
+              {!comparison
+                ? text({ zh: '核对中…', en: 'Checking…' })
+                : comparison.result
+                  ? text({ zh: '候选编译通过', en: 'Candidate compiled' }) +
+                    ' · ' +
+                    comparison.result.steps +
+                    text({ zh: ' 步', en: ' steps' })
+                  : text({
+                      zh: '候选未通过，原稿不变',
+                      en: 'Candidate rejected. Original retained.',
+                    })}
+            </p>
             <button
               className="rounded border bg-white p-2"
-              disabled={busy || editing}
+              disabled={busy || editing || !comparison?.result || conflict || !!recover.newer}
               onClick={() => void applyRepair()}
             >
               {text({ zh: '应用修复并编译', en: 'Apply fix and compile' })}

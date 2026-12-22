@@ -228,6 +228,7 @@ export interface Widget extends EnhancedGridCellConfig {
  * Layout configuration
  */
 export interface LayoutConfig {
+  screen?: import('../screen/deck').Deck;
   columns: 12 | 24;
   rowHeight: number;
   gap: number;

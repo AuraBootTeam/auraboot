@@ -62,11 +62,36 @@ final class PanelContract {
             int points = 0;
             var mapLevels = new HashSet<String>();
             spec.path("levels").forEach(v -> mapLevels.add(v.asText()));
+            var orderedLevels = new ArrayList<String>();
+            spec.path("levels").forEach(v -> orderedLevels.add(v.asText()));
+            var codes = new HashMap<String, Set<String>>();
+            for (var polygon : spec.path("regions")) {
+                var level = polygon.path("level").asText(orderedLevels.getFirst());
+                codes.computeIfAbsent(level, ignored -> new HashSet<>()).add(str(polygon, "key"));
+            }
+            var parents = new HashMap<List<String>, String>();
             var regionLabels = new HashMap<List<String>, String>();
             for (var polygon : spec.path("regions")) {
                 var level = polygon.path("level").asText(spec.path("levels").path(0).asText());
                 var key = str(polygon, "key");
                 require(mapLevels.contains(level), "CHART_REGION_LEVEL", ptr + "/regions");
+                if (polygon.has("parent")) {
+                    var parent = str(polygon, "parent");
+                    int index = orderedLevels.indexOf(level);
+                    require(
+                            index > 0
+                                    && !parent.isBlank()
+                                    && codes.getOrDefault(orderedLevels.get(index - 1), Set.of())
+                                            .contains(parent),
+                            "CHART_REGION_PARENT",
+                            ptr + "/regions");
+                }
+                String owner = polygon.path("parent").asText("");
+                require(
+                        owner.equals(
+                                parents.computeIfAbsent(List.of(level, key), ignored -> owner)),
+                        "CHART_REGION_PARENT",
+                        ptr + "/regions");
                 var label = polygon.path("label").asText(key);
                 require(
                         !key.isBlank()

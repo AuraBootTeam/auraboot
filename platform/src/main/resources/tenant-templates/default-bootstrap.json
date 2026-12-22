@@ -1505,16 +1505,6 @@
       "resourceType": "function"
     },
     {
-      "code": "iot.data_point.read",
-      "name": "IoT data_point read",
-      "description": "IoT data_point — read (time-series query: latest / range / aggregate / batchQuery)",
-      "type": "function",
-      "module": "iot",
-      "resource": "iot:data-point",
-      "action": "read",
-      "resourceType": "function"
-    },
-    {
       "code": "ai.knowledge.read",
       "name": "知识库读取",
       "description": "查看知识库、文档与分块",

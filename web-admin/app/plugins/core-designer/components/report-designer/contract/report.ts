@@ -53,6 +53,8 @@ export type Page = {
   fit: 'width' | 'actual';
   maxDataRows: number;
   keepGroup: boolean;
+  subtotalSource?: string;
+  requireCharts?: boolean;
   keepTotal: boolean;
 };
 
@@ -764,6 +766,7 @@ export type BlockReport = {
   charts?: Array<NativeChart>;
   chartRefreshSeconds?: number;
   stage?: ReportStage;
+  fill?: EntryForm;
 };
 
 export type CellGridReport = {
@@ -1138,6 +1141,7 @@ export type NativeChart = {
     level?: SymbolId;
     label?: string;
     rings: Array<Array<Array<number>>>;
+    parent?: string;
   }>;
 };
 
@@ -1197,6 +1201,11 @@ export type EntryColumn = {
     left: SymbolId;
     right: SymbolId;
     op: 'add' | 'subtract' | 'multiply' | 'divide';
+  };
+  region?: {
+    dataset: SymbolId;
+    field: SymbolId;
+    mode: 'broadcast' | 'row' | 'sum' | 'count';
   };
 };
 

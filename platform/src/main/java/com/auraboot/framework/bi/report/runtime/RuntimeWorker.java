@@ -363,7 +363,7 @@ returning run_id,format,fence,subscription_id is not null
                                                 List.of(
                                                         facts.preview().digest(),
                                                         facts.preview().sources(),
-                                                        c))));
+                                                        c))), c.options());
             } else {
                 var calc = (audit == null ? engine.calculate(trial)
                         : audit.collect(() -> engine.calculate(trial))).preview();
@@ -384,6 +384,8 @@ returning run_id,format,fence,subscription_id is not null
                                                         opts))),
                                 opts);
             }
+            if (c.publication() != null)
+                require(OutputPolicy.satisfies(doc, plan.outputCharts()), 422, "CHART_REQUIRED");
             var allowed = new ArrayList<String>();
             doc.at("/policy/formats").forEach(f -> allowed.add(f.asText()));
             var source = doc.at("/datasets/0/source");

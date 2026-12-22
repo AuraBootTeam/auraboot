@@ -1,3 +1,5 @@
+import { EntryTools } from './EntryTools';
+import { Input } from '~/ui/ui/input';
 import { EntryCanvas } from './EntryCanvas';
 import { BudgetPanel, type Budget, type Dispatch } from './BudgetPanel';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -183,6 +185,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
       const message = e instanceof Error ? e.message : '',
         loc = message.match(/([A-Z_]+)\/(\d+)\/(\d+)\/(\d+)/);
       const reason: Record<string, string> = {
+        ROW_COUNT: t('同行联动需要相同行数', 'Linked areas must have equal row counts'),
         RANGE: t('超出上下限', 'Out of range'),
         REQUIRED: t('必填', 'Required'),
         DUPLICATE: t('值重复', 'Duplicate'),
@@ -225,6 +228,8 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
         );
       else if (business && view) {
         const table = view.form.config.tables[Number(business[1]) - 1];
+        selectRow((prev) => ({ ...prev, [table.dataset]: Number(business[2]) - 1 }));
+        invalid.current = 'entry-' + [business[1], business[2], 1].join('-');
         warn(
           table.title +
             ' · ' +
@@ -511,6 +516,31 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
           ))}
         </nav>
       )}
+      {visible && editable && (
+        <EntryTools
+          form={visible.form}
+          rows={rows}
+          persisted={!!item}
+          apply={(next) => {
+            edit(next);
+            mark(true);
+            warn('');
+            selectRow({});
+          }}
+          locate={(ti, i, j) => {
+            const ds = visible.form.config.tables[ti].dataset;
+            selectRow((prev) => ({ ...prev, [ds]: i }));
+            layout((prev) => ({ ...prev, [ds]: false }));
+            requestAnimationFrame(() => {
+              const input =
+                document.getElementById('entry-' + [ti + 1, i + 1, j + 1].join('-')) ??
+                document.getElementById('entry-area-' + ti);
+              input?.scrollIntoView({ block: 'center' });
+              input?.focus();
+            });
+          }}
+        />
+      )}
       {visible?.form.config.tables.map((table, ti) => {
         const ds = table.dataset,
           fields = visible.form.fields[ds],
@@ -528,13 +558,14 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
             c = table.columns[j];
           const f = fields[c.field],
             value = String(row.values[c.field] ?? ''),
-            locked = !editable || !!c.formula || c.field === table.link?.detail;
+            locked = !editable || !!c.region || !!c.formula || c.field === table.link?.detail;
           const common = {
             className: input + ' w-full min-w-32',
             id: 'entry-' + [ti + 1, i + 1, j + 1].join('-'),
             'aria-label': f.label + ' ' + (i + 1),
             value,
-            disabled: locked,
+            disabled: !editable || (locked && (!!c.choices || f.type === 'boolean')),
+            readOnly: locked,
             onChange: (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) =>
               replace(
                 table,
@@ -581,7 +612,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
                   ))}
                 </select>
               ) : (
-                <input
+                <Input
                   {...common}
                   type={
                     f.type === 'date'
@@ -604,7 +635,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
           );
         }
         return (
-          <section className="space-y-2" key={ds}>
+          <section className="space-y-2" key={ds} id={'entry-area-' + ti} tabIndex={-1}>
             <h3 className="font-medium">{table.title}</h3>
             {bound && list.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">

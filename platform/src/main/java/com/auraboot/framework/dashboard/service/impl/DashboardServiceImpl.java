@@ -196,8 +196,8 @@ public class DashboardServiceImpl implements DashboardService {
     @Transactional
     public DashboardDTO update(String pid, DashboardUpdateRequest request) {
         log.info("Updating dashboard: pid={}", pid);
-
-        Dashboard dashboard = dashboardMapper.findByPid(pid);
+        // Serialize reads with writes until both the dashboard and history commit.
+        Dashboard dashboard = dashboardMapper.lockForUpdate(pid);
         if (dashboard == null) {
             throw new ValidationException(ResponseCode.NOT_FOUND, "Dashboard not found: " + pid);
         }
@@ -220,7 +220,7 @@ public class DashboardServiceImpl implements DashboardService {
             dashboard.setTeamId(request.getTeamId());
         }
         if (request.getLayoutConfig() != null) {
-            dashboard.setLayoutConfig(request.getLayoutConfig());
+            dashboard.setLayoutConfig(checkedLayout(dashboard.getLayoutConfig(), request.getLayoutConfig()));
         }
         if (request.getWidgets() != null) {
             dashboard.setWidgets(request.getWidgets());
@@ -829,6 +829,57 @@ public class DashboardServiceImpl implements DashboardService {
             throw new ValidationException(ResponseCode.FORBIDDEN, "Invalid dashboard scope");
         }
         return dashboard;
+    }
+
+    static JsonNode checkedLayout(JsonNode current, JsonNode incoming) {
+        JsonNode previous = current == null ? null : current.get("screen");
+        JsonNode next = incoming.get("screen");
+        if (previous == null && next == null) {
+            return incoming;
+        }
+        if (!(next instanceof ObjectNode screen)
+                || (previous != null && !previous.path("revision").equals(screen.path("revision")))
+                || (previous == null && screen.has("revision"))) {
+            throw new ValidationException(ResponseCode.CommonValidationFailed, "SCREEN_REVISION_CONFLICT");
+        }
+        checkReleases(previous, screen);
+        if (next.equals(previous)) {
+            return incoming;
+        }
+        ObjectNode result = ((ObjectNode) incoming).deepCopy();
+        ((ObjectNode) result.get("screen")).put("revision", java.util.UUID.randomUUID().toString());
+        return result;
+    }
+
+    // Released content is append-only. Retirement can be reversed without reusing a version number.
+    private static void checkReleases(JsonNode previous, ObjectNode screen) {
+        JsonNode before = previous == null ? null : previous.get("assets");
+        JsonNode after = screen.get("assets");
+        if (before == null && after == null) {
+            return;
+        }
+        if (after == null || !after.isArray() || after.size() > 48 || (before != null && after.size() < before.size())) {
+            throw new ValidationException(ResponseCode.BadParam, "INVALID_SCREEN_RELEASES");
+        }
+        var versions = new java.util.HashMap<String, Integer>();
+        for (int i = 0; i < after.size(); i++) {
+            JsonNode asset = after.get(i);
+            String id = asset.path("id").asText("");
+            if (!(asset instanceof ObjectNode node) || id.isBlank()
+                    || !id.equals(asset.path("widget").path("id").asText())
+                    || !asset.path("version").isIntegralNumber()
+                    || asset.path("version").asLong() != versions.merge(id, 1, Integer::sum)
+                    || !asset.path("retired").isBoolean()) {
+                throw new ValidationException(ResponseCode.BadParam, "INVALID_SCREEN_RELEASE");
+            }
+            if (before != null && i < before.size()) {
+                ObjectNode original = node.deepCopy();
+                original.set("retired", before.get(i).path("retired"));
+                if (!original.equals(before.get(i))) {
+                    throw new ValidationException(ResponseCode.BadParam, "IMMUTABLE_SCREEN_RELEASE");
+                }
+            }
+        }
     }
 
     private void validateReadAccess(Dashboard dashboard) {

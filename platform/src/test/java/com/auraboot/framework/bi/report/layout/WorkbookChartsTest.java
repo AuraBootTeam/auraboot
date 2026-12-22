@@ -89,6 +89,16 @@ class WorkbookChartsTest {
             var sheet = book.getSheetAt(0);
             var chart = sheet.getDrawingPatriarch().getCharts().getFirst();
             assertFalse(chart.isPlotOnlyVisibleCells());
+            assertEquals("t", chart.getCTChart().getLegend().getLegendPos().getVal().toString());
+            assertEquals(
+                    "Noto Sans SC",
+                    chart.getCTChartSpace()
+                            .getTxPr()
+                            .getPArray(0)
+                            .getPPr()
+                            .getDefRPr()
+                            .getEa()
+                            .getTypeface());
             assertTrue(book.getAllPictures().isEmpty());
             assertTrue(book.getPrintArea(0).endsWith("$A$1:$C$3"));
             assertTrue(sheet.isColumnHidden(3) && sheet.isColumnHidden(4));

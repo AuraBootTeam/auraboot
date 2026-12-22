@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { approvalAccess, useApprovalAccess } from '~/shared/services/approvalAccess';
-import type { CellGridReport, EntryColumn, EntryTable } from '../report';
-import { write, type Edit } from './commands';
+import type { ReportDocument, EntryColumn, EntryTable } from '../report';
+import { write } from './commands';
 import { type Point, type Coordinates, address } from './coordinates';
 import { useLabel, buttonClass as btn, inputClass as input } from './GridSetup';
 
@@ -12,10 +12,10 @@ export function EntryDesigner({
   run,
   editing,
 }: {
-  doc: CellGridReport;
-  idx: Coordinates;
-  p: Point;
-  run: (e: Edit) => boolean;
+  doc: ReportDocument;
+  idx?: Coordinates;
+  p?: Point;
+  run: (e: (draft: ReportDocument) => void) => boolean;
   editing: boolean;
 }) {
   const t = useLabel(),
@@ -46,7 +46,7 @@ export function EntryDesigner({
   }
   const sources = doc.datasets.filter((d) => d.source.kind === 'model');
   const tables = form?.tables ?? [];
-  const current = idx.get(p);
+  const current = p && idx?.get(p);
   const update = (i: number, edit: (v: EntryTable) => void) => run((d) => edit(d.fill!.tables[i]));
   const fields = (ds: string) =>
     sources
@@ -79,10 +79,15 @@ export function EntryDesigner({
       </summary>
       <fieldset disabled={editing} className="mt-2 space-y-3">
         <p className="text-xs text-slate-600">
-          {t(
-            '选中画布单元格后绑定可录入字段。数据提交到发布版本对应的业务模型。',
-            'Select a cell and bind a writable field. Entries use the published model.',
-          )}
+          {doc.layout.kind === 'block'
+            ? t(
+                '按数据集配置填报区，发布后在报表中填写。',
+                'Configure entry areas by dataset and fill them in the published report.',
+              )
+            : t(
+                '选中画布单元格后绑定可录入字段。数据提交到发布版本对应的业务模型。',
+                'Select a cell and bind a writable field. Entries use the published model.',
+              )}
         </p>
         {sources.map((ds, index) => (
           <button
@@ -261,8 +266,11 @@ export function EntryDesigner({
                       table.columns
                         .filter(
                           (b) =>
+                            !b.region &&
+                            !b.formula &&
+                            b.initial === undefined &&
                             choices.find((f) => f.id === b.field)?.type ===
-                            fields(tables[0].dataset).find((f) => f.id === a.field)?.type,
+                              fields(tables[0].dataset).find((f) => f.id === a.field)?.type,
                         )
                         .map((b) => (
                           <option key={a.field + '|' + b.field} value={a.field + '|' + b.field}>
@@ -297,7 +305,10 @@ export function EntryDesigner({
                   );
                 const mapped = table.link?.detail === c.field;
                 const anchor =
-                  c.cell && doc.layout.cells.some((a) => a.id === c.cell)
+                  c.cell &&
+                  idx &&
+                  doc.layout.kind === 'cellGrid' &&
+                  doc.layout.cells.some((a) => a.id === c.cell)
                     ? address(idx.point(c.cell))
                     : null;
                 return (
@@ -307,29 +318,95 @@ export function EntryDesigner({
                     data-entry-field={c.field}
                   >
                     <strong className="w-28">{f?.label ?? t('字段已移除', 'Field removed')}</strong>
-                    <button
-                      type="button"
-                      className={btn}
-                      disabled={
-                        !c.cell &&
-                        !!current &&
-                        tables.some((v) => v.columns.some((x) => x.cell === current.id))
-                      }
-                      onClick={() =>
-                        run((d) => {
-                          const v = d.fill!.tables[i];
-                          if (c.cell) delete v.columns[j].cell;
-                          else
-                            v.columns[j].cell =
-                              current?.id ??
-                              write(d.layout, p, { kind: 'text', text: f?.label ?? '' }).id;
-                        })
-                      }
-                    >
-                      {c.cell
-                        ? t('解绑 ', 'Unbind ') + (anchor ?? t('引用', 'Reference'))
-                        : t('绑定 ', 'Bind ') + address(p)}
-                    </button>
+                    {p && (
+                      <button
+                        type="button"
+                        className={btn}
+                        disabled={
+                          !c.cell &&
+                          !!current &&
+                          tables.some((v) => v.columns.some((x) => x.cell === current.id))
+                        }
+                        onClick={() =>
+                          run((d) => {
+                            const v = d.fill!.tables[i];
+                            if (c.cell) delete v.columns[j].cell;
+                            else if (d.layout.kind === 'cellGrid')
+                              v.columns[j].cell =
+                                current?.id ??
+                                write(d.layout, p, { kind: 'text', text: f?.label ?? '' }).id;
+                          })
+                        }
+                      >
+                        {c.cell
+                          ? t('解绑 ', 'Unbind ') + (anchor ?? t('引用', 'Reference'))
+                          : t('绑定 ', 'Bind ') + address(p)}
+                      </button>
+                    )}
+                    {i > 0 && !mapped && (
+                      <select
+                        className={input + ' max-w-full'}
+                        aria-label={t('跨区联动', 'Region link') + ' ' + f?.label}
+                        value={
+                          c.region
+                            ? [c.region.dataset, c.region.field, c.region.mode].join('|')
+                            : ''
+                        }
+                        onChange={(e) => {
+                          const [dataset, field, mode] = e.target.value.split('|');
+                          patch(
+                            j,
+                            dataset
+                              ? {
+                                  region: {
+                                    dataset,
+                                    field,
+                                    mode: mode as NonNullable<EntryColumn['region']>['mode'],
+                                  },
+                                  initial: undefined,
+                                  formula: undefined,
+                                }
+                              : { region: undefined },
+                          );
+                        }}
+                      >
+                        <option value="">{t('独立录入', 'Direct input')}</option>
+                        {tables.slice(0, i).map((source) =>
+                          source.columns.map((col) => {
+                            const origin = fields(source.dataset).find((x) => x.id === col.field);
+                            if (!origin || !f) return null;
+                            const same = origin.type === f.type;
+                            const numeric = ['integer', 'decimal'].includes(f.type);
+                            const prefix = source.dataset + '|' + col.field + '|';
+                            return (
+                              <optgroup key={prefix} label={source.title + ' · ' + origin.label}>
+                                {same && source.single && (
+                                  <option value={prefix + 'broadcast'}>
+                                    {source.title} · {origin.label} · {t('整列带入', 'Broadcast')}
+                                  </option>
+                                )}
+                                {same && (
+                                  <option value={prefix + 'row'}>
+                                    {source.title} · {origin.label} · {t('同行同步', 'Same row')}
+                                  </option>
+                                )}
+                                {numeric && ['integer', 'decimal'].includes(origin.type) && (
+                                  <option value={prefix + 'sum'}>
+                                    {source.title} · {origin.label} · {t('求和', 'Sum')}
+                                  </option>
+                                )}
+                                {numeric && (
+                                  <option value={prefix + 'count'}>
+                                    {source.title} · {origin.label} ·{' '}
+                                    {t('非空计数', 'Count values')}
+                                  </option>
+                                )}
+                              </optgroup>
+                            );
+                          }),
+                        )}
+                      </select>
+                    )}
                     <label>
                       <input
                         type="checkbox"
@@ -338,7 +415,9 @@ export function EntryDesigner({
                       />{' '}
                       {t('必填', 'Required')}
                     </label>
-                    {mapped ? (
+                    {c.region ? (
+                      <span>{t('自动计算 · 只读', 'Calculated · read only')}</span>
+                    ) : mapped ? (
                       <span>{t('从主表带入', 'From parent')}</span>
                     ) : (
                       <>

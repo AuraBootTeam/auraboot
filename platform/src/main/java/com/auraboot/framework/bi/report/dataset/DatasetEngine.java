@@ -32,6 +32,11 @@ public class DatasetEngine {
     private final ObjectMapper json;
     private final ChildTable children;
 
+    /** Reuse parameter resolution without exporting any literal or default value. */
+    public Set<String> boundParameterNames(JsonNode doc, Map<String, JsonNode> supplied) {
+        return Set.copyOf(parameters(doc.path("parameters"), supplied == null ? Map.of() : supplied).keySet());
+    }
+
     public ScaledGroup.Output grouped(
             JsonNode doc, JsonNode step, boolean preview, Integer through) {
         var tenant = MetaContext.getCurrentTenantId();

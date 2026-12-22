@@ -1,3 +1,6 @@
+import { OutputCheck } from '../OutputCheck';
+import type { Plan } from './PaperPanel';
+import { ResultLineage } from '../ResultLineage';
 import { RunExplorers } from '../SemanticExplorer';
 import { Operations } from '../Operations';
 import { ChartArea } from '../charts/Board';
@@ -61,7 +64,7 @@ const pending = (j: Task) => ['RUNNING', 'QUEUED', 'WAIT_RETRY'].includes(j.stat
 const available = (j: Task) => !j.revoked && Date.parse(j.expiresAt) > Date.now();
 const stamp = (v: string) => new Date(v).toLocaleString();
 
-export function RuntimePanel<Plan>({
+export function RuntimePanel({
   input,
   permissions,
   jobs: openJobs,
@@ -297,6 +300,7 @@ export function RuntimePanel<Plan>({
                 >
                   {t('向后翻页', 'Forward')}
                 </button>
+                <OutputCheck charts={shown.plan.outputCharts} />
                 {outputs(shown.job)}
                 {fileAccess &&
                   permissions?.print &&
@@ -316,6 +320,12 @@ export function RuntimePanel<Plan>({
                     </a>
                   ))}
               </div>
+              <ResultLineage
+                key={'lineage:' + shown.job.runId}
+                pid={input.pid}
+                runId={shown.job.runId}
+                page={shown.plan.pages[0]}
+              />
               <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
               <ChartArea
                 scope={input.pid + '.' + shown.job.revision}

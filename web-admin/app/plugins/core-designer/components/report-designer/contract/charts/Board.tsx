@@ -1,3 +1,5 @@
+import { GeoSummary } from './GeoSummary';
+import { mapView } from './geoAudit';
 import { heatPage } from './heatmap';
 import { layer, layerRows } from './layers';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
@@ -5,7 +7,7 @@ import { request } from '../../services/reportDesignerService';
 import { useBus } from '../panel/Panel';
 import { useLabel, buttonClass } from '../grid/GridSetup';
 import { Plot } from './Plot';
-import { project, type Chart, type Key, type Selection, type Board, type Series } from './model';
+import { project, type Chart, type Key, type Selection, type Board } from './model';
 import { RefreshCw, ChevronRight, MousePointer2, ArrowDownToLine, RotateCcw } from 'lucide-react';
 
 import { StageView, type Rotation } from './Stage';
@@ -19,7 +21,7 @@ export function SealedPlot({
   labels,
 }: {
   id: string;
-  plot: { shape: string; series: Series[]; legend: boolean };
+  plot: import('../charts/Plot').PaperPlot;
   labels: string[];
 }) {
   const bus = useBus(),
@@ -35,6 +37,7 @@ export function SealedPlot({
   }
   return (
     <Plot
+      paper={plot}
       shape={plot.shape}
       legend={plot.legend}
       series={plot.series}
@@ -106,7 +109,9 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
     spec.mark === 'heatmap' && path.length + 1 < spec.levels.length
       ? heatPage(chart, path, selection, page, columnPage, name)
       : undefined;
-  const rows = matrix ? [] : project(chart, path, selection);
+  const geo =
+    spec.mark === 'flow' || spec.mark === 'region' ? mapView(chart, path, selection) : undefined;
+  const rows = geo?.rows ?? (matrix ? [] : project(chart, path, selection));
   if (spec.mark === 'track')
     rows.sort((a, b) => (a.axes?.order ?? Infinity) - (b.axes?.order ?? Infinity));
   const size = ['region', 'track', 'flow'].includes(spec.mark)
@@ -263,6 +268,21 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
           onBrush={(indices) => action(indices, true)}
         />
       </div>
+      {geo && (
+        <GeoSummary
+          key={JSON.stringify([spec.id, path])}
+          spec={spec}
+          audit={geo}
+          locate={(index) => {
+            const key = rows[index].key;
+            move(Math.floor(index / size));
+            go(path);
+            mode(false);
+            choose({ source: spec.id, group: spec.group, keys: [key], prefix: path });
+            bus?.send({ source: spec.id, event: 'pick', value: key ?? '' });
+          }}
+        />
+      )}
       {missing.length > 0 && (
         <div
           role="status"
@@ -337,6 +357,12 @@ function Tile({ chart, selection, choose, reset }: { chart: Chart; reset: number
               <span className="truncate">
                 {key && names.has(key) && names.get(key) !== key ? names.get(key) + ' · ' : ''}
                 {itemLabel(i)}
+                {spec.mark === 'flow' && (
+                  <span className="ml-2">
+                    {[slice[i].axes?.x ?? '—', slice[i].axes?.y ?? '—'].join(', ')} →{' '}
+                    {[slice[i].axes?.toX ?? '—', slice[i].axes?.toY ?? '—'].join(', ')}
+                  </span>
+                )}
                 {regions && (key === null || !names.has(key))
                   ? ' · ' + t('无边界', 'No boundary')
                   : ''}

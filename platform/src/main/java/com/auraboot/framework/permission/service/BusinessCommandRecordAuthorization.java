@@ -42,6 +42,8 @@ public class BusinessCommandRecordAuthorization {
     private final com.auraboot.framework.permission.engine.evaluator.RecordShareEvaluator recordShares;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DomainCommandAuthorization domains;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ReleaseModelGrants releaseGrants;
 
     private static final ThreadLocal<ReadProjection> readProjection = new ThreadLocal<>();
     private static final class ReadProjection {
@@ -281,8 +283,12 @@ public class BusinessCommandRecordAuthorization {
             }
         };
         for (String code : new java.util.LinkedHashSet<>(codes)) {
-            var permission = snapshots.resolvePermissionDefinition(tenant, code);
+            var localPermission = snapshots.resolvePermissionDefinition(tenant, code);
             boolean modelRead = "read".equals(nativeAction);
+            var release = localPermission == null && ordinaryModelAction && nativeAction != null && releaseGrants != null
+                    ? readConfiguration(List.of("release-grant", member, model, code),
+                        () -> releaseGrants.resolve(member, model, nativeAction, code)) : null;
+            var permission = release == null ? localPermission : release.permission();
             boolean documentEffect = com.auraboot.framework.meta.security.DocumentArtifactCommandScope.permits(permission, model, record, nativeAction);
             boolean domain = DomainPermissionPolicy.owns(permission, model) || documentEffect;
             if (!DomainPermissionPolicy.models(permission).isEmpty() && !DomainPermissionPolicy.permits(permission, model, nativeAction)
@@ -308,6 +314,10 @@ public class BusinessCommandRecordAuthorization {
             if (grants == null || grants.stream().anyMatch(row -> !"grant".equals(row.getGrantType()))) {
                 trace.add(step(EvaluationVerdict.DENY, "Business permission has an effective deny", code, null, null));
                 continue;
+            }
+            if (release != null) {
+                if (grants.stream().anyMatch(row -> !"*".equals(row.getPermissionCode()))) continue;
+                grants = release.rows();
             }
             for (var grant : grants) {
                 if (grant.getId() == null || grant.getRoleId() == null || grant.getPermissionCode() == null
@@ -342,7 +352,8 @@ public class BusinessCommandRecordAuthorization {
                 if (scopeStep == null || scopeStep.verdict() == null) continue;
                 trace.add(scopeStep);
                 if (scopeStep.verdict() == EvaluationVerdict.DENY && !sharedRecord.get()) continue;
-                var policy = policyEvaluator.evaluateGrant(member, grant.getPermissionCode(), model, record, conditionGuard(member,grant));
+                var policy = policyEvaluator.evaluateGrant(member, grant.getPermissionCode(), model, record, release == null
+                        ? conditionGuard(member,grant) : policies.loadedConditionGuard(permission,grant.getId(),null,null));
                 if (policy == null || policy.verdict() == null) continue;
                 trace.add(policy);
                 if (policy.verdict() == EvaluationVerdict.DENY) continue;

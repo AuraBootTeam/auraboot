@@ -517,7 +517,10 @@ export function compiledFinding(
       ? {
           caption: t('绑定唯一匹配父格', 'Bind the only matching parent'),
           change: (d) => {
-            d.layout = parent.updated.layout;
+            if (d.layout.kind === 'cellGrid' && parent.updated.layout.kind === 'cellGrid') {
+              const cell = d.layout.cells.find((c) => c.id === parent.id);
+              if (cell) cell.scope[parent.side] = { mode: 'explicit', cell: parent.to };
+            }
           },
         }
       : undefined,

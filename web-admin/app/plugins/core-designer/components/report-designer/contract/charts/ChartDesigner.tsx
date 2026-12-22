@@ -109,7 +109,14 @@ export function ChartDesigner({
       const levels = patch.levels;
       const regions = chart.regions
         .map((r) => ({ ...r, level: r.level ?? chart.levels[0] }))
-        .filter((r) => levels.includes(r.level));
+        .filter((r) => levels.includes(r.level))
+        .filter(
+          (r) =>
+            !r.parent ||
+            (levels.indexOf(r.level) > 0 &&
+              levels[levels.indexOf(r.level) - 1] ===
+                chart.levels[chart.levels.indexOf(r.level) - 1]),
+        );
       patch = { ...patch, ...(regions.length ? { regions } : axes('region', ds)) };
     }
     apply({ charts: charts.map((c, i) => (i === index ? { ...c, ...patch } : c)) });

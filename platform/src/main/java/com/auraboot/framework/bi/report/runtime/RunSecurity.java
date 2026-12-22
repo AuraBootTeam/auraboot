@@ -18,6 +18,10 @@ import java.util.*;
 @RequiredArgsConstructor
 public class RunSecurity {
     private final JdbcTemplate db;
+    boolean mayInspectDefinition() {
+        return permissions.hasPermission(actor().userId(), REPORT_DEFINITION_MANAGE);
+    }
+
     private final UserPermissionService permissions;
     private final FieldEncryptionService encryption;
     private final ObjectMapper json;
