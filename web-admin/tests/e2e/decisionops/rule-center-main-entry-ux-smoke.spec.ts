@@ -21,14 +21,21 @@ const VIEWPORTS: ViewportSpec[] = [
   { key: 'compact', width: 632, height: 900 },
 ];
 
-const ENTRIES: EntrySpec[] = [
+const CORE_ENTRIES: EntrySpec[] = [
   {
     key: 'strategy-studio',
     path: '/decision-ops',
     assertReady: async (page) => {
       await expect(page.getByTestId('decisionops-console')).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByTestId('strategy-studio')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId('decision-definition-list')).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('main').first()).toContainText(/策略工作台|规则中心/);
+    },
+  },
+  {
+    key: 'studio-editor',
+    path: '/decision-ops?tab=studio',
+    assertReady: async (page) => {
+      await expect(page.getByTestId('strategy-studio')).toBeVisible({ timeout: 15_000 });
     },
   },
   {
@@ -63,22 +70,25 @@ const ENTRIES: EntrySpec[] = [
   },
   {
     key: 'event-policies',
-    path: '/p/decisionops_event_policies',
+    path: '/decision-ops?tab=policies',
     assertReady: async (page) => {
-      await waitForDynamicPageLoad(page);
-      await expect(page.getByTestId('event-policy-actions-block')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId('doc-tab-policies')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('event-policy-list')).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('main').first()).toContainText(/事件策略|新建策略/);
     },
   },
   {
     key: 'execution-logs',
-    path: '/p/decisionops_execution_logs',
+    path: '/decision-ops?tab=logs',
     assertReady: async (page) => {
-      await waitForDynamicPageLoad(page);
+      await expect(page.getByTestId('doc-tab-logs')).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByTestId('execution-log-trace-block')).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('main').first()).toContainText('执行日志');
     },
   },
+];
+
+const BPM_ENTRIES: EntrySpec[] = [
   {
     key: 'sla-config',
     path: '/p/sla_config',
@@ -112,14 +122,50 @@ const ENTRIES: EntrySpec[] = [
   },
 ];
 
+// Keep direct legacy pages under test. Only published menus belong in the sidebar.
+const coreOnly = process.env.AURA_CORE_ONLY === '1' && !process.env.AURA_BPM_PROJECT_ROOT;
+const ENTRIES = coreOnly ? CORE_ENTRIES : [...CORE_ENTRIES, ...BPM_ENTRIES];
+const NAV_ENTRIES = ENTRIES.filter(({ key }) => !['studio-editor', 'decision-definitions', 'decision-tables'].includes(key));
+
 test.use({ storageState: { cookies: [], origins: [] } });
 test.describe.configure({ timeout: 180_000 });
+
+// Do not rely on the metadata Trace suite having already created a rule.
+async function prepareRuleList(page: Page) {
+  await page.goto('/decision-ops', { waitUntil: 'domcontentloaded' });
+  const empty = page.getByTestId('ddl-empty');
+  const list = page.getByTestId('decision-definition-list');
+  await expect(empty.or(list)).toBeVisible({ timeout: 15_000 });
+  if (await empty.isVisible()) {
+    await expect(empty).toHaveText('暂无决策定义');
+    const response = await page.request.post('/api/decision/definitions', {
+      data: {
+        decisionCode: 'ux_entry_' + Date.now(),
+        decisionName: '规则中心入口回归',
+        description: 'Unpublished rule for the isolated navigation test',
+        scopeType: 'GOVERNANCE',
+        ownerModule: 'decision',
+        enabled: true,
+      },
+    });
+    expect(response.ok()).toBe(true);
+    expect(String((await response.json()).code)).toBe('0');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(list).toContainText('规则中心入口回归', { timeout: 15_000 });
+  }
+  await expect(list).toBeVisible({ timeout: 15_000 });
+}
 
 async function assertSidebarContainsRuleCenterEntries(page: Page) {
   await page.goto('/home', { waitUntil: 'domcontentloaded' });
   await ensureSidebarExpanded(page);
   const nav = page.locator('nav, aside, [role="navigation"]').first();
-  for (const entry of ENTRIES) {
+  if (coreOnly) {
+    for (const entry of BPM_ENTRIES) {
+      await expect(nav.locator(`a[href="${entry.href ?? entry.path}"]`)).toHaveCount(0);
+    }
+  }
+  for (const entry of NAV_ENTRIES) {
     const href = entry.href ?? entry.path;
     await expect(nav.locator(`a[href="${href}"]`).first(), `missing sidebar href ${href}`).toBeAttached({
       timeout: 10_000,
@@ -181,6 +227,7 @@ test('RC-UX-01: rule center main entries stay usable in desktop and compact Chin
 }, testInfo) => {
   await loginViaUI(page, DEFAULT_TEST_ACCOUNT.email, DEFAULT_TEST_ACCOUNT.password);
   await expect(page).not.toHaveURL(/\/login(?:$|\?)/);
+  await prepareRuleList(page);
   await assertSidebarContainsRuleCenterEntries(page);
 
   for (const viewport of VIEWPORTS) {
@@ -204,6 +251,7 @@ test('RC-UX-01: compact shell sidebar exposes rule center entries without horizo
 }, testInfo) => {
   await loginViaUI(page, DEFAULT_TEST_ACCOUNT.email, DEFAULT_TEST_ACCOUNT.password);
   await expect(page).not.toHaveURL(/\/login(?:$|\?)/);
+  await prepareRuleList(page);
   await clearSidebarCollapsedPreference(page);
   await page.setViewportSize({ width: 632, height: 900 });
   await page.goto('/home', { waitUntil: 'domcontentloaded' });
@@ -226,7 +274,12 @@ test('RC-UX-01: compact shell sidebar exposes rule center entries without horizo
     fullPage: true,
   });
 
-  for (const entry of ENTRIES) {
+  if (coreOnly) {
+    for (const entry of BPM_ENTRIES) {
+      await expect(sidebar.locator(`a[href="${entry.href ?? entry.path}"]`)).toHaveCount(0);
+    }
+  }
+  for (const entry of NAV_ENTRIES) {
     const href = entry.href ?? entry.path;
     const link = sidebar.locator(`a[href="${href}"]`).first();
     await expect(link, `missing compact sidebar href ${href}`).toBeAttached({ timeout: 10_000 });
@@ -236,6 +289,6 @@ test('RC-UX-01: compact shell sidebar exposes rule center entries without horizo
 
   await strategyStudioLink.click();
   await expect(page).toHaveURL(/\/decision-ops(?:$|[?#])/, { timeout: 15_000 });
-  await expect(page.getByTestId('strategy-studio')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('decision-definition-list')).toBeVisible({ timeout: 15_000 });
   await assertNoPageHorizontalOverflow(page, ENTRIES[0], { key: 'compact-shell', width: 632, height: 900 });
 });

@@ -10,9 +10,31 @@ import React, { useCallback, useState, useEffect, useRef } from 'react';
 import type { ViewConfig } from '~/framework/smart/types/savedView';
 import type { FilterConfig } from '~/framework/smart/types/chart';
 import { dynamicService } from '~/shared/services/dynamicService';
+import { attachmentDownloadUrl } from '~/ui/smart/display/FileAttachmentField';
 import { cn } from '~/utils/cn';
 import { DataLimitBanner, ViewEmptyState } from './shared';
 import { getLegacyCompatibleRecordPid } from '~/framework/meta/utils/publicRecordId';
+
+// Multi-file fields read back as JSON text. Keep legacy single image sources.
+export function galleryImageUrl(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!text.startsWith('[') && !text.startsWith('{')) return text || undefined;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+  }
+  for (const item of Array.isArray(value) ? value : [value]) {
+    if (!item || typeof item !== 'object') continue;
+    const { type, name, url, fileId } = item;
+    if (!/^image\//i.test(type ?? '') && !/\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(name ?? url ?? '')) continue;
+    const src = attachmentDownloadUrl(fileId ? '/api/file/download/' + encodeURIComponent(fileId) : url);
+    if (src) return src;
+  }
+  return undefined;
+}
 
 /**
  * Props for GalleryView component
@@ -109,13 +131,14 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
       setTotalCount(result.total ?? result.records.length);
 
       const galleryItems: GalleryItem[] = result.records
-        .filter((record) => record[imageField])
-        .map((record) => {
+        .flatMap((record) => {
+          const imageUrl = galleryImageUrl(record[imageField]);
+          if (!imageUrl) return [];
           const recordPid = getLegacyCompatibleRecordPid(record) || '';
           return {
             id: recordPid,
             recordPid,
-            imageUrl: String(record[imageField]),
+            imageUrl,
             title: String(record[titleField] ?? record['name'] ?? 'Untitled'),
             description: descriptionField ? String(record[descriptionField] ?? '') : undefined,
             record,

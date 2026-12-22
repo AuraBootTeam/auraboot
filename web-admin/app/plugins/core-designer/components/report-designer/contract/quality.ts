@@ -18,7 +18,12 @@ export type Finding = {
   target?: Target;
   code?: string;
   warning?: boolean;
-  fix?: { manual?: boolean; caption: string; change: (copy: ReportDocument) => void };
+  fix?: {
+    manual?: boolean;
+    compare?: boolean;
+    caption: string;
+    change: (copy: ReportDocument) => void;
+  };
 };
 export type Result = {
   sourceId?: string;
@@ -242,6 +247,7 @@ export function audit(doc: ReportDocument, t: Label) {
         out.push({
           fix: guard
             ? {
+                compare: true,
                 manual: true,
                 caption:
                   t('分母为零时返回 0', 'Return zero for zero divisor') +

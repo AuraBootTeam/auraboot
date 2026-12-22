@@ -438,14 +438,14 @@ test.describe('showcase_all_fields form audit', () => {
     );
     await expect(page.locator(field('sc_working_hours')).first()).toContainText('09:00');
     await expect(page.locator(field('sc_working_hours')).first()).toContainText('18:00');
-    await expect(page.locator(`${field('sc_address')} select[aria-label="province"]`)).toHaveValue(
+    await expect(page.locator(`${field('sc_address')} [aria-label="省份"]`)).toHaveValue(
       '浙江省',
     );
-    await expect(page.locator(`${field('sc_address')} select[aria-label="city"]`)).toHaveValue(
+    await expect(page.locator(`${field('sc_address')} [aria-label="城市"]`)).toHaveValue(
       '杭州市',
     );
     await expect(
-      page.locator(`${field('sc_address')} textarea[aria-label="detail-address"]`),
+      page.locator(`${field('sc_address')} [aria-label="详细地址"]`),
     ).toHaveValue('文三路 90 号');
     await expect(page.locator(`${field('sc_website')} input`).first()).toHaveValue(
       'https://example.com/all-fields-audit',

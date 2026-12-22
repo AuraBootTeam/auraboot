@@ -30,13 +30,17 @@ export function usePanel(
   config: ParameterPanel | undefined,
   parameters: Parameter[],
   publication?: Publication,
+  resume?: Values,
 ) {
   const panel = config ?? empty;
   const key = JSON.stringify([config, config ? parameters : null, publication]);
-  const [store, save] = useState(() => ({
-    key,
-    state: initialize(panel, config ? parameters : []),
-  }));
+  const [store, save] = useState(() => {
+    const initial = initialize(panel, config ? parameters : []);
+    return {
+      key,
+      state: config && resume ? restoreQuery(panel, parameters, initial, resume) : initial,
+    };
+  });
   const state = store.key === key ? store.state : initialize(panel, parameters);
   if (store.key !== key) save({ key, state });
   const send = (signal: Signal) =>

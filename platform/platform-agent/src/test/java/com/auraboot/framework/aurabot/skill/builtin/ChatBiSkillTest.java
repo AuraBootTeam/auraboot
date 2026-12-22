@@ -36,6 +36,12 @@ class ChatBiSkillTest {
 
     private final ObjectMapper om = new ObjectMapper();
     private AggregateQueryService aggregateQueryService;
+    private final com.auraboot.framework.bi.report.dataset.DatasetEngine reports =
+            mock(com.auraboot.framework.bi.report.dataset.DatasetEngine.class);
+    private final com.auraboot.framework.bi.report.runtime.RunLedger ledger =
+            mock(com.auraboot.framework.bi.report.runtime.RunLedger.class);
+    private final com.auraboot.framework.meta.ai.AiFieldGenerator generator =
+            mock(com.auraboot.framework.meta.ai.AiFieldGenerator.class);
     private ChatBiSkill skill;
     private com.auraboot.framework.behavior.service.AnalyticsJourneyService journey;
     private com.auraboot.framework.semantic.service.SemanticCatalogService catalog;
@@ -49,7 +55,7 @@ class ChatBiSkillTest {
         permissions = mock(com.auraboot.framework.permission.service.UserPermissionService.class);
         journey = mock(com.auraboot.framework.behavior.service.AnalyticsJourneyService.class);
         org.mockito.Mockito.lenient().when(journey.requested()).thenReturn("analysis-1");
-        skill = new ChatBiSkill(aggregateQueryService, om, catalog, permissions, journey);
+        skill = new ChatBiSkill(aggregateQueryService, om, catalog, permissions, journey, reports, ledger, generator);
     }
 
     private ObjectNode baseParams() {
@@ -244,4 +250,40 @@ class ChatBiSkillTest {
         org.mockito.Mockito.verify(journey, org.mockito.Mockito.never()).succeeded(any(), org.mockito.ArgumentMatchers.anyInt(), any());
     }
 
+
+    @Test
+    void rejectsReaderDraftAndMixedScopeBeforeExecution() {
+        com.auraboot.framework.application.tenant.MetaContext.setCurrentTenantId(7L);
+        com.auraboot.framework.application.tenant.MetaContext.setCurrentUserId(9L);
+        var draft = om.createObjectNode().put("action", "shared");
+        draft.putObject("sharedPlan");
+        assertThatThrownBy(() -> run(draft)).isInstanceOf(SkillSpiException.class);
+        draft.put("readerRun", java.util.UUID.randomUUID().toString());
+        assertThatThrownBy(() -> run(draft)).isInstanceOf(SkillSpiException.class);
+        org.mockito.Mockito.verifyNoInteractions(ledger, reports, generator);
+    }
+
+    @Test
+    void readerProjectionRequiresCurrentAccess() {
+        var id = java.util.UUID.randomUUID();
+        when(ledger.exploration(id)).thenThrow(new org.springframework.security.access.AccessDeniedException("revoked"));
+        var input = om.createObjectNode().put("action", "shared").put("readerRun", id.toString());
+        assertThatThrownBy(() -> run(input)).isInstanceOf(SkillSpiException.class);
+        verify(ledger).exploration(id);
+        org.mockito.Mockito.verifyNoInteractions(reports, generator);
+    }
+
+    @Test
+    void failedGenerationCanBeRetriedWithoutReadingRecords() {
+        var input = om.createObjectNode().put("action", "interpret").put("question", "Sales by region");
+        input.putArray("choices").add("Region").add("Sales");
+        when(generator.generate(any())).thenReturn(null)
+                .thenReturn(com.auraboot.framework.meta.ai.AiFieldProcessor.AiGenerationResult.builder()
+                        .success(true).content("Region sum Sales all").tokensUsed(12).build());
+        assertThatThrownBy(() -> run(input)).isInstanceOf(SkillSpiException.class);
+        JsonNode payload = om.valueToTree(run(input).getPayload());
+        assertThat(payload.path("proposal").asText()).isEqualTo("Region sum Sales all");
+        assertThat(payload.path("tokens").asInt()).isEqualTo(12);
+        org.mockito.Mockito.verifyNoInteractions(ledger, reports, aggregateQueryService);
+    }
 }

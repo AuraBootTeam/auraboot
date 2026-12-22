@@ -102,7 +102,7 @@ interface DashboardStore {
   canRedo: () => boolean;
 
   // Actions - Validation
-  validate: () => ValidationResult;
+  validate: (locale?: string) => ValidationResult;
 
   // Actions - State
   setDirty: (dirty: boolean) => void;
@@ -508,7 +508,7 @@ export const useDashboardStore = create<DashboardStore>()(
 
       // ==================== Validation Actions ====================
 
-      validate: () => {
+      validate: (locale?: string) => {
         const state = get();
         const errors: ValidationError[] = [];
 
@@ -529,12 +529,15 @@ export const useDashboardStore = create<DashboardStore>()(
 
         // Check each widget
         state.widgets.forEach((widget) => {
+          const title = getLocalizedText(widget.config.title, locale).trim();
+          const label = title || widget.type;
+          const en = locale?.startsWith('en');
           // Check widget title
-          if (!widget.config.title) {
+          if (!title) {
             errors.push({
               widgetId: widget.id,
               field: 'title',
-              message: `组件缺少标题`,
+              message: en ? 'Widget title is missing' : '组件缺少标题',
               type: 'warning',
             });
           }
@@ -551,7 +554,7 @@ export const useDashboardStore = create<DashboardStore>()(
             errors.push({
               widgetId: widget.id,
               field: 'dataSource',
-              message: `组件 "${widget.config.title || widget.id}" 缺少数据源配置`,
+              message: en ? 'Select a data source for “' + label + '”' : '组件 “' + label + '” 缺少数据源配置',
               type: 'error',
             });
           } else if (widget.config.dataSource) {
@@ -561,7 +564,7 @@ export const useDashboardStore = create<DashboardStore>()(
                 errors.push({
                   widgetId: widget.id,
                   field: `dataSource.${aggregateModelField(ds)}`,
-                  message: `组件 "${widget.config.title}" 缺少模型配置`,
+                  message: en ? 'Select a model for “' + label + '”' : '组件 “' + label + '” 缺少模型配置',
                   type: 'error',
                 });
               }
@@ -570,7 +573,7 @@ export const useDashboardStore = create<DashboardStore>()(
                 errors.push({
                   widgetId: widget.id,
                   field: 'dataSource.queryCode',
-                  message: `组件 "${widget.config.title}" 缺少查询配置`,
+                  message: en ? 'Select a query for “' + label + '”' : '组件 “' + label + '” 缺少查询配置',
                   type: 'error',
                 });
               }

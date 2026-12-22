@@ -21,7 +21,4 @@ PY
 AURA_DEMO_REQUIRE_EMPTY=1 bash "$SCRIPT_DIR/quickstart.sh" --project-delivery
 export DELIVERY_BACKEND_URL="$BACKEND_URL"
 export DELIVERY_EVIDENCE_ROOT="${DELIVERY_EVIDENCE_ROOT:-$(mktemp -d "${TMPDIR:-/tmp}/auraboot-project-delivery.XXXXXX")}"
-python3 "$PROJECT_ROOT/plugins/project-management/scripts/seed-delivery.py"
-printf '\nProject delivery is ready: %s/p/tpm_project\n' "$BACKEND_URL"
-printf 'Open Project delivery > Projects. Sample customers and projects are fictional.\n'
-printf 'Setup receipt: %s\n' "$DELIVERY_EVIDENCE_ROOT"
+DELIVERY_NEW_LOCAL_HOME=1 python3 "$PROJECT_ROOT/plugins/project-management/scripts/seed-delivery.py"

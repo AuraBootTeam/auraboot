@@ -203,6 +203,8 @@ class ChildTable {
     static final class Budget {
         int remaining = 100000;
         int renders = 512;
+        InstanceLineage lineage;
+        int container = -1;
 
         void debit(int count) {
             remaining -= count;

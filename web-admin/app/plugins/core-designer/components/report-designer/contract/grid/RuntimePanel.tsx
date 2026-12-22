@@ -335,21 +335,22 @@ function RuntimeContent({
                 pid={input.pid}
                 runId={shown.job.runId}
                 page={shown.plan.pages[0]}
-              />
-              <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
-              <ChartArea
-                scope={input.pid + '.' + shown.job.revision}
-                rotation={rotation}
-                key={shown.job.runId}
-                id={shown.job.runId}
               >
-                <LiveAnalysis
+                <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
+                <ChartArea
+                  scope={input.pid + '.' + shown.job.revision}
+                  rotation={rotation}
                   key={shown.job.runId}
                   id={shown.job.runId}
-                  plan={shown.plan}
-                  render={render}
-                />
-              </ChartArea>
+                >
+                  <LiveAnalysis
+                    key={shown.job.runId}
+                    id={shown.job.runId}
+                    plan={shown.plan}
+                    render={render}
+                  />
+                </ChartArea>
+              </ResultLineage>
             </section>
           )}
           {subscribe && (

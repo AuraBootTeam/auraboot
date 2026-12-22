@@ -15,6 +15,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class JsonbFieldHelperTest {
 
     @Test
+    void multiFileRejectsScalarsBeforeInsertAndUpdate() {
+        ModelDefinition model = ModelDefinition.builder().fields(List.of(FieldDefinition.builder()
+                .code("attachments").columnName("files").dataType("file")
+                .extraProps(Map.of("multiple", true)).build())).build();
+        for (String invalid : List.of("data:image/png;base64,AAAA", "{}", "[] garbage", " ")) {
+            var error = assertThrows(com.auraboot.framework.exception.BusinessException.class,
+                    () -> JsonbFieldHelper.mergeJsonbFields(model, Map.of("attachments", invalid)));
+            assertTrue(error.getMessage().contains("attachments"));
+            assertThrows(com.auraboot.framework.exception.BusinessException.class,
+                    () -> JsonbFieldHelper.mergeJsonbFieldsForUpdate(model, Map.of("files", invalid), Map.of()));
+        }
+        assertEquals("[]", JsonbFieldHelper.mergeJsonbFields(model, Map.of("attachments", "[]")).get("attachments"));
+        assertEquals(List.of(), JsonbFieldHelper.mergeJsonbFieldsForUpdate(model, Map.of("attachments", List.of()), Map.of()).get("attachments"));
+    }
+
+    @Test
     void nativeFileColumnsUseJsonbBindingAndReadShape() {
         ModelDefinition model = ModelDefinition.builder().code("delivery").tableName("mt_delivery")
                 .fields(List.of(FieldDefinition.builder().code("attachments").columnName("files")

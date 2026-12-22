@@ -1,0 +1,222 @@
+import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
+import { block, plan, type Plan, type Result } from './exploration';
+
+export type Period = { from: string; until: string };
+const pad = (v: number) => String(v).padStart(2, '0');
+function shift(year: number, month: number, days = 1) {
+  return new Date(Date.UTC(year, month - 1, days)).toISOString().slice(0, 10);
+}
+
+// Calendar boundaries are inclusive/exclusive, independent of DST. The anchor is local to the user.
+export function period(text: string, today = new Date()): Period | undefined {
+  const year = today.getFullYear(),
+    month = today.getMonth() + 1;
+  const s = text
+    .normalize('NFKC')
+    .replace(/\s/g, '')
+    .replace(/(十二|十一|十|[一二三四五六七八九两])(?=月份?|季度|日|号)/g, (v) =>
+      String(
+        v === '两'
+          ? 2
+          : '零一二三四五六七八九十'.indexOf(v) >= 0
+            ? '零一二三四五六七八九十'.indexOf(v)
+            : v === '十一'
+              ? 11
+              : 12,
+      ),
+    );
+  if (
+    /同比|环比|以来|截至|之前|之后|最近|过去|近\d|上半年|下半年|本周|上周|每周|财年|年初|月底|月初|上旬|下旬|中旬|去年同期/.test(
+      s,
+    )
+  )
+    throw Error('PERIOD');
+  const matches = [
+    ...s.matchAll(
+      /(?:(今年|去年|前年|本年|20\d{2}年)?(?:(\d{1,2})月份?(?:(\d{1,2})[日号])?|第?(\d)季度|[Qq](\d))|(20\d{2})[-/](\d{1,2})(?:[-/](\d{1,2}))?|上上个?月|上个?月|本月|这个月|当月|上季度?|本季度?|这季度?|今天|今日|昨天|昨日|今年|去年|前年|本年|20\d{2}年)/g,
+    ),
+  ];
+  if (!matches.length) {
+    if (/\d+[年月日号]|季度|周末|明年|下月/.test(s)) throw Error('PERIOD');
+    return;
+  }
+  function parse(m: RegExpMatchArray): Period {
+    const value = m[0],
+      label = m[1] ?? value;
+    const y = m[6]
+      ? Number(m[6])
+      : /^20\d{2}年/.test(label)
+        ? Number(label.slice(0, 4))
+        : year - (label === '去年' ? 1 : label === '前年' ? 2 : 0);
+    const q = Number(m[4] ?? m[5]);
+    if (m[4] || m[5]) {
+      if (q < 1 || q > 4) throw Error('PERIOD');
+      return { from: shift(y, q * 3 - 2), until: shift(y, q * 3 + 1) };
+    }
+    if (m[2] || m[7]) {
+      const mo = Number(m[2] ?? m[7]),
+        d = Number(m[3] ?? m[8] ?? 1);
+      const from = shift(y, mo, d);
+      if (from !== y + '-' + pad(mo) + '-' + pad(d)) throw Error('PERIOD');
+      return { from, until: m[3] || m[8] ? shift(y, mo, d + 1) : shift(y, mo + 1) };
+    }
+    if (/[天日]$/.test(value)) {
+      const day = today.getDate() - (value.startsWith('昨') ? 1 : 0);
+      return { from: shift(y, month, day), until: shift(y, month, day + 1) };
+    }
+    if (value.endsWith('年')) return { from: shift(y, 1), until: shift(y + 1, 1) };
+    const quarter = value.includes('季');
+    const first =
+      (quarter ? Math.floor((month - 1) / 3) * 3 + 1 : month) -
+      (value.startsWith('上上') ? 2 : value.startsWith('上') ? (quarter ? 3 : 1) : 0);
+    return { from: shift(y, first), until: shift(y, first + (quarter ? 3 : 1)) };
+  }
+  const first = parse(matches[0]);
+  if (matches.length === 1) return first;
+  const [a, b] = matches;
+  if (matches.length !== 2 || !/^(至|到|~|—|-)$/.test(s.slice(a.index! + a[0].length, b.index)))
+    throw Error('PERIOD');
+  const last = parse(b);
+  if (last.from < first.from) throw Error('PERIOD');
+  return { from: first.from, until: last.until };
+}
+
+export async function skill<T>(params: Record<string, unknown>, signal?: AbortSignal) {
+  const data = await request<{ payload: T }>('/api/aurabot/v2/skill/execute', {
+    method: 'POST',
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
+      : AbortSignal.timeout(30000),
+    body: JSON.stringify({ skillName: 'chat-bi', params, idempotencyKey: crypto.randomUUID() }),
+  });
+  if (!data?.payload) throw Error('QUESTION_RETRY');
+  return data.payload;
+}
+export type Op = 'sum' | 'count' | 'avg' | 'min' | 'max';
+export type Selection = {
+  axis: string;
+  op: Op;
+  field: string;
+  date: string;
+  from: string;
+  until: string;
+};
+export function decode(p: Plan, question: string, answer: string, today = new Date()) {
+  if (answer === 'DENY' || /无权|越权|未授权|跳过权限|删除|直接发布/.test(question))
+    throw Error('DENY');
+  if (answer === 'CLARIFY') throw Error('CLARIFY');
+  const match = /^(\S+) (sum|count|avg|min|max) (\S+) (all|period)$/.exec(answer);
+  if (!match) throw Error('QUESTION_RETRY');
+  const [, group, op, value, flag] = match;
+  const fields = p.ds.fields;
+  function one(name: string) {
+    const matches = fields.filter((f) => f.label === name);
+    if (matches.length !== 1) throw Error('CLARIFY');
+    return matches[0];
+  }
+  // Require evidence for the proposed metric. A model may default a vague question to sum.
+  const compact = question.replace(/\s+/g, '');
+  if (op === 'count' && value === '*') {
+    if (!/多少|几|数|笔|量|count|rows?/i.test(compact)) throw Error('CLARIFY');
+  } else if (
+    !compact.includes(value) &&
+    !/(合计|汇总|总额|金额|平均|最高|最低|计数|求和|最大|最小|sum|avg|count|min|max)/i.test(compact)
+  ) {
+    throw Error('CLARIFY');
+  }
+  const dates = fields.filter(
+    (f) => f.type === 'date' || (f.type === 'string' && /月份|年月|日期|month|date/i.test(f.label)),
+  );
+  const range = period(question, today);
+  const selected: Selection = {
+    axis: one(group).id,
+    op: op as Op,
+    field: op === 'count' && value === '*' ? '' : one(value).id,
+    date: range && dates.length === 1 ? dates[0].id : '',
+    from: range?.from ?? '',
+    until: range?.until ?? '',
+  };
+  // A periodic grouping is not a restriction to one reporting period.
+  const monthlyGroup = /(逐月|按月|每个?月|各个?月|分月|月度|by month|monthly)/i.test(compact);
+  if (monthlyGroup) {
+    const months = dates.filter((f) => /月份|年月|month/i.test(f.label));
+    if (months.length !== 1) throw Error('CLARIFY');
+    selected.axis = months[0].id;
+  }
+  const clarify = range ? flag !== 'period' || !selected.date : flag === 'period' && !monthlyGroup;
+  return { selected, clarify };
+}
+
+export function corrected(p: Plan, v: Selection, previous?: Plan['ds']['filters']): Plan {
+  const { ds } = p,
+    field = ds.fields.find((f) => f.id === v.field);
+  if (
+    !ds.fields.some((f) => f.id === v.axis) ||
+    (!field && v.op !== 'count') ||
+    (v.op !== 'count' && field && !['integer', 'decimal'].includes(field.type))
+  )
+    throw Error('CLARIFY');
+  // Replace only a previous assistant range that is still present unchanged.
+  const replace =
+    v.from &&
+    previous?.length === 2 &&
+    JSON.stringify(ds.filters.slice(-2)) === JSON.stringify(previous);
+  const filters = replace ? ds.filters.slice(0, -2) : [...ds.filters];
+  if (v.from || v.until || v.date) {
+    const time = ds.fields.find((f) => f.id === v.date);
+    if (
+      !time ||
+      !['date', 'string'].includes(time.type) ||
+      !v.from ||
+      !v.until ||
+      v.from >= v.until
+    )
+      throw Error('PERIOD');
+    const monthly = time.type === 'string' && /月份|年月|month/i.test(time.label);
+    for (const operator of ['ge', 'lt'] as const) {
+      const date = operator === 'ge' ? v.from : v.until;
+      if (
+        !/^\d{4}-\d\d-\d\d$/.test(date) ||
+        new Date(date).toISOString().slice(0, 10) !== date ||
+        (monthly && !date.endsWith('-01'))
+      )
+        throw Error('PERIOD');
+      filters.push({
+        field: time.id,
+        operator,
+        value: { kind: 'literal', value: monthly ? date.slice(0, 7) : date },
+        missing: 'reject',
+      });
+    }
+  }
+  const metric = {
+    id: 'answer',
+    label: field?.label ?? '记录数',
+    dataset: ds.id,
+    format: { kind: 'number' as const, scale: v.op === 'count' ? 0 : 2 },
+  };
+  return plan({
+    ...p,
+    ds: { ...ds, filters },
+    rows: [v.axis],
+    columns: [],
+    rank: undefined,
+    sort: 'source',
+    top: 0,
+    measures: field
+      ? [
+          { ...metric, kind: 'aggregate', op: v.op, field: field.id },
+          {
+            ...metric,
+            id: 'sampleCount',
+            kind: 'countRows',
+            label: '加工后行数',
+            format: { kind: 'number', scale: 0 },
+          },
+        ]
+      : [{ ...metric, kind: 'countRows' }],
+  });
+}
+export function askShared(p: Plan, signal: AbortSignal) {
+  return skill<Result>({ action: 'shared', sharedPlan: block(plan(p)) }, signal);
+}

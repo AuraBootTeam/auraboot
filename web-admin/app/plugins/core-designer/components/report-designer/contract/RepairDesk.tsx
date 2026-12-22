@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { VerifyRepair, type Comparison, type Context } from './RepairResults';
 import { buttonClass, useLabel } from './grid/GridSetup';
 import type { Finding, Result } from './quality';
 import type { ReportDocument } from './report';
@@ -11,7 +12,8 @@ type Props = {
   items: Finding[];
   disabled: boolean;
   close: () => void;
-  apply: (result: Review) => void;
+  context?: Context;
+  apply: (result: Review, data?: Comparison) => void;
   locate?: (target: Target, code?: string) => void;
 };
 type Check = (typeof checks)[number];
@@ -122,7 +124,7 @@ function Advice({ data, items }: { data: Review; items: Finding[] }) {
   );
 }
 
-export function RepairDesk({ doc, code, items, disabled, apply, locate, close }: Props) {
+export function RepairDesk({ doc, code, items, disabled, context, apply, locate, close }: Props) {
   const t = useLabel();
   const en = t('中', 'en') === 'en';
   const label = useMemo<Label>(() => (zh, english) => (en ? english : zh), [en]);
@@ -268,6 +270,14 @@ export function RepairDesk({ doc, code, items, disabled, apply, locate, close }:
         )
       ) : (
         <>
+          {result.before.diagnostic && (
+            <p className="text-amber-800">
+              {t(
+                '原稿无法编译，没有可对比的数值基线。这里只核对结构与编译结果。',
+                'Original cannot compile. Only structure and compilation can be compared.',
+              )}
+            </p>
+          )}
           {!!slots.length && (
             <p>
               {t(
@@ -358,15 +368,25 @@ export function RepairDesk({ doc, code, items, disabled, apply, locate, close }:
             <span className={result.decision !== 'ok' ? 'text-red-700' : ''}>
               {reasons[result.decision]}
             </span>
-            <button
-              type="button"
-              data-testid="repair-confirm"
-              className="ml-auto rounded-md bg-blue-700 px-4 py-2 font-medium text-white disabled:opacity-40"
-              disabled={disabled || result.decision !== 'ok'}
-              onClick={() => apply(result)}
-            >
-              {t('确认修复', 'Confirm repair')}
-            </button>
+            {selected[0].fix?.compare && result.decision === 'ok' ? (
+              <VerifyRepair
+                doc={doc}
+                code={code}
+                next={result.next}
+                context={context ?? {}}
+                apply={(data) => apply(result, data)}
+              />
+            ) : (
+              <button
+                type="button"
+                data-testid="repair-confirm"
+                className="ml-auto rounded-md bg-blue-700 px-4 py-2 font-medium text-white disabled:opacity-40"
+                disabled={disabled || result.decision !== 'ok'}
+                onClick={() => apply(result)}
+              >
+                {t('确认修复', 'Confirm repair')}
+              </button>
+            )}
           </footer>
         </>
       )}

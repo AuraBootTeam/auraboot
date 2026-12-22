@@ -1,3 +1,4 @@
+import { skill } from '../pages/home/questionPlan';
 import { useRef, useCallback, useEffect, useState } from 'react';
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
 import { EmbeddedReader } from '~/plugins/core-designer/components/report-designer/contract/EmbeddedReader';
@@ -20,9 +21,31 @@ type Projection = Result &
     labels: string[];
     metrics: { label: string; kind: string; scale: number }[];
   };
-function Analysis({ data }: { data: Projection }) {
+function Analysis({ data, run }: { data: Projection; run: string }) {
+  const [verified, refresh] = useState<Projection>();
+  const [failed, fail] = useState(false);
+  const [checking, wait] = useState(false);
+  async function verify() {
+    wait(true);
+    try {
+      const result = await skill<Projection>({ action: 'shared', readerRun: run });
+      refresh(result);
+      fail(false);
+    } catch {
+      fail(true);
+    } finally {
+      wait(false);
+    }
+  }
   const t = useLabel();
   const [view, set] = useState(data.view);
+  if (failed)
+    return (
+      <p role="alert">
+        {t('发布版本或权限已变化，请重新打开。', 'Publication or access changed. Reopen.')}
+      </p>
+    );
+  data = verified ?? data;
   const fields = data.labels.map((label, i) => ({ id: 'd' + i, label }));
   const axes = fields.map((f) => f.id);
   const p: DisplayPlan = {
@@ -58,6 +81,20 @@ function Analysis({ data }: { data: Projection }) {
           </button>
         ))}
       </div>
+      <button
+        type="button"
+        data-testid="verify-reader"
+        disabled={checking}
+        className="rounded border px-3 py-1 text-sm"
+        onClick={verify}
+      >
+        {t('通过问数核对当前封存', 'Verify this snapshot with Agent')}
+      </button>
+      {verified && (
+        <span data-testid="reader-verified" className="ml-2 text-sm">
+          {t('同一运行 · 只读', 'Same run · Read only')}
+        </span>
+      )}
       <Results key={view} p={p} data={data} />
     </section>
   );
@@ -216,7 +253,7 @@ export function PublishedPage({
     observer.observe(area);
     return () => observer.disconnect();
   }, [paper]);
-  if (analysis) return <Analysis data={analysis.data} />;
+  if (analysis) return <Analysis key={analysis.id} run={analysis.id} data={analysis.data} />;
   if (!result?.plan.pages[0])
     return (
       <p role="status">

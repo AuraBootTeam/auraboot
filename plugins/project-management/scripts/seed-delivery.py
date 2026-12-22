@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import importlib.util,json,urllib.request,os
+import importlib.util,json,urllib.request,os,re
 from urllib.parse import urlparse
 from pathlib import Path
 from datetime import date,timedelta
@@ -39,6 +39,15 @@ audit_result=req('/api/audit/field-config/bulk','POST',audit_config,h)
 assert str(audit_result['code'])=='0',audit_result
 receipts.append(audit_result)
 context=json.loads((resources/'scripts/delivery-project-context.json').read_text())['customers']
+# Derive narrative deadlines and structured dates from the same business day.
+default_date = date.today().isoformat() if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1' else '2026-10-14'
+as_of=date.fromisoformat(os.environ.get('DELIVERY_REFERENCE_DATE', default_date))
+shift=as_of-date(2026,10,14)
+def shift_deadline(match):
+ deadline=date(2026,int(match[1]),int(match[2]))+shift
+ return f'{deadline.month}月{deadline.day}日'
+for details in context.values():
+ details['nextAction']=re.sub(r'([0-9]+)月([0-9]+)日',shift_deadline,details['nextAction'])
 customers={}
 references=json.loads((resources/'scripts/reference-projects.json').read_text())
 for row in references:
@@ -57,15 +66,14 @@ assert str(v['code'])=='0',v
 assert v['data']['assignedRoles']==['tpm_delivery_viewer'],'Case viewer must not receive write/admin roles'
 owner=owners[0]
 projects=[]
-references=json.loads((resources/'scripts/reference-projects.json').read_text())
 states={'需求确认':'planning','实施中':'active','待验收':'acceptance','已交付':'completed'}
 owner_names=['林晓','周宁','陈晨','王越']
 for index,row in enumerate(references):
  name,customer,code,stage,_,owner_name,_,_,progress,date_text,_,budget=row
  status=states[stage]
- due='2026-'+date_text.replace('月','-').replace('日','')
+ due=(date.fromisoformat('2026-'+date_text.replace('月','-').replace('日',''))+shift).isoformat()
  desc=context[customer]['outcome']
- project=pid(cmd('tpm:create_project',{'tpm_pj_code':code,'tpm_pj_name':name,'tpm_pj_customer':customer,'tpm_pj_customer_id':customers[customer],'tpm_pj_budget':int(budget.replace(',','')),'tpm_pj_owner_user':owners[owner_names.index(owner_name)],'tpm_pj_progress':60 if index==0 else progress,'tpm_pj_description':desc+'（虚构示例数据）','tpm_pj_start_date':'2026-09-08','tpm_pj_end_date':due,'tpm_pj_priority':'high' if index==0 else 'medium','tpm_pj_risk_summary':context[customer]['risk'],'tpm_pj_next_action':context[customer]['nextAction']}))
+ project=pid(cmd('tpm:create_project',{'tpm_pj_code':code,'tpm_pj_name':name,'tpm_pj_customer':customer,'tpm_pj_customer_id':customers[customer],'tpm_pj_budget':int(budget.replace(',','')),'tpm_pj_owner_user':owners[owner_names.index(owner_name)],'tpm_pj_progress':60 if index==0 else progress,'tpm_pj_description':desc+'（虚构示例数据）','tpm_pj_start_date':(date(2026,9,8)+shift).isoformat(),'tpm_pj_end_date':due,'tpm_pj_priority':'high' if index==0 else 'medium','tpm_pj_risk_summary':context[customer]['risk'],'tpm_pj_next_action':context[customer]['nextAction']}))
  if index==0:cmd('tpm:update_progress',{'tpm_pj_progress':progress},project)
  if status!='planning':cmd('tpm:activate_project',pid=project)
  if status=='acceptance':cmd('tpm:submit_acceptance',pid=project)
@@ -115,5 +123,41 @@ board=req('/api/dashboards','POST',board_template['dashboard'],h)
 assert str(board['code'])=='0',board
 published=req('/api/dashboards/'+board['data']['pid']+'/publish','POST',{},h)
 assert str(published['code'])=='0',published
-(out/'delivery-assets.json').write_text(json.dumps({'reportPid':report['data']['pid'],'dashboardPid':board['data']['pid']},ensure_ascii=False,indent=2))
-(out/'seed-receipts.json').write_text(json.dumps(receipts,ensure_ascii=False,indent=2));(out/'fixture.json').write_text(json.dumps({'fictional':True,'owner':owner,'owners':owners,'participants':participants,'viewerEmail':viewer_email,'customers':customers,'projects':projects},ensure_ascii=False,indent=2));print('Created the 8 reference customers/projects, 24 tasks and 32 milestones through commands')
+# Apply the same live dashboard only to the new demo administrator's personal home.
+# The general-purpose seed also supports populated environments; never edit their home.
+if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
+ home=req('/api/dashboards/workbench',headers=h)['data']
+ template=board_template['dashboard']
+ applied=req('/api/dashboards/'+home['pid'],'PUT',{
+  'widgets':template['widgets'],'layoutConfig':template['layoutConfig']},h)
+ assert str(applied['code'])=='0',applied
+ reopened=req('/api/dashboards/workbench',headers=h)['data']
+ assert [w['id'] for w in reopened['widgets']]==[w['id'] for w in template['widgets']]
+ receipts.append(applied)
+(out/'delivery-assets.json').write_text(json.dumps({'reportPid':report['data']['pid'],'dashboardPid':board['data']['pid'],'dashboardCode':board['data']['code']},ensure_ascii=False,indent=2))
+(out/'seed-receipts.json').write_text(json.dumps(receipts,ensure_ascii=False,indent=2));(out/'fixture.json').write_text(json.dumps({'referenceDate':as_of.isoformat(),'fictional':True,'owner':owner,'owners':owners,'participants':participants,'viewerEmail':viewer_email,'customers':customers,'projects':projects},ensure_ascii=False,indent=2));print('Created the 8 reference customers/projects, 24 tasks and 32 milestones through commands')
+
+if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
+    import shutil
+    root, web = out, os.environ.get('FRONTEND_BASE_URL',base).rstrip('/')
+    shutil.copyfile(resources/'scripts/acceptance-matrix.json', root/'acceptance-matrix.json')
+    fixture = json.loads((root/'fixture.json').read_text())
+    assets = json.loads((root/'delivery-assets.json').read_text())
+    projects = fixture['projects']
+    if (len(projects), sum(len(p['tasks']) for p in projects), sum(len(p['milestones']) for p in projects)) != (8,24,32):
+        raise SystemExit('Incomplete delivery sample. Inspect the setup receipt.')
+    links = {
+        'Home': '/home',
+        'Projects': '/p/tpm_project',
+        projects[0]['name']: '/p/tpm_project/view/' + projects[0]['pid'],
+        'Tasks': '/p/tpm_task',
+        'Milestones': '/p/tpm_milestone',
+        'Workspace': '/p/c/cde_delivery_workspace',
+        'Dashboard': '/dashboards/view/' + assets['dashboardCode'],
+        'Report': '/report-designer/' + assets['reportPid'],
+    }
+    (root/'start.json').write_text(json.dumps(links, ensure_ascii=False, indent=2))
+    print('Project delivery is ready. All eight projects and customers are fictional.')
+    for label, path in links.items():
+        print(f'{label}: {web}{path}')
+    print(f'Setup receipt: {root}')

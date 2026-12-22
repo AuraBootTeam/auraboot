@@ -1,3 +1,4 @@
+import { InstanceTrail } from './InstanceTrail';
 import { ReviewImpact, type Impact } from './ReviewImpact';
 import { type ReactNode, useCallback, useRef, useEffect, useState, useMemo } from 'react';
 import { request } from '../services/reportDesignerService';
@@ -213,7 +214,7 @@ function Inspector({
     ),
   );
   const [picking, pick] = useState(false);
-  const [instance, mark] = useState<{ page: Props['page']; value: string }>();
+  const [instance, mark] = useState<{ page: Props['page']; value: string; position?: string }>();
   const root = useRef<HTMLDivElement>(null);
   const [limit, more] = useState(30);
   const focus = useCallback((i: number) => {
@@ -224,7 +225,7 @@ function Inspector({
   }, []);
   useEffect(() => {
     if (!picking || !register) return;
-    register(() => (id, value, artwork) => {
+    register(() => (id, value, artwork, position) => {
       const index = nodes.findIndex(
         (n) =>
           n.target === id &&
@@ -234,7 +235,7 @@ function Inspector({
       );
       if (index < 0) return;
       focus(index);
-      if (value) mark({ page, value });
+      if (position || value) mark({ page, value: value ?? '', position });
       root.current?.scrollIntoView({ block: 'nearest' });
     });
     return () => register();
@@ -309,7 +310,7 @@ function Inspector({
   }
   return (
     <div ref={root} className="mt-3 space-y-3">
-      {register && doc && page && (
+      {register && (doc || graph.detailed) && page && (
         <button
           type="button"
           aria-pressed={picking}
@@ -340,6 +341,17 @@ function Inspector({
             {t('选中值', 'Selected value')} · {instance.value}
           </p>
         )}
+        {graph.detailed &&
+          graph.instances &&
+          active.target &&
+          ['CELL', 'CHILD', 'WINDOW'].includes(active.kind ?? '') && (
+            <InstanceTrail
+              key={JSON.stringify([current, instance?.position, page?.number])}
+              graph={graph}
+              current={current}
+              position={instance?.page === page ? instance?.position : undefined}
+            />
+          )}
         {upstream.some(([i]) => nodes[i].operation === 'analysis') && (
           <p>
             {t(
@@ -350,7 +362,10 @@ function Inspector({
         )}
         {formula && <code className="ml-3">{formula}</code>}
         <p className="mt-1 text-xs">
-          {t('直接输入', 'Direct inputs')} ·{' '}
+          {graph.instances
+            ? t('模板可能依赖', 'Possible template inputs')
+            : t('直接输入', 'Direct inputs')}{' '}
+          ·{' '}
           {adj.inputs[current].slice(0, 12).map(name).join(' · ') +
             (adj.inputs[current].length > 12 ? ' …' : '') || '—'}
         </p>

@@ -11,9 +11,10 @@ export const rows = [
   ['North', '2026-03', 0],
   ['South', '2026-03', 19],
 ] as const;
-export async function fixture(api: APIRequestContext) {
+export const extendedRows = [...rows, ['South', '2025-12', 11], ['North', '2025-12', 24]] as const;
+export async function fixture(api: APIRequestContext, extended = false) {
   const code = 'ai_' + randomUUID().slice(0, 8);
-  for (const [region, period, amount] of rows) {
+  for (const [region, period, amount] of extended ? extendedRows : rows) {
     const response = await api.post('/api/dynamic/e2et_order/create', {
       data: {
         e2et_order_title: code,

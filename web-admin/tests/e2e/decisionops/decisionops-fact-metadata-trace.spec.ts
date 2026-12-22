@@ -1,7 +1,7 @@
 import { test, expect, type APIResponse, type Page } from '@playwright/test';
 import { DEFAULT_TEST_ACCOUNT } from '../../helpers/test-accounts';
 import { loginViaUI } from '../../helpers/auth-fixtures';
-import { ensureSidebarExpanded, uniqueId, waitForDynamicPageLoad } from '../helpers';
+import { ensureSidebarExpanded, uniqueId } from '../helpers';
 
 type ApiEnvelope<T> = {
   code?: number | string;
@@ -144,23 +144,23 @@ async function getApi<T>(page: Page, endpoint: string): Promise<T> {
   return readApi<T>(await page.request.get(endpoint));
 }
 
-function findLeaveTypeFact(catalog: DecisionFactCatalog): DecisionFact | undefined {
+function findPriorityFact(catalog: DecisionFactCatalog): DecisionFact | undefined {
   const facts = [
     ...(catalog.facts ?? []),
     ...(catalog.entities ?? []).flatMap((entity) => entity.facts ?? []),
   ];
   return facts.find(
-    (fact) => fact.path === 'record.data.wd_req_type' || fact.path === 'data.wd_req_type',
+    (fact) => fact.path === 'record.data.sc_priority' || fact.path === 'data.sc_priority',
   );
 }
 
-function findApplicantFact(catalog: DecisionFactCatalog): DecisionFact | undefined {
+function findOwnerFact(catalog: DecisionFactCatalog): DecisionFact | undefined {
   const facts = [
     ...(catalog.facts ?? []),
     ...(catalog.entities ?? []).flatMap((entity) => entity.facts ?? []),
   ];
   return facts.find(
-    (fact) => fact.path === 'record.data.wd_req_applicant' || fact.path === 'data.wd_req_applicant',
+    (fact) => fact.path === 'record.data.sc_owner_user' || fact.path === 'data.sc_owner_user',
   );
 }
 
@@ -177,12 +177,12 @@ function findFactByField(
   );
 }
 
-function metadataForLeaveType(log: DecisionLogRecord): TraceFactMetadata | undefined {
+function metadataForPriority(log: DecisionLogRecord): TraceFactMetadata | undefined {
   const metadata = log.traceSnapshot?.factMetadata ?? {};
   const aliases = [
-    metadata['record.data.wd_req_type'],
-    metadata['data.wd_req_type'],
-    metadata.wd_req_type,
+    metadata['record.data.sc_priority'],
+    metadata['data.sc_priority'],
+    metadata.sc_priority,
   ].filter((item): item is TraceFactMetadata => Boolean(item));
   if (!aliases.length) return undefined;
   return aliases.reduce<TraceFactMetadata>(
@@ -203,12 +203,12 @@ function metadataForLeaveType(log: DecisionLogRecord): TraceFactMetadata | undef
   );
 }
 
-function metadataForApplicant(log: DecisionLogRecord): TraceFactMetadata | undefined {
+function metadataForOwner(log: DecisionLogRecord): TraceFactMetadata | undefined {
   const metadata = log.traceSnapshot?.factMetadata ?? {};
   const aliases = [
-    metadata['record.data.wd_req_applicant'],
-    metadata['data.wd_req_applicant'],
-    metadata.wd_req_applicant,
+    metadata['record.data.sc_owner_user'],
+    metadata['data.sc_owner_user'],
+    metadata.sc_owner_user,
   ].filter((item): item is TraceFactMetadata => Boolean(item));
   if (!aliases.length) return undefined;
   return aliases.reduce<TraceFactMetadata>(
@@ -280,7 +280,7 @@ async function resolveFirstUser(page: Page): Promise<{ pid: string; label: strin
   return { pid, label };
 }
 
-async function createAndPublishLeaveTypeDecision(
+async function createAndPublishPriorityDecision(
   page: Page,
   decisionCode: string,
 ): Promise<DecisionVersion> {
@@ -305,13 +305,13 @@ async function createAndPublishLeaveTypeDecision(
         left: {
           type: 'path',
           scope: 'record',
-          path: 'data.wd_req_type',
+          path: 'data.sc_priority',
           dataType: 'enum',
         },
         operator: 'EQ',
         right: {
           type: 'literal',
-          value: 'annual',
+          value: 'high',
           dataType: 'enum',
         },
       },
@@ -331,10 +331,10 @@ async function createAndPublishLeaveTypeDecision(
   );
 }
 
-async function createAndPublishApplicantDecision(
+async function createAndPublishOwnerDecision(
   page: Page,
   decisionCode: string,
-  applicantPid: string,
+  ownerPid: string,
 ): Promise<DecisionVersion> {
   await postApi(page, '/api/decision/definitions', {
     decisionCode,
@@ -357,13 +357,13 @@ async function createAndPublishApplicantDecision(
         left: {
           type: 'path',
           scope: 'record',
-          path: 'data.wd_req_applicant',
+          path: 'data.sc_owner_user',
           dataType: 'user',
         },
         operator: 'EQ',
         right: {
           type: 'literal',
-          value: applicantPid,
+          value: ownerPid,
           dataType: 'user',
         },
       },
@@ -607,7 +607,7 @@ async function openExecutionLogsFromSidebar(page: Page): Promise<void> {
     .or(nav.getByRole('link', { name: /决策中心|DecisionOps/i }))
     .first();
   const logsLink = nav
-    .locator('a[href="/p/decisionops_execution_logs"]')
+    .locator('a[href="/decision-ops?tab=logs"]')
     .or(nav.getByRole('link', { name: /执行日志|Execution Logs/i }))
     .first();
   if (!(await logsLink.isVisible({ timeout: 1000 }).catch(() => false))) {
@@ -625,9 +625,19 @@ async function openExecutionLogsFromSidebar(page: Page): Promise<void> {
   await expect(logsLink).toBeVisible({ timeout: 10_000 });
   await logsLink.scrollIntoViewIfNeeded();
   await logsLink.click();
-  await expect(page).toHaveURL(/\/p\/decisionops_execution_logs(?:$|\?)/, { timeout: 15_000 });
-  await waitForDynamicPageLoad(page);
+  await expect(page).toHaveURL(/\/decision-ops\?tab=logs(?:$|&)/, { timeout: 15_000 });
+  await expect(page.getByTestId('doc-tab-logs')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('execution-log-trace-block')).toBeVisible({ timeout: 15_000 });
+}
+
+async function setLogFilters(page: Page, pid: string, traceId: string, decisionCode: string) {
+  // The initial count can still be 0/0 while the list is mounting.
+  await expect(page.getByTestId('elta-row-' + pid)).toBeVisible({ timeout: 15_000 });
+  const diagnostics = page.getByTestId('elta-professional-toggle');
+  await diagnostics.click();
+  await expect(diagnostics).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('log-keyword').fill(traceId);
+  await page.getByTestId('log-decision-code').fill(decisionCode);
 }
 
 function isDevNoise(text: string): boolean {
@@ -652,17 +662,17 @@ test('DecisionOps Trace shows low-code model fact metadata and dict value labels
 
   const catalog = await getApi<DecisionFactCatalog>(
     page,
-    '/api/decision/facts/catalog?modelCode=wd_leave_request',
+    '/api/decision/facts/catalog?modelCode=showcase_all_fields',
   );
-  const leaveTypeFact = findLeaveTypeFact(catalog);
-  expect(leaveTypeFact).toMatchObject({
-    label: expect.stringMatching(/请假类型|Leave Type/i),
-    dictCode: 'wd_leave_type',
+  const priorityFact = findPriorityFact(catalog);
+  expect(priorityFact).toMatchObject({
+    label: expect.stringMatching(/优先级|Priority/i),
+    dictCode: 'sc_priority_dict',
   });
-  expect(leaveTypeFact?.allowedValues).toEqual(
+  expect(priorityFact?.allowedValues).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ value: 'annual', label: expect.stringMatching(/年假|Annual/i) }),
-      expect.objectContaining({ value: 'sick', label: expect.stringMatching(/病假|Sick/i) }),
+      expect.objectContaining({ value: 'high', label: expect.stringMatching(/高|High/i) }),
+      expect.objectContaining({ value: 'medium', label: expect.stringMatching(/中|Medium/i) }),
     ]),
   );
 
@@ -671,7 +681,7 @@ test('DecisionOps Trace shows low-code model fact metadata and dict value labels
     .toLowerCase();
   const decisionCode = `drt_e2e_fact_meta_${suffix}`;
   const correlationId = `drt-e2e-fact-meta-${suffix}`;
-  const published = await createAndPublishLeaveTypeDecision(page, decisionCode);
+  const published = await createAndPublishPriorityDecision(page, decisionCode);
   expect(String(published.status ?? '')).toMatch(/published/i);
 
   const evaluation = await postApi<DecisionResult>(page, '/api/decision/evaluate', {
@@ -683,9 +693,9 @@ test('DecisionOps Trace shows low-code model fact metadata and dict value labels
     routingKey: suffix,
     context: {
       record: {
-        modelCode: 'wd_leave_request',
+        modelCode: 'showcase_all_fields',
         data: {
-          wd_req_type: 'annual',
+          sc_priority: 'high',
         },
       },
     },
@@ -705,17 +715,16 @@ test('DecisionOps Trace shows low-code model fact metadata and dict value labels
     (record) => record.traceId === evaluation.traceId || record.correlationId === correlationId,
   );
   expect(log?.pid).toBeTruthy();
-  const leaveTypeMetadata = metadataForLeaveType(log!);
-  expect(leaveTypeMetadata).toMatchObject({
-    label: expect.stringMatching(/请假类型|Leave Type/i),
-    modelCode: 'wd_leave_request',
-    dictCode: 'wd_leave_type',
+  const priorityMetadata = metadataForPriority(log!);
+  expect(priorityMetadata).toMatchObject({
+    label: expect.stringMatching(/优先级|Priority/i),
+    modelCode: 'showcase_all_fields',
+    dictCode: 'sc_priority_dict',
   });
-  expect(leaveTypeMetadata?.valueLabels?.annual).toMatch(/年假|Annual/i);
+  expect(priorityMetadata?.valueLabels?.high).toMatch(/高|High/i);
 
   await openExecutionLogsFromSidebar(page);
-  await page.getByLabel('log-keyword').fill(evaluation.traceId!);
-  await page.getByLabel('log-decision-code').fill(decisionCode);
+  await setLogFilters(page, log!.pid!, evaluation.traceId!, decisionCode);
   const logsResponse = page.waitForResponse(
     (response) =>
       response.request().method() === 'GET' &&
@@ -734,13 +743,15 @@ test('DecisionOps Trace shows low-code model fact metadata and dict value labels
 
   const factMetadata = page.getByTestId(`elta-fact-metadata-${log!.pid}`);
   await expect(factMetadata).toBeVisible({ timeout: 10_000 });
-  await expect(factMetadata).toContainText('事实快照');
-  await expect(factMetadata).toContainText(/请假类型|Leave Type/i);
-  await expect(factMetadata).toContainText('record.data.wd_req_type');
-  await expect(factMetadata).toContainText('模型 wd_leave_request');
-  await expect(factMetadata).toContainText('字典 wd_leave_type');
-  await expect(factMetadata).toContainText('annual');
-  await expect(factMetadata).toContainText(/年假|Annual/i);
+  await expect(factMetadata).toContainText('字段定义与字典说明');
+  await factMetadata.locator('summary').first().click();
+  await expect(factMetadata.locator('.elta-fact-list')).toBeVisible();
+  await expect(factMetadata).toContainText(/优先级|Priority/i);
+  await expect(factMetadata).toContainText('record.data.sc_priority');
+  await expect(factMetadata).toContainText('模型 showcase_all_fields');
+  await expect(factMetadata).toContainText('字典 sc_priority_dict');
+  await expect(factMetadata).toContainText('high');
+  await expect(factMetadata).toContainText(/高|High/i);
 
   await page.screenshot({
     path: testInfo.outputPath('decisionops-fact-metadata-trace.png'),
@@ -765,11 +776,11 @@ test('DecisionOps Trace shows user reference fact metadata value labels @golden'
 
   const catalog = await getApi<DecisionFactCatalog>(
     page,
-    '/api/decision/facts/catalog?modelCode=wd_leave_request',
+    '/api/decision/facts/catalog?modelCode=showcase_all_fields',
   );
-  const applicantFact = findApplicantFact(catalog);
-  expect(applicantFact).toMatchObject({
-    label: expect.stringMatching(/申请人|Applicant/i),
+  const ownerFact = findOwnerFact(catalog);
+  expect(ownerFact).toMatchObject({
+    label: expect.stringMatching(/负责人|Owner/i),
     dataType: expect.stringMatching(/user|reference/i),
   });
   const user = await resolveFirstUser(page);
@@ -779,7 +790,7 @@ test('DecisionOps Trace shows user reference fact metadata value labels @golden'
     .toLowerCase();
   const decisionCode = `drt_e2e_user_ref_meta_${suffix}`;
   const correlationId = `drt-e2e-user-ref-meta-${suffix}`;
-  const published = await createAndPublishApplicantDecision(page, decisionCode, user.pid);
+  const published = await createAndPublishOwnerDecision(page, decisionCode, user.pid);
   expect(String(published.status ?? '')).toMatch(/published/i);
 
   const evaluation = await postApi<DecisionResult>(page, '/api/decision/evaluate', {
@@ -791,9 +802,9 @@ test('DecisionOps Trace shows user reference fact metadata value labels @golden'
     routingKey: suffix,
     context: {
       record: {
-        modelCode: 'wd_leave_request',
+        modelCode: 'showcase_all_fields',
         data: {
-          wd_req_applicant: user.pid,
+          sc_owner_user: user.pid,
         },
       },
     },
@@ -813,17 +824,16 @@ test('DecisionOps Trace shows user reference fact metadata value labels @golden'
     (record) => record.traceId === evaluation.traceId || record.correlationId === correlationId,
   );
   expect(log?.pid).toBeTruthy();
-  const applicantMetadata = metadataForApplicant(log!);
-  expect(applicantMetadata).toMatchObject({
-    label: expect.stringMatching(/申请人|Applicant/i),
-    modelCode: 'wd_leave_request',
+  const ownerMetadata = metadataForOwner(log!);
+  expect(ownerMetadata).toMatchObject({
+    label: expect.stringMatching(/负责人|Owner/i),
+    modelCode: 'showcase_all_fields',
     dataType: expect.stringMatching(/user|reference/i),
   });
-  expect(applicantMetadata?.valueLabels?.[user.pid]).toContain(user.label);
+  expect(ownerMetadata?.valueLabels?.[user.pid]).toContain(user.label);
 
   await openExecutionLogsFromSidebar(page);
-  await page.getByLabel('log-keyword').fill(evaluation.traceId!);
-  await page.getByLabel('log-decision-code').fill(decisionCode);
+  await setLogFilters(page, log!.pid!, evaluation.traceId!, decisionCode);
   const logsResponse = page.waitForResponse(
     (response) =>
       response.request().method() === 'GET' &&
@@ -842,10 +852,12 @@ test('DecisionOps Trace shows user reference fact metadata value labels @golden'
 
   const factMetadata = page.getByTestId(`elta-fact-metadata-${log!.pid}`);
   await expect(factMetadata).toBeVisible({ timeout: 10_000 });
-  await expect(factMetadata).toContainText('事实快照');
-  await expect(factMetadata).toContainText(/申请人|Applicant/i);
-  await expect(factMetadata).toContainText('record.data.wd_req_applicant');
-  await expect(factMetadata).toContainText('模型 wd_leave_request');
+  await expect(factMetadata).toContainText('字段定义与字典说明');
+  await factMetadata.locator('summary').first().click();
+  await expect(factMetadata.locator('.elta-fact-list')).toBeVisible();
+  await expect(factMetadata).toContainText(/负责人|Owner/i);
+  await expect(factMetadata).toContainText('record.data.sc_owner_user');
+  await expect(factMetadata).toContainText('模型 showcase_all_fields');
   await expect(factMetadata).toContainText(/类型 (user|reference)/i);
   await expect(factMetadata).toContainText(user.label);
 
@@ -990,8 +1002,7 @@ test('DecisionOps Trace shows business reference fact metadata value labels @gol
   expect(supplierMetadata?.valueLabels?.[supplierPid]).toBe(supplierName);
 
   await openExecutionLogsFromSidebar(page);
-  await page.getByLabel('log-keyword').fill(evaluation.traceId!);
-  await page.getByLabel('log-decision-code').fill(decisionCode);
+  await setLogFilters(page, log!.pid!, evaluation.traceId!, decisionCode);
   const logsResponse = page.waitForResponse(
     (response) =>
       response.request().method() === 'GET' &&
@@ -1010,7 +1021,9 @@ test('DecisionOps Trace shows business reference fact metadata value labels @gol
 
   const factMetadata = page.getByTestId(`elta-fact-metadata-${log!.pid}`);
   await expect(factMetadata).toBeVisible({ timeout: 10_000 });
-  await expect(factMetadata).toContainText('事实快照');
+  await expect(factMetadata).toContainText('字段定义与字典说明');
+  await factMetadata.locator('summary').first().click();
+  await expect(factMetadata.locator('.elta-fact-list')).toBeVisible();
   await expect(factMetadata).toContainText('供应商');
   await expect(factMetadata).toContainText(`record.data.${supplierRefField}`);
   await expect(factMetadata).toContainText(`模型 ${ticketModel}`);

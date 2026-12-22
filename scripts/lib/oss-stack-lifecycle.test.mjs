@@ -61,3 +61,7 @@ test('a resume plan cannot select another runtime/root or inject environment fie
   assert.throws(() => validateResumePlan({ ...plan, environment: { ...plan.environment, SECRET: 'reject' } },
     'unit-runtime', core));
 }));
+
+test('never rerun public sample setup during resume', () => {
+  assert.deepEqual(resumeArgs(['--require-new-db', '--project-delivery-demo', '--no-warm']), ['--no-warm']);
+});

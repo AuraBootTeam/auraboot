@@ -91,6 +91,7 @@ final class SheetExecution {
             Plan book, List<SheetExecution> sheets, FormulaRun run, ChildTable children) {
         var owners = new HashMap<String, ReportInstances>();
         var budget = new ChildTable.Budget();
+        if (run != null) budget.lineage = run.lineage;
         for (var sheet : sheets) {
             sheet.ids.forEach(id -> owners.put(id, sheet.instances));
             sheet.result = sheet.reducer.finish();

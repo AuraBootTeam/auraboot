@@ -4,6 +4,7 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.dataset.InstanceLineage;
 import com.auraboot.framework.bi.report.dataset.QualityPolicy;
 import com.auraboot.framework.bi.report.dataset.ReportAudit;
 import com.auraboot.framework.bi.report.layout.*;
@@ -349,6 +350,7 @@ returning run_id,format,fence,subscription_id is not null
             var audit = rules.stream().anyMatch(QualityPolicy.Rule::blocking)
                     ? new ReportAudit(false) : null;
             PaperLayout.Plan plan;
+            InstanceLineage.InstanceSnapshot instances = null;
             ReaderProjection exploration = null;
             if ("block".equals(doc.at("/layout/kind").asText())) {
                 var facts = audit == null ? engine.blocks(trial)
@@ -367,8 +369,9 @@ returning run_id,format,fence,subscription_id is not null
                                                         facts.preview().sources(),
                                                         c))), c.options());
             } else {
-                var calc = (audit == null ? engine.calculate(trial)
-                        : audit.collect(() -> engine.calculate(trial))).preview();
+                var lineage = new InstanceLineage();
+                var calc = (audit == null ? engine.calculate(trial, lineage)
+                        : audit.collect(() -> engine.calculate(trial, lineage))).preview();
                 checkQuality(mode, rules, audit);
                 stage(l, "LAYOUT");
                 var opts =
@@ -385,6 +388,7 @@ returning run_id,format,fence,subscription_id is not null
                                                         calc.instances(),
                                                         opts))),
                                 opts);
+                instances = lineage.freeze(plan);
             }
             if (c.publication() != null)
                 require(OutputPolicy.satisfies(doc, plan.outputCharts()), 422, "CHART_REQUIRED");
@@ -394,7 +398,7 @@ returning run_id,format,fence,subscription_id is not null
             String hash = "analysis".equals(source.path("kind").asText()) && doc.path("datasets").size() == 1
                     ? com.auraboot.framework.behavior.service.AnalyticsQueryFingerprint.of(source.path("query"))
                     : null;
-            var data = security.encode(new Seal(plan, allowed, hash, exploration));
+            var data = security.encode(new Seal(plan, allowed, hash, exploration, instances));
             String checkpoint = security.protect(t, l.run(), "plan", data);
             ledger.access(ledger.status(id), file);
             tx.executeWithoutResult(

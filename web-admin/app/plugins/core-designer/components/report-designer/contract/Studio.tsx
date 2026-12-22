@@ -12,6 +12,8 @@ export const Studio = createContext<{
   inspect: (target: Target) => void;
   dock: HTMLElement | null;
   preview: HTMLElement | null;
+  resumeTrial?: string;
+  trialParams?: (key?: string) => void;
   audit?: HTMLElement | null;
   code: string;
   busy: boolean;

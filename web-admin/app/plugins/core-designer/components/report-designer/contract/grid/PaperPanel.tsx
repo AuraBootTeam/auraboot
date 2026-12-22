@@ -156,7 +156,7 @@ export type Plan = {
 const api = '/api/report-definitions/paper';
 const mm = (v: number) => v + 'mm';
 
-function Nested({ plan, space }: { plan: Plan; space: number }) {
+function Nested({ plan, space, host }: { plan: Plan; space: number; host: string }) {
   const page = plan.pages[0],
     width = page.widths.reduce((a, b) => a + b, 0);
   return (
@@ -178,6 +178,7 @@ function Nested({ plan, space }: { plan: Plan; space: number }) {
         line.boxes.map((b) => (
           <span
             key={y + ':' + b.x}
+            data-child-position={host + ':' + page.number + '/' + y + '/' + b.x}
             className="relative content-center whitespace-pre"
             style={{
               gridColumn: b.x + 1 + ' / span ' + b.colspan,
@@ -194,6 +195,7 @@ function Nested({ plan, space }: { plan: Plan; space: number }) {
           >
             {b.child ? (
               <Nested
+                host={host + ':' + page.number + '/' + y + '/' + b.x}
                 plan={b.child}
                 space={page.widths.slice(b.x, b.x + b.colspan).reduce((a, b) => a + b, 0)}
               />
@@ -300,15 +302,17 @@ export function Sheet({
             ? (event) => {
                 if (!(event.target instanceof Element)) return;
                 const cell = event.target.closest<HTMLElement>('[data-source],[data-lineage]');
-                if (!cell || cell.closest('[data-testid=nested-grid]')) return;
+                if (!cell) return;
+                const nested = event.target.closest<HTMLElement>('[data-child-position]');
                 const id = cell.dataset.source ?? cell.dataset.lineage;
                 if (!id) return;
                 event.preventDefault();
                 event.stopPropagation();
                 trace(
                   id,
-                  cell.dataset.physical ? cell.innerText : undefined,
+                  cell.dataset.physical ? (nested ?? cell).innerText : undefined,
                   cell.dataset.testid === 'paper-grid-chart',
+                  nested?.dataset.childPosition ?? cell.dataset.instance,
                 );
               }
             : undefined
@@ -388,6 +392,7 @@ export function Sheet({
                 <button
                   key={line.index + ':' + b.x}
                   data-source={b.id}
+                  data-instance={page.number + '/' + y + '/' + b.x}
                   data-physical={address({ r: y, c: b.x })}
                   data-panel-pick={active || undefined}
                   disabled={!trace && !inspect && !trigger && !active}
@@ -415,6 +420,7 @@ export function Sheet({
                 >
                   {b.child ? (
                     <Nested
+                      host={page.number + '/' + y + '/' + b.x}
                       plan={b.child}
                       space={page.widths.slice(b.x, b.x + b.colspan).reduce((a, b) => a + b, 0)}
                     />

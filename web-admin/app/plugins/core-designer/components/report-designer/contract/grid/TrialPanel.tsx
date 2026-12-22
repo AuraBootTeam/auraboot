@@ -1,6 +1,6 @@
-import { StudioPreview } from '../StudioPreview';
+import { StudioPreview, useTrialParameters } from '../StudioPreview';
 import { ReadTimings, type Timing } from './ReadTimings';
-import { usePanel, PanelContext, PanelFields } from '../panel/Panel';
+import { PanelContext, PanelFields } from '../panel/Panel';
 import { submitValues } from '../panel/engine';
 import { PaperPanel } from './PaperPanel';
 import type { Edit } from './commands';
@@ -167,9 +167,7 @@ export function TrialPanel({
   const t = useLabel();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const ctx = usePanel(doc.panel, doc.parameters, stored);
-  const [plain, setParams] = useState<Params>({});
-  const params = doc.panel ? ctx.state.values : plain;
+  const { ctx, plain, setParams, params } = useTrialParameters(doc, stored);
   const [current, setCurrent] = useState<{ doc: CellGridReport; trial: Trial; elapsed: number }>();
   const previous = useRef<string | undefined>(undefined);
   const serial = useRef(0);
