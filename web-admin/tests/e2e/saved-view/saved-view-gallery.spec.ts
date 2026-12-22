@@ -29,12 +29,15 @@ const SHOWCASE_PAGE_KEY = 'showcase_all_fields';
 const GALLERY_IMAGE_FIELD = 'sc_attachment_file';
 const GALLERY_TITLE_FIELD = 'sc_name';
 const SCREENSHOT_DIR = 'test-results/saved-view-vnext';
-const GALLERY_IMAGE_DATA_URI =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Cpath fill='%232563eb' d='M0 0h2v2H0z'/%3E%3C/svg%3E";
+const IMAGE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+);
 
 interface SeededShowcaseRecord {
   pid: string;
   scName: string;
+  url: string;
 }
 
 async function seedShowcaseGalleryRecord(
@@ -42,17 +45,24 @@ async function seedShowcaseGalleryRecord(
   label: string,
 ): Promise<SeededShowcaseRecord> {
   const scName = `SV Gallery ${label} ${uniqueId('GALLERY')}`;
+  const upload = await request.post('/api/file/upload', {
+    multipart: { file: { name: 'gallery.png', mimeType: 'image/png', buffer: IMAGE } },
+  });
+  expect(upload.ok()).toBe(true);
+  const fileId = (await upload.json()).data.fileId;
+  expect(fileId).toBeTruthy();
+  const url = '/api/file/download/' + fileId;
   const resp = await request.post('/api/meta/commands/execute/sc:create_showcase', {
     data: {
       operationType: 'create',
       payload: {
         sc_name: scName,
-        sc_description: 'SavedView Gallery positive fixture with a native file data URI',
+        sc_description: 'SavedView Gallery positive fixture with an uploaded PNG',
         sc_quantity: 7,
         sc_price: 12.34,
         sc_priority: 'medium',
         sc_category: 'electronics',
-        [GALLERY_IMAGE_FIELD]: GALLERY_IMAGE_DATA_URI,
+        [GALLERY_IMAGE_FIELD]: [{ fileId, url, type: 'image/png', name: 'gallery.png', size: IMAGE.length }],
       },
     },
   });
@@ -61,7 +71,11 @@ async function seedShowcaseGalleryRecord(
   expect((body as { code?: string })?.code, `Create showcase seed non-zero: ${JSON.stringify(body)}`).toBe('0');
   const pid = (body as { data?: { data?: { recordPid?: string } } })?.data?.data?.recordPid;
   expect(pid, `Created showcase gallery seed missing recordPid: ${JSON.stringify(body)}`).toBeTruthy();
-  return { pid: pid!, scName };
+  const relation = await request.post('/api/file/relation', {
+    data: { entityType: SHOWCASE_PAGE_KEY, entityId: pid, fieldName: GALLERY_IMAGE_FIELD, fileIds: [fileId] },
+  });
+  expect((await relation.json()).code).toBe('0');
+  return { pid: pid!, scName, url };
 }
 
 test.describe('SavedView — GALLERY View', () => {
@@ -157,7 +171,8 @@ test.describe('SavedView — GALLERY View', () => {
     await expect(gallery.getByText(seed.scName)).toBeVisible({ timeout: 15000 });
     const image = gallery.getByRole('img', { name: seed.scName });
     await expect(image).toBeVisible();
-    await expect(image).toHaveAttribute('src', /data:image\/svg\+xml/);
+    await expect(image).toHaveAttribute('src', seed.url);
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
     await expect(page.getByTestId('ab:list:showcase_all_fields:table')).toBeHidden();
 
     await mkdir(SCREENSHOT_DIR, { recursive: true });

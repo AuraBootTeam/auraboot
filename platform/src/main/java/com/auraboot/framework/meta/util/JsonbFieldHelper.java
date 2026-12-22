@@ -1,6 +1,10 @@
 package com.auraboot.framework.meta.util;
 
 import com.auraboot.framework.common.util.JsonUtil;
+import com.auraboot.framework.common.constant.ResponseCode;
+import com.auraboot.framework.exception.BusinessException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.auraboot.framework.meta.dto.FieldDefinition;
 import com.auraboot.framework.meta.dto.ModelDefinition;
 
@@ -20,6 +24,28 @@ public class JsonbFieldHelper {
                 && Boolean.TRUE.equals(field.getExtraProps().get("multiple"));
     }
 
+    // The native multi-file field is stored as a JSON array. Validate both
+    // encoded read-back values and structured writes before PostgreSQL binding.
+    private static void validateAttachments(FieldDefinition field, Map<String, Object> values) {
+        if (!isMultipleFile(field) || field.isJsonbVirtual()) return;
+        Object value = values.containsKey(field.getCode()) ? values.get(field.getCode())
+                : field.getColumnName() == null ? null : values.get(field.getColumnName());
+        if (value == null || value instanceof Collection<?> || value.getClass().isArray()) return;
+        if (value instanceof String text) {
+            try {
+                if (JsonUtil.getObjectMapper().reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .readTree(text).isArray()) return;
+            } catch (JsonProcessingException invalid) {
+                throw invalidAttachments(field);
+            }
+        }
+        throw invalidAttachments(field);
+    }
+
+    private static BusinessException invalidAttachments(FieldDefinition field) {
+        return new BusinessException(ResponseCode.BadParam, "Expected an attachment array for " + field.getCode());
+    }
+
     /**
      * Merge JSONB virtual field values into their host JSONB columns.
      * Called during INSERT/UPDATE to convert frontend field-level data into column-level data.
@@ -35,6 +61,7 @@ public class JsonbFieldHelper {
         Map<String, List<FieldDefinition>> hostToVirtualFields = new LinkedHashMap<>();
         Set<String> virtualFieldCodes = new HashSet<>();
         for (FieldDefinition field : model.getFields()) {
+            validateAttachments(field, data);
             if (field.isJsonbVirtual()) {
                 hostToVirtualFields
                         .computeIfAbsent(field.getJsonbColumn(), k -> new ArrayList<>())
@@ -109,6 +136,7 @@ public class JsonbFieldHelper {
         Map<String, List<FieldDefinition>> hostToVirtualFields = new LinkedHashMap<>();
         Set<String> virtualFieldCodes = new HashSet<>();
         for (FieldDefinition field : model.getFields()) {
+            validateAttachments(field, updateData);
             if (field.isJsonbVirtual()) {
                 hostToVirtualFields
                         .computeIfAbsent(field.getJsonbColumn(), k -> new ArrayList<>())

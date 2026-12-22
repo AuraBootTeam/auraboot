@@ -25,7 +25,7 @@ export function resumeArgs(args) {
   const result = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg === '--fresh-db' || arg === '--require-new-db') continue;
+    if (arg === '--fresh-db' || arg === '--require-new-db' || arg === '--project-delivery-demo') continue;
     if (arg === '--product-migration-root') { index++; continue; }
     if (arg.startsWith('--product-migration-root=')) continue;
     result.push(arg);

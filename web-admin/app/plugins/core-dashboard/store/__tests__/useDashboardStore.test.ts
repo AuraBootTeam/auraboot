@@ -631,6 +631,20 @@ describe('useDashboardStore', () => {
       expect(useDashboardStore.getState().validationResult).not.toBeNull();
     });
 
+    it.each([['zh-CN', '交付项目'], ['en-US', 'Projects']])('names the invalid widget in %s', (locale, label) => {
+      const store = useDashboardStore.getState();
+      store.createDashboard('Board');
+      store.addWidget(widgetData({ config: {
+        title: { 'zh-CN': '交付项目', 'en-US': 'Projects' },
+        dataSource: { type: 'aggregate', modelCode: undefined },
+      } }));
+      const result = store.validate(locale);
+      expect(result.valid).toBe(false);
+      const error = result.errors.find(e => e.field === 'dataSource.modelCode');
+      expect(error?.message).toContain(label);
+      expect(error?.message).not.toContain('[object Object]');
+    });
+
     it('adds error for aggregate dataSource missing modelCode', () => {
       useDashboardStore.getState().createDashboard('Board');
       useDashboardStore.getState().addWidget(

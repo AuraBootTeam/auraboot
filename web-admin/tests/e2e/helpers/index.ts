@@ -545,7 +545,7 @@ export async function waitForFormReady(page: Page, timeout = 30000): Promise<voi
   // This is the readiness verdict, not a best-effort delay. Swallowing its
   // timeout lets the test continue while the route still shows only skeletons,
   // which is then misreported as a missing business field.
-  await formContent.first().waitFor({ state: 'visible', timeout });
+  await formContent.filter({ visible: true }).first().waitFor({ state: 'visible', timeout });
 
   // Some dynamic forms render component-loader placeholders first
   // (for example "Loading SmartInput..."). Wait for those placeholders

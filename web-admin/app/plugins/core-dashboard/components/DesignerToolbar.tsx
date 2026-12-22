@@ -38,14 +38,14 @@ export const DesignerToolbar: React.FC<DashboardToolbarProps> = ({
   canvasRef,
   onPresentation,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const st = useSmartText();
   const { showSuccessToast, showErrorToast } = useToastContext();
   const { dashboard, isDirty, isSaving, canUndo, canRedo, undo, redo, validate } =
     useDashboardStore();
 
   const handleValidate = () => {
-    const result = validate();
+    const result = validate(locale);
     if (result.valid) {
       showSuccessToast(t('dashboard.designer.validationPassed'));
     } else {
