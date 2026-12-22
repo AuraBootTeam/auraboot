@@ -1,7 +1,7 @@
 import { goldenStackState } from './golden-stack-state.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, lstatSync, constants, existsSync, fstatSync, openSync, readFileSync, realpathSync, readdirSync, statSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
+import { closeSync, readSync, constants, existsSync, fstatSync, openSync, readFileSync, realpathSync, readdirSync, statSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { liveEnvironment } from './golden-product-identity.mjs';
@@ -110,18 +110,31 @@ export function verifyResumeState({ report, repo, plan, planHash, manifest, depe
 // Only a new isolated demo may create this file. Never rotate it on resume.
 export function demoKeyDigest(directory, create = false) {
   const file = join(directory, 'demo-encryption.properties');
-  if (create) {
-    const key = randomBytes(32).toString('base64');
-    writeFileSync(file, 'security.field-encryption.key=' + key + '\n', { flag: 'wx', mode: 0o600 });
+  const mode = create ? constants.O_RDWR | constants.O_CREAT | constants.O_EXCL : constants.O_RDONLY;
+  let fd;
+  try {
+    fd = openSync(file, mode | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+  } catch (error) {
+    if (!create && error.code === 'ENOENT') return null;
+    throw error;
   }
-  const stat = lstatSync(file, { throwIfNoEntry: false });
-  if (!stat) return null;
-  need(stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o077) === 0 &&
-    stat.nlink === 1 && stat.size < 128, 'Invalid private demo configuration');
-  const content = readFileSync(file, 'utf8');
-  need(/^security\.field-encryption\.key=[a-zA-Z0-9+/]{43}=\n$/.test(content),
-    'Invalid demo encryption configuration');
-  return hash(content);
+  try {
+    const stat = fstatSync(fd);
+    need(stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o077) === 0 &&
+      stat.nlink === 1 && stat.size < 128, 'Invalid private demo configuration');
+    if (create) {
+      const key = randomBytes(32).toString('base64');
+      writeFileSync(fd, 'security.field-encryption.key=' + key + '\n');
+    }
+    const bytes = Buffer.alloc(128);
+    const length = readSync(fd, bytes, 0, bytes.length, 0);
+    const content = bytes.toString('utf8', 0, length);
+    need(/^security\.field-encryption\.key=[a-zA-Z0-9+/]{43}=\n$/.test(content),
+      'Invalid demo encryption configuration');
+    return hash(content);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function loggingInput(report, name) {

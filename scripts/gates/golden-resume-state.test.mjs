@@ -225,3 +225,21 @@ test('private demo configuration is exclusive, stable and checked before reuse',
   writeFileSync(file, 'invalid');
   assert.throws(() => demoKeyDigest(root), /encryption/);
 });
+
+test('private demo configuration rejects symbolic and hard links', async t => {
+  const { demoKeyDigest } = await import('../lib/golden-resume-state.mjs');
+  const { linkSync, symlinkSync, unlinkSync } = await import('node:fs');
+  const root = mkdtempSync(join(tmpdir(), 'delivery-links-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const other = mkdtempSync(join(root, 'other-'));
+  const original = join(root, 'demo-encryption.properties');
+  const alias = join(other, 'demo-encryption.properties');
+  const digest = demoKeyDigest(root, true);
+  symlinkSync(original, alias);
+  assert.throws(() => demoKeyDigest(other), { code: 'ELOOP' });
+  unlinkSync(alias);
+  linkSync(original, alias);
+  assert.throws(() => demoKeyDigest(root), /private demo/);
+  unlinkSync(alias);
+  assert.equal(demoKeyDigest(root), digest);
+});
