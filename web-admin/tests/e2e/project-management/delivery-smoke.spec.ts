@@ -316,7 +316,7 @@ test('first login exposes the quotation, eight personal views and linked dashboa
   await expect(page.getByTestId('view-selector-trigger')).toContainText('交付清单');
   const views = [
     ['table', '交付清单', '需求与流程梳理'], ['kanban', '执行看板', '数据模型与业务页面'],
-    ['calendar', '计划日历', '今天'], ['gallery', '交付画册', '需求与流程梳理'],
+    ['calendar', '计划日历', '需求与流程梳理'], ['gallery', '交付画册', '需求与流程梳理'],
     ['gantt', '甘特进度', '6 个任务'], ['tree', '事项层级', '6 个节点'],
     ['timeline', '人员排期', '林晓'], ['form', '事项登记', '登记交付事项'],
   ];
@@ -333,15 +333,40 @@ test('first login exposes the quotation, eight personal views and linked dashboa
     }
     await capture(kind);
   }
+  await page.setViewportSize({ width: 1610, height: 1650 });
   await menu('报价驾驶舱');
+  // The detail table and each chart complete separate requests. Wait for all four
+  // plots to paint and finish animating before retaining a browser receipt.
+  const chartsReady = async () => {
+    for (const id of ['category-share', 'item-budget', 'effort-price', 'effort-category']) {
+      const chart = page.getByTestId('dashboard-block-' + id).locator('canvas').first();
+      await expect(chart).toBeVisible();
+      await expect.poll(() => chart.evaluate(async (node: HTMLCanvasElement) => {
+        if (!node.width || !node.height) return false;
+        const painted = node.toDataURL();
+        const blank = document.createElement('canvas');
+        blank.width = node.width;
+        blank.height = node.height;
+        if (painted === blank.toDataURL()) return false;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return painted === node.toDataURL();
+      })).toBe(true);
+    }
+  };
   const amount = main.getByText('¥120,000', { exact: true }).first();
   await expect(amount).toBeVisible();
   await expect(main).toContainText('上线陪跑与问题跟进');
+  await expect(page.getByTestId('dashboard-block-line-count')).toContainText('6');
+  await expect(page.getByTestId('dashboard-block-day-count')).toContainText('62');
+  await chartsReady();
   await capture('dashboard');
   await main.locator('select').first().selectOption({ label: '应用搭建' });
   await expect(main.getByText('¥48,000', { exact: true }).first()).toBeVisible();
   await expect(main).toContainText('数据模型与业务页面');
   await expect(main).not.toContainText('上线陪跑与问题跟进');
+  await expect(page.getByTestId('dashboard-block-line-count')).toContainText('2');
+  await expect(page.getByTestId('dashboard-block-day-count')).toContainText('24');
+  await chartsReady();
   await capture('filtered');
   await main.getByRole('button', { name: /重置/ }).first().click();
   await expect(amount).toBeVisible();
