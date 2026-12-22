@@ -11924,3 +11924,158 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
       await db.end();
     }
   });
+
+async function mapOrder(
+  request: APIRequestContext,
+  code: string,
+  region: string,
+  district: string,
+  amount: number,
+  qty = 1,
+) {
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_remark: region,
+    e2et_order_desc: district,
+    e2et_order_amount: amount,
+    e2et_order_qty: qty,
+    e2et_order_urgent: false,
+    e2et_order_status: 'draft',
+    e2et_order_type: 'normal',
+  });
+}
+for (const kind of ['block', 'cellgrid'])
+  test(
+    'R11 ' + kind + ' drills Census boundaries, identifies a wrong parent and reconciles values',
+    async ({ page, request }, info) => {
+      const doc = load('charts.' + kind),
+        code = id();
+      doc.panel.rules = [];
+      doc.datasets[0].filters[0].value.value = code;
+      await mapOrder(request, code, '25', '25017', 15);
+      await mapOrder(request, code, '25', '25025', 30);
+      await mapOrder(request, code, '25', '44007', 3);
+      await mapOrder(request, code, '25', 'unknown', 2);
+      const { pid } = await save(request, code, doc);
+      await page.goto('/report-designer/' + pid);
+      const setup = page.getByTestId('chart-designer');
+      await setup.locator('summary').first().click({ timeout: 30000 });
+      await setup.getByRole('button', { name: /区域地图|Regions/ }).click();
+      await setup.getByTestId('map-example').click();
+      await expect(setup.getByTestId('boundary-summary')).toContainText('6 ');
+      await setup.getByTestId('boundary-level').selectOption('e2et_order_desc');
+      await expect(setup.getByTestId('boundary-summary')).toContainText('68 ');
+      await command(page, /重新编译|Recompile/).click();
+      await expect(page.getByTestId('report-plan')).toBeVisible();
+      await command(page, /保存报表|Save report/).click();
+      await expect
+        .poll(
+          async () =>
+            (await (await request.get('/api/report-definitions/' + pid)).json()).data.version,
+        )
+        .toBe(2);
+      await post(request, '/api/report-publications/' + pid, {
+        action: 'PUBLISH',
+        expected: 0,
+        revision: 2,
+        role: '*',
+      });
+      await page.goto('/reports/view/' + pid);
+      await sealBlock(page);
+      const board = page.getByTestId('native-board'),
+        area = board.getByTestId('native-chart').first(),
+        marks = area.locator('[data-mark]');
+      await expect(marks).toHaveCount(1);
+      await expect(marks.first()).toHaveAccessibleName(/Massachusetts.*25.*50/);
+      await expect(area.getByTestId('geo-mapped')).toHaveText('50');
+      await area.screenshot({ path: info.outputPath('state.png') });
+      await area.getByRole('button', { name: /下钻|Drill down/ }).click();
+      await marks.first().focus();
+      await page.keyboard.press('Enter');
+      await expect(marks).toHaveCount(2);
+      await expect(area.getByTestId('geo-all')).toHaveText('50');
+      await expect(area.getByTestId('geo-mapped')).toHaveText('45');
+      await expect(area.getByTestId('geo-excluded')).toHaveText('5');
+      await area.getByRole('button', { name: /展开核对|Inspect audit/ }).click();
+      const audit = area.getByTestId('geo-summary');
+      await expect(audit).toContainText(/44007.*(父区|Wrong parent).*3/);
+      await expect(audit).toContainText(/unknown.*(未匹配|Unknown code).*2/);
+      await expect(area.getByTestId('native-plot')).toContainText('Middlesex');
+      await expect(area.getByTestId('native-plot')).not.toContainText('Providence');
+      await area.screenshot({ path: info.outputPath('county.png') });
+      await audit.getByRole('searchbox').fill('440');
+      await expect(audit).not.toContainText('unknown');
+      await audit.getByRole('button', { name: /44007/ }).click();
+      await expect(area.getByTestId('chart-selection')).toContainText('44007');
+      await expect(board.getByTestId('native-chart').last().locator('[data-mark]')).toHaveCount(1);
+      await area.getByRole('button', { name: /返回全部|All levels/ }).click();
+      await expect(area.getByTestId('geo-excluded')).toHaveText('0');
+    },
+  );
+
+test('R11 reconciles distinct directed endpoints in one category and excludes out-of-range values', async ({
+  page,
+  request,
+}, info) => {
+  await page.setViewportSize({ width: 1500, height: 1450 });
+  const doc = load('charts.block'),
+    code = id();
+  doc.panel.rules = [];
+  doc.datasets[0].filters[0].value.value = code;
+  doc.datasets[0].fields.push({
+    id: 'e2et_order_qty',
+    label: 'Qty',
+    type: 'decimal',
+    nullable: true,
+  });
+  const x = 'e2et_order_qty',
+    y = 'e2et_order_amount';
+  doc.charts = doc.charts.slice(0, 1);
+  Object.assign(doc.charts[0], {
+    levels: ['e2et_order_remark'],
+    mark: 'flow',
+    channels: { x, y: x, toX: y, toY: y },
+  });
+  for (const [index, [origin, dest]] of [
+    [10, 20],
+    [10, 20],
+    [20, 10],
+    [10, 99],
+  ].entries())
+    await mapOrder(request, code, 'East', 'A' + index, dest, origin);
+  const { pid } = await save(request, code, doc);
+  const trial = await post(request, preview(pid), {});
+  expect(Number(trial.totals.actual)).toBe(149);
+  await page.goto('/report-designer/' + pid);
+  await sealBlock(page);
+  const area = page.getByTestId('native-board').getByTestId('native-chart').first();
+  await expect(area.locator('[data-mark]')).toHaveCount(2);
+  const lines = await area
+    .locator('[data-mark] line')
+    .evaluateAll((nodes) =>
+      nodes.map((n) => [Number(n.getAttribute('x1')), Number(n.getAttribute('x2'))]),
+    );
+  expect(Math.abs(lines[0][0] - lines[1][1])).toBeGreaterThan(5);
+  await expect(area.getByTestId('geo-all')).toHaveText('149');
+  await expect(area.getByTestId('geo-mapped')).toHaveText('50');
+  await expect(area.getByTestId('geo-excluded')).toHaveText('99');
+  await area.getByRole('button', { name: /展开核对|Inspect audit/ }).click();
+  await expect(area.getByTestId('geo-summary')).toContainText(/终点坐标|Invalid destination/);
+  const balances = area.getByTestId('flow-balances');
+  await expect(balances.getByRole('row').filter({ hasText: '10, 10' }).locator('td')).toHaveText([
+    '10, 10',
+    '10',
+    '40',
+    '-30',
+  ]);
+  await expect(balances.getByRole('row').filter({ hasText: '20, 20' }).locator('td')).toHaveText([
+    '20, 20',
+    '40',
+    '10',
+    '30',
+  ]);
+  await area.locator('summary').click();
+  await expect(area.locator('details')).toContainText('10, 10 → 20, 20');
+  await area.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  await area.screenshot({ path: info.outputPath('flows.png') });
+});

@@ -11,11 +11,13 @@ export function layerRows(
 ) {
   if (chart.mark !== 'region' || !chart.regions?.length)
     return { regions: undefined, missing: [], names: new Map<string, string>() };
-  const regions = layer(chart.regions, chart.levels, chart.levels[path.length]);
+  const regions = layer(chart.regions, chart.levels, chart.levels[path.length]).filter(
+    (r) => !r.parent || r.parent === path.at(-1),
+  );
   const names = new Map(regions.map((r) => [r.key, r.label ?? r.key]));
   const keys = new Set(rows.map((row) => row.key));
   return {
-    regions: path.length ? regions.filter((r) => keys.has(r.key)) : regions,
+    regions: path.length ? regions.filter((r) => r.parent || keys.has(r.key)) : regions,
     names,
     missing: rows.filter((row) => row.key === null || !names.has(row.key)).map((r) => r.key),
   };

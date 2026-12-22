@@ -74,9 +74,11 @@ export function Plot({
   function mark(i: number, s: Series, box: Box, node: ReactNode) {
     targets.push({ index: i, box });
     const regionName = regions?.find((r) => r.key === labels[i])?.label;
+    const route = shape === 'flow' ? axes?.[i] : undefined;
     const text =
       (regionName ? regionName + ' · ' : '') +
       labels[i] +
+      (route ? ' · ' + route.x + ', ' + route.y + ' → ' + route.toX + ', ' + route.toY : '') +
       ' · ' +
       s.label +
       ' ' +
