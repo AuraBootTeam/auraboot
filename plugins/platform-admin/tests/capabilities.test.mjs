@@ -221,7 +221,7 @@ test('decision, policy and report duties preserve distinct controller authoritie
     ['policy_manage', 'eventpolicy/controller/EventPolicyController.java', 'POLICY_DEFINITION_MANAGE'],
     ['policy_publish', 'eventpolicy/controller/EventPolicyController.java', 'POLICY_DEFINITION_PUBLISH'],
     ['policy_run', 'eventpolicy/controller/EventPolicyController.java', 'POLICY_RUNTIME_RUN'],
-    ['report_view', 'bi/controller/ReportDefinitionController.java', 'REPORT_DEFINITION_VIEW'],
+    ['report_view', 'bi/controller/ReportEntryController.java', 'REPORT_DEFINITION_VIEW'],
     ['report_manage', 'bi/controller/ReportDefinitionController.java', 'REPORT_DEFINITION_MANAGE'],
   ];
   const duties = cases.map(([, , symbol]) => constants.get(symbol));
@@ -385,8 +385,8 @@ test('implicit platform and page commands declare their exact action permission'
   }
 });
 
-const nativeControllerGuards = file => {
-  const text = source(`../../../platform/src/main/java/com/auraboot/framework/${file}`)
+const nativeControllerGuards = (file, module = 'platform') => {
+  const text = source(`../../../${module}/src/main/java/com/auraboot/framework/${file}`)
     .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
   const guards = [...text.matchAll(/@RequirePermission\(MetaPermission\.(\w+)\)/g)]
     .map(match => constants.get(match[1]));
@@ -511,7 +511,6 @@ const remainingNativeDutyCodes = [
   "data.reconciliation.update",
   "data.sod.read",
   "data.sod.update",
-  "iot.data_point.read",
   "meta.category.update",
   "meta.chatbi.use",
   "meta.command.update",
@@ -556,7 +555,7 @@ test('automation, knowledge and semantic duties separate maintenance from execut
   for (const code of ['automation.read', 'automation.update', 'automation.admin']) assert.ok(auto.has(code));
   assertNativeCapability('sys.cap.automation_manage', ['automation.read', 'automation.update'], ['automation.admin']);
   assertNativeCapability('sys.cap.automation_operate', ['automation.read', 'automation.admin'], ['automation.update']);
-  const kb = nativeControllerGuards('rag/controller/KnowledgeBaseController.java');
+  const kb = nativeControllerGuards('rag/controller/KnowledgeBaseController.java', 'platform/platform-agent');
   for (const code of ['ai.knowledge.read', 'ai.knowledge.manage', 'ai.knowledge.retrieve']) assert.ok(kb.has(code));
   assertNativeCapability('sys.cap.knowledge_view', ['ai.knowledge.read'], ['ai.knowledge.manage', 'ai.knowledge.retrieve']);
   assertNativeCapability('sys.cap.knowledge_manage', ['ai.knowledge.read', 'ai.knowledge.manage'], ['ai.knowledge.retrieve', 'sys.file.upload']);

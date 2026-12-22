@@ -100,7 +100,6 @@ test('backend CI runner pre-pulls every fixed and Testcontainers image', () => {
     'mysql:8.0.39',
     'mysql:8.0',
     'confluentinc/cp-kafka:7.5.0',
-    'tdengine/tdengine:3.3.4.3',
     'testcontainers/ryuk:0.12.0',
     'flyway/flyway:12.8.1',
   ]) {
@@ -449,7 +448,7 @@ test('both original Gradle tasks receive the admitted argument vector without ch
   const root=mkdtempSync(path.join(tmpdir(),'backend-jvm-arguments-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));mkdirSync(path.join(root,'platform'));
   const wrapper=path.join(root,'platform/gradlew');
-  writeFileSync(wrapper,'#!/usr/bin/env node\nconsole.log(JSON.stringify({args:process.argv.slice(2),database:process.env.TEST_EXPECTED_DATABASE,tsdb:[process.env.IOT_TDENGINE_IT_PORT,process.env.IOT_TDENGINE_IT_TESTCONTAINERS,process.env.IOT_TSPORT_IT_REAL],redis:process.env.TEST_REDIS_DATABASE,springRedis:process.env.SPRING_DATA_REDIS_DATABASE,storage:process.env.AURA_FILE_STORAGE_PATH,evidence:process.env.AURA_EVIDENCE_ROOT}));process.exit(process.argv.includes("bootstrapBillingAccountTest")?23:0);\n',{mode:0o755});
+  writeFileSync(wrapper,'#!/usr/bin/env node\nconsole.log(JSON.stringify({args:process.argv.slice(2),database:process.env.TEST_EXPECTED_DATABASE,redis:process.env.TEST_REDIS_DATABASE,springRedis:process.env.SPRING_DATA_REDIS_DATABASE,storage:process.env.AURA_FILE_STORAGE_PATH,evidence:process.env.AURA_EVIDENCE_ROOT}));process.exit(process.argv.includes("bootstrapBillingAccountTest")?23:0);\n',{mode:0o755});
   const run=source.match(/run_backend_gradle\(\) \{[\s\S]*?\n\}/)?.[0];assert.ok(run);
   const parser=source.slice(source.indexOf('RESOURCE_ARGUMENTS=()'),source.indexOf('\nrun_backend_gradle()'));
   assert.ok(parser.includes('incomplete bounded JVM arguments'));
@@ -457,7 +456,6 @@ test('both original Gradle tasks receive the admitted argument vector without ch
   const quoted=value=>"'"+value.replaceAll("'","'\\''")+"'";
   const result=spawnSync('bash',['-c',`set -uo pipefail
     AURA_OSS_CI_POSTGRES_PORT=25000 AURA_OSS_CI_REDIS_PORT=26000 AURA_OSS_CI_KAFKA_PORT=27000
-    export IOT_TDENGINE_IT_PORT=16041
     BOOTSTRAP_DATABASE=aura_boot_bootstrap_contract ARTIFACTS=${quoted(root)}
     environment_invalid() { echo \"$1\" >&2; exit 2; }
     resource_arguments=${quoted(argv.join('\n'))}
@@ -479,7 +477,6 @@ test('both original Gradle tasks receive the admitted argument vector without ch
   assert.equal(result.status,23,result.stderr);
   const invocations=result.stdout.trim().split('\n').map(line=>JSON.parse(line));assert.equal(invocations.length,2);
   for(const row of invocations) {
-    assert.deepEqual(row.tsdb, ['', 'true', 'true'], 'CI must use isolated TDengine containers for both suites');
     assert.equal(row.database,'aura_boot');assert.equal(row.redis,'0');assert.equal(row.springRedis,'0');
     assert.equal(row.storage,path.join(root,'test-runtime/aura_boot/files'));
     assert.equal(row.evidence,path.join(root,'test-runtime/aura_boot/evidence'));

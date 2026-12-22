@@ -330,12 +330,6 @@ dependencies {
     // ULID
     implementation 'de.huxhorn.sulky:de.huxhorn.sulky.ulid:8.3.0'
 
-    // TDengine JDBC driver for TimeSeriesPort SPI (M1.A.3).
-    // Pulled in transitively only when the iot-tdengine bean profile is
-    // active; HikariCP + spring-jdbc come from spring-boot-starter-jdbc
-    // already on the classpath.
-    implementation 'com.taosdata.jdbc:taos-jdbcdriver:3.10.0'
-
     // Micrometer Prometheus registry for metrics export
     implementation 'io.micrometer:micrometer-registry-prometheus'
 
@@ -722,16 +716,6 @@ def configureBackendTestMemory = { testTask ->
 
 // 配置测试任务使用JUnit Platform
 test {
-    def tdengineLive = providers.environmentVariable('IOT_TDENGINE_IT_PORT').getOrElse('').trim() ||
-            ['IOT_TDENGINE_IT_TESTCONTAINERS', 'IOT_TSPORT_IT_REAL'].any {
-                providers.environmentVariable(it).getOrElse('false').toBoolean()
-            }
-    inputs.property('tdengineLive', tdengineLive)
-    if (tdengineLive) {
-        outputs.upToDateWhen { false }
-        outputs.doNotCacheIf('TDengine integration tests require a live server') { true }
-    }
-
     // FreezingArchRule removes resolved violations. Keep those generated updates
     // outside tracked source files while still checking the committed baseline.
     def runtimeArchunitStore = file("${buildDir}/test-fixtures/archunit_store")
@@ -797,9 +781,6 @@ test {
         (project.findProperty('springTestContextCacheMaxSize') ?: '8')
 
     // Allow callers to override the Testcontainers hub mirror per-task.
-    // Used by IoT TSDB IT to bypass the daocloud mirror (403 today) and
-    // pull tdengine directly from Docker Hub. Set via:
-    //   -Dhub.image.name.prefix=""
     if (project.hasProperty('hub.image.name.prefix')) {
         systemProperty 'hub.image.name.prefix', project.property('hub.image.name.prefix')
     }

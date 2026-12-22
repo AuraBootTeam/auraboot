@@ -163,7 +163,6 @@ for image in \
   mysql:8.0.39 \
   mysql:8.0 \
   confluentinc/cp-kafka:7.5.0 \
-  tdengine/tdengine:3.3.4.3 \
   testcontainers/ryuk:0.12.0 \
   "$FLYWAY_IMAGE"; do
   if ! docker image inspect "$image" >/dev/null 2>&1; then
@@ -338,9 +337,6 @@ SPRING_DATA_REDIS_PORT="$AURA_OSS_CI_REDIS_PORT" \
 SPRING_DATA_REDIS_DATABASE='0' \
 SPRING_DATA_REDIS_URL="redis://127.0.0.1:$AURA_OSS_CI_REDIS_PORT" \
 SPRING_KAFKA_BOOTSTRAP_SERVERS="127.0.0.1:$AURA_OSS_CI_KAFKA_PORT" \
-IOT_TDENGINE_IT_PORT='' \
-IOT_TDENGINE_IT_TESTCONTAINERS='true' \
-IOT_TSPORT_IT_REAL='true' \
 AURA_CI_REQUIRE_KAFKA='1' \
 AURA_CI_KAFKA_BOOTSTRAP_SERVERS="127.0.0.1:$AURA_OSS_CI_KAFKA_PORT" \
 MAVEN_REPO_LOCAL="$ARTIFACTS/m2" \
