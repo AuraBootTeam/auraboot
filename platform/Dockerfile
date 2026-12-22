@@ -49,6 +49,7 @@ COPY scripts/ci/gradle-repositories.init.gradle /opt/aura-ci/gradle-repositories
 
 # Copy subproject build files for dependency resolution
 COPY platform/platform-bom/build.gradle platform-bom/build.gradle
+COPY platform/platform-bom/gradle.lockfile platform-bom/gradle.lockfile
 COPY platform/platform-mybatis-compat/build.gradle platform-mybatis-compat/build.gradle
 COPY platform/platform-mybatis-compat/gradle.lockfile platform-mybatis-compat/gradle.lockfile
 COPY platform/platform-app/build.gradle platform-app/build.gradle
