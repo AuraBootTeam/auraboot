@@ -89,7 +89,11 @@ export type Plan = Omit<z.infer<typeof schema>, 'ds' | 'measures'> & {
   measures: Measure[];
 };
 export type Group = { key: (Scalar | null)[]; values: Record<string, number | null> };
-export type Result = { groups: Group[]; totals: Group['values'] };
+export type Result = {
+  sources?: { id: string; strategy: string; rows: number }[];
+  groups: Group[];
+  totals: Group['values'];
+};
 export function start(title: string, ds: Dataset): Plan {
   return { title, ds, rows: [], columns: [], measures: [], sort: 'source', top: 0, view: 'table' };
 }

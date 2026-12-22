@@ -5144,6 +5144,28 @@ for (const block of [true, false]) {
       await expect(sheet.first()).toContainText('650');
       await expect(sheet.first()).toContainText('570');
     }
+    await test.step('R7 trace the displayed result to order amount and back', async () => {
+      const trace = preview.getByTestId('result-lineage');
+      await trace.locator('summary').first().click();
+      await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+      if (block) await preview.getByTestId('block-art').last().click();
+      else {
+        await sheet.first().locator('[data-source]').filter({ hasText: '650' }).first().click();
+        await expect(trace.getByTestId('lineage-instance')).toContainText('650');
+      }
+      const focus = trace.getByTestId('lineage-focus');
+      if (!block) {
+        await expect(focus).toContainText('650');
+        await expect(focus).toContainText('B2*2');
+      }
+      const inputs = trace.getByTestId('lineage-inputs');
+      await expect(inputs).toContainText(/求和|Sum/);
+      await inputs.getByRole('button').filter({ hasText: '订单总额' }).last().click();
+      const impact = trace.getByTestId('lineage-impact');
+      await expect(impact).toContainText(block ? /图表|Chart/ : /!C2/);
+      await trace.screenshot({ path: info.outputPath('impact.png') });
+      await trace.locator('summary').first().click();
+    });
     await page.screenshot({ path: info.outputPath('runtime.png') });
     await preview.getByRole('button', { name: /返回设计|Back to design/ }).click();
     const tools = page.getByTestId('studio-tools');
