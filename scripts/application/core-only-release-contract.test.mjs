@@ -337,7 +337,10 @@ test('core schema audit keeps provider-neutral automation storage in core', () =
 
 test('release OCI is built on a pinned Linux JRE and requires a real image builder', () => {
   assert.match(oci, /eclipse-temurin:21-jre-alpine@sha256:b6ea71e690a72ba240b3d1b5c477410014862f9ea2cc73ab40e41ff21b03ba1c/);
-  assert.match(oci, /apk add --no-cache zlib=1\.4-r0 openssl=3\.5\.9-r1 libssl3=3\.5\.9-r1 libcrypto3=3\.5\.9-r1 gnutls=3\.8\.14-r0 && apk info -v zlib openssl libssl3 libcrypto3 gnutls/);
+  const dockerfile = readFileSync(resolve(root, 'platform/Dockerfile'), 'utf8');
+  assert.ok(dockerfile.includes('ARG RUNTIME_JRE_IMAGE=eclipse-temurin:21-jre-alpine@sha256:b6ea71e690a72ba240b3d1b5c477410014862f9ea2cc73ab40e41ff21b03ba1c'));
+  assert.ok(dockerfile.includes('RUN apk add --no-cache wget zlib=1.4-r0 openssl=3.5.10-r0 libssl3=3.5.10-r0 libcrypto3=3.5.10-r0 gnutls=3.8.14-r0 busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 libfontenc=1.1.10-r0 sqlite-libs=3.54.1-r1 libexpat=2.11.0-r0 && apk info -v zlib openssl libssl3 libcrypto3 gnutls busybox busybox-binsh ssl_client libfontenc sqlite-libs libexpat'));
+  assert.match(oci, /apk add --no-cache zlib=1\.4-r0 openssl=3\.5\.10-r0 libssl3=3\.5\.10-r0 libcrypto3=3\.5\.10-r0 gnutls=3\.8\.14-r0 busybox=1\.37\.0-r35 busybox-binsh=1\.37\.0-r35 ssl_client=1\.37\.0-r35 libfontenc=1\.1\.10-r0 sqlite-libs=3\.54\.1-r1 libexpat=2\.11\.0-r0 && apk info -v zlib openssl libssl3 libcrypto3 gnutls busybox busybox-binsh ssl_client libfontenc sqlite-libs libexpat/);
   assert.match(oci, /apk add --no-cache[^\n]*gnutls=3\.8\.14-r0/);
   assert.match(readFileSync(resolve(root, 'platform/Dockerfile'), 'utf8'), /apk add --no-cache[^\n]*gnutls=3\.8\.14-r0/);
   assert.doesNotMatch(oci, /--allow-unauthenticated|--allow-untrusted|trusted=yes/);
@@ -531,6 +534,7 @@ function webComponentFixture(t) {
     'scripts/application/application-contract.mjs','distribution/application/manifest.json','platform/Backend.java'])put(name,name+'\n');
   for(const name of ['package.json','web-admin/package.json','packages/sdk/package.json'])put(name,'{}\n');
   put('pnpm-workspace.yaml','packages: []\n');
+  put('packages/dsl-types/package.json',readFileSync(join(root,'packages/dsl-types/package.json')));
   put('VERSION',readFileSync(join(root,'VERSION')));
   put('distribution/application/examples/core-only/app.yaml',readFileSync(join(root,'distribution/application/examples/core-only/app.yaml')));
   const git=args=>execFileSync('git',args,{cwd:repo,encoding:'utf8'}).trim();
@@ -793,11 +797,14 @@ test('platform consumer uses the original frozen dataset selection and never res
 });
 
 
-test('1.0 distribution retains byte-identical scope, historical and independent third-party licenses', t => {
+test('1.1 distribution retains byte-identical scope, historical and independent third-party licenses', t => {
   const destination = mkdtempSync(join(tmpdir(), 'aura-license-envelope-'));
   t.after(() => rmSync(destination, { recursive: true, force: true }));
   copyDistributionLicenses(root, destination);
   assert.ok(distributionLicenseFiles.length >= 14);
+  for (const name of ['LICENSE.txt', 'LICENSE-SCOPE.md', 'NOTICE']) {
+    assert.match(readFileSync(join(destination, name), 'utf8'), /AuraBoot 1\.1\b/);
+  }
   for (const name of distributionLicenseFiles) {
     assert.deepEqual(readFileSync(join(destination, name)), readFileSync(join(root, name)), name);
   }
@@ -851,10 +858,27 @@ test('frozen v1 Web receipts remain readable while new capture requires the 1.0 
   assert.throws(() => f.commit(), error => error.code === 'ENOENT' && error.path === join(f.repo, 'LICENSE-SCOPE.md'));
 });
 
-test('a changed 1.0 license scope invalidates the current Web input identity', t => {
+test('a changed 1.1 license scope invalidates the current Web input identity', t => {
   const f = webComponentFixture(t);
   f.put('LICENSE-SCOPE.md', 'Changed covered license scope\n');
   const changed = f.commit();
   assert.notEqual(changed.inputDigest, f.before.inputDigest);
   assert.ok(changed.inputs.files.some(entry => entry.path === 'LICENSE-SCOPE.md'));
+});
+
+test('native lifecycle derives exactly one versioned runtime from the package lock', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'aura-runtime-version-'));
+  t.after(() => rmSync(folder, {recursive:true, force:true}));
+  const driver = join(root, 'scripts/application/auraboot-core-env.sh');
+  const run = (version, artifacts) => {
+    writeFileSync(join(folder, 'application.lock'), JSON.stringify({application:{version}, artifacts}));
+    return spawnSync('bash', [driver, 'inspect-invalid-action', '--artifact-root=' + folder], {encoding:'utf8'});
+  };
+  for (const version of ['1.0.0', '1.1.0', '2.3.4']) {
+    const runtime = {type:'runtime', version, localPath:'runtime/AuraBoot-' + version + '-boot.jar'};
+    assert.match(run(version, [runtime]).stderr, /usage:/);
+    for (const invalid of [[], [runtime, runtime], [{...runtime, version:'0.0.0'}], [{...runtime, localPath:'../bad.jar'}]]) {
+      assert.match(run(version, invalid).stderr, /invalid locked Core runtime/);
+    }
+  }
 });

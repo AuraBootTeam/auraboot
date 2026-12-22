@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reportDesignerService } from '../reportDesignerService';
-import { createEmptyReport } from '../../types';
-const report = createEmptyReport('Sales');
+import type { ReportDocument } from '../../contract/report';
+const report = { title: 'Sales', version: '2.1.0' } as ReportDocument;
 const pid = 'report-1';
 function response(data: unknown) {
   return new Response(JSON.stringify({ code: 0, data }), { status: 200 });
@@ -12,12 +12,12 @@ describe('canonical report persistence', () => {
   it('updates the saved ID without changing its code or writing a page', async () => {
     const fetchMock = vi.fn().mockResolvedValue(response({ pid }));
     vi.stubGlobal('fetch', fetchMock);
-    expect(await reportDesignerService.save(report, pid)).toBe(pid);
+    expect(await reportDesignerService.save(report, { pid, revision: 5 })).toEqual({ pid });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/report-definitions/report-1');
-    expect(init.method).toBe('put');
-    expect(JSON.parse(init.body)).toEqual({ title: 'Sales', profile: 'paged-media', dsl: report });
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body)).toEqual({ title: 'Sales', revision: 5, dsl: report });
   });
   it.each(['network', 'http', 'business'])('rejects a %s save failure', async (mode) => {
     const fetchMock = vi.fn();
@@ -29,7 +29,7 @@ describe('canonical report persistence', () => {
         }),
       );
     vi.stubGlobal('fetch', fetchMock);
-    await expect(reportDesignerService.save(report)).rejects.toThrow();
+    await expect(reportDesignerService.save(report, { code: 'sales' })).rejects.toThrow();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it.each(['pid', 'code'])('loads the complete DSL by %s from its only store', async (key) => {

@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'java-test-fixtures'
-    id 'org.springframework.boot' version '4.1.2'
+    id 'org.springframework.boot' version '4.2.1'
     id 'io.spring.dependency-management' version '1.1.7'
     id 'maven-publish'
     id 'jacoco'
@@ -270,6 +270,7 @@ compileTestJava {
 
 // 版本管理
 ext {
+    springBootBom = org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES
     jacksonVersion = '2.22.3'
     tencentCloudSdkVersion = '3.1.1516'
     commonsConfigurationVersion = '2.15.1'
@@ -286,8 +287,10 @@ ext {
     // PF4J Plugin Framework
     pf4jVersion = '3.16.0'
     pf4jSpringVersion = '0.10.0'
-    springKafkaVersion = '4.1.2'
-    kafkaClientsVersion = '4.2.2'
+    springBootVersion = springBootBom.tokenize(':').last()
+    springFrameworkVersion = '7.1.1'
+    springKafkaVersion = '4.2.1'
+    kafkaClientsVersion = '4.4.0'
     mcpSdkVersion = '2.1.0'
     testWorkerNum = project.findProperty('workerNum') ?: '1'
 }
@@ -309,7 +312,7 @@ configurations {
 
 }
 
-def jacocoToolVersion = '0.8.14'
+def jacocoToolVersion = '0.8.16'
 
 dependencies {
     // Declarative validation accepts configurable patterns; never use a backtracking engine.
@@ -402,16 +405,17 @@ dependencies {
     implementation 'org.apache.poi:poi:5.5.1'
     implementation 'org.apache.poi:poi-ooxml:5.5.1'
     implementation 'org.apache.pdfbox:pdfbox:2.0.37'
+    implementation 'com.google.zxing:core:3.5.2'
 
     // Legacy binary Office formats (.ppt / .xls) for RAG ingestion — HSLF / HSSF live here,
     // not in poi-ooxml. Users have decks that predate OOXML and uploading them used to be refused.
     implementation 'org.apache.poi:poi-scratchpad:5.5.1'
 
     // HTML parsing for RAG document ingestion (DocumentParserService)
-    implementation 'org.jsoup:jsoup:1.23.2'
+    implementation 'org.jsoup:jsoup:1.24.1'
 
     // Firebase Admin SDK for FCM push notifications (APNs + FCM unified)
-    implementation('com.google.firebase:firebase-admin:9.11.0') {
+    implementation('com.google.firebase:firebase-admin:9.12.0') {
         exclude group: 'com.google.guava', module: 'listenablefuture'
     }
 
@@ -434,7 +438,7 @@ dependencies {
     // spring-boot-dependencies materializes as a resolved node differs between
     // resolution environments (macOS vs Linux CI), and dependency locking
     // requires an identical node set everywhere. See CONTRIBUTING lock notes.
-    testImplementation platform('org.junit:junit-bom:6.0.3')
+    testImplementation platform('org.junit:junit-bom:6.1.3')
     // Same anchoring for the test-runtime XML validation trio: their presence
     // in the resolved graph is also environment-dependent, and the lockfile
     // lists them for testRuntimeClasspath.
@@ -496,7 +500,7 @@ dependencies {
     // JUnit 5 Platform
     // Keep the declared platform aligned with the existing locked JUnit 5.12.2 graph.
     // Otherwise Gradle rejects testCompileClasspath because the locked BOM is never requested.
-    testImplementation platform('org.junit:junit-bom:6.0.3')
+    testImplementation platform('org.junit:junit-bom:6.1.3')
     testImplementation 'org.junit.jupiter:junit-jupiter-api'
     testImplementation 'org.junit.jupiter:junit-jupiter-engine'
     testImplementation 'org.junit.platform:junit-platform-launcher'
@@ -557,8 +561,43 @@ tasks.register('stageCompatibilityBootJar') {
     doLast {
         def target = compatibilityJar.get().asFile.toPath()
         java.nio.file.Files.createDirectories(target.parent)
-        java.nio.file.Files.copy(applicationJar.asFile.toPath(), target,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        def source = applicationJar.asFile.toPath()
+        def files = java.nio.file.Files
+        if (!files.isRegularFile(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || files.isSymbolicLink(target)) {
+            throw new GradleException("Unsafe compatibility JAR path")
+        }
+        // Publish only complete, byte-identical copies. Never hardlink an output
+        // that another build may subsequently overwrite.
+        def staging = files.createTempDirectory(target.parent, '.compat-')
+        def tmp = staging.resolve('application.jar')
+        try {
+            boolean cloned = false
+            if (System.getProperty('os.name') == 'Mac OS X') {
+                try {
+                    def cp = new ProcessBuilder('/bin/cp', '-c', source.toString(), tmp.toString())
+                            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                    cloned = cp.waitFor() == 0 && files.mismatch(source, tmp) == -1L
+                } catch (IOException ignored) {
+                    // Non-APFS volumes and minimal hosts can use the portable copy.
+                }
+            }
+            if (!cloned) {
+                files.copy(source, tmp, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                if (files.mismatch(source, tmp) != -1L) {
+                    throw new GradleException("Compatibility JAR changed during staging")
+                }
+            }
+            try {
+                files.move(tmp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            files.deleteIfExists(tmp)
+            files.deleteIfExists(staging)
+        }
     }
 }
 

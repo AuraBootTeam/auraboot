@@ -12,7 +12,9 @@ import com.auraboot.framework.exception.RootUnCheckedException;
 import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.permission.mapper.RoleDataScopeMapper;
 import com.auraboot.framework.permission.service.DataScopeService;
+import com.auraboot.framework.permission.service.SnapshotTransactionMemo;
 import com.auraboot.framework.rbac.mapper.UserRoleMapper;
+import com.auraboot.framework.permission.service.DigitalEmployeeSubject;
 import com.auraboot.framework.tenant.dao.entity.TenantMember;
 import com.auraboot.framework.tenant.dao.mapper.TenantMemberMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -54,6 +56,8 @@ public class DataScopeServiceImpl implements DataScopeService {
     private final RoleDataScopeMapper roleDataScopeMapper;
     private final com.auraboot.framework.rbac.mapper.RoleMapper roleMapper;
     private final UserRoleMapper userRoleMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DigitalEmployeeSubject employeeSubject;
     private final TenantMemberMapper tenantMemberMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final DataScopeCacheEvictor dataScopeCacheEvictor;
@@ -108,6 +112,41 @@ public class DataScopeServiceImpl implements DataScopeService {
         return resolveGrantScope(memberId,roleId,recordModel,"create",recordModel,true);
     }
 
+    // The owner check and its configuration have no model/action input. The policy
+    // decision below still runs separately for every resource, action and record.
+    private record GrantKey(Long tenant, Long user, Long member, Long role,
+                            DigitalEmployeeSubject.Binding employee) {}
+    private record GrantMetadata(String defaultScope, List<RoleDataScope> scopes) {}
+
+    private record ReadSubject(Long tenant, Long user, Long member) {}
+
+    private Map<Long, GrantMetadata> readGrants(ReadSubject subject) {
+        var roles = roleMapper.findEffectiveGrantOwners(subject.tenant(), subject.user(), subject.member());
+        var ids = roles.stream().map(role -> role.getId()).distinct().toList();
+        Map<Long, List<RoleDataScope>> byRole = new java.util.HashMap<>();
+        for (int i = 0; i < ids.size(); i += 500) {
+            var batch = ids.subList(i, Math.min(i + 500, ids.size()));
+            for (var scope : roleDataScopeMapper.findByTenantAndRoles(subject.tenant(), batch))
+                byRole.computeIfAbsent(scope.getRoleId(), ignored -> new java.util.ArrayList<>()).add(scope);
+        }
+        Map<Long, GrantMetadata> result = new java.util.HashMap<>();
+        for (var role : roles)
+            result.put(role.getId(), new GrantMetadata(role.getDefaultDataScopeType(),
+                    List.copyOf(byRole.getOrDefault(role.getId(), List.of()))));
+        return Map.copyOf(result);
+    }
+
+    private GrantMetadata loadGrant(GrantKey key) {
+        var actor = key.employee();
+        var role = actor == null
+                ? roleMapper.findEffectiveGrantOwner(key.tenant(), key.user(), key.member(), key.role())
+                : roleMapper.findEmployeeGrantOwner(key.tenant(), key.user(), key.member(), key.role(),
+                        actor.employeeId(), actor.agentCode());
+        if (role == null) return null;
+        return new GrantMetadata(role.getDefaultDataScopeType(),
+                List.copyOf(roleDataScopeMapper.findByTenantAndRole(key.tenant(), key.role())));
+    }
+
     private DataScopeCondition resolveGrantScope(Long memberId, Long roleId, String permissionResource,
                                                 String action, String recordModel, boolean ordinaryRead) {
         return resolveGrantScope(memberId, roleId, permissionResource, action, recordModel, ordinaryRead, false);
@@ -124,9 +163,19 @@ public class DataScopeServiceImpl implements DataScopeService {
             return DataScopeCondition.none();
         }
         Long tenant = MetaContext.getCurrentTenantId();
-        var role = roleMapper.findEffectiveGrantOwner(tenant, MetaContext.getCurrentUserId(), memberId, roleId);
-        if (role == null) return DataScopeCondition.none();
-        var roleScopes = roleDataScopeMapper.findByTenantAndRole(tenant, roleId);
+        Long user = MetaContext.getCurrentUserId();
+        var employee = employeeSubject == null ? java.util.Optional.<DigitalEmployeeSubject.Binding>empty()
+                : employeeSubject.current(tenant, user, memberId);
+        var key = new GrantKey(tenant, user, memberId, roleId, employee.orElse(null));
+        GrantMetadata metadata;
+        if (ordinaryRead && "read".equals(action) && employee.isEmpty() && SnapshotTransactionMemo.isActive()) {
+            var subject = new ReadSubject(tenant, user, memberId);
+            metadata = SnapshotTransactionMemo.get(subject, () -> readGrants(subject)).get(roleId);
+        } else {
+            metadata = SnapshotTransactionMemo.get(key, () -> loadGrant(key));
+        }
+        if (metadata == null) return DataScopeCondition.none();
+        var roleScopes = metadata.scopes();
         var entries = roleScopes.stream()
                 .filter(entry -> permissionResource.equals(entry.getResourceCode()) && action.equals(entry.getActionCode()))
                 .toList();
@@ -141,7 +190,7 @@ public class DataScopeServiceImpl implements DataScopeService {
                 && !(entry.getScopeConfig() instanceof Map<?, ?> config && config.isEmpty()))) {
             return DataScopeCondition.none();
         }
-        String type = entries.isEmpty() ? role.getDefaultDataScopeType() : entries.getFirst().getScopeType();
+        String type = entries.isEmpty() ? metadata.defaultScope() : entries.getFirst().getScopeType();
         if (type == null) return ordinaryRead && entries.isEmpty()
                 ? DataScopeCondition.notConfigured() : DataScopeCondition.none();
         try {

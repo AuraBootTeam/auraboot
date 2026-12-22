@@ -10,6 +10,7 @@ import com.auraboot.framework.meta.dto.DynamicQueryRequest;
 import com.auraboot.framework.meta.dto.PaginationResult;
 import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.organization.dto.*;
+import com.auraboot.framework.organization.service.DepartmentOptions;
 import com.auraboot.framework.organization.service.OrgEmployeeService;
 import com.auraboot.framework.organization.service.OrganizationService;
 import com.auraboot.framework.organization.service.PermittedDepartmentTreeService;
@@ -51,6 +52,15 @@ public class OrgController {
     public ApiResponse<List<DepartmentTreeNode>> getDepartmentTree() {
         Long tenantId = MetaContext.getCurrentTenantId();
         return ApiResponse.success(organizationService.getDepartmentTree(tenantId));
+    }
+
+    /** Search a bounded page and resolve current selections in one authorization snapshot. */
+    @PostMapping("/departments/options")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public ApiResponse<DepartmentOptions.Page> departmentOptions(@RequestBody DepartmentOptions.Query query) {
+        return ApiResponse.success(DepartmentOptions.read(query, dynamicDataService,
+                () -> organizationService.getDepartmentTree(MetaContext.getCurrentTenantId())));
     }
 
     /** Get the department tree permitted by the caller's effective resource data scope. */

@@ -16,6 +16,11 @@ import java.util.List;
 @Mapper
 public interface DashboardMapper extends BaseMapper<Dashboard> {
 
+    @ResultMap(RESULT_MAP_ID)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    @Select("SELECT * FROM ab_dashboard WHERE pid = #{pid} AND deleted_flag = false FOR UPDATE")
+    Dashboard lockForUpdate(@Param("pid") String pid);
+
     String RESULT_MAP_ID = "DashboardResultMap";
 
     /**

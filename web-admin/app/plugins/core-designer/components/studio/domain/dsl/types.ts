@@ -138,6 +138,7 @@ export type BlockType =
   | 'review-drawer'
   | 'chart-card'
   | 'tabs'
+  | 'report-embed'
   | 'custom'
   | 'text';
 

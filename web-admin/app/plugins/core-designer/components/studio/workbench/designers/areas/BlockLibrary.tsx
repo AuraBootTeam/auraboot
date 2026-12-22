@@ -111,6 +111,15 @@ const BLOCK_TYPES: BlockTypeInfo[] = [
     keywords: ['text', 'content', '文本', '说明'],
   },
   {
+    type: 'report-embed',
+    name: '关联报表',
+    icon: '▥',
+    description: '将记录字段传给已发布报表',
+    availableIn: ['form', 'detail'],
+    category: 'display',
+    keywords: ['report', '报表'],
+  },
+  {
     type: 'custom',
     name: '自定义区块',
     icon: 'EXT',
@@ -272,6 +281,7 @@ const BLOCK_TYPE_EN: Record<BlockType, { name: string; description: string }> = 
   'artifact-timeline': { name: 'Artifact Timeline', description: 'Revision and artifact timeline' },
   'review-drawer': { name: 'Review Drawer', description: 'Row review drawer with candidates and export impact' },
   'chart-card': { name: 'Chart Card', description: 'Chart visualization' },
+  'report-embed': { name: 'Related Report', description: 'Bind a record to a published report' },
   custom: { name: 'Custom Block', description: 'Runtime extension component' },
 };
 

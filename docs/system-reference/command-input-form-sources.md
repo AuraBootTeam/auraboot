@@ -35,3 +35,9 @@ Static or remote `inputFields` may use `type: address`. The shared FormDialog re
 ```
 
 These UI checks do not replace server-side ownership, state, input validation, concurrency or immutable document-snapshot rules. Product browser evidence must verify the exact structured request and persisted result separately.
+
+## Preflight for static command inputs
+
+A native page button with `type: command` can set `inputFieldsPresentation.preview`. Use a read-only command with the appropriate resource and role scope for `preview.command`. Define its check button text with `label`, its result heading with `title`, and the scalar result keys to display with `fields`. Each field has a label and can specify `format: datetime` for local time, `format: duration` for seconds shown in minutes, or `values` to localize enum and boolean values. The optional `failureHint` identifies who can resolve a rejection.
+
+After the user clicks the check button, the dialog validates required fields and sends the original scoped payload plus the visible draft fields to the separate check command. It retains the draft on failure. Editing a field invalidates the previous result, including a result that arrives after the edit. A successful check displays only configured fields and enables the original submit action. Its response never joins the write payload. The original write command still authorizes the user, rechecks current domain conditions and performs its own idempotency handling.

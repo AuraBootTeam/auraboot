@@ -1,656 +1,345 @@
-import { ReportBandBlock } from './blocks/ReportBandBlock';
-import { DesignerWorkspace } from '~/shared/designer/DesignerWorkspace';
-import { useSmartText } from '~/utils/i18n';
-import { useToastContext } from '~/contexts/ToastContext';
-import { usePermission } from '~/contexts/AuthContext';
-/**
- * Report Designer Main Component
- *
- * Three-panel layout: BlockPalette | ReportCanvas | BlockPropertyPanel
- * Features: auto-save, Ctrl+S, beforeunload, undo/redo, preview/export
- *
- * B1 Phase 2b (report-canvas swap): the report DOCUMENT + SELECTION + UNDO/REDO
- * HISTORY now live in the unified-designer kernels via `ReportDocumentProvider`.
- * `ReportDesigner` is a thin outer shell that mounts the provider; all context
- * consumption (and the load/save orchestration that wires the fetched ReportDsl
- * into the document kernel) lives in `ReportDesignerInner`.
- */
+import { TaskCenter } from './contract/TaskCenter';
+import { ReportApp } from './contract/ReportApp';
+import { EmbeddedReader } from './contract/EmbeddedReader';
+import { Operations } from './contract/Operations';
+import { usePanel, PanelContext, PanelFields } from './contract/panel/Panel';
+import { submitValues, type Values } from './contract/panel/engine';
+import { DatasetStudio } from './contract/DatasetStudio';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { useAuth, usePermission } from '~/contexts/AuthContext';
+import { request } from './services/reportDesignerService';
+import { ContractPanel, type Definition } from './contract/ContractPanel';
+import { useLabel, inputClass } from './contract/grid/GridSetup';
+import type { CellGridReport } from './contract/report';
+import { EntryPanel } from './contract/grid/EntryPanel';
+import { RuntimePanel } from './contract/grid/RuntimePanel';
+import { Sheet, type Plan } from './contract/grid/PaperPanel';
+import { ParameterFields, type Params } from './contract/grid/TrialPanel';
 
-import React, { useCallback, useEffect, useRef } from 'react';
-import { useReportStore } from './store/useReportStore';
-import {
-  ReportDocumentProvider,
-  useReportDocument,
-  ensurePageConfig,
-} from './state/ReportDocumentProvider';
-import { ReportToolbar } from './components/ReportToolbar';
-import { ReportTemplateActions } from './components/ReportTemplateActions';
-import { BlockPalette } from './components/BlockPalette';
-import { ReportTableBlock } from './blocks/ReportTableBlock';
-import { ReportGroupedTableBlock } from './blocks/ReportGroupedTableBlock';
-import { ReportStatCardBlock } from './blocks/ReportStatCardBlock';
-import { ReportRichTextBlock } from './blocks/ReportRichTextBlock';
-import { ReportCrossTabBlock } from './blocks/ReportCrossTabBlock';
-import { ReportChartBlock } from './blocks/ReportChartBlock';
-import { ReportBarcodeBlock } from './blocks/ReportBarcodeBlock';
-import { ReportWatermarkBlock } from './blocks/ReportWatermarkBlock';
-import { ReportCanvas } from './components/ReportCanvas';
-import { BlockPropertyPanel } from './components/BlockPropertyPanel';
-import { useReportQuery, type ReportQuery } from './services/useReportQuery';
-import { ReportQueryControls } from './components/ReportQueryControls';
-import { reportDesignerService } from './services/reportDesignerService';
-import { createEmptyReport, type ReportDsl } from './types';
-import { useVersioning, VersionHistoryPanel } from '~/shared/versioning';
-import { reportVersionService } from '~/shared/versioning/versionService';
-
-const AUTO_SAVE_DELAY = 30000; // 30 seconds
-
-interface ReportDesignerProps {
+import { type Place, useVisit, usePortal, PortalAdmin } from './contract/Portal';
+type Reader = {
+  place: Place;
+  fill?: boolean;
+  pid: string;
+  title: string;
+  generation: number;
+  revision: number;
+  panel?: CellGridReport['panel'];
+  parameters: CellGridReport['parameters'];
+};
+type Props = {
+  tasks?: boolean;
+  datasets?: boolean;
+  datasetCode?: string;
   reportId?: string;
-  initialTitle?: string;
-  onSaveComplete?: (reportPid: string) => void;
+  onSaveComplete?: (pid: string) => void;
+  read?: boolean;
+};
+type Draft = { pid: string; title: string; version: number };
+const base = '/report-designer';
+const wrap = 'flex-1 overflow-auto bg-slate-50 px-6 py-8 text-slate-800';
+function ReaderView({ report: r, route }: { report: Reader; route?: Values }) {
+  const t = useLabel();
+  useVisit(r.pid);
+  const ctx = usePanel(r.panel, r.parameters, {
+    pid: r.pid,
+    revision: r.revision,
+    publication: r.generation,
+  });
+  const [plain, setParams] = useState<Params>({});
+  const params = r.panel ? ctx.state.values : plain;
+  return (
+    <PanelContext.Provider value={r.panel ? ctx : null}>
+      <main
+        className={
+          route
+            ? 'h-full min-w-0 overflow-auto bg-slate-50 p-2 text-slate-800'
+            : 'flex-1 overflow-auto bg-slate-50 p-2 text-slate-800 max-md:fixed max-md:inset-0 max-md:z-50 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] max-md:break-words md:px-6 md:py-8 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11'
+        }
+      >
+        <div className="mx-auto max-w-screen-xl space-y-5">
+          {!route && (
+            <a href={base} className="text-blue-700">
+              {t('返回目录', 'Back to library')}
+            </a>
+          )}
+          <h1 className="text-2xl font-semibold">
+            {r.title} · v{r.revision}
+          </h1>
+          {r.panel ? (
+            <PanelFields ctx={ctx} scope={r.pid + '.' + r.revision} />
+          ) : (
+            <ParameterFields
+              available={r.parameters.filter((p) => p.input === 'user')}
+              params={plain}
+              setParams={setParams}
+            />
+          )}
+          {r.fill && r.place.entry && (
+            <EntryPanel
+              target={r}
+              key={r.pid + r.generation}
+              taskSearch={!route && typeof window !== 'undefined' ? location.search : undefined}
+            />
+          )}
+          <RuntimePanel
+            permissions={r.place}
+            jobs={
+              !!route ||
+              (typeof window !== 'undefined' &&
+                new URLSearchParams(location.search).get('jobs') === '1')
+            }
+            input={{
+              pid: r.pid,
+              revision: r.revision,
+              publication: r.generation,
+              parameters: { ...submitValues(params, r.panel), ...route },
+              options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
+            }}
+            render={(plan: Plan, triggers) => (
+              <Sheet triggers={triggers} plan={plan} page={plan.pages[0]} />
+            )}
+          />
+        </div>
+      </main>
+    </PanelContext.Provider>
+  );
 }
 
-const ReportDesignerInner: React.FC<ReportDesignerProps> = ({ reportId, initialTitle, onSaveComplete }) => {
-  const text = useSmartText();
-  const { showErrorToast } = useToastContext();
-  const notifyExportFailure = useCallback(() => {
-    showErrorToast(
-      text({
-        zh: '导出未完成。请检查数据源和访问权限后重试。',
-        en: 'Export could not be completed. Check the data source and access permissions, then retry.',
-      }),
+export function ReportEmbed({
+  pid,
+  source,
+  notify,
+}: {
+  pid: string;
+  source: string;
+  notify: (state: string) => void;
+}) {
+  const [report, set] = useState<Reader>();
+  useEffect(() => {
+    let live = true;
+    request<Reader[]>('/api/report-library?pid=' + encodeURIComponent(pid))
+      .then((rows) => {
+        if (!live) return;
+        if (rows[0]?.pid === pid) set(rows[0]);
+        else notify('unavailable');
+      })
+      .catch(() => {
+        if (live) notify('unavailable');
+      });
+    return () => {
+      live = false;
+    };
+  }, [pid, notify]);
+  return report?.pid === pid ? (
+    <EmbeddedReader key={source} pid={pid} source={source} notify={notify}>
+      {(route) => <ReaderView report={report} route={route} />}
+    </EmbeddedReader>
+  ) : null;
+}
+
+export function ReportDesigner(props: Props) {
+  const { user, impersonation } = useAuth();
+  const manage = usePermission('report.definition.manage');
+  if (manage && !props.reportId && props.datasets) {
+    return (
+      <DatasetStudio
+        initialCode={props.datasetCode}
+        key={JSON.stringify([
+          user?.tenantId,
+          user?.pid ?? user?.id,
+          !!impersonation,
+          props.datasetCode,
+        ])}
+      />
     );
-  }, [text, showErrorToast]);
-  const canManage = usePermission('report.definition.manage');
-  const canExport = usePermission('report.export.execute');
-  const [loadFailed, setLoadFailed] = React.useState(false);
-  const { report, selectedBlockId, isDirty, loadDocument, markSaved, setDirty, undo, redo } = useReportDocument();
-  const {
-    isSaving,
-    isLoading,
-    previewMode,
-    pageId,
-    setPreviewMode,
-    setPageId,
-    setSaving,
-    setLoading,
-    reset,
-  } = useReportStore();
-
-  const [loadedTarget, setLoadedTarget] = React.useState<string | null>(null);
-  const loadRevisionRef = useRef(0);
-  const targetReady = loadedTarget === (reportId || '');
-
-  const viewing = previewMode || !canManage;
-
-  const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const lastSaveTimeRef = useRef<number>(0);
-
-  // ── Load / save orchestration (service calls + document-kernel wiring) ──────
-  const loadReportById = useCallback(
-    async (pid: string) => {
-      const revision = ++loadRevisionRef.current;
-      setLoading(true);
-      setLoadFailed(false);
-      try {
-        const result = await reportDesignerService.loadByPid(pid);
-        if (revision !== loadRevisionRef.current) return;
-        loadDocument(result.dsl);
-        setPageId(result.pid);
-        setLoadedTarget(pid);
-        setLoading(false);
-      } catch {
-        if (revision !== loadRevisionRef.current) return;
-        setLoading(false);
-        setLoadFailed(true);
-      }
-    },
-    [loadDocument, setPageId, setLoading],
-  );
-
-  const createReport = useCallback(
-    (title: string) => {
-      ++loadRevisionRef.current;
-      setLoadFailed(false);
-      loadDocument(createEmptyReport(title));
-      setLoadedTarget('');
-      setLoading(false);
-      setPageId(null);
-      // A freshly created (unsaved) report is dirty — preserves prior store behavior.
-      setDirty(true);
-    },
-    [loadDocument, setPageId, setDirty, setLoading],
-  );
-
-  const saveReport = useCallback(async () => {
-    if (!canManage) throw new Error('Report is read only');
-    if (!targetReady) throw new Error('Report is still loading');
-    if (!report) throw new Error('No report to save');
-    setSaving(true);
-    try {
-      const pid = await reportDesignerService.save(report, pageId || undefined);
-      setPageId(pid);
-      markSaved();
-      setSaving(false);
-      onSaveComplete?.(pid);
-      return pid;
-    } catch (error) {
-      setSaving(false);
-      throw error;
-    }
-  }, [report, pageId, setSaving, setPageId, markSaved, canManage, onSaveComplete, targetReady]);
-
-  // Version history management
-  const versioning = useVersioning({
-    service: reportVersionService,
-    resourcePid: pageId || undefined,
-    onRollbackComplete: () => {
-      // Reload report after rollback
-      if (pageId) loadReportById(pageId);
-    },
-  });
-
-  const previewQuery = useReportQuery(report, viewing && !versioning.viewingVersionPid);
-
-  // Load or create on mount
-  useEffect(() => {
-    if (reportId) {
-      loadReportById(reportId);
-    } else {
-      createReport(initialTitle || text({ zh: '未命名报表', en: 'Untitled Report' }));
-    }
-
-    return () => {
-      ++loadRevisionRef.current;
-      reset();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reportId, initialTitle]);
-
-  // Auto-save
-  useEffect(() => {
-    if (!canManage || !targetReady || !isDirty || isSaving || versioning.viewingVersionPid) {
-      if (autoSaveTimerRef.current) {
-        clearTimeout(autoSaveTimerRef.current);
-        autoSaveTimerRef.current = null;
-      }
-      return;
-    }
-
-    autoSaveTimerRef.current = setTimeout(async () => {
-      const timeSinceLastSave = Date.now() - lastSaveTimeRef.current;
-      if (timeSinceLastSave < AUTO_SAVE_DELAY || isSaving) return;
-      try {
-        await saveReport();
-        lastSaveTimeRef.current = Date.now();
-      } catch (error) {
-        console.error('Auto-save failed:', error);
-      }
-    }, AUTO_SAVE_DELAY);
-
-    return () => {
-      if (autoSaveTimerRef.current) {
-        clearTimeout(autoSaveTimerRef.current);
-        autoSaveTimerRef.current = null;
-      }
-    };
-  }, [isDirty, isSaving, saveReport, versioning.viewingVersionPid, canManage, targetReady]);
-
-  // Ctrl+S + Undo/Redo
-  const handleSave = useCallback(async () => {
-    if (!canManage || !targetReady || versioning.viewingVersionPid) return;
-    try {
-      await saveReport();
-      lastSaveTimeRef.current = Date.now();
-    } catch (error) {
-      console.error('Save failed:', error);
-      showErrorToast(text({ zh: '保存失败，草稿已保留，请重试。', en: 'Save failed. Your draft is preserved. Please retry.' }));
-    }
-  }, [saveReport, versioning.viewingVersionPid, canManage, showErrorToast, text, targetReady]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        (!canManage || !targetReady || versioning.viewingVersionPid) &&
-        (e.ctrlKey || e.metaKey) &&
-        ['s', 'z', 'y'].includes(e.key.toLowerCase())
-      ) {
-        e.preventDefault();
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-        e.preventDefault();
-        handleSave();
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-      }
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.shiftKey && e.key === 'z'))) {
-        e.preventDefault();
-        redo();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleSave, undo, redo, versioning.viewingVersionPid, canManage, targetReady]);
-
-  // beforeunload
-  useEffect(() => {
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isDirty) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isDirty]);
-
-  // Preview toggle
-  const handlePreview = useCallback(() => {
-    setPreviewMode(!previewMode);
-  }, [previewMode, setPreviewMode]);
-
-  // Excel Export
-  const handleExportExcel = useCallback(async () => {
-    if (!canExport || isDirty || isSaving || (viewing && !previewQuery.canExport)) return;
-    if (!pageId) {
-      alert('Please save the report before exporting to Excel.');
-      return;
-    }
-    try {
-      const blob = await reportDesignerService.exportExcel(
-        pageId,
-        viewing ? previewQuery.appliedParameters : undefined,
-      );
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${report?.title || 'report'}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error('Excel export failed:', error);
-      notifyExportFailure();
-    }
-  }, [
-    notifyExportFailure,
-    report,
-    pageId,
-    isDirty,
-    isSaving,
-    viewing,
-    canExport,
-    previewQuery.canExport,
-    previewQuery.appliedParameters,
-  ]);
-
-  // JSON Export
-  const handleExportJson = useCallback(async () => {
-    if (!canExport || isDirty || isSaving || (viewing && !previewQuery.canExport)) return;
-    if (!pageId) {
-      alert('Please save the report before exporting to JSON.');
-      return;
-    }
-    try {
-      const blob = await reportDesignerService.exportJson(
-        pageId,
-        viewing ? previewQuery.appliedParameters : undefined,
-      );
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${report?.title || 'report'}.report.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error('JSON export failed:', error);
-      notifyExportFailure();
-    }
-  }, [
-    notifyExportFailure,
-    report,
-    pageId,
-    isDirty,
-    isSaving,
-    viewing,
-    canExport,
-    previewQuery.canExport,
-    previewQuery.appliedParameters,
-  ]);
-
-  const handleExportText = useCallback(
-    async (format: 'markdown' | 'html') => {
-      if (!canExport || !pageId || isDirty || isSaving || (viewing && !previewQuery.canExport))
-        return;
-      try {
-        const parameters = viewing ? previewQuery.appliedParameters : undefined;
-        const blob =
-          format === 'markdown'
-            ? await reportDesignerService.exportMarkdown(pageId, parameters)
-            : await reportDesignerService.exportHtml(pageId, parameters);
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = `${report?.title || 'report'}.${format === 'markdown' ? 'md' : 'html'}`;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        URL.revokeObjectURL(url);
-      } catch {
-        // CATCH: download failure has no persistence side effect; show the existing localized error.
-        notifyExportFailure();
-      }
-    },
-    [
-      canExport,
-      pageId,
-      isDirty,
-      isSaving,
-      viewing,
-      previewQuery.canExport,
-      previewQuery.appliedParameters,
-      report?.title,
-      notifyExportFailure,
-    ],
-  );
-
-  // PDF Export
-  const handleExportPdf = useCallback(async () => {
-    if (!canExport || isDirty || isSaving || (viewing && !previewQuery.canExport)) return;
-    if (!pageId) {
-      alert('Please save the report before exporting to PDF.');
-      return;
-    }
-    try {
-      const blob = await reportDesignerService.exportPdf(
-        pageId,
-        viewing ? previewQuery.appliedParameters : undefined,
-      );
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${report?.title || 'report'}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error('PDF export failed:', error);
-      notifyExportFailure();
-    }
-  }, [
-    notifyExportFailure,
-    report,
-    pageId,
-    isDirty,
-    isSaving,
-    viewing,
-    canExport,
-    previewQuery.canExport,
-    previewQuery.appliedParameters,
-  ]);
-
-  const historyPanel = (
-    <VersionHistoryPanel
-      isOpen={versioning.isOpen}
-      onClose={versioning.closePanel}
-      versions={versioning.versions}
-      isLoading={versioning.isLoading}
-      viewingVersionPid={versioning.viewingVersionPid}
-      onPreview={versioning.previewVersion}
-      onExitPreview={versioning.exitPreview}
-      canRollback={canManage}
-      onRollback={versioning.rollbackToVersion}
-      isRollingBack={versioning.isRollingBack}
+  }
+  return (
+    <Workspace
+      key={JSON.stringify([
+        props.reportId,
+        props.read,
+        manage,
+        user?.tenantId,
+        user?.pid ?? user?.id,
+        !!impersonation,
+      ])}
+      {...props}
+      manage={manage}
     />
   );
+}
 
-  if (loadFailed)
+function Workspace({
+  tasks,
+  reportId: id,
+  read,
+  onSaveComplete,
+  manage,
+}: Props & { manage: boolean }) {
+  const t = useLabel();
+  const [definition, edit] = useState<Definition>();
+  const [library, list] = useState<Reader[]>();
+  const portal = usePortal(library);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [err, fail] = useState(false);
+  const [limit, more] = useState(30);
+  const [query, search] = useState('');
+  useEffect(() => {
+    let live = true;
+    async function load() {
+      if (id && manage && !read) {
+        const d = await request<Definition>('/api/report-definitions/' + encodeURIComponent(id));
+        if (d.pid !== id || d.dsl?.version !== '2.1.0') throw Error('REPORT_VERSION_REQUIRED');
+        if (live) edit(d);
+      } else {
+        const [published, editable] = await Promise.all([
+          request<Reader[]>('/api/report-library' + (id ? '?pid=' + encodeURIComponent(id) : '')),
+          manage && !id ? request<Draft[]>('/api/report-definitions') : Promise.resolve([]),
+        ]);
+        if (id && published[0]?.pid !== id) throw Error('NOT_AVAILABLE');
+        if (live) {
+          list(published);
+          setDrafts(editable);
+        }
+      }
+    }
+    void load().catch(() => {
+      if (live) fail(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [id, manage, read]);
+  if (definition)
     return (
-      <div role="alert" className="p-8 text-red-600">
-        {text({
-          zh: '报表加载失败，请检查访问权限后重新打开。',
-          en: 'Report could not be loaded. Check access permissions and reopen it.',
-        })}
-      </div>
+      <ContractPanel
+        initial={definition}
+        manage={manage}
+        onSave={onSaveComplete}
+        onExit={() => edit(undefined)}
+      />
     );
-
-  if (isLoading || !targetReady) {
+  if (err)
     return (
-      <div className="flex h-screen items-center justify-center bg-gray-50">
-        <div className="flex flex-col items-center gap-4">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-500 border-t-transparent" />
-          <p className="text-gray-600">{text({ zh: '正在加载报表…', en: 'Loading report...' })}</p>
-        </div>
-      </div>
+      <main className={wrap}>
+        <p role="alert">
+          {t('报表不可用，请核对发布状态和权限。', 'Check publication status and access.')}
+        </p>
+        <a href={base}>{t('返回目录', 'Back to library')}</a>
+      </main>
     );
-  }
-
-  if (versioning.viewingVersionPid) {
-    const historical = versioning.viewingSnapshot?.dsl as ReportDsl | undefined;
-    const normalizedHistorical = historical ? ensurePageConfig(historical) : undefined;
+  if (id)
+    return library?.[0] ? (
+      <ReaderView report={library[0]} />
+    ) : (
+      <p role="status">{t('正在打开报表…', 'Opening report…')}</p>
+    );
+  function section(title: string, rows: (Draft | Reader)[]) {
+    const filtered = rows.filter((r) =>
+      r.title?.toLowerCase().includes(query.trim().toLowerCase()),
+    );
     return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-gray-50" data-testid="report-version-preview">
-        <div className="border-b border-amber-200 bg-amber-50 p-4 pr-80">
-          <h2 className="font-semibold">{historical?.title}</h2>
-          <p className="mt-1 text-sm">
-            {text({
-              zh: '历史版本只读预览；数据按当前访问权限重新查询。',
-              en: 'Read-only historical definition; data is queried using current access permissions.',
-            })}
-          </p>
-          <button
-            type="button"
-            onClick={versioning.exitPreview}
-            className="mt-2 text-sm text-blue-700 underline"
+      <section className="rounded-xl border bg-white p-5">
+        <h2 className="mb-3 font-semibold">
+          {title} · {filtered.length}
+        </h2>
+        {filtered.slice(0, limit).map((r) => (
+          <div
+            key={r.pid}
+            className="flex items-center gap-1 border-t"
+            data-testid={'portal-' + r.pid + ('revision' in r ? '' : '-draft')}
           >
-            {text({ zh: '返回当前报表', en: 'Return to current report' })}
+            <a
+              className="flex min-w-0 flex-1 items-center justify-between gap-2 py-3 text-sm hover:text-blue-700"
+              href={
+                ('revision' in r ? '/reports/view/' : base + '/') +
+                r.pid +
+                ('revision' in r && portal.mode === 'tasks' ? '?jobs=1' : '')
+              }
+            >
+              <span className="break-all">
+                {r.title}
+                {'revision' in r && r.place.folder && (
+                  <small className="block text-slate-500">{r.place.folder}</small>
+                )}
+              </span>
+              <span className="text-slate-500">
+                {'revision' in r
+                  ? t('阅读', 'Read') + ' v' + r.revision
+                  : t('编辑', 'Edit') + ' v' + r.version}{' '}
+                →
+              </span>
+            </a>
+            {'revision' in r && portal.actions(r)}
+          </div>
+        ))}
+        {filtered.length > limit && (
+          <button className="mt-3 text-blue-700" onClick={() => more(limit + 30)}>
+            {t('加载更多', 'Load more')}
           </button>
-        </div>
-        <div className="flex-1 overflow-auto pr-80">
-          {historical ? (
-            <PreviewContent
-              key={versioning.viewingVersionPid}
-              report={normalizedHistorical as ReportDsl}
-            />
-          ) : (
-            <p role="alert" className="p-6">
-              {text({
-                zh: '历史版本缺少报表定义，请返回当前报表。',
-                en: 'This version has no report definition. Return to the current report.',
-              })}
-            </p>
-          )}
-        </div>
-        {historyPanel}
-      </div>
+        )}
+        {!filtered.length && (
+          <p className="py-5 text-sm text-slate-500">{t('暂无匹配报表', 'No matching reports')}</p>
+        )}
+      </section>
     );
   }
-
-  // Preview mode: render as runtime
-  if (viewing && report) {
-    return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-gray-50">
-        <ReportToolbar
-          readOnly={!canManage}
-          exportAllowed={canExport}
-          exportReady={previewQuery.canExport}
-          onSave={handleSave}
-          onPreview={handlePreview}
-          onExportPdf={handleExportPdf}
-          onExportExcel={handleExportExcel}
-          onExportJson={handleExportJson}
-          onExportMarkdown={() => handleExportText('markdown')}
-          onExportHtml={() => handleExportText('html')}
-          onToggleVersionHistory={versioning.togglePanel}
-          versionCount={versioning.versions.length}
-        />
-        <div className="flex-1 overflow-auto">
-          <PreviewContent report={report} query={previewQuery} />
-        </div>
-        {historyPanel}
+  return (
+    <main className={wrap}>
+      <div className="mx-auto max-w-5xl space-y-6">
+        <header className="flex flex-wrap items-center gap-4">
+          {manage && (
+            <Link
+              className="rounded-md border bg-white px-3 py-2 text-sm text-blue-800"
+              to="/report-designer?workspace=datasets"
+            >
+              {t('数据集设计器', 'Dataset designer')}
+            </Link>
+          )}
+          <h1 className="mr-auto text-2xl font-semibold">{t('报表目录', 'Report library')}</h1>
+          <input
+            type="search"
+            className={inputClass}
+            aria-label={t('搜索报表', 'Search reports')}
+            placeholder={t('搜索报表', 'Search reports')}
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              more(30);
+            }}
+          />
+          {manage && (
+            <button
+              className="rounded-lg bg-blue-700 px-4 py-2 text-sm text-white"
+              disabled={!library}
+              onClick={() => edit({})}
+            >
+              {t('新建或导入报表模板', 'Create or Import report template')}
+            </button>
+          )}
+        </header>
+        {library && portal.navigation}
+        {library && <TaskCenter initiallyOpen={tasks} />}
+        {manage && library && (
+          <>
+            <PortalAdmin />
+            <ReportApp />
+            <Operations />
+          </>
+        )}
+        {library ? (
+          <div className={manage && portal.mode === 'all' ? 'grid gap-5 lg:grid-cols-2' : ''}>
+            {section(t('已发布', 'Published'), portal.rows)}
+            {manage &&
+              portal.mode === 'all' &&
+              section(t('设计工作区', 'Design workspace'), drafts)}
+          </div>
+        ) : (
+          <p>{t('正在加载目录…', 'Loading library…')}</p>
+        )}
       </div>
-    );
-  }
-
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-gray-50">
-      <ReportToolbar
-        readOnly={!canManage}
-        exportAllowed={canExport}
-        onSave={handleSave}
-        onPreview={handlePreview}
-        onExportPdf={handleExportPdf}
-        onExportExcel={handleExportExcel}
-        onExportJson={handleExportJson}
-        onExportMarkdown={() => handleExportText('markdown')}
-        onExportHtml={() => handleExportText('html')}
-        onToggleVersionHistory={versioning.togglePanel}
-        versionCount={versioning.versions.length}
-      />
-      <ReportTemplateActions disabled={!canManage || isSaving || isLoading} />
-      <DesignerWorkspace
-        compactWidth={900}
-        testIdPrefix="report"
-        palette={<BlockPalette />}
-        canvas={<ReportCanvas />}
-        propertyPanel={<BlockPropertyPanel />}
-        inspectorFocusKey={selectedBlockId}
-        labels={{
-          components: text({ zh: '组件库', en: 'Components' }),
-          properties: text({ zh: '属性', en: 'Properties' }),
-          close: text({ zh: '关闭面板', en: 'Close panel' }),
-        }}
-      />
-
-      {/* Version History Panel */}
-      {historyPanel}
-    </div>
+    </main>
   );
-};
-
-export const ReportDesigner: React.FC<ReportDesignerProps> = (props) => {
-  return (
-    <ReportDocumentProvider>
-      <ReportDesignerInner {...props} />
-    </ReportDocumentProvider>
-  );
-};
-
-/**
- * Preview content fetches data and renders runtime view
- */
-const PreviewContent: React.FC<{ report: ReportDsl; query?: ReportQuery }> = ({
-  report,
-  query: supplied,
-}) => {
-  const text = useSmartText();
-  const internal = useReportQuery(report, !supplied);
-  const query = supplied ?? internal;
-  const { dataSets } = query;
-
-  if (query.failed && !query.hasResult) {
-    return (
-      <div data-testid="report-runtime-paper" className="relative isolate mx-auto my-8 max-w-4xl rounded-lg bg-white p-8 shadow-sm">
-        <ReportQueryControls report={report} query={query} />
-      </div>
-    );
-  }
-
-  return (
-    <div data-testid="report-runtime-paper" className="relative isolate mx-auto my-8 max-w-4xl rounded-lg bg-white p-8 shadow-sm">
-      <ReportQueryControls report={report} query={query} />
-      {Object.values(report.dataSources).some((source) => source.type === 'aggregate') && (
-        <p className="mb-4 text-sm text-gray-500" data-testid="report-aggregate-limit-hint">
-          {text({
-            zh: '聚合数据按查询定义的范围和条数上限计算，预览与导出使用相同查询。',
-            en: 'Aggregate data uses the scope and row limit defined by the query. Preview and export use the same query.',
-          })}
-        </p>
-      )}
-      {Object.values(report.dataSources).some(
-        (source) => source.type === 'model' || source.type === 'namedQuery',
-      ) && (
-        <p className="mb-4 text-sm text-gray-500">
-          {text({
-            zh: '模型和命名查询预览最多 500 行，同步导出最多 1000 行；超过时请缩小筛选范围。',
-            en: 'Model and named-query sources preview up to 500 rows and export up to 1000 rows. Narrow filters for larger results.',
-          })}
-        </p>
-      )}
-      {report.header && (
-        <>
-          <ReportBandBlock band={report.header} mode="runtime" position="header" />
-          <hr className="mb-4" />
-        </>
-      )}
-
-      {report.body.map((block) => (
-        <div key={block.id} className="mb-6">
-          {block.blockType === 'table' && (
-            <ReportTableBlock
-              block={block}
-              mode="runtime"
-              data={dataSets[block.dataSource] || []}
-            />
-          )}
-          {block.blockType === 'grouped-table' && (
-            <ReportGroupedTableBlock
-              block={block}
-              mode="runtime"
-              data={dataSets[block.dataSource] || []}
-            />
-          )}
-          {block.blockType === 'stat-card' && (
-            <ReportStatCardBlock
-              block={block}
-              mode="runtime"
-              data={dataSets[block.dataSource] || []}
-            />
-          )}
-          {block.blockType === 'rich-text' && <ReportRichTextBlock block={block} mode="runtime" />}
-          {block.blockType === 'cross-tab' && (
-            <ReportCrossTabBlock
-              block={block}
-              mode="runtime"
-              data={dataSets[block.dataSource] || []}
-            />
-          )}
-          {block.blockType === 'chart' && (
-            <ReportChartBlock
-              block={block}
-              mode="runtime"
-              data={dataSets[block.dataSource] || []}
-            />
-          )}
-          {block.blockType === 'barcode' && (
-            <ReportBarcodeBlock
-              block={block}
-              mode="runtime"
-              data={block.dataSource ? dataSets[block.dataSource] || [] : []}
-            />
-          )}
-          {block.blockType === 'watermark' && <ReportWatermarkBlock block={block} mode="runtime" />}
-        </div>
-      ))}
-
-      {report.footer && (
-        <>
-          <hr className="mt-4 mb-4" />
-          <ReportBandBlock band={report.footer} mode="runtime" position="footer" />
-        </>
-      )}
-    </div>
-  );
-};
-
-export default ReportDesigner;
+}

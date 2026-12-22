@@ -939,7 +939,7 @@ public class HandlerPhase implements CommandPhase {
                                         if(documentArtifacts==null)throw new AccessDeniedException("Document source projection is unavailable");
                                         return documentArtifacts.prepare(pipelineContext);
                                     },
-                                    () -> inventoryReceiptProvenance == null ? selectedHandler.execute(pluginContext)
+                                    () -> inventoryReceiptProvenance == null ? ReleaseHandlerFrame.invoke(commandCode, selectedHandler, pluginContext)
                                             : inventoryReceiptProvenance.route(selectedHandler, pluginContext));
                             if(businessScope!=null)result=businessScope.projectResult(result);
                             if (result instanceof Map) {
@@ -965,7 +965,7 @@ public class HandlerPhase implements CommandPhase {
                         }
                         log.info("Executing chained secondary handler {} for command {}",
                                 secondary.getClass().getName(), handlerCode);
-                        Object secResult = inventoryReceiptProvenance == null ? secondary.execute(pluginContext)
+                        Object secResult = inventoryReceiptProvenance == null ? ReleaseHandlerFrame.invoke(commandCode, secondary, pluginContext)
                                 : inventoryReceiptProvenance.route(secondary, pluginContext);
                         if (secResult instanceof Map) {
                             @SuppressWarnings("unchecked")
@@ -1021,11 +1021,22 @@ public class HandlerPhase implements CommandPhase {
                 // Meta services can wrap mapper failures. Inspect typed causes rather
                 // than diagnostic text, preserving rollback/conflict transport semantics.
                 java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+                org.springframework.dao.DataAccessException persistenceFailure = null;
                 for (Throwable cause = e; cause != null && seen.add(cause); cause = cause.getCause()) {
-                    if (cause instanceof org.springframework.dao.DataAccessException persistenceFailure) {
-                        throw persistenceFailure;
+                    if (cause instanceof org.springframework.dao.CannotSerializeTransactionException conflict) {
+                        throw conflict;
+                    }
+                    // A subsequent JDBC operation can report 25P02 while the original
+                    // serialization failure is deeper in the PostgreSQL cause chain.
+                    if (cause instanceof java.sql.SQLException sql && "40001".equals(sql.getSQLState())) {
+                        throw new org.springframework.dao.CannotSerializeTransactionException(
+                                "Command transaction conflicted", e);
+                    }
+                    if (persistenceFailure == null && cause instanceof org.springframework.dao.DataAccessException failure) {
+                        persistenceFailure = failure;
                     }
                 }
+                if (persistenceFailure != null) throw persistenceFailure;
                 if (e instanceof com.auraboot.framework.plugin.extension.DocumentCurrencyAccessor.Unavailable unavailable) {
                     throw new BusinessException(ResponseCode.BadParam,
                             "$i18n:currency.error.document_snapshot_unavailable", unavailable);

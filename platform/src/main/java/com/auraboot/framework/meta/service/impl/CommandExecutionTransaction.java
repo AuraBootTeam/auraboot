@@ -3,12 +3,15 @@ package com.auraboot.framework.meta.service.impl;
 import com.auraboot.framework.plugin.extension.BusinessResourceAuthorization;
 import com.auraboot.framework.plugin.pf4j.ExtensionRegistry;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.CannotSerializeTransactionException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.SQLException;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -116,7 +119,7 @@ public class CommandExecutionTransaction {
                 // Consume the restart signal at its own invocation. A nested command must
                 // not cause an already-started outer handler to be replayed, even at the
                 // same command code. Preserve the ordinary serialization-conflict outcome.
-                throw new org.springframework.dao.CannotSerializeTransactionException(
+                throw new CannotSerializeTransactionException(
                         "Current-state target lock conflicted inside the caller transaction", conflict);
             }
             if (dryRun) throw conflict;
@@ -228,6 +231,12 @@ public class CommandExecutionTransaction {
                 // Handler-local projection caches must start after those boundaries, not around them.
                 return operation.get();
             });
+        } catch (CannotAcquireLockException failure) {
+            // Spring JDBC can classify SQLSTATE 40001 from Connection.commit as lock acquisition.
+            if (failure.getRootCause() instanceof SQLException sql && "40001".equals(sql.getSQLState())) {
+                throw new CannotSerializeTransactionException("Command transaction conflicted", failure);
+            }
+            throw failure;
         } finally {
             IN_COMMAND_TRANSACTION.remove();
             TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(previousIsolation);

@@ -144,6 +144,28 @@ describe('FormDialog choice fields', () => {
     expect(onSubmit).toHaveBeenCalledWith({ tpm_pj_next_action: '林晓于11月8日前完成范围确认。' });
   });
 
+  it('renders and submits a single choice from a paged command field', async () => {
+    const onSubmit = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      code: '0',
+      data: {
+        phaseReached: 'completed',
+        data: { records: [{ value: 'incoming-id', label: 'Incoming supervisor' }], total: 1011, pageNum: 1, pageSize: 25 },
+      },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    renderDialog({
+      title: 'Handover',
+      fields: [{
+        field: 'incoming', label: 'Incoming', type: 'select', required: true,
+        dataSource: { type: 'command', pagination: true, endpoint: '/api/meta/commands/execute/roster%3Achoices' },
+      }],
+      onSubmit,
+    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Incoming supervisor' }));
+    fireEvent.click(screen.getByTestId('form-dialog-submit'));
+    expect(onSubmit).toHaveBeenCalledWith({ incoming: 'incoming-id' });
+  });
+
   it('renders a MemberPicker command input and submits the selected user pid', async () => {
     const onSubmit = vi.fn();
     const member = {

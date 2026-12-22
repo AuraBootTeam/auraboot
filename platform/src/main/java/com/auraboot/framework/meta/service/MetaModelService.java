@@ -473,7 +473,7 @@ public interface MetaModelService {
     MetaModelDTO publish(String pid, String versionNote, Boolean impactAcknowledged, String acknowledgementNote);
 
     /**
-     * Unpublish a model: mark as DEPRECATED without dropping the table
+     * Unpublish a model: mark as ARCHIVED without dropping the table
      * @param pid Model PID
      * @return Updated model DTO
      */

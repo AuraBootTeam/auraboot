@@ -1,10 +1,31 @@
 ---
 type: product-doc
 status: active
-updated: 2026-10-04
+updated: 2026-12-20
 ---
 
 # AuraBoot — Deployment Guide
+
+## RC1 project demo from Guangzhou TCR
+
+The [English](https://auraboot.com/docs/getting-started/installation) and [Chinese](https://auraboot.com/docs/zh-CN/getting-started/installation) guides provide the 32 KB setup archive with scripts and sample data. The installer pulls three images by digest from the public Guangzhou TCR registry. Use a fresh Linux AMD64 host with local Docker Engine, Compose v2 supporting `--wait`, Bash, Python 3.8+, curl, tar, flock and GNU coreutils. Reserve port 3000 and free address space in `10.254.0.0/16`. No registry account, source build or model key is required.
+
+Run this in a new directory with access to auraboot.com and TCR. Stop if verification fails.
+
+```bash
+file=auraboot-rc1-linux-amd64-setup.tar.gz
+curl -qfsS --max-filesize 32361 "https://auraboot.com/downloads/rc1/$file" -o "$file" &&
+echo "587cf47ad8fce834fca6444b7787334c53f99a469a7d658f9df07d9896ba7b52  $file" | sha256sum -c - &&
+  mkdir -m 700 auraboot-demo &&
+  tar -xzf "$file" -C auraboot-demo &&
+  cd auraboot-demo/kit &&
+  bash install.sh install 3000 &&
+  bash install.sh verify
+```
+
+Open http://127.0.0.1:3000 on the host. Find the generated admin email and password in the private `settings.env` file. Expect eight projects, 24 tasks and 32 milestones. Keep this directory private. Run `bash install.sh stop` and `bash install.sh start` here to resume without reinitializing. This is a local evaluation. Downloads require network access and the shared registry may throttle transfers.
+
+The archive does not include Docker, image layers or a configured agent. The three images come from `ccr.ccs.tencentyun.com/aurabootteam`. If setup stops after creating `settings.env`, keep that file and review the failure before retrying. Never reuse a partially seeded database as a fresh trial.
 
 ## Quick Start (Docker)
 
@@ -52,7 +73,7 @@ open http://localhost:3000
 **`scripts/quickstart.sh` is not optional.** `docker compose up` starts the services and
 nothing else: it creates no admin user and imports no plugins. Without this step the login
 above fails with *"Invalid username or password"*, and even past it the platform has zero
-models and zero menus. The script is idempotent — run it again any time. (On Windows, run
+models and zero menus. Run setup once on an empty instance. Restart existing services without reimporting plugins. (On Windows, run
 it from WSL or Git Bash — see [Windows](#windows) below.)
 
 ### Windows
@@ -75,33 +96,45 @@ reset/init/build tooling is bash-only and the repo ships no `gradlew.bat`. Use D
 (above) or WSL for anything beyond running the compose stack.
 
 ## Pull-only deployment (no source checkout, no build)
-
-If you just want to **run** AuraBoot — not build it from source — pull the prebuilt
-images instead. This skips the 5–10 min Java + Node build entirely. Everything a first
-boot needs is baked into the images (postgres schema, backend plugins), so you need
-**no `git clone`** — just two files:
+For a new Linux AMD64 evaluation, use the three GHCR images and the matching
+setup files from RC1. Use Bash, Python 3, curl and Docker Compose v2 with
+`--wait` support. Start in an empty directory on a host without an existing
+AuraBoot stack. Keep ports 3000 and 15432 free or select unused local ports.
+Keep the same environment file for restarts.
 
 ```bash
-# Grab the compose file and the bootstrap script (no repo clone needed)
-curl -O https://raw.githubusercontent.com/AuraBootTeam/auraboot/main/docker-compose.pull.yml
-curl -O https://raw.githubusercontent.com/AuraBootTeam/auraboot/main/scripts/quickstart.sh
-
-# On first installation, create a persistent protocol signing key.
-# Keep .env across restarts; this preserves existing signing material.
+set -eu
+umask 077
+base=https://raw.githubusercontent.com/AuraBootTeam/auraboot/8fea2fdf57757db9a6abaa49292fe64adcb9b9ab
+mkdir -p scripts/application
+for f in docker-compose.pull.yml scripts/quickstart.sh scripts/prepare-quickstart-env.py scripts/application/core-admin-session.py; do
+  curl -qfsSL "$base/$f" -o "$f"
+done
+python3 - <<'PYTHON'
+import secrets
+with open('.env', 'x') as f:
+    print('TAG=v1.1.0-rc.1', 'POSTGRES_PORT=15432', 'AURABOOT_PORT=3000', sep='\n', file=f)
+    for name in ('JWT_SECRET', 'SESSION_SECRET', 'POSTGRES_PASSWORD', 'ADMIN_PASSWORD'):
+        print(name, secrets.token_hex(32), sep='=', file=f)
+PYTHON
 python3 scripts/prepare-quickstart-env.py --file .env
-
-# Pull + start (backend + frontend + postgres, all prebuilt)
-docker compose -f docker-compose.pull.yml up -d
-
-# Bootstrap (NOT optional — creates the admin, imports the plugins)
-bash quickstart.sh
-
-# Open http://localhost:3000  (admin@auraboot.com / Test2026x — change on first login)
+# For the Guangzhou RC1 mirror, uncomment this line before running the block.
+# echo 'REGISTRY=ccr.ccs.tencentyun.com/aurabootteam' >> .env
+docker compose -f docker-compose.pull.yml pull
+docker compose -f docker-compose.pull.yml up -d --wait
 ```
 
-The configuration references these images in GHCR by default. Select a published
-release tag with verified images for your architecture; the default `latest` tag
-is not evidence that the current candidate has been published:
+After startup, run the following once in the same directory. It imports the
+project plugin and its dependencies. For the eight sample projects follow
+the [project delivery guide](README.md#quick-start) instead on a fresh instance.
+
+```bash
+source .env
+BACKEND_URL="http://localhost:$AURABOOT_PORT" ADMIN_PASSWORD="$ADMIN_PASSWORD" bash scripts/quickstart.sh --project-delivery
+```
+
+Sign in at the selected local port as `admin@auraboot.com` using the generated
+`ADMIN_PASSWORD` in your private `.env` file. Do not share that file.
 
 | Image | What it is |
 |-------|-----------|
@@ -109,12 +142,35 @@ is not evidence that the current candidate has been published:
 | `ghcr.io/aurabootteam/auraboot-frontend` | Frontend (BFF + SSR) |
 | `ghcr.io/aurabootteam/auraboot-postgres` | PostgreSQL 16 (pgvector) + schema seeded on first boot |
 
-**Mainland China:** Gitee and Tencent TCR mirrors are deferred. There is no verified
-mainland registry endpoint to substitute here. This configuration defaults to GHCR;
-check access and the availability of all three images for your chosen release tag
-before starting. Registry status (2026-11-14): the three images above are published
-on GHCR and `latest` manifests resolve anonymously; treat `latest` as a convenience
-pointer only — pin a release tag and verify its digest for anything beyond a trial.
+**Mainland China:** Before the first Compose pull, select the public Guangzhou
+TCR mirror by adding this line to the new `.env` generated above.
+
+```dotenv
+REGISTRY=ccr.ccs.tencentyun.com/aurabootteam
+```
+
+Keep `TAG=v1.1.0-rc.1`. Both this tag and `1.1.0-rc.1` match the GHCR
+Linux AMD64 manifests for all three images. No registry login is required.
+There is no TCR `latest` tag or ARM64 build for this batch. The shared
+registry may throttle transfers. The curl loop above uses GitHub. For the
+same four files from [Gitee](https://gitee.com/auraboot/auraboot), replace
+the download loop with this block in a new directory. Continue with the
+Python environment setup above. Keep the Gitee checkout separate from the
+Compose working directory.
+
+```bash
+set -eu
+umask 077
+git clone --depth 1 --branch v1.1.0-rc.1 https://gitee.com/auraboot/auraboot.git rc1-source
+test "$(git -C rc1-source rev-parse HEAD)" = "8fea2fdf57757db9a6abaa49292fe64adcb9b9ab"
+mkdir -p scripts/application
+for f in docker-compose.pull.yml scripts/quickstart.sh scripts/prepare-quickstart-env.py scripts/application/core-admin-session.py; do
+  cp "rc1-source/$f" "$f"
+done
+```
+
+This clones the RC1 source tree without compiling it. The mirror covers Git
+refs. Use GitHub for release assets or the website for the demo archive.
 
 Redis / MinIO / monitoring are advanced add-ons — for those, use the source
 `docker-compose.yml` profiles (`--profile cache` / `storage` / `monitoring`). Redis is
@@ -224,6 +280,29 @@ Generate a strong JWT secret:
 ```bash
 openssl rand -hex 32
 ```
+
+## Optional HTML report export
+
+The default backend can export Markdown without a browser. If HTML export
+returns HTTP 409 with `REPORT_RENDERER_NOT_CONFIGURED`, enable the renderer
+on the backend host or in the backend image. A browser on the operator's
+laptop does not enable server-side rendering.
+
+1. From the matching checkout with workspace dependencies installed, run
+   `cd web-admin && pnpm run build:report-renderer`. Copy the resulting
+   `build/report-renderer` directory to `/opt/report` in the backend runtime.
+2. In that directory, install the locked Node dependencies with
+   `npm ci --ignore-scripts`. Provide Chromium and the required fonts.
+   On a supported Linux host, run `npx playwright install chromium` as the
+   service user with browser system libraries installed. Verify that user
+   can execute `/opt/report/render-report` and launch the browser.
+3. Set `AURABOOT_REPORT_EXPORT_RENDERER_ENABLED=true` and
+   `AURABOOT_REPORT_EXPORT_RENDERER_COMMAND_0=/opt/report/render-report`
+   for the backend. Restart that backend and export a saved report with
+   real rows. Check HTML, PDF and Markdown against the preview.
+
+HTTP 502 indicates a failed render. Check backend logs and the service
+user's executable and browser access before retrying.
 
 ## Health Check URLs
 

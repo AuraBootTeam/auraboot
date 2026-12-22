@@ -1,5 +1,7 @@
 package com.auraboot.framework.automation.executor.impl;
 
+import com.auraboot.framework.automation.EmployeeAuditScope;
+
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.automation.entity.AutomationAction;
 import com.auraboot.framework.automation.executor.ActionExecutor;
@@ -42,6 +44,18 @@ public class WriteAuditActionExecutor implements ActionExecutor {
             payload.putIfAbsent("recordPid", context.get("recordPid"));
         }
         payload.putIfAbsent("automationPid", automationRef);
+        // Only the verified replay scope may attach recovery provenance.
+        payload.remove("_handoffRecovery");
+        var employee = EmployeeAuditScope.current();
+        if (employee != null) {
+            payload.put("recordPid", context.get("recordPid"));
+            payload.put("automationPid", automationRef);
+            payload.put("actorPid", employee.userPid());
+            payload.put("employeePid", employee.employeePid());
+            payload.put("agentCode", employee.agentCode());
+            var recovery = EmployeeAuditScope.recovery();
+            if (recovery != null) payload.put("_handoffRecovery", recovery);
+        }
 
         DrtActionAuditEntity row = new DrtActionAuditEntity();
         row.setPid(UniqueIdGenerator.generate());
@@ -58,6 +72,11 @@ public class WriteAuditActionExecutor implements ActionExecutor {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("success", true);
         result.put("auditPid", row.getPid());
+        if (employee != null) {
+            result.put("employeePid", employee.employeePid());
+            result.put("agentCode", employee.agentCode());
+            result.put("actorPid", employee.userPid());
+        }
         result.put("tenantId", tenantId);
         result.put("ruleCode", automationRef);
         result.put("actionType", action.getType());

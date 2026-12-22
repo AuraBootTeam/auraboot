@@ -298,6 +298,8 @@ export default defineConfig({
       'zustand',
       'zustand/middleware',
       'zustand/middleware/immer',
+      'immer',
+      'decimal.js',
       '@dnd-kit/core',
       '@dnd-kit/sortable',
       '@dnd-kit/utilities',

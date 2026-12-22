@@ -280,7 +280,7 @@ class DashboardServiceImplTest {
     @Test
     @DisplayName("update throws when missing")
     void updateMissing() {
-        when(dashboardMapper.findByPid("none")).thenReturn(null);
+        when(dashboardMapper.lockForUpdate("none")).thenReturn(null);
         assertThrows(ValidationException.class, () -> service.update("none", new DashboardUpdateRequest()));
     }
 
@@ -288,7 +288,7 @@ class DashboardServiceImplTest {
     @DisplayName("update applies non-null fields and records version")
     void updateHappy() {
         Dashboard d = fixture("p1", "personal", "u-1");
-        when(dashboardMapper.findByPid("p1")).thenReturn(d);
+        when(dashboardMapper.lockForUpdate("p1")).thenReturn(d);
 
         DashboardUpdateRequest req = new DashboardUpdateRequest();
         req.setTitle("New Title");
@@ -307,7 +307,7 @@ class DashboardServiceImplTest {
     @DisplayName("update blocks non-owner of personal dashboard")
     void updatePersonalForbidden() {
         Dashboard d = fixture("p1", "personal", "u-other");
-        when(dashboardMapper.findByPid("p1")).thenReturn(d);
+        when(dashboardMapper.lockForUpdate("p1")).thenReturn(d);
         assertThrows(ValidationException.class, () -> service.update("p1", new DashboardUpdateRequest()));
     }
 
@@ -316,7 +316,7 @@ class DashboardServiceImplTest {
     void updateGlobalForbidden() {
         Dashboard d = fixture("g1", "global", null);
         d.setCreatedBy("u-other");
-        when(dashboardMapper.findByPid("g1")).thenReturn(d);
+        when(dashboardMapper.lockForUpdate("g1")).thenReturn(d);
         when(userPermissionService.hasPermission(eq(1L), any(String.class))).thenReturn(false);
         assertThrows(ValidationException.class, () -> service.update("g1", new DashboardUpdateRequest()));
     }
@@ -326,7 +326,7 @@ class DashboardServiceImplTest {
     void updateGlobalAllowedWithPermission() {
         Dashboard d = fixture("g1", "global", null);
         d.setCreatedBy("u-other");
-        when(dashboardMapper.findByPid("g1")).thenReturn(d);
+        when(dashboardMapper.lockForUpdate("g1")).thenReturn(d);
         when(userPermissionService.hasPermission(eq(1L), any(String.class))).thenReturn(true);
         DashboardDTO out = service.update("g1", new DashboardUpdateRequest());
         assertNotNull(out);

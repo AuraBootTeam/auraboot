@@ -74,6 +74,36 @@ class OrganizationServiceImplTest {
     }
 
     @Test
+    void treeJoinsAcrossPagesAndCountsDistinctEmployeesBeyondFiveHundred() {
+        List<Map<String, Object>> departments = new ArrayList<>();
+        List<Map<String, Object>> employees = new ArrayList<>();
+        for (int i = 0; i < 500; i++) {
+            departments.add(dept("d" + i, "Child " + i, "root", null));
+            employees.add(emp("e" + i, "d0", null));
+        }
+        when(dynamicDataService.list(eq("org_department"), any(DynamicQueryRequest.class)))
+            .thenAnswer(invocation -> {
+                DynamicQueryRequest query = invocation.getArgument(1);
+                assertEquals(500, query.getPageSize());
+                return switch (query.getPageNum()) {
+                    case 1 -> PaginationResult.of(departments, 503L, 1, 500);
+                    case 2 -> PaginationResult.of(List.of(departments.get(499),
+                        dept("root", "Root", null, null), dept("hidden", "Orphan", "absent", null)),
+                        503L, 2, 500);
+                    default -> throw new AssertionError();
+                };
+            });
+        when(dynamicDataService.list(eq("org_employee"), any(DynamicQueryRequest.class)))
+            .thenReturn(PaginationResult.of(employees, 502L, 1, 500))
+            .thenReturn(PaginationResult.of(List.of(employees.get(499), emp("extra", "d0", null)),
+                502L, 2, 500));
+        var roots = service.getDepartmentTree(null);
+        assertEquals(1, roots.size());
+        assertEquals(500, roots.get(0).children().size());
+        assertEquals(501, roots.get(0).children().get(0).employeeCount());
+    }
+
+    @Test
     @DisplayName("getDepartmentTree returns empty when no records")
     void getDepartmentTreeEmpty() {
         when(dynamicDataService.list(eq("org_department"), any(DynamicQueryRequest.class)))

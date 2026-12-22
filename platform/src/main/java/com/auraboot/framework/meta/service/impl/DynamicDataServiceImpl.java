@@ -224,6 +224,12 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
         try (DynamicDataQueryScope __readScope = DynamicDataQueryScope.open()) {
             requireDomainAction(modelCode, "read");
             BusinessResourceDataScope.query(modelCode, request);
+            if (request.getPhysicalWindow() != null) {
+                var hidden = fieldPermissionService.getFieldPermissions(
+                        currentMemberIdForFieldPermissions(), modelCode).hiddenFields();
+                if (!Collections.disjoint(hidden, request.getPhysicalWindow().fields()))
+                    throw new org.springframework.security.access.AccessDeniedException("Field unavailable");
+            }
             return dynamicDataListingSupport().list(modelCode,request);
         }
     }
@@ -1102,6 +1108,9 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
                     .changes(changes)
                     .snapshotAfter(createdRecord)
                     .build());
+        } catch (org.springframework.dao.CannotSerializeTransactionException conflict) {
+            // PostgreSQL has aborted the enclosing transaction. Propagate the original conflict.
+            throw conflict;
         } catch (Exception e) {
             log.error("Failed to record change log for create: model={}, id={}: {}",
                     logSafe(modelCode), logSafe(recordIdValue), logSafe(e.getMessage()), e);

@@ -58,8 +58,25 @@ export type ChartSpecType =
   | 'table';
 
 export const CHART_SPEC_TYPES: readonly ChartSpecType[] = [
-  'bar', 'line', 'area', 'pie', 'scatter', 'radar', 'funnel', 'gauge', 'heatmap',
-  'treemap', 'map', 'spc', 'pareto', 'gantt', 'waterfall', 'combo', 'nps', 'wordcloud', 'table',
+  'bar',
+  'line',
+  'area',
+  'pie',
+  'scatter',
+  'radar',
+  'funnel',
+  'gauge',
+  'heatmap',
+  'treemap',
+  'map',
+  'spc',
+  'pareto',
+  'gantt',
+  'waterfall',
+  'combo',
+  'nps',
+  'wordcloud',
+  'table',
 ];
 
 export function isChartSpecType(t: string): t is ChartSpecType {
@@ -118,6 +135,7 @@ export interface ChartVisualOptions {
    * echarts adapter maps it to a per-series `areaStyle`, the SVG adapter to a filled
    * polygon. SmartLineChart's `areaStyle` prop maps here.
    */
+  donut?: boolean;
   areaFill?: boolean;
   /**
    * Base opacity of the area fill (line/area family). Renderer-neutral intent for the
@@ -265,8 +283,21 @@ export const CAPABILITY_MATRIX: Record<ChartRenderTargetId, ChartRenderTarget> =
     interactive: false,
     // wordcloud/map/gantt need a print fallback (table/image snapshot) for now.
     supportedTypes: [
-      'bar', 'line', 'area', 'pie', 'scatter', 'radar', 'funnel', 'gauge',
-      'heatmap', 'treemap', 'spc', 'pareto', 'combo', 'nps', 'table',
+      'bar',
+      'line',
+      'area',
+      'pie',
+      'scatter',
+      'radar',
+      'funnel',
+      'gauge',
+      'heatmap',
+      'treemap',
+      'spc',
+      'pareto',
+      'combo',
+      'nps',
+      'table',
     ],
     capabilities: {
       tooltip: 'unsupported', // no hover on paper

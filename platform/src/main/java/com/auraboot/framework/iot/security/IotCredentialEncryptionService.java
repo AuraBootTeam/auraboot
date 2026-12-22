@@ -1,5 +1,6 @@
 package com.auraboot.framework.iot.security;
 
+import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.crypto.FieldEncryptionService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -56,6 +57,11 @@ public class IotCredentialEncryptionService {
         }
         if (encrypted == null || encrypted.isBlank()) {
             return encrypted;
+        }
+        // A request must not attribute a decrypt to a different tenant. Background
+        // jobs without an identity supply the tenant of their scoped storage read.
+        if (MetaContext.exists() && !Long.valueOf(tenantId).equals(MetaContext.getCurrentTenantId())) {
+            throw new IllegalArgumentException("Device credential tenant does not match the active tenant");
         }
         String plain = delegate.decrypt(encrypted);
         // Audit-grade log: NEVER include the plaintext or cipher tail.

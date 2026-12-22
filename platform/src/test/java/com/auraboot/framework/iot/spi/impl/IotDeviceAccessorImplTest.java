@@ -63,6 +63,8 @@ class IotDeviceAccessorImplTest {
         when(dds.list(eq("iot_device"), any(DynamicQueryRequest.class)))
                 .thenAnswer(inv -> {
                     assertThat(MetaContext.getCurrentTenantId()).isEqualTo(42L);
+                    assertThat(MetaContext.getCommandPermitScopeFor("iot_device")).isEqualTo("ALL");
+                    assertThat(MetaContext.getCommandPermitScopeFor("other")).isNull();
                     return page(deviceRow(42L, "dev-1", "iot-ULID-1"));
                 });
 
@@ -78,6 +80,29 @@ class IotDeviceAccessorImplTest {
         assertThat(v.tags()).containsEntry("zone", "A1").containsEntry("model", "x86");
         assertThat(v.lastSeenAt()).isEqualTo(Instant.parse("2026-05-28T09:00:00Z"));
         assertThat(MetaContext.exists()).isFalse();
+    }
+
+    @Test
+    void backgroundReadRestoresCallerEvenWhenLookupFails() {
+        MetaContext.setContext(99L, 5L, "actor", "caller");
+        MetaContext.setMemberId(7L);
+        MetaContext.setEnvironmentId(8L);
+        when(dds.list(eq("iot_device"), any(DynamicQueryRequest.class))).thenAnswer(inv -> {
+            assertThat(MetaContext.getCurrentMemberId()).isNull();
+            assertThat(MetaContext.getCurrentEnvironmentId()).isEqualTo(8L);
+            assertThat(MetaContext.getCommandPermitScopeFor("iot_device"))
+                    .isEqualTo(MetaContext.getCurrentTenantId() == 42L ? "ALL" : null);
+            throw new IllegalStateException("unavailable");
+        });
+        MetaContext.runWithCommandPermitScope("SELF", () -> {
+            assertThat(accessor.lookupByCode(42L, "dev-1")).isEmpty();
+            assertThat(accessor.lookupByIotId("iot-1")).isEmpty();
+            assertThat(MetaContext.getCurrentTenantId()).isEqualTo(99L);
+            assertThat(MetaContext.getCurrentUserId()).isEqualTo(5L);
+            assertThat(MetaContext.getCurrentMemberId()).isEqualTo(7L);
+            assertThat(MetaContext.getCurrentEnvironmentId()).isEqualTo(8L);
+            assertThat(MetaContext.getCommandPermitScopeFor("iot_device")).isEqualTo("SELF");
+        });
     }
 
     @Test

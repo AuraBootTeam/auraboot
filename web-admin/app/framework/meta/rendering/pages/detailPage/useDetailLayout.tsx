@@ -30,6 +30,21 @@ type UseDetailLayoutArgs = Pick<
   > &
   Pick<ReturnType<typeof useDetailMetadata>, 'getDictItems' | 'enrichField'>;
 
+const DETAIL_SPECIALIZED_BLOCK_TYPES = new Set<string>([
+  'toolbar',
+  'tabs',
+  'form-section',
+  'detail-section',
+  'sub-table',
+  'embedded-list',
+  'monthly-grid',
+  'report-embed',
+  'activity-timeline',
+  'record-comments',
+  'field-history',
+  'workflow-panel',
+]);
+
 export function useDetailLayout({
   schema,
   hasPermission,
@@ -98,19 +113,7 @@ export function useDetailLayout({
   // delegate to BlockRenderer (unified block dispatcher). This lets chart,
   // description, rich-text, divider, stat-card etc. render on detail pages
   // without every detail page having to opt in explicitly.
-  const DETAIL_SPECIALIZED_BLOCK_TYPES = new Set<string>([
-    'toolbar',
-    'tabs',
-    'form-section',
-    'detail-section',
-    'sub-table',
-    'embedded-list',
-    'monthly-grid',
-    'activity-timeline',
-    'record-comments',
-    'field-history',
-    'workflow-panel',
-  ]);
+
   const directMiscBlocks = useMemo(
     () =>
       allBlocks.filter(

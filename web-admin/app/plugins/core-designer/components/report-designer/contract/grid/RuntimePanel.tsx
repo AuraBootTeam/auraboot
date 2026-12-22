@@ -1,0 +1,718 @@
+import type { Plan } from './PaperPanel';
+import { ResultLineage } from '../ResultLineage';
+import { RunExplorers } from '../SemanticExplorer';
+import { Operations } from '../Operations';
+import { ChartArea } from '../charts/Board';
+import { useBus } from '../panel/Panel';
+import { LiveAnalysis, type Inspect } from './AnalysisPanel';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Archive, Inbox, RefreshCw } from 'lucide-react';
+import { usePermission } from '~/contexts/AuthContext';
+import { request } from '../../services/reportDesignerService';
+import { buttonClass, inputClass, useLabel } from './GridSetup';
+
+type Attempt = { number: number; startedAt: string; endedAt?: string; outcome?: string };
+type Task = {
+  runId: string;
+  jobId: string;
+  revision: number;
+  state: string;
+  stage: string;
+  format: string;
+  attempts: number;
+  createdAt: string;
+  expiresAt: string;
+  sealedAt?: string;
+  digest?: string;
+  pages?: number;
+  bytes?: number;
+  revoked: boolean;
+  subscriptionId?: string;
+  deliveredAt?: string;
+  error?: string;
+};
+type Delivery = {
+  available: boolean;
+  departments: string[];
+  entries: { channel: string; job_id: string; state: string; attempts: number }[];
+};
+type Schedule = {
+  channel: string;
+  department?: string;
+  weekdaysOnly: boolean;
+  holidays: string[];
+  upstreams: string[];
+  catchUp: boolean;
+  waiting: boolean;
+  id: string;
+  format: string;
+  zone: string;
+  nextAt?: string;
+  paused: boolean;
+  cron?: string;
+};
+const api = '/api/report-runs',
+  schedules = '/api/report-schedules/runtime';
+const post = <T,>(url: string, body?: unknown) =>
+  request<T>(url, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(body),
+  });
+const pending = (j: Task) => ['RUNNING', 'QUEUED', 'WAIT_RETRY'].includes(j.state);
+const available = (j: Task) => !j.revoked && Date.parse(j.expiresAt) > Date.now();
+const stamp = (v: string) => new Date(v).toLocaleString();
+
+export function RuntimePanel({
+  input,
+  permissions,
+  jobs: openJobs,
+  render,
+}: {
+  permissions?: { export: boolean; schedule: boolean; print: boolean };
+  jobs?: boolean;
+  input: {
+    publication?: number;
+    pid: string;
+    revision: number;
+    parameters: unknown;
+    options: unknown;
+  };
+  render: (plan: Plan, inspect?: Inspect[]) => ReactNode;
+}) {
+  const t = useLabel();
+  const fileAccess = usePermission('report.export.execute');
+  const exportable = fileAccess && permissions?.export !== false;
+  const subscribe =
+    usePermission('report.schedule.manage') && exportable && permissions?.schedule !== false;
+  const rotation = useState({ index: 0, paused: false });
+  const [delivery, details] = useState<Delivery>(),
+    [channel, sendVia] = useState('INBOX'),
+    [department, assign] = useState('');
+  const [open, toggle] = useState(!!openJobs);
+  const [audit, inspect] = useState<{ id: string; list: Attempt[] }>();
+  const [jobs, setJobs] = useState<Task[]>([]);
+  const [plans, setPlans] = useState<Schedule[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setError] = useState('');
+  const [shown, show] = useState<{ job: Task; page: number; plan: Plan }>();
+  const [format, setFormat] = useState('pdf');
+  const [time, setTime] = useState('08:00');
+  const [zone, setZone] = useState(
+    Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai',
+  );
+  const [workdays, weekdays] = useState(false),
+    [dates, exclude] = useState(''),
+    [upstreams, depend] = useState<string[]>([]),
+    [backlog, catchUp] = useState(false);
+  const holidays = dates.split(/[,，\s]+/).filter(Boolean);
+  const [once, setOnce] = useState(false);
+  const serial = useRef(0);
+  const suffix = '?pid=' + encodeURIComponent(input.pid);
+  const labels: Record<string, string> = {
+    QUEUED: t('排队中', 'Queued'),
+    RUNNING: t('执行中', 'Running'),
+    SUCCEEDED: t('已完成', 'Ready'),
+    WAIT_RETRY: t('等待重试', 'Retry pending'),
+    FAILED: t('失败', 'Failed'),
+    CANCELLED: t('已取消', 'Cancelled'),
+  };
+  const unavailable = t(
+    '结果不可用，请检查报表版本、权限与有效期后重新运行。',
+    'Check revision, access and expiry before running again.',
+  );
+  const refresh = useCallback(async () => {
+    const n = ++serial.current;
+    const [list, saved, notices] = await Promise.all([
+      request<Task[]>(api + suffix),
+      subscribe ? request<Schedule[]>(schedules + suffix) : Promise.resolve([]),
+      subscribe && input.publication
+        ? request<Delivery>(schedules + '/delivery' + suffix).catch(() => undefined)
+        : Promise.resolve(undefined),
+    ]);
+    if (n !== serial.current) return;
+    setJobs(list);
+    setPlans(saved);
+    depend((old) => old.filter((id) => saved.some((s) => s.id === id && s.nextAt)));
+    details(notices);
+    show((old) =>
+      old && list.some((j) => j.jobId === old.job.jobId && available(j)) ? old : undefined,
+    );
+  }, [suffix, subscribe, input.publication]);
+  useEffect(() => {
+    if (!open) return;
+    const invalidate = () => {
+      serial.current++;
+    };
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        await refresh();
+      } catch {
+        if (live) {
+          setError(unavailable);
+          show(undefined);
+          setJobs([]);
+          setPlans([]);
+          details(undefined);
+        }
+      }
+      if (live) timer = setTimeout(poll, 2500);
+    }
+    void poll();
+    return () => {
+      live = false;
+      invalidate();
+      clearTimeout(timer);
+    };
+  }, [open, refresh, unavailable]);
+  async function act(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      await refresh();
+    } catch (e) {
+      show(undefined);
+      const code = e instanceof Error ? e.message : '';
+      setError(
+        code === 'QUEUE_FULL'
+          ? t('队列已满，请稍后重试。', 'Queue full. Try again later.')
+          : code === 'SCHEDULE_TIME'
+            ? t('请核对时区和时间。', 'Check the time zone and time.')
+            : unavailable,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function preview(job: Task, page = 1) {
+    const plan = await request<Plan>(api + '/' + job.runId + '/pages/' + page);
+    show({ job, page, plan });
+  }
+  const [hour, minute] = time.split(':').map(Number);
+  const outputs = (j: Task) =>
+    exportable && (
+      <>
+        {['pdf', 'xlsx'].map((f) => (
+          <button
+            key={f}
+            className={buttonClass}
+            onClick={() => act(() => post(api + '/' + j.runId + '/exports?format=' + f))}
+          >
+            {t('后台导出 ', 'Queue ')}
+            {f.toUpperCase()}
+          </button>
+        ))}
+      </>
+    );
+  const ctx = useBus(),
+    handled = useRef(0),
+    root = useRef<HTMLDetailsElement>(null);
+  const execute = (reuse = false) =>
+    act(async () => {
+      show(undefined);
+      const j = await post<Task>(reuse ? api + '?reuse=true' : api, input);
+      if (j.state === 'SUCCEEDED') await preview(j);
+    });
+  useEffect(() => {
+    const pulse = ctx?.state.refresh ?? 0;
+    if (!pulse) {
+      handled.current = 0;
+      return;
+    }
+    if (busy || handled.current === pulse || !root.current) return;
+    handled.current = pulse;
+    if (ctx?.invalid) return;
+    root.current.open = true;
+    void execute();
+  });
+  return (
+    <details
+      ref={root}
+      data-testid="report-runtime"
+      open={open}
+      onToggle={(e) => toggle(e.currentTarget.open)}
+      className="rounded-lg border bg-white p-3 text-sm"
+    >
+      <summary className="cursor-pointer font-semibold">
+        {t('运行记录与订阅', 'Runs and subscriptions')} · v{input.revision}
+      </summary>
+      {open && (
+        <fieldset disabled={busy} className="mt-3 min-w-0 space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              className="flex items-center gap-1 rounded bg-blue-700 px-3 py-2 text-white"
+              disabled={ctx?.invalid}
+              onClick={() => execute()}
+            >
+              <Archive size={16} />
+              {t('运行并封存', 'Run and seal')}
+            </button>
+            <button
+              className={buttonClass}
+              disabled={ctx?.invalid}
+              onClick={() => execute(true)}
+              data-testid="reuse-run"
+            >
+              {t('复用 60 秒内快照（可能有延迟）', 'Reuse snapshot up to 60s old')}
+            </button>
+            <Operations pid={input.pid} />
+            <span className="text-slate-600">
+              {t(
+                '使用已保存的版本、当前试算参数和分页设置。结果保留 24 小时。',
+                'Uses the saved revision, trial parameters and paper settings. Results expire in 24 hours.',
+              )}
+            </span>
+            <button
+              className={buttonClass}
+              aria-label={t('刷新运行记录', 'Refresh runs')}
+              onClick={() => act(refresh)}
+            >
+              <RefreshCw size={16} />
+            </button>
+          </div>
+          {err && (
+            <p role="alert" className="text-red-700">
+              {err}
+            </p>
+          )}
+          {shown && (
+            <section className="rounded bg-slate-100 p-3" data-testid="sealed-preview">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <b>
+                  {t('封存预览', 'Sealed preview')} · v{shown.job.revision}
+                </b>
+                <button
+                  className={buttonClass}
+                  disabled={shown.page === 1}
+                  onClick={() => act(() => preview(shown.job, shown.page - 1))}
+                >
+                  {t('向前翻页', 'Back')}
+                </button>
+                {shown.page} / {shown.job.pages}
+                <button
+                  className={buttonClass}
+                  disabled={shown.page === shown.job.pages}
+                  onClick={() => act(() => preview(shown.job, shown.page + 1))}
+                >
+                  {t('向后翻页', 'Forward')}
+                </button>
+                {outputs(shown.job)}
+                {fileAccess &&
+                  permissions?.print &&
+                  input.publication &&
+                  ((shown.job.pages ?? 0) > 100 ? (
+                    <small>
+                      {t('打印副本上限为 100 页', 'Print copies are limited to 100 pages')}
+                    </small>
+                  ) : (
+                    <a
+                      className={buttonClass}
+                      href={api + '/' + shown.job.runId + '/print'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {t('打开带水印打印副本', 'Open watermarked print copy')}
+                    </a>
+                  ))}
+              </div>
+              <ResultLineage
+                key={'lineage:' + shown.job.runId}
+                pid={input.pid}
+                runId={shown.job.runId}
+                page={shown.plan.pages[0]}
+              />
+              <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
+              <ChartArea
+                scope={input.pid + '.' + shown.job.revision}
+                rotation={rotation}
+                key={shown.job.runId}
+                id={shown.job.runId}
+              >
+                <LiveAnalysis
+                  key={shown.job.runId}
+                  id={shown.job.runId}
+                  plan={shown.plan}
+                  render={render}
+                />
+              </ChartArea>
+            </section>
+          )}
+          {subscribe && (
+            <section className="rounded-lg border p-3">
+              <h4 className="flex gap-2 font-semibold">
+                <Inbox size={18} />
+                {t('订阅到我的收件箱', 'My subscription inbox')}
+              </h4>
+              <div className="my-2 flex flex-wrap items-center gap-2">
+                {delivery?.available && (
+                  <>
+                    <label>
+                      {t('到达提醒', 'Delivery notice')}{' '}
+                      <select
+                        className={inputClass}
+                        value={channel}
+                        onChange={(e) => sendVia(e.target.value)}
+                      >
+                        <option value="INBOX">{t('仅站内', 'Inbox only')}</option>
+                        <option value="EMAIL">{t('邮件', 'Email')}</option>
+                        <option value="WECOM">{t('企业微信', 'WeCom')}</option>
+                      </select>
+                    </label>
+                    {channel !== 'INBOX' && (
+                      <span>
+                        {t(
+                          '仅发送登录入口，按当前账号授权读取',
+                          'Authenticated link only, using your data permissions',
+                        )}
+                      </span>
+                    )}
+                    {delivery.departments.length > 0 && (
+                      <select
+                        aria-label={t('限定所属部门', 'Require department')}
+                        className={inputClass}
+                        value={department}
+                        onChange={(e) => assign(e.target.value)}
+                      >
+                        <option value="">{t('不限部门', 'Any department')}</option>
+                        {delivery.departments.map((d) => (
+                          <option key={d}>{d}</option>
+                        ))}
+                      </select>
+                    )}
+                  </>
+                )}
+                <select
+                  aria-label={t('订阅频率', 'Frequency')}
+                  className={inputClass}
+                  value={once ? 'once' : 'daily'}
+                  onChange={(e) => setOnce(e.target.value === 'once')}
+                >
+                  <option value="daily">{t('每天', 'Daily')}</option>
+                  <option value="once">{t('立即投递一次', 'Deliver once now')}</option>
+                </select>
+                {!once && (
+                  <>
+                    <input
+                      aria-label={t('订阅时间', 'Schedule time')}
+                      className={inputClass}
+                      type="time"
+                      value={time}
+                      onChange={(e) => setTime(e.target.value)}
+                    />
+                    <input
+                      className={inputClass}
+                      aria-label={t('时区', 'Time zone')}
+                      value={zone}
+                      onChange={(e) => setZone(e.target.value)}
+                    />
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={workdays}
+                        onChange={(e) => weekdays(e.target.checked)}
+                      />{' '}
+                      {t('仅周一至周五', 'Weekdays only')}
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={backlog}
+                        onChange={(e) => catchUp(e.target.checked)}
+                      />{' '}
+                      {t('补齐近 24 小时', 'Catch up 24 hours')}
+                    </label>
+                    <input
+                      className={inputClass}
+                      value={dates}
+                      onChange={(e) => exclude(e.target.value)}
+                      aria-label={t('跳过日期', 'Skip dates')}
+                      placeholder={t(
+                        '跳过日期，YYYY-MM-DD 逗号分隔',
+                        'Exclude YYYY-MM-DD, comma separated',
+                      )}
+                    />
+                  </>
+                )}
+                {plans.some((s) => s.nextAt) && (
+                  <fieldset
+                    data-testid="schedule-dependencies"
+                    className="max-h-48 w-full overflow-y-auto rounded border p-2"
+                  >
+                    <legend>
+                      {t('上游任务全部交付后执行', 'Run after all deliveries')} · {upstreams.length}
+                      /8
+                    </legend>
+                    {plans
+                      .filter((s) => s.nextAt)
+                      .map((s) => (
+                        <label className="flex items-center gap-2 py-1" key={s.id}>
+                          <input
+                            type="checkbox"
+                            checked={upstreams.includes(s.id)}
+                            disabled={upstreams.length >= 8 && !upstreams.includes(s.id)}
+                            onChange={(e) =>
+                              depend(
+                                e.target.checked
+                                  ? [...upstreams, s.id]
+                                  : upstreams.filter((id) => id !== s.id),
+                              )
+                            }
+                          />
+                          {s.format.toUpperCase()} · {s.zone} ·{' '}
+                          {new Date(s.nextAt!).toLocaleString()} · {s.id.slice(0, 8)}
+                        </label>
+                      ))}
+                  </fieldset>
+                )}
+                <select
+                  className={inputClass}
+                  aria-label={t('订阅格式', 'Subscription format')}
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value)}
+                >
+                  <option value="pdf">PDF</option>
+                  <option value="xlsx">Excel</option>
+                </select>
+                <button
+                  className={buttonClass}
+                  disabled={ctx?.invalid || (!once && !time)}
+                  onClick={() =>
+                    act(() =>
+                      post(schedules, {
+                        input,
+                        format,
+                        zone,
+                        channel: delivery?.available ? channel : 'INBOX',
+                        department: department || undefined,
+                        upstreams,
+                        ...(once
+                          ? { firstAt: new Date().toISOString() }
+                          : {
+                              weekdaysOnly: workdays,
+                              holidays,
+                              catchUp: backlog,
+                              cron: '0 ' + minute + ' ' + hour + ' * * *',
+                            }),
+                      }),
+                    )
+                  }
+                >
+                  {t('创建订阅', 'Subscribe')}
+                </button>
+              </div>
+              {delivery?.entries.slice(0, 10).map((d) => (
+                <p key={d.job_id} data-testid="dispatch-status" className="py-1 text-sm">
+                  {d.channel === 'EMAIL' ? t('邮件', 'Email') : t('企业微信', 'WeCom')} ·{' '}
+                  {d.job_id.slice(0, 8)} ·{' '}
+                  {d.state === 'ACCEPTED'
+                    ? t('网关已接收', 'Gateway accepted')
+                    : d.state === 'FAILED'
+                      ? t('投递失败', 'Failed')
+                      : d.state === 'DENIED'
+                        ? t('授权失效', 'Denied')
+                        : t('待投递', 'Pending')}{' '}
+                  · {t('尝试', 'Attempts')} {d.attempts}
+                </p>
+              ))}
+              {plans
+                .filter((s) => s.nextAt)
+                .map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex flex-wrap items-center gap-2"
+                    data-testid="subscription"
+                  >
+                    <span>{s.id.slice(0, 8)}</span>
+                    {s.weekdaysOnly && <span>{t('工作日', 'Weekdays')}</span>}
+                    {s.holidays?.length > 0 && (
+                      <span>
+                        {t('跳过', 'Skip')} {s.holidays.join(', ')}
+                      </span>
+                    )}
+                    {s.catchUp && <span>{t('补齐遗漏', 'Catch up')}</span>}
+                    {s.upstreams?.length > 0 && (
+                      <span>
+                        {s.waiting ? t('等待上游', 'Waiting') : t('依赖', 'Depends on')}{' '}
+                        {s.upstreams.map((id) => id.slice(0, 8)).join(' · ')}
+                      </span>
+                    )}
+                    <button
+                      className={buttonClass}
+                      disabled={s.waiting}
+                      onClick={() => act(() => post(schedules + '/' + s.id + '/compensate'))}
+                    >
+                      {t('立即补跑', 'Run make-up')}
+                    </button>
+                    {s.format.toUpperCase()} · {s.zone} ·{' '}
+                    {new Date(s.nextAt!).toLocaleString(undefined, { timeZone: s.zone })}
+                    <button
+                      className={buttonClass}
+                      onClick={() =>
+                        act(() => post(schedules + '/' + s.id + '/pause?paused=' + !s.paused))
+                      }
+                    >
+                      {s.paused
+                        ? t('恢复订阅', 'Resume subscription')
+                        : t('暂停订阅', 'Pause subscription')}
+                    </button>
+                    <button
+                      className={buttonClass}
+                      onClick={() => {
+                        if (window.confirm(t('停止后续投递？', 'Stop future deliveries?')))
+                          void act(() => request(schedules + '/' + s.id, { method: 'DELETE' }));
+                      }}
+                    >
+                      {t('取消订阅', 'Unsubscribe')}
+                    </button>
+                  </div>
+                ))}
+            </section>
+          )}
+          <div className="max-h-96 divide-y overflow-auto" data-testid="run-history">
+            {!jobs.length && (
+              <p className="p-2 text-slate-500">{t('暂无运行记录', 'No runs yet')}</p>
+            )}
+            {jobs.map((j) => (
+              <div
+                key={j.jobId}
+                data-job={j.jobId}
+                className="flex flex-wrap items-center justify-between gap-2 py-3"
+              >
+                <div>
+                  <b>
+                    {j.subscriptionId ? t('收件箱 · ', 'Inbox · ') : ''}
+                    {j.format === 'view' ? t('预览', 'Preview') : j.format.toUpperCase()} · v
+                    {j.revision}
+                  </b>
+                  <time className="ml-3 text-slate-600">{stamp(j.createdAt)}</time>
+                  <div className="mt-1 text-xs text-slate-600">
+                    {!available(j)
+                      ? j.revoked
+                        ? t('已撤销', 'Revoked')
+                        : t('已过期', 'Expired')
+                      : j.deliveredAt
+                        ? t('已送达', 'Delivered')
+                        : labels[j.state]}{' '}
+                    · {t('执行次数 ', 'Attempts ')}
+                    {j.attempts}
+                    {j.sealedAt && ' · ' + t('封存于 ', 'Sealed ') + stamp(j.sealedAt)}{' '}
+                    {j.bytes && ' · ' + Math.ceil(j.bytes / 1024) + ' KB'}
+                    {j.error && (
+                      <span className="text-red-700">
+                        {' '}
+                        ·{' '}
+                        {j.error === 'REVISION_CHANGED'
+                          ? t('版本已变更，请重新订阅', 'Revision changed. Subscribe again.')
+                          : unavailable}
+                      </span>
+                    )}
+                  </div>
+                  {audit?.id === j.jobId && (
+                    <div
+                      className="mt-2 rounded bg-slate-50 p-2 text-xs leading-6"
+                      data-testid="attempts"
+                    >
+                      <div>
+                        {t('有效期至', 'Expires')} {stamp(j.expiresAt)}
+                      </div>
+                      {j.digest && (
+                        <div>
+                          {t('封存摘要', 'Snapshot digest')} <code>{j.digest.slice(0, 16)}</code>
+                        </div>
+                      )}
+                      {audit.list.map((a) => (
+                        <div key={a.number}>
+                          #{a.number}　{stamp(a.startedAt)} →{' '}
+                          {a.endedAt ? stamp(a.endedAt) : t('执行中', 'Running')} ·{' '}
+                          {a.outcome === 'SUCCEEDED'
+                            ? t('成功', 'Completed')
+                            : a.outcome === 'LEASE_LOST'
+                              ? t('租约中断', 'Lease lost')
+                              : a.endedAt
+                                ? t('已停止', 'Stopped')
+                                : t('等待结果', 'Pending')}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    className={buttonClass}
+                    onClick={() =>
+                      audit?.id === j.jobId
+                        ? inspect(undefined)
+                        : act(async () =>
+                            inspect({
+                              id: j.jobId,
+                              list: await request<Attempt[]>(
+                                '/api/report-jobs/' + j.jobId + '/attempts',
+                              ),
+                            }),
+                          )
+                    }
+                  >
+                    {audit?.id === j.jobId
+                      ? t('收起详情', 'Hide details')
+                      : t('执行详情', 'Run details')}
+                  </button>
+                  {available(j) && pending(j) && (
+                    <button
+                      className={buttonClass}
+                      onClick={() =>
+                        act(() =>
+                          post('/api/report-jobs/' + j.jobId + '/cancel?fence=' + j.attempts),
+                        )
+                      }
+                    >
+                      {t('取消任务', 'Cancel job')}
+                    </button>
+                  )}
+                  {available(j) && j.state === 'SUCCEEDED' && (
+                    <>
+                      {j.format === 'view' && (
+                        <button className={buttonClass} onClick={() => act(() => preview(j))}>
+                          {t('查看封存', 'View snapshot')}
+                        </button>
+                      )}
+                      {j.bytes && exportable && (
+                        <a
+                          className={buttonClass}
+                          href={'/api/report-artifacts/' + j.jobId + '/content'}
+                          download
+                        >
+                          {t('下载文件', 'Download file')}
+                        </a>
+                      )}
+                      {j.runId === j.jobId && (
+                        <button
+                          className={buttonClass}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                t(
+                                  '撤销本次封存及全部关联文件？',
+                                  'Revoke this snapshot and its files?',
+                                ),
+                              )
+                            )
+                              void act(() => post(api + '/' + j.runId + '/revoke'));
+                          }}
+                        >
+                          {t('撤销结果', 'Revoke result')}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </fieldset>
+      )}
+    </details>
+  );
+}

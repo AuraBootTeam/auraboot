@@ -109,6 +109,9 @@ function createDefaultBlock(blockType: BlockType, idPrefix = 'block'): DslBlock 
         },
       ];
       break;
+    case 'report-embed':
+      newBlock.props = { bindings: {} };
+      break;
     case 'custom':
       newBlock.title = { 'zh-CN': '自定义区块', 'en-US': 'Custom Block' };
       newBlock.component = 'decision-field-impact';

@@ -27,6 +27,65 @@ function Root({ children }: { children?: React.ReactNode }) {
   );
 }
 describe('shared FormDialog presentation', () => {
+  it('rechecks an edited draft and only submits user inputs after a successful preview', async () => {
+    render(<Root />);
+    let finishFirst!: (value: unknown) => void;
+    const fetcher = vi.fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+      .mockResolvedValueOnce({ code: '403', message: 'Reel expired' })
+      .mockResolvedValueOnce({ code: '0', data: { commandCode: 'material:check',
+        phaseReached: 'completed', data: { lot: 'LOT-3', available: 0, remaining: 8220 } } });
+    const submitted = vi.fn();
+    let pending!: Promise<Record<string, unknown>>;
+    act(() => {
+      pending = promptInputForm(
+        [{ field: 'reel', label: 'Reel', required: true }],
+        'Load material',
+        fetcher,
+        'Confirm load',
+        {},
+        { locale: 'en' },
+        { preview: {
+          command: 'material:check',
+          label: 'Check material',
+          title: 'Current material',
+          fields: [
+            { field: 'lot', label: 'Lot' },
+            { field: 'available', label: 'Available' },
+            { field: 'remaining', label: 'Remaining time', format: 'duration' },
+          ],
+        } },
+        undefined,
+        undefined,
+        { previewPayload: { operation: 'op-1' } },
+      ).then(submitted);
+    });
+    const reel = await screen.findByRole('textbox', { name: 'Reel' });
+    const check = () => fireEvent.click(screen.getByRole('button', { name: 'Check material' }));
+    check();
+    expect(fetcher).not.toHaveBeenCalled();
+    fireEvent.change(reel, { target: { value: 'REEL-1' } });
+    check();
+    expect(fetcher).toHaveBeenCalledWith('/api/meta/commands/execute/material%3Acheck',
+      expect.objectContaining({ params: { payload: { operation: 'op-1', reel: 'REEL-1' } } }));
+    fireEvent.change(reel, { target: { value: 'REEL-2' } });
+    check();
+    await screen.findByRole('alert');
+    expect(reel).toHaveValue('REEL-2');
+    expect(submitted).not.toHaveBeenCalled();
+    await act(async () => { finishFirst({ code: '0', data: { lot: 'STALE' } }); });
+    expect(screen.queryByText('STALE')).not.toBeInTheDocument();
+
+    fireEvent.change(reel, { target: { value: 'REEL-3' } });
+    check();
+    expect(await screen.findByText('LOT-3')).toBeVisible();
+    expect(screen.getByText('0')).toBeVisible();
+    expect(screen.getByText('2 hr 17 min')).toBeVisible();
+    expect(submitted).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm load' }));
+    await pending;
+    expect(submitted).toHaveBeenCalledWith({ reel: 'REEL-3' });
+  });
   it.each([false, true])(
     'honors the single-action footer only for a summary without input (editable: %s)',
     async (editable) => {

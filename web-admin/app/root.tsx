@@ -1,3 +1,8 @@
+import { RecordReportContext } from '~/framework/meta/rendering/pages/RecordReport';
+import {
+  ReportHost,
+  ReportReader,
+} from '~/plugins/core-designer/components/report-designer/contract/ReportHost';
 import { FormDialogProvider } from '~/framework/meta/runtime/actions/FormDialog';
 import { DetailModalProvider } from '~/framework/meta/rendering/pages/detail/DetailModalProvider';
 import {
@@ -576,7 +581,12 @@ export default function App() {
               <ApplicationCapabilitiesProvider>
                 <EntitlementProvider>
                   <CorePluginBootstrap enabled={bootCoreRuntime} />
-                  <DslRegistryProvider>{sharedProviders}</DslRegistryProvider>
+                  {bootCoreRuntime && !data.impersonation && <ReportHost />}
+                  <RecordReportContext.Provider
+                    value={bootCoreRuntime && !data.impersonation ? ReportReader : null}
+                  >
+                    <DslRegistryProvider>{sharedProviders}</DslRegistryProvider>
+                  </RecordReportContext.Provider>
                 </EntitlementProvider>
               </ApplicationCapabilitiesProvider>
             </AuthProvider>

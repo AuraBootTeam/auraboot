@@ -1,3 +1,5 @@
+import type { Result } from '~/shared/services/http-client/types';
+import { ResultHelper } from '~/utils/type';
 import { currentPdaActor, PDA_ACTOR_HEADER, PDA_REPLAY_HEADER, pdaCommandKind, setPdaActor } from './pdaOperationScope';
 
 /**
@@ -156,17 +158,23 @@ async function executeCommand(
   actor: string,
   command: string,
   body: Record<string, unknown>,
-): Promise<{ code: string; message: string; data: Record<string, unknown> | null }> {
+): Promise<Result<Record<string, unknown>>> {
   const { fetchResult } = await import('~/shared/services/http-client/HttpClient');
   const result = await fetchResult<Record<string, unknown>>(
     `/api/meta/commands/execute/${command}`,
     { method: 'post', body, headers: { [PDA_ACTOR_HEADER]: actor, [PDA_REPLAY_HEADER]: '1' } },
   );
-  return {
-    code: String(result.code ?? 'unknown'),
-    message: String(result.message ?? ''),
-    data: (result.data as Record<string, unknown> | null) ?? null,
-  };
+  return { ...result, code: String(result.code ?? 'unknown') };
+}
+
+function replayRejectionReason(result: Result<unknown>): string {
+  if (result.code === '41001') {
+    return document.documentElement.lang.toLowerCase().startsWith('zh')
+      ? '任务版本冲突，请刷新任务并核对剩余数量。'
+      : 'Task version conflict. Refresh the task and check the remaining quantity.';
+  }
+  const detail = ResultHelper.getErrorDetail(result);
+  return (detail || result.message || result.code || 'Replay rejected').slice(0, 480);
 }
 
 async function drainOutbox(actor: string): Promise<number> {
@@ -274,7 +282,7 @@ async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 're
   const accepted = replay.code === '0';
   const marked = await executeCommand(actor, accepted ? MARK_REPLAYED_COMMAND : MARK_REJECTED_COMMAND, {
     payload: accepted ? { inv_pq_replayed_at: new Date().toISOString() }
-      : { inv_pq_reject_reason: (replay.message || replay.code || 'replay rejected').slice(0, 480) },
+      : { inv_pq_reject_reason: replayRejectionReason(replay) },
     targetRecordPid: row.entry_pid,
     operationType: 'update',
     expectedVersion: row.row_version,

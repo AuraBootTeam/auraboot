@@ -9,6 +9,7 @@ import com.auraboot.framework.tenant.service.TenantMemberService;
 import com.auraboot.framework.user.dao.entity.User;
 import com.auraboot.framework.user.mapper.UserMapper;
 import com.auraboot.framework.user.service.UserService;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashSet;
@@ -57,6 +58,24 @@ public class IdentityDirectoryAccessorImpl implements IdentityDirectoryAccessor 
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
+    }
+
+    @Override
+    public RoleUserPage pageEnabledRoleUsers(Long tenantId, String roleCode, String excludedUserPid,
+                                            String query, List<String> selectedUserPids, int page, int size) {
+        if (tenantId == null || !tenantId.equals(com.auraboot.framework.application.tenant.MetaContext.getCurrentTenantId())) {
+            throw new IllegalStateException("Identity lookup requires the current tenant");
+        }
+        if (excludedUserPid == null || excludedUserPid.isBlank() || page < 1 || size < 1 || size > 50
+                || selectedUserPids.size() > 50 || query.length() > 128) {
+            throw new IllegalArgumentException("Invalid role directory page");
+        }
+        var result = userRoleMapper.pageEnabledRoleUsers(new Page<>(page, size),
+                tenantId, roleCode, excludedUserPid, query, selectedUserPids);
+        return new RoleUserPage(result.getRecords().stream()
+                .map(row -> new UserIdentity(((Number) row.get("id")).longValue(), (String) row.get("pid"),
+                        (String) row.get("username"), (String) row.get("displayName")))
+                .toList(), result.getTotal());
     }
 
     @Override

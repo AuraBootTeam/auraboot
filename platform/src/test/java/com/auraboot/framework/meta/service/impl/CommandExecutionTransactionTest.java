@@ -5,12 +5,15 @@ import com.auraboot.framework.plugin.extension.CommandHandlerExtension;
 import com.auraboot.framework.plugin.pf4j.ExtensionRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.CannotSerializeTransactionException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.sql.SQLException;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
@@ -24,6 +27,25 @@ class CommandExecutionTransactionTest {
     private final TransactionStatus status = mock(TransactionStatus.class);
 
     @AfterEach void clear() { TransactionSynchronizationManager.clear(); }
+
+    @Test void commitSerializationFailuresUseTheConflictContract() {
+        when(manager.getTransaction(any())).thenReturn(status);
+        var failure = new CannotAcquireLockException("JDBC commit", new SQLException("commit rejected", "40001"));
+        doThrow(failure).when(manager).commit(status);
+
+        assertThatThrownBy(() -> transaction.execute("example:append", false, () -> "appended"))
+                .isInstanceOf(CannotSerializeTransactionException.class).hasCause(failure);
+        verify(manager, times(1)).commit(status);
+    }
+
+    @Test void lockTimeoutsKeepTheirOriginalErrorClassification() {
+        when(manager.getTransaction(any())).thenReturn(status);
+        var failure = new CannotAcquireLockException("JDBC write", new SQLException("lock timeout", "55P03"));
+        doThrow(failure).when(manager).commit(status);
+
+        assertThatThrownBy(() -> transaction.execute("example:append", false, () -> "appended"))
+                .isSameAs(failure);
+    }
 
     private void concurrency(String key, com.auraboot.framework.meta.service.ConcurrencyGuard guard) {
         var definitions=mock(com.auraboot.framework.meta.mapper.CommandDefinitionMapper.class);

@@ -1,6 +1,7 @@
 package com.auraboot.framework.bi.service;
 
 import com.auraboot.framework.application.tenant.MetaContext;
+import com.auraboot.framework.bi.report.compiler.ReportCompilation;
 import com.auraboot.framework.bi.dao.entity.ReportEntity;
 import com.auraboot.framework.bi.dao.mapper.ReportMapper;
 import com.auraboot.framework.common.util.UniqueIdGenerator;
@@ -30,6 +31,15 @@ public class ReportStorageService {
     private final ReportMapper reportMapper;
     private final AuditTrailService auditTrailService;
 
+    /** Hold the draft row through both the revision check and version history append. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public ReportEntity lockDraft(Long tenantId, String pid) {
+        return reportMapper.selectOne(new LambdaQueryWrapper<ReportEntity>()
+                .eq(ReportEntity::getTenantId, tenantId)
+                .eq(ReportEntity::getPid, pid)
+                .last("FOR UPDATE"));
+    }
+
     /**
      * Persist a new report. Mints a ULID {@code pid} (if absent) and stamps audit/version/
      * status defaults. Returns the inserted entity (with generated {@code id} and {@code pid}).
@@ -57,6 +67,7 @@ public class ReportStorageService {
         Instant now = Instant.now();
         report.setCreatedAt(now);
         report.setUpdatedAt(now);
+        ReportCompilation.validateWrite(report, null, code -> findByCode(report.getTenantId(), code));
         reportMapper.insert(report);
         recordReportAudit(report, "CREATE");
         return report;
@@ -77,11 +88,6 @@ public class ReportStorageService {
      * Look up a live report by its tenant-unique {@code code} within a tenant. Soft-deleted rows
      * are auto-excluded by the global {@code @TableLogic} interceptor. {@code code} is unique per
      * tenant ({@code uk_ab_report_tenant_code}), so this returns at most one live row.
-     *
-     * <p>This is the Phase 4 slice 2b-2 read path the report viewer needs: {@code ab_report.code}
-     * equals the report's pageKey, so a page-key viewer lookup can read {@code ab_report} first
-     * (with the page-schema as the fallback). The query is explicitly tenant-scoped so a report
-     * cannot be read across tenants by code.
      *
      * @return the report, or {@code null} if not found / soft-deleted
      */
@@ -105,6 +111,8 @@ public class ReportStorageService {
         if (existing == null) {
             return false;
         }
+        report.setCode(existing.getCode());
+        ReportCompilation.validateWrite(report, existing, code -> findByCode(existing.getTenantId(), code));
         existing.setTitle(report.getTitle());
         existing.setProfile(report.getProfile());
         existing.setStatus(report.getStatus());
@@ -138,6 +146,8 @@ public class ReportStorageService {
             return create(report);
         }
         // UPDATE branch: code/tenant/id are immutable; patch the mutable fields + bump version.
+        report.setCode(existing.getCode());
+        ReportCompilation.validateWrite(report, existing, code -> findByCode(existing.getTenantId(), code));
         existing.setTitle(report.getTitle());
         existing.setProfile(report.getProfile());
         if (report.getStatus() != null) {
@@ -202,6 +212,7 @@ public class ReportStorageService {
     public List<ReportEntity> listByTenant(Long tenantId) {
         return reportMapper.selectList(new LambdaQueryWrapper<ReportEntity>()
                 .eq(ReportEntity::getTenantId, tenantId)
+                .apply("dsl->>'version' = '2.1.0'")
                 .orderByDesc(ReportEntity::getCreatedAt));
     }
 }

@@ -356,7 +356,7 @@ export const MemberPicker: React.FC<MemberPickerProps> = ({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={t('member_picker.search_placeholder', undefined, 'Search members…')}
-                  className="rounded-control border-border bg-subtle focus:bg-panel w-full border py-2 pr-3 pl-9 text-sm transition-colors focus:border-blue-400 focus:ring-1 focus:ring-blue-100 focus:outline-none"
+                  className="rounded-control border-border bg-subtle text-text placeholder:text-text-3 focus:bg-panel w-full border py-2 pr-3 pl-9 text-sm transition-colors focus:border-blue-400 focus:ring-1 focus:ring-blue-100 focus:outline-none"
                 />
               </div>
             </div>

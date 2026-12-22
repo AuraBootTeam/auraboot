@@ -41,7 +41,8 @@ public interface TenantMemberMapper extends BaseMapper<TenantMember> {
             </if>
             <if test="keyword != null and keyword != ''">
               AND (
-                LOWER(COALESCE(u.nick_name, '')) LIKE CONCAT('%', LOWER(#{keyword}), '%')
+                u.pid = #{keyword}
+                OR LOWER(COALESCE(u.nick_name, '')) LIKE CONCAT('%', LOWER(#{keyword}), '%')
                 OR LOWER(COALESCE(u.user_name, '')) LIKE CONCAT('%', LOWER(#{keyword}), '%')
                 OR LOWER(COALESCE(u.email, '')) LIKE CONCAT('%', LOWER(#{keyword}), '%')
               )

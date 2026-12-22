@@ -266,6 +266,17 @@ class DynamicDataServiceImplWriteReadBackPermissionTest {
     }
 
     @Test
+    void createPreservesSerializationFailureFromTheAuditWrite() {
+        stubReadVerdict(false);
+        when(dynamicDataMapper.insert(anyString(), anyMap())).thenReturn(1);
+        var conflict = new org.springframework.dao.CannotSerializeTransactionException("audit write conflicted");
+        doThrow(conflict).when(changeTracker).recordChange(any());
+
+        assertThatThrownBy(() -> service.create(MODEL_CODE, new HashMap<>(Map.of("pid", RECORD_ID, "name", "written-value"))))
+                .isSameAs(conflict);
+    }
+
+    @Test
     void createWithoutResultRetainsWriteBoundaryAndAuditWithoutPublicProjection() {
         stubReadVerdict(false);
         when(dynamicDataMapper.insert(anyString(), anyMap())).thenReturn(1);

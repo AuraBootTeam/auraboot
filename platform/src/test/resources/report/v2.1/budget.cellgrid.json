@@ -1,0 +1,1017 @@
+{
+  "$schema": "auraboot://schemas/report/v2.1",
+  "version": "2.1.0",
+  "title": "销售预算执行表",
+  "description": "按确认月份统计销售、预算与毛利。金额单位为万元。",
+  "policy": {
+    "locale": "zh-CN",
+    "timeZone": "Asia/Shanghai",
+    "currency": "CNY",
+    "rounding": "halfUp",
+    "divisionByZero": "null",
+    "snapshot": "required",
+    "formats": [
+      "pdf",
+      "xlsx",
+      "html",
+      "json"
+    ]
+  },
+  "page": {
+    "paper": {
+      "kind": "standard",
+      "size": "A4"
+    },
+    "orientation": "landscape",
+    "marginMm": {
+      "top": 14,
+      "bottom": 14,
+      "left": 12,
+      "right": 12
+    },
+    "fit": "width",
+    "maxDataRows": 12,
+    "keepGroup": true,
+    "keepTotal": true
+  },
+  "bands": {
+    "header": {
+      "heightMm": 9,
+      "items": [
+        {
+          "kind": "token",
+          "token": "title",
+          "align": "left"
+        },
+        {
+          "kind": "token",
+          "token": "runDate",
+          "align": "right"
+        }
+      ]
+    },
+    "footer": {
+      "heightMm": 8,
+      "items": [
+        {
+          "kind": "text",
+          "text": "销售管理部 · 内部资料",
+          "align": "left"
+        },
+        {
+          "kind": "token",
+          "token": "pageNumber",
+          "align": "center"
+        },
+        {
+          "kind": "token",
+          "token": "pageCount",
+          "align": "right"
+        }
+      ]
+    }
+  },
+  "parameters": [
+    {
+      "id": "period",
+      "kind": "dateRange",
+      "label": "确认月份",
+      "required": true,
+      "input": "user",
+      "default": {
+        "start": "2026-09-01",
+        "end": "2026-11-30"
+      }
+    },
+    {
+      "id": "region",
+      "kind": "select",
+      "label": "区域",
+      "required": false,
+      "input": "user",
+      "options": [
+        {
+          "value": "R1",
+          "label": "华东"
+        },
+        {
+          "value": "R2",
+          "label": "华南"
+        },
+        {
+          "value": "R3",
+          "label": "华北"
+        },
+        {
+          "value": "R4",
+          "label": "西南"
+        },
+        {
+          "value": "R5",
+          "label": "华中"
+        },
+        {
+          "value": "R6",
+          "label": "东北"
+        },
+        {
+          "value": "R7",
+          "label": "西北"
+        }
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "id": "sales",
+      "source": {
+        "kind": "namedQuery",
+        "queryCode": "monthlySellerBudget",
+        "args": [
+          {
+            "name": "status",
+            "value": {
+              "kind": "literal",
+              "value": "confirmed"
+            }
+          }
+        ]
+      },
+      "grain": [
+        "regionId",
+        "sellerId",
+        "month"
+      ],
+      "fields": [
+        {
+          "id": "regionId",
+          "label": "区域编码",
+          "type": "string",
+          "nullable": false,
+          "displayField": "regionName"
+        },
+        {
+          "id": "regionName",
+          "label": "区域",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "sellerId",
+          "label": "销售员编码",
+          "type": "string",
+          "nullable": false,
+          "displayField": "sellerName"
+        },
+        {
+          "id": "sellerName",
+          "label": "销售员",
+          "type": "string",
+          "nullable": false
+        },
+        {
+          "id": "month",
+          "label": "月份",
+          "type": "date",
+          "nullable": false
+        },
+        {
+          "id": "actual",
+          "label": "销售额",
+          "type": "decimal",
+          "nullable": false
+        },
+        {
+          "id": "budget",
+          "label": "预算",
+          "type": "decimal",
+          "nullable": false
+        },
+        {
+          "id": "cost",
+          "label": "成本",
+          "type": "decimal",
+          "nullable": false
+        },
+        {
+          "id": "orders",
+          "label": "订单数",
+          "type": "integer",
+          "nullable": false
+        }
+      ],
+      "filters": [
+        {
+          "field": "month",
+          "operator": "between",
+          "value": {
+            "kind": "param",
+            "param": "period"
+          },
+          "missing": "reject"
+        },
+        {
+          "field": "regionId",
+          "operator": "eq",
+          "value": {
+            "kind": "param",
+            "param": "region"
+          },
+          "missing": "omit"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": "regionId",
+          "direction": "asc"
+        },
+        {
+          "field": "sellerId",
+          "direction": "asc"
+        },
+        {
+          "field": "month",
+          "direction": "asc"
+        }
+      ]
+    }
+  ],
+  "measures": [
+    {
+      "id": "actual",
+      "label": "销售额",
+      "dataset": "sales",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      },
+      "kind": "aggregate",
+      "op": "sum",
+      "field": "actual"
+    },
+    {
+      "id": "budget",
+      "label": "预算",
+      "dataset": "sales",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      },
+      "kind": "aggregate",
+      "op": "sum",
+      "field": "budget"
+    },
+    {
+      "id": "cost",
+      "label": "成本",
+      "dataset": "sales",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      },
+      "kind": "aggregate",
+      "op": "sum",
+      "field": "cost"
+    },
+    {
+      "id": "orders",
+      "label": "订单数",
+      "dataset": "sales",
+      "format": {
+        "kind": "number",
+        "scale": 0,
+        "grouping": true
+      },
+      "kind": "aggregate",
+      "op": "sum",
+      "field": "orders"
+    },
+    {
+      "id": "margin",
+      "label": "毛利",
+      "dataset": "sales",
+      "format": {
+        "kind": "currency",
+        "scale": 0,
+        "grouping": true,
+        "unit": "万元"
+      },
+      "kind": "derived",
+      "expr": {
+        "kind": "binary",
+        "op": "sub",
+        "left": {
+          "kind": "measure",
+          "measure": "actual"
+        },
+        "right": {
+          "kind": "measure",
+          "measure": "cost"
+        }
+      }
+    },
+    {
+      "id": "rate",
+      "label": "预算达成率",
+      "dataset": "sales",
+      "format": {
+        "kind": "percent",
+        "scale": 1,
+        "grouping": true
+      },
+      "kind": "derived",
+      "expr": {
+        "kind": "binary",
+        "op": "div",
+        "left": {
+          "kind": "measure",
+          "measure": "actual"
+        },
+        "right": {
+          "kind": "measure",
+          "measure": "budget"
+        }
+      },
+      "rules": [
+        {
+          "op": "lt",
+          "value": "1",
+          "style": "belowBudget"
+        }
+      ]
+    }
+  ],
+  "styles": [
+    {
+      "id": "title",
+      "bold": true,
+      "fontPt": 16,
+      "fill": "#203D68",
+      "color": "#FFFFFF",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "header",
+      "bold": true,
+      "fontPt": 10,
+      "fill": "#EAF1FF",
+      "color": "#274B7C",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "total",
+      "bold": true,
+      "fontPt": 10,
+      "fill": "#DBEAFE",
+      "color": "#16419A",
+      "align": "center",
+      "border": "all"
+    },
+    {
+      "id": "money",
+      "align": "right",
+      "border": "all"
+    },
+    {
+      "id": "note",
+      "color": "#52657A",
+      "wrap": true
+    },
+    {
+      "id": "belowBudget",
+      "color": "#B73C1C",
+      "fill": "#FFF3EA",
+      "bold": true
+    }
+  ],
+  "layout": {
+    "kind": "cellGrid",
+    "dataset": "sales",
+    "rows": [
+      {
+        "id": "banner",
+        "heightMm": 12
+      },
+      {
+        "id": "headers",
+        "heightMm": 9
+      },
+      {
+        "id": "detail",
+        "heightMm": 8
+      },
+      {
+        "id": "totals",
+        "heightMm": 10
+      },
+      {
+        "id": "remark",
+        "heightMm": 9
+      }
+    ],
+    "columns": [
+      {
+        "id": "area",
+        "widthMm": 25
+      },
+      {
+        "id": "agent",
+        "widthMm": 25
+      },
+      {
+        "id": "period",
+        "widthMm": 23
+      },
+      {
+        "id": "sales",
+        "widthMm": 26
+      },
+      {
+        "id": "plan",
+        "widthMm": 26
+      },
+      {
+        "id": "attainment",
+        "widthMm": 25
+      },
+      {
+        "id": "gross",
+        "widthMm": 26
+      }
+    ],
+    "cells": [
+      {
+        "id": "caption",
+        "row": "banner",
+        "column": "area",
+        "content": {
+          "kind": "text",
+          "text": "销售预算执行表 · 万元"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "title"
+      },
+      {
+        "id": "areaHeader",
+        "row": "headers",
+        "column": "area",
+        "content": {
+          "kind": "text",
+          "text": "销售区域"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "agentHeader",
+        "row": "headers",
+        "column": "agent",
+        "content": {
+          "kind": "text",
+          "text": "销售员"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "month",
+        "row": "headers",
+        "column": "period",
+        "content": {
+          "kind": "dimension",
+          "field": "month",
+          "expand": "right",
+          "order": "source"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "salesHeader",
+        "row": "headers",
+        "column": "sales",
+        "content": {
+          "kind": "text",
+          "text": "销售合计"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "planHeader",
+        "row": "headers",
+        "column": "plan",
+        "content": {
+          "kind": "text",
+          "text": "预算"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "attainmentHeader",
+        "row": "headers",
+        "column": "attainment",
+        "content": {
+          "kind": "text",
+          "text": "达成率"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "grossHeader",
+        "row": "headers",
+        "column": "gross",
+        "content": {
+          "kind": "text",
+          "text": "毛利"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "region",
+        "row": "detail",
+        "column": "area",
+        "content": {
+          "kind": "dimension",
+          "field": "regionId",
+          "expand": "down",
+          "order": "source"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "person",
+        "row": "detail",
+        "column": "agent",
+        "content": {
+          "kind": "dimension",
+          "field": "sellerId",
+          "expand": "down",
+          "order": "source"
+        },
+        "scope": {
+          "left": {
+            "mode": "explicit",
+            "cell": "region"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "header"
+      },
+      {
+        "id": "sales",
+        "row": "detail",
+        "column": "period",
+        "content": {
+          "kind": "measure",
+          "measure": "actual"
+        },
+        "scope": {
+          "left": {
+            "mode": "explicit",
+            "cell": "person"
+          },
+          "top": {
+            "mode": "explicit",
+            "cell": "month"
+          }
+        },
+        "style": "money",
+        "drill": {
+          "target": "report",
+          "code": "confirmedOrderDetail",
+          "mapping": [
+            {
+              "field": "regionId",
+              "parameter": "region"
+            },
+            {
+              "field": "sellerId",
+              "parameter": "seller"
+            },
+            {
+              "field": "month",
+              "parameter": "month"
+            }
+          ]
+        }
+      },
+      {
+        "id": "sellerTotal",
+        "row": "detail",
+        "column": "sales",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "reduce",
+            "op": "sum",
+            "over": {
+              "kind": "cell",
+              "cell": "sales",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "explicit",
+            "cell": "person"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "money",
+        "format": {
+          "kind": "currency",
+          "scale": 0,
+          "grouping": true,
+          "unit": "万元"
+        }
+      },
+      {
+        "id": "sellerPlan",
+        "row": "detail",
+        "column": "plan",
+        "content": {
+          "kind": "measure",
+          "measure": "budget"
+        },
+        "scope": {
+          "left": {
+            "mode": "explicit",
+            "cell": "person"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "money"
+      },
+      {
+        "id": "sellerRate",
+        "row": "detail",
+        "column": "attainment",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "sellerTotal",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "sellerPlan",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "explicit",
+            "cell": "person"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "money",
+        "format": {
+          "kind": "percent",
+          "scale": 1,
+          "grouping": true
+        },
+        "rules": [
+          {
+            "op": "lt",
+            "value": "1",
+            "style": "belowBudget"
+          }
+        ]
+      },
+      {
+        "id": "sellerMargin",
+        "row": "detail",
+        "column": "gross",
+        "content": {
+          "kind": "measure",
+          "measure": "margin"
+        },
+        "scope": {
+          "left": {
+            "mode": "explicit",
+            "cell": "person"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "money"
+      },
+      {
+        "id": "totalLabel",
+        "row": "totals",
+        "column": "area",
+        "content": {
+          "kind": "text",
+          "text": "范围合计"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "total"
+      },
+      {
+        "id": "monthTotal",
+        "row": "totals",
+        "column": "period",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "reduce",
+            "op": "sum",
+            "over": {
+              "kind": "cell",
+              "cell": "sales",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "explicit",
+            "cell": "month"
+          }
+        },
+        "style": "total",
+        "format": {
+          "kind": "currency",
+          "scale": 0,
+          "grouping": true,
+          "unit": "万元"
+        }
+      },
+      {
+        "id": "allSales",
+        "row": "totals",
+        "column": "sales",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "reduce",
+            "op": "sum",
+            "over": {
+              "kind": "cell",
+              "cell": "sellerTotal",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "total",
+        "format": {
+          "kind": "currency",
+          "scale": 0,
+          "grouping": true,
+          "unit": "万元"
+        }
+      },
+      {
+        "id": "allPlan",
+        "row": "totals",
+        "column": "plan",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "reduce",
+            "op": "sum",
+            "over": {
+              "kind": "cell",
+              "cell": "sellerPlan",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "total",
+        "format": {
+          "kind": "currency",
+          "scale": 0,
+          "grouping": true,
+          "unit": "万元"
+        }
+      },
+      {
+        "id": "allRate",
+        "row": "totals",
+        "column": "attainment",
+        "content": {
+          "kind": "formula",
+          "expr": {
+            "kind": "binary",
+            "op": "div",
+            "left": {
+              "kind": "cell",
+              "cell": "allSales",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            },
+            "right": {
+              "kind": "cell",
+              "cell": "allPlan",
+              "columnMode": "relative",
+              "rowMode": "relative"
+            }
+          }
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "total",
+        "format": {
+          "kind": "percent",
+          "scale": 1,
+          "grouping": true
+        },
+        "rules": [
+          {
+            "op": "lt",
+            "value": "1",
+            "style": "belowBudget"
+          }
+        ]
+      },
+      {
+        "id": "allMargin",
+        "row": "totals",
+        "column": "gross",
+        "content": {
+          "kind": "measure",
+          "measure": "margin"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "total"
+      },
+      {
+        "id": "explanation",
+        "row": "remark",
+        "column": "area",
+        "content": {
+          "kind": "text",
+          "text": "预算为零时达成率留空。合计按筛选范围重新计算。"
+        },
+        "scope": {
+          "left": {
+            "mode": "none"
+          },
+          "top": {
+            "mode": "none"
+          }
+        },
+        "style": "note"
+      }
+    ],
+    "merges": [
+      {
+        "anchor": "caption",
+        "rowSpan": 1,
+        "columnSpan": 7
+      },
+      {
+        "anchor": "totalLabel",
+        "rowSpan": 1,
+        "columnSpan": 2
+      },
+      {
+        "anchor": "explanation",
+        "rowSpan": 1,
+        "columnSpan": 7
+      }
+    ],
+    "repeatHeaderRows": 2,
+    "freeze": {
+      "rows": 2,
+      "columns": 2
+    }
+  }
+}

@@ -1,6 +1,6 @@
-# AuraBoot 1.0 license scope
+# AuraBoot 1.1 license scope
 
-This scope accompanies the exact AuraBoot 1.0 distribution containing it.
+This scope accompanies the exact AuraBoot 1.1 distribution containing it.
 The root [Community License 3.0](LICENSE.txt) applies to AuraBoot-owned
 platform, official UI, documentation and build output unless a more specific
 license or preserved third-party notice applies. It is source-available,
@@ -39,7 +39,7 @@ the rest of the platform under the package license.
 
 Published v1.0.0-rc.11 and other previously Apache-licensed copies keep their
 grants; [the previous root text](LICENSE-LEGACY-2.0.txt) is preserved for
-reference and attribution. It does not relicense new 1.0-only work.
+reference and attribution. It does not relicense new work in the 1.0 or 1.1 series.
 An unchanged component legitimately acquired under Apache can still be used
 under that grant; this distribution does not extinguish that option.
 

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "id": "v1.0.0-rc.14",
-  "version": "1.0.0",
+  "id": "v1.1.0-rc.1",
+  "version": "1.1.0",
   "phase": "release-candidate",
   "status": "unpublished",
   "targetPlatform": "linux-amd64",

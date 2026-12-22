@@ -7,6 +7,7 @@ import com.auraboot.framework.user.service.UserPreferenceService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,11 +36,14 @@ public class UserPreferenceServiceImpl implements UserPreferenceService {
     public void setPreference(Long userId, String key, JsonNode value) {
         validatePreferenceValue(key, value);
 
+        boolean plans = ReportQueryPlans.managed(key);
         UserPreference existing = preferenceMapper.selectOne(
                 new QueryWrapper<UserPreference>()
                         .eq("user_id", userId)
                         .eq("preference_key", key)
+                        .last(plans, "FOR UPDATE")
         );
+        if (plans) ReportQueryPlans.validate(key, value, existing == null ? null : existing.getPreferenceValue());
 
         if (existing != null) {
             existing.setPreferenceValue(value);
@@ -50,7 +54,12 @@ public class UserPreferenceServiceImpl implements UserPreferenceService {
             pref.setUserId(userId);
             pref.setPreferenceKey(key);
             pref.setPreferenceValue(value);
-            preferenceMapper.insert(pref);
+            try {
+                preferenceMapper.insert(pref);
+            } catch (DuplicateKeyException collision) {
+                if (plans) throw ReportQueryPlans.conflict();
+                throw collision;
+            }
         }
     }
 

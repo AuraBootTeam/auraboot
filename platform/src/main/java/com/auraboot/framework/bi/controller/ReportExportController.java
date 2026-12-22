@@ -5,6 +5,7 @@ import com.auraboot.framework.bi.dto.ReportExportRequest;
 import com.auraboot.framework.bi.service.ReportExportService;
 import com.auraboot.framework.permission.annotation.RequirePermission;
 import com.auraboot.framework.permission.constants.MetaPermission;
+import com.auraboot.framework.bi.service.impl.ReportRenderException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -13,12 +14,14 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 /**
  * REST controller for Report Designer artifact exports.
@@ -31,6 +34,18 @@ import java.nio.charset.StandardCharsets;
 @RequiredArgsConstructor
 @Tag(name = "Report Export", description = "Report Designer artifact export API")
 public class ReportExportController {
+
+    @ExceptionHandler(ReportRenderException.class)
+    public ResponseEntity<Map<String, String>> renderFailure(ReportRenderException failure) {
+        if (failure instanceof ReportRenderException.NotConfigured) {
+            return ResponseEntity.status(409).contentType(MediaType.APPLICATION_JSON).body(Map.of(
+                    "code", "REPORT_RENDERER_NOT_CONFIGURED",
+                    "message", "HTML export requires the report renderer. Export Markdown or ask an administrator to enable it."));
+        }
+        return ResponseEntity.status(502).contentType(MediaType.APPLICATION_JSON).body(Map.of(
+                "code", "REPORT_RENDER_FAILED", "message", "The report renderer could not complete the export."));
+    }
+
 
     private final ReportExportService reportExportService;
 

@@ -21,6 +21,7 @@ import { completedCommandOptions } from '../data-pipeline/completed-command-arra
 import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
 import { ExpressionParser } from '../expression/parser';
 import { createExpressionContext } from '../expression/context';
+import type { RecordListColumn } from './RecordListField';
 /**
  * ActionRegistry - 动作注册中心
  *
@@ -847,7 +848,11 @@ export async function promptInputForm(
   presentation?: CommandInputPresentation,
   signal?: AbortSignal,
   submissionFeedback?: PromptSubmissionFeedback,
-  options: { bindingsResolved?: boolean } = {},
+  options: {
+    bindingsResolved?: boolean;
+    previewPayload?: Record<string, unknown>;
+    previewToken?: string | null;
+  } = {},
 ): Promise<Record<string, any>> {
   // Capture lifecycle and display values before any async choices request.
   const signals = [
@@ -858,6 +863,29 @@ export async function promptInputForm(
   const aborted = () => signals.some((value) => value.aborted);
   if (aborted()) throw new ActionCancelledError();
   const snapshot = snapshotPromptPresentation(title, presentation, runtimeContext, feedback);
+  const preview = presentation?.preview;
+  if (preview && (!fetchResult || !options.previewPayload || !/^[\w:-]+$/.test(preview.command)
+      || !Array.isArray(preview.fields) || !preview.fields.length)) {
+    throw new Error('Invalid command input preview');
+  }
+  const runPreview = preview && fetchResult && (async (draft: Record<string, unknown>) => {
+    const result = await fetchResult(`/api/meta/commands/execute/${encodeURIComponent(preview.command)}`, {
+      method: 'post',
+      params: { payload: { ...options.previewPayload, ...draft } },
+      token: options.previewToken,
+      ...(signals.length ? { signal: AbortSignal.any(signals) } : {}),
+    });
+    if (!ResultHelper.isSuccess(result)) {
+      throw new Error(resolveCommandErrorMessage(result, preview.command, feedback.t, feedback.locale));
+    }
+    const response = result.data;
+    const data = response?.commandCode === preview.command ? response.data : response;
+    if (!data || typeof data !== 'object' || Array.isArray(data)
+        || !preview.fields.some(({ field }) => Object.hasOwn(data, field))) {
+      throw new Error('Invalid command input preview result');
+    }
+    return data as Record<string, unknown>;
+  });
   const normalizedFields = fields.map((field) => normalizePromptInputField(field));
   const fieldOptions: Record<string, PromptFieldOption[]> = {};
   const dictOptions = new Map<
@@ -920,11 +948,18 @@ export async function promptInputForm(
       continue;
     }
     if (field.dataSource?.pagination === true) {
-      if (
-        field.type !== 'multiselect' ||
-        field.dataSource.type !== 'api' ||
-        !field.dataSource.endpoint
-      ) {
+      if (field.type === 'select' && field.dataSource.type === 'command') {
+        const code = field.dataSource.commandCode;
+        if (typeof code !== 'string' || !/^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$/.test(code)) {
+          throw new Error('Paged command choices require a command code');
+        }
+        field.dataSource = {
+          ...field.dataSource,
+          endpoint: `/api/meta/commands/execute/${encodeURIComponent(code)}`,
+        };
+        continue;
+      }
+      if (field.type !== 'multiselect' || field.dataSource.type !== 'api' || !field.dataSource.endpoint) {
         throw new Error('Paged choices require an API multiselect endpoint');
       }
       field.dataSource = {
@@ -1051,6 +1086,23 @@ export async function promptInputForm(
     }
   }
 
+  for (const field of normalizedFields) {
+    const optionsField = field.props?.optionsField;
+    if (field.type !== 'record-list' || optionsField === undefined) continue;
+    const columns: RecordListColumn[] = field.props.fields;
+    if (!Array.isArray(columns) || !columns.some(
+      (column) => column.field === optionsField && column.type === 'select',
+    )) {
+      throw new Error('Record-list options must target a select column');
+    }
+    field.props = {
+      ...field.props,
+      fields: columns.map((column) => column.field === optionsField
+        ? { ...column, options: fieldOptions[field.field] ?? [] }
+        : column),
+    };
+  }
+
   if (snapshot.presentation?.summary) {
     snapshot.presentation.summary.items = await Promise.all(
       snapshot.presentation.summary.items.map(async (item) => {
@@ -1158,6 +1210,7 @@ export async function promptInputForm(
           submission,
           title: snapshot.title,
           presentation: snapshot.presentation,
+          preview: preview && runPreview ? { ...preview, run: runPreview } : undefined,
           fields: normalizedFields,
           fieldOptions,
           fetchResult,

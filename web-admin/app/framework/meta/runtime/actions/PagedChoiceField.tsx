@@ -5,19 +5,20 @@ import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
 import { getLocalizedText } from '../expression/i18n-renderer';
 import TEXT from './PagedChoiceField.i18n.json';
+import { readOwnPath } from '../expression/row-projection';
 
 interface Choice { value: string; label: string | Record<string, string> }
 interface ChoicePage { records: Choice[]; total: number; pageNum: number; pageSize: number }
-interface Props { endpoint: string; value: string[]; onChange: (value: string[]) => void; label: string; multiple?: boolean }
+interface Props { endpoint: string; command?: boolean; value: string[]; onChange: (value: string[]) => void; label: string; multiple?: boolean }
 
 /** Bounded server-side choices; selected labels use the same authorized endpoint. */
-export default function PagedChoiceField({ endpoint, value, onChange, label, multiple = true }: Props) {
+export default function PagedChoiceField({ endpoint, command, value, onChange, label, multiple = true }: Props) {
   const { user } = useAuth();
   const identity = `${user?.tenantId ?? ''}:${user?.pid ?? ''}:${endpoint}`;
-  return <PagedChoiceSession key={identity} identity={identity} endpoint={endpoint} value={value} onChange={onChange} label={label} multiple={multiple} />;
+  return <PagedChoiceSession key={identity} identity={identity} endpoint={endpoint} command={command} value={value} onChange={onChange} label={label} multiple={multiple} />;
 }
 
-function PagedChoiceSession({ identity, endpoint, value, onChange, label, multiple }: Props & { identity: string }) {
+function PagedChoiceSession({ identity, endpoint, command, value, onChange, label, multiple }: Props & { identity: string }) {
   const radioGroup = useId();
   const { locale, t } = useI18n();
   const text = (key: keyof typeof TEXT) => getLocalizedText(TEXT[key], locale, t);
@@ -34,8 +35,14 @@ function PagedChoiceSession({ identity, endpoint, value, onChange, label, multip
   const selectedKey = JSON.stringify(value);
 
   async function load(params: Record<string, string | number>): Promise<ChoicePage> {
-    const response = await fetchResult<ChoicePage>(endpoint, { method: 'get', params });
-    const data = response.data;
+    const response = await fetchResult(endpoint, command
+      ? { method: 'post', params: { operationType: 'EXECUTE', payload: params } }
+      : { method: 'get', params });
+    const envelope = response.data;
+    if (command && readOwnPath(envelope, 'phaseReached') !== 'completed') {
+      throw new Error('Incomplete paged choice command');
+    }
+    const data = (command ? readOwnPath(envelope, 'data') : envelope) as ChoicePage | undefined;
     if (!ResultHelper.isSuccess(response) || !data || !Array.isArray(data.records)
       || data.records.length > 50 || !Number.isInteger(data.total) || data.total < 0
       || data.records.some(choice => !choice || typeof choice.value !== 'string' || !choice.value
@@ -48,11 +55,15 @@ function PagedChoiceSession({ identity, endpoint, value, onChange, label, multip
   useEffect(() => {
     let active = true;
     setLoading(true); setFailed(false);
-    load({ query, pageNum: page, pageSize: 25 }).then(data => {
-      if (active && currentIdentity.current === identity) setResult({ identity, data });
-    }).catch(() => { if (active && currentIdentity.current === identity) setFailed(true); })
-      .finally(() => { if (active && currentIdentity.current === identity) setLoading(false); });
-    return () => { active = false; };
+    const refresh = () => {
+      load({ query, pageNum: page, pageSize: 25 }).then(data => {
+        if (active && currentIdentity.current === identity) setResult({ identity, data });
+      }).catch(() => { if (active && currentIdentity.current === identity) setFailed(true); })
+        .finally(() => { if (active && currentIdentity.current === identity) setLoading(false); });
+    };
+    const timer = command && query && page === 1 ? setTimeout(refresh, 200) : undefined;
+    if (timer === undefined) refresh();
+    return () => { active = false; clearTimeout(timer); };
   }, [identity, query, page, retry]);
 
   useEffect(() => {

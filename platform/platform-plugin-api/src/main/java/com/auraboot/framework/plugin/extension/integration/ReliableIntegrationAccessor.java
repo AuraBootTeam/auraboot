@@ -25,4 +25,22 @@ public interface ReliableIntegrationAccessor {
     default boolean enqueueIdempotent(IntegrationEventEnvelope envelope) {
         throw new UnsupportedOperationException("Idempotent reliable enqueue is unavailable");
     }
+
+    /** Read the exact MES application of a warehouse return already authorized by its owning command. */
+    default ProductionReturnReceipt readProductionReturnReceipt(
+            long tenantId, String returnId, String warehouseId, String eventId, int version) {
+        throw new UnsupportedOperationException("Production return receipt lookup is unavailable");
+    }
+
+    record ProductionReturnReceipt(String transportState, java.time.Instant appliedAt, String appliedLines) {}
+
+    /** Read the authorized purchase receipt’s exact Procurement and Quality application evidence. */
+    default java.util.List<PurchaseReceiptHandoff> readPurchaseReceiptHandoff(
+            long tenantId, String receiptId, String warehouseId, int version, java.util.List<String> inspectionIds) {
+        throw new UnsupportedOperationException("Purchase receipt handoff lookup is unavailable");
+    }
+
+    record PurchaseReceiptHandoff(String receiptTransportState, java.time.Instant procurementAppliedAt,
+                                 java.time.Instant inspectionIntakeAppliedAt, String lineId, String inspectionId,
+                                 String feedbackTransportState, java.time.Instant inventoryAppliedAt) {}
 }

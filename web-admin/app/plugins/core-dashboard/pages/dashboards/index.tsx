@@ -29,6 +29,7 @@ import {
   arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { ScreenLaunch } from '~/plugins/core-dashboard/screen/ScreenLaunch';
 import { DashboardViewer } from '~/plugins/core-dashboard/components/DashboardViewer';
 import { resolveDashboardRuntimeValue } from '~/plugins/core-dashboard/utils/drillDownNavigation';
 import { ExportPdfButton } from '~/framework/smart/components/data-tools/ExportPdfButton';
@@ -431,6 +432,18 @@ export default function DashboardViewerPage() {
               ? t('dashboard.favorites.all', undefined, 'All dashboards')
               : t('dashboard.favorites.only', undefined, 'Favorites only')}
           </button>
+          {activeDashboard && (
+            <ScreenLaunch
+              board={{ ...activeDashboard, widgets: runtimeWidgets }}
+              saved={(next) =>
+                setPublishedList((list) =>
+                  list.map((d) =>
+                    d.pid === next.pid ? { ...d, layoutConfig: next.layoutConfig } : d,
+                  ),
+                )
+              }
+            />
+          )}
           {activeDashboard?.code && (
             <button
               type="button"

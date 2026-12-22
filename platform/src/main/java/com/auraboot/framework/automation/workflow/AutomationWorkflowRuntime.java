@@ -1,5 +1,7 @@
 package com.auraboot.framework.automation.workflow;
 
+import com.auraboot.framework.automation.EmployeeAuditScope;
+
 import com.auraboot.framework.automation.entity.Automation;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.automation.entity.AutomationLog.ActionResult;
@@ -44,11 +46,32 @@ public class AutomationWorkflowRuntime {
         return run(automation, recordPid, triggerPayload, null);
     }
 
+    // The comment service enforces record visibility against a coherent native field snapshot.
+    @Transactional(propagation = Propagation.REQUIRES_NEW,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public List<ActionResult> runEmployeeHandoff(Automation automation, String recordPid,
+                                                 Map<String, Object> triggerPayload, Long automationLogId) {
+        return replayEmployeeHandoff(automation, recordPid, triggerPayload, automationLogId);
+    }
+
+    // Manual recovery and its completion marker must commit in the same transaction.
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<ActionResult> replayEmployeeHandoff(Automation automation, String recordPid,
+                                                    Map<String, Object> triggerPayload, Long automationLogId) {
+        if (!EmployeeAuditScope.handoff(automation) || !EmployeeAuditScope.verify(automation, recordPid))
+            throw new IllegalStateException("Expected a record-bound employee handoff");
+        trustedActor(automation);
+        return runAsCurrentActor(automation, recordPid, triggerPayload, automationLogId);
+    }
+
     // Failed action transactions must roll back without erasing the enclosing automation log.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<ActionResult> run(Automation automation, String recordPid,
                                   Map<String, Object> triggerPayload, Long automationLogId) {
         trustedActor(automation);
+        if (EmployeeAuditScope.verify(automation, recordPid)) {
+            return runAsCurrentActor(automation, recordPid, triggerPayload, automationLogId);
+        }
         return actors.call(automation.getTenantId(), MetaContext.getCurrentUserId(),
                 MetaContext.getCurrentUserPid(), MetaContext.getCurrentMemberId(),
                 () -> runAsCurrentActor(automation, recordPid, triggerPayload, automationLogId));

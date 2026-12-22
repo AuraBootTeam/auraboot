@@ -563,7 +563,36 @@ class HandlerPhaseTest {
                 "private constraint and SQL diagnostics"));
     }
 
-    private void assertWrappedPersistenceFailurePreserved(org.springframework.dao.DataAccessException failure) {
+    @Test
+    void execute_recognizesWrappedSerializationDuringMetadataLookup() {
+        var cause = new IllegalStateException("private table", new java.sql.SQLException("private query", "40001"));
+        assertSerializationConflict(cause);
+    }
+
+    @Test
+    void execute_recognizesSerializationBehindAnAbortedTransaction() {
+        var original = new java.sql.SQLException("private query", "40001");
+        var aborted = new java.sql.SQLException("private table", "25P02", original);
+        assertSerializationConflict(new org.springframework.jdbc.UncategorizedSQLException("read", "private SQL", aborted));
+    }
+
+    @Test
+    void execute_doesNotInferSerializationFromAbortedTransactionAlone() {
+        assertWrappedPersistenceFailurePreserved(new org.springframework.jdbc.UncategorizedSQLException(
+                "read", "private SQL", new java.sql.SQLException("40001", "25P02")));
+    }
+
+    private void assertSerializationConflict(RuntimeException cause) {
+        stubHandlerFailure(cause);
+        CommandPipelineContext ctx = buildContext(BUSINESS_COMMAND_CODE, "pr_purchase_order", Map.of(
+                "type", "state_transition", "handler", PLUGIN_HANDLER_CODE));
+        assertThatThrownBy(() -> phase.execute(ctx))
+                .isInstanceOf(org.springframework.dao.CannotSerializeTransactionException.class)
+                .hasMessage("Command transaction conflicted")
+                .hasRootCauseInstanceOf(java.sql.SQLException.class);
+    }
+
+    private void stubHandlerFailure(RuntimeException failure) {
         CommandHandlerExtension rejected = new CommandHandlerExtension() {
             @Override public String getCommandType() { return PLUGIN_HANDLER_CODE; }
             @Override public Object execute(CommandContext context) {
@@ -571,6 +600,10 @@ class HandlerPhaseTest {
             }
         };
         when(extensionRegistry.getCommandHandler(PLUGIN_HANDLER_CODE)).thenReturn(Optional.of(rejected));
+    }
+
+    private void assertWrappedPersistenceFailurePreserved(org.springframework.dao.DataAccessException failure) {
+        stubHandlerFailure(failure);
         CommandPipelineContext ctx = buildContext(BUSINESS_COMMAND_CODE, "pr_purchase_order", Map.of(
                 "type", "state_transition", "handler", PLUGIN_HANDLER_CODE));
         assertThatThrownBy(() -> phase.execute(ctx)).isSameAs(failure);

@@ -1,0 +1,709 @@
+{
+  "page": {
+    "fit": "width",
+    "paper": {
+      "kind": "standard",
+      "size": "A4"
+    },
+    "marginMm": {
+      "top": 14,
+      "left": 12,
+      "right": 12,
+      "bottom": 14
+    },
+    "keepGroup": true,
+    "keepTotal": true,
+    "maxDataRows": 0,
+    "orientation": "landscape"
+  },
+  "bands": {
+    "footer": {
+      "items": [
+        {
+          "kind": "token",
+          "align": "right",
+          "token": "pageNumber"
+        }
+      ],
+      "heightMm": 8
+    }
+  },
+  "title": "区域目标差异分析",
+  "layout": {
+    "kind": "cellGrid",
+    "rows": [
+      {
+        "id": "r1",
+        "heightMm": 9
+      },
+      {
+        "id": "r2",
+        "heightMm": 9
+      },
+      {
+        "id": "r3",
+        "heightMm": 9
+      },
+      {
+        "id": "r4",
+        "heightMm": 9
+      },
+      {
+        "id": "r5",
+        "heightMm": 9
+      },
+      {
+        "id": "r6",
+        "heightMm": 9
+      },
+      {
+        "id": "r7",
+        "heightMm": 9
+      },
+      {
+        "id": "r8",
+        "heightMm": 9
+      },
+      {
+        "id": "r9",
+        "heightMm": 9
+      },
+      {
+        "id": "r10",
+        "heightMm": 9
+      },
+      {
+        "id": "r11",
+        "heightMm": 9
+      },
+      {
+        "id": "r12",
+        "heightMm": 9
+      },
+      {
+        "id": "r13",
+        "heightMm": 9
+      },
+      {
+        "id": "r14",
+        "heightMm": 9
+      },
+      {
+        "id": "r15",
+        "heightMm": 9
+      },
+      {
+        "id": "r16",
+        "heightMm": 9
+      }
+    ],
+    "tabs": [
+      {
+        "page": {
+          "fit": "width",
+          "paper": {
+            "kind": "standard",
+            "size": "A4"
+          },
+          "marginMm": {
+            "top": 14,
+            "left": 12,
+            "right": 12,
+            "bottom": 14
+          },
+          "keepGroup": true,
+          "keepTotal": true,
+          "maxDataRows": 0,
+          "orientation": "landscape"
+        },
+        "layout": {
+          "kind": "cellGrid",
+          "rows": [
+            {
+              "id": "gdc6d09daed5142a4bab01bfa84c3d41f",
+              "heightMm": 9
+            },
+            {
+              "id": "g49cb2ec5fe33429aa5a5b1e8dc490b33",
+              "heightMm": 9
+            },
+            {
+              "id": "g8b8292cc05d844aca7007ce39246538e",
+              "heightMm": 9
+            },
+            {
+              "id": "g5aeeb728e91d4eae962128f17d79d8cd",
+              "heightMm": 9
+            },
+            {
+              "id": "gc4b4cd3ccad146baa926daa9d83acb30",
+              "heightMm": 9
+            },
+            {
+              "id": "g3fb3c2ed0085451a965fe36ad6a85014",
+              "heightMm": 9
+            },
+            {
+              "id": "g03ea311126e0458fab62ca8423034884",
+              "heightMm": 9
+            },
+            {
+              "id": "gc9c78d7e8f9c44eca9c687867bec1169",
+              "heightMm": 9
+            },
+            {
+              "id": "g590999c65bde478a893389bb21cf6498",
+              "heightMm": 9
+            },
+            {
+              "id": "g855ba0200a1241539ead189dffc59def",
+              "heightMm": 9
+            },
+            {
+              "id": "g7c9389e745d141ae8ad3e8744d7ada2d",
+              "heightMm": 9
+            },
+            {
+              "id": "gc1ffd293a78145639ab0092d833e9157",
+              "heightMm": 9
+            },
+            {
+              "id": "ga4fa38592855470fbbc9c5a614e0eeb0",
+              "heightMm": 9
+            },
+            {
+              "id": "gd76b3b3d8da0423cb52c8996ea353738",
+              "heightMm": 9
+            },
+            {
+              "id": "g45e81dd5bf8d4581a94e697cee3d5f8a",
+              "heightMm": 9
+            },
+            {
+              "id": "ga2bd46802846462497fad3e5aa697d61",
+              "heightMm": 9
+            }
+          ],
+          "cells": [
+            {
+              "id": "g8e56f82a24c74d9ab0b5037a6b63ace9",
+              "row": "gdc6d09daed5142a4bab01bfa84c3d41f",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "mode": "auto"
+                }
+              },
+              "column": "g2b3a088ce6184d7496323529207ccd23",
+              "content": {
+                "kind": "dimension",
+                "field": "e2et_order_remark",
+                "order": "source",
+                "expand": "down"
+              }
+            },
+            {
+              "id": "g4e20ca5479ef438f88155156eb2b5746",
+              "row": "gdc6d09daed5142a4bab01bfa84c3d41f",
+              "scope": {
+                "top": {
+                  "mode": "auto"
+                },
+                "left": {
+                  "cell": "g8e56f82a24c74d9ab0b5037a6b63ace9",
+                  "mode": "explicit"
+                }
+              },
+              "column": "gba3e6fbf873c43efa56e809bfcaa0b47",
+              "content": {
+                "kind": "measure",
+                "measure": "gd17306d8afe647e29584a39f2c3ee882"
+              }
+            }
+          ],
+          "sheet": {
+            "name": "Targets",
+            "position": 1
+          },
+          "freeze": {
+            "rows": 0,
+            "columns": 0
+          },
+          "merges": [],
+          "columns": [
+            {
+              "id": "g2b3a088ce6184d7496323529207ccd23",
+              "widthMm": 28
+            },
+            {
+              "id": "gba3e6fbf873c43efa56e809bfcaa0b47",
+              "widthMm": 28
+            },
+            {
+              "id": "g35b66386dba74d3fb1a74aa1c2848beb",
+              "widthMm": 28
+            },
+            {
+              "id": "gb1d743afbe954c259778521569507eef",
+              "widthMm": 28
+            },
+            {
+              "id": "g95c437996e3b4112a18ccc9b1ffd9cba",
+              "widthMm": 28
+            },
+            {
+              "id": "g55780bffb76d499b93033f3b50052339",
+              "widthMm": 28
+            },
+            {
+              "id": "gb964bad8f353420eaea641f548e06fd7",
+              "widthMm": 28
+            },
+            {
+              "id": "gbf822d23a42940e791052195cd1aa63c",
+              "widthMm": 28
+            },
+            {
+              "id": "g928a48d7c6b846769f81fde689bf6382",
+              "widthMm": 28
+            },
+            {
+              "id": "gf703db0117e54f608a0e9c99097b21f0",
+              "widthMm": 28
+            }
+          ],
+          "dataset": "regional",
+          "repeatHeaderRows": 0
+        }
+      }
+    ],
+    "cells": [
+      {
+        "id": "gd32c58b434fe4819a0b2cae0bf437711",
+        "row": "r1",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "column": "c1",
+        "content": {
+          "kind": "dimension",
+          "field": "e2et_order_remark",
+          "order": "source",
+          "expand": "down"
+        }
+      },
+      {
+        "id": "g9f40bb79a8e6498cad2120e2ee7a595c",
+        "row": "r1",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "cell": "gd32c58b434fe4819a0b2cae0bf437711",
+            "mode": "explicit"
+          }
+        },
+        "column": "c2",
+        "content": {
+          "kind": "measure",
+          "measure": "g2bd8db059ae24165b8c9c391d35cd233"
+        }
+      },
+      {
+        "id": "g569f184748e24d6899430751b0f81e6b",
+        "row": "r1",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "column": "c3",
+        "content": {
+          "expr": {
+            "op": "xlookup",
+            "args": [
+              {
+                "cell": "gd32c58b434fe4819a0b2cae0bf437711",
+                "kind": "cell",
+                "rowMode": "relative",
+                "columnMode": "relative"
+              },
+              {
+                "end": {
+                  "cell": "g8e56f82a24c74d9ab0b5037a6b63ace9",
+                  "kind": "cell",
+                  "rowMode": "relative",
+                  "columnMode": "relative"
+                },
+                "kind": "range",
+                "start": {
+                  "cell": "g8e56f82a24c74d9ab0b5037a6b63ace9",
+                  "kind": "cell",
+                  "rowMode": "relative",
+                  "columnMode": "relative"
+                }
+              },
+              {
+                "end": {
+                  "cell": "g4e20ca5479ef438f88155156eb2b5746",
+                  "kind": "cell",
+                  "rowMode": "relative",
+                  "columnMode": "relative"
+                },
+                "kind": "range",
+                "start": {
+                  "cell": "g4e20ca5479ef438f88155156eb2b5746",
+                  "kind": "cell",
+                  "rowMode": "relative",
+                  "columnMode": "relative"
+                }
+              },
+              {
+                "kind": "number",
+                "value": "0"
+              }
+            ],
+            "kind": "lookup"
+          },
+          "kind": "formula"
+        }
+      },
+      {
+        "id": "g7d34f7df646141e8b4ea70a57cf92d7f",
+        "row": "r1",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "column": "c4",
+        "content": {
+          "expr": {
+            "op": "sub",
+            "kind": "binary",
+            "left": {
+              "cell": "g569f184748e24d6899430751b0f81e6b",
+              "kind": "cell",
+              "rowMode": "relative",
+              "columnMode": "relative"
+            },
+            "right": {
+              "cell": "g9f40bb79a8e6498cad2120e2ee7a595c",
+              "kind": "cell",
+              "rowMode": "relative",
+              "columnMode": "relative"
+            }
+          },
+          "kind": "formula"
+        }
+      },
+      {
+        "id": "g655e8638de364c24a883ff0f773ae45a",
+        "row": "r3",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "column": "c2",
+        "content": {
+          "expr": {
+            "op": "sum",
+            "kind": "reduce",
+            "over": {
+              "end": {
+                "cell": "g4e20ca5479ef438f88155156eb2b5746",
+                "kind": "cell",
+                "rowMode": "relative",
+                "columnMode": "relative"
+              },
+              "kind": "range",
+              "start": {
+                "cell": "g4e20ca5479ef438f88155156eb2b5746",
+                "kind": "cell",
+                "rowMode": "relative",
+                "columnMode": "relative"
+              }
+            }
+          },
+          "kind": "formula"
+        }
+      },
+      {
+        "id": "g25356df8537540fc8cd60e5f31cbb394",
+        "row": "r4",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "column": "c1",
+        "content": {
+          "kind": "number",
+          "value": "15"
+        }
+      },
+      {
+        "id": "g7dcf93158a664b458fab488d96005699",
+        "row": "r4",
+        "scope": {
+          "top": {
+            "mode": "auto"
+          },
+          "left": {
+            "mode": "auto"
+          }
+        },
+        "column": "c2",
+        "content": {
+          "expr": {
+            "op": "add",
+            "kind": "binary",
+            "left": {
+              "cell": "g25356df8537540fc8cd60e5f31cbb394",
+              "kind": "cell",
+              "rowMode": "relative",
+              "columnMode": "relative"
+            },
+            "right": {
+              "cell": "g655e8638de364c24a883ff0f773ae45a",
+              "kind": "cell",
+              "rowMode": "relative",
+              "columnMode": "relative"
+            }
+          },
+          "kind": "formula"
+        }
+      }
+    ],
+    "sheet": {
+      "name": "Sheet1",
+      "position": 0
+    },
+    "freeze": {
+      "rows": 0,
+      "columns": 0
+    },
+    "merges": [],
+    "columns": [
+      {
+        "id": "c1",
+        "widthMm": 28
+      },
+      {
+        "id": "c2",
+        "widthMm": 28
+      },
+      {
+        "id": "c3",
+        "widthMm": 28
+      },
+      {
+        "id": "c4",
+        "widthMm": 28
+      },
+      {
+        "id": "c5",
+        "widthMm": 28
+      },
+      {
+        "id": "c6",
+        "widthMm": 28
+      },
+      {
+        "id": "c7",
+        "widthMm": 28
+      },
+      {
+        "id": "c8",
+        "widthMm": 28
+      },
+      {
+        "id": "c9",
+        "widthMm": 28
+      },
+      {
+        "id": "c10",
+        "widthMm": 28
+      }
+    ],
+    "dataset": "main",
+    "repeatHeaderRows": 0
+  },
+  "policy": {
+    "locale": "zh-CN",
+    "formats": [
+      "pdf",
+      "html",
+      "xlsx",
+      "json"
+    ],
+    "currency": "CNY",
+    "rounding": "halfUp",
+    "snapshot": "required",
+    "timeZone": "Asia/Shanghai",
+    "divisionByZero": "null"
+  },
+  "styles": [
+    {
+      "id": "title",
+      "bold": true,
+      "fill": "#203D68",
+      "align": "center",
+      "color": "#FFFFFF",
+      "fontPt": 16
+    },
+    {
+      "id": "header",
+      "bold": true,
+      "fill": "#EAF1FF",
+      "align": "center",
+      "color": "#274B7C",
+      "border": "all",
+      "fontPt": 10
+    },
+    {
+      "id": "total",
+      "bold": true,
+      "fill": "#DBEAFE",
+      "color": "#16419A",
+      "border": "top"
+    }
+  ],
+  "$schema": "auraboot://schemas/report/v2.1",
+  "version": "2.1.0",
+  "datasets": [
+    {
+      "id": "main",
+      "grain": [
+        "e2et_order_remark"
+      ],
+      "fields": [
+        {
+          "id": "e2et_order_title",
+          "type": "string",
+          "label": "订单标题",
+          "nullable": true
+        },
+        {
+          "id": "e2et_order_remark",
+          "type": "string",
+          "label": "备注",
+          "nullable": false
+        },
+        {
+          "id": "e2et_order_amount",
+          "type": "decimal",
+          "label": "订单总额",
+          "nullable": true
+        }
+      ],
+      "source": {
+        "kind": "model",
+        "modelCode": "e2et_order"
+      },
+      "filters": [
+        {
+          "field": "e2et_order_title",
+          "value": {
+            "kind": "literal",
+            "value": "sales_main"
+          },
+          "missing": "reject",
+          "operator": "eq"
+        }
+      ],
+      "orderBy": []
+    },
+    {
+      "id": "regional",
+      "grain": [
+        "e2et_order_remark"
+      ],
+      "fields": [
+        {
+          "id": "e2et_order_title",
+          "type": "string",
+          "label": "订单标题",
+          "nullable": true
+        },
+        {
+          "id": "e2et_order_remark",
+          "type": "string",
+          "label": "备注",
+          "nullable": false
+        },
+        {
+          "id": "e2et_order_amount",
+          "type": "decimal",
+          "label": "订单总额",
+          "nullable": true
+        }
+      ],
+      "source": {
+        "kind": "model",
+        "modelCode": "e2et_order"
+      },
+      "filters": [
+        {
+          "field": "e2et_order_title",
+          "value": {
+            "kind": "literal",
+            "value": "sales_regional"
+          },
+          "missing": "reject",
+          "operator": "eq"
+        }
+      ],
+      "orderBy": []
+    }
+  ],
+  "measures": [
+    {
+      "id": "g2bd8db059ae24165b8c9c391d35cd233",
+      "op": "sum",
+      "kind": "aggregate",
+      "field": "e2et_order_amount",
+      "label": "订单总额 · SUM",
+      "format": {
+        "kind": "number",
+        "scale": 2
+      },
+      "dataset": "main"
+    },
+    {
+      "id": "gd17306d8afe647e29584a39f2c3ee882",
+      "op": "sum",
+      "kind": "aggregate",
+      "field": "e2et_order_amount",
+      "label": "区域金额",
+      "format": {
+        "kind": "number",
+        "scale": 2,
+        "grouping": true
+      },
+      "dataset": "regional"
+    }
+  ],
+  "parameters": []
+}

@@ -3,12 +3,18 @@
  * Renders the user's personal workbench dashboard.
  */
 
+import { useHydrated } from '~/hooks/useHydrated';
+import { useAuth } from '~/contexts/AuthContext';
+import { ReportShelf } from './ReportShelf';
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link, useLoaderData, type LoaderFunctionArgs } from 'react-router';
+import { Link, useSearchParams, useLoaderData, type LoaderFunctionArgs } from 'react-router';
 import { DashboardViewer } from '~/plugins/core-dashboard/components/DashboardViewer';
 import type { Dashboard } from '~/plugins/core-dashboard/types';
 import { fetchResult, get } from '~/shared/services/http-client';
-import { dashboardService, normalizeDashboard } from '~/plugins/core-dashboard/services/dashboardService';
+import {
+  dashboardService,
+  normalizeDashboard,
+} from '~/plugins/core-dashboard/services/dashboardService';
 import { useI18n } from '~/contexts/I18nContext';
 import { useToastContext } from '~/contexts/ToastContext';
 import { listInboxItems } from '~/shared/services/inboxService';
@@ -17,13 +23,53 @@ import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-rende
 import { useSmartText } from '~/utils/i18n';
 
 export async function loader({ request }: LoaderFunctionArgs) {
+  if (new URL(request.url).searchParams.get('workspace') === 'analysis')
+    return { dashboard: null, loadError: null, accessDenied: false };
   const result = await fetchResult<Dashboard>('/api/dashboards/workbench', {}, request);
   return result.code === '0' && result.data
     ? { dashboard: normalizeDashboard(result.data), loadError: null, accessDenied: false }
-    : { dashboard: null, loadError: result.message || 'Unable to load workbench', accessDenied: result.httpStatus === 403 };
+    : {
+        dashboard: null,
+        loadError: result.message || 'Unable to load workbench',
+        accessDenied: result.httpStatus === 403,
+      };
 }
 
+const AnalysisCenter = React.lazy(() => import('./AnalysisCenter'));
 export default function WorkbenchPage() {
+  const [params] = useSearchParams();
+  const hydrated = useHydrated();
+  const { user, impersonation, hasPermission } = useAuth();
+  const { locale } = useI18n();
+  if (params.get('workspace') === 'analysis')
+    return !hydrated ? (
+      <div role="status">…</div>
+    ) : (
+      <React.Suspense fallback={<div role="status">…</div>}>
+        <AnalysisCenter />
+      </React.Suspense>
+    );
+  const show =
+    !!user &&
+    !impersonation &&
+    (hasPermission('report.definition.view') || hasPermission('dashboard.read'));
+  return (
+    <Workbench
+      analysis={
+        show ? (
+          <Link
+            data-testid="open-analysis-center"
+            to="/home?workspace=analysis"
+            className="inline-flex items-center rounded-md bg-blue-50 px-3 py-2 text-sm font-medium text-blue-800 hover:bg-blue-100"
+          >
+            {locale.startsWith('zh') ? '分析中心' : 'Analysis center'}
+          </Link>
+        ) : null
+      }
+    />
+  );
+}
+function Workbench({ analysis }: { analysis: React.ReactNode }) {
   const initialData = useLoaderData<typeof loader>();
   const { t, locale } = useI18n();
   const text = useSmartText();
@@ -39,9 +85,13 @@ export default function WorkbenchPage() {
   // The browser's calendar day may differ from the SSR host's. Both initial
   // renders omit the date; then show the user's local date after mounting.
   useEffect(() => {
-    setTodayLabel(new Date().toLocaleDateString(locale || 'en-US', {
-      weekday: 'long', month: 'long', day: 'numeric',
-    }));
+    setTodayLabel(
+      new Date().toLocaleDateString(locale || 'en-US', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+      }),
+    );
   }, [locale]);
 
   const loadWorkbench = useCallback(async () => {
@@ -57,7 +107,6 @@ export default function WorkbenchPage() {
       setLoading(false);
     }
   }, []);
-
 
   // Workbench snapshot export: multi-sheet XLSX with the widget inventory plus
   // the same live data the widgets render (stats, inbox, recent visits). Client
@@ -77,52 +126,70 @@ export default function WorkbenchPage() {
 
       // 1) widget inventory
       if (dashboard?.widgets?.length) {
-        addSheet('widgets', dashboard.widgets.map((w) => ({
-          id: w.id,
-          type: w.type,
-          title: getLocalizedText(w.config?.title, locale, t) || w.id,
-        })));
+        addSheet(
+          'widgets',
+          dashboard.widgets.map((w) => ({
+            id: w.id,
+            type: w.type,
+            title: getLocalizedText(w.config?.title, locale, t) || w.id,
+          })),
+        );
       }
 
       // 2) workbench stats (same endpoint the stats widget uses)
       try {
         const result = await get<Record<string, unknown>>('/api/workbench/stats');
-        const raw = (result.code === '0' && result.data ? result.data : {}) as Record<string, unknown>;
+        const raw = (result.code === '0' && result.data ? result.data : {}) as Record<
+          string,
+          unknown
+        >;
         const stats = (
           raw.stats && typeof raw.stats === 'object' && !('value' in (raw.stats as object))
             ? raw.stats
             : raw
         ) as Record<string, unknown>;
-        addSheet('stats', Object.entries(stats).map(([key, value]) => ({ key, value: String(value) })));
+        addSheet(
+          'stats',
+          Object.entries(stats).map(([key, value]) => ({ key, value: String(value) })),
+        );
       } catch (error) {
         // stats are optional for the export
- console.warn('[index] previously-silent catch', error);      }
+        console.warn('[index] previously-silent catch', error);
+      }
 
       // 3) inbox items
       try {
         const inbox = await listInboxItems({ pageSize: 50 });
-        addSheet('inbox', (inbox.records ?? []).map((item) => ({
-          itemType: item.itemType,
-          title: item.title,
-          subtitle: item.subtitle ?? '',
-          priority: item.priority,
-          status: item.status,
-        })));
+        addSheet(
+          'inbox',
+          (inbox.records ?? []).map((item) => ({
+            itemType: item.itemType,
+            title: item.title,
+            subtitle: item.subtitle ?? '',
+            priority: item.priority,
+            status: item.status,
+          })),
+        );
       } catch (error) {
         // inbox is optional for the export
- console.warn('[index] previously-silent catch', error);      }
+        console.warn('[index] previously-silent catch', error);
+      }
 
       // 4) recent visits
       try {
         const visits = await fetchRecentVisits(20);
-        addSheet('recent', visits.map((v) => ({
-          title: v.title,
-          path: v.path,
-          visitedAt: v.visitedAt,
-        })));
+        addSheet(
+          'recent',
+          visits.map((v) => ({
+            title: v.title,
+            path: v.path,
+            visitedAt: v.visitedAt,
+          })),
+        );
       } catch (error) {
         // recent visits are optional for the export
- console.warn('[index] previously-silent catch', error);      }
+        console.warn('[index] previously-silent catch', error);
+      }
 
       if (sheetCount === 0) {
         showErrorToast(t('workbench.exportNoData', undefined, 'No data to export'));
@@ -139,7 +206,9 @@ export default function WorkbenchPage() {
       a.download = `workbench-${new Date().toISOString().slice(0, 10)}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
-      showSuccessToast(t('workbench.exported', { count: sheetCount }, `Exported ${sheetCount} sheets`));
+      showSuccessToast(
+        t('workbench.exported', { count: sheetCount }, `Exported ${sheetCount} sheets`),
+      );
     } catch {
       showErrorToast(t('workbench.exportFailed', undefined, 'Excel export failed'));
     } finally {
@@ -148,48 +217,68 @@ export default function WorkbenchPage() {
   }, [dashboard, locale, t, showSuccessToast, showErrorToast]);
 
   const headerBand = (
-    <header className="flex items-end justify-between mb-6">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="text-[22px] font-semibold tracking-tight text-gray-900 dark:text-gray-100">
           {t('workbench.title', undefined, '工作台')}
         </h1>
-        <div data-testid="workbench-subline" className="text-[13px] text-gray-500 mt-1">
-          {todayLabel && `${todayLabel} · `}{t('workbench.subline', undefined, '概览')}
+        <div data-testid="workbench-subline" className="mt-1 text-[13px] text-gray-500">
+          {todayLabel && `${todayLabel} · `}
+          {t('workbench.subline', undefined, '概览')}
         </div>
       </div>
-      {!accessDenied && <div className="flex gap-2">
-        <Link
-          to="/home/settings"
-          data-testid="workbench-open-in-dashboard"
-          className="px-3.5 py-2 rounded-md border border-[#e3e8ee] bg-white text-[13px] font-medium text-gray-900 hover:border-[#cdd5df] dark:bg-gray-900 dark:border-gray-700 dark:text-gray-100"
-        >
-          {t('workbench.openInDashboard', undefined, '在仪表盘中打开')}
-        </Link>
-        <button
-          type="button"
-          onClick={handleExport}
-          disabled={exporting}
-          data-testid="workbench-export"
-          className="px-3.5 py-2 rounded-md border border-[#e3e8ee] bg-white text-[13px] font-medium text-gray-900 hover:border-[#cdd5df] dark:bg-gray-900 dark:border-gray-700 dark:text-gray-100 disabled:opacity-50"
-        >
-          {exporting ? t('workbench.exporting', undefined, '导出中...') : t('workbench.export', undefined, '导出')}
-        </button>
-        <button type="button" className="px-3.5 py-2 rounded-md bg-[#635bff] text-[13px] font-medium text-white hover:bg-[#534eeb]">
-          + {t('workbench.new', undefined, '新建')}
-        </button>
-      </div>}
+      {accessDenied ? (
+        analysis
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {analysis}
+          <Link
+            to="/home/settings"
+            data-testid="workbench-open-in-dashboard"
+            className="rounded-md border border-[#e3e8ee] bg-white px-3.5 py-2 text-[13px] font-medium text-gray-900 hover:border-[#cdd5df] dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+          >
+            {t('workbench.openInDashboard', undefined, '在仪表盘中打开')}
+          </Link>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={exporting}
+            data-testid="workbench-export"
+            className="rounded-md border border-[#e3e8ee] bg-white px-3.5 py-2 text-[13px] font-medium text-gray-900 hover:border-[#cdd5df] disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+          >
+            {exporting
+              ? t('workbench.exporting', undefined, '导出中...')
+              : t('workbench.export', undefined, '导出')}
+          </button>
+          <button
+            type="button"
+            className="rounded-md bg-[#635bff] px-3.5 py-2 text-[13px] font-medium text-white hover:bg-[#534eeb]"
+          >
+            + {t('workbench.new', undefined, '新建')}
+          </button>
+        </div>
+      )}
     </header>
   );
 
   let body: React.ReactNode;
   if (accessDenied) {
     body = (
-      <div role="status" className="rounded-[10px] border border-[#e3e8ee] bg-white px-6 py-8 dark:bg-gray-900 dark:border-gray-700">
+      <div
+        role="status"
+        className="rounded-[10px] border border-[#e3e8ee] bg-white px-6 py-8 dark:border-gray-700 dark:bg-gray-900"
+      >
         <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
-          {text({ zh: '当前账号未开通个人工作台', en: 'Your account does not have a personal workbench' })}
+          {text({
+            zh: '当前账号未开通个人工作台',
+            en: 'Your account does not have a personal workbench',
+          })}
         </h2>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          {text({ zh: '请从左侧菜单访问已授权的业务功能。如需个人工作台，请联系管理员。', en: 'Use the sidebar to open your permitted business features. Contact an administrator if you need a personal workbench.' })}
+          {text({
+            zh: '请从左侧菜单访问已授权的业务功能。如需个人工作台，请联系管理员。',
+            en: 'Use the sidebar to open your permitted business features. Contact an administrator if you need a personal workbench.',
+          })}
         </p>
       </div>
     );
@@ -201,7 +290,7 @@ export default function WorkbenchPage() {
     );
   } else if (error) {
     body = (
-      <div className="flex h-[40vh] flex-col items-center justify-center gap-4 rounded-[10px] border border-[#e3e8ee] bg-white dark:bg-gray-900 dark:border-gray-700">
+      <div className="flex h-[40vh] flex-col items-center justify-center gap-4 rounded-[10px] border border-[#e3e8ee] bg-white dark:border-gray-700 dark:bg-gray-900">
         <span className="text-lg text-gray-400">
           {t('workbench.loadFailed', undefined, '加载失败')}
         </span>
@@ -216,8 +305,10 @@ export default function WorkbenchPage() {
     );
   } else if (!dashboard || !dashboard.widgets?.length) {
     body = (
-      <div className="flex h-[40vh] flex-col items-center justify-center gap-3 rounded-[10px] border border-[#e3e8ee] bg-white dark:bg-gray-900 dark:border-gray-700">
-        <span className="text-4xl" aria-hidden="true">&#127968;</span>
+      <div className="flex h-[40vh] flex-col items-center justify-center gap-3 rounded-[10px] border border-[#e3e8ee] bg-white dark:border-gray-700 dark:bg-gray-900">
+        <span className="text-4xl" aria-hidden="true">
+          &#127968;
+        </span>
         <span className="text-[15px] text-gray-500">
           {t('workbench.empty', undefined, '工作台尚未配置')}
         </span>
@@ -235,8 +326,9 @@ export default function WorkbenchPage() {
   }
 
   return (
-    <div className="px-8 py-6 bg-[#fafbfc] dark:bg-gray-900 min-h-full">
+    <div className="min-h-full bg-[#fafbfc] px-8 py-6 dark:bg-gray-900">
       {headerBand}
+      {!accessDenied && <ReportShelf />}
       {body}
     </div>
   );

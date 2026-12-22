@@ -213,6 +213,9 @@ public class ComputedFieldsPhase implements CommandPhase {
                     .build();
 
             changeTracker.recordChange(record);
+        } catch (org.springframework.dao.DataAccessException failure) {
+            // Change tracking joins the command transaction; a database failure must roll it back.
+            throw failure;
         } catch (Exception e) {
             log.warn("Change tracking failed for command {}: {}", command.getCode(), e.getMessage());
         }

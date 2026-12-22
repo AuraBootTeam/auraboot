@@ -1,0 +1,337 @@
+package com.auraboot.framework.bi.controller;
+
+import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
+import static com.auraboot.framework.permission.constants.MetaPermission.*;
+
+import com.auraboot.framework.bi.report.compiler.ResultLineage;
+import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.dataset.RunDrill;
+import com.auraboot.framework.bi.report.layout.PaperLayout;
+import com.auraboot.framework.bi.report.runtime.*;
+import com.auraboot.framework.common.dto.ApiResponse;
+import com.auraboot.framework.permission.annotation.RequirePermission;
+
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.*;
+
+@RestController
+@RequiredArgsConstructor
+public class ReportRuntimeController {
+    private final RunAnalysis analysis;
+    private final RunLedger ledger;
+    private final ReportStatistics statistics;
+    private final ReportJobQueue queue;
+
+    @GetMapping("/api/report-operations/jobs")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<List<ReportJobQueue.ActiveJob>>> queue() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(queue.active()));
+    }
+
+    @PostMapping("/api/report-operations/jobs")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<List<ReportJobQueue.JobOutcome>> operate(
+            @RequestBody ReportJobQueue.Batch request) {
+        return ApiResponse.success(queue.apply(request));
+    }
+
+
+    @GetMapping(value = "/api/report-runs/fonts/{weight:400|700}", produces = "font/ttf")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<org.springframework.core.io.Resource> font(@PathVariable int weight) {
+        String name = weight == 700 ? "Bold" : "Regular";
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(7)).cachePrivate())
+                .body(new org.springframework.core.io.ClassPathResource(
+                        "fonts/report/NotoSansSC-" + name + ".ttf"));
+    }
+
+    @GetMapping("/api/report-runs/statistics")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> statistics(@RequestParam String pid) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(statistics.runs(pid)));
+    }
+
+    @GetMapping("/api/report-operations")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> operations() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(statistics.operations()));
+    }
+
+    @DeleteMapping("/api/report-operations/failures/{id}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<Boolean> discardFailure(@PathVariable UUID id) {
+        return ApiResponse.success(statistics.discardFailure(id));
+    }
+
+    private final ReportDispatch dispatch;
+
+    @GetMapping("/api/report-schedules/runtime/delivery")
+    @RequirePermission(REPORT_SCHEDULE_MANAGE)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> channels(@RequestParam String pid) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(dispatch.options(pid)));
+    }
+
+    private final ReportReview reviews;
+
+    @GetMapping("/api/report-reviews/{pid}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> reviewInfo(
+            @PathVariable String pid,
+            @RequestParam(required = false) Integer from,
+            @RequestParam(required = false) Integer to) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(reviews.overview(pid, from, to)));
+    }
+
+    @PostMapping("/api/report-reviews/{pid}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<UUID>> review(
+            @PathVariable String pid, @RequestBody ReportReview.Action action) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(reviews.execute(pid, action)));
+    }
+
+    @PostMapping("/api/report-runs/{id}/analysis")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<RunAnalysis.Output>> analyze(
+            @PathVariable UUID id,
+            @RequestBody com.auraboot.framework.bi.report.dataset.GridAnalysis.Query query) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.query(id, query)));
+    }
+
+    @GetMapping("/api/report-runs/{id}/lineage")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<ResultLineage.LineageGraph>> runLineage(@PathVariable UUID id) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.lineage(id)));
+    }
+
+    @GetMapping("/api/report-runs/{id}/metrics")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<java.util.List<RunDrill.RunMetric>>> runMetrics(
+            @PathVariable UUID id) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.metrics(id)));
+    }
+
+    @PostMapping("/api/report-runs/{id}/metrics/drill")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<RunDrill.RunDrillResult>> drillMetric(
+            @PathVariable UUID id, @RequestBody RunDrill.RunDrillQuery query) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.drill(id, query)));
+    }
+
+    @GetMapping("/api/report-runs/{id}/charts")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<
+                    ApiResponse<com.auraboot.framework.bi.report.dataset.ChartProjection.Board>>
+            charts(@PathVariable UUID id) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.charts(id)));
+    }
+
+    private final RuntimeWorker worker;
+    private final ReportPublications publications;
+
+    public record LookupInput(Command report, DatasetEngine.Lookup query) {}
+
+    @PostMapping("/api/report-library/options")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<DatasetEngine.Options>> options(
+            @RequestBody LookupInput input) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.options(input.report, input.query, false)));
+    }
+
+    @PostMapping("/api/report-definitions/options")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<DatasetEngine.Options>> draftOptions(
+            @RequestBody LookupInput input) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(analysis.options(input.report, input.query, true)));
+    }
+
+    @GetMapping("/api/report-library/embed")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<ReportPublications.Embed>> embed(@RequestParam String pid) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(publications.embed(pid)));
+    }
+
+    @GetMapping("/api/report-library")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ApiResponse<List<ReportPublications.Reader>> catalog(
+            @RequestParam(required = false) String pid) {
+        return ApiResponse.success(publications.catalog(pid));
+    }
+
+    @GetMapping("/api/report-publications/{pid}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<List<ReportPublications.Entry>> historyOf(@PathVariable String pid) {
+        return ApiResponse.success(publications.history(pid));
+    }
+
+    @PostMapping("/api/report-publications/{pid}")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<ReportPublications.Entry> change(
+            @PathVariable String pid, @RequestBody ReportPublications.Change change) {
+        return ApiResponse.success(publications.change(pid, change));
+    }
+
+    @ExceptionHandler(Problem.class)
+    ResponseEntity<ApiResponse<Void>> problem(Problem error) {
+        return ResponseEntity.status(error.status)
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.error(error.status, error.getMessage()));
+    }
+
+    @PostMapping("/api/report-runs")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<View>> submit(
+            @RequestBody Command command,
+            @RequestHeader("Idempotency-Key") String key,
+            @RequestParam(defaultValue = "false") boolean reuse) {
+        var view = worker.preview(ledger.submit(command, key, reuse));
+        return ResponseEntity.status(
+                        Set.of("QUEUED", "RUNNING", "WAIT_RETRY").contains(view.state())
+                                ? 202
+                                : 200)
+                .body(ApiResponse.success(view));
+    }
+
+    @GetMapping("/api/report-runs")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ApiResponse<List<View>> history(@RequestParam String pid) {
+        return ApiResponse.success(ledger.history(pid));
+    }
+
+    @GetMapping({"/api/report-runs/{id}", "/api/report-jobs/{id}"})
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ApiResponse<View> job(@PathVariable UUID id) {
+        return ApiResponse.success(ledger.status(id));
+    }
+
+    @GetMapping("/api/report-runs/{id}/pages/{number}")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<PaperLayout.Plan>> page(
+            @PathVariable UUID id, @PathVariable int number) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(ledger.page(id, number)));
+    }
+
+    @GetMapping("/api/report-runs/{id}/print")
+    @RequirePermission(REPORT_EXPORT_EXECUTE)
+    public ResponseEntity<byte[]> print(@PathVariable UUID id) throws java.io.IOException {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=print-" + id + ".pdf")
+                .body(ledger.print(id));
+    }
+
+    @PostMapping("/api/report-runs/{id}/exports")
+    @RequirePermission(REPORT_EXPORT_EXECUTE)
+    public ResponseEntity<ApiResponse<View>> export(
+            @PathVariable UUID id,
+            @RequestParam String format,
+            @RequestHeader("Idempotency-Key") String key) {
+        return ResponseEntity.accepted().body(ApiResponse.success(ledger.export(id, format, key)));
+    }
+
+    @PostMapping("/api/report-jobs/{id}/cancel")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ApiResponse<View> cancel(@PathVariable UUID id, @RequestParam int fence) {
+        return ApiResponse.success(ledger.cancel(id, fence));
+    }
+
+    @PostMapping("/api/report-runs/{id}/revoke")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ApiResponse<Boolean> revoke(@PathVariable UUID id) {
+        ledger.revoke(id);
+        return ApiResponse.success(true);
+    }
+
+    @GetMapping("/api/report-artifacts/{id}/content")
+    @RequirePermission(REPORT_EXPORT_EXECUTE)
+    public ResponseEntity<byte[]> download(@PathVariable UUID id) {
+        var file = ledger.download(id);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(
+                        file.format().equals("pdf")
+                                ? MediaType.APPLICATION_PDF
+                                : MediaType.parseMediaType(
+                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"report-" + id + "." + file.format() + "\"")
+                .body(file.bytes());
+    }
+
+    @PostMapping("/api/report-schedules/runtime")
+    @RequirePermission(REPORT_SCHEDULE_MANAGE)
+    public ApiResponse<UUID> schedule(
+            @RequestBody Schedule input, @RequestHeader("Idempotency-Key") String key) {
+        dispatch.validate(input);
+        return ApiResponse.success(ledger.schedule(input, key));
+    }
+
+    @GetMapping("/api/report-schedules/runtime")
+    @RequirePermission(REPORT_SCHEDULE_MANAGE)
+    public ApiResponse<List<Subscription>> schedules(@RequestParam String pid) {
+        return ApiResponse.success(ledger.subscriptions(pid));
+    }
+
+    @PostMapping("/api/report-schedules/runtime/{id}/compensate")
+    @RequirePermission(REPORT_SCHEDULE_MANAGE)
+    public ApiResponse<UUID> compensate(
+            @PathVariable UUID id, @RequestHeader("Idempotency-Key") String key) {
+        return ApiResponse.success(ledger.compensate(id, key));
+    }
+
+    @PostMapping("/api/report-schedules/runtime/{id}/pause")
+    @RequirePermission(REPORT_SCHEDULE_MANAGE)
+    public ApiResponse<Boolean> pause(@PathVariable UUID id, @RequestParam boolean paused) {
+        ledger.pause(id, paused);
+        return ApiResponse.success(true);
+    }
+
+    @GetMapping("/api/report-jobs/{id}/attempts")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ApiResponse<List<RunLedger.Attempt>> attempts(@PathVariable UUID id) {
+        return ApiResponse.success(ledger.attempts(id));
+    }
+
+    @DeleteMapping("/api/report-schedules/runtime/{id}")
+    @RequirePermission(REPORT_SCHEDULE_MANAGE)
+    public ApiResponse<Boolean> unsubscribe(@PathVariable UUID id) {
+        ledger.unsubscribe(id);
+        return ApiResponse.success(true);
+    }
+}

@@ -1599,3 +1599,74 @@ describe('dependOn gates re-fetches, not the initial fetch', () => {
     manager.clear();
   });
 });
+
+describe('opt-in read projections', () => {
+  const reply = {
+    code: '0',
+    data: {
+      phaseReached: 'completed',
+      data: {
+        items: [{ pid: 'board' }],
+        summary: [{ count: 1 }],
+      },
+    },
+  };
+  function setup(shareReadBatch = true) {
+    const manager = new DataSourceManager(createExpressionContext());
+    for (const dataPath of ['items', 'summary']) {
+      manager.register(dataPath, {
+        type: 'api',
+        method: 'post',
+        endpoint: '/api/meta/commands/execute/example:view',
+        adaptor: 'commandArray',
+        autoFetch: false,
+        dataPath,
+        shareReadBatch,
+        params: { operationType: 'EXECUTE', targetRecordPid: 'a' },
+      });
+    }
+    return manager;
+  }
+  beforeEach(() => {
+    mockedFetchResult.mockReset().mockResolvedValue(reply as any);
+  });
+  it('shares one response with distinct projections, without a result cache', async () => {
+    const m = setup();
+    expect(await Promise.all([m.fetch('items'), m.fetch('summary')])).toEqual([
+      [{ pid: 'board' }],
+      [{ count: 1 }],
+    ]);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(1);
+    await m.fetch('summary', undefined, { force: true });
+    expect(mockedFetchResult).toHaveBeenCalledTimes(2);
+  });
+  it.each(['opt-out', 'page', 'target', 'scope', 'force', 'operation', 'later'])(
+    'separates %s',
+    async (variant) => {
+      const m = setup(variant !== 'opt-out');
+      const first = m.fetch('items');
+      if (variant === 'later') await Promise.resolve();
+      const second = (variant === 'page' ? setup() : m).fetch(
+        'summary',
+        variant === 'target'
+          ? { targetRecordPid: 'b' }
+          : variant === 'scope'
+            ? { payload: { asOf: '2026-01-01' } }
+            : variant === 'operation'
+              ? { operationType: 'UPDATE' }
+              : undefined,
+        { force: variant === 'force' },
+      );
+      await Promise.all([first, second]);
+      expect(mockedFetchResult).toHaveBeenCalledTimes(2);
+    },
+  );
+  it('allows retry after a shared failure', async () => {
+    const m = setup();
+    mockedFetchResult.mockRejectedValueOnce(new Error('read failed'));
+    expect(await Promise.all([m.fetch('items'), m.fetch('summary')])).toEqual([null, null]);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(1);
+    expect(await m.fetch('items', undefined, { force: true })).toEqual([{ pid: 'board' }]);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(2);
+  });
+});

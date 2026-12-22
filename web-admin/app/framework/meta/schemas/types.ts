@@ -280,6 +280,8 @@ export interface PaginationRequestConfig {
 }
 
 export interface DataSourceConfig {
+  /** Opt in only for side-effect-free command projections in the same synchronous batch. */
+  shareReadBatch?: boolean;
   id?: string;
   type?: 'api' | 'static' | 'namedQuery'; // 'namedQuery' delegates to nq:{queryCode} format
   /** Optional model scope for runtime reloads after same-model mutations. */
@@ -563,6 +565,19 @@ export interface CommandInputFieldConfig {
   [key: string]: unknown;
 }
 
+export interface CommandInputPreview {
+  command: string;
+  label: string | LocalizedText;
+  title: string | LocalizedText;
+  failureHint?: string | LocalizedText;
+  fields: Array<{
+    field: string;
+    label: string | LocalizedText;
+    format?: 'datetime' | 'duration';
+    values?: Record<string, LocalizedText>;
+  }>;
+}
+
 export interface CommandInputPresentation {
   /** Keep this command input draft until the native executor reports its result. */
   waitForResult?: boolean;
@@ -571,6 +586,8 @@ export interface CommandInputPresentation {
   showClose?: boolean;
   /** Omission preserves backdrop cancellation for existing prompts. */
   closeOnBackdrop?: boolean;
+  /** An explicit check of the current draft before the user can submit it. */
+  preview?: CommandInputPreview;
   /** A summary-only dialog may omit the duplicate footer cancel action. */
   showCancel?: boolean;
   summary?: {

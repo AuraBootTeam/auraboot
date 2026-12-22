@@ -700,7 +700,7 @@ test('D2: customer notes create a reviewed task draft without saving or replacin
   await expect(page.locator('#tpm_ts_title')).toHaveValue(title);
   await expect(page.locator('#tpm_ts_assignee')).toHaveValue('林晓');
   await expect(page.locator('#tpm_ts_due_date')).toHaveValue('');
-  await expect(page.getByTestId('select-trigger-tpm_ts_project_id')).toContainText(
+  await expect(page.getByTestId('select-trigger-tpm_ts_project_id')).toHaveValue(
     fixture.projectName,
   );
   expect(await taskRows(page.request, title)).toHaveLength(0);

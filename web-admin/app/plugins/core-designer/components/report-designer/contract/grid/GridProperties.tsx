@@ -1,0 +1,390 @@
+import { RulePanel } from './RulePanel';
+import { paint } from './sheet';
+import { candidates, link } from './professional';
+import { StructurePanel } from './StructurePanel';
+import type { Cell, CellGridReport, Content, Parent, Measure } from '../report';
+import { address, Coordinates, type Point } from './coordinates';
+import { type Selection, type Edit, write, uid, setRowPagination } from './commands';
+import { buttonClass, inputClass, useLabel } from './GridSetup';
+
+export function bindings(doc: CellGridReport) {
+  const fields = doc.datasets.find((d) => d.id === doc.layout.dataset)!.fields;
+  return [
+    ...fields.map((f) => ({
+      key: 'field:' + f.id,
+      label: f.label,
+      content: { kind: 'dimension', field: f.id, expand: 'down', order: 'source' } as Content,
+    })),
+    ...doc.measures
+      .filter((m) => m.dataset === doc.layout.dataset)
+      .map((m) => ({
+        key: 'measure:' + m.id,
+        label: m.label,
+        content: { kind: 'measure', measure: m.id } as Content,
+      })),
+    ...doc.parameters.map((p) => ({
+      key: 'param:' + p.id,
+      label: p.label,
+      content: { kind: 'parameter', param: p.id } as Content,
+    })),
+  ];
+}
+
+type Aggregate = Extract<Measure, { kind: 'aggregate' }>;
+export function aggregate(doc: CellGridReport, p: Point, field: string, op: Aggregate['op']) {
+  const f = doc.datasets
+    .find((d) => d.id === doc.layout.dataset)!
+    .fields.find((f) => f.id === field)!;
+  let m = doc.measures.find(
+    (m) =>
+      m.kind === 'aggregate' &&
+      m.dataset === doc.layout.dataset &&
+      m.op === op &&
+      m.field === field,
+  );
+  if (!m) {
+    m = {
+      id: uid(),
+      dataset: doc.layout.dataset,
+      label: f.label + ' · ' + op.toUpperCase(),
+      kind: 'aggregate',
+      field,
+      op,
+      format: { kind: 'number', scale: op === 'count' ? 0 : 2 },
+    };
+    doc.measures.push(m);
+  }
+  write(doc.layout, p, { kind: 'measure', measure: m.id });
+}
+
+type Props = {
+  areas: Selection[];
+  doc: CellGridReport;
+  p: Point;
+  idx: Coordinates;
+  run: (edit: Edit) => void;
+};
+export function GridProperties({ doc, p, idx, run, areas }: Props) {
+  const t = useLabel();
+  const grid = doc.layout;
+  const cell = idx.get(p);
+  const update = (fn: (c: Cell) => void) =>
+    run((d) => {
+      fn(d.layout.cells.find((c) => c.id === cell!.id)!);
+    });
+  const field = cell?.content.kind === 'dimension' ? cell.content.field : undefined;
+  const master = doc.datasets.find((ds) => ds.id === grid.dataset)!;
+  const metric = cell?.content.kind === 'measure' ? cell.content.measure : undefined;
+  const source = doc.measures.find((m) => m.id === metric);
+  const selected = field ?? (source?.kind === 'aggregate' ? source.field : undefined);
+  const numeric = master.fields.some(
+    (f) => f.id === selected && ['decimal', 'integer'].includes(f.type),
+  );
+  const ops = {
+    sum: t('求和', 'Sum'),
+    avg: t('平均', 'Average'),
+    min: t('最小', 'Minimum'),
+    max: t('最大', 'Maximum'),
+    count: t('计数', 'Count'),
+  };
+  const styles = doc.styles.map((s, i) => (
+    <option key={s.id} value={s.id}>
+      {(
+        {
+          title: t('标题', 'Title'),
+          total: t('合计', 'Total'),
+          header: t('表头', 'Heading'),
+        } as Record<string, string>
+      )[s.id] ??
+        (s.id.match(/^g[a-f0-9]{32}$/) ? t('自定义样式 ', 'Custom style ') + (i + 1) : s.id)}
+    </option>
+  ));
+  return (
+    <aside data-testid="report-properties" className="space-y-3 bg-slate-50 p-3 text-xs">
+      <h3 className="sticky top-0 z-10 border-b bg-slate-50 py-2 font-semibold text-blue-800">
+        {t('单元格', 'Cell')} · {address(p)}
+        {areas.length > 1 && ' · ' + areas.length + t(' 个选区', ' ranges')}
+        {selected && (
+          <span className="block truncate text-slate-600">
+            {master.fields.find((f) => f.id === selected)?.label}
+          </span>
+        )}
+      </h3>
+      <div className="grid grid-cols-2 gap-2">
+        {(['rows', 'columns'] as const).map((axis) => {
+          const row = axis === 'rows';
+          const size = row ? grid.rows[p.r].heightMm : grid.columns[p.c].widthMm;
+          return (
+            <label key={axis} className="grid gap-1">
+              {row ? t('行高 mm', 'Height mm') : t('列宽 mm', 'Width mm')}
+              <input
+                key={address(p) + size}
+                type="number"
+                className={inputClass}
+                defaultValue={size}
+                min="1"
+                max="500"
+                onBlur={(e) => {
+                  const v = Number(e.target.value);
+                  if (v < 1 || v > 500 || !Number.isFinite(v)) {
+                    e.target.value = String(size);
+                    return;
+                  }
+                  if (v !== size)
+                    run((d) => {
+                      if (row) d.layout.rows[p.r].heightMm = v;
+                      else d.layout.columns[p.c].widthMm = v;
+                    });
+                }}
+              />
+            </label>
+          );
+        })}
+      </div>
+      {(['breakAfter', 'keepWithNext'] as const).map((mode) => (
+        <label key={mode} className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={!!grid.rows[p.r][mode]}
+            disabled={
+              !grid.rows[p.r][mode] && (p.r < grid.repeatHeaderRows || p.r === grid.rows.length - 1)
+            }
+            onChange={(e) => run(setRowPagination(p.r, mode, e.target.checked))}
+          />
+          {mode === 'breakAfter'
+            ? t('行后分页', 'Break after row')
+            : t('与下一行同页', 'Keep with next row')}
+        </label>
+      ))}
+      {cell && (
+        <div className="flex flex-wrap items-center gap-1">
+          <label>
+            {t('格值分页', 'Break on value')}
+            <select
+              className={inputClass}
+              value={cell.breakWhen?.op ?? ''}
+              onChange={(e) =>
+                update((c) => {
+                  if (!e.target.value) delete c.breakWhen;
+                  else
+                    c.breakWhen = {
+                      op: e.target.value as NonNullable<Cell['breakWhen']>['op'],
+                      threshold: c.breakWhen?.threshold ?? 0,
+                    };
+                })
+              }
+            >
+              <option value="">{t('关闭', 'Off')}</option>
+              {Object.entries({ gt: '>', gte: '≥', lt: '<', lte: '≤', eq: '=', ne: '≠' }).map(
+                ([op, text]) => (
+                  <option key={op} value={op}>
+                    {text}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          {cell.breakWhen && (
+            <input
+              type="number"
+              step="any"
+              className={inputClass + ' w-20'}
+              aria-label={t('分页阈值', 'Break threshold')}
+              key={cell.id + ':' + cell.breakWhen.threshold}
+              defaultValue={cell.breakWhen.threshold}
+              onBlur={(e) => {
+                const n = e.target.valueAsNumber;
+                if (!Number.isFinite(n)) e.target.value = String(cell.breakWhen!.threshold);
+                else if (n !== cell.breakWhen!.threshold)
+                  update((c) => {
+                    c.breakWhen!.threshold = n;
+                  });
+              }}
+            />
+          )}
+        </div>
+      )}
+      {!cell ? (
+        <p className="text-slate-600">
+          {t('拖入字段或在公式栏输入内容。', 'Drop a field or type in the formula bar.')}
+        </p>
+      ) : (
+        <>
+          {selected && (
+            <label className="grid gap-1">
+              {t('数据展示', 'Display')}
+              <select
+                className={inputClass}
+                value={
+                  source?.kind === 'aggregate'
+                    ? source.op
+                    : cell.content.kind === 'dimension'
+                      ? cell.content.expand
+                      : ''
+                }
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === 'down' || v === 'right')
+                    update((c) => {
+                      c.content = {
+                        kind: 'dimension',
+                        field: selected,
+                        expand: v,
+                        order: 'source',
+                      };
+                    });
+                  else run((d) => aggregate(d, p, selected, v as Aggregate['op']));
+                }}
+              >
+                <option value="down">{t('向下扩展', 'Expand down')}</option>
+                <option value="right">{t('向右扩展', 'Expand right')}</option>
+                {Object.entries(ops)
+                  .filter(([op]) => numeric || op === 'count')
+                  .map(([op, label]) => (
+                    <option key={op} value={op}>
+                      {label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          {cell.content.kind === 'dimension' && (
+            <label className="grid gap-1">
+              {t('成员顺序', 'Member order')}
+              <select
+                className={inputClass}
+                value={cell.content.order}
+                onChange={(e) =>
+                  update((c) => {
+                    if (c.content.kind === 'dimension')
+                      c.content.order = e.target.value as 'source' | 'asc' | 'desc';
+                  })
+                }
+              >
+                <option value="source">{t('数据源顺序', 'Source')}</option>
+                <option value="asc">{t('升序', 'Ascending')}</option>
+                <option value="desc">{t('降序', 'Descending')}</option>
+              </select>
+            </label>
+          )}
+          {(['left', 'top'] as const).map((side) => {
+            const parent = cell.scope[side];
+            const choices = candidates(grid, idx, p, side);
+            const nearest = choices[0];
+            return (
+              <label className="grid gap-1" key={side}>
+                {side === 'left' ? t('左父格', 'Left parent') : t('上父格', 'Top parent')}
+                <select
+                  className={inputClass}
+                  value={parent.mode === 'explicit' ? 'id:' + parent.cell : parent.mode}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const next: Parent =
+                      v === 'none' || v === 'auto'
+                        ? { mode: v }
+                        : { mode: 'explicit', cell: v.slice(3) };
+                    run((d) => link(d.layout, p, side, next));
+                  }}
+                >
+                  <option value="auto">
+                    {t('自动', 'Auto')}
+                    {nearest ? ' · ' + address(idx.point(nearest.id)) : ''}
+                  </option>
+                  <option value="none">{t('无', 'None')}</option>
+                  {choices.map((c) => (
+                    <option key={c.id} value={'id:' + c.id}>
+                      {address(idx.point(c.id))}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          })}
+          <label className="grid gap-1">
+            {t('样式', 'Style')}
+            <select
+              className={inputClass}
+              value={cell.style ?? ''}
+              onChange={(e) => run((d) => paint(d, areas, {}, undefined, e.target.value))}
+            >
+              <option value="">{t('默认', 'Default')}</option>
+              {styles}
+            </select>
+          </label>
+          <div className="flex gap-1">
+            {(['bold', 'wrap', 'border'] as const).map((k) => (
+              <button
+                key={k}
+                className={buttonClass}
+                onClick={() =>
+                  run((d) => {
+                    const current = d.layout.cells.find((c) => c.id === cell.id)!;
+                    const base = d.styles.find((s) => s.id === current.style);
+                    paint(d, areas, {
+                      [k]: k === 'border' ? (base?.border === 'all' ? 'none' : 'all') : !base?.[k],
+                    });
+                  })
+                }
+              >
+                {
+                  { bold: t('粗体', 'Bold'), wrap: t('换行', 'Wrap'), border: t('边框', 'Border') }[
+                    k
+                  ]
+                }
+              </button>
+            ))}
+          </div>
+          <RulePanel key={cell.id} cell={cell} styles={doc.styles} idx={idx} update={update} />
+          {['number', 'measure', 'formula', 'window', 'detailAggregate'].includes(
+            cell.content.kind,
+          ) && (
+            <>
+              <label className="grid gap-1">
+                {t('格式', 'Format')}
+                <select
+                  className={inputClass}
+                  value={cell.format?.kind ?? ''}
+                  onChange={(e) =>
+                    update((c) => {
+                      const kind = e.target.value;
+                      if (kind)
+                        c.format = {
+                          kind: kind as 'number' | 'percent' | 'currency',
+                          scale: c.format?.scale ?? 2,
+                        };
+                      else delete c.format;
+                    })
+                  }
+                >
+                  <option value="">{t('继承', 'Inherited')}</option>
+                  <option value="number">{t('数值', 'Number')}</option>
+                  <option value="percent">{t('百分比', 'Percent')}</option>
+                  <option value="currency">{t('金额', 'Currency')}</option>
+                </select>
+              </label>
+              {cell.format && (
+                <label className="grid gap-1">
+                  {t('小数位', 'Decimals')}
+                  <select
+                    className={inputClass}
+                    value={cell.format.scale ?? 0}
+                    onChange={(e) =>
+                      update((c) => {
+                        c.format!.scale = Number(e.target.value);
+                      })
+                    }
+                  >
+                    {Array.from({ length: 13 }, (_, i) => (
+                      <option key={i}>{i}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </>
+          )}
+        </>
+      )}
+      <StructurePanel key={address(p)} {...{ doc, p, idx, run }} />
+    </aside>
+  );
+}

@@ -16,6 +16,12 @@ import java.util.Map;
 @Data
 public class NamedQueryTestRequest {
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private NamedQueryRollup reportRollup;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private NamedQueryOptions reportOptions;
+
     /** Server-only source pin; clients cannot supply it to internal query endpoints. */
     @com.fasterxml.jackson.annotation.JsonIgnore
     private String expectedDefinitionFingerprint;

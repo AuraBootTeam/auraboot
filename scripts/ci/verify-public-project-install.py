@@ -235,6 +235,8 @@ def main():
                 url = 'https://services.gradle.org/distributions/gradle-8.14.6-bin.zip'
                 require('distributionUrl=' + url.replace(':', chr(92) + ':') in properties,
                         'Distribution prewarm must match the unchanged public wrapper URL')
+                require('distributionSha256Sum=' + expected in properties.splitlines(),
+                        'Wrapper and prewarmed Gradle checksums must agree')
                 context = private / 'gradle-seed'
                 cached = context / 'seed' / gradle_cache_path(url)
                 cached.parent.mkdir(parents=True)

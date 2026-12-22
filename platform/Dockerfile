@@ -18,7 +18,7 @@
 
 # ── Stage 1: Build ──────────────────────────────────────────
 ARG BUILD_JDK_IMAGE=eclipse-temurin:21-jdk
-ARG RUNTIME_JRE_IMAGE=eclipse-temurin:21-jre-alpine@sha256:ac05c3c42b7c2f1a52c9bd52f01041fa1958231b15ebeae7420429cbc5baf474
+ARG RUNTIME_JRE_IMAGE=eclipse-temurin:21-jre-alpine@sha256:b6ea71e690a72ba240b3d1b5c477410014862f9ea2cc73ab40e41ff21b03ba1c
 FROM ${BUILD_JDK_IMAGE} AS builder
 ARG AURA_GRADLE_REPOSITORY_POLICY=project
 # Optional HTTPS mirror for all dependency configurations, including child modules.
@@ -49,6 +49,7 @@ COPY scripts/ci/gradle-repositories.init.gradle /opt/aura-ci/gradle-repositories
 
 # Copy subproject build files for dependency resolution
 COPY platform/platform-bom/build.gradle platform-bom/build.gradle
+COPY platform/platform-bom/gradle.lockfile platform-bom/gradle.lockfile
 COPY platform/platform-mybatis-compat/build.gradle platform-mybatis-compat/build.gradle
 COPY platform/platform-mybatis-compat/gradle.lockfile platform-mybatis-compat/gradle.lockfile
 COPY platform/platform-app/build.gradle platform-app/build.gradle
@@ -84,7 +85,7 @@ RUN --mount=type=cache,target=/root/.gradle/wrapper \
     --mount=type=cache,target=/root/.m2/repository,id=aura-m2,sharing=locked \
     AURA_GRADLE_REPOSITORY_POLICY="$AURA_GRADLE_REPOSITORY_POLICY" \
     AURA_GRADLE_MIRROR_URL="$AURA_GRADLE_MIRROR_URL" \
-    ./gradlew --init-script /opt/aura-ci/gradle-repositories.init.gradle dependencies --no-daemon --no-parallel --max-workers=2 \
+    bash gradle/retry-download.sh ./gradlew --init-script /opt/aura-ci/gradle-repositories.init.gradle dependencies --no-daemon --no-parallel --max-workers=2 \
     "-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" || true
 
 # Copy source code
@@ -113,7 +114,7 @@ RUN --mount=type=cache,target=/root/.gradle/wrapper \
     --mount=type=cache,target=/root/.m2/repository,id=aura-m2,sharing=locked \
     AURA_GRADLE_REPOSITORY_POLICY="$AURA_GRADLE_REPOSITORY_POLICY" \
     AURA_GRADLE_MIRROR_URL="$AURA_GRADLE_MIRROR_URL" \
-    ./gradlew --init-script /opt/aura-ci/gradle-repositories.init.gradle :platform-plugin-api:publishToMavenLocal bootJar --no-daemon -x test --no-parallel --max-workers=2 \
+    bash gradle/retry-download.sh ./gradlew --init-script /opt/aura-ci/gradle-repositories.init.gradle :platform-plugin-api:publishToMavenLocal bootJar --no-daemon -x test --no-parallel --max-workers=2 \
     "-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
 
 # ── Stage 2: Runtime ────────────────────────────────────────
@@ -122,7 +123,7 @@ FROM ${RUNTIME_JRE_IMAGE}
 WORKDIR /app
 
 # Install wget for health checks
-RUN apk add --no-cache wget zlib=1.4-r0 gnutls=3.8.14-r0
+RUN apk add --no-cache wget zlib=1.4-r0 openssl=3.5.10-r0 libssl3=3.5.10-r0 libcrypto3=3.5.10-r0 gnutls=3.8.14-r0 busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 libfontenc=1.1.10-r0 sqlite-libs=3.54.1-r1 libexpat=2.11.0-r0 && apk info -v zlib openssl libssl3 libcrypto3 gnutls busybox busybox-binsh ssl_client libfontenc sqlite-libs libexpat
 
 # Create non-root user
 RUN addgroup -g 1000 appuser && \

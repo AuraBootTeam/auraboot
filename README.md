@@ -1,10 +1,10 @@
 <p align="center">
   <h1 align="center">AuraBoot</h1>
-  <p align="center"><strong>AI-native enterprise application runtime — model-driven, command-governed, plugin-delivered</strong></p>
+  <p align="center"><strong>Build business applications with shared data models, permissions and auditable commands</strong></p>
 </p>
 
 <p align="center">
-  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-Source_available_1.0-blue.svg" alt="License"></a>
+  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-Community_3.0-blue.svg" alt="Community License 3.0 (source available)"></a>
   <a href="#"><img src="https://img.shields.io/badge/Java-21-orange.svg" alt="Java 21"></a>
   <a href="#"><img src="https://img.shields.io/badge/Spring_Boot-4.1-green.svg" alt="Spring Boot 4.1"></a>
   <a href="#"><img src="https://img.shields.io/badge/React-19-blue.svg" alt="React 19"></a>
@@ -27,7 +27,11 @@
 
 ## What is AuraBoot?
 
-AuraBoot is a runtime layer for **complex, long-lived enterprise applications**. It is not a CRUD builder, and it is not a packaged ERP — it sits underneath both.
+A project manager marks a milestone complete. Who can do that, what changes, and where can the team check the result? AuraBoot lets you define the operation once and use it from a page or an authorized agent. Plugins add the parts specific to each customer.
+
+[Try the project demo](#quick-start) · [Report a problem](https://github.com/AuraBootTeam/auraboot/issues/new/choose) · [Community License 3.0](LICENSE.txt) (source available)
+
+![Project progress and milestones in the RC14 project delivery example](https://auraboot.com/screenshots/showcase/auraboot-1.0/P14.png)
 
 You declare your business in six first-class concepts: **Model**, **Page**, **Command**, **Permission**, **Process**, **Plugin**. The platform turns those declarations into the database schema, the REST API, the rendered UI, the audit log, and — when the operation declares its risk and idempotency — a surface that AI agents can call safely.
 
@@ -60,8 +64,8 @@ Full positioning rationale: [auraboot.com/docs/positioning](https://auraboot.com
 
 ## Public Demo Path
 
-- **Website walkthrough:** [auraboot.com/demo](https://auraboot.com/demo) shows the core model -> page -> command loop.
-- **PCBA Pilot package:** the PCBA manufacturing package is available for scoped design-partner pilots. It is not GA and should not be described as a full ERP replacement.
+- **[Follow the project walkthrough](https://auraboot.com/showcase/project-progress)** with fictional customer data. No AI provider key is required.
+- **[1.1 RC1 downloads](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.1.0-rc.1)** include a Linux amd64 Core foundation archive. For the project example, use the full source below. The archive does not include the full demo.
 - **Trust posture:** [auraboot.com/trust](https://auraboot.com/trust) documents published release licensing, trademark boundaries, security contact, and SOC 2 readiness position. AuraBoot does not claim SOC 2 Type I or Type II certification today.
 
 ## Key Features
@@ -102,15 +106,27 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 ## Quick Start
 
-> **Mainland-China users:** Gitee and Tencent TCR distribution are deferred; no working mainland mirror is promised. The source-build path below requires access to GitHub, container registries, Gradle and Maven dependencies. Check that connectivity first. For pull-only deployment, use a release tag whose images and first-boot procedure have been verified; see [DEPLOY.md](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
+> **Mainland China · Linux AMD64** — [中文安装指南](https://auraboot.com/docs/zh-CN/getting-started/installation) · [English guide](https://auraboot.com/docs/getting-started/installation). For the eight-project sample, use the [RC1 setup instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). The small setup archive pulls digest-pinned images anonymously from Guangzhou TCR. For the separate [Compose-only path](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build), set `REGISTRY=ccr.ccs.tencentyun.com/aurabootteam` and `TAG=v1.1.0-rc.1`. The [Gitee mirror](https://gitee.com/auraboot/auraboot) carries the RC1 Git tag. Source builds still need external dependencies.
+
+### Reviewing 1.1 locally
+
+To try the project, choose `auraboot-1.1.0-rc.1-source.tar.gz` and `source.sha256` from the [RC1 release](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.1.0-rc.1) or use the pinned Git checkout below. The automatic GitHub source archives omit the Git metadata required for this path. The project runs without a model key. The Linux `platform-artifacts.tar` download is for Core evaluation only. Neither route includes a configured delivery agent. Some original attachments retain 1.0 labels. See the RC1 release notes for the applicable Community License 3.0 scope.
+
+**v1.1.0-rc.1 is a public prerelease.** Check the SHA-256 supplied with the
+source archive before extracting it. From its root, start at the Python command
+in the Docker block below. Skip the Git checkout steps, which pin the same revision.
+Use a fresh directory, isolated ports and empty volumes for each evaluation.
+For the separate Linux amd64 foundation archive, follow its bundled
+[installation guide](distribution/application/native-install.md). That archive
+does not include the project demo. Do not mix installers or data across versions.
+
+### Public evaluation
 
 For a reproducible first trial, use the exact source revision and scope in the
 [public beta candidate guide](https://auraboot.com/docs/release-notes/candidate)
 and [project-delivery tutorial](https://auraboot.com/docs/getting-started/project-delivery).
-The current candidate is unpublished: historical beta assets, floating images and
-moving `main` are not interchangeable. The commands below are the general source
-workflow; pin the selected revision before preparing `.env` when qualifying a trial.
-No public candidate download or all-platform installation guarantee is implied.
+AuraBoot 1.1 RC1 is a public **pre-release**. The steps below pin its source and build locally.
+Do not substitute a floating container image or the latest development branch.
 
 ### Docker (recommended)
 
@@ -119,17 +135,22 @@ Host prerequisites: Git, curl, Python 3.8+ and Docker Compose v2. The public ini
 ```bash
 git clone https://github.com/AuraBootTeam/auraboot.git
 cd auraboot
+git fetch origin 8fea2fdf57757db9a6abaa49292fe64adcb9b9ab
+# Pin the source used for the 1.1 RC1 walkthrough.
+git checkout --detach 8fea2fdf57757db9a6abaa49292fe64adcb9b9ab
 # New empty local evaluation only; refuses existing configuration or data.
 python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation
 docker compose --profile full up --build -d
-./scripts/quickstart.sh                       # creates the admin, imports the plugins
+docker compose ps
+# Wait for backend to be healthy. Run once on this empty installation.
+bash scripts/project-delivery-demo.sh
 ```
 
 Source Compose runs the Core kernel. Agent-required plugins use the separately verified full application assembly; they are not imported into this Core first-use route.
 
 The `full` profile starts PostgreSQL + the Spring Boot backend + the Node BFF/SSR frontend. Wait for the backend to be healthy before initialization. Download/build time depends on your machine and network; the 120s health-check start period is not an installation-time guarantee.
 
-**`scripts/quickstart.sh` is not optional.** `docker compose up` starts the services and nothing else: it creates no admin user and imports no plugins. Without this step the login below fails with *"Invalid username or password"*, and even past it the platform has zero models and zero menus. It preserves an existing administrator password, but reimports configuration using `OVERWRITE`. Run it only on your own evaluation instance, not as a general upgrade or business-data repair command.
+**Initialize once.** The demo script invokes `scripts/quickstart.sh --project-delivery` for you. Compose alone creates no administrator or menus. Initialization preserves existing administrator passwords but uses `OVERWRITE` for configuration. Never use it to upgrade or repair an existing instance.
 
 > **Windows:** use Docker Desktop with its WSL2 backend and run the bash commands in WSL Ubuntu. Check `git`, `curl` and `python3` first; do not paste bash scripts into PowerShell/cmd. The current candidate qualification targets Linux amd64, so these Windows instructions are not an independently verified Windows installation claim. Native Windows-host deployment is not supported by the bash lifecycle tooling.
 
@@ -140,7 +161,11 @@ Then open [http://localhost:3000](http://localhost:3000) and log in:
 | **Email** | `admin@auraboot.com` |
 | **Password** | `Test2026x` (change immediately on first login) |
 
-You should land on the platform showcase for the core model → page → command loop. CRM, BPM, EDU, and other applications are installed and released independently through the application-composition contract.
+Open **Project delivery → Projects** and select **华辰制造 · 供应链协同平台**. Complete **核心功能联调** and check that the milestone count changes from **2/4 to 3/4**. Update progress from **68% to 72%** separately. Reload the project, check the history and open the PDF attachment.
+
+The example creates eight projects and 32 milestones. On later visits just sign in. For a platform-only setup, run `./scripts/quickstart.sh` instead of the demo script on a fresh installation.
+
+CRM, BPM, EDU, and other applications are installed and released independently through the application-composition contract.
 
 If local PostgreSQL is already using port 5432, keep your local service running and start AuraBoot with a different host port:
 
@@ -148,9 +173,12 @@ If local PostgreSQL is already using port 5432, keep your local service running 
 POSTGRES_PORT=15432 docker compose --profile full up --build -d
 ```
 
-#### Run from prebuilt images (no build, no clone)
+#### Registry deployment prerequisites
 
-To **run** AuraBoot without building from source, the pull-only configuration uses `docker-compose.pull.yml` + `scripts/quickstart.sh`. Use it with a verified published release tag; the current 1.0 readiness checks do not establish registry publication or a complete fresh installation. Gitee/TCR mirrors remain deferred. See [DEPLOY.md → Pull-only deployment](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build).
+On **Linux AMD64**, the three RC1 images are available from GHCR with tag
+`v1.1.0-rc.1` (also `1.1.0-rc.1`). Use the [pinned Compose file and setup helpers](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build)
+for a new local evaluation. The project example above includes additional sample data.
+The RC1 images require an explicit version tag. For Guangzhou TCR, follow the [Linux AMD64 instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). ARM64 remains unverified.
 
 ### Manual Setup
 
@@ -338,7 +366,7 @@ To report a security vulnerability, please email [security@auraboot.com](mailto:
 
 ## License
 
-This branch prepares **AuraBoot 1.0 (v1.0.0)** under the custom,
+**AuraBoot 1.1 (v1.1.0-rc.1)** is available under the custom,
 source-available [Community License 3.0](LICENSE.txt). It is not an OSI
 open-source license. A review branch is not a published stable release.
 The published [RC11](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0-rc.11)

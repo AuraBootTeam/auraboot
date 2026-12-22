@@ -16,6 +16,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import com.auraboot.framework.permission.service.DigitalEmployeeSubject;
 
 import java.util.List;
 import java.util.Map;
@@ -54,6 +57,41 @@ class DataScopeServiceDomainDefaultTest {
         reader = new Role(); reader.setId(7L); reader.setDefaultDataScopeType("self");
         when(roles.findEffectiveGrantOwner(100L, 1L, 5L, 7L)).thenReturn(reader);
     }
+    @Test void oneReadSnapshotSharesMetadataAcrossModelsButNotPolicyDecisionsOrIdentities() {
+        var deny = new RoleDataScope();
+        deny.setRoleId(7L);
+        deny.setResourceCode("invoice");
+        deny.setActionCode("read");
+        deny.setScopeType("none");
+        when(roles.findEffectiveGrantOwners(100L, 1L, 5L)).thenReturn(List.of(reader));
+        when(scopeRows.findByTenantAndRoles(100L, List.of(7L))).thenReturn(List.of(deny));
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+        TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            for (int i = 0; i < 50; i++) {
+                assertThat(service.resolveOrdinaryReadScopeForRole(5L,7L,MODEL).scopeType()).isEqualTo("self");
+                assertThat(service.resolveOrdinaryReadScopeForRole(5L,7L,"invoice").scopeType()).isEqualTo("none");
+                assertThat(service.resolveOrdinaryReadScopeForRole(5L,9L,MODEL).scopeType()).isEqualTo("none");
+            }
+            verify(roles).findEffectiveGrantOwners(100L,1L,5L);
+            verify(scopeRows).findByTenantAndRoles(100L,List.of(7L));
+            var employee = mock(DigitalEmployeeSubject.class);
+            ReflectionTestUtils.setField(service,"employeeSubject",employee);
+            when(employee.current(100L,1L,5L)).thenReturn(java.util.Optional.of(new DigitalEmployeeSubject.Binding(8L,"agent")));
+            assertThat(service.resolveOrdinaryReadScopeForRole(5L,7L,MODEL).scopeType()).isEqualTo("none");
+            verify(roles).findEmployeeGrantOwner(100L,1L,5L,7L,8L,"agent");
+            MetaContext.setContext(200L,1L,"actor","actor");
+            MetaContext.setMemberId(5L);
+            assertThat(service.resolveOrdinaryReadScopeForRole(5L,7L,MODEL).scopeType()).isEqualTo("none");
+            verify(roles).findEffectiveGrantOwners(200L,1L,5L);
+        } finally {
+            for (var sync : TransactionSynchronizationManager.getSynchronizations()) sync.afterCompletion(0);
+            TransactionSynchronizationManager.clear();
+        }
+    }
+
     @AfterEach void clear() { MetaContext.clear(); }
     private RolePermissionMapper.BusinessGrantRow grant(long role) {
         var row = new RolePermissionMapper.BusinessGrantRow(); row.setRoleId(role);

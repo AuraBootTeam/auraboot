@@ -7,7 +7,7 @@ if [[ -f "$DRIVER_DIR/application/auraboot-core-env.sh" ]]; then DRIVER_DIR="$DR
 ACTION="${1:-}"
 shift || true
 ARTIFACT_ROOT="${AURA_APP_ARTIFACT_ROOT:-}"
-SLOT="${AURA_SLOT:-1}"
+SLOT="${AURA_SLOT:-${AURA_WORKSPACE_SLOT:-1}}"
 for arg in "$@"; do
   case "$arg" in
     --artifact-root=*) ARTIFACT_ROOT="${arg#*=}" ;;
@@ -17,7 +17,25 @@ for arg in "$@"; do
 done
 [[ -n "$ARTIFACT_ROOT" ]] || { echo 'AURA_APP_ARTIFACT_ROOT or --artifact-root is required' >&2; exit 2; }
 ARTIFACT_ROOT="$(cd "$ARTIFACT_ROOT" && pwd)"
-STATE_ROOT="${AURA_STATE_ROOT:-$PWD/.aura-runtime/core-$SLOT}"
+RUNTIME_JAR="$(node -e '
+  const lock = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+  const runtime = lock.artifacts.filter(a => a.type === "runtime");
+  const version = lock.application.version;
+  const name = "AuraBoot-" + version + "-boot.jar";
+  if (!/^\d+\.\d+\.\d+$/.test(version) || runtime.length !== 1 ||
+      runtime[0].version !== version || runtime[0].localPath !== "runtime/" + name)
+    throw new Error("invalid locked Core runtime");
+  process.stdout.write(name);
+' "$ARTIFACT_ROOT/application.lock")"
+STATE_ROOT="${AURA_STATE_ROOT:-}"
+if [[ -n "${AURA_LOCAL_RELEASE_ROOT:-}" ]]; then
+  [[ "${AURA_RUNTIME_REPO:-}" == auraboot && "${AURA_WORKSPACE_SLOT:-}" == "$SLOT" &&
+     ( -z "$STATE_ROOT" || "$STATE_ROOT" == "$AURA_LOCAL_RELEASE_ROOT/state" ) ]] ||
+    { echo 'Core runtime allocation mismatch' >&2; exit 2; }
+  STATE_ROOT="$AURA_LOCAL_RELEASE_ROOT/state"
+  export AURA_TRACE_LOG_DIR="${AURA_TRACE_LOG_DIR:-$AURA_LOCAL_RELEASE_ROOT/state/logs/traces}"
+fi
+STATE_ROOT="${STATE_ROOT:-$PWD/.aura-runtime/core-$SLOT}"
 DB_NAME="${PGDATABASE:-aura_core_$SLOT}"
 DB_USER="${PGUSER:-auraboot}"
 DB_PASSWORD="${PGPASSWORD:-auraboot}"
@@ -43,7 +61,7 @@ preflight() {
   need lsof; need node; need pnpm; need tar; need java; need curl; need python3; need flyway; need psql
   test -f "$ARTIFACT_ROOT/application.lock"
   test -f "$ARTIFACT_ROOT/release-receipt.json"
-  test -f "$ARTIFACT_ROOT/runtime/AuraBoot-1.0.0-boot.jar"
+  test -f "$ARTIFACT_ROOT/runtime/$RUNTIME_JAR"
   test -d "$ARTIFACT_ROOT/web/client"
   test -f "$ARTIFACT_ROOT/web/server/index.js"
   node "$DRIVER_DIR/application-artifact-verifier.mjs" \
@@ -88,23 +106,27 @@ start_backend() {
   image_digest="$(node -e "const r=require(process.argv[1]); process.stdout.write((r.image&&r.image.digest)||'')" "$ARTIFACT_ROOT/release-receipt.json")"
   mkdir -p "$STATE_ROOT/empty-plugins"
   native_owner_init
+  local selection
+  selection="$(node "$DRIVER_DIR/core-web-runtime.mjs" "$STATE_ROOT" "$ARTIFACT_ROOT" start)"
+  CORE_WEB_KEY="${selection%%$'\t'*}"
+  CORE_WEB_ROOT="${selection#*$'\t'}"
   if [[ -f "$(aura_reset_service_record_file backend)" ]]; then
-    aura_reset_assert_service_owned backend "$APP_PORT" "$ARTIFACT_ROOT" AuraBoot-1.0.0-boot.jar
+    aura_reset_assert_service_owned backend "$APP_PORT" "$ARTIFACT_ROOT" "$RUNTIME_JAR"
     echo 'backend runtime already active'; return
   fi
   reject_unowned_pid_file runtime
-  aura_reset_assert_service_absent backend "$APP_PORT" "$ARTIFACT_ROOT" AuraBoot-1.0.0-boot.jar
+  aura_reset_assert_service_absent backend "$APP_PORT" "$ARTIFACT_ROOT" "$RUNTIME_JAR"
   local pid
   pid="$(aura_reset_spawn_detached "$ARTIFACT_ROOT" "$STATE_ROOT/runtime.log" env \
   AURA_APPLICATION_MODE=core-only AURABOOT_BOOTSTRAP_ENABLED=false AURABOOT_DEMO_SEED=false JWT_SECRET="$JWT_SECRET" AURA_FILE_STORAGE_PATH="${AURA_FILE_STORAGE_PATH:-$STATE_ROOT/files}" \
-  java -Daura.plugins.dir="$STATE_ROOT/empty-plugins" -jar "$ARTIFACT_ROOT/runtime/AuraBoot-1.0.0-boot.jar" \
+  java -Daura.plugins.dir="$STATE_ROOT/empty-plugins" -jar "$ARTIFACT_ROOT/runtime/$RUNTIME_JAR" \
     --server.port="$APP_PORT" --spring.profiles.active="$SPRING_PROFILES_ACTIVE" --spring.datasource.url="$JDBC_URL" \
     --spring.datasource.username="$DB_USER" --spring.datasource.password="$DB_PASSWORD" \
     --aura.application.id="$application_id" --aura.application.version="$application_version" \
     --aura.application.lock-identity="$lock_identity" --aura.application.source-commit="$source_commit" \
     --aura.application.image-digest="$image_digest" \
   )"
-  aura_reset_register_process backend "$pid" "$APP_PORT" "$ARTIFACT_ROOT" AuraBoot-1.0.0-boot.jar
+  aura_reset_register_process backend "$pid" "$APP_PORT" "$ARTIFACT_ROOT" "$RUNTIME_JAR"
   printf '%s\n' "$pid" > "$STATE_ROOT/runtime.pid"
 }
 wait_ready() {
@@ -118,11 +140,9 @@ start_web() {
   preflight
   require_web_settings
   wait_ready
-  local identity web_root web_shell
-  identity="$(node -e "const fs=require('node:fs'); const l=JSON.parse(fs.readFileSync(process.argv[1],'utf8')); process.stdout.write(l.identity.replace(/^sha256:/,''))" "$ARTIFACT_ROOT/application.lock")"
-  web_root="$STATE_ROOT/web-$identity"
+  local web_root="${CORE_WEB_ROOT:?}" web_shell
   if [[ ! -f "$web_root/.ready" ]]; then
-    mkdir -p "$web_root"
+    mkdir "$web_root"
     web_shell="$(node -e "const c=require(process.argv[1]); const a=c.artifacts.find(x=>x.type==='npm'&&x.id==='@auraboot/web-shell'); if(!a)process.exit(2); process.stdout.write(a.localPath)" "$ARTIFACT_ROOT/artifact-catalog.json")"
     tar -xzf "$ARTIFACT_ROOT/$web_shell" -C "$web_root" --strip-components=1
     mkdir -p "$web_root/web-admin"
@@ -130,7 +150,7 @@ start_web() {
     node "$DRIVER_DIR/web-shell-capsule.mjs" "$web_root"
     HUSKY=0 pnpm --dir "$web_root" install --frozen-lockfile --ignore-scripts
     materialize_locked_npm_packages "$web_root"
-    touch "$web_root/.ready"
+    printf '%s\n' "$CORE_WEB_KEY" > "$web_root/.ready"
   fi
   native_owner_init
   if [[ -f "$(aura_reset_service_record_file web)" ]]; then
@@ -194,6 +214,10 @@ verify() {
   [[ "$actual_identity" == "$expected_identity" ]]
   curl -fsS "$WEB_URL/api/bootstrap/status" | grep -q '"initialized":true'
   curl -fsS "$WEB_URL/" >/dev/null
+  if [[ -n "${AURA_RELEASE_DRIVER:-}" && -n "${AURA_LOCAL_RELEASE_ROOT:-}" &&
+        "$ARTIFACT_ROOT" == "$AURA_LOCAL_RELEASE_ROOT"/artifacts/[abc] ]]; then
+    node "$AURA_RELEASE_DRIVER" activate auraboot "$ARTIFACT_ROOT"
+  fi
   echo "PASS auraboot-core artifact=$ARTIFACT_ROOT backend=$APP_PORT web=$WEB_PORT database=$DB_NAME"
 }
 # Reuse the same ownership contract as managed development runtimes. Native
@@ -217,17 +241,17 @@ reject_unowned_pid_file() {
 }
 stop_app() {
   native_owner_init
-  local identity web_root
-  identity="$(node -e "const l=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(l.identity.replace(/^sha256:/,''))" "$ARTIFACT_ROOT/application.lock")"
-  web_root="$STATE_ROOT/web-$identity/web-admin"
+  local selection web_root
   if [[ -f "$(aura_reset_service_record_file web)" ]]; then
+    selection="$(node "$DRIVER_DIR/core-web-runtime.mjs" "$STATE_ROOT" "$ARTIFACT_ROOT" stop)"
+    web_root="${selection#*$'\t'}/web-admin"
     aura_reset_stop_service web "$WEB_PORT" "$web_root" app/server/bff.server.ts
   else
     reject_unowned_pid_file web
     aura_reset_assert_port_available web "$WEB_PORT"
   fi
   if [[ -f "$(aura_reset_service_record_file backend)" ]]; then
-    aura_reset_stop_service backend "$APP_PORT" "$ARTIFACT_ROOT" AuraBoot-1.0.0-boot.jar
+    aura_reset_stop_service backend "$APP_PORT" "$ARTIFACT_ROOT" "$RUNTIME_JAR"
   else
     reject_unowned_pid_file runtime
     aura_reset_assert_port_available backend "$APP_PORT"

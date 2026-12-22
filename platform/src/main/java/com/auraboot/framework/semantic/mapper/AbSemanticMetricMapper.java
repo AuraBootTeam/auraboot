@@ -11,6 +11,11 @@ import java.util.List;
 @Mapper
 public interface AbSemanticMetricMapper extends BaseMapper<AbSemanticMetric> {
 
+    @Select("SELECT semantic_model_pid, code, version, metric_type FROM ab_semantic_metric "
+          + "WHERE tenant_id = #{tenantId} AND status = 'ACTIVE' AND deleted_flag = FALSE "
+          + "ORDER BY semantic_model_pid, code")
+    List<AbSemanticMetric> activeReportCatalog(@Param("tenantId") Long tenantId);
+
     @Select("SELECT * FROM ab_semantic_metric "
           + "WHERE tenant_id = #{tenantId} AND pid = #{pid} AND deleted_flag = FALSE LIMIT 1")
     AbSemanticMetric findByPid(@Param("tenantId") Long tenantId, @Param("pid") String pid);

@@ -1,3 +1,11 @@
+import {
+  analysisPresentation,
+  analysisSpec,
+  availableMarks,
+  type AnalysisMark,
+} from '~/framework/smart/charts/analysis-chart';
+import type { ChartSpec } from '~/framework/smart/charts/chart-spec';
+import { palettes, paletteFor, type Palette } from '~/framework/smart/charts/chart-palettes';
 /**
  * ChatBiResultCard
  *
@@ -10,7 +18,7 @@
  * @since 3.2.0
  */
 
-import { useState, useMemo, Suspense } from 'react';
+import { lazy, useState, useMemo, Suspense } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -23,17 +31,16 @@ import { useBusinessFieldPresentation } from './useBusinessFieldPresentation';
 import { toast } from 'sonner';
 import { useSmartText } from '~/utils/i18n';
 import { resolveFieldLabel } from '~/framework/meta/utils/i18nResolver';
-import { reportDesignerService } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
-import {
-  createEmptyReport,
-  type ReportColumn,
-} from '~/plugins/core-designer/components/report-designer/types';
 import { useAnalyticsResultView } from './useAnalyticsResultView';
 import { AnalyticsSuggestions } from './AnalyticsSuggestions';
 import { useI18n } from '~/contexts/I18nContext';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
 import { getChartComponent, normalizeChartType } from '~/framework/smart/charts/SharedChartFactory';
-import type { ChartDataSource } from '~/framework/smart/types/chart';
+import type { ChartDataSource, FilterConfig } from '~/framework/smart/types/chart';
+
+import { usePermission } from '~/contexts/AuthContext';
+import { bindAnalysis } from '~/plugins/core-designer/components/report-designer/contract/analysisBinding';
+const AnalysisReport = lazy(() => import('./AnalysisReport'));
 
 interface ChatBiMetric {
   field: string;
@@ -49,6 +56,7 @@ export interface ChatBiResult {
   modelCode?: string;
   chartType?: string;
   chartConfig?: Record<string, unknown>;
+  columnLabels?: Record<string, Record<string, string>>;
   columns?: string[];
   records?: Record<string, unknown>[];
   // Aggregate spec carried by the chat-bi tool — lets an ad-hoc chart be persisted as a
@@ -60,15 +68,9 @@ export interface ChatBiResult {
   truncated?: boolean;
 }
 
-// Map a chat-bi chartType to the matching dashboard widget type.
-const CHART_TYPE_TO_WIDGET: Record<string, string> = {
-  bar: 'smart-bar-chart',
-  line: 'smart-line-chart',
-  pie: 'smart-pie-chart',
-  number: 'smart-number-card',
-  table: 'smart-table-chart',
-};
-
+function widgetFor(type: string) {
+  return type === 'number' ? 'smart-number-card' : 'smart-' + type + '-chart';
+}
 interface ChatBiResultCardProps {
   result: ChatBiResult;
   reportNarrative?: string;
@@ -124,6 +126,8 @@ function inferFields(
  * (useChartData resolves static sources synchronously, so the chart mounts with data.)
  */
 function ChatBiChart({
+  spec,
+  select,
   chartType,
   records,
   columns,
@@ -132,6 +136,8 @@ function ChatBiChart({
   chartConfig,
   labels,
 }: {
+  spec?: ChartSpec;
+  select: (filters: FilterConfig[]) => void;
   chartType: string;
   records: Record<string, unknown>[];
   columns: string[];
@@ -145,6 +151,9 @@ function ChatBiChart({
     () => ({
       type: 'value' as const,
       splitNumber: 2,
+      ...(metrics?.length && metrics.every((m) => m.aggregation.startsWith('count'))
+        ? { minInterval: 1 }
+        : {}),
       axisLabel: {
         hideOverlap: true,
         formatter: (value: number) =>
@@ -154,7 +163,7 @@ function ChatBiChart({
           }).format(value),
       },
     }),
-    [locale],
+    [locale, metrics],
   );
   const dataSource = useMemo<ChartDataSource>(() => {
     const { labelField, valueField } = inferFields(records, columns, chartConfig);
@@ -181,14 +190,18 @@ function ChatBiChart({
     data: records.map((record) => record[categoryField]),
     axisLabel: { width: 96, overflow: 'truncate' as const, hideOverlap: true },
   };
+  const view = spec && analysisPresentation(spec);
+  const orientation =
+    spec?.visual?.orientation ??
+    (chartConfig?.orientation === 'vertical' ? 'vertical' : 'horizontal');
   const chartOptions =
     chartType === 'bar'
-      ? chartConfig?.orientation === 'vertical'
+      ? orientation === 'vertical'
         ? { yAxis: compactAxis, xAxis: categoryAxis }
         : { xAxis: compactAxis, yAxis: categoryAxis }
       : undefined;
 
-  const widgetType = normalizeChartType(CHART_TYPE_TO_WIDGET[chartType] || 'smart-bar-chart');
+  const widgetType = normalizeChartType(view?.widget ?? widgetFor(chartType));
   const ChartComponent = getChartComponent(widgetType);
   if (!ChartComponent) {
     return <DataTable records={records} columns={columns} labels={labels} />;
@@ -203,14 +216,16 @@ function ChatBiChart({
       }
     >
       <ChartComponent
-        orientation={
-          chartType === 'bar'
-            ? chartConfig?.orientation === 'vertical'
-              ? 'vertical'
-              : 'horizontal'
-            : undefined
+        orientation={chartType === 'bar' ? orientation : undefined}
+        ring={spec?.visual?.donut}
+        areaStyle={spec?.visual?.areaFill}
+        linkage={spec?.interaction?.linkage}
+        onLinkageEmit={select}
+        chartOptions={
+          view
+            ? { ...chartOptions, color: view.colors, legend: { show: view.legend } }
+            : chartOptions
         }
-        chartOptions={chartOptions}
         metricLabels={labels}
         dataSource={dataSource}
         className="h-[280px] w-full"
@@ -330,14 +345,30 @@ export function ChatBiResultCard({
 
   const { interpretation, chartConfig, columns = [], records = [], total, sql, truncated } = result;
 
-  const effectiveColumns =
-    result.columns !== undefined ? columns : records.length > 0 ? Object.keys(records[0]) : [];
+  const effectiveColumns = useMemo(
+    () => result.columns ?? Object.keys(result.records?.[0] ?? {}),
+    [result.columns, result.records],
+  );
 
   // Use explicit chartType if provided. If a raw tool result has records but no
   // column metadata, render as a table so all returned evidence fields remain visible.
-  const chartType =
+  const initialType =
     result.chartType || (columns.length > 0 ? inferChartType(records, effectiveColumns) : 'table');
 
+  const [choice, choose] = useState<string>(
+    initialType === 'bar' && chartConfig?.orientation !== 'vertical'
+      ? 'horizontalBar'
+      : initialType,
+  );
+  const [theme, setTheme] = useState<Palette>('default');
+  const [legend, setLegend] = useState(true);
+  const [selection, select] = useState<FilterConfig[]>([]);
+  const source = result.dataSource;
+  const spec =
+    source?.type === 'aggregate' && initialType !== 'number'
+      ? analysisSpec(source, choice, theme, legend)
+      : undefined;
+  const chartType = spec?.type ?? initialType;
   const showChart = chartType !== 'table' && records.length > 0;
   const recordLabel =
     total === 1
@@ -371,121 +402,49 @@ export function ChatBiResultCard({
       result.modelCode || result.dataSource?.modelCode || '',
       t,
     );
+    const governed = text(result.columnLabels?.[column]);
     columnLabels[column] =
-      metric && aggregations[metric.aggregation]
+      governed ||
+      (metric && aggregations[metric.aggregation]
         ? metric.aggregation === 'count' && field === 'pid'
           ? aggregations.count
           : `${fieldLabel} · ${aggregations[metric.aggregation]}`
-        : fieldLabel;
+        : fieldLabel);
   }
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [reportTitle, setReportTitle] = useState('');
-  const [reviewedNarrative, setReviewedNarrative] = useState('');
-  const [reviewedColumns, setReviewedColumns] = useState<ReportColumn[]>([]);
-  const [reviewConfirmed, setReviewConfirmed] = useState(false);
-  const [savingReport, setSavingReport] = useState(false);
-  const [savedReportPid, setSavedReportPid] = useState<string | null>(null);
+  const manage = usePermission('report.definition.manage');
+  const [reportPid, openReport] = useState('');
+  const binding = useMemo(
+    () => bindAnalysis(result.dataSource, effectiveColumns, result.analysisId),
+    [result.dataSource, result.analysisId, effectiveColumns],
+  );
   const dataSource = result.dataSource;
-  const canSaveReport = dataSource?.type === 'aggregate' && records.length > 0 && !savedReportPid;
-  const openReportReview = () => {
-    setReportTitle(text({ 'zh-CN': '数据分析报告', 'en-US': 'Data analysis report' }));
-    setReviewedNarrative(narrativeWithoutTables(reportNarrative || interpretation || ''));
-    const dimensionFields = new Set(dataSource?.dimensions || result.dimensions || []);
-    const reportFields = [...effectiveColumns].sort(
-      (left, right) => Number(dimensionFields.has(right)) - Number(dimensionFields.has(left)),
-    );
-    setReviewedColumns(
-      reportFields.map((field) => {
-        const numeric =
-          records.some((row) => typeof row[field] === 'number') &&
-          records.every((row) => row[field] == null || typeof row[field] === 'number');
-        return {
-          field,
-          label: columnLabels[field],
-          width: numeric ? 150 : 300,
-          align: numeric ? 'right' : 'left',
-          format: numeric ? 'number' : '',
-        };
-      }),
-    );
-    setReviewConfirmed(false);
-    setReviewOpen(true);
-  };
-  const handleSaveReport = async () => {
-    if (
-      !canSaveReport ||
-      savingReport ||
-      !dataSource ||
-      !reviewConfirmed ||
-      !reportTitle.trim() ||
-      !reviewedColumns.length
-    )
-      return;
-    setSavingReport(true);
-    try {
-      const report = createEmptyReport(reportTitle.trim());
-      report.header = {
-        height: 12,
-        elements: [
-          {
-            type: 'text',
-            content: report.title,
-            align: 'center',
-            style: { fontSize: 16, fontWeight: 'bold' },
-          },
-        ],
-      };
-      report.footer = {
-        height: 8,
-        elements: [
-          { type: 'page-number', align: 'right', style: { fontSize: 9 } },
-          { type: 'date', align: 'left', style: { fontSize: 9 } },
-        ],
-      };
-      report.dataSources = {
-        analysis: { type: 'aggregate', aggregateQuery: { ...dataSource, type: 'aggregate' } },
-      };
-      report.body = [
-        {
-          id: 'analysis',
-          blockType: 'table',
-          dataSource: 'analysis',
-          showHeader: true,
-          stripe: true,
-          border: true,
-          columns: reviewedColumns,
-        },
-      ];
-      if (reviewedNarrative.trim()) {
-        report.body.push({
-          id: 'analysis-summary',
-          blockType: 'rich-text',
-          title: text({ 'zh-CN': '分析说明', 'en-US': 'Analysis summary' }),
-          content:
-            text({
-              'zh-CN': 'AI 分析 · 经人工核对采用；建议不代替业务审批。',
-              'en-US':
-                'AI analysis · reviewed and adopted; recommendations do not replace business approval.',
-            }) +
-            '\n' +
-            reviewedNarrative.trim(),
-        });
-      }
-      const pid = await reportDesignerService.save(report, undefined, result.analysisId);
-      if (!pid) throw new Error('Saved report identity is missing');
-      setSavedReportPid(pid);
-      setReviewOpen(false);
-      toast.success(text({ 'zh-CN': '已存为报表', 'en-US': 'Saved as report' }));
-    } catch {
-      toast.error(
-        text({ 'zh-CN': '存为报表失败，请重试', 'en-US': 'Could not save report. Please retry.' }),
-      );
-    } finally {
-      setSavingReport(false);
-    }
-  };
+  const canReview = dataSource?.type === 'aggregate' && records.length > 0;
   const canSave = !!dataSource && records.length > 0 && !savedPid;
 
+  function resetLinks() {
+    setSavedPid(null);
+    setSavedCode(null);
+    openReport('');
+    select([]);
+  }
+  const names: Record<AnalysisMark, [string, string]> = {
+    table: ['表格', 'Table'],
+    bar: ['柱状图', 'Columns'],
+    horizontalBar: ['条形图', 'Bars'],
+    line: ['折线图', 'Line'],
+    area: ['面积图', 'Area'],
+    pie: ['饼图', 'Pie'],
+    donut: ['环图', 'Donut'],
+  };
+  const themes: Record<Palette, [string, string]> = {
+    default: ['经典', 'Classic'],
+    macarons: ['清新', 'Pastel'],
+    vintage: ['复古', 'Vintage'],
+    dark: ['暖色', 'Warm'],
+    westeros: ['海洋', 'Ocean'],
+  };
+  const label = ([zh, en]: [string, string]) => text({ 'zh-CN': zh, 'en-US': en });
   const handleSaveDashboard = async () => {
     if (!canSave || saving) return;
     setSaving(true);
@@ -493,7 +452,7 @@ export function ChatBiResultCard({
       const title = String(
         interpretation || text({ 'zh-CN': '分析看板', 'en-US': 'Analysis dashboard' }),
       ).slice(0, 200);
-      const widgetType = CHART_TYPE_TO_WIDGET[chartType] || 'smart-bar-chart';
+      const widgetType = spec ? analysisPresentation(spec).widget : widgetFor(chartType);
       const widgets = [
         {
           id: 'chatbi_chart',
@@ -507,12 +466,7 @@ export function ChatBiResultCard({
             title,
             dataSource,
             metricLabels: columnLabels,
-            ...(chartType === 'bar'
-              ? {
-                  orientation:
-                    result.chartConfig?.orientation === 'vertical' ? 'vertical' : 'horizontal',
-                }
-              : {}),
+            ...(spec ? analysisPresentation(spec).config : {}),
           },
         },
       ];
@@ -585,15 +539,81 @@ export function ChatBiResultCard({
           </div>
         )}
 
+        {spec && records.length > 0 && availableMarks(spec.dataSource).length > 1 && (
+          <fieldset
+            disabled={saving || reviewOpen}
+            className="flex flex-wrap items-center gap-2 px-3 pt-2 text-xs"
+          >
+            <select
+              className="rounded border bg-transparent p-1"
+              data-testid="analysis-mark"
+              aria-label={label(['图形', 'Chart'])}
+              value={analysisPresentation(spec).mark}
+              onChange={(e) => {
+                resetLinks();
+                choose(e.target.value);
+              }}
+            >
+              {availableMarks(spec.dataSource).map((m) => (
+                <option key={m} value={m}>
+                  {label(names[m])}
+                </option>
+              ))}
+            </select>
+            {showChart && (
+              <>
+                <span className="flex gap-0.5" aria-hidden>
+                  {palettes[theme].slice(0, 3).map((color) => (
+                    <span
+                      key={color}
+                      className="size-2 rounded-full"
+                      style={{ backgroundColor: color }}
+                    />
+                  ))}
+                </span>
+                <select
+                  className="rounded border bg-transparent p-1"
+                  data-testid="analysis-theme"
+                  aria-label={label(['配色', 'Palette'])}
+                  value={theme}
+                  onChange={(e) => {
+                    resetLinks();
+                    setTheme(paletteFor(e.target.value));
+                  }}
+                >
+                  {(Object.keys(themes) as Palette[]).map((k) => (
+                    <option key={k} value={k}>
+                      {label(themes[k])}
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    data-testid="analysis-legend"
+                    checked={legend}
+                    onChange={(e) => {
+                      resetLinks();
+                      setLegend(e.target.checked);
+                    }}
+                  />
+                  {label(['图例', 'Legend'])}
+                </label>
+              </>
+            )}
+          </fieldset>
+        )}
         {/* Chart or Table */}
         <div data-testid="chatbi-chart-area" className="bg-white p-3 dark:bg-gray-800">
           {showChart ? (
             <ChatBiChart
+              spec={spec}
+              select={select}
               chartType={chartType}
               records={records}
               columns={effectiveColumns}
-              dimensions={dimensions}
-              metrics={metrics}
+              dimensions={spec?.dataSource.dimensions ?? dimensions}
+              metrics={spec?.dataSource.metrics ?? metrics}
               chartConfig={chartConfig}
               labels={columnLabels}
             />
@@ -610,29 +630,45 @@ export function ChatBiResultCard({
         {result.analysisId && dataSource?.type === 'aggregate' && (
           <AnalyticsSuggestions analysisId={result.analysisId} query={dataSource} />
         )}
+        {selection.length > 0 && (
+          <div className="px-3 pb-2">
+            <button className="text-xs underline" onClick={() => select([])}>
+              {label(['清除临时选中', 'Clear temporary selection'])} ×
+            </button>
+            <DataTable
+              records={records.filter((row) =>
+                selection.every((f) => String(row[f.field]) === String(f.value)),
+              )}
+              columns={effectiveColumns}
+              labels={columnLabels}
+              modelCode={result.modelCode}
+            />
+          </div>
+        )}
         {/* Actions: ad-hoc → persisted bridge (save this chart as a dashboard widget) */}
-        {(canSave || savedPid || canSaveReport || savedReportPid) && (
+        {(canSave || savedPid || canReview) && (
           <div className="flex items-center justify-end gap-2 border-t border-gray-100 px-3 py-1.5 dark:border-gray-700">
-            {savedReportPid ? (
+            {reportPid && (
               <a
                 data-testid="chatbi-saved-report"
-                href={`/report-designer/${encodeURIComponent(savedReportPid)}`}
-                className="text-xs font-medium text-green-600 underline dark:text-green-400"
+                className="text-xs text-indigo-600 underline"
+                href={'/report-designer/' + encodeURIComponent(reportPid)}
               >
-                {text({ 'zh-CN': '打开报表', 'en-US': 'Open report' })}
+                {text({ zh: '编辑报表', en: 'Edit report' })}
               </a>
-            ) : canSaveReport ? (
+            )}
+            {canReview && (
               <button
-                data-testid="chatbi-save-report"
-                onClick={openReportReview}
-                disabled={savingReport || narrativePending}
-                className="rounded-md px-2 py-1 text-xs text-indigo-600 hover:bg-indigo-50 disabled:opacity-50 dark:text-indigo-400 dark:hover:bg-indigo-900/20"
+                data-testid={manage && binding ? 'chatbi-save-report' : 'chatbi-review-analysis'}
+                onClick={() => setReviewOpen(true)}
+                disabled={narrativePending}
+                className="rounded-md px-2 py-1 text-xs text-indigo-600 hover:bg-indigo-50 disabled:opacity-50"
               >
-                {savingReport
-                  ? text({ 'zh-CN': '保存中…', 'en-US': 'Saving…' })
-                  : text({ 'zh-CN': '存为报表', 'en-US': 'Save as report' })}
+                {manage && binding
+                  ? text({ zh: '生成报表', en: 'Create report' })
+                  : text({ 'zh-CN': '核对分析', 'en-US': 'Review analysis' })}
               </button>
-            ) : null}
+            )}
             {savedPid ? (
               <a
                 data-testid="chatbi-saved-dashboard"
@@ -694,148 +730,59 @@ export function ChatBiResultCard({
           </div>
         )}
       </div>
-      <Dialog
-        open={reviewOpen}
-        onOpenChange={(open) => {
-          if (!savingReport) setReviewOpen(open);
-        }}
-      >
+      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
         <DialogContent
-          className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"
+          className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
           data-testid="analysis-report-review"
+          onEscapeKeyDown={(event) => event.stopPropagation()}
         >
           <DialogHeader>
             <DialogTitle>
-              {text({ 'zh-CN': '核对并存为报表', 'en-US': 'Review and save report' })}
+              {manage && binding
+                ? text({ zh: '生成报表', en: 'Create report' })
+                : text({ zh: '核对分析', en: 'Review analysis' })}
             </DialogTitle>
             <DialogDescription>
-              {text({
-                'zh-CN':
-                  '保留当前查询范围，表格随数据刷新。核对分析内容和列格式后再采用；原始 AI 对话与 Trace 保持不变。',
-                'en-US':
-                  'Keep the current query scope and refreshable table. Review the narrative and column formats before adoption. The original AI conversation and trace remain unchanged.',
-              })}
+              {manage && binding
+                ? text({
+                    zh: '保存查询条件和指标，重新运行时读取最新授权数据。',
+                    en: 'Keep the query and read authorized data on each run.',
+                  })
+                : text({
+                    zh: '当前结果仅支持核对，请检查字段绑定及报表管理权限。',
+                    en: 'Review only. Check field bindings and report permissions.',
+                  })}
             </DialogDescription>
           </DialogHeader>
-          <label className="grid gap-2 text-sm">
-            {text({ 'zh-CN': '报表名称', 'en-US': 'Report name' })}
-            <input
-              className="rounded-md border px-3 py-2"
-              value={reportTitle}
-              maxLength={200}
-              onChange={(e) => setReportTitle(e.target.value)}
-            />
-          </label>
-          <div className="rounded-lg border bg-slate-50 p-3 text-sm">
-            {text({ 'zh-CN': '实时数据表', 'en-US': 'Live data table' })} · {records.length}{' '}
-            {text({ 'zh-CN': '条记录', 'en-US': 'records' })}
-            <div className="mt-2 grid gap-2">
-              {reviewedColumns.map((column, index) => (
-                <div
-                  key={column.field}
-                  data-testid="analysis-report-column"
-                  data-field-code={column.field}
-                  className="grid grid-cols-[1fr_120px_32px] gap-2"
-                >
-                  <input
-                    aria-label={text({ 'zh-CN': '列显示名称', 'en-US': 'Column label' })}
-                    className="min-w-0 rounded border bg-white px-2 py-1.5"
-                    value={column.label || ''}
-                    onChange={(e) =>
-                      setReviewedColumns((rows) =>
-                        rows.map((row, i) =>
-                          i === index ? { ...row, label: e.target.value } : row,
-                        ),
-                      )
-                    }
-                  />
-                  <select
-                    aria-label={text({ 'zh-CN': '列格式', 'en-US': 'Column format' })}
-                    className="rounded border bg-white px-2"
-                    value={column.format || ''}
-                    onChange={(e) =>
-                      setReviewedColumns((rows) =>
-                        rows.map((row, i) =>
-                          i === index
-                            ? {
-                                ...row,
-                                format: e.target.value,
-                                align: e.target.value ? 'right' : 'left',
-                              }
-                            : row,
-                        ),
-                      )
-                    }
-                  >
-                    <option value="">{text({ 'zh-CN': '原值', 'en-US': 'Original' })}</option>
-                    <option value="number">{text({ 'zh-CN': '数字', 'en-US': 'Number' })}</option>
-                    <option value="currency">
-                      {text({ 'zh-CN': '金额', 'en-US': 'Currency' })}
-                    </option>
-                    <option value="percent">
-                      {text({ 'zh-CN': '百分比', 'en-US': 'Percentage' })}
-                    </option>
-                  </select>
-                  <button
-                    aria-label={text({ 'zh-CN': '移除列', 'en-US': 'Remove column' })}
-                    className="rounded border text-slate-500"
-                    onClick={() => setReviewedColumns((rows) => rows.filter((_, i) => i !== index))}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-          <label className="grid gap-2 text-sm">
-            {text({ 'zh-CN': '采用的分析说明', 'en-US': 'Adopted analysis' })}
-            <textarea
-              aria-label={text({ 'zh-CN': '采用的分析说明', 'en-US': 'Adopted analysis' })}
-              rows={8}
-              className="rounded-md border px-3 py-2 leading-6"
-              value={reviewedNarrative}
-              onChange={(e) => setReviewedNarrative(e.target.value)}
-            />
-            <span className="text-xs text-slate-500">
-              {text({
-                'zh-CN':
-                  '已从草稿移除 Markdown 表格，避免重复静态数据；原始输出可在对话中核对。预算、收入和利润应分别判断。',
-                'en-US':
-                  'Markdown tables are omitted from the draft to avoid duplicate static data. Review the original in the conversation. Distinguish budget, revenue and profit.',
-              })}
-            </span>
-          </label>
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={reviewConfirmed}
-              onChange={(e) => setReviewConfirmed(e.target.checked)}
-            />
-            {text({
-              'zh-CN': '我已核对查询范围、事实和采用内容',
-              'en-US': 'I reviewed the query scope, facts and adopted content',
-            })}
-          </label>
-          <div className="flex justify-end gap-3">
-            <button
-              className="rounded-md border px-4 py-2 text-sm"
-              disabled={savingReport}
-              onClick={() => setReviewOpen(false)}
-            >
-              {text({ 'zh-CN': '取消', 'en-US': 'Cancel' })}
-            </button>
-            <button
-              className="rounded-md bg-blue-600 px-4 py-2 text-sm text-white disabled:opacity-50"
-              data-testid="analysis-report-confirm"
-              disabled={
-                savingReport || !reviewConfirmed || !reportTitle.trim() || !reviewedColumns.length
-              }
-              onClick={handleSaveReport}
-            >
-              {text({ 'zh-CN': '采用并保存报表', 'en-US': 'Adopt and save report' })}
-            </button>
-          </div>
+          {manage && binding ? (
+            <Suspense fallback={<p>{text({ zh: '加载中…', en: 'Loading…' })}</p>}>
+              <AnalysisReport
+                key={JSON.stringify(binding)}
+                binding={binding}
+                labels={columnLabels}
+                chart={spec ?? analysisSpec(binding.query as ChartDataSource, 'table')}
+                initialTitle={interpretation || text({ zh: '问数分析', en: 'Analysis' })}
+                narrative={narrativeWithoutTables(reportNarrative || interpretation || '')}
+                done={(pid) => {
+                  openReport(pid);
+                  setReviewOpen(false);
+                }}
+              />
+            </Suspense>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {effectiveColumns.map((field) => (
+                  <span key={field} className="rounded border px-2 py-1 text-sm">
+                    {columnLabels[field]}
+                  </span>
+                ))}
+              </div>
+              <p className="text-sm break-words whitespace-pre-wrap">
+                {narrativeWithoutTables(reportNarrative || interpretation || '')}
+              </p>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </div>

@@ -1,0 +1,319 @@
+{
+  "page": {
+    "fit": "width",
+    "paper": {
+      "kind": "standard",
+      "size": "A4"
+    },
+    "marginMm": {
+      "top": 14,
+      "left": 12,
+      "right": 12,
+      "bottom": 14
+    },
+    "keepGroup": true,
+    "keepTotal": true,
+    "maxDataRows": 0,
+    "orientation": "landscape"
+  },
+  "bands": {
+    "footer": {
+      "items": [
+        {
+          "kind": "token",
+          "align": "right",
+          "token": "pageNumber"
+        }
+      ],
+      "heightMm": 8
+    }
+  },
+  "title": "区域销售联动",
+  "layout": {
+    "kind": "block",
+    "blocks": [
+      {
+        "kind": "chart",
+        "id": "comparison",
+        "title": "区域销售",
+        "dataset": "main",
+        "category": "e2et_order_remark",
+        "shape": "cartesian",
+        "series": [
+          {
+            "measure": "actual",
+            "mark": "bar",
+            "color": "#2964EA",
+            "axis": "left"
+          }
+        ],
+        "legend": true,
+        "heightMm": 68,
+        "keepTogether": true
+      },
+      {
+        "kind": "table",
+        "id": "facts",
+        "title": "销售明细",
+        "dataset": "main",
+        "repeatHeader": true,
+        "grandTotal": true,
+        "breakBefore": false,
+        "columns": [
+          {
+            "field": "e2et_order_remark",
+            "label": "区域"
+          },
+          {
+            "field": "e2et_order_amount",
+            "label": "销售额"
+          }
+        ],
+        "totals": [
+          "actual"
+        ]
+      }
+    ]
+  },
+  "policy": {
+    "locale": "zh-CN",
+    "formats": [
+      "pdf",
+      "html",
+      "xlsx",
+      "json"
+    ],
+    "currency": "CNY",
+    "rounding": "halfUp",
+    "snapshot": "required",
+    "timeZone": "Asia/Shanghai",
+    "divisionByZero": "null"
+  },
+  "styles": [
+    {
+      "id": "title",
+      "bold": true,
+      "fill": "#203D68",
+      "align": "center",
+      "color": "#FFFFFF",
+      "fontPt": 16
+    },
+    {
+      "id": "header",
+      "bold": true,
+      "fill": "#EAF1FF",
+      "align": "center",
+      "color": "#274B7C",
+      "border": "all",
+      "fontPt": 10
+    },
+    {
+      "id": "total",
+      "bold": true,
+      "fill": "#DBEAFE",
+      "color": "#16419A",
+      "border": "top"
+    }
+  ],
+  "$schema": "auraboot://schemas/report/v2.1",
+  "version": "2.1.0",
+  "datasets": [
+    {
+      "id": "main",
+      "grain": [
+        "e2et_order_remark"
+      ],
+      "fields": [
+        {
+          "id": "e2et_order_title",
+          "type": "string",
+          "label": "订单标题",
+          "nullable": true
+        },
+        {
+          "id": "e2et_order_remark",
+          "type": "string",
+          "label": "备注",
+          "nullable": false
+        },
+        {
+          "id": "e2et_order_amount",
+          "type": "decimal",
+          "label": "订单总额",
+          "nullable": true
+        },
+        {
+          "id": "e2et_order_desc",
+          "type": "string",
+          "label": "订单描述",
+          "nullable": false
+        }
+      ],
+      "source": {
+        "kind": "model",
+        "modelCode": "e2et_order"
+      },
+      "filters": [
+        {
+          "field": "e2et_order_title",
+          "value": {
+            "kind": "literal",
+            "value": "panel_sales"
+          },
+          "missing": "reject",
+          "operator": "eq"
+        },
+        {
+          "operator": "eq",
+          "field": "e2et_order_remark",
+          "value": {
+            "kind": "param",
+            "param": "region"
+          },
+          "missing": "omit"
+        }
+      ],
+      "orderBy": []
+    }
+  ],
+  "measures": [
+    {
+      "id": "actual",
+      "op": "sum",
+      "kind": "aggregate",
+      "field": "e2et_order_amount",
+      "label": "订单总额 · SUM",
+      "format": {
+        "kind": "number",
+        "scale": 2
+      },
+      "dataset": "main"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "region",
+      "input": "user",
+      "required": false,
+      "label": "销售区域",
+      "kind": "text"
+    }
+  ],
+  "panel": {
+    "columns": 2,
+    "controls": [
+      {
+        "parameter": "region",
+        "widget": "chips",
+        "span": 2,
+        "choices": [
+          {
+            "label": "East",
+            "value": "East"
+          },
+          {
+            "label": "West",
+            "value": "West"
+          }
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "event": "pick",
+        "source": "comparison",
+        "conditions": [
+          {
+            "left": {
+              "fromKind": "event"
+            },
+            "op": "eq",
+            "right": {
+              "fromKind": "literal",
+              "text": "East"
+            }
+          },
+          {
+            "left": {
+              "fromKind": "event"
+            },
+            "op": "eq",
+            "right": {
+              "fromKind": "literal",
+              "text": "West"
+            }
+          }
+        ],
+        "match": "any",
+        "actions": [
+          {
+            "kind": "set",
+            "parameter": "region",
+            "value": {
+              "fromKind": "event",
+              "transform": "trim"
+            }
+          }
+        ]
+      },
+      {
+        "event": "pick",
+        "source": "facts",
+        "conditions": [
+          {
+            "left": {
+              "fromKind": "event"
+            },
+            "op": "eq",
+            "right": {
+              "fromKind": "literal",
+              "text": "East"
+            }
+          },
+          {
+            "left": {
+              "fromKind": "event"
+            },
+            "op": "eq",
+            "right": {
+              "fromKind": "literal",
+              "text": "West"
+            }
+          }
+        ],
+        "match": "any",
+        "actions": [
+          {
+            "kind": "set",
+            "parameter": "region",
+            "value": {
+              "fromKind": "event",
+              "transform": "trim"
+            }
+          }
+        ]
+      },
+      {
+        "event": "change",
+        "source": "region",
+        "conditions": [],
+        "actions": [
+          {
+            "kind": "refresh"
+          }
+        ]
+      },
+      {
+        "event": "click",
+        "label": "所有区域",
+        "conditions": [],
+        "actions": [
+          {
+            "kind": "clear",
+            "parameter": "region"
+          }
+        ]
+      }
+    ]
+  }
+}

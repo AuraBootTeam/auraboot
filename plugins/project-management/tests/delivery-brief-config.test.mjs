@@ -31,7 +31,11 @@ test('portable delivery report reads governed sources and contains no embedded r
  const report=read('examples/customer-delivery-brief.report-template.json');
  assert.equal(report.format,'auraboot.report-template');
  assert.equal(report.dsl.page.orientation,'landscape');
- assert.deepEqual(report.dsl.dataSources,{projects:{type:'namedQuery',queryCode:'tpm_delivery_brief'},customers:{type:'model',modelCode:'tpm_customer'}});
+ assert.equal(report.version,2);
+ assert.equal(report.dsl.version,'2.1.0');
+ assert.equal(report.dsl.layout.kind,'block');
+ assert.deepEqual(report.dsl.datasets.map(d=>d.source),[{kind:'namedQuery',queryCode:'tpm_delivery_brief',args:[]},{kind:'model',modelCode:'tpm_customer'}]);
+ assert.deepEqual(report.dsl.measures.map(m=>[m.dataset,m.op,m.field]),[['projects','count','pid'],['projects','sum','budget']]);
  const query=read('config/named-queries.json').find(row=>row.code==='tpm_delivery_brief');
  assert.equal(query.resourceCode,'tpm_project');assert.equal(query.actionCode,'read');
  assert.ok(query.parameter_schema.required.includes('tenantId'));
@@ -39,9 +43,13 @@ test('portable delivery report reads governed sources and contains no embedded r
  assert.match(query.fromSql,/CASE WHEN m\.pid IS NOT NULL/);
  assert.doesNotMatch(query.fromSql,/CASE WHEN m\.id IS NOT NULL/);
  assert.match(query.fromSql,/p\.tenant_id = #\{params\.tenantId\}/);
- assert.equal(report.dsl.body.filter(block=>block.blockType==='table').length,3);
- for(const source of Object.values(report.dsl.dataSources))assert.equal(source.data,undefined);
- const columns=report.dsl.body.flatMap(block=>block.columns||[]).map(column=>column.field);
+ assert.equal(report.dsl.layout.blocks.filter(block=>block.kind==='table').length,3);
+ for(const ds of report.dsl.datasets){
+  assert.equal(ds.data,undefined);
+  assert.equal(ds.source.data,undefined);
+  assert.equal(ds.rows,undefined);
+ }
+ const columns=report.dsl.layout.blocks.flatMap(block=>block.columns||[]).map(column=>column.field);
  for(const field of ['owner_name','delivery_stage','delivery_date','budget','risk_summary','next_action','tpm_cu_contact'])assert.ok(columns.includes(field));
 });
 

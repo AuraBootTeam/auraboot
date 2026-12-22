@@ -32,7 +32,7 @@ import { cn } from '~/utils/cn';
 // Constants
 // ---------------------------------------------------------------------------
 
-const OUTPUT_FORMATS = ['pdf', 'xlsx', 'docx', 'html', 'csv'] as const;
+const OUTPUT_FORMATS = ['pdf', 'xlsx', 'html', 'csv'] as const;
 const PAGE_SIZES = ['A4', 'A3', 'letter', 'legal', 'custom'] as const;
 const ORIENTATIONS = ['portrait', 'landscape'] as const;
 const DS_TYPES = ['model', 'named_query', 'custom_sql'] as const;

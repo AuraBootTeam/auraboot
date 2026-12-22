@@ -16,6 +16,7 @@
         "version": { "type": "string" }
       }
     },
+    "migrationMode": { "const": "per-module" },
     "manifestDigest": { "$ref": "#/definitions/digest" },
     "composition": {
       "type": "object",

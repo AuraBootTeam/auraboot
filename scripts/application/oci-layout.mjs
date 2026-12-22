@@ -30,7 +30,7 @@ function createRunnableLayout({ output, rootfs, labels, entrypoint }) {
       // Use the same supported musl JRE family as the public Compose runtime.
       // Repair the zlib, OpenSSL and GnuTLS advisories found by the release scan.
       // Keep signed package verification and fail if the exact repair is absent.
-      'RUN apk add --no-cache zlib=1.4-r0 openssl=3.5.9-r1 libssl3=3.5.9-r1 libcrypto3=3.5.9-r1 gnutls=3.8.14-r0 && apk info -v zlib openssl libssl3 libcrypto3 gnutls',
+      'RUN apk add --no-cache zlib=1.4-r0 openssl=3.5.10-r0 libssl3=3.5.10-r0 libcrypto3=3.5.10-r0 gnutls=3.8.14-r0 busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 libfontenc=1.1.10-r0 sqlite-libs=3.54.1-r1 libexpat=2.11.0-r0 && apk info -v zlib openssl libssl3 libcrypto3 gnutls busybox busybox-binsh ssl_client libfontenc sqlite-libs libexpat',
       'COPY rootfs/ /',
       `ENTRYPOINT ${JSON.stringify(entrypoint)}`,
       '',

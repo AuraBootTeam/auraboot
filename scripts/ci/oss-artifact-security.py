@@ -97,7 +97,14 @@ def main():
     inventory = [{'path': str(file.relative_to(package)), 'bytes': file.stat().st_size,
                   'sha256': digest(file)} for file in sorted(package.rglob('*')) if file.is_file()]
     (output / 'file-inventory.json').write_text(json.dumps(inventory, indent=2))
-    jar = package / 'runtime/AuraBoot-1.0.0-boot.jar'
+    lock = json.loads((package / 'application.lock').read_text())
+    runtime, = [a for a in lock['artifacts'] if a['type'] == 'runtime']
+    version = lock['application']['version']
+    expected = f'runtime/AuraBoot-{version}-boot.jar'
+    if (len(version.split('.')) != 3 or not all(n.isdecimal() for n in version.split('.'))
+            or runtime['version'] != version or runtime['localPath'] != expected):
+        raise RuntimeError('invalid locked Core runtime')
+    jar = package / expected
     with zipfile.ZipFile(jar) as source:
         libraries = sorted(name for name in source.namelist() if name.startswith('BOOT-INF/lib/') and name.endswith('.jar'))
     if not libraries:

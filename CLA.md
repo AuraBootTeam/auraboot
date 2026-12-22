@@ -2,11 +2,19 @@
 
 Version 1.0, May 9, 2026
 
-Thank you for your interest in contributing to AuraBoot ("the Project"), maintained by The AuraBoot Project ("Licensor"). To clarify the intellectual-property license granted with Contributions from any person or entity, the Licensor must have a Contributor License Agreement ("CLA") on file that has been signed by each Contributor.
+## Who needs to sign
+
+Contribution review policy updated December 15, 2026. The license grants in sections 2 and 3 are unchanged.
+
+- **Company-owned work.** No separate individual CLA is required for work submitted by an employee on behalf of 杭州曜熠科技有限公司 (Hangzhou Yaoyi Technology Co., Ltd.) when the company owns the relevant rights and authorizes submission to AuraBoot. Maintainers verify both conditions using internal records. Employment or organization membership alone is insufficient.
+- **Trivial contributions.** The [narrow exceptions below](#trivial-contributions) still apply.
+- **Other contributions.** The AuraBoot Project ("Licensor") must have a signed CLA on file covering each contributor's substantive contribution before merge. A prior signature suffices if it covers the work.
+
+For mixed submissions, review each contributor's work separately. The company exception does not extend to external contributions or third-party material. Keep the disclosures required by section 5. If coverage is unclear, pause the merge and contact the maintainer privately.
 
 This CLA does not change your rights to use your own Contributions for any other purpose.
 
-By signing this CLA (via the CLA Assistant bot, which records your acceptance against your GitHub identity on a pull request), you accept and agree to the terms below for present and future Contributions submitted to the Project.
+By signing this CLA (see section 8), you accept and agree to the terms below for present and future Contributions submitted to the Project.
 
 ---
 
@@ -68,7 +76,7 @@ You understand that the decision to include Your Contribution in any project or 
 
 ## 8. Acceptance
 
-This CLA is accepted electronically by You signing your GitHub username via the CLA Assistant bot on each pull request, OR by signing a written copy of this Agreement and following the contact instructions at https://www.auraboot.com/contact.
+You may accept by signing a written copy of this Agreement and following the contact instructions at https://www.auraboot.com/contact. When CLA Assistant is enabled, you may also sign electronically through the bot with your GitHub identity on a pull request.
 
 ---
 
@@ -82,7 +90,7 @@ The following narrow categories are exempt from CLA signature requirements:
 - Minor corrections to **existing** translations (single-string-at-a-time fixes,
   not full-locale additions)
 
-**Everything else requires a signed CLA**, including but not limited to:
+Outside the [company-owned work exception](#who-needs-to-sign), the following examples require a signed CLA:
 - Any code change, regardless of size
 - New translations (full-locale additions, new `.po` / `i18n.json` files)
 - Bulk translation updates (> 10 changed strings in one PR)
@@ -90,7 +98,7 @@ The following narrow categories are exempt from CLA signature requirements:
 - Configuration / DSL resource additions
 
 The trivial-fix exemption exists so docs/typo PRs aren't blocked on
-paperwork. It does NOT cover substantive contributions of any kind.
+paperwork. This trivial-fix exemption does not cover substantive contributions.
 
 ---
 

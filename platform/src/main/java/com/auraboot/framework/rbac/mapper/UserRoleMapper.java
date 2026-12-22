@@ -2,6 +2,7 @@ package com.auraboot.framework.rbac.mapper;
 
 import com.auraboot.framework.rbac.entity.UserRole;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
@@ -37,6 +38,37 @@ public interface UserRoleMapper extends BaseMapper<UserRole> {
           AND (ur.expiry_date IS NULL OR ur.expiry_date>=CURRENT_DATE) ORDER BY u.pid
         """)
     List<String> findEffectiveUserPidsByRolePid(@Param("tenantId") Long tenantId,@Param("rolePid") String rolePid);
+
+    @Select("""
+        <script>
+        SELECT DISTINCT u.id, u.pid, u.user_name AS "username",
+               COALESCE(NULLIF(BTRIM(u.nick_name), ''), NULLIF(BTRIM(u.user_name), '')) AS "displayName"
+        FROM ab_role r JOIN ab_user_role ur ON ur.role_id=r.id AND ur.tenant_id=#{tenantId}
+        JOIN ab_tenant_member m ON m.id=ur.member_id AND m.tenant_id=#{tenantId}
+          AND m.status='active' AND m.deleted_flag=FALSE
+        JOIN ab_user u ON u.id=m.user_id AND u.is_enabled=TRUE AND u.deleted_flag=FALSE
+        WHERE (r.tenant_id=#{tenantId} OR r.tenant_id IS NULL) AND r.code=#{roleCode}
+          AND r.status='active' AND r.deleted_flag=FALSE
+          AND ur.status='active' AND ur.deleted_flag=FALSE
+          AND (ur.effective_date IS NULL OR ur.effective_date &lt;= CURRENT_DATE)
+          AND (ur.expiry_date IS NULL OR ur.expiry_date &gt;= CURRENT_DATE)
+          AND u.pid &lt;&gt; #{excludedUserPid}
+          AND COALESCE(NULLIF(BTRIM(u.nick_name), ''), NULLIF(BTRIM(u.user_name), '')) IS NOT NULL
+        <if test="!selected.isEmpty()">
+          AND u.pid IN <foreach collection="selected" item="pid" open="(" separator="," close=")">#{pid}</foreach>
+        </if>
+        <if test="query != ''">
+          AND (strpos(LOWER(COALESCE(u.nick_name, '')), LOWER(#{query})) &gt; 0
+            OR strpos(LOWER(COALESCE(u.user_name, '')), LOWER(#{query})) &gt; 0)
+        </if>
+        ORDER BY "displayName", u.pid
+        </script>
+        """)
+    Page<Map<String, Object>> pageEnabledRoleUsers(Page<Map<String, Object>> page,
+            @Param("tenantId") Long tenantId, @Param("roleCode") String roleCode,
+            @Param("excludedUserPid") String excludedUserPid, @Param("query") String query,
+            @Param("selected") List<String> selectedUserPids);
+
 
 
     /**

@@ -238,6 +238,40 @@ class NamedQueryServiceImplTest {
     }
 
     @Test
+    void optionPagingRespectsReadScopeAndDeclinesMaskedProjection() {
+        MetaContext.setContext(10L, 20L, "tester", "Tester");
+        NamedQuery query = sqlQuery();
+        query.setResourceCode("e2et_order");
+        query.setActionCode("read");
+        when(namedQueryMapper.findByCode("order_summary")).thenReturn(query);
+        when(permissionEvaluator.canAction(20L, "e2et_order", "read")).thenReturn(true);
+        when(namedQueryFieldMapper.findByQueryCode(10L, "order_summary")).thenReturn(List.of(new com.auraboot.framework.meta.entity.NamedQueryField(10L, "order_summary", "shop", "shop", "string")));
+        when(rateLimiter.tryAcquire(10L, "order_summary", 60)).thenReturn(true);
+        when(dataPermissionEngine.buildRowFilter(10L, "e2et_order", "read", 20L))
+                .thenReturn("AND created_by = 20");
+        var request = new com.auraboot.framework.meta.dto.NamedQueryTestRequest();
+        var window = new com.auraboot.framework.meta.dto.NamedQueryOptions(
+                "shop", "shop", "", List.of(), java.util.Set.of(), "east", null, null, 0, 21);
+        request.setReportOptions(window);
+        request.setPublishedOutputFields(java.util.Set.of("shop"));
+        request.setSize(21);
+        when(dynamicDataMapper.selectByQueryWithoutTenant(anyString(), anyMap())).thenReturn(List.of());
+        when(dynamicDataMapper.countByQueryWithoutTenant(anyString(), anyMap())).thenReturn(0L);
+        service.executeQuery("order_summary", request);
+        assertThat(request.getReportOptions()).isEqualTo(window);
+        when(fieldProtection.prepare(any(), org.mockito.ArgumentMatchers.anyList(),
+                anyString(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(
+                new NamedQueryFieldProtection.Plan(null, List.of(new NamedQueryFieldProtection.Protection(
+                        Map.of("shop", "shop"), List.of(), List.of())), Map.of()));
+        service.executeQuery("order_summary", request);
+        assertThat(request.getReportOptions()).isNull();
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(dynamicDataMapper, org.mockito.Mockito.times(2)).selectByQueryWithoutTenant(sql.capture(), anyMap());
+        assertThat(sql.getAllValues().get(0)).contains("created_by = 20", "option_window", "LIMIT 21");
+        assertThat(sql.getAllValues().get(1)).contains("created_by = 20").doesNotContain("option_window");
+    }
+
+    @Test
     void executeQueryAppliesDeclaredDataScopeRowFilter() {
         MetaContext.setContext(10L, 20L, "tester", "Tester");
         NamedQuery query = sqlQuery();

@@ -1,0 +1,925 @@
+package com.auraboot.framework.bi.report.runtime;
+
+import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
+
+import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.dataset.Preparation;
+import com.auraboot.framework.bi.report.dataset.ScaledGroup;
+import com.auraboot.framework.bi.report.dataset.SharedRow;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.*;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+public class SharedDatasets {
+    private final JdbcTemplate db;
+    private final RunSecurity security;
+    private final DatasetEngine engine;
+    private final DistributedPreparation distributed;
+
+    public record Key(String master, String detail) {}
+
+    public record Join(
+            String dataset,
+            List<Key> keys,
+            boolean unique,
+            boolean rejectOrphans,
+            boolean fillZero,
+            String parent,
+            boolean splitEqually,
+            String weightField) {
+        boolean allocated() {
+            return splitEqually || weightField != null;
+        }
+
+        public Join(
+                String dataset,
+                List<Key> keys,
+                boolean unique,
+                boolean rejectOrphans,
+                boolean fillZero,
+                String parent) {
+            this(dataset, keys, unique, rejectOrphans, fillZero, parent, false, null);
+        }
+
+        public Join(
+                String dataset,
+                List<Key> keys,
+                boolean unique,
+                boolean rejectOrphans,
+                boolean fillZero) {
+            this(dataset, keys, unique, rejectOrphans, fillZero, null);
+        }
+    }
+
+    @Schema(name = "SharedDatasetsPoint")
+    public record Point(int x, int y) {}
+
+    public record Ratio(String id, String label, String numerator, String denominator) {}
+
+    @Schema(name = "SharedDatasetsSummary")
+    public record Summary(
+            String id, String label, String dataset, String field, String op, String basis) {}
+
+    public record Distinct(String id, String label, String dataset, String field) {}
+
+    @Schema(name = "SharedDatasetsStep")
+    public record Step(
+            String parent,
+            String dataset,
+            int input,
+            int linked,
+            int groups,
+            List<Key> keys,
+            List<String> outputs) {}
+
+    public record Recipe(
+            JsonNode document,
+            List<Join> joins,
+            Map<String, Point> positions,
+            List<Ratio> ratios,
+            List<Distinct> distincts,
+            List<Summary> summaries,
+            List<JsonNode> steps,
+            boolean distributed) {
+        public Recipe(JsonNode doc, List<Join> joins) {
+            this(doc, joins, null, null, null, null, null, false);
+        }
+
+        public Recipe {
+            if (steps == null) steps = List.of();
+            if (ratios == null) ratios = List.of();
+            if (distincts == null) distincts = List.of();
+            if (summaries == null) summaries = List.of();
+        }
+    }
+
+    @Schema(name = "SharedDatasetsChange")
+    public record Change(
+            String code, int expected, String action, Integer restore, Recipe recipe) {}
+
+    @Schema(name = "SharedDatasetsEntry")
+    public record Entry(
+            String code,
+            int revision,
+            String action,
+            String title,
+            Integer restoredFrom,
+            long author,
+            Instant created) {}
+
+    @Schema(name = "SharedDatasetsQuality")
+    public record Quality(
+            String dataset,
+            int rows,
+            int matched,
+            int missing,
+            int orphans,
+            int duplicateKeys,
+            String cardinality) {}
+
+    public record Check(
+            List<JsonNode> fields,
+            List<String> grain,
+            int count,
+            List<Quality> quality,
+            List<String> issues,
+            List<Map<String, Object>> sample,
+            List<Step> plan,
+            List<Preparation.Stage> stages,
+            ScaledGroup.Cost cost,
+            DistributedPreparation.Stats exchange) {}
+
+    private record Result(Check check, List<Map<String, Object>> rows) {}
+
+    public record Version(Recipe recipe, String stamp) {}
+
+    private static final String TABLE = "ab_report_dataset_revision";
+
+    public List<Entry> list(String code) {
+        return list(code, false);
+    }
+
+    public List<Entry> published() {
+        return list(null, true).stream().filter(e -> !"WITHDRAW".equals(e.action())).toList();
+    }
+
+    private List<Entry> list(String code, boolean published) {
+        var a = actor();
+        return db.query(
+                "select "
+                        + (code == null ? "distinct on (code) " : "")
+                        + "code,revision,action,title,restored_from,author,created_at from "
+                        + TABLE
+                        + " where tenant_id=? and env_id=? and (?::text is null or code=?) "
+                        + (published ? "and action<>'DRAFT' " : "")
+                        + " order by"
+                        + " code,revision desc",
+                (r, i) ->
+                        new Entry(
+                                r.getString(1),
+                                r.getInt(2),
+                                r.getString(3),
+                                r.getString(4),
+                                (Integer) r.getObject(5),
+                                r.getLong(6),
+                                r.getTimestamp(7).toInstant()),
+                a.tenantId(),
+                env(a),
+                code,
+                code);
+    }
+
+    static Version load(
+            JdbcTemplate db, RunSecurity security, String code, int revision, boolean published) {
+        var a = actor();
+        var items =
+                db.query(
+                        "select definition,source_stamp,action from "
+                                + TABLE
+                                + " where tenant_id=? and env_id=? and code=? and revision=?",
+                        (r, i) -> {
+                            require(
+                                    !published
+                                            || Set.of("PUBLISH", "ROLLBACK")
+                                                    .contains(r.getString(3)),
+                                    409,
+                                    "UNPUBLISHED_DATASET");
+                            return new Version(
+                                    security.parse(r.getString(1), Recipe.class), r.getString(2));
+                        },
+                        a.tenantId(),
+                        env(a),
+                        code,
+                        revision);
+        require(!items.isEmpty(), 404, "DATASET_NOT_FOUND");
+        return items.getFirst();
+    }
+
+    public Recipe get(String code, int revision) {
+        return load(db, security, code, revision, false).recipe();
+    }
+
+    static Version resolve(JdbcTemplate db, RunSecurity security, JsonNode src) {
+        String code = src.path("code").asText();
+        int rev = src.path("version").asInt();
+        var a = actor();
+        var v = load(db, security, code, rev, true);
+        require(
+                Boolean.TRUE.equals(
+                        db.queryForObject(
+                                "select not exists(select 1 from "
+                                        + TABLE
+                                        + " where tenant_id=? and env_id=? and code=? and"
+                                        + " revision>? and action='WITHDRAW')",
+                                Boolean.class,
+                                a.tenantId(),
+                                env(a),
+                                code,
+                                rev)),
+                410,
+                "DATASET_WITHDRAWN");
+        require(
+                Objects.equals(
+                        v.stamp(),
+                        security.sourceStamp(
+                                a.tenantId(), security.references(v.recipe().document()))),
+                409,
+                "DATASET_SOURCE_DRIFT");
+        return v;
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public Check preflight(Recipe recipe, Integer through) {
+        return evaluate(recipe, true, through).check();
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 40)
+    public int change(Change cmd) {
+        var a = actor();
+        require(
+                cmd.code() != null
+                        && cmd.code().matches("[A-Za-z][A-Za-z0-9_]{0,63}")
+                        && cmd.action() != null
+                        && Set.of("PUBLISH", "ROLLBACK", "WITHDRAW", "DRAFT")
+                                .contains(cmd.action()),
+                400,
+                "DATASET_CHANGE");
+        var history = list(cmd.code());
+        int rev = history.isEmpty() ? 0 : history.getFirst().revision();
+        require(rev == cmd.expected(), 409, "REVISION_CONFLICT");
+        boolean rollback = "ROLLBACK".equals(cmd.action()),
+                withdraw = "WITHDRAW".equals(cmd.action());
+        require(!rollback || cmd.restore() != null, 400, "RESTORE_REQUIRED");
+        if (withdraw)
+            require(
+                    history.stream()
+                            .filter(v -> !"DRAFT".equals(v.action()))
+                            .findFirst()
+                            .filter(v -> !"WITHDRAW".equals(v.action()))
+                            .isPresent(),
+                    409,
+                    "UNPUBLISHED_DATASET");
+        Recipe recipe =
+                rollback
+                        ? load(db, security, cmd.code(), cmd.restore(), true).recipe()
+                        : withdraw ? get(cmd.code(), rev) : cmd.recipe();
+        validate(recipe);
+        com.auraboot.framework.bi.report.compiler.ReportCompiler.compile(recipe.document());
+        String stamp = null;
+        if (!withdraw && !"DRAFT".equals(cmd.action())) {
+            stamp = security.sourceStamp(a.tenantId(), security.references(recipe.document()));
+            var result = evaluate(recipe).check();
+            require(result.issues().isEmpty(), 422, "QUALITY_FAILED");
+            require(
+                    stamp.equals(
+                            security.sourceStamp(
+                                    a.tenantId(), security.references(recipe.document()))),
+                    409,
+                    "DATASET_SOURCE_DRIFT");
+        }
+        int inserted =
+                db.update(
+                        "insert into "
+                                + TABLE
+                                + " (tenant_id,env_id,code,revision,action,title,definition,author,restored_from,source_stamp)"
+                                + " values (?,?,?,?,?,?,?::jsonb,?,?,?) on conflict do nothing",
+                        a.tenantId(),
+                        env(a),
+                        cmd.code(),
+                        rev + 1,
+                        cmd.action(),
+                        recipe.document().path("title").asText(),
+                        security.encode(recipe),
+                        a.memberId(),
+                        rollback ? cmd.restore() : null,
+                        stamp);
+        require(inserted == 1, 409, "REVISION_CONFLICT");
+        return rev + 1;
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public Check publishedCheck(String code, int revision) {
+        var src = JsonNodeFactory.instance.objectNode().put("code", code).put("version", revision);
+        return evaluate(resolve(db, security, src).recipe()).check();
+    }
+
+    static void validate(Recipe recipe) {
+        require(
+                recipe != null && recipe.document() != null && recipe.joins() != null,
+                400,
+                "DATASET_REQUIRED");
+        var doc = recipe.document();
+        var sets = doc.path("datasets");
+        require(
+                "block".equals(doc.at("/layout/kind").asText())
+                        && sets.isArray()
+                        && sets.size() > 0
+                        && sets.size() <= 8
+                        && recipe.joins().size() == sets.size() - 1
+                        && doc.path("parameters").isEmpty()
+                        && doc.path("title").asText().length() <= 128,
+                422,
+                "DATASET_SHAPE");
+        order(recipe);
+        Preparation.validateSteps(recipe.steps);
+        var append = appended(recipe);
+        for (var id : append) {
+            require(
+                    recipe.joins.stream().anyMatch(j -> id.equals(j.dataset))
+                            && recipe.joins.stream().noneMatch(j -> id.equals(j.parent)),
+                    422,
+                    "PREP_SOURCE");
+            for (var m : doc.path("measures"))
+                require(!id.equals(m.path("dataset").asText()), 422, "PREP_MEASURE");
+            require(
+                    recipe.distincts.stream().noneMatch(d -> d == null || id.equals(d.dataset))
+                            && recipe.summaries.stream()
+                                    .noneMatch(d -> d == null || id.equals(d.dataset)),
+                    422,
+                    "PREP_MEASURE");
+        }
+        require(
+                recipe.ratios.size() + recipe.distincts.size() + recipe.summaries.size() <= 32,
+                422,
+                "CALC_LIMIT");
+        if (recipe.positions != null)
+            require(
+                    recipe.positions.size() <= 8
+                            && recipe.positions.values().stream()
+                                    .allMatch(
+                                            p ->
+                                                    p != null
+                                                            && p.x >= 0
+                                                            && p.y >= 0
+                                                            && p.x <= 5000
+                                                            && p.y <= 5000),
+                    422,
+                    "POSITION");
+        for (var j : recipe.joins()) {
+            require(
+                    j != null
+                            && j.keys() != null
+                            && !j.keys().isEmpty()
+                            && j.keys().size() <= 64
+                            && j.keys().stream()
+                                    .allMatch(
+                                            k ->
+                                                    k != null
+                                                            && k.master() != null
+                                                            && k.detail() != null),
+                    422,
+                    "JOIN_KEYS");
+            if (j.weightField != null)
+                require(
+                        !j.splitEqually && !j.weightField.isBlank() && !append.contains(j.dataset),
+                        422,
+                        "BRIDGE_WEIGHT_FIELD");
+        }
+        for (var ds : sets)
+            require(
+                    Set.of("model", "namedQuery", "semantic")
+                            .contains(ds.at("/source/kind").asText()),
+                    422,
+                    "DATASET_NESTING");
+        for (var m : doc.path("measures"))
+            require(
+                    Set.of("metric", "aggregate", "countRows").contains(m.path("kind").asText()),
+                    422,
+                    "DATASET_MEASURE");
+    }
+
+    static List<Object> tuple(Map<String, Object> row, List<String> keys) {
+        var key = keys.stream().map(row::get).toList();
+        require(!key.contains(null), 422, "NULL_JOIN_KEY");
+        return key;
+    }
+
+    static List<String> ids(JsonNode items) {
+        var ids = new ArrayList<String>();
+        items.forEach(n -> ids.add(n.asText()));
+        return ids;
+    }
+
+    static String field(JsonNode ds, String id) {
+        for (var f : ds.path("fields"))
+            if (f.path("id").asText().equals(id) && !f.path("nullable").asBoolean())
+                return f.path("type").asText();
+        throw new Problem(422, "JOIN_KEY");
+    }
+
+    // Give residual minor units to the first owners in business-key order.
+    static BigDecimal share(BigDecimal amount, int owners, int rank) {
+        if (owners == 1) return amount;
+        int scale = Math.max(2, amount.scale());
+        var qr =
+                amount.setScale(scale)
+                        .unscaledValue()
+                        .divideAndRemainder(java.math.BigInteger.valueOf(owners));
+        return new BigDecimal(
+                rank < qr[1].abs().intValueExact()
+                        ? qr[0].add(java.math.BigInteger.valueOf(amount.signum()))
+                        : qr[0],
+                scale);
+    }
+
+    private static Comparator<Integer> ownerOrder(
+            List<Map<String, Object>> rows, List<String> grain) {
+        return (a, b) -> {
+            for (var field : grain) {
+                int cmp =
+                        String.valueOf(rows.get(a).get(field))
+                                .compareTo(String.valueOf(rows.get(b).get(field)));
+                if (cmp != 0) return cmp;
+            }
+            return Integer.compare(a, b);
+        };
+    }
+
+    static Quality inspect(
+            Join j,
+            List<Map<String, Object>> master,
+            List<Map<String, Object>> detail,
+            JsonNode root,
+            JsonNode ds,
+            List<String> issues) {
+        require(j.keys() != null && !j.keys().isEmpty() && j.keys().size() <= 64, 422, "JOIN_KEYS");
+        var left = j.keys().stream().map(Key::master).toList();
+        var right = j.keys().stream().map(Key::detail).toList();
+        require(
+                new HashSet<>(left).size() == left.size()
+                        && new HashSet<>(right).size() == right.size(),
+                422,
+                "JOIN_DUPLICATE");
+        for (var k : j.keys())
+            require(field(root, k.master()).equals(field(ds, k.detail())), 422, "JOIN_TYPE");
+        if (j.weightField != null) {
+            boolean numeric = false;
+            for (var f : root.path("fields"))
+                if (j.weightField.equals(f.path("id").asText()))
+                    numeric = Set.of("decimal", "integer").contains(f.path("type").asText());
+            require(numeric && !j.splitEqually, 422, "BRIDGE_WEIGHT_FIELD");
+        }
+        var keys = new HashSet<List<Object>>();
+        for (var row : master) keys.add(tuple(row, left));
+        boolean many = keys.size() != master.size();
+        if (many && !j.allocated()) issues.add("MASTER_DUPLICATE");
+        var seen = new HashSet<List<Object>>();
+        int orphans = 0, duplicates = 0;
+        for (var row : detail) {
+            var key = tuple(row, right);
+            if (!keys.contains(key)) orphans++;
+            if (!seen.add(key)) duplicates++;
+        }
+        int matched = (int) keys.stream().filter(seen::contains).count();
+        if (j.unique() && duplicates > 0) issues.add(j.dataset() + "/CARDINALITY");
+        if (j.rejectOrphans() && orphans > 0) issues.add(j.dataset() + "/ORPHAN_DETAIL");
+        return new Quality(
+                j.dataset(),
+                detail.size(),
+                matched,
+                keys.size() - matched,
+                orphans,
+                duplicates,
+                master.isEmpty() || detail.isEmpty()
+                        ? "?"
+                        : (many ? "N" : "1") + ":" + (duplicates > 0 ? "N" : "1"));
+    }
+
+    static Set<String> appended(Recipe r) {
+        var ids = new HashSet<String>();
+        for (var step : r.steps)
+            if ("append".equals(step.path("kind").asText()))
+                require(ids.add(step.path("dataset").asText()), 422, "PREP_SOURCE");
+        return ids;
+    }
+
+    static List<Join> order(Recipe recipe) {
+        var sets = recipe.document.path("datasets");
+        String root = sets.get(0).path("id").asText();
+        var ids = new HashSet<String>();
+        sets.forEach(d -> ids.add(d.path("id").asText()));
+        var done = new HashSet<String>();
+        done.add(root);
+        var ordered = new ArrayList<Join>();
+        var pending = new ArrayList<>(recipe.joins);
+        while (!pending.isEmpty()) {
+            int before = pending.size();
+            var it = pending.iterator();
+            while (it.hasNext()) {
+                var edge = it.next();
+                require(edge != null && ids.contains(edge.dataset), 422, "JOIN_SOURCE");
+                if (edge.parent != null && !done.contains(edge.parent)) continue;
+                require(done.add(edge.dataset), 422, "JOIN_PARENT");
+                ordered.add(edge);
+                it.remove();
+            }
+            require(before != pending.size(), 422, "JOIN_CYCLE");
+        }
+        require(done.size() == sets.size(), 422, "JOIN_SOURCE");
+        return ordered;
+    }
+
+    static void output(List<JsonNode> fields, Set<String> names, String id, String label) {
+        require(
+                id != null
+                        && id.matches("[A-Za-z][A-Za-z0-9_]{0,63}")
+                        && names.add(id)
+                        && label != null
+                        && !label.isBlank()
+                        && label.length() <= 128,
+                422,
+                "OUTPUT_COLLISION");
+        fields.add(
+                JsonNodeFactory.instance
+                        .objectNode()
+                        .put("id", id)
+                        .put("label", label)
+                        .put("nullable", true)
+                        .put("type", "decimal"));
+    }
+
+    private Result evaluate(Recipe recipe) {
+        return evaluate(recipe, false, null);
+    }
+
+    private Result evaluate(Recipe recipe, boolean preview, Integer through) {
+        validate(recipe);
+        var doc = recipe.document();
+        if (recipe.steps.stream().anyMatch(s -> s.path("scaled").asBoolean())) {
+            require(
+                    !recipe.distributed
+                            && recipe.steps.size() == 1
+                            && "group".equals(recipe.steps.getFirst().path("kind").asText())
+                            && recipe.joins.isEmpty()
+                            && recipe.ratios.isEmpty()
+                            && recipe.distincts.isEmpty()
+                            && recipe.summaries.isEmpty()
+                            && (through == null || through == 0 || through == 1),
+                    422,
+                    "PREP_SCALE_SHAPE");
+            var scaled = engine.grouped(doc, recipe.steps.getFirst(), preview, through);
+            var out = scaled.result().table();
+            int n = scaled.cost().inputRows();
+            var plan =
+                    List.of(
+                            new Step(
+                                    null,
+                                    doc.at("/datasets/0/id").asText(),
+                                    n,
+                                    n,
+                                    out.rows().size(),
+                                    List.of(),
+                                    out.grain()));
+            return new Result(
+                    new Check(
+                            out.fields(),
+                            out.grain(),
+                            Integer.valueOf(0).equals(through) ? n : out.rows().size(),
+                            List.of(),
+                            List.of(),
+                            out.rows().stream().limit(20).toList(),
+                            plan,
+                            scaled.result().stages(),
+                            scaled.cost(),
+                            null),
+                    out.rows());
+        }
+        var facts =
+                engine.blocks(new DatasetEngine.Trial("datasetPreview", doc, Map.of(), null, null));
+        var sets = doc.path("datasets");
+        var root = sets.get(0);
+        var rows = new ArrayList<Map<String, Object>>();
+        String main = root.path("id").asText();
+        var owners = new HashMap<String, List<Integer>>();
+        var roots = new ArrayList<Integer>();
+        for (var r : facts.rows(main)) {
+            var row = new SharedRow();
+            row.putAll(r);
+            roots.add(rows.size());
+            rows.add(row);
+        }
+        owners.put(main, roots);
+        var sources = new HashMap<String, JsonNode>();
+        sets.forEach(ds -> sources.put(ds.path("id").asText(), ds));
+        var plan = new ArrayList<Step>();
+        plan.add(
+                new Step(
+                        null,
+                        main,
+                        rows.size(),
+                        rows.size(),
+                        rows.size(),
+                        List.of(),
+                        ids(root.path("grain"))));
+        var issues = new ArrayList<String>();
+        var quality = new ArrayList<Quality>();
+        var fields = new ArrayList<JsonNode>();
+        var names = new HashSet<String>();
+        for (var f : root.path("fields")) {
+            fields.add(f);
+            names.add(f.path("id").asText());
+        }
+        for (var m : doc.path("measures")) {
+            if (m.path("dataset").equals(root.path("id")) && !m.has("metricCode")) continue;
+            String id = m.path("id").asText();
+            require(names.add(id), 422, "OUTPUT_COLLISION");
+            fields.add(
+                    JsonNodeFactory.instance
+                            .objectNode()
+                            .put("id", id)
+                            .put("label", m.path("label").asText())
+                            .put("nullable", true)
+                            .put("type", "decimal"));
+        }
+        for (var d : recipe.distincts) {
+            require(
+                    d != null
+                            && sources.containsKey(d.dataset)
+                            && idsAsNodes(sources.get(d.dataset).path("fields")).stream()
+                                    .anyMatch(f -> f.path("id").asText().equals(d.field)),
+                    422,
+                    "DISTINCT_FIELD");
+            output(fields, names, d.id, d.label);
+        }
+        Map<String, Summary> summaries = new HashMap<>();
+        for (var summary : recipe.summaries) {
+            require(
+                    summary != null
+                            && summary.dataset != null
+                            && sources.containsKey(summary.dataset)
+                            && summary.op != null
+                            && Set.of("opening", "closing", "weighted").contains(summary.op),
+                    422,
+                    "SUMMARY_INPUT");
+            var types = new HashMap<String, String>();
+            for (var f : sources.get(summary.dataset).path("fields"))
+                types.put(f.path("id").asText(), f.path("type").asText());
+            var numbers = Set.of("decimal", "integer");
+            require(
+                    numbers.contains(types.getOrDefault(summary.field, ""))
+                            && ("weighted".equals(summary.op)
+                                    ? numbers.contains(types.getOrDefault(summary.basis, ""))
+                                    : "date".equals(types.get(summary.basis))),
+                    422,
+                    "SUMMARY_FIELD");
+            output(fields, names, summary.id, summary.label);
+            summaries.put(summary.id, summary);
+        }
+        var additive = new HashSet<String>();
+        for (var f : root.path("fields"))
+            if (Set.of("decimal", "integer").contains(f.path("type").asText()))
+                additive.add(f.path("id").asText());
+        for (var m : doc.path("measures"))
+            if (m.has("metricCode")
+                    || "countRows".equals(m.path("kind").asText())
+                    || "sum".equals(m.path("op").asText())) additive.add(m.path("id").asText());
+        for (var r : recipe.ratios) {
+            require(
+                    r != null
+                            && additive.contains(r.numerator)
+                            && additive.contains(r.denominator)
+                            && names.contains(r.numerator)
+                            && names.contains(r.denominator),
+                    422,
+                    "RATIO_OPERAND");
+            output(fields, names, r.id, r.label);
+        }
+        require(
+                fields.size() <= 128 && (long) rows.size() * fields.size() <= 1000000,
+                413,
+                "OUTPUT_BUDGET");
+        for (var source : sources.keySet()) {
+            var data = facts.rows(source);
+            // A scalar-only semantic ratio cannot be re-aggregated without its components.
+            require(
+                    data.size() <= 1
+                            || !(data.getFirst() instanceof SharedRow row
+                                    && row.requiresExactLevel()),
+                    422,
+                    "METRIC_GRAIN");
+        }
+        for (var d : recipe.distincts)
+            if (main.equals(d.dataset)) {
+                for (var row : rows) {
+                    var part = new SharedRow.Part("distinct");
+                    part.add(row.get(d.field));
+                    ((SharedRow) row).bind(d.id, part, false);
+                }
+            }
+        for (var summary : recipe.summaries)
+            if (main.equals(summary.dataset))
+                for (var row : rows) {
+                    var part = new SharedRow.Part(summary.op);
+                    part.observe(row.get(summary.field), row.get(summary.basis));
+                    ((SharedRow) row).bind(summary.id, part, false);
+                }
+        long budget = 2500000;
+        var extra = new HashMap<String, Preparation.Table>();
+        for (String id : appended(recipe)) {
+            var ds = sources.get(id);
+            extra.put(
+                    id,
+                    new Preparation.Table(
+                            idsAsNodes(ds.path("fields")), ids(ds.path("grain")), facts.rows(id)));
+        }
+        for (var j : order(recipe)) {
+            if (extra.containsKey(j.dataset)) continue;
+            String id = j.dataset, parent = j.parent == null ? main : j.parent;
+            var left = j.keys.stream().map(Key::master).toList();
+            var right = j.keys.stream().map(Key::detail).toList();
+            var parents = facts.rows(parent);
+            var children = facts.rows(id);
+            var ops = new LinkedHashMap<String, String>();
+            var inputs = new HashMap<String, String>();
+            for (var m : doc.path("measures"))
+                if (id.equals(m.path("dataset").asText())) {
+                    String key = m.path("id").asText();
+                    ops.put(key, m.path("op").asText(m.path("kind").asText()));
+                    inputs.put(key, m.path("field").asText(key));
+                }
+            for (var d : recipe.distincts)
+                if (id.equals(d.dataset)) {
+                    ops.put(d.id, "distinct");
+                    inputs.put(d.id, d.field);
+                }
+            for (var summary : recipe.summaries)
+                if (id.equals(summary.dataset)) {
+                    ops.put(summary.id, summary.op);
+                    inputs.put(summary.id, summary.field);
+                }
+            require(
+                    !ops.isEmpty() || recipe.joins.stream().anyMatch(e -> id.equals(e.parent)),
+                    422,
+                    "DETAIL_MEASURE");
+            budget -=
+                    (long) (parents.size() + children.size()) * left.size()
+                            + (long) children.size() * ops.size();
+            require(budget >= 0, 413, "OUTPUT_BUDGET");
+            quality.add(
+                    inspect(j, parents, children, sources.get(parent), sources.get(id), issues));
+            if (j.allocated())
+                require(
+                        !j.unique
+                                && recipe.joins.stream().noneMatch(e -> id.equals(e.parent))
+                                && ops.values().stream().allMatch("sum"::equals),
+                        422,
+                        "BRIDGE_SUM_LEAF");
+            var index = new HashMap<List<Object>, BridgeOwners>();
+            var order = ownerOrder(rows, ids(root.path("grain")));
+            for (int i = 0; i < parents.size(); i++) {
+                int owner = owners.get(parent).get(i);
+                if (owner < 0) continue;
+                var record = parents.get(i);
+                index.computeIfAbsent(tuple(record, left), k -> new BridgeOwners(order))
+                        .add(
+                                owner,
+                                j.weightField == null ? BigDecimal.ONE : record.get(j.weightField));
+            }
+            if (j.weightField != null) index.values().forEach(BridgeOwners::validate);
+            var links = new ArrayList<Integer>();
+            owners.put(id, links);
+            var groups = new HashMap<Integer, Map<String, SharedRow.Part>>();
+            int linked = 0;
+            for (var row : children) {
+                var bridge = index.get(tuple(row, right));
+                Set<Integer> recipients = bridge == null ? Set.of() : bridge.ids();
+                links.add(recipients.size() == 1 ? recipients.iterator().next() : -1);
+                if (recipients.isEmpty() || (!j.allocated() && recipients.size() > 1)) continue;
+                linked++;
+                budget -= (long) (recipients.size() - 1) * ops.size();
+                require(budget >= 0, 413, "OUTPUT_BUDGET");
+                Map<String, BigDecimal[]> allocated = null;
+                if (j.weightField != null) {
+                    allocated = new HashMap<>();
+                    for (var entry : inputs.entrySet()) {
+                        var value = row.get(entry.getValue());
+                        if (value != null)
+                            allocated.put(
+                                    entry.getKey(), bridge.split(new BigDecimal(value.toString())));
+                    }
+                }
+                int rank = 0;
+                for (var owner : recipients) {
+                    var parts = groups.computeIfAbsent(owner, k -> new HashMap<>());
+                    for (var entry : ops.entrySet()) {
+                        var key = entry.getKey();
+                        var op = entry.getValue();
+
+                        var part = parts.computeIfAbsent(key, k -> new SharedRow.Part(op));
+                        Object v = row.get(inputs.get(key));
+                        if (allocated != null && v != null) v = allocated.get(key)[rank];
+                        else if (j.splitEqually && v != null)
+                            v = share(new BigDecimal(v.toString()), recipients.size(), rank);
+                        if (summaries.containsKey(key))
+                            part.observe(v, row.get(summaries.get(key).basis));
+                        else
+                            part.add(
+                                    op.equals("countRows") || op.equals("count") && v != null
+                                            ? 1
+                                            : v);
+                    }
+                    rank++;
+                }
+            }
+            for (int i = 0; i < rows.size(); i++) {
+                var parts = groups.get(i);
+                for (var entry : ops.entrySet()) {
+                    var key = entry.getKey();
+                    var row = (SharedRow) rows.get(i);
+                    if (parts == null && !j.fillZero) row.put(key, null);
+                    else
+                        row.bind(
+                                key,
+                                parts == null
+                                        ? new SharedRow.Part(entry.getValue())
+                                        : parts.get(key),
+                                j.fillZero && !summaries.containsKey(key));
+                }
+            }
+            plan.add(
+                    new Step(
+                            parent,
+                            id,
+                            children.size(),
+                            linked,
+                            groups.size(),
+                            j.keys,
+                            List.copyOf(ops.keySet())));
+        }
+        for (var row : rows)
+            for (var r : recipe.ratios) ((SharedRow) row).ratio(r.id, r.numerator, r.denominator);
+        var exchange =
+                recipe.distributed
+                        ? distributed.execute(
+                                recipe,
+                                new Preparation.Table(fields, ids(root.path("grain")), rows),
+                                extra,
+                                through,
+                                preview)
+                        : null;
+        var prepared =
+                exchange != null
+                        ? exchange.result()
+                        : through != null
+                                ? Preparation.prefix(
+                                        new Preparation.Table(
+                                                fields, ids(root.path("grain")), rows),
+                                        extra,
+                                        recipe.steps,
+                                        doc.path("policy"),
+                                        through)
+                                : Preparation.run(
+                                        new Preparation.Table(
+                                                fields, ids(root.path("grain")), rows),
+                                        extra,
+                                        recipe.steps,
+                                        doc.path("policy"),
+                                        preview);
+        var out = prepared.table();
+        return new Result(
+                new Check(
+                        out.fields(),
+                        out.grain(),
+                        out.rows().size(),
+                        quality,
+                        issues,
+                        out.rows().stream().limit(20).toList(),
+                        plan,
+                        prepared.stages(),
+                        null,
+                        exchange == null ? null : exchange.stats()),
+                out.rows());
+    }
+
+    public List<Map<String, Object>> read(JsonNode dataset, int budget) {
+        var v = resolve(db, security, dataset.path("source"));
+        var result = evaluate(v.recipe());
+        require(result.check.issues.isEmpty(), 422, "QUALITY_FAILED");
+        require(result.rows.size() <= budget, 413, "OUTPUT_BUDGET");
+        require(
+                result.check.fields.equals(idsAsNodes(dataset.path("fields")))
+                        && result.check.grain.equals(ids(dataset.path("grain"))),
+                409,
+                "OUTPUT_SHAPE");
+        return result.rows;
+    }
+
+    private static List<JsonNode> idsAsNodes(JsonNode list) {
+        var nodes = new ArrayList<JsonNode>();
+        list.forEach(nodes::add);
+        return nodes;
+    }
+}

@@ -51,7 +51,7 @@ public class ReportRenderClient {
     public byte[] renderHtml(Map<String, Object> reportDsl,
                              Map<String, List<Map<String, Object>>> dataSets) {
         if (!properties.isEnabled() || properties.getCommand().isEmpty()) {
-            throw new ReportRenderException("HTML export requires the configured report renderer");
+            throw new ReportRenderException.NotConfigured();
         }
         return render(reportDsl, dataSets, true);
     }

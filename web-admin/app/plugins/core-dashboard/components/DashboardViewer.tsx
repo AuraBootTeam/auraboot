@@ -34,7 +34,23 @@ import '~/plugins/core-dashboard';
 
 type LinkageFiltersMap = Record<string, FilterConfig[]>;
 
-interface DashboardViewerProps {
+export interface DashboardViewerProps {
+  surface?: (
+    render: (widget: Widget, filters?: Record<string, string>) => React.ReactNode,
+  ) => React.ReactNode;
+  screen?: {
+    dimensions?: Record<string, string>;
+    value: string;
+    multiple?: string[];
+    emit: (value: string, keys?: string[]) => void;
+  };
+  reportLink?: {
+    multiple?: string[];
+    group: string;
+    field: string;
+    value: string;
+    emit: (value: string, keys?: string[]) => void;
+  };
   /** Saved analytics dashboard identity; queries are resolved on the server. */
   dashboardPid?: string;
   widgets: Widget[];
@@ -54,6 +70,9 @@ interface DashboardViewerProps {
 }
 
 export const DashboardViewer: React.FC<DashboardViewerProps> = ({
+  reportLink,
+  surface,
+  screen,
   widgets,
   dashboardPid,
   layoutConfig,
@@ -64,16 +83,46 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
 }) => {
   const { locale, t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
-  const visit = useMemo(() => ({ dashboardPid, usageId: createDashboardUsageId() }), [dashboardPid]);
+  const visit = useMemo(
+    () => ({ dashboardPid, usageId: createDashboardUsageId() }),
+    [dashboardPid],
+  );
   const [containerWidth, setContainerWidth] = useState(1200);
   const [linkageFilters, setLinkageFilters] = useState<LinkageFiltersMap>({});
 
-  const handleLinkageEmit = useCallback((groupId: string, filters: FilterConfig[]) => {
-    setLinkageFilters((prev) => ({
-      ...prev,
-      [groupId]: filters,
-    }));
-  }, []);
+  const handleLinkageEmit = useCallback(
+    (groupId: string, filters: FilterConfig[]) => {
+      if (reportLink?.group === groupId) {
+        const f = filters.find(
+          (f) => f.field === reportLink.field && (f.operator === 'eq' || f.operator === 'in'),
+        );
+        if (f?.operator === 'in' && Array.isArray(f.value))
+          reportLink.emit(String(f.value.length), f.value.map(String));
+        else if (f || !filters.length) reportLink.emit(String(f?.value ?? ''));
+      }
+      setLinkageFilters((prev) => ({
+        ...prev,
+        [groupId]: filters,
+      }));
+    },
+    [reportLink],
+  );
+  const group = reportLink?.group,
+    field = reportLink?.field,
+    value = reportLink?.value,
+    multiple = reportLink?.multiple;
+  const effective = useMemo(() => {
+    if (!group || !field) return linkageFilters;
+    const rest = (linkageFilters[group] ?? []).filter((f) => f.field !== field);
+    return {
+      ...linkageFilters,
+      [group]: multiple?.length
+        ? [...rest, { field, operator: 'in' as const, value: multiple }]
+        : value
+          ? [...rest, { field, operator: 'eq' as const, value }]
+          : rest,
+    };
+  }, [group, field, value, multiple, linkageFilters]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -113,7 +162,11 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
     [widgets],
   );
 
-  const renderViewerWidget = (widget: Widget, autoHeight = false) => {
+  const renderViewerWidget = (
+    widget: Widget,
+    autoHeight = false,
+    dimensions?: Record<string, string>,
+  ) => {
     const linkageConfig = widget.config.linkage;
     const drillDownConfig = widget.config.drillDown;
     const cardDrillDownEnabled = Array.isArray(widget.config.cards)
@@ -124,14 +177,41 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
     const groupId = linkageConfig?.groupId || 'default';
     const widgetTitle = getLocalizedText(widget.config.title, locale, t);
 
-    const widgetLinkageFilters = linkageConfig?.receiveFilter ? linkageFilters[groupId] : undefined;
+    const key = linkageConfig?.emitField;
+    const linked = screen && groupId === 'screen' && key;
+    const widgetLinkageFilters: FilterConfig[] | undefined = linked
+      ? screen.multiple?.length
+        ? [{ field: key, operator: 'in', value: screen.multiple }]
+        : screen.value
+          ? [{ field: key, operator: 'eq', value: screen.value }]
+          : []
+      : linkageConfig?.receiveFilter
+        ? effective[groupId]
+        : undefined;
 
     const chartElement = renderWidget({
       widget,
       autoHeight,
-      linkageFilters: widgetLinkageFilters,
+      linkageFilters:
+        dimensions && Object.keys(dimensions).length
+          ? [
+              ...(widgetLinkageFilters ?? []),
+              ...Object.entries(dimensions).map(([field, value]) => ({
+                field,
+                value,
+                operator: 'eq' as const,
+              })),
+            ]
+          : widgetLinkageFilters,
       onLinkageEmit: linkageConfig?.emitFilter
-        ? (filters: FilterConfig[]) => handleLinkageEmit(groupId, filters)
+        ? (filters: FilterConfig[]) => {
+            if (!linked) return handleLinkageEmit(groupId, filters);
+            const match = filters.find((f) => f.field === key);
+            if (!filters.length) screen.emit('');
+            else if (match?.operator === 'eq') screen.emit(String(match.value ?? ''));
+            else if (match?.operator === 'in' && Array.isArray(match.value))
+              screen.emit(String(match.value.length), match.value.map(String));
+          }
         : undefined,
       onDrillDown:
         drillDownConfig?.enabled || cardDrillDownEnabled
@@ -151,7 +231,11 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
 
     return (
       <DashboardQueryContext.Provider
-        value={visit.dashboardPid ? { ...visit, dashboardPid: visit.dashboardPid, widgetId: widget.id } : null}
+        value={
+          visit.dashboardPid
+            ? { ...visit, dashboardPid: visit.dashboardPid, widgetId: widget.id }
+            : null
+        }
       >
         <ChartWidgetWrapper
           autoHeight={autoHeight}
@@ -171,6 +255,7 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
     );
   };
 
+  if (surface) return <>{surface((w, filters) => renderViewerWidget(w, false, filters))}</>;
   if (widgets.length === 0) {
     return (
       <div className={`flex h-64 flex-col items-center justify-center text-gray-400 ${className}`}>
@@ -246,7 +331,10 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
         >
           {widgets.map((widget) => (
             <div key={widget.id} data-testid={`dashboard-block-${widget.id}`}>
-              <div style={widgetContainerStyle(widget.config)} className="h-full overflow-hidden rounded-[24px] border border-slate-200/80 bg-white/92 shadow-[0_12px_34px_rgba(15,23,42,0.08)] backdrop-blur-sm dark:border-gray-700/80 dark:bg-gray-900/92 dark:shadow-[0_12px_34px_rgba(0,0,0,0.35)]">
+              <div
+                style={widgetContainerStyle(widget.config)}
+                className="h-full overflow-hidden rounded-[24px] border border-slate-200/80 bg-white/92 shadow-[0_12px_34px_rgba(15,23,42,0.08)] backdrop-blur-sm dark:border-gray-700/80 dark:bg-gray-900/92 dark:shadow-[0_12px_34px_rgba(0,0,0,0.35)]"
+              >
                 {renderViewerWidget(widget)}
               </div>
             </div>

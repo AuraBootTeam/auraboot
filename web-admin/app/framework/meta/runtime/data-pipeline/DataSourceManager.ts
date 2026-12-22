@@ -166,6 +166,7 @@ type DataSourceFetchPolicy = DataSourceConfig & {
 
 type DataSourceFetchOptions = {
   force?: boolean;
+  contextRefresh?: boolean;
 };
 
 function readNonNegativeNumber(value: unknown, fallback: number): number {
@@ -201,6 +202,8 @@ export class DataSourceManager {
   private dependencySubscriptions = new Map<string, () => void>();
   /** Request version counter per data source for dedup — stale responses are discarded */
   private fetchVersions = new Map<string, number>();
+  private projectionKeys = new Map<string, string>();
+  private batchReads = new Map<string, Promise<unknown>>();
   private inFlightFetches = new Map<string, Promise<any>>();
   private lastFetchStartedAt = new Map<string, number>();
   private rateLimitBackoffUntil = new Map<string, number>();
@@ -310,6 +313,8 @@ export class DataSourceManager {
         this.dataSourceStates.set(id, { ...state, data: null, error: null, loading: false });
       });
       this.apiReadScopes.clear();
+      this.projectionKeys.clear();
+      this.batchReads.clear();
       this.inFlightFetches.clear();
       this.lastFetchStartedAt.clear();
     }
@@ -403,6 +408,7 @@ export class DataSourceManager {
     if ((!config.type || config.type === 'api') && config.body !== undefined)
       throw new Error('Data source body is unsupported; use explicit params');
     this.cleanupDependency(id);
+    this.projectionKeys.delete(id);
     this.apiReadScopes.delete(id);
 
     // 智能提取参数: 如果 config 中没有 params,从 ID 中提取
@@ -552,6 +558,7 @@ export class DataSourceManager {
   }
 
   private clearSkippedDataSource(id: string): void {
+    this.projectionKeys.delete(id);
     const state = this.dataSourceStates.get(id);
     if (!state) return;
 
@@ -689,7 +696,18 @@ export class DataSourceManager {
       }
       this.apiReadScopes.set(id, parent);
     }
-    const force = options?.force === true;
+    const projection =
+      config.shareReadBatch === true &&
+      config.method === 'post' &&
+      config.adaptor === 'commandArray' &&
+      apiRequest?.params.operationType === 'EXECUTE';
+    // Hydration can change the record without changing the evaluated command.
+    // Only a context-driven refresh may reuse this projection. Explicit reloads stay fresh.
+    if (projection && options?.contextRefresh && this.projectionKeys.get(id) === fetchKey) {
+      const previous = this.dataSourceStates.get(id);
+      if (previous && !previous.error && previous.data != null) return previous.data;
+    }
+    const force = options?.force === true || (options?.contextRefresh === true && !projection);
     const inFlightFetch = force ? undefined : this.inFlightFetches.get(fetchKey);
     if (inFlightFetch) {
       return inFlightFetch;
@@ -716,6 +734,8 @@ export class DataSourceManager {
     // Increment request version only for a real request; coalesced callers share this promise.
     const version = (this.fetchVersions.get(id) ?? 0) + 1;
     this.fetchVersions.set(id, version);
+    if (projection) this.projectionKeys.set(id, fetchKey);
+    else this.projectionKeys.delete(id);
     this.lastFetchStartedAt.set(fetchKey, Date.now());
     const state = this.dataSourceStates.get(id);
     if (state && apiRequest?.requestedPage) {
@@ -730,7 +750,7 @@ export class DataSourceManager {
 
         switch (config.type) {
           case 'api':
-            data = await this.fetchApiDataSource(config, apiRequest!);
+            data = await this.fetchApiDataSource(config, apiRequest!, projection, force);
             break;
           case 'namedQuery':
             data = await this.fetchNamedQueryDataSource(config, extraParams);
@@ -841,12 +861,33 @@ export class DataSourceManager {
   private async fetchApiDataSource(
     config: DataSourceConfig,
     request: { endpoint: string; params: Record<string, any> },
+    projection: boolean,
+    force: boolean,
   ): Promise<any> {
-    const result = await fetchResult(request.endpoint, {
-      method: config.method,
-      params: request.params,
-    });
-    return this.adaptData(unwrapApiResult(result), config);
+    const load = () =>
+      fetchResult(request.endpoint, {
+        method: config.method,
+        params: request.params,
+      });
+    if (!projection) {
+      return this.adaptData(unwrapApiResult(await load()), config);
+    }
+
+    // Never reuse across page instances, refreshes, or a later microtask.
+    const key = JSON.stringify([request.endpoint, request.params]);
+    if (force) {
+      this.batchReads.delete(key);
+      return this.adaptData(unwrapApiResult(await load()), config);
+    }
+    let pending = this.batchReads.get(key);
+    if (!pending) {
+      pending = load();
+      this.batchReads.set(key, pending);
+      queueMicrotask(() => {
+        if (this.batchReads.get(key) === pending) this.batchReads.delete(key);
+      });
+    }
+    return this.adaptData(unwrapApiResult(await pending), config);
   }
 
   /**
@@ -1159,6 +1200,7 @@ export class DataSourceManager {
    * 清理数据源
    */
   unregister(id: string): void {
+    this.projectionKeys.delete(id);
     this.apiReadScopes.delete(id);
     this.dataSources.delete(id);
     this.dataSourceStates.delete(id);
@@ -1199,6 +1241,8 @@ export class DataSourceManager {
     this.contextSubscribers.clear();
     this.subscriptions.clear();
     this.fetchVersions.clear();
+    this.projectionKeys.clear();
+    this.batchReads.clear();
     this.inFlightFetches.clear();
     this.lastFetchStartedAt.clear();
     this.rateLimitBackoffUntil.clear();

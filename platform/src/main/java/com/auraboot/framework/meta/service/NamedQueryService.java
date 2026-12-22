@@ -45,6 +45,15 @@ public interface NamedQueryService {
     record ExecutionDefinition(NamedQueryDTO definition, String fingerprint, java.util.Set<String> sourceModels) { }
     ExecutionDefinition describeExecution(String code);
 
+    /** Server-owned projection. The callback consumes rows before the snapshot is released. */
+    record ReportStream(java.util.List<String> grain, String fingerprint,
+                        java.util.function.Consumer<java.util.Map<String,Object>> sink, NamedQueryPartials partials) {
+        public ReportStream(List<String> grain, String fingerprint, java.util.function.Consumer<Map<String,Object>> sink) {
+            this(grain, fingerprint, sink, null);
+        }
+    }
+    com.fasterxml.jackson.databind.JsonNode streamReport(String code, NamedQueryDataExportRequest request, ReportStream stream);
+
     // ==================== List queries ====================
 
     /**

@@ -1,5 +1,5 @@
 <!-- Thanks for contributing to AuraBoot! 🚀 -->
-<!-- Before submitting, make sure your PR has been signed via the CLA bot (auto-prompted on first PR). -->
+<!-- CLA automation is paused. See CONTRIBUTING.md for written acceptance. Do not attach signed documents here. -->
 
 ## What this PR does
 
@@ -44,7 +44,7 @@
 
 ## Checklist
 
-- [ ] CLA signed (the bot prompts on first PR; reply with the sign-off line)
+- [ ] Maintainer verified each contribution under [CLA policy](https://github.com/AuraBootTeam/auraboot/blob/main/CLA.md#who-needs-to-sign) (company-owned work, signed CLA or trivial fix)
 - [ ] Code follows the existing style (no unrelated formatting churn)
 - [ ] Documentation updated (`docs/`, `CHANGELOG.md`, USAGE-FAQ if a behavior changed)
 - [ ] No secrets or PII in the diff (gitleaks CI will block)

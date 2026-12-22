@@ -39,23 +39,29 @@ public interface PermissionMapper extends BaseMapper<Permission> {
     @ResultMap("mybatis-plus_Permission")
     List<Permission> findResolvableDefinitions(@Param("tenantId") Long tenantId);
 
-    /** Fresh domain ownership lookup without materializing unrelated model definitions. */
+    /**
+     * Probe the newest live definition once per candidate code, using the tenant/code index.
+     * Recheck domainModels after LIMIT so a newer ordinary definition shadows an older domain.
+     */
     @Select("""
-        SELECT * FROM (
-            SELECT DISTINCT ON (LOWER(p.code)) p.*
-            FROM ab_permission p
+        SELECT current_definitions.*
+        FROM (
+            SELECT DISTINCT LOWER(d.code) AS normalized_code
+            FROM ab_permission d
+            WHERE d.tenant_id = #{tenantId}
+              AND (d.deleted_flag = false OR d.deleted_flag IS NULL)
+              AND jsonb_exists(d.extension, 'domainModels')
+        ) domain_codes
+        CROSS JOIN LATERAL (
+            SELECT p.* FROM ab_permission p
             WHERE p.tenant_id = #{tenantId}
               AND (p.deleted_flag = false OR p.deleted_flag IS NULL)
-              AND LOWER(p.code) IN (
-                  SELECT LOWER(d.code) FROM ab_permission d
-                  WHERE d.tenant_id = #{tenantId}
-                    AND (d.deleted_flag = false OR d.deleted_flag IS NULL)
-                    AND jsonb_exists(d.extension, 'domainModels')
-              )
-            ORDER BY LOWER(p.code), p.created_at DESC
+              AND LOWER(p.code) = domain_codes.normalized_code
+            ORDER BY p.created_at DESC
+            LIMIT 1
         ) current_definitions
-        WHERE jsonb_exists(extension, 'domainModels')
-        ORDER BY created_at DESC
+        WHERE jsonb_exists(current_definitions.extension, 'domainModels')
+        ORDER BY current_definitions.created_at DESC
         """)
     @ResultMap("mybatis-plus_Permission")
     List<Permission> findResolvableDomainDefinitions(@Param("tenantId") Long tenantId);
@@ -95,6 +101,19 @@ public interface PermissionMapper extends BaseMapper<Permission> {
     @ResultMap("mybatis-plus_Permission")
     Permission findByTenantIdAndCode(@Param("tenantId") Long tenantId,
                                      @Param("code") String code);
+
+    /** Same tenant, deletion and newest-version rules as the single-code lookup. */
+    @Select("""
+        <script>
+        SELECT DISTINCT ON (LOWER(code)) * FROM ab_permission
+        WHERE tenant_id = #{tenantId} AND (deleted_flag = false OR deleted_flag IS NULL)
+          AND LOWER(code) IN
+          <foreach collection="codes" item="code" open="(" separator="," close=")">LOWER(#{code})</foreach>
+        ORDER BY LOWER(code), created_at DESC
+        </script>
+        """)
+    @ResultMap("mybatis-plus_Permission")
+    List<Permission> findLatestByCodes(@Param("tenantId") Long tenantId, @Param("codes") List<String> codes);
 
     /**
      * Find permissions by resource type

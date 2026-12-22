@@ -144,10 +144,54 @@ describe('PDA replay scheduling boundary', () => {
   });
 
   it.each([
-    ['0', 'inv:pda_mark_replayed'],
-    ['CONFLICT', 'inv:pda_mark_rejected'],
-  ])('preserves the original command identity and %s outcome', async (code, marked) => {
+    {
+      name: 'success',
+      result: { code: '0' },
+      marker: 'inv:pda_mark_replayed',
+      payload: { inv_pq_replayed_at: expect.any(String) },
+    },
+    {
+      name: 'task reassigned',
+      result: {
+        code: '35000', message: 'Bad parameter', httpStatus: 400,
+        context: {
+          exception: 'BusinessException', detail: '任务已转派，请刷新后查看。',
+          messageKey: '$i18n:inventory.error.putaway_claim_conflict',
+        },
+      },
+      marker: 'inv:pda_mark_rejected',
+      payload: { inv_pq_reject_reason: '任务已转派，请刷新后查看。' },
+    },
+    {
+      name: 'stale task version',
+      result: {
+        code: 41001, message: 'Command target version conflict (expected 2, current 3)',
+        httpStatus: 409, context: { errorCode: 'CAS_VERSION_CONFLICT', expectedVersion: 2, currentVersion: 3 },
+      },
+      marker: 'inv:pda_mark_rejected',
+      payload: { inv_pq_reject_reason: '任务版本冲突，请刷新任务并核对剩余数量。' },
+    },
+    {
+      name: 'structured server diagnostics',
+      result: {
+        code: '40000', message: 'System error', httpStatus: 500,
+        context: { detail: 'private database details', messageKey: 'private error key' },
+      },
+      marker: 'inv:pda_mark_rejected',
+      payload: { inv_pq_reject_reason: 'System error' },
+    },
+    { name: 'network failure', result: { code: 'network_error' }, marker: null, payload: null },
+  ])('preserves command identity and handles $name on replay', async ({ result, marker, payload }) => {
     window.history.replaceState({}, '', '/inventory/pda-putaway');
+    const previousLanguage = document.documentElement.lang;
+    document.documentElement.lang = 'zh-CN';
+    const body = {
+      clientRequestId: 'capture-1',
+      payload: { inv_pt_confirm_qty: 2, inv_pt_target_location_id: 'location-1' },
+      targetRecordPid: 'task-1',
+      operationType: 'update',
+      expectedVersion: 2,
+    };
     const row = {
       entry_pid: 'queue-1',
       queued_at: new Date().toISOString(),
@@ -156,35 +200,33 @@ describe('PDA replay scheduling boundary', () => {
       target_pid: 'task-1',
       create_key: 'capture-1',
       row_version: 1,
-      payload: { quantity: 2 },
+      payload: { $pda: body },
     };
     fetchResult.mockImplementation(async (url: string) =>
       url.endsWith('/list')
         ? { code: '0', data: { records: [row] } }
         : url.endsWith('/inv:putaway_confirm')
-          ? { code, message: 'CAS conflict', data: null }
+          ? { ...result, data: null }
           : { code: '0', data: null },
     );
-    const replay = await import('../offlineReplay');
-    replay.startPdaOfflineShell(operator);
-    await replay.replayNow('route-entry');
+    try {
+      const replay = await import('../offlineReplay');
+      replay.startPdaOfflineShell(operator);
+      await replay.replayNow('route-entry');
+    } finally {
+      document.documentElement.lang = previousLanguage;
+    }
     expect(fetchResult).toHaveBeenCalledWith('/api/meta/commands/execute/inv:putaway_confirm', {
-      method: 'post',
-      headers,
-      body: {
-        clientRequestId: 'capture-1',
-        payload: { quantity: 2 },
-        targetRecordPid: 'task-1',
-        operationType: 'update',
-      },
+      method: 'post', headers, body,
     });
-    expect(fetchResult).toHaveBeenCalledWith(`/api/meta/commands/execute/${marked}`, {
-      method: 'post',
-      headers,
-      body: expect.objectContaining({
-        targetRecordPid: 'queue-1',
-        operationType: 'update',
-      }),
-    });
+    if (marker) {
+      expect(fetchResult).toHaveBeenCalledWith(`/api/meta/commands/execute/${marker}`, {
+        method: 'post',
+        headers,
+        body: { payload, targetRecordPid: 'queue-1', operationType: 'update', expectedVersion: 1 },
+      });
+    } else {
+      expect(fetchResult).toHaveBeenCalledTimes(2);
+    }
   });
 });

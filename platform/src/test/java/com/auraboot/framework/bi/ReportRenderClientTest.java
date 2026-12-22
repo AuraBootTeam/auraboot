@@ -50,9 +50,22 @@ class ReportRenderClientTest {
     }
 
     @Test
+    void rendererErrorsDistinguishMissingConfigurationWithoutLeakingDiagnostics() {
+        var controller = org.mockito.Mockito.mock(com.auraboot.framework.bi.controller.ReportExportController.class,
+                org.mockito.Mockito.CALLS_REAL_METHODS);
+        var missing = controller.renderFailure(new ReportRenderException.NotConfigured());
+        assertThat(missing.getStatusCode().value()).isEqualTo(409);
+        assertThat(missing.getBody()).containsEntry("code", "REPORT_RENDERER_NOT_CONFIGURED");
+        var failed = controller.renderFailure(new ReportRenderException("/private/path/to/renderer"));
+        assertThat(failed.getStatusCode().value()).isEqualTo(502);
+        assertThat(failed.getBody()).containsEntry("code", "REPORT_RENDER_FAILED");
+        assertThat(failed.getBody().toString()).doesNotContain("/private");
+    }
+
+    @Test
     void htmlExportFailsClosedWhenRendererIsNotConfigured() {
         assertThatThrownBy(() -> client(List.of()).renderHtml(model, Map.of()))
-                .isInstanceOf(ReportRenderException.class).hasMessageContaining("requires the configured report renderer");
+                .isInstanceOf(ReportRenderException.NotConfigured.class).hasMessageContaining("requires the configured report renderer");
     }
 
     @Test
