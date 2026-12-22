@@ -2,6 +2,7 @@
   "name": "auraboot-monorepo",
   "version": "0.0.0",
   "private": true,
+  "packageManager": "pnpm@9.15.9",
   "description": "AuraBoot OSS monorepo root \u2014 manages framework packages and web-admin",
   "scripts": {
     "build:packages": "pnpm -r --filter './packages/*' build",
@@ -48,6 +49,8 @@
       "postcss": "8.5.23",
       "qs": "6.16.1",
       "uuid": "^11.1.1",
+      "semver@5": "5.7.3",
+      "semver@6": "6.3.2",
       "vite": "^8.4.4",
       "@babel/core": "7.29.6",
       "@tiptap/core": "3.31.4",

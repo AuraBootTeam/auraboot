@@ -48,7 +48,8 @@ RUN apk add --no-cache bash
 # probes registry.npmjs.org regardless of the npm config registry, which
 # fails on networks where only the mirror is reachable.
 RUN --mount=type=cache,target=/root/.npm \
-    npm install -g pnpm@9
+    --mount=type=bind,source=package.json,target=/tmp/workspace.json \
+    npm install -g "$(node -p 'require("/tmp/workspace.json").packageManager')"
 
 # 1. Workspace manifests + lockfile (cache-friendly layer).
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
@@ -103,7 +104,8 @@ RUN addgroup -g 1001 -S appuser && \
 WORKDIR /app
 
 RUN --mount=type=cache,target=/root/.npm \
-    npm install -g pnpm@9
+    --mount=type=bind,source=package.json,target=/tmp/workspace.json \
+    npm install -g "$(node -p 'require("/tmp/workspace.json").packageManager')"
 
 USER appuser
 RUN mkdir -p /app/logs/traces && chmod 700 /app/logs/traces
