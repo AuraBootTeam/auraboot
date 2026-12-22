@@ -4789,6 +4789,19 @@ test('NC04 native brush and multi-select dashboard exchange regional filters in 
   await page.mouse.up();
   await expect(dashboard.locator('[aria-pressed=true]')).toHaveCount(2);
   await expect(charts.nth(1).locator('[data-mark]')).toHaveCount(2);
+  await test.step('R8 presentation preserves a report brush and emits back into the panel', async () => {
+    await dashboard.getByTestId('screen-open').click();
+    const presentation = page.getByTestId('big-screen-mode');
+    await expect(presentation.locator('[aria-pressed=true]')).toHaveCount(2);
+    const hit = presentation.locator('[aria-pressed=true]').first();
+    const removed = await hit.innerText();
+    await hit.click();
+    await expect(presentation.locator('[aria-pressed=true]')).toHaveCount(1);
+    await presentation.getByTestId('big-screen-exit').click();
+    await expect(marks).toHaveCount(1);
+    await dashboard.getByRole('button', { name: removed.trim(), exact: true }).click();
+    await expect(marks).toHaveCount(2);
+  });
   await dashboard.locator('[aria-pressed=true]').first().click();
   await expect(marks).toHaveCount(1);
   await expect(charts.last().locator('[data-mark]')).toHaveCount(1);
@@ -11283,4 +11296,188 @@ test('R5 shared dataset pins the revision and refuses a reader deep link', async
   } finally {
     await reader.context.close();
   }
+});
+
+test('R8 compose a live exploration, reuse, present, rotate, refresh, reflow and run a published report', async ({
+  page,
+  request,
+}, info) => {
+  test.setTimeout(150000);
+  const code = await exploreOrders(request);
+  await page.setViewportSize({ width: 1500, height: 1300 });
+  await page.goto('/home?workspace=analysis');
+  await page.getByRole('link', { name: /自助分析|^Explore$/ }).click({ timeout: 45000 });
+  await command(page, /选择业务模型|Choose business model/).click();
+  await page.getByLabel(/报表标题|Report title/).fill('区域销售看板');
+  await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
+  for (const name of ['title', 'remark', 'amount', 'status']) {
+    const field = page.locator('input[type=checkbox][value="e2et_order_' + name + '"]');
+    await field.check();
+    if (name === 'amount') await field.locator('../..').getByRole('checkbox').last().check();
+  }
+  await command(page, /开始设计|Start designing/).click();
+  await page.getByLabel(/筛选字段|Filter field/).selectOption('e2et_order_title');
+  await page.getByLabel(/筛选值|Filter value/).fill(code);
+  await command(page, /添加筛选|Add filter/).click();
+  for (const [f, a] of [
+    ['remark', 'rows'],
+
+    ['amount', 'measures'],
+  ]) {
+    await page.getByTestId('field-e2et_order_' + f).dragTo(page.getByTestId('axis-' + a));
+  }
+  await command(page, /运行分析|Run analysis/).click();
+  await expect(page.getByTestId('explore-result')).toContainText('90');
+  const report = block(
+    { kind: 'model', modelCode: 'e2et_order' },
+    'e2et_order_remark',
+    'e2et_order_amount',
+  );
+  report.title = '区域订单明细';
+  report.parameters = [
+    { id: 'region', label: '区域', input: 'route', kind: 'text', required: false },
+  ];
+  report.datasets[0].grain = ['e2et_order_amount'];
+  report.datasets[0].fields.push({
+    id: 'e2et_order_title',
+    label: 'Order',
+    type: 'string',
+    nullable: false,
+  });
+  report.datasets[0].filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+    {
+      field: 'e2et_order_remark',
+      operator: 'eq',
+      value: { kind: 'param', param: 'region' },
+      missing: 'omit',
+    },
+  ];
+  const { pid } = await save(request, id(), report);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  await command(page, /生成个人看板|Create dashboard/).click();
+  await page.getByRole('link', { name: /打开生成结果|Open result/ }).click();
+  await page.waitForURL('**/dashboards/view/*');
+  const screen = page.getByTestId('big-screen-mode');
+  const open = async () => {
+    await page.getByTestId('screen-open').click({ timeout: 20000 });
+    await expect(screen).toBeVisible({ timeout: 15000 });
+  };
+  await open();
+  const result = screen.getByTestId('explore-result');
+  await expect(result).toContainText('90', { timeout: 15000 });
+  await screen.getByTestId('screen-edit').click();
+  await screen.getByTestId('slide-title').fill('区域销售概览');
+  await screen.getByTestId('screen-filter').fill('销售区域');
+  await screen.getByTestId('screen-choices').fill('North,South');
+  await screen.getByTestId('screen-field').selectOption('e2et_order_remark');
+  const grip = screen.getByTestId('screen-resize');
+  const box = (await grip.boundingBox())!;
+  await page.mouse.move(box.x + 8, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 320, box.y - 55, { steps: 8 });
+  await page.mouse.up();
+  expect(Number(await screen.getByTestId('screen-w').inputValue())).toBeLessThan(950);
+  const tile = screen.getByTestId('screen-move').first();
+  const rect = (await tile.boundingBox())!;
+  await page.mouse.move(rect.x + 15, rect.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + 59, rect.y + 33, { steps: 6 });
+  await page.mouse.up();
+  expect(Number(await screen.getByTestId('screen-x').inputValue())).toBeGreaterThan(15);
+  await tile.press('ArrowRight');
+  const x = await screen.getByTestId('screen-x').inputValue();
+  await screen.getByRole('button', { name: /撤销|Undo/ }).click();
+  expect(await screen.getByTestId('screen-x').inputValue()).not.toBe(x);
+  await screen.getByRole('button', { name: /重做|Redo/ }).click();
+  await expect(screen.getByTestId('screen-x')).toHaveValue(x);
+  await screen.getByTestId('screen-w').fill('550');
+  await screen.getByTestId('copy-slide').click();
+  await screen.getByTestId('slide-title').fill('区域销售复核');
+  await screen.getByTestId('screen-view').selectOption('bar');
+  await screen.getByTestId('screen-x').fill('20');
+  await screen.getByTestId('add-report').selectOption(pid);
+  await expect(screen.getByTestId('screen-tile')).toHaveCount(2);
+  await screen.getByTestId('screen-field').fill('region');
+  await screen.getByTestId('screen-x').fill('640');
+  await screen.getByTestId('screen-refresh-interval').selectOption('5');
+  await screen.getByTestId('screen-rotate-interval').selectOption('10');
+  await screen.screenshot({ path: info.outputPath('editor.png') });
+  const saving = page.waitForResponse(
+    (r) => r.url().includes('/api/dashboards/') && r.request().method() === 'PUT',
+    { timeout: 20000 },
+  );
+  await screen.getByTestId('screen-save').click();
+  expect((await saving).ok()).toBeTruthy();
+  await expect(screen.getByRole('status').first()).toContainText(/已保存|saved/);
+  await screen.getByTestId('big-screen-exit').click();
+  await page.reload();
+  await open();
+  await screen.getByTestId('screen-pause').click();
+  await expect(screen.getByTestId('screen-page')).toHaveText('1 / 2');
+  await result.getByRole('button', { name: '40', exact: true }).click({ timeout: 15000 });
+  await expect(screen.getByRole('button', { name: 'North', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(result.getByRole('table')).not.toContainText('South');
+  await screen
+    .getByTestId('global-panel')
+    .getByRole('button', { name: 'South', exact: true })
+    .click();
+  await expect(result.getByRole('table')).toContainText('50');
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: code,
+    e2et_order_remark: 'South',
+    e2et_order_amount: 70,
+    e2et_order_urgent: false,
+    e2et_order_status: 'draft',
+    e2et_order_type: 'normal',
+  });
+  await expect(result.getByRole('table')).toContainText('120', { timeout: 16000 });
+  await expect(screen.getByTestId('screen-page')).toHaveText('1 / 2');
+  await screen.screenshot({ path: info.outputPath('filtered.png') });
+  await screen.getByTestId('screen-pause').click();
+  await expect(screen.getByTestId('screen-page')).toHaveText('2 / 2', { timeout: 16000 });
+  await screen.getByTestId('screen-pause').click();
+  await expect(screen.getByTestId('screen-report').getByTestId('paper-sheet').first()).toBeVisible({
+    timeout: 18000,
+  });
+  await expect(result.locator('[data-mark]').first()).toHaveAttribute('aria-label', /South.*120/, {
+    timeout: 15000,
+  });
+  await expect(screen.getByTestId('screen-report')).toContainText('South');
+  await expect(screen.getByTestId('screen-report')).not.toContainText('North');
+  await screen.screenshot({ path: info.outputPath('published.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(screen.getByTestId('screen-canvas')).toHaveAttribute('data-flow', 'stack');
+  await expect(
+    screen.getByTestId('global-panel').getByRole('button', { name: 'South', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(result.locator('[data-mark]').first()).toHaveAttribute('aria-label', /South.*120/, {
+    timeout: 15000,
+  });
+  expect(await screen.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
+  await screen.screenshot({ path: info.outputPath('mobile.png') });
+  await result.locator('[data-mark] rect').first().click();
+  await expect(result.locator('[data-mark]')).toHaveCount(2);
+  await screen
+    .getByTestId('global-panel')
+    .getByRole('button', { name: 'South', exact: true })
+    .click();
+  await screen.getByTestId('screen-prev').click();
+  await screen.getByTestId('screen-refresh').click();
+  await expect(result.getByRole('table')).toContainText('120');
+  await page.keyboard.press('Escape');
+  await expect(screen).toHaveCount(0);
 });
