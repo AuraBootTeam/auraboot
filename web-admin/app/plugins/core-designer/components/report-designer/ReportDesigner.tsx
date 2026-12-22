@@ -18,7 +18,10 @@ import { Sheet, type Plan } from './contract/grid/PaperPanel';
 import { ParameterFields, type Params } from './contract/grid/TrialPanel';
 
 import { type Place, useVisit, usePortal, PortalAdmin } from './contract/Portal';
+import { ReaderAccess, publicationProbe } from './contract/ReaderAccess';
+import { PublishedPage } from '~/plugins/core-dashboard/screen/ReportTile';
 type Reader = {
+  analysis?: boolean;
   place: Place;
   fill?: boolean;
   pid: string;
@@ -39,7 +42,16 @@ type Props = {
 type Draft = { pid: string; title: string; version: number };
 const base = '/report-designer';
 const wrap = 'flex-1 overflow-auto bg-slate-50 px-6 py-8 text-slate-800';
-function ReaderView({ report: r, route }: { report: Reader; route?: Values }) {
+function ReaderView(props: { report: Reader; route?: Values }) {
+  const r = props.report;
+  return (
+    <ReaderAccess key={r.pid + '.' + r.generation} probe={publicationProbe(r)}>
+      <ReaderContent {...props} />
+    </ReaderAccess>
+  );
+}
+const defaults: Values = {};
+function ReaderContent({ report: r, route }: { report: Reader; route?: Values }) {
   const t = useLabel();
   useVisit(r.pid);
   const ctx = usePanel(r.panel, r.parameters, {
@@ -81,6 +93,14 @@ function ReaderView({ report: r, route }: { report: Reader; route?: Values }) {
               target={r}
               key={r.pid + r.generation}
               taskSearch={!route && typeof window !== 'undefined' ? location.search : undefined}
+            />
+          )}
+          {r.analysis && (
+            <PublishedPage
+              publication={r.generation}
+              pid={r.pid}
+              values={route ?? defaults}
+              fresh={false}
             />
           )}
           <RuntimePanel

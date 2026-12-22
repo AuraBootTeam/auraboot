@@ -289,6 +289,7 @@ export function AnalysisSetup({
 }
 
 export type Inspect = { id: string; click: (raw: string | null) => void };
+import { useSealedAccess } from '../ReaderAccess';
 type Job = { runId: string; state: string; pages?: number };
 const api = '/api/report-runs';
 export function LiveAnalysis<Plan>({
@@ -308,6 +309,7 @@ export function LiveAnalysis<Plan>({
   const [expanded, expand] = useState(new Set<string>());
   const [linked, link] = useState<{ job: Job; plan: Plan; title: string; page: number }>();
   const serial = useRef(0);
+  useSealedAccess(linked?.job.runId);
   const { tabs, data, target, metric } = response;
   const { path } = query;
   const display = (key: string | null) =>

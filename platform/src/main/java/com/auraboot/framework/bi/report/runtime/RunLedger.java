@@ -296,6 +296,21 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 List.of(read(actor().tenantId(), run).plan()), mark);
     }
 
+    public boolean verify(UUID run) {
+        var v = status(run);
+        require(v.runId().equals(run), 404, "NOT_FOUND");
+        access(v, v.subscriptionId() != null);
+        require(v.state().equals("SUCCEEDED"), 409, "NOT_SEALED");
+        return true;
+    }
+
+    public ReaderProjection exploration(UUID run) {
+        verify(run);
+        var result = read(actor().tenantId(), run).exploration();
+        require(result != null, 404, "NOT_FOUND");
+        return result;
+    }
+
     public PaperLayout.Plan page(UUID run, int page) {
         var v = status(run);
         require(v.runId().equals(run), 404, "NOT_FOUND");

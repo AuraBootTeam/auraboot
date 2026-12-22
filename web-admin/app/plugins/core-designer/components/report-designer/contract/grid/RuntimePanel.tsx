@@ -1,3 +1,4 @@
+import { AccessFallback, useSealedAccess } from '../ReaderAccess';
 import { OutputCheck } from '../OutputCheck';
 import type { Plan } from './PaperPanel';
 import { ResultLineage } from '../ResultLineage';
@@ -64,7 +65,15 @@ const pending = (j: Task) => ['RUNNING', 'QUEUED', 'WAIT_RETRY'].includes(j.stat
 const available = (j: Task) => !j.revoked && Date.parse(j.expiresAt) > Date.now();
 const stamp = (v: string) => new Date(v).toLocaleString();
 
-export function RuntimePanel({
+const live = async () => true;
+export function RuntimePanel(props: Parameters<typeof RuntimeContent>[0]) {
+  return (
+    <AccessFallback probe={live}>
+      <RuntimeContent {...props} />
+    </AccessFallback>
+  );
+}
+function RuntimeContent({
   input,
   permissions,
   jobs: openJobs,
@@ -97,6 +106,7 @@ export function RuntimePanel({
   const [busy, setBusy] = useState(false);
   const [err, setError] = useState('');
   const [shown, show] = useState<{ job: Task; page: number; plan: Plan }>();
+  useSealedAccess(shown?.job.runId);
   const [format, setFormat] = useState('pdf');
   const [time, setTime] = useState('08:00');
   const [zone, setZone] = useState(

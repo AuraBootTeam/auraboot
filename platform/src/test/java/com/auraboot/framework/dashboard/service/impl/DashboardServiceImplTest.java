@@ -66,6 +66,29 @@ class DashboardServiceImplTest {
         MetaContext.setContext(10L, 1L, "u-1", "user");
     }
 
+    @Test
+    void hidesPrivatePlansAndWithdrawnReportScreensFromReaders() throws Exception {
+        Dashboard board = fixture("shared", "global", null);
+        board.setCreatedBy("author");
+        board.setLayoutConfig(objectMapper.readTree("""
+                {"screen":{"slides":[{"items":[{"source":"report","ref":"abc"}]}],
+                    "assets":[{"visualization":{"exploration":{"secret":true}}}]}}
+                """));
+        board.setWidgets(objectMapper.readTree("""
+                [{"config":{"visualization":{"exploration":{"secret":true}}}}]
+                """));
+        when(dashboardMapper.findByPid("shared")).thenReturn(board);
+        assertThrows(ValidationException.class, () -> service.findByPid("shared"));
+        board.setStatus(StatusConstants.PUBLISHED);
+        var reader = service.findByPid("shared");
+        assertNull(reader.getWidgets().findValue("exploration"));
+        assertNull(reader.getLayoutConfig().findValue("exploration"));
+        assertEquals("abc", reader.getLayoutConfig().findValue("ref").asText());
+        assertNotNull(board.getWidgets().findValue("exploration"));
+        when(userPermissionService.hasPermission(1L, "report.definition.manage")).thenReturn(true);
+        assertNotNull(service.findByPid("shared").getWidgets().findValue("exploration"));
+    }
+
     @AfterEach
     void tearDown() {
         MetaContext.clear();

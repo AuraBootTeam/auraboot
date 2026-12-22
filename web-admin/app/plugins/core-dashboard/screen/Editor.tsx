@@ -171,7 +171,11 @@ export function Editor({ board, deck, slide, index, change }: Props) {
             disabled={!catalog?.length || items.length >= 60}
             onChange={(e) => {
               const r = catalog?.find((x) => x.pid === e.target.value);
-              if (r) add(createTile('report', r.pid, r.title));
+              if (r)
+                add({
+                  ...createTile('report', r.pid, r.title),
+                  publication: r.analysis ? r.generation : undefined,
+                });
             }}
           >
             <option value="">

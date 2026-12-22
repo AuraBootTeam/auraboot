@@ -29,6 +29,7 @@ import {
   arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { ReaderAccess } from '~/plugins/core-designer/components/report-designer/contract/ReaderAccess';
 import { ScreenLaunch } from '~/plugins/core-dashboard/screen/ScreenLaunch';
 import { DashboardViewer } from '~/plugins/core-dashboard/components/DashboardViewer';
 import { resolveDashboardRuntimeValue } from '~/plugins/core-dashboard/utils/drillDownNavigation';
@@ -389,8 +390,9 @@ export default function DashboardViewerPage() {
   }
 
   const tabIds = sortedList.map((d) => d.code!);
+  const code = activeDashboard?.code;
 
-  return (
+  const content = (
     <div className="flex h-full flex-col">
       {/* Tab bar + actions */}
       <div className="flex items-center justify-between border-b border-gray-200 bg-white px-6">
@@ -517,4 +519,12 @@ export default function DashboardViewerPage() {
       </div>
     </div>
   );
+  return code ? (
+    <ReaderAccess
+      key={code}
+      probe={async (signal) => (await dashboardService.findByCode(code, signal))?.code === code}
+    >
+      {content}
+    </ReaderAccess>
+  ) : content;
 }

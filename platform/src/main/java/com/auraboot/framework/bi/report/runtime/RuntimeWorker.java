@@ -349,9 +349,11 @@ returning run_id,format,fence,subscription_id is not null
             var audit = rules.stream().anyMatch(QualityPolicy.Rule::blocking)
                     ? new ReportAudit(false) : null;
             PaperLayout.Plan plan;
+            ReaderProjection exploration = null;
             if ("block".equals(doc.at("/layout/kind").asText())) {
                 var facts = audit == null ? engine.blocks(trial)
                         : audit.collect(() -> engine.blocks(trial));
+                if (c.publication() != null) exploration = ReaderProjection.project(doc, facts);
                 checkQuality(mode, rules, audit);
                 stage(l, "LAYOUT");
                 plan =
@@ -392,7 +394,7 @@ returning run_id,format,fence,subscription_id is not null
             String hash = "analysis".equals(source.path("kind").asText()) && doc.path("datasets").size() == 1
                     ? com.auraboot.framework.behavior.service.AnalyticsQueryFingerprint.of(source.path("query"))
                     : null;
-            var data = security.encode(new Seal(plan, allowed, hash));
+            var data = security.encode(new Seal(plan, allowed, hash, exploration));
             String checkpoint = security.protect(t, l.run(), "plan", data);
             ledger.access(ledger.status(id), file);
             tx.executeWithoutResult(
