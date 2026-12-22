@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router';
 import { permissionService } from '~/shared/services/permissionService';
 import { StrictMode } from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CapabilityRoleEditor from '../CapabilityRoleEditor';
 import {
@@ -850,15 +850,20 @@ it('keeps same-name menu choices separate from permission counts in review', asy
   );
   for (const pid of navigation.selectedMenuPids)
     fireEvent.click(await screen.findByTestId('role-menu-' + pid));
-  const dialog = await review();
-  expect(within(dialog).getAllByText('Orders')).toHaveLength(2);
-  expect(within(dialog).queryByText('Hidden')).toBeNull();
-  expect(within(dialog).getByText('2 selected')).toBeVisible();
-  expect(
-    within(dialog)
-      .getAllByRole('definition')
-      .map((node) => node.textContent),
-  ).toEqual(['0', '0', '2']);
+  const dialog: HTMLElement = await review();
+  const menuPreview: HTMLElement = screen.getByTestId('draft-preview-menus');
+  expect(dialog).toContainElement(menuPreview);
+  expect(Array.from(menuPreview.querySelectorAll('li'), (node) => node.textContent)).toEqual([
+    'Orders',
+    'Orders',
+  ]);
+  expect(dialog).not.toHaveTextContent('Hidden');
+  expect(menuPreview).toHaveTextContent('2 selected');
+  expect(Array.from(dialog.querySelectorAll('dd'), (node) => node.textContent)).toEqual([
+    '0',
+    '0',
+    '2',
+  ]);
   fireEvent.click(screen.getByTestId('confirm-cancel'));
   expect(authorizationDraftService.save).not.toHaveBeenCalled();
 });
