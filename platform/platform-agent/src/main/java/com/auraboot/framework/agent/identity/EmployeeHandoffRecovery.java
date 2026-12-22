@@ -36,6 +36,35 @@ public class EmployeeHandoffRecovery implements EmployeeHandoffFailures {
                             String failedAt, boolean enabled, String recoveredAt, String receiptPid) {}
     public record QueuePage(java.util.List<QueueItem> items, boolean more) {}
 
+    public record HistoryItem(String failurePid, String receiptPid, String auditPid, String taskPid,
+                              String recordedAt) {}
+    public record HistoryPage(java.util.List<HistoryItem> items, boolean more) {}
+
+    /** Read the business audit independently of expiring automation logs and tickets. */
+    @Transactional(readOnly = true)
+    public HistoryPage history(int page) {
+        Long tenant = MetaContext.getCurrentTenantId();
+        Long human = MetaContext.getCurrentUserId();
+        Long member = MetaContext.getCurrentMemberId();
+        if (tenant == null || human == null || member == null || ExecutionPrincipalContext.current().isPresent())
+            throw denied();
+        if (page < 0 || page > 1000000) throw new IllegalArgumentException("Invalid history page");
+        var rows = jdbc.query("""
+                SELECT payload_json->'_handoffRecovery'->>'failurePid',
+                       payload_json->'_handoffRecovery'->>'receiptPid', pid,
+                       payload_json->>'recordPid', created_at
+                FROM ab_drt_action_audit
+                WHERE tenant_id=? AND action_type='write_audit'
+                  AND payload_json->'_handoffRecovery'->>'initiator'=?
+                  AND payload_json->'_handoffRecovery'->>'member'=?
+                  AND payload_json->'_handoffRecovery'->>'environment'=?
+                ORDER BY created_at DESC, pid DESC LIMIT 21 OFFSET ?
+                """, (rs, n) -> new HistoryItem(rs.getString(1), rs.getString(2), rs.getString(3),
+                        rs.getString(4), rs.getTimestamp(5).toInstant().toString()),
+                tenant, human.toString(), member.toString(), String.valueOf(MetaContext.getCurrentEnvironmentId()), page * 20);
+        return new HistoryPage(rows.stream().limit(20).toList(), rows.size() > 20);
+    }
+
     /** The queue never returns trigger payloads, serialized principals or raw failure details. */
     @Transactional(readOnly = true)
     public QueuePage list(boolean completed, int page) {
@@ -129,10 +158,12 @@ public class EmployeeHandoffRecovery implements EmployeeHandoffFailures {
         if (failed == null || !"failed".equals(failed.getStatus()) || !tenant.equals(failed.getTenantId())
                 || !ticket.record().equals(failed.getTriggerRecordPid())
                 || !ticket.rule().equals(failed.getAutomationId())) throw denied();
+        String environment = String.valueOf(MetaContext.getCurrentEnvironmentId());
         return ExecutionPrincipalContext.callAs(original, () -> {
             var actor = authority.verified(tenant, original.actorUserId()).orElseThrow(EmployeeHandoffRecovery::denied);
             String logPid = ticket.completed() == null ? UniqueIdGenerator.generate() : ticket.completed();
-            EmployeeAuditScope.run(authority, actor, rule.getModelCode(), ticket.record(), () -> {
+            EmployeeAuditScope.run(authority, actor, rule.getModelCode(), ticket.record(),
+                    new EmployeeAuditScope.Recovery(failurePid, logPid, human.toString(), member.toString(), environment), () -> {
                 EmployeeAuditScope.verify(rule, ticket.record());
                 if (ticket.completed() != null) return;
                 var log = new AutomationLog();

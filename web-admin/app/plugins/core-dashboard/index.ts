@@ -1,3 +1,4 @@
+import { createElement, lazy } from 'react';
 import { definePlugin } from '@auraboot/plugin-sdk'
 
 // Register this plugin's workbench widgets with the shared chart factory
@@ -12,6 +13,8 @@ import { AnnouncementWidget } from './widgets/workbench/AnnouncementWidget';
 import { QuickNoteWidget } from './widgets/workbench/QuickNoteWidget';
 import { StatsCardWidget } from './widgets/workbench/StatsCardWidget';
 
+const ExploreWidget = lazy(() => import('./pages/home/ExploreWidget'));
+registerChartComponent('exploration', (props) => createElement(ExploreWidget, props));
 registerChartComponent('inbox', InboxWidget);
 registerChartComponent('recent', RecentWidget);
 registerChartComponent('shortcuts', ShortcutsWidget);

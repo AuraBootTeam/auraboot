@@ -21,6 +21,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class EmployeeHandoffController {
     private final EmployeeHandoffRecovery recovery;
 
+    @GetMapping("/handoffs/history")
+    @RequirePermission(MetaPermission.AUTOMATION_ADMIN)
+    public ApiResponse<EmployeeHandoffRecovery.HistoryPage> history(@RequestParam(defaultValue = "0") int page) {
+        return ApiResponse.success(recovery.history(page));
+    }
+
     @GetMapping("/handoffs")
     @RequirePermission(MetaPermission.AUTOMATION_ADMIN)
     public ApiResponse<EmployeeHandoffRecovery.QueuePage> handoffs(

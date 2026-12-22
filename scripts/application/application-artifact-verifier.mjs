@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { lockedModules, versionKey } from './module-history.mjs';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
@@ -69,7 +70,7 @@ function assertLockShape(lock) {
   if (lock.identity !== expected) throw new Error(`application lock identity mismatch: expected ${expected}, received ${lock.identity}`);
 }
 
-function assertNoMigrationCollisions(artifacts, root) {
+function assertNoMigrationCollisions(artifacts, root, migrationMode) {
   const versions = new Map();
   const visit = (directory, artifact) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -78,7 +79,7 @@ function assertNoMigrationCollisions(artifacts, root) {
       else if (entry.isFile()) {
         const match = /^V([^_]+(?:_[^_]+)*)__.+\.sql$/i.exec(basename(path));
         if (!match) continue;
-        const version = match[1].replaceAll('_', '.');
+        const version = (migrationMode ? artifact.id + ':' : '') + versionKey(match[1]);
         const owner = `${artifact.id}:${relative(root, path)}`;
         const existing = versions.get(version);
         if (existing) throw new Error(`migration version collision ${version}: ${existing} and ${owner}`);
@@ -115,7 +116,8 @@ try {
       throw new Error(`artifact ${artifact.type}:${artifact.id} checksum mismatch: expected ${artifact.digest}, received ${actual}`);
     }
   }
-  assertNoMigrationCollisions(lock.artifacts, options.artifactRoot);
+  if (lock.migrationMode) lockedModules(lock);
+  assertNoMigrationCollisions(lock.artifacts, options.artifactRoot, lock.migrationMode);
   process.stdout.write(`verified ${lock.artifacts.length} staged artifacts: ${lock.identity}\n`);
 } catch (error) {
   process.stderr.write(`application artifact verification failed: ${error.message}\n`);

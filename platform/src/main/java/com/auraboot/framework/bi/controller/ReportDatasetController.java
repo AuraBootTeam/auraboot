@@ -1,5 +1,6 @@
 package com.auraboot.framework.bi.controller;
 
+import com.auraboot.framework.bi.report.dataset.BlockFacts;
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.permission.annotation.RequirePermission;
@@ -31,12 +32,12 @@ public class ReportDatasetController {
         var facts = engine.blocks(draft);
         var result = facts.preview();
         for (var block : facts.blocks()) {
-            if (!"chart".equals(block.path("kind").asText())) continue;
+            if (facts.blocks().size() > 1 && !"chart".equals(block.path("kind").asText()))
+                continue;
+            var axes = BlockFacts.previewAxes(block);
+            if (axes.isEmpty()) continue;
             var groups =
-                    facts
-                            .groups(
-                                    block.path("dataset").asText(),
-                                    java.util.List.of(block.path("category").asText()))
+                    facts.groups(block.path("dataset").asText(), axes)
                             .entrySet()
                             .stream()
                             .map(e -> new DatasetEngine.Row(e.getKey(), e.getValue()))

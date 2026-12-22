@@ -1,3 +1,4 @@
+import { HeaderDesigner, HeaderPreview } from './ProductionTools';
 import { datasetCaption } from './datasetCaption';
 import { StudioTools } from './Studio';
 import { StudioPreview } from './StudioPreview';
@@ -176,6 +177,21 @@ export function BlockEditor({
             <strong className="mr-auto">
               {t('区块设计', 'Block design')} · {list.length}
             </strong>
+            <label>
+              {t('每页明细上限', 'Details per page')}{' '}
+              <input
+                className={input + ' w-24'}
+                type="number"
+                min="0"
+                max="100000"
+                value={doc.page.maxDataRows}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isInteger(n) && n >= 0 && n <= 100000)
+                    change({ ...doc, page: { ...doc.page, maxDataRows: n } });
+                }}
+              />
+            </label>
             <select
               className={input}
               aria-label={t('纸张方向', 'Orientation')}
@@ -274,7 +290,12 @@ export function BlockEditor({
                     {String(i + 1).padStart(2, '0')}　{names[b.kind]}　{'title' in b && b.title}
                   </span>
                   <span className="mt-2 block font-medium break-words whitespace-pre-wrap">
-                    {summary(b)}
+                    {b.kind === 'table' &&
+                    b.columns.some((c) => c.headings?.length || c.widthMm) ? (
+                      <HeaderPreview columns={b.columns} />
+                    ) : (
+                      summary(b)
+                    )}
                   </span>
                 </button>
               ))}
@@ -468,6 +489,22 @@ function Inspector({
             onChange={(e) => set({ ...b, columns: Number(e.target.value) })}
           />
         </label>
+      )}
+      {b.kind === 'table' && (
+        <details data-testid="table-geometry" className="min-w-0">
+          <summary className="cursor-pointer py-2 font-medium">
+            {t('分级表头与列宽', 'Grouped header and widths')}
+          </summary>
+          <HeaderDesigner
+            key={JSON.stringify([b.id, b.columns])}
+            columns={b.columns}
+            whole
+            apply={(next) => {
+              set({ ...b, columns: b.columns.map((col, i) => ({ ...col, ...next[i] })) });
+              return true;
+            }}
+          />
+        </details>
       )}
       {b.kind === 'table' &&
         fields(

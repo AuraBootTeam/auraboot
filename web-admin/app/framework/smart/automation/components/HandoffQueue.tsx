@@ -18,6 +18,9 @@ type Item = {
   enabled: boolean;
   recoveredAt?: string;
   receiptPid?: string;
+  auditPid?: string;
+  taskPid?: string;
+  recordedAt?: string;
 };
 type Page = { items: Item[]; more: boolean };
 const button =
@@ -28,7 +31,9 @@ const primary =
 export function HandoffQueue({ onBack }: { onBack: () => void }) {
   const st = useSmartText();
   const t = (zh: string, en: string) => st({ zh, en });
-  const [completed, setCompleted] = useState(false);
+  const [tab, setTab] = useState<'pending' | 'completed' | 'history'>('pending');
+  const completed = tab === 'completed';
+  const history = tab === 'history';
   const [page, setPage] = useState(0);
   const [revision, refresh] = useState(0);
   const [rows, setRows] = useState<Page | null>(null);
@@ -41,7 +46,10 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
     let active = true;
     setRows(null);
     setFailed(false);
-    get<Page>('/api/automations/handoffs', { completed, page })
+    get<Page>(
+      history ? '/api/automations/handoffs/history' : '/api/automations/handoffs',
+      history ? { page } : { completed, page },
+    )
       .then((result) => {
         if (!active) return;
         if (String(result.code) !== '0' || !Array.isArray(result.data?.items)) setFailed(true);
@@ -54,7 +62,7 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
     return () => {
       active = false;
     };
-  }, [completed, page, revision]);
+  }, [completed, history, page, revision]);
 
   async function recover() {
     if (!selected || lock.current) return;
@@ -73,7 +81,7 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
         setNotice(
           t('交接已完成，原任务保持不变。', 'Handoff completed. The original task is unchanged.'),
         );
-        setCompleted(true);
+        setTab('completed');
         setPage(0);
       } else if (status === 409)
         setNotice(
@@ -132,19 +140,24 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
-          {[false, true].map((done) => (
+          {(['pending', 'completed', 'history'] as const).map((target) => (
             <button
-              key={String(done)}
-              aria-pressed={completed === done}
-              data-testid={done ? 'completed-tab' : 'pending-tab'}
+              key={target}
+              disabled={busy}
+              aria-pressed={tab === target}
+              data-testid={target + '-tab'}
               className="rounded-md px-3 py-2 text-sm font-medium aria-pressed:bg-white aria-pressed:text-blue-700 aria-pressed:shadow-sm"
               onClick={() => {
-                setCompleted(done);
+                setTab(target);
                 setPage(0);
                 setNotice('');
               }}
             >
-              {done ? t('已补办', 'Completed') : t('待补办', 'Pending')}
+              {target === 'history'
+                ? t('历史审计', 'Audit history')
+                : target === 'completed'
+                  ? t('已补办', 'Completed')
+                  : t('待补办', 'Pending')}
             </button>
           ))}
         </div>
@@ -156,6 +169,19 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
           {t('刷新', 'Refresh')}
         </button>
       </div>
+      {tab !== 'pending' && (
+        <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+          {history
+            ? t(
+                '这里只列出已关联审计的补办。早期记录可能未关联。若未查到，请核对原任务评论、发起人和环境，勿重复创建任务。',
+                'Only linked recoveries appear here. For missing or older entries, check the original task comments, initiator and environment. Do not recreate the task.',
+              )
+            : t(
+                '回执随日志清理。未找到时，请到「历史审计」按失败日志编号核对，勿重复办理。',
+                'Receipts expire with log cleanup. Check Audit history for the failure ID before retrying.',
+              )}
+        </p>
+      )}
       {notice && (
         <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-950">
           {notice}
@@ -172,9 +198,11 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
         <p role="status">{t('正在加载…', 'Loading…')}</p>
       ) : rows.items.length === 0 ? (
         <p className="py-10 text-center text-slate-500">
-          {completed
-            ? t('暂无补办回执', 'No completed handoffs')
-            : t('暂无待补办的交接', 'No pending handoffs')}
+          {history
+            ? t('暂无关联审计', 'No linked audits')
+            : completed
+              ? t('暂无补办回执', 'No completed handoffs')
+              : t('暂无待补办的交接', 'No pending handoffs')}
         </p>
       ) : (
         <ul className="divide-y border-y">
@@ -184,24 +212,44 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
               data-testid="handoff-item"
               className="flex flex-wrap items-center justify-between gap-3 py-4"
             >
-              <div className="min-w-0 space-y-1 break-words">
-                <h3 className="font-semibold">
-                  {row.ruleName || t('规则不可用', 'Rule unavailable')}
-                </h3>
-                <p className="text-sm text-slate-600">
-                  {row.employeeName || t('员工不可用', 'Employee unavailable')} ·{' '}
-                  {date(row.recoveredAt || row.failedAt)}
-                </p>
-                <p className="break-all text-xs text-slate-500">
-                  {t('失败日志', 'Failure')} · {row.failurePid}
-                </p>
-                {row.receiptPid && (
-                  <p className="break-all text-sm text-emerald-800">
+              {history ? (
+                <div className="min-w-0 space-y-1 text-sm break-all">
+                  <h3 className="font-semibold">
+                    {t('交接已完成', 'Handoff completed')} · {date(row.recordedAt!)}
+                  </h3>
+                  <p>
+                    {t('原任务', 'Task')} · {row.taskPid}
+                  </p>
+                  <p>
+                    {t('失败日志', 'Failure')} · {row.failurePid}
+                  </p>
+                  <p>
                     {t('补办回执', 'Receipt')} · {row.receiptPid}
                   </p>
-                )}
-              </div>
-              {row.receiptPid ? (
+                  <p>
+                    {t('动作审计', 'Action audit')} · {row.auditPid}
+                  </p>
+                </div>
+              ) : (
+                <div className="min-w-0 space-y-1 break-words">
+                  <h3 className="font-semibold">
+                    {row.ruleName || t('规则不可用', 'Rule unavailable')}
+                  </h3>
+                  <p className="text-sm text-slate-600">
+                    {row.employeeName || t('员工不可用', 'Employee unavailable')} ·{' '}
+                    {date(row.recoveredAt || row.failedAt)}
+                  </p>
+                  <p className="text-xs break-all text-slate-500">
+                    {t('失败日志', 'Failure')} · {row.failurePid}
+                  </p>
+                  {row.receiptPid && (
+                    <p className="text-sm break-all text-emerald-800">
+                      {t('补办回执', 'Receipt')} · {row.receiptPid}
+                    </p>
+                  )}
+                </div>
+              )}
+              {history || row.receiptPid ? (
                 <span className="flex items-center gap-1 text-sm text-emerald-700">
                   <CheckCircle2 size={16} />
                   {t('已完成', 'Completed')}
@@ -249,7 +297,7 @@ export function HandoffQueue({ onBack }: { onBack: () => void }) {
               )}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-1 break-words rounded-lg bg-slate-50 p-4 text-sm">
+          <div className="space-y-1 rounded-lg bg-slate-50 p-4 text-sm break-words">
             <strong>{selected?.ruleName}</strong>
             <p>{selected?.employeeName}</p>
             <p>{selected && date(selected.failedAt)}</p>

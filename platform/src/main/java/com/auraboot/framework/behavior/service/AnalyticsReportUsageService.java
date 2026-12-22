@@ -15,8 +15,6 @@ public class AnalyticsReportUsageService {
     private final AnalyticsJourneyService journey;
 
     public void exported(String reportPid, JsonNode executedDsl, UUID usageId, String format) {
-        var origin = origins.findReportOrigin(MetaContext.getCurrentTenantId(), reportPid);
-        if (origin == null || origin.get("analysisId") == null || origin.get("queryHash") == null) return;
         JsonNode sources = executedDsl.path("dataSources");
         String currentHash = "changed";
         if (sources.isObject() && sources.size() == 1) {
@@ -25,6 +23,12 @@ public class AnalyticsReportUsageService {
                 currentHash = AnalyticsQueryFingerprint.of(source.path("aggregateQuery"));
             }
         }
+        exportedHash(reportPid, currentHash, usageId, format);
+    }
+
+    public void exportedHash(String reportPid, String currentHash, UUID usageId, String format) {
+        var origin = origins.findReportOrigin(MetaContext.getCurrentTenantId(), reportPid);
+        if (origin == null || origin.get("analysisId") == null || origin.get("queryHash") == null) return;
         journey.reportExported(origin.get("analysisId"), reportPid,
                 usageId == null ? UUID.randomUUID() : usageId, currentHash,
                 origin.get("queryHash").equals(currentHash), format);

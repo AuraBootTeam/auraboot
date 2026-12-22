@@ -7,9 +7,11 @@ import { inputClass, buttonClass, useLabel } from './grid/GridSetup';
 export function SharedPicker({
   choose,
   append = false,
+  actionLabel,
   create,
 }: {
   append?: boolean;
+  actionLabel?: string;
   create?: (doc: ReportDocument) => void;
   choose: (v: Revision, r: Inspection, grid: boolean) => void;
 }) {
@@ -88,7 +90,7 @@ export function SharedPicker({
               }
             >
               {append
-                ? t('追加到当前报表', 'Append to report')
+                ? (actionLabel ?? t('追加到当前报表', 'Append to report'))
                 : grid
                   ? t('生成自由表格', 'Create CellGrid')
                   : t('生成区块报表', 'Create Block')}

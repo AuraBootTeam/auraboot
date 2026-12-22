@@ -82,11 +82,13 @@ class RunLedgerPostgresTest {
                         null,
                         null,
                         null,
+                        null,
                         null);
         second =
                 new RuntimeWorker(
                         db,
                         new TransactionTemplate(new DataSourceTransactionManager(ds)),
+                        null,
                         null,
                         null,
                         null,

@@ -170,6 +170,7 @@ class ChatBiSkillTest {
         model.setCode("sales"); model.setModelRef("orders");
         var visible = new com.auraboot.framework.semantic.dto.SemanticMetaResponse.MetricMeta();
         visible.setCode("revenue");
+        visible.setLabel(java.util.Map.of("en-US", "Revenue"));
         var restricted = new com.auraboot.framework.semantic.dto.SemanticMetaResponse.MetricMeta();
         restricted.setCode("margin"); restricted.setRequiredPermissions(List.of("finance.margin"));
         model.setMetrics(List.of(visible, restricted));
@@ -198,6 +199,7 @@ class ChatBiSkillTest {
         response.setRows(List.of(Map.of("revenue", 120)));
         when(aggregateQueryService.execute(any())).thenReturn(response);
         JsonNode payload = om.valueToTree(run(params).getPayload());
+        assertThat(payload.at("/columnLabels/revenue/en-US").asText()).isEqualTo("Revenue");
         assertThat(payload.at("/dataSource/semanticModelCode").asText()).isEqualTo("sales");
         assertThat(payload.at("/dataSource/modelCode").asText()).isEqualTo("orders");
         assertThat(payload.at("/dataSource/filters/0/value").asText()).isEqualTo("East");

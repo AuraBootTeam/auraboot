@@ -221,6 +221,8 @@ function packWebShell(repoRoot, destination, version) {
       'application-cli.mjs',
       'distribution-licenses.mjs',
       'application-artifact-verifier.mjs',
+      'module-history.mjs',
+      'module-migrate.mjs',
       'application-contract.mjs',
       'application-graph-adapters.mjs',
       'application-release-control.mjs',
@@ -383,7 +385,7 @@ function stageWebPackages({ repoRoot, output, version, repository, commit, manif
   mkdirSync(output, { recursive: false });
   const npmRoot = resolve(output, 'npm');
   const inputs = [
-    { id: '@auraboot/dsl-types', version: '0.0.1', path: packCompiledPackage(repoRoot, npmRoot, 'dsl-types', 'DSL types') },
+    { id: '@auraboot/dsl-types', version: manifest.platform.webPackages.find(item => item.package === '@auraboot/dsl-types').version, path: packCompiledPackage(repoRoot, npmRoot, 'dsl-types', 'DSL types') },
     { id: '@auraboot/nav-model', version: '0.0.1', path: packCompiledPackage(repoRoot, npmRoot, 'nav-model', 'navigation model') },
     { id: '@auraboot/plugin-sdk', version: manifest.platform.pluginSdk, path: packPluginSdk(repoRoot, npmRoot) },
     { id: '@auraboot/ui', version: '1.0.0', path: packUi(repoRoot, npmRoot) },
@@ -415,6 +417,9 @@ async function main() {
   const version = readFileSync(resolve(repoRoot, 'VERSION'), 'utf8').trim();
   const manifestPath = resolve(repoRoot, 'distribution/application/examples/core-only/app.yaml');
   const manifest = validateManifest(readStructuredFile(manifestPath));
+  const dslVersion = JSON.parse(readFileSync(resolve(repoRoot, 'packages/dsl-types/package.json'), 'utf8')).version;
+  if (manifest.platform.webPackages.find(item => item.package === '@auraboot/dsl-types')?.version !== dslVersion)
+    throw new Error('DSL types package must match the platform manifest');
   const candidatePath = resolve(repoRoot, 'distribution/application/examples/core-only/release-candidate.json');
   const candidate = existsSync(candidatePath) ? JSON.parse(readFileSync(candidatePath, 'utf8')) : undefined;
   if (candidate && (candidate.schemaVersion !== 1 || candidate.version !== version
@@ -616,7 +621,7 @@ async function main() {
     { type: 'runtime', id: 'com.auraboot:runtime', version, path: runtime },
     { type: 'maven', id: 'com.auraboot:platform-plugin-api', version, path: pluginApi },
     { type: 'npm', id: '@auraboot/web-shell', version, path: webShell },
-    { type: 'npm', id: '@auraboot/dsl-types', version: '0.0.1', path: dslTypes },
+    { type: 'npm', id: '@auraboot/dsl-types', version: manifest.platform.webPackages.find(item => item.package === '@auraboot/dsl-types').version, path: dslTypes },
     { type: 'npm', id: '@auraboot/nav-model', version: '0.0.1', path: navModel },
     { type: 'npm', id: '@auraboot/plugin-sdk', version: manifest.platform.pluginSdk, path: pluginSdk },
     { type: 'npm', id: '@auraboot/ui', version: '1.0.0', path: ui },

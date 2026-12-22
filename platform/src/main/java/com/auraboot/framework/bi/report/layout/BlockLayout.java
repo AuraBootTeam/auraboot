@@ -12,7 +12,9 @@ import java.time.*;
 import java.util.*;
 
 public final class BlockLayout {
-    private static final int TRACKS = 48;
+    private static final int TRACKS = TableGeometry.TRACKS;
+    private final TableGeometry geometry;
+    private final List<Line> tiers = new ArrayList<>();
 
     private record Item(String label, Object value, JsonNode spec) {}
 
@@ -60,6 +62,7 @@ public final class BlockLayout {
         body = height - top - bottom - header - footer;
         limit = p.path("maxDataRows").asInt();
         require(space > 10 && body > 10, "NO_BODY_SPACE");
+        geometry = new TableGeometry(space, facts.blocks(), "width".equals(p.path("fit").asText()));
     }
 
     private Plan plan(String digest) {
@@ -71,6 +74,7 @@ public final class BlockLayout {
                 if (dataset.equals(ds.path("id").asText()))
                     for (var f : ds.path("fields")) fields.put(f.path("id").asText(), f);
             heading = null;
+            tiers.clear();
             if (b.path("breakBefore").asBoolean()) flush();
             if (b.has("title"))
                 line(List.of(text(b.path("title").asText(), b)), true, false, false);
@@ -119,7 +123,10 @@ public final class BlockLayout {
                                         space,
                                         h),
                                 labels,
-                                new Plot(b.path("shape").asText(), series));
+                                new Plot(
+                                        b.path("shape").asText(),
+                                        series,
+                                        b.path("legend").asBoolean()));
                     }
                 }
                 case "barcode" -> {
@@ -149,7 +156,7 @@ public final class BlockLayout {
                             i,
                             i,
                             1,
-                            Collections.nCopies(TRACKS, space / TRACKS),
+                            geometry.widths,
                             pages.get(i - 1),
                             PaperLayout.labels(doc, date, "header", i, count),
                             PaperLayout.labels(doc, date, "footer", i, count),
@@ -202,25 +209,34 @@ public final class BlockLayout {
     private void place(JsonNode b) {
         double total = frames.stream().mapToDouble(f -> f.line.height()).sum();
         if (b.path("keepTogether").asBoolean() && total <= body && used + total > body) flush();
-        boolean seen = false;
+        int first = heading == null ? -1 : frames.indexOf(new Frame(tiers.getFirst(), false));
+        int after = first + tiers.size();
+        double headerSize = tiers.stream().mapToDouble(Line::height).sum();
+        if (first >= 0) {
+            double lead = headerSize;
+            if (after < frames.size()) lead += frames.get(after).line.height();
+            if (first > 0) lead += frames.getFirst().line.height();
+            if (used + lead > body || (limit > 0 && detail >= limit)) flush();
+            require(lead <= body + .0001, "BLOCK_HEIGHT");
+        }
         for (int i = 0; i < frames.size(); i++) {
             var frame = frames.get(i);
             var line = frame.line();
             double need = line.height();
-            if (i + 1 < frames.size()
-                    && (line == heading
-                            || i == 0
-                            || (!frames.get(i + 1).detail
-                                    && frame.detail
-                                    && doc.at("/page/keepTotal").asBoolean())))
-                need += frames.get(i + 1).line.height();
-            if (used + Math.min(body, need) > body
+            boolean keep = i + 1 < frames.size() && frame.detail
+                    && !frames.get(i + 1).detail && doc.at("/page/keepTotal").asBoolean();
+            if (keep) need += frames.get(i + 1).line.height();
+            if (first < 0 && i == 0 && frames.size() > 1)
+                need += frames.get(1).line.height();
+            boolean repeat = first >= 0 && i >= after && b.path("repeatHeader").asBoolean();
+            // Never leave a heading on its own just to keep an oversized total.
+            if (first >= 0 && i == after && used + need > body) need = line.height();
+            if (used + Math.min(body, need) > body + .0001
                     || (frame.detail && limit > 0 && detail >= limit)) {
                 flush();
-                if (seen && heading != null && b.path("repeatHeader").asBoolean()) put(heading);
+                if (repeat) tiers.forEach(this::put);
             }
             put(line);
-            if (line == heading) seen = true;
             if (frame.detail) detail++;
         }
         frames.clear();
@@ -241,6 +257,11 @@ public final class BlockLayout {
     }
 
     private void line(List<Item> items, boolean head, boolean total, boolean data) {
+        line(items, head, total, data, null, 0);
+    }
+
+    private void line(List<Item> items, boolean head, boolean total, boolean data,
+                      List<TableGeometry.Heading> groups, int columns) {
         require(!items.isEmpty() && items.size() <= TRACKS, "BLOCK_WIDTH");
         slots += items.size();
         require(slots <= 100000 && index < 20000, "BLOCK_BUDGET");
@@ -248,7 +269,12 @@ public final class BlockLayout {
         List<Box> boxes = new ArrayList<>();
         for (int i = 0; i < items.size(); i++) {
             var item = items.get(i);
-            int x = i * TRACKS / items.size(), span = (i + 1) * TRACKS / items.size() - x;
+            var group = groups == null ? null : groups.get(i);
+            int n = columns == 0 ? items.size() : columns;
+            String table = columns == 0 ? "" : id;
+            int x = geometry.edge(table, group == null ? i : group.first(), n);
+            int end = geometry.edge(table, group == null ? i + 1 : group.end(), n);
+            int span = end - x, rows = group == null ? 1 : group.rows();
             var t = JsonNodeFactory.instance.objectNode();
             if (item.spec != null)
                 for (String k : List.of("style", "format", "rules"))
@@ -259,12 +285,12 @@ public final class BlockLayout {
             var c = new Cell(id, List.of(), List.of(), raw);
             var ink =
                     metrics.ink(
-                            new GridTracks.Positioned(t, c, x, span, 1),
-                            space * span / TRACKS,
+                            new GridTracks.Positioned(t, c, x, span, rows),
+                            geometry.width(x, end),
                             1,
                             head,
                             total);
-            boxes.add(new Box(id, List.of(), List.of(), x, span, 1, raw, ink));
+            boxes.add(new Box(id, List.of(), List.of(), x, span, rows, raw, ink));
             h = Math.max(h, ink.height());
         }
         require(h < 144, "ROW_HEIGHT");
@@ -284,6 +310,7 @@ public final class BlockLayout {
     private void header(List<Item> values) {
         line(values, true, false, false);
         heading = frames.getLast().line;
+        tiers.add(heading);
     }
 
     private void empty() {
@@ -322,10 +349,13 @@ public final class BlockLayout {
 
     private void table(JsonNode b) {
         var columns = b.path("columns");
-        List<Item> labels = new ArrayList<>();
-        for (var col : columns)
-            labels.add(text(col.path("label").asText(field(col.path("field").asText())), null));
-        header(labels);
+        for (var col : columns) field(col.path("field").asText());
+        for (var level : TableGeometry.headings(columns)) {
+            var labels = level.stream().map(h -> text(h.label(), null)).toList();
+            line(labels, true, false, false, level, columns.size());
+            heading = frames.getLast().line;
+            tiers.add(heading);
+        }
         var rows = facts.rows(dataset);
         if (rows.isEmpty()) empty();
         for (var row : rows) {
@@ -334,7 +364,7 @@ public final class BlockLayout {
                 String f = col.path("field").asText();
                 cells.add(new Item(f, row.get(f), col));
             }
-            line(cells, false, false, true);
+            line(cells, false, false, true, null, columns.size());
         }
         if (b.path("grandTotal").asBoolean() && !b.path("totals").isEmpty()) {
             var totals = all();

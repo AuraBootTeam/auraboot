@@ -69,7 +69,7 @@ class SemanticFieldProtectionTest {
         when(modelMapper.listActiveByTenant(1L)).thenReturn(List.of(row));
         service = new SemanticQueryService(new SemanticYamlParser(), new SemanticYamlValidator(),
                 new MetricCompiler(new AccessPolicyCompiler()), modelMapper,
-                mock(AbSemanticMetricMapper.class), mock(AbSemanticQueryLogMapper.class), models,
+                mock(AbSemanticMetricMapper.class), mock(SemanticQueryJournal.class), models,
                 mock(UserPermissionService.class), new SemanticFieldProtection(policies, masks, models, members), audit);
         ReflectionTestUtils.setField(service, "jdbcTemplate", jdbc);
     }

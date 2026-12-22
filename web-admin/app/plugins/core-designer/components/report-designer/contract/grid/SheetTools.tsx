@@ -1,3 +1,4 @@
+import { GridProduction } from '../ProductionTools';
 import { useState } from 'react';
 import {
   Paintbrush,
@@ -147,8 +148,8 @@ function Child({ doc, p, run }: { doc: CellGridReport; p: Point; run: Props['run
       </button>
       <p className="w-full text-slate-600">
         {t(
-          '选择空格或已有子报表格。子报表须是同来源、同粒度的单表 Block 或单页 CellGrid。分组键必须映射到子表等值筛选参数。',
-          'Select an empty or child cell. Use a single Block table or one-page CellGrid with the same source and grain. Map every group key to an equality filter.',
+          '选择空格或已有子报表格。子报表须是同来源、同粒度的单表 Block 或 CellGrid。多页子表会在主表续页，须避开重复标题、跨行合并与分栏。分组键必须映射到子表等值筛选参数。',
+          'Select an empty or child cell. Use a single Block table or CellGrid with the same source and grain. Multi-page children continue on parent pages outside headers, row spans and lanes. Map every group key to an equality filter.',
         )}
       </p>
     </div>
@@ -162,6 +163,7 @@ export function SheetTools({ doc, idx, areas, run, brush, startBrush, chooseArea
     style = doc.styles.find((v) => v.id === cell?.style);
   const [mode, set] = useState(''),
     [lanes, count] = useState(1),
+    [copies, copy] = useState(0),
     [flow, order] = useState<GridRegion['flow']>('down');
   const patch = (v: Partial<Style>) => run((d) => paint(d, areas, v));
   const zones = frames(g);
@@ -240,6 +242,7 @@ export function SheetTools({ doc, idx, areas, run, brush, startBrush, chooseArea
           {t('清除格式', 'Clear formats')}
         </button>
         {[
+          ['production', t('精细排版', 'Precision layout')],
           ['zones', t('独立区域与分栏', 'Regions and lanes')],
           ['form', t('套表', 'Form layout')],
           ['child', t('嵌套子报表', 'Nested report')],
@@ -257,6 +260,7 @@ export function SheetTools({ doc, idx, areas, run, brush, startBrush, chooseArea
       </div>
       {mode && (
         <div className="flex flex-wrap items-center gap-2 bg-slate-50 px-3 py-3">
+          {mode === 'production' && <GridProduction doc={doc} areas={areas} run={run} />}
           {mode === 'zones' && (
             <>
               <label>
@@ -271,6 +275,20 @@ export function SheetTools({ doc, idx, areas, run, brush, startBrush, chooseArea
                   ))}
                 </select>
               </label>
+              {lanes > 1 && (
+                <label>
+                  {t('每栏复制末级表头行数', 'Repeat bottom header rows per lane')}
+                  <select
+                    className={input}
+                    value={Math.min(copies, g.repeatHeaderRows)}
+                    onChange={(e) => copy(+e.target.value)}
+                  >
+                    {Array.from({ length: g.repeatHeaderRows + 1 }, (_, i) => (
+                      <option key={i}>{i}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <select
                 aria-label={t('排列顺序', 'Flow')}
                 className={input}
@@ -285,7 +303,14 @@ export function SheetTools({ doc, idx, areas, run, brush, startBrush, chooseArea
                 onClick={() =>
                   run((d) => {
                     for (const a of areas)
-                      defineRegion(d.layout, rectangle(a.start, a.end), lanes, flow, uid());
+                      defineRegion(
+                        d.layout,
+                        rectangle(a.start, a.end),
+                        lanes,
+                        flow,
+                        uid(),
+                        lanes > 1 ? Math.min(copies, g.repeatHeaderRows) : 0,
+                      );
                   })
                 }
               >
@@ -293,12 +318,19 @@ export function SheetTools({ doc, idx, areas, run, brush, startBrush, chooseArea
               </button>
               <span>
                 {t(
-                  '逐页均衡分栏。多行记录请独占所在行，动态行按相同分组键排列。',
-                  'Balance lanes per page. Multi-row records require exclusive rows and matching group keys.',
+                  '并排分栏需同时选中首尾行对齐的区域。各区独立扩展，区内动态行需同键。先设置重复标题行，再指定每栏复制行数。',
+                  'Select aligned ranges together. Each expands independently with matching keys inside a range. Set repeating headers before choosing rows to copy.',
                 )}
               </span>
               {zones.map((z, i) => {
                 const a = { start: { r: z.top, c: z.left }, end: { r: z.bottom, c: z.right } };
+                const parallel =
+                  z.lanes > 1 &&
+                  z.top !== z.bottom &&
+                  zones.some(
+                    (other) =>
+                      other.id !== z.id && other.top === z.top && other.bottom === z.bottom,
+                  );
                 return (
                   <div key={z.id} className="rounded border border-teal-300 bg-teal-50">
                     <button
@@ -307,20 +339,30 @@ export function SheetTools({ doc, idx, areas, run, brush, startBrush, chooseArea
                         chooseArea(a);
                         count(z.lanes);
                         order(z.flow);
+                        copy(z.laneHeaderRows ?? 0);
                       }}
                     >
                       {label(a)} · {z.lanes} {t('栏', 'lanes')}
                     </button>
                     <button
-                      aria-label={t('移除区域 ', 'Remove region ') + (i + 1)}
+                      aria-label={
+                        (parallel
+                          ? t('解除并排分栏 ', 'Unlink parallel lanes ')
+                          : t('移除区域 ', 'Remove region ')) +
+                        (i + 1)
+                      }
                       className="px-2"
                       onClick={() =>
                         run((d) => {
-                          d.layout.regions = d.layout.regions!.filter((r) => r.id !== z.id);
+                          d.layout.regions = d.layout.regions!.filter((r) =>
+                            parallel
+                              ? r.firstRow !== z.firstRow || r.lastRow !== z.lastRow
+                              : r.id !== z.id,
+                          );
                         })
                       }
                     >
-                      ×
+                      {parallel ? t('整组解除', 'Unlink all') : '×'}
                     </button>
                   </div>
                 );

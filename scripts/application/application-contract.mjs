@@ -1,3 +1,4 @@
+import { moduleOrder, lockedModules, versionKey } from './module-history.mjs';
 import { createHash } from 'node:crypto';
 import {
   closeSync,
@@ -105,6 +106,7 @@ export function validateManifest(manifest) {
   assertSchema(validateManifestSchema, manifest, 'application manifest');
   assertUnique(manifest.backend.plugins.map((plugin) => plugin.id), 'backend.plugins');
   assertUnique(manifest.backend.migrationSets, 'backend.migrationSets');
+  if (manifest.backend.migrationMode) moduleOrder(manifest.backend.migrationSets);
   assertUnique(manifest.frontend.contributions.map((item) => item.package), 'frontend.contributions');
   assertUnique(manifest.platform.webPackages.map((item) => item.package), 'platform.webPackages');
   assertUnique(manifest.config.importOrder, 'config.importOrder');
@@ -121,6 +123,7 @@ export function validateLock(lock, { expectedIdentity } = {}) {
   if (expectedIdentity !== undefined && lock.identity !== expectedIdentity) {
     throw new Error('application lock does not match the externally expected identity');
   }
+  if (lock.migrationMode) lockedModules(lock);
   const { nodes, graphDigest } = lock.composition;
   if (graphDigest !== sha256(canonicalJson(nodes))) throw new Error('application graph digest mismatch');
   assertUnique(nodes.map((node) => `${node.kind}:${node.id}`), 'composition nodes');
@@ -158,7 +161,7 @@ export function validateLock(lock, { expectedIdentity } = {}) {
 export function validateLockForManifest(lockInput, manifestInput, { skipImage = false, expectedIdentity } = {}) {
   const lock = validateLock(lockInput, { expectedIdentity });
   const manifest = validateManifest(manifestInput);
-  if (lock.manifestDigest !== sha256(canonicalJson(manifest))
+  if (lock.migrationMode !== manifest.backend.migrationMode || lock.manifestDigest !== sha256(canonicalJson(manifest))
       || lock.application.id !== manifest.app.id || lock.application.version !== manifest.app.version) {
     throw new Error('application lock does not match the source manifest');
   }
@@ -345,7 +348,7 @@ export function verifyArtifacts(lockInput, { artifactRoot }) {
       );
     }
   }
-  assertNoMigrationCollisions(lock.artifacts, { artifactRoot: root });
+  assertNoMigrationCollisions(lock.artifacts, { artifactRoot: root, migrationMode: lock.migrationMode });
   return lock;
 }
 
@@ -416,7 +419,7 @@ export function retainApplicationDefinitions(lockInput, { artifactRoot, definiti
   }
 }
 
-export function assertNoMigrationCollisions(artifacts, { artifactRoot }) {
+export function assertNoMigrationCollisions(artifacts, { artifactRoot, migrationMode }) {
   const versions = new Map();
   const visit = (directory, artifact) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -425,7 +428,7 @@ export function assertNoMigrationCollisions(artifacts, { artifactRoot }) {
       else if (entry.isFile()) {
         const match = /^V([^_]+(?:_[^_]+)*)__.+\.sql$/i.exec(basename(path));
         if (!match) continue;
-        const version = match[1].replaceAll('_', '.');
+        const version = (migrationMode ? artifact.id + ':' : '') + versionKey(match[1]);
         const owner = `${artifact.id}:${relative(resolve(artifactRoot), path)}`;
         const existing = versions.get(version);
         if (existing) throw new Error(`migration version collision ${version}: ${existing} and ${owner}`);
@@ -495,6 +498,7 @@ export function resolveApplication(manifestInput, catalog, { webContributions = 
   const lockWithoutIdentity = {
     schemaVersion: 1,
     application: { id: manifest.app.id, version: manifest.app.version },
+    ...(manifest.backend.migrationMode ? { migrationMode: manifest.backend.migrationMode } : {}),
     manifestDigest: sha256(canonicalJson(manifest)),
     composition: buildApplicationGraph(manifest, webContributions, { requireContributions: true, skipImage }),
     artifacts,

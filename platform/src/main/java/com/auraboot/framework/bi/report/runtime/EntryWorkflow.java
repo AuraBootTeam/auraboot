@@ -34,6 +34,11 @@ public class EntryWorkflow {
         }
     }
 
+    boolean canExecute() {
+        if (!registry.available("approval.access.v1")) return false;
+        return Boolean.TRUE.equals(call("approval.access.v1", Map.of("action", "access", "input", Map.of())).get("execute"));
+    }
+
     Binding start(String key, UUID entry, int revision, String pid, String period) {
         String business = "report_" + entry.toString().replace("-", "") + "_" + revision;
         var created =

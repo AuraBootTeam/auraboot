@@ -32,6 +32,24 @@ npm ci --prefix scripts/internal-api/toolchain --ignore-scripts
 node --test scripts/internal-api/*.test.mjs
 ```
 
+## Pre-commit check
+
+After installing the toolchain, run `node scripts/install-agent-git-hooks.mjs`
+from the OSS root. This also installs the standard post-checkout guard. If a
+custom pre-commit hook exists, keep it and call `node scripts/internal-api/staged.mjs`
+from the repository root after any staging steps.
+
+The hook regenerates declarations in memory from the staged snapshot when
+either generated file changes. It never stages files. Changes to Spring mapping
+annotations or public record declarations named in the snapshot require a
+staged snapshot or a fresh Core capture. For a change that leaves the API
+unchanged, export the matching backend document outside the checkout and run
+`AURA_INTERNAL_API_CAPTURE=/absolute/path/openapi.json git commit`. The hook
+compares the supplied document to the index. It cannot verify which build
+produced the file. Multiline fields, serializer changes and other indirect
+edits can escape source detection. Docker Quickstart still verifies the actual
+built application.
+
 ## Export and generate
 
 Start and verify the managed OSS runtime for the exact source checkout first.

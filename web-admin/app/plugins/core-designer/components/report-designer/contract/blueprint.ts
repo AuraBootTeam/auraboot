@@ -80,16 +80,10 @@ export function blueprint(code: string, title: string, label: string, metric: st
   );
   write(grid, { r: 1, c: 1 }, { kind: 'measure', measure: 'total' });
   write(grid, { r: 2, c: 1 }, { kind: 'measure', measure: 'total' }).style = 'total';
-  const bpmnContent =
-    '<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:smart="http://smartengine.org/schema/process" targetNamespace="http://auraboot.com/bpm" id="def_' +
-    code +
-    '"><process id="' +
-    processKey +
-    '" name="Report review" isExecutable="true"><startEvent id="start"/><userTask id="approval" name="Review report draft" smart:assigneeType="starter"/><endEvent id="end"/><sequenceFlow id="submit" sourceRef="start" targetRef="approval"/><sequenceFlow id="confirm" sourceRef="approval" targetRef="end"/></process></definitions>';
   return {
     code,
     model,
-    process: { processKey, processName: title + ' · Review', bpmnContent },
+    process: { processKey, processName: title + ' · Review', template: 'starter-review' },
     report,
     doc,
   };

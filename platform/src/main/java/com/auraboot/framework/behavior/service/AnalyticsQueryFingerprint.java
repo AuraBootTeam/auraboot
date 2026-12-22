@@ -12,6 +12,9 @@ import java.util.HexFormat;
 public final class AnalyticsQueryFingerprint {
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+    // The tool DTO contains optional null properties which disappear on the wire.
+    private static final ObjectMapper AGGREGATE = MAPPER.copy()
+            .setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL);
     private AnalyticsQueryFingerprint() { }
 
     public static String of(JsonNode query) {
@@ -19,7 +22,8 @@ public final class AnalyticsQueryFingerprint {
             throw new IllegalArgumentException("Analytics query must be an object");
         }
         try {
-            byte[] canonical = MAPPER.writeValueAsBytes(MAPPER.convertValue(query, Object.class));
+            ObjectMapper writer = "aggregate".equals(query.path("type").asText()) ? AGGREGATE : MAPPER;
+            byte[] canonical = writer.writeValueAsBytes(MAPPER.convertValue(query, Object.class));
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical));
         } catch (JsonProcessingException | NoSuchAlgorithmException error) {
             throw new IllegalStateException("Cannot fingerprint analytics query", error);

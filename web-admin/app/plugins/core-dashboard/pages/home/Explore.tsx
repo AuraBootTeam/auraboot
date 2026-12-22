@@ -1,0 +1,407 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { useAuth } from '~/contexts/AuthContext';
+import { userPreferenceService as prefs } from '~/shared/services/userPreferenceService';
+import {
+  buttonClass as btn,
+  inputClass as input,
+  useLabel,
+  ModelSetup,
+} from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
+import { SharedPicker } from '~/plugins/core-designer/components/report-designer/contract/SharedPicker';
+import { shared } from '~/plugins/core-designer/components/report-designer/contract/catalog';
+import {
+  reportDesignerService,
+  request,
+} from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
+import { dashboardService } from '../../services/dashboardService';
+import { ExploreFields } from './ExploreFields';
+import { run, Results, recommendation } from './ExploreWidget';
+import { start, plan, dimensions, drill, block, grid, type Plan, type Result } from './exploration';
+
+const key = 'report_explorations';
+async function list() {
+  const data = await prefs.get<unknown[]>(key, { strict: true });
+  return (data ?? []).map(plan);
+}
+export default function Explore() {
+  const l = useLabel();
+  const [saved, store] = useState<Plan[]>(),
+    [p, open] = useState<Plan>(),
+    [model, choose] = useState(false),
+    [error, warn] = useState(false),
+    [busy, lock] = useState(false);
+  useEffect(() => {
+    let active = true;
+    list()
+      .then((v) => {
+        if (active) store(v);
+      })
+      .catch(() => {
+        if (active) warn(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  async function persist(title: string, next?: Plan) {
+    lock(true);
+    warn(false);
+    try {
+      const others = (await list()).filter((v) => v.title !== title);
+      const values = next ? [next, ...others] : others;
+      await prefs.set(key, values);
+      store(values);
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <fieldset disabled={busy} className="min-w-0 space-y-4 rounded-xl border bg-white p-4">
+      {error && (
+        <p role="alert">
+          {l('方案不可用，请检查文件、版本或权限。', 'Check the plan file, version or access.')}
+        </p>
+      )}
+      {p ? (
+        <Workspace
+          initial={p}
+          close={() => {
+            open(undefined);
+            choose(false);
+          }}
+          save={async (v) => persist(v.title, v)}
+          exists={(title) => !!saved?.some((s) => s.title === title)}
+        />
+      ) : (
+        <>
+          <h2 className="font-semibold">{l('选择分析数据源', 'Choose a source')}</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <button className={btn} onClick={() => choose(!model)}>
+              {l('选择业务模型', 'Choose business model')}
+            </button>
+            <SharedPicker
+              append
+              actionLabel={l('开始分析', 'Start analysis')}
+              choose={(entry, r) => open(start(entry.title, shared(entry, r)))}
+            />
+            <label className={btn + ' cursor-pointer'}>
+              {l('导入方案', 'Import plan')}
+              <input
+                type="file"
+                className="sr-only"
+                accept=".json"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  lock(true);
+                  warn(false);
+                  try {
+                    if (file.size > 512000) throw Error();
+                    open(plan(JSON.parse(await file.text())));
+                  } catch {
+                    warn(true);
+                  } finally {
+                    lock(false);
+                  }
+                }}
+              />
+            </label>
+          </div>
+          {model && (
+            <ModelSetup
+              create={(doc) => open(start(doc.title, doc.datasets[0]))}
+              cancel={() => choose(false)}
+            />
+          )}
+          <h3 className="border-t pt-4 font-medium">{l('我的方案', 'My plans')}</h3>
+          {saved?.length === 0 && (
+            <p className="text-sm text-slate-500">
+              {l('保存方案后，可在此重新运行。', 'Saved plans can be reopened here.')}
+            </p>
+          )}
+          {saved?.map((s) => (
+            <div className="flex justify-between rounded bg-slate-50 p-2" key={s.title}>
+              <button className="text-blue-700" onClick={() => open(s)}>
+                {s.title}
+              </button>
+              <button
+                className={btn}
+                onClick={() => {
+                  if (window.confirm(l('删除方案？', 'Delete plan?')))
+                    void persist(s.title).catch(() => warn(true));
+                }}
+              >
+                {l('删除', 'Delete')}
+              </button>
+            </div>
+          ))}
+        </>
+      )}
+    </fieldset>
+  );
+}
+type Props = {
+  initial: Plan;
+  close: () => void;
+  save: (v: Plan) => Promise<void>;
+  exists: (title: string) => boolean;
+};
+function Workspace({ initial, close, save, exists }: Props) {
+  const l = useLabel(),
+    { hasPermission } = useAuth();
+  const [p, set] = useState(initial),
+    [result, show] = useState<Result>(),
+    [parent, back] = useState<Plan>(),
+    [busy, lock] = useState(false),
+    [note, message] = useState(''),
+    [error, warn] = useState(''),
+    [link, to] = useState('');
+  function change(patch: Partial<Plan>) {
+    set({ ...p, ...patch });
+    show(undefined);
+    message('');
+    warn('');
+    to('');
+  }
+  async function action(fn: () => Promise<void>) {
+    lock(true);
+    message('');
+    warn('');
+    to('');
+    try {
+      await fn();
+    } catch {
+      warn(
+        l(
+          '操作失败，请检查字段、指标依赖、数据量和访问权限。',
+          'Check fields, metric dependencies, volume and access.',
+        ),
+      );
+    } finally {
+      lock(false);
+    }
+  }
+  function execute(v: Plan) {
+    show(undefined);
+    set(v);
+    return action(async () => show(await run(plan(v))));
+  }
+  async function generate(kind: 'board' | 'grid' | 'block') {
+    const v = plan(p),
+      title = v.title;
+    if (kind === 'board') {
+      const type = 'smart-exploration';
+      const board = await dashboardService.create({
+        title,
+        scope: 'personal',
+        widgets: [
+          {
+            id: 'exploration',
+            type,
+            componentType: type,
+            x: 0,
+            y: 0,
+            w: 12,
+            h: 8,
+            props: {},
+            config: { title, visualization: { exploration: v } },
+          },
+        ],
+      });
+      if (!board.code) throw Error('MISSING_CODE');
+      to('/dashboards/view/' + encodeURIComponent(board.code));
+    } else {
+      const dsl = kind === 'grid' ? grid(v) : block(v),
+        code = 'explore_' + crypto.randomUUID().replaceAll('-', '');
+      await request('/api/report-definitions/paper', {
+        method: 'POST',
+        body: JSON.stringify({
+          trial: { code, dsl, parameters: {} },
+          options: { version: 1, sliceMm: 0, repeatColumns: 0, contribution: null },
+        }),
+      });
+      const record = await reportDesignerService.save(dsl, { code });
+      to('/report-designer/' + encodeURIComponent(record.pid));
+    }
+  }
+  const source = p.ds.source,
+    recommend = recommendation(p);
+  return (
+    <fieldset className="min-w-0 space-y-4" disabled={busy}>
+      <div className="flex flex-wrap items-center gap-3">
+        <button className={btn} onClick={close}>
+          {l('返回方案', 'Back to plans')}
+        </button>
+        <input
+          className={input}
+          maxLength={80}
+          aria-label={l('方案名称', 'Plan name')}
+          value={p.title}
+          onChange={(e) => set({ ...p, title: e.target.value })}
+        />
+        <span className="text-sm text-slate-500">
+          {source.kind === 'shared'
+            ? l('共享数据集', 'Shared dataset') + ' v' + source.version
+            : l('业务模型', 'Business model')}
+        </span>
+        {parent && (
+          <button
+            className={btn}
+            onClick={() => {
+              back(undefined);
+              void execute(parent);
+            }}
+          >
+            {l('返回汇总', 'Back to summary')}
+          </button>
+        )}
+      </div>
+      <ExploreFields key={parent ? 'detail' : 'summary'} p={p} change={change} />
+      <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+        <button
+          disabled={!dimensions(p).length || !p.measures.length || !p.title.trim()}
+          className="rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          onClick={() => execute(p)}
+        >
+          {l('运行分析', 'Run analysis')}
+        </button>
+        <select
+          className={input}
+          value={p.rank ?? p.measures[0]?.id ?? ''}
+          aria-label={l('排序指标', 'Rank by')}
+          onChange={(e) => set({ ...p, rank: e.target.value })}
+        >
+          {p.measures.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+        <select
+          className={input}
+          aria-label={l('排序', 'Sort')}
+          value={p.sort}
+          onChange={(e) => set({ ...p, sort: e.target.value as Plan['sort'] })}
+        >
+          <option value="source">
+            {p.top ? l('默认降序', 'Default descending') : l('原序', 'Source')}
+          </option>
+          <option value="desc">{l('降序', 'Descending')}</option>
+          <option value="asc">{l('升序', 'Ascending')}</option>
+        </select>
+        <label className="text-sm">
+          Top N{' '}
+          <input
+            className={input + ' w-20'}
+            type="number"
+            min={0}
+            max={10000}
+            value={p.top || ''}
+            placeholder={l('全部', 'All')}
+            onChange={(e) =>
+              set({ ...p, top: Math.min(10000, Math.max(0, Math.floor(Number(e.target.value)))) })
+            }
+          />
+        </label>
+        {(['table', 'bar', 'line'] as const).map((k) => (
+          <button
+            key={k}
+            className={btn + (p.view === k ? ' font-bold text-blue-700' : '')}
+            aria-pressed={p.view === k}
+            onClick={() => set({ ...p, view: k })}
+          >
+            {k === 'table'
+              ? l('透视表', 'Pivot')
+              : k === 'bar'
+                ? l('柱状图', 'Bars')
+                : l('折线图', 'Line')}
+            {recommend === k && l(' · 推荐', ' · Suggested')}
+          </button>
+        ))}
+      </div>
+      {busy && <p role="status">{l('正在处理…', 'Working…')}</p>}
+      {error && (
+        <p role="alert" className="text-red-700">
+          {error}
+        </p>
+      )}
+      {result && (
+        <>
+          <Results
+            key={JSON.stringify([p.rank, p.sort, p.view, p.top])}
+            data={result}
+            p={p}
+            onDrill={
+              parent
+                ? undefined
+                : (g) => {
+                    back(p);
+                    void execute(drill(p, g));
+                  }
+            }
+          />
+          <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+            <button
+              className={btn}
+              onClick={() =>
+                action(async () => {
+                  const v = plan(p);
+                  if (
+                    exists(v.title) &&
+                    !window.confirm(l('覆盖同名方案？', 'Replace saved plan?'))
+                  )
+                    return;
+                  await save(v);
+                  message(l('方案已保存', 'Plan saved'));
+                })
+              }
+            >
+              {l('保存方案', 'Save plan')}
+            </button>
+            <button
+              className={btn}
+              onClick={() =>
+                action(async () => {
+                  const a = document.createElement('a');
+                  a.href = URL.createObjectURL(
+                    new Blob([JSON.stringify(plan(p))], { type: 'application/json' }),
+                  );
+                  a.download = 'analysis.json';
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+                })
+              }
+            >
+              {l('导出方案', 'Export plan')}
+            </button>
+            {hasPermission('dashboard.update') && hasPermission('dashboard.read') && (
+              <button className={btn} onClick={() => action(() => generate('board'))}>
+                {l('生成个人看板', 'Create dashboard')}
+              </button>
+            )}
+            <button className={btn} onClick={() => action(() => generate('block'))}>
+              {l('生成区块报表', 'Create Block')}
+            </button>
+            <button className={btn} onClick={() => action(() => generate('grid'))}>
+              {l('生成自由表格', 'Create CellGrid')}
+            </button>
+            {link && (
+              <Link className="text-blue-700 underline" to={link}>
+                {l('打开生成结果', 'Open result')}
+              </Link>
+            )}
+            {note && <span role="status">{note}</span>}
+          </div>
+          <p className="text-xs leading-5 text-slate-500">
+            {l(
+              '方案包含筛选值，分享文件前请检查。接收人及看板查看者需有设计和数据权限。排序与 Top N 按组合分组生效，仅用于分析和看板。报表保留全部筛选分组，自由表格按行列维度逐级展开。',
+              'Plans include filter values. Check before sharing. Recipients and dashboard viewers need design and data access. Ranking applies to tuples in analysis and dashboards only. Reports include all filtered groups. CellGrid expands dimensions downwards.',
+            )}
+          </p>
+        </>
+      )}
+    </fieldset>
+  );
+}

@@ -142,6 +142,22 @@ export function installAgentGitHooks(repoPath, options = {}) {
   const { hookDir, hookPath, repoRoot } = resolveHookPath(repoPath);
   fs.mkdirSync(hookDir, { recursive: true });
 
+  const preCommit = path.join(hookDir, 'pre-commit');
+  const check = 'scripts/internal-api/staged.mjs';
+  const previous = readHookIfPresent(preCommit);
+  if (fs.existsSync(path.join(repoRoot, check))) {
+    if (previous === null || previous.includes('# aura-internal-api-managed')) {
+      writeHookAtomically(preCommit, `#!/bin/sh
+# aura-internal-api-managed
+if [ -f "${check}" ]; then
+  exec node "${check}"
+fi
+`);
+    } else {
+      console.warn(`Keeping existing hook ${preCommit}. Add node ${check} manually.`);
+    }
+  }
+
   let backupPath;
   const existing = readHookIfPresent(hookPath);
   if (existing !== null && !existing.includes(hookMarker)) {
@@ -164,7 +180,8 @@ function usage() {
   return `Usage: node scripts/install-agent-git-hooks.mjs [--repo PATH ...]
 
 Installs the local post-checkout hook that keeps canonical normal checkouts on
-main. Existing unmanaged post-checkout hooks are backed up before replacement.
+main and the staged internal API check when available. Existing pre-commit hooks are preserved.
+Existing unmanaged post-checkout hooks are backed up before replacement.
 `;
 }
 

@@ -4,6 +4,8 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.dataset.QualityPolicy;
+import com.auraboot.framework.bi.report.dataset.ReportAudit;
 import com.auraboot.framework.bi.report.layout.*;
 import com.auraboot.framework.bi.service.ReportStorageService;
 import com.auraboot.framework.exception.BusinessException;
@@ -37,6 +39,10 @@ public class RuntimeWorker {
     private final RunLedger ledger;
     private final ReportStorageService storage;
     private final DatasetEngine engine;
+    private final com.auraboot.framework.behavior.service.AnalyticsReportUsageService usage;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private QualityPolicy qualityPolicy;
+
     private final UUID node = UUID.randomUUID();
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
     private final ScheduledExecutorService pulse = Executors.newSingleThreadScheduledExecutor();
@@ -309,6 +315,11 @@ returning run_id,format,fence,subscription_id is not null
                 l.fence());
     }
 
+    private static void checkQuality(String mode, List<QualityPolicy.Rule> rules, ReportAudit audit) {
+        if (audit != null)
+            require(!ReportAudit.assess(mode, audit.reads(), rules).blocked(), 422, "DATA_QUALITY");
+    }
+
     private void perform(Lease l, Command c, boolean sealed) {
         long t = l.job().tenant();
         UUID id = l.job().id();
@@ -332,9 +343,16 @@ returning run_id,format,fence,subscription_id is not null
                                                     .get("body"),
                             JsonNode.class);
             var trial = new DatasetEngine.Trial(entity.getCode(), doc, c.parameters(), null, null);
+            String mode = doc.at("/layout/kind").asText();
+            var rules = qualityPolicy == null ? List.<QualityPolicy.Rule>of()
+                    : qualityPolicy.load(t, env(actor())).rules();
+            var audit = rules.stream().anyMatch(QualityPolicy.Rule::blocking)
+                    ? new ReportAudit(false) : null;
             PaperLayout.Plan plan;
             if ("block".equals(doc.at("/layout/kind").asText())) {
-                var facts = engine.blocks(trial);
+                var facts = audit == null ? engine.blocks(trial)
+                        : audit.collect(() -> engine.blocks(trial));
+                checkQuality(mode, rules, audit);
                 stage(l, "LAYOUT");
                 plan =
                         com.auraboot.framework.bi.report.layout.BlockLayout.render(
@@ -347,11 +365,9 @@ returning run_id,format,fence,subscription_id is not null
                                                         facts.preview().sources(),
                                                         c))));
             } else {
-                var calc =
-                        engine.calculate(
-                                        new DatasetEngine.Trial(
-                                                entity.getCode(), doc, c.parameters(), null, null))
-                                .preview();
+                var calc = (audit == null ? engine.calculate(trial)
+                        : audit.collect(() -> engine.calculate(trial))).preview();
+                checkQuality(mode, rules, audit);
                 stage(l, "LAYOUT");
                 var opts =
                         c.options() == null ? new PaperLayout.Options(1, 0, 0, null) : c.options();
@@ -370,7 +386,11 @@ returning run_id,format,fence,subscription_id is not null
             }
             var allowed = new ArrayList<String>();
             doc.at("/policy/formats").forEach(f -> allowed.add(f.asText()));
-            var data = security.encode(new Seal(plan, allowed));
+            var source = doc.at("/datasets/0/source");
+            String hash = "analysis".equals(source.path("kind").asText()) && doc.path("datasets").size() == 1
+                    ? com.auraboot.framework.behavior.service.AnalyticsQueryFingerprint.of(source.path("query"))
+                    : null;
+            var data = security.encode(new Seal(plan, allowed, hash));
             String checkpoint = security.protect(t, l.run(), "plan", data);
             ledger.access(ledger.status(id), file);
             tx.executeWithoutResult(
@@ -392,11 +412,13 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
                         stage(l, "SEALED");
                     });
         }
+        String analysisHash = null;
         String artifact = null, checksum = null;
         Long count = null;
         if (file) {
             stage(l, "RENDER");
             var freeze = ledger.read(t, l.run());
+            analysisHash = freeze.analysisHash();
             require(freeze.formats().contains(l.format()), 403, "FORMAT_DISABLED");
             try {
                 String mark =
@@ -433,10 +455,17 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
             }
         }
         ledger.access(ledger.status(id), file);
-        publish(l, artifact, checksum, count);
+        String executed = analysisHash;
+        publish(l, artifact, checksum, count, () -> {
+            if (executed != null) usage.exportedHash(c.pid(), executed, id, l.format());
+        });
     }
 
     void publish(Lease l, String artifact, String checksum, Long count) {
+        publish(l, artifact, checksum, count, () -> {});
+    }
+
+    private void publish(Lease l, String artifact, String checksum, Long count, Runnable onSuccess) {
         tx.executeWithoutResult(
                 s -> {
                     var live =
@@ -470,6 +499,7 @@ where j.tenant_id=? and j.id=? and s.channel<>'INBOX' on conflict do nothing
                                 l.job().tenant(),
                                 l.job().id());
                     finish(l, "SUCCEEDED");
+                    onSuccess.run();
                 });
     }
 }

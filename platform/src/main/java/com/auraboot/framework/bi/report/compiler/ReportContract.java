@@ -105,8 +105,11 @@ final class ReportContract {
             var f = index(ds.path("fields"), ptr + "/fields");
             fields.put(str(ds, "id"), f);
             require(f.keySet().containsAll(strings(ds.path("grain"))), "FIELD", ptr + "/grain");
+            // BI fields belong to the upstream model. Only projected fields are in report scope.
             visit(
-                    ds,
+                    "analysis".equals(ds.at("/source/kind").asText())
+                            ? ((com.fasterxml.jackson.databind.node.ObjectNode) ds.deepCopy()).without("source")
+                            : ds,
                     v -> {
                         if (v.has("param"))
                             require(params.containsKey(str(v, "param")), "PARAMETER", ptr);

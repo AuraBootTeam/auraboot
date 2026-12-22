@@ -102,6 +102,11 @@ test('core production graph contains no product tables or product-owned HTTP rou
   assert.doesNotMatch(java, /["']\/api\/bpm(?:\/|["'])/i);
   assert.doesNotMatch(java, /["']\/api\/crm(?:\/|["'])/i);
   assert.doesNotMatch(java, /modelCode\.startsWith\(["']crm_["']\)/);
+  const reports = joined(resolve(ROOT, 'web-admin/app/plugins/core-designer/components/report-designer'),
+    path => /\.(?:ts|tsx)$/.test(path) && !path.includes('__tests__'));
+  assert.doesNotMatch(reports, /bpm\.process\.|smart:assigneeType/i);
+  assert.doesNotMatch(joined(resolve(ROOT, 'platform/src/main/java/com/auraboot/framework/bi/report'),
+    path => path.endsWith('.java')), /bpm\.process\./i);
   assert.doesNotMatch(web, /["']\/api\/bpm(?:\/|["'])/i);
   assert.doesNotMatch(web, /["']\/api\/crm(?:\/|["'])/i);
   assert.doesNotMatch(web, /["']\/bpm\//i);

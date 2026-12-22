@@ -79,6 +79,7 @@
             }
           }
         },
+        "migrationMode": { "const": "per-module" },
         "migrationSets": {
           "type": "array",
           "minItems": 1,

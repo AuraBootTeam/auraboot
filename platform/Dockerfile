@@ -84,7 +84,7 @@ RUN --mount=type=cache,target=/root/.gradle/wrapper \
     --mount=type=cache,target=/root/.m2/repository,id=aura-m2,sharing=locked \
     AURA_GRADLE_REPOSITORY_POLICY="$AURA_GRADLE_REPOSITORY_POLICY" \
     AURA_GRADLE_MIRROR_URL="$AURA_GRADLE_MIRROR_URL" \
-    ./gradlew --init-script /opt/aura-ci/gradle-repositories.init.gradle dependencies --no-daemon --no-parallel --max-workers=2 \
+    bash gradle/retry-download.sh ./gradlew --init-script /opt/aura-ci/gradle-repositories.init.gradle dependencies --no-daemon --no-parallel --max-workers=2 \
     "-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" || true
 
 # Copy source code
@@ -113,7 +113,7 @@ RUN --mount=type=cache,target=/root/.gradle/wrapper \
     --mount=type=cache,target=/root/.m2/repository,id=aura-m2,sharing=locked \
     AURA_GRADLE_REPOSITORY_POLICY="$AURA_GRADLE_REPOSITORY_POLICY" \
     AURA_GRADLE_MIRROR_URL="$AURA_GRADLE_MIRROR_URL" \
-    ./gradlew --init-script /opt/aura-ci/gradle-repositories.init.gradle :platform-plugin-api:publishToMavenLocal bootJar --no-daemon -x test --no-parallel --max-workers=2 \
+    bash gradle/retry-download.sh ./gradlew --init-script /opt/aura-ci/gradle-repositories.init.gradle :platform-plugin-api:publishToMavenLocal bootJar --no-daemon -x test --no-parallel --max-workers=2 \
     "-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
 
 # ── Stage 2: Runtime ────────────────────────────────────────

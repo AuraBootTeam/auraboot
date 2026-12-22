@@ -1,0 +1,57 @@
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync, readdirSync, statfsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { sha256Path } from './application-contract.mjs';
+
+const read = path => JSON.parse(readFileSync(path, 'utf8'));
+const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const npm = artifacts => artifacts.filter(a => a.type === 'npm')
+  .map(a => [a.id, a.version, a.digest]).sort(([a], [b]) => a.localeCompare(b));
+
+// The Java runtime and migration artifacts do not participate in a Web installation.
+export function webInputs(root, verify) {
+  const lock = read(join(root, 'application.lock'));
+  const receipt = read(join(root, 'release-receipt.json'));
+  if (!/^sha256:[a-f0-9]{64}$/.test(lock.identity) || lock.identity !== receipt.lockIdentity)
+    throw Error('Core release identity mismatch');
+  const packages = npm(lock.artifacts);
+  if (!packages.some(([id]) => id === '@auraboot/web-shell') ||
+      digest(packages) !== digest(npm(read(join(root, 'artifact-catalog.json')).artifacts)))
+    throw Error('Core npm catalog differs from the application lock');
+  const web = receipt.web?.digest;
+  if (!web || (verify && web !== sha256Path(join(root, 'web')))) throw Error('Core Web digest mismatch');
+  return { lock: lock.identity.slice(7), web, key: digest([packages, web, process.platform, process.arch, process.versions.modules]) };
+}
+
+// Called under the native runtime owner lock. Neither lookup nor reservation deletes a previous install.
+export function webDirectory(state, inputs, start, free = () => {
+  const fs = statfsSync(state);
+  return fs.bavail * fs.bsize;
+}) {
+  const installed = readdirSync(state).filter(name => /^web-(?:[ab]|[a-f0-9]{64})$/.test(name));
+  const legacy = 'web-' + inputs.lock;
+  for (const name of installed) {
+    const root = join(state, name);
+    if (!lstatSync(root).isDirectory()) throw Error('Invalid Core Web directory: ' + root);
+    const ready = join(root, '.ready');
+    if (!existsSync(ready)) continue;
+    if (!lstatSync(ready).isFile()) throw Error('Invalid Core Web marker: ' + ready);
+    if (name === legacy || readFileSync(ready, 'utf8').trim() === inputs.key) {
+      if (start && sha256Path(join(root, 'web-admin/build')) !== inputs.web)
+        throw Error('Installed Core Web bytes changed: ' + root);
+      return root;
+    }
+  }
+  if (!start) return join(state, legacy);
+  const available = ['web-a','web-b'].find(name => !installed.includes(name));
+  if (installed.length >= 2 || !available) throw Error('Two Core Web installs retained. Review before retiring an unused directory: ' + state);
+  if (free() < 3 * 1024 ** 3) throw Error('Less than 3 GiB free for a new Core Web installation');
+  return join(state, available);
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const [state, root, mode] = process.argv.slice(2);
+  const inputs = webInputs(root, mode === 'start');
+  process.stdout.write(inputs.key + '\t' + webDirectory(state, inputs, mode === 'start'));
+}

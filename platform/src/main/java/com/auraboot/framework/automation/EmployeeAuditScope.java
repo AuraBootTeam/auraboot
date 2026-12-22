@@ -13,14 +13,24 @@ public final class EmployeeAuditScope {
     public interface Authority {
         Optional<Actor> verified(Long tenant, Long user);
     }
-    private record Frame(Authority authority, Actor actor, String model, String recordPid) {}
+    public record Recovery(String failurePid, String receiptPid, String initiator, String member, String environment) {}
+    private record Frame(Authority authority, Actor actor, String model, String recordPid, Recovery recovery) {}
+
+    public static Recovery recovery() {
+        return current() == null ? null : CURRENT.get().recovery();
+    }
     private static final ThreadLocal<Frame> CURRENT = new ThreadLocal<>();
     private EmployeeAuditScope() {}
 
     public static void run(Authority authority, Actor actor, String model, String recordPid, Runnable action) {
+        run(authority, actor, model, recordPid, null, action);
+    }
+
+    public static void run(Authority authority, Actor actor, String model, String recordPid,
+                           Recovery recovery, Runnable action) {
         if (CURRENT.get() != null || model == null || model.isBlank() || recordPid == null || recordPid.isBlank())
             throw denied();
-        CURRENT.set(new Frame(authority, actor, model, recordPid));
+        CURRENT.set(new Frame(authority, actor, model, recordPid, recovery));
         try {
             current();
             action.run();

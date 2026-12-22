@@ -31,6 +31,7 @@ type Reader = {
 type Props = {
   tasks?: boolean;
   datasets?: boolean;
+  datasetCode?: string;
   reportId?: string;
   onSaveComplete?: (pid: string) => void;
   read?: boolean;
@@ -144,7 +145,13 @@ export function ReportDesigner(props: Props) {
   if (manage && !props.reportId && props.datasets) {
     return (
       <DatasetStudio
-        key={JSON.stringify([user?.tenantId, user?.pid ?? user?.id, !!impersonation])}
+        initialCode={props.datasetCode}
+        key={JSON.stringify([
+          user?.tenantId,
+          user?.pid ?? user?.id,
+          !!impersonation,
+          props.datasetCode,
+        ])}
       />
     );
   }
@@ -164,7 +171,13 @@ export function ReportDesigner(props: Props) {
   );
 }
 
-function Workspace({ tasks, reportId: id, read, onSaveComplete, manage }: Props & { manage: boolean }) {
+function Workspace({
+  tasks,
+  reportId: id,
+  read,
+  onSaveComplete,
+  manage,
+}: Props & { manage: boolean }) {
   const t = useLabel();
   const [definition, edit] = useState<Definition>();
   const [library, list] = useState<Reader[]>();

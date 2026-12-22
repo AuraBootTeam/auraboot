@@ -1,0 +1,155 @@
+import type { components } from '~/generated/internal-api/schema';
+import { userPreferenceService } from '~/shared/services/userPreferenceService';
+import { dashboardService } from '../../services/dashboardService';
+import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
+import type { Revision } from '~/plugins/core-designer/components/report-designer/contract/catalog';
+
+type Schema = components['schemas'];
+export type Access = { reports: boolean; boards: boolean; manage: boolean };
+export type Asset = {
+  title: string;
+  href: string;
+  folder?: string;
+  version?: number;
+  favorite?: boolean;
+  seen?: string;
+  analysis?: boolean;
+  status?: string;
+} & ({ kind: 'report' | 'design'; pid: string } | { kind: 'dashboard' | 'dataset'; code: string });
+
+export function assetKey(asset: Asset) {
+  return 'pid' in asset ? asset.pid : asset.code;
+}
+const portal = '/api/report-portal';
+const dashboardFavorites = 'dashboard_favorites';
+
+async function boards(signal: AbortSignal): Promise<Asset[]> {
+  const favorites = await userPreferenceService.get<string[]>(dashboardFavorites, { strict: true });
+  const rows = new Map<string, Asset>();
+  for (let pageNum = 0; ; pageNum++) {
+    signal.throwIfAborted();
+    const page = await dashboardService.list({ pageNum, pageSize: 100 });
+    const count = rows.size;
+    for (const board of page) {
+      if (!board.code || !board.title) continue;
+      const code = board.code;
+      rows.set(code, {
+        kind: 'dashboard',
+        code,
+        title: board.title,
+        status: board.status,
+        analysis: !!board.extension?.analyticsOrigin,
+        favorite: Array.isArray(favorites) && favorites.includes(code),
+        href: '/dashboards/view/' + encodeURIComponent(code),
+      });
+    }
+    if (page.length < 100) break;
+    if (rows.size === count) throw Error('DASHBOARD_PAGE_REPEATED');
+  }
+  return [...rows.values()];
+}
+
+async function reports(signal: AbortSignal): Promise<Asset[]> {
+  const [library, personal] = await Promise.all([
+    request<Schema['Reader'][]>('/api/report-library', { signal }),
+    request<Schema['Personal'][]>(portal, { signal }),
+  ]);
+  const history = new Map(personal.map((row) => [row.pid, row]));
+  return library.flatMap(({ pid, title, place, revision }) => {
+    if (!pid || !title) return [];
+    const entry = history.get(pid);
+    return [
+      {
+        kind: 'report' as const,
+        pid,
+        title,
+        version: revision,
+        folder: place?.folder,
+        favorite: !!entry?.favorite,
+        seen: entry?.seen,
+        href: '/reports/view/' + encodeURIComponent(pid),
+      },
+    ];
+  });
+}
+
+export async function loadCatalog(access: Access, signal: AbortSignal, resources = false) {
+  const sources: Partial<Record<Asset['kind'], Promise<Asset[]>>> = {};
+  if (access.reports) sources.report = reports(signal);
+  if (access.boards) sources.dashboard = boards(signal);
+  if (access.manage) {
+    if (!resources)
+      sources.design = request<Schema['ReportDefinitionSummary'][]>('/api/report-definitions', {
+        signal,
+      }).then((list) =>
+        list.flatMap(({ pid, title, version }) =>
+          pid && title
+            ? [
+                {
+                  kind: 'design' as const,
+                  pid,
+                  title,
+                  version,
+                  href: '/report-designer/' + encodeURIComponent(pid),
+                },
+              ]
+            : [],
+        ),
+      );
+    if (resources)
+      sources.dataset = request<Revision[]>('/api/report-datasets', { signal }).then((list) =>
+        list.map(({ code, title, revision, action }) => ({
+          kind: 'dataset' as const,
+          code,
+          title,
+          version: revision,
+          status: action,
+          href: '/report-designer?workspace=datasets&dataset=' + encodeURIComponent(code),
+        })),
+      );
+  }
+  const keys = Object.keys(sources) as Asset['kind'][];
+  const results = await Promise.allSettled(keys.map((k) => sources[k]!));
+  signal.throwIfAborted();
+  return {
+    rows: results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])),
+    failed: keys.filter((_, i) => results[i].status === 'rejected'),
+  };
+}
+export async function toggleFavorite(row: Asset, signal: AbortSignal) {
+  if (row.kind === 'report') {
+    if (
+      !(await request<boolean>(portal, {
+        method: 'POST',
+        signal,
+        body: JSON.stringify({ pid: row.pid, action: 'FAVORITE', favorite: !row.favorite }),
+      }))
+    )
+      throw Error('FAVORITE_FAILED');
+  }
+  if (row.kind === 'dashboard') {
+    const ids = await userPreferenceService.get<string[]>(dashboardFavorites, { strict: true });
+    signal.throwIfAborted();
+    if (ids !== null && (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')))
+      throw Error('INVALID_FAVORITES');
+    const next = new Set(ids ?? []);
+    if (row.favorite) next.delete(row.code);
+    else next.add(row.code);
+    await userPreferenceService.set(dashboardFavorites, [...next]);
+  }
+}
+export type Section = 'all' | 'favorite' | 'recent' | 'dataset' | 'explore' | 'tasks' | 'manage';
+export function selectAssets(rows: Asset[], section: Section, kind: string, query: string) {
+  const text = query.trim().toLowerCase();
+  const matches = rows.filter(
+    (r) =>
+      (section === 'dataset' ? r.kind === 'dataset' : r.kind !== 'dataset') &&
+      (section !== 'favorite' || r.favorite) &&
+      (section !== 'recent' || r.seen) &&
+      (!kind || r.kind === kind) &&
+      [r.title, r.folder].some((s) => s?.toLowerCase().includes(text)),
+  );
+  return section === 'recent'
+    ? matches.sort((a, b) => Date.parse(b.seen!) - Date.parse(a.seen!))
+    : matches;
+}

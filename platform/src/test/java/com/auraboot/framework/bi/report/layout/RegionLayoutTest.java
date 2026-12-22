@@ -124,4 +124,25 @@ class RegionLayoutTest {
                     assertEquals(n / lanes + (l < n % lanes ? 1 : 0), lengths[l]);
             }
     }
+
+    @Test
+    void sideBySideRecordBandsGrowIndependentlyAndKeepTheirFooter() {
+        grid.withArray("rows").addObject().put("id","sign");
+        for (int i = 0; i < 3; i++) {
+            String id = List.of("a","b","c").get(i);
+            ((ObjectNode) grid.at("/regions/" + i)).put("lanes",2).put("lastRow","sign");
+            var cell = grid.withArray("cells").addObject()
+                    .put("row","sign").put("column",id).put("id",id+"Sign");
+            cell.putObject("content").put("kind","text").put("text",id+"!");
+            values.add(new Cell(id+"Sign",List.of(),List.of(),id+"!"));
+        }
+        var g = new GridTracks(grid, values);
+        assertEquals(6,g.rows.size());
+        assertEquals(List.of("a1","a4","b1","b2","c1","c2"),line(g,0));
+        assertEquals(List.of("a!","a!","b!","b!","c!","c!"),line(g,1));
+        assertEquals(List.of("a3"),line(g,4));
+        assertEquals(List.of("a!"),line(g,5));
+        ((ObjectNode) grid.at("/regions/1")).put("lastRow","r");
+        assertThrows(RuntimeException.class, () -> new GridRegions(grid));
+    }
 }

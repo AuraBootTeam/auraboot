@@ -27,6 +27,14 @@ public class AnalyticsArtifactService {
     }
 
     public String verifyReportQuery(String analysisId, JsonNode dsl) {
+        if (dsl != null && dsl.has("datasets")) {
+            JsonNode source = dsl.at("/datasets/0/source");
+            if (dsl.path("datasets").size() != 1 || !"analysis".equals(source.path("kind").asText())
+                    || !analysisId.equals(source.path("analysisId").asText())) {
+                throw new BusinessException(ResponseCode.BadParam, "Invalid report analysis binding");
+            }
+            return verifySource(analysisId, source.path("query"));
+        }
         JsonNode sources = dsl == null ? null : dsl.get("dataSources");
         if (sources == null || !sources.isObject() || sources.size() != 1) {
             throw new BusinessException(ResponseCode.BadParam, "An analytics report requires one aggregate data source");

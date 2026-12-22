@@ -59,7 +59,7 @@ const primary =
 type Kind = 'model' | 'queries' | 'semantic';
 type Add = (ds: Dataset, metrics: Measure[]) => void;
 const labelId = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-export function DatasetStudio() {
+export function DatasetStudio({ initialCode }: { initialCode?: string } = {}) {
   const t = useLabel();
   const [items, list] = useState<Revision[]>([]);
   const [versions, history] = useState<Revision[]>([]);
@@ -123,10 +123,11 @@ export function DatasetStudio() {
       lock(false);
     }
   }
-  async function load(id: string, rev?: number) {
-    const entries = await request<Revision[]>(api + '?code=' + encodeURIComponent(id));
+  async function load(id: string, rev?: number, signal?: AbortSignal) {
+    const entries = await request<Revision[]>(api + '?code=' + encodeURIComponent(id), { signal });
     const v = rev ?? entries[0].revision;
-    const next = await request<Recipe>(api + '/' + id + '/' + v);
+    const next = await request<Recipe>(api + '/' + encodeURIComponent(id) + '/' + v, { signal });
+    signal?.throwIfAborted();
     identify(id);
     history(entries);
     select(v);
@@ -139,17 +140,29 @@ export function DatasetStudio() {
   const loadError = t('读取目录失败', 'Catalog unavailable');
   useEffect(() => {
     let live = true;
-    request<Revision[]>(api)
+    const controller = new AbortController();
+    if (initialCode) lock(true);
+    request<Revision[]>(api, { signal: controller.signal })
       .then((data) => {
-        if (live) list(data);
+        if (!live) return;
+        list(data);
+        if (initialCode) {
+          const matched = data.find((item) => item.code === initialCode);
+          if (!matched) fail(loadError);
+          else return load(matched.code, matched.revision, controller.signal);
+        }
       })
       .catch(() => {
         if (live) fail(loadError);
+      })
+      .finally(() => {
+        if (live && initialCode) lock(false);
       });
     return () => {
       live = false;
+      controller.abort();
     };
-  }, [loadError]);
+  }, [loadError, initialCode]);
   const leave = () =>
     (!dirty && !stepEditing) || window.confirm(t('放弃未保存的修改？', 'Discard changes?'));
   function save(action: Revision['action'], restore?: number) {

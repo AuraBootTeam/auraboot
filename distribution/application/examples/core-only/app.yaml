@@ -14,7 +14,7 @@ platform:
   pluginSdk: 0.0.1
   webPackages:
     - package: "@auraboot/dsl-types"
-      version: 0.0.1
+      version: 0.0.2
     - package: "@auraboot/nav-model"
       version: 0.0.1
     - package: "@auraboot/ui"

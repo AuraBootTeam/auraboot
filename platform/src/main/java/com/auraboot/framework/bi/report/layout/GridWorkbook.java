@@ -238,7 +238,7 @@ public final class GridWorkbook {
                                                             .compareTo(exact)
                                                     == 0) cell.setCellValue(exact.doubleValue());
                             else cell.setCellValue(box.raw());
-                        } else if (box.raw() != null) cell.setCellValue(ink.text());
+                        } else if (box.raw() != null) cell.setCellValue(box.child() == null ? ink.text() : box.raw());
                         if (page.frame() != null) formulas.register(page.frame(), box, cell);
                         if (box.colspan() > 1 || box.rowspan() > 1)
                             sheet.addMergedRegionUnsafe(

@@ -232,6 +232,11 @@ export type Source =
       kind: 'shared';
       code: SymbolId;
       version: number;
+    }
+  | {
+      kind: 'analysis';
+      analysisId?: string;
+      query: AnalysisQuery;
     };
 
 export type Field = {
@@ -437,6 +442,7 @@ export type Drill = {
 export type Column = {
   field: SymbolId;
   label: string;
+  headings?: Array<string>;
   widthMm?: number;
   format?: Format;
   style?: SymbolId;
@@ -672,6 +678,7 @@ export type GridRegion = {
   firstColumn: SymbolId;
   lastColumn: SymbolId;
   lanes: number;
+  laneHeaderRows?: number;
   flow: 'down' | 'across';
 };
 
@@ -1245,3 +1252,48 @@ export type InputGroup = {
 };
 
 export type InputCondition = InputTest | InputGroup;
+
+export type AnalysisQuery = {
+  type: 'aggregate';
+  modelCode: SymbolId;
+  semanticModelCode?: SymbolId;
+  dimensions?: Array<string>;
+  metrics: Array<{
+    field: string;
+    aggregation: 'count' | 'count_distinct' | 'sum' | 'avg' | 'max' | 'min';
+    alias?: string;
+  }>;
+  filters?: Array<{
+    field: string;
+    operator:
+      | 'eq'
+      | 'ne'
+      | 'gt'
+      | 'gte'
+      | 'lt'
+      | 'lte'
+      | 'in'
+      | 'not_in'
+      | 'like';
+    value: Scalar | Array<Scalar>;
+    logic?: 'and';
+  }>;
+  orderBy?: Array<{
+    field: string;
+    direction: 'asc' | 'desc';
+  }>;
+  timeRange?: {
+    field: string;
+    preset:
+      | 'ytd'
+      | 'mtd'
+      | 'qtd'
+      | 'last_7_days'
+      | 'last_30_days'
+      | 'last_month'
+      | 'custom';
+    from?: string;
+    to?: string;
+  };
+  limit: number;
+};
