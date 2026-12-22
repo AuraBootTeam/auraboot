@@ -29,7 +29,6 @@
     "dashboard",
     "data",
     "decision",
-    "iot",
     "meta",
     "notification",
     "org",
@@ -56,6 +55,13 @@
     "sw.js"
   ],
   "applicationOwnedPaths": {
+    "auraboot-iot": [
+      "platform/src/main/java/com/auraboot/framework/iot",
+      "platform/src/main/java/com/auraboot/framework/automation/iot",
+      "platform/src/test/java/com/auraboot/framework/iot",
+      "platform/src/test/java/com/auraboot/framework/automation/iot",
+      "platform/platform-app/src/test/java/com/auraboot/framework/iot"
+    ],
     "aura-bpm": [
       "plugins/core-bpm",
       "plugins/workflow-demo",

@@ -7,7 +7,6 @@ dependencies {
     testImplementation "org.springframework.kafka:spring-kafka:${springKafkaVersion}"
     testImplementation "org.apache.kafka:kafka-clients:${kafkaClientsVersion}"
     testImplementation 'de.huxhorn.sulky:de.huxhorn.sulky.ulid:8.3.0'
-    testImplementation 'com.taosdata.jdbc:taos-jdbcdriver:3.9.2'
     testImplementation 'io.micrometer:micrometer-registry-prometheus'
     testImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
     testImplementation 'io.opentelemetry:opentelemetry-exporter-otlp'
