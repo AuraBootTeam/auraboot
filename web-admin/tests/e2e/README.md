@@ -110,3 +110,31 @@ or unsuccessful cases. Preserve failed artifacts separately when diagnosing a ca
 - Template subtotals use a cell ID or a detail table ID and field separated by
   `:`. A null run override inherits the template. An empty override turns the
   subtotal off for that run. Required charts must survive physical layout.
+
+## Published analysis and open-reader revocation
+
+Use the isolated edition setup and authenticated storage state above. Run once
+per edition from `web-admin` with fresh artifact directories.
+
+```bash
+pnpm exec playwright test designer/report-dataset.spec.ts \
+  --project=chromium --no-deps --workers=1 --retries=0 --reporter=line,json \
+  -g 'A04 two|A05 open|R09 publish|NC03 chart|PO02 inherited|R4 analysis|R5 model|R5 shared|R8 compose|RT06 independent'
+```
+
+- A04 starts from model fields in Explore. **Publish read-only analysis** saves
+  a Block draft. The author must open it, select the audience and publish through
+  the normal quality and approval controls. A later draft must leave v1 intact.
+  Two accounts without report design permission create their own fixture orders.
+  Check the author's 455 against North 183 and South 272, the projected payload,
+  chart switch, dashboard, denied authoring requests and withdrawal.
+- A05 opens a sealed CellGrid and a screen in separate tabs. The test changes
+  directory access and records `revoke-ms` when both result trees are gone.
+  Require less than 10 seconds, rejection of the existing PDF, page and print
+  URLs, and a fresh check before showing any results after offline recovery.
+  Review `before.png`, `shield.png` and A04's `reader.png`.
+- The reader checks access every three seconds while the browser is running.
+  A failed check or three-second timeout closes the view. Suspended tabs depend
+  on browser scheduling. The server rechecks each protected request. Previously
+  downloaded files remain on the recipient's device. ReaderAccess.test.tsx
+  exercises stalled requests and out-of-order reconnect responses.

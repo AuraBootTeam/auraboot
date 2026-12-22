@@ -15,6 +15,7 @@ import {
   pivot,
   plan,
   dimensions,
+  type DisplayPlan,
   type Plan,
   type Result,
   type Group,
@@ -46,7 +47,7 @@ export function Results({
   onDrill,
   linkMode,
 }: {
-  p: Plan;
+  p: DisplayPlan | Plan;
   data: Result;
   onDrill?: (g: Group) => void;
   linkMode?: boolean;
@@ -99,7 +100,7 @@ export function Results({
   };
   return (
     <section data-testid="explore-result" className="space-y-3 overflow-auto text-sm">
-      <ResultLineage doc={block(p)} totals={data.totals} sources={data.sources} />
+      {'title' in p && <ResultLineage doc={block(p)} totals={data.totals} sources={data.sources} />}
       <div className="flex flex-wrap items-center gap-3 text-slate-600">
         <strong>{l('筛选后总计', 'Filtered totals')}</strong>
         {p.measures.map((m, i) => (

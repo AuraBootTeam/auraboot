@@ -15321,6 +15321,32 @@
         },
         "type": "object"
       },
+      "ApiResponseReaderProjection": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReaderProjection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseRebuildResult": {
         "properties": {
           "code": {
@@ -27794,6 +27820,36 @@
           },
           "field": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DisplayGroup": {
+        "properties": {
+          "key": {
+            "items": {},
+            "type": "array"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "DisplayMetric": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "scale": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -47875,6 +47931,9 @@
       },
       "Reader": {
         "properties": {
+          "analysis": {
+            "type": "boolean"
+          },
           "fill": {
             "type": "boolean"
           },
@@ -47899,6 +47958,53 @@
             "type": "integer"
           },
           "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReaderProjection": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/DisplayGroup"
+            },
+            "type": "array"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/DisplayMetric"
+            },
+            "type": "array"
+          },
+          "rank": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sort": {
+            "type": "string"
+          },
+          "split": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "top": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "view": {
             "type": "string"
           }
         },
@@ -114082,6 +114188,37 @@
         ]
       }
     },
+    "/api/report-runs/{id}/access": {
+      "get": {
+        "operationId": "verify",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBoolean"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
     "/api/report-runs/{id}/analysis": {
       "post": {
         "operationId": "analyze",
@@ -114143,6 +114280,37 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBoard"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-runs/{id}/exploration": {
+      "get": {
+        "operationId": "exploration",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReaderProjection"
                 }
               }
             },

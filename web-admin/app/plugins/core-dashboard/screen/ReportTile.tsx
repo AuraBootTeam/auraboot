@@ -9,7 +9,66 @@ import { useLabel } from '~/plugins/core-designer/components/report-designer/con
 import type { Values } from '~/plugins/core-designer/components/report-designer/contract/panel/engine';
 import type { Tile } from './deck';
 
-export type Published = { pid: string; generation: number; revision: number; title: string };
+import { useSealedAccess } from '~/plugins/core-designer/components/report-designer/contract/ReaderAccess';
+import { Results } from '../pages/home/ExploreWidget';
+import type { DisplayPlan, Result } from '../pages/home/exploration';
+
+type Projection = Result &
+  Pick<DisplayPlan, 'view' | 'sort' | 'top'> & {
+    rank: number;
+    split: number;
+    labels: string[];
+    metrics: { label: string; kind: string; scale: number }[];
+  };
+function Analysis({ data }: { data: Projection }) {
+  const t = useLabel();
+  const [view, set] = useState(data.view);
+  const fields = data.labels.map((label, i) => ({ id: 'd' + i, label }));
+  const axes = fields.map((f) => f.id);
+  const p: DisplayPlan = {
+    ds: { fields },
+    measures: data.metrics.map((m, i) => ({
+      id: 'm' + i,
+      label: m.label,
+      format: { kind: m.kind, scale: m.scale },
+    })),
+    rank: 'm' + data.rank,
+    sort: data.sort,
+    top: data.top,
+    rows: axes.slice(0, data.split),
+    columns: axes.slice(data.split),
+    view,
+  };
+  return (
+    <section
+      className="space-y-3 overflow-auto rounded-lg border bg-white p-4"
+      data-testid="published-analysis"
+    >
+      <div className="flex items-center gap-3 text-sm">
+        <strong className="mr-auto">{t('只读分析', 'Published analysis')}</strong>
+        {(['table', 'bar', 'line'] as const).map((kind, i) => (
+          <button
+            type="button"
+            key={kind}
+            className="rounded border px-3 py-1 aria-pressed:bg-blue-100"
+            aria-pressed={view === kind}
+            onClick={() => set(kind)}
+          >
+            {[t('透视表', 'Pivot'), t('柱状图', 'Bar'), t('折线图', 'Line')][i]}
+          </button>
+        ))}
+      </div>
+      <Results key={view} p={p} data={data} />
+    </section>
+  );
+}
+export type Published = {
+  analysis?: boolean;
+  pid: string;
+  generation: number;
+  revision: number;
+  title: string;
+};
 export function reports(signal: AbortSignal, pid?: string) {
   return request<Published[]>(
     '/api/report-library' + (pid ? '?pid=' + encodeURIComponent(pid) : ''),
@@ -64,25 +123,36 @@ export function ReportTile({
   return (
     <EmbeddedReader key={epoch} pid={item.ref} source={source} notify={notify}>
       {(values) => (
-        <PublishedPage pid={item.ref} values={values} fresh={epoch > 0} finish={finish} />
+        <PublishedPage
+          publication={item.publication}
+          pid={item.ref}
+          values={values}
+          fresh={epoch > 0}
+          finish={finish}
+        />
       )}
     </EmbeddedReader>
   );
 }
 
-function PublishedPage({
+const done = () => {};
+export function PublishedPage({
+  publication,
   pid,
   values,
   fresh,
-  finish,
+  finish = done,
 }: {
-  finish: () => void;
+  publication?: number;
+  finish?: () => void;
   pid: string;
   values: Values;
   fresh: boolean;
 }) {
   const t = useLabel();
   const [result, set] = useState<{ plan: Plan; title: string; pages: number; id: string } | null>();
+  const [analysis, project] = useState<{ id: string; data: Projection }>();
+  useSealedAccess(analysis?.id ?? result?.id);
   const [index, page] = useState(1);
   const [busy, wait] = useState(false);
   const [key] = useState(() => crypto.randomUUID());
@@ -91,7 +161,8 @@ function PublishedPage({
       signal = controller.signal;
     async function load() {
       const [r] = await reports(signal, pid);
-      if (r?.pid !== pid) throw Error('REPORT_UNAVAILABLE');
+      if (r?.pid !== pid || (publication !== undefined && r.generation !== publication))
+        throw Error('REPORT_UNAVAILABLE');
       type Job = { state: string; runId: string; pages: number };
       let job = await request<Job>('/api/report-runs' + (fresh ? '' : '?reuse=true'), {
         method: 'POST',
@@ -111,6 +182,14 @@ function PublishedPage({
         job = await request<Job>('/api/report-runs/' + job.runId, { signal, cache: 'no-store' });
       }
       if (job.state !== 'SUCCEEDED' || !job.pages) throw Error('REPORT_UNAVAILABLE');
+      if (r.analysis) {
+        const data = await request<Projection>('/api/report-runs/' + job.runId + '/exploration', {
+          signal,
+          cache: 'no-store',
+        });
+        if (!signal.aborted) project({ id: job.runId, data });
+        return;
+      }
       const plan = await request<Plan>('/api/report-runs/' + job.runId + '/pages/1', {
         signal,
         cache: 'no-store',
@@ -125,7 +204,7 @@ function PublishedPage({
         if (!signal.aborted) finish();
       });
     return () => controller.abort();
-  }, [pid, values, key, fresh, finish]);
+  }, [pid, values, key, fresh, finish, publication]);
   const viewport = useRef<HTMLDivElement>(null);
   const [width, resize] = useState(0),
     [actual, zoom] = useState(false);
@@ -137,6 +216,7 @@ function PublishedPage({
     observer.observe(area);
     return () => observer.disconnect();
   }, [paper]);
+  if (analysis) return <Analysis data={analysis.data} />;
   if (!result?.plan.pages[0])
     return (
       <p role="status">

@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 693adac4a45340f29755bacb7286a02dec5c0f88c2a69596ebdd7c43dd38eb3a
+ * Contract SHA-256: 7f6ac16fe4ef192a998b7a30ee5a8986c10a2e0e2e4c0f74e08d7cac63054e92
  */
 export interface paths {
     "/api/activities": {
@@ -21959,6 +21959,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-runs/{id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["verify"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-runs/{id}/analysis": {
         parameters: {
             query?: never;
@@ -21983,6 +21999,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["charts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-runs/{id}/exploration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exploration"];
         put?: never;
         post?: never;
         delete?: never;
@@ -30104,6 +30136,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseReaderProjection: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReaderProjection"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseReadReceiptSummary: {
             code?: string;
             context?: unknown;
@@ -34293,6 +34333,18 @@ export interface components {
             due?: string;
             employees?: string[];
             field?: string;
+        };
+        DisplayGroup: {
+            key?: unknown[];
+            values?: {
+                [key: string]: number;
+            };
+        };
+        DisplayMetric: {
+            kind?: string;
+            label?: string;
+            /** Format: int32 */
+            scale?: number;
         };
         Distinct: {
             dataset?: string;
@@ -41433,6 +41485,7 @@ export interface components {
             numerator?: string;
         };
         Reader: {
+            analysis?: boolean;
             fill?: boolean;
             /** Format: int32 */
             generation?: number;
@@ -41443,6 +41496,22 @@ export interface components {
             /** Format: int32 */
             revision?: number;
             title?: string;
+        };
+        ReaderProjection: {
+            groups?: components["schemas"]["DisplayGroup"][];
+            labels?: string[];
+            metrics?: components["schemas"]["DisplayMetric"][];
+            /** Format: int32 */
+            rank?: number;
+            sort?: string;
+            /** Format: int32 */
+            split?: number;
+            /** Format: int32 */
+            top?: number;
+            totals?: {
+                [key: string]: number;
+            };
+            view?: string;
         };
         ReadReceiptInfo: {
             avatarUrl?: string;
@@ -82330,6 +82399,28 @@ export interface operations {
             };
         };
     };
+    verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBoolean"];
+                };
+            };
+        };
+    };
     analyze: {
         parameters: {
             query?: never;
@@ -82374,6 +82465,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBoard"];
+                };
+            };
+        };
+    };
+    exploration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReaderProjection"];
                 };
             };
         };
