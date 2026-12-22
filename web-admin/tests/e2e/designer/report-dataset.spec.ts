@@ -6994,7 +6994,9 @@ test('AC01 configure and reopen advanced charts, exercise linked marks, geograph
             : name === 'funnel'
               ? 'polygon'
               : 'rect';
-    await tile.locator('[data-mark]').first().locator(shape).first().click();
+    const mark = tile.locator('[data-mark]').first();
+    if (name === 'gauge') await mark.click();
+    else await mark.locator(shape).first().click();
     const linked = charts.nth(i === 0 ? 1 : 0).locator('[data-mark]');
     await expect(linked).toHaveCount(1);
     await board.getByRole('button', { name: /清除联动|Clear links/ }).click();

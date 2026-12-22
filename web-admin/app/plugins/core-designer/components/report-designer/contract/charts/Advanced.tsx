@@ -408,6 +408,7 @@ export function advancedPlot(
           { x, y, w, h },
           shape === 'gauge' ? (
             <>
+              <rect x={x} y={y} width={w} height={h} fill="transparent" />
               <path
                 d={'M' + (cx - r) + ' ' + cy + 'a' + r + ' ' + r + ' 0 0 1 ' + r * 2 + ' 0'}
                 fill="none"
