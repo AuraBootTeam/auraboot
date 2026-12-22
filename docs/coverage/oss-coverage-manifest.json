@@ -2,7 +2,7 @@
   "run": {
     "id": "coverage-plugins",
     "target": "plugins",
-    "commit": "aefe5bd3d",
+    "commit": "88bab2885",
     "evidenceKind": "static-registration",
     "executed": 0,
     "generator": "scripts/gen-coverage-manifest.mjs"
@@ -982,7 +982,8 @@
           "dependencies": "real-stack",
           "driver": "browser",
           "evidence": [
-            "web-admin/tests/e2e/agent-control-plane/ai-colleague-chat-dsl-page.spec.ts"
+            "web-admin/tests/e2e/agent-control-plane/ai-colleague-chat-dsl-page.spec.ts",
+            "web-admin/tests/e2e/project-management/agent-delivery-business-live.spec.ts"
           ],
           "assertion": "browser page reference registered; execution and assertions not verified",
           "verdict": "partial",
@@ -2390,6 +2391,7 @@
           "driver": "browser",
           "evidence": [
             "web-admin/tests/e2e/aurabot/report-analytics-permission.spec.ts",
+            "web-admin/tests/e2e/project-management/delivery-operations-real.spec.ts",
             "web-admin/tests/e2e/project-management/showcase-package-real.spec.ts",
             "web-admin/tests/e2e/report-designer-dualwrite-golden.spec.ts"
           ],
@@ -4227,6 +4229,8 @@
           "evidence": [
             "tests/customer-ai-intake-config.test.mjs",
             "web-admin/tests/e2e/project-management/agent-delivery-business-live.spec.ts",
+            "web-admin/tests/e2e/project-management/agent-delivery-effectiveness-live.spec.ts",
+            "web-admin/tests/e2e/project-management/agent-delivery-showcase-live.spec.ts",
             "web-admin/tests/e2e/project-management/customer-ai-intake-live.spec.ts",
             "web-admin/tests/e2e/project-management/customer-analysis-report-live.spec.ts",
             "web-admin/tests/e2e/project-management/customer-report-print-parity-real.spec.ts"
@@ -4253,6 +4257,8 @@
           "evidence": [
             "tests/delivery-brief-config.test.mjs",
             "web-admin/tests/e2e/project-management/agent-delivery-business-live.spec.ts",
+            "web-admin/tests/e2e/project-management/agent-delivery-effectiveness-live.spec.ts",
+            "web-admin/tests/e2e/project-management/agent-delivery-showcase-live.spec.ts",
             "web-admin/tests/e2e/project-management/customer-ai-project-intake-live.spec.ts",
             "web-admin/tests/e2e/project-management/customer-analysis-report-live.spec.ts",
             "web-admin/tests/e2e/project-management/customer-report-print-parity-real.spec.ts",
@@ -4273,6 +4279,8 @@
             "tests/task-ai-intake-config.test.mjs",
             "web-admin/tests/e2e/automation/project-delivery-automation-dashboard.spec.ts",
             "web-admin/tests/e2e/project-management/agent-delivery-business-live.spec.ts",
+            "web-admin/tests/e2e/project-management/agent-delivery-effectiveness-live.spec.ts",
+            "web-admin/tests/e2e/project-management/agent-delivery-showcase-live.spec.ts",
             "web-admin/tests/e2e/project-management/showcase-connected-real.spec.ts"
           ],
           "assertion": "browser test reference registered; execution and assertions not verified",
@@ -5836,6 +5844,7 @@
           "evidence": [
             "web-admin/tests/e2e/activity/activity-timeline.spec.ts",
             "web-admin/tests/e2e/block-renderer/block-types.spec.ts",
+            "web-admin/tests/e2e/designer/report-dataset.spec.ts",
             "web-admin/tests/e2e/dsl-productization/dsl-productization.spec.ts",
             "web-admin/tests/e2e/e2et-order/e2et-detail-visibility.spec.ts",
             "web-admin/tests/e2e/e2et-order/e2et-formatting.spec.ts",
@@ -5857,6 +5866,7 @@
           "dependencies": "real-stack",
           "driver": "browser",
           "evidence": [
+            "web-admin/tests/e2e/designer/report-dataset.spec.ts",
             "web-admin/tests/e2e/dsl-productization/dsl-productization.spec.ts",
             "web-admin/tests/e2e/i18n/i18n-deep.spec.ts"
           ],
@@ -5876,6 +5886,7 @@
             "web-admin/tests/e2e/contextual-authoring/contextual-authoring-personalization-promotion-golden.spec.ts",
             "web-admin/tests/e2e/dataplane-review/dataplane-ui-audit.spec.ts",
             "web-admin/tests/e2e/dataplane-review/list-page-actions-golden.spec.ts",
+            "web-admin/tests/e2e/designer/report-dataset.spec.ts",
             "web-admin/tests/e2e/dsl-productization/dsl-productization.spec.ts",
             "web-admin/tests/e2e/list-ux/ux-form-validation.spec.ts",
             "web-admin/tests/e2e/list-ux/ux-loading-states.spec.ts",
@@ -6115,6 +6126,7 @@
             "web-admin/tests/e2e/enterprise/permission-matrix-smoke.spec.ts",
             "web-admin/tests/e2e/model/model-publish-governance.spec.ts",
             "web-admin/tests/e2e/pcba-solution/quote-bom-badfile-permissions.spec.ts",
+            "web-admin/tests/e2e/pcba-solution/quote-bom-domain-levels.spec.ts",
             "web-admin/tests/e2e/pcba-solution/quote-bom-focused-menu-and-permissions.spec.ts",
             "web-admin/tests/e2e/pcba-solution/role-capability-closed-loop.spec.ts",
             "web-admin/tests/e2e/pcba-solution/team-data-scope-runtime.spec.ts",
@@ -6513,6 +6525,7 @@
             "web-admin/tests/e2e/pcba-solution/bom-workbench-line-detail-golden.spec.ts",
             "web-admin/tests/e2e/pcba-solution/bom-workbench-role-eng-golden.spec.ts",
             "web-admin/tests/e2e/pcba-solution/quote-bom-focused-menu-and-permissions.spec.ts",
+            "web-admin/tests/e2e/pcba-solution/quote-bom-forms-search-datascope.spec.ts",
             "web-admin/tests/e2e/pcba-solution/quote-bom-role-menu-smoke.spec.ts",
             "web-admin/tests/e2e/pcba-solution/quote-bom-soft-delete-golden.spec.ts",
             "web-admin/tests/e2e/pcba-solution/quote-offline-price-library-golden.spec.ts",
@@ -6718,12 +6731,14 @@
           "driver": "browser",
           "evidence": [
             "web-admin/tests/e2e/_golden-stack-warm.spec.ts",
-            "web-admin/tests/e2e/aurabot/chat-bi-save-report.spec.ts",
             "web-admin/tests/e2e/dataplane-review/dataplane-ui-audit.spec.ts",
             "web-admin/tests/e2e/designer/designer-lifecycle.spec.ts",
             "web-admin/tests/e2e/designer/designer-unified-architecture.spec.ts",
+            "web-admin/tests/e2e/designer/report-contract.spec.ts",
+            "web-admin/tests/e2e/designer/report-dataset.spec.ts",
             "web-admin/tests/e2e/designer/report-designer-deep.spec.ts",
             "web-admin/tests/e2e/designer/report-designer-ops-golden.spec.ts",
+            "web-admin/tests/e2e/designer/report-grid.spec.ts",
             "web-admin/tests/e2e/designer/report-hifi-golden.spec.ts",
             "web-admin/tests/e2e/designer-ux-improvements.spec.ts",
             "web-admin/tests/e2e/project-management/customer-analysis-report-live.spec.ts",
@@ -6767,6 +6782,7 @@
             "web-admin/tests/e2e/contextual-authoring/contextual-authoring-release-golden.spec.ts",
             "web-admin/tests/e2e/contextual-authoring/contextual-authoring-save-move-failure-golden.spec.ts",
             "web-admin/tests/e2e/designer/designer-dnd-collision.spec.ts",
+            "web-admin/tests/e2e/designer/report-dataset.spec.ts",
             "web-admin/tests/e2e/designer/unified-designer-workbench.spec.ts",
             "web-admin/tests/e2e/page-designer/canvas-box-select-golden.spec.ts",
             "web-admin/tests/e2e/page-designer/canvas-multiselect-golden.spec.ts",
@@ -6923,22 +6939,26 @@
             "web-admin/tests/e2e/decisionops/event-policy-complex-condition.spec.ts",
             "web-admin/tests/e2e/decisionops/rule-center-main-entry-ux-smoke.spec.ts",
             "web-admin/tests/e2e/designer/customer-bpm-roundtrip.spec.ts",
+            "web-admin/tests/e2e/designer/report-dataset.spec.ts",
             "web-admin/tests/e2e/home/oss-workbench.spec.ts",
             "web-admin/tests/e2e/model/model-crud.spec.ts",
             "web-admin/tests/e2e/organization/member-lifecycle-golden.spec.ts",
             "web-admin/tests/e2e/organization/team-management-deep.spec.ts",
             "web-admin/tests/e2e/pcba-solution/bom-rule-center-crud.spec.ts",
+            "web-admin/tests/e2e/pcba-solution/quote-bom-domain-levels.spec.ts",
             "web-admin/tests/e2e/pcba-solution/quote-bom-operations-dashboard.spec.ts",
             "web-admin/tests/e2e/pcba-solution/role-capability-closed-loop.spec.ts",
             "web-admin/tests/e2e/pcba-solution/team-data-scope-runtime.spec.ts",
             "web-admin/tests/e2e/permission/capability-save-ui-golden.spec.ts",
             "web-admin/tests/e2e/permission/role-default-scope-golden.spec.ts",
             "web-admin/tests/e2e/project-management/agent-delivery-business-live.spec.ts",
+            "web-admin/tests/e2e/project-management/agent-delivery-showcase-live.spec.ts",
             "web-admin/tests/e2e/project-management/customer-delivery-integration-ui.spec.ts",
             "web-admin/tests/e2e/project-management/customer-report-formats-real.spec.ts",
             "web-admin/tests/e2e/project-management/customer-report-permissions-real.spec.ts",
             "web-admin/tests/e2e/project-management/delivery-verification-real.spec.ts",
             "web-admin/tests/e2e/report-designer-dualwrite-golden.spec.ts",
+            "web-admin/tests/e2e/settings/open-platform-navigation.golden.spec.ts",
             "web-admin/tests/e2e/showcase/customer-designers-journey.spec.ts",
             "web-admin/tests/e2e/showcase/oss-performance.spec.ts",
             "web-admin/tests/e2e/workbench/workbench-redesign.spec.ts"
@@ -7388,6 +7408,17 @@
           "note": "plugin=core-personal file=./plugins/core-personal/pages/personal/social-links.tsx"
         },
         {
+          "id": "platform-page:platform.console-plugins",
+          "action": "/platform/plugins",
+          "surface": "platform-page",
+          "dependencies": "real-stack",
+          "driver": "browser",
+          "evidence": [],
+          "assertion": "no browser spec navigates to this route",
+          "verdict": "untested",
+          "note": "plugin=core-platform file=./plugins/core-platform/pages/PlatformPluginsPage.tsx"
+        },
+        {
           "id": "platform-page:platform.kernel-plugins",
           "action": "/system/kernel-plugins",
           "surface": "platform-page",
@@ -7476,7 +7507,11 @@
           "dependencies": "real-stack",
           "driver": "browser",
           "evidence": [
-            "web-admin/tests/e2e/settings/open-platform-collaboration.golden.spec.ts"
+            "web-admin/tests/e2e/project-management/customer-delivery-integration-ui.spec.ts",
+            "web-admin/tests/e2e/settings/open-platform-collaboration.golden.spec.ts",
+            "web-admin/tests/e2e/settings/open-platform-multi-user.golden.spec.ts",
+            "web-admin/tests/e2e/settings/open-platform-navigation.golden.spec.ts",
+            "web-admin/tests/e2e/settings/open-platform.golden.spec.ts"
           ],
           "assertion": "browser route reference registered; execution and assertions not verified",
           "verdict": "partial",
@@ -7540,6 +7575,28 @@
           "assertion": "browser route reference registered; execution and assertions not verified",
           "verdict": "partial",
           "note": "plugin=core-settings file=./plugins/core-settings/pages/settings/i18n-workflow.tsx"
+        },
+        {
+          "id": "platform-page:settings.navigation",
+          "action": "/settings/navigation",
+          "surface": "platform-page",
+          "dependencies": "real-stack",
+          "driver": "browser",
+          "evidence": [],
+          "assertion": "no browser spec navigates to this route",
+          "verdict": "untested",
+          "note": "plugin=core-settings file=./plugins/core-settings/pages/navigation/NavigationManagement.tsx"
+        },
+        {
+          "id": "platform-page:settings.navigation.target",
+          "action": "/navigation/:entryPid",
+          "surface": "platform-page",
+          "dependencies": "real-stack",
+          "driver": "browser",
+          "evidence": [],
+          "assertion": "no browser spec navigates to this route",
+          "verdict": "untested",
+          "note": "plugin=core-settings file=./plugins/core-settings/pages/navigation/EmbeddedNavigation.tsx"
         },
         {
           "id": "platform-page:settings.notif-prefs",
@@ -7610,7 +7667,7 @@
     "untested": 153,
     "pages": 198,
     "pagesUntested": 92,
-    "platformPages": 95,
-    "platformPagesUntested": 36
+    "platformPages": 98,
+    "platformPagesUntested": 39
   }
 }
