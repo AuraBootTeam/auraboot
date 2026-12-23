@@ -143,6 +143,34 @@ describe('PDA replay scheduling boundary', () => {
     expect(cache.delete).toHaveBeenCalledWith('captured');
   });
 
+  it('requires an original versioned move on the PDA detail and skips incomplete captures', async () => {
+    window.history.replaceState({}, '', '/p/inv_replenishment/view/header?pda=replenishment');
+    const body = {
+      clientRequestId: 'move-1', targetRecordPid: 'line-1', expectedVersion: 0,
+      operationType: 'update', payload: { quantity: 2 },
+    };
+    const rows = [
+      { quantity: 2 },
+      { $pda: { ...body, expectedVersion: undefined } },
+      { $pda: { ...body, payload: {} } },
+      { $pda: { ...body, targetRecordPid: 'line-2' } },
+      { $pda: body },
+    ].map((payload, index) => ({
+      entry_pid: 'queue-' + index, queued_at: new Date().toISOString(), row_version: 1,
+      kind: 'replenishment', command_code: 'inv:record_replenishment_progress',
+      target_pid: 'line-1', payload, create_key: 'key-' + index,
+    }));
+    fetchResult.mockResolvedValueOnce({ code: '0', data: { records: rows } });
+    const replay = await import('../offlineReplay');
+    replay.startPdaOfflineShell(operator);
+    await replay.replayNow('reconnected');
+    expect(fetchResult).toHaveBeenCalledTimes(3);
+    expect(fetchResult).toHaveBeenNthCalledWith(2, '/api/meta/commands/execute/inv:record_replenishment_progress', {
+      method: 'post', headers, body,
+    });
+    expect(fetchResult.mock.calls[2][1].body.targetRecordPid).toBe('queue-4');
+  });
+
   it.each([
     {
       name: 'success',

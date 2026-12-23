@@ -107693,6 +107693,45 @@
         ]
       }
     },
+    "/api/permissions/matrix/{rolePid}/grant-self-read/{permissionPid}": {
+      "put": {
+        "operationId": "grantSelfRead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rolePid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "permissionPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add creator-only model read access to a role",
+        "tags": [
+          "Permission Matrix"
+        ]
+      }
+    },
     "/api/permissions/matrix/{rolePid}/policy/{permissionPid}": {
       "get": {
         "operationId": "getPolicy",

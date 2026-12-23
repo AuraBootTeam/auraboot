@@ -891,6 +891,8 @@ export interface SubTableConfig {
   readOnly?: boolean;
   /** Overrides automatic first-column pinning for a read-only table. */
   pinFirstColumn?: boolean;
+  /** Stack labeled cells and keep actions visible on narrow, read-only lists. */
+  mobileLayout?: 'cards';
   editableWhen?: string;
   columns: ColumnConfig[];
   /** Parent-record actions rendered above the child collection, including when it is empty. */

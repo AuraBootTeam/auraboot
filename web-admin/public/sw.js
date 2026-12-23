@@ -23,6 +23,7 @@ const PDA_SHELL_ROUTES = {
   '/inventory/pda-tasks': 'PDA 作业',
   '/inventory/pda-receive': 'PDA 收货',
   '/inventory/pda-putaway': 'PDA 上架',
+  '/inventory/pda-replenishment': 'PDA 补货',
   '/inventory/pda-pick': 'PDA 拣选',
   '/inventory/pda-stockcheck': 'PDA 盲盘',
 };
@@ -36,6 +37,7 @@ const PDA_COMMANDS = new Set([
   'inv:pda_queue_offline',
   'inv:confirm_warehouse_in',
   'inv:putaway_confirm',
+  'inv:record_replenishment_progress',
   'inv:record_issue_pick',
   'inv:submit_blind_stock_count',
   'inv:record_blind_stock_count',

@@ -54,6 +54,22 @@ describe('authenticated PDA route lifecycle', () => {
     expect(lifecycle.suspend).toHaveBeenCalledOnce();
   });
 
+  it('limits shared replenishment detail replay to the handheld entry', () => {
+    const detail = '/p/inv_replenishment/view/line-1';
+    render(
+      <MemoryRouter initialEntries={[detail]}>
+        <Link to={detail + '?pda=replenishment'}>Handheld</Link>
+        <Link to={detail}>Desktop</Link>
+        <PdaOfflineShell user={operator} />
+      </MemoryRouter>,
+    );
+    expect(lifecycle.start).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Handheld'));
+    expect(lifecycle.start).toHaveBeenCalledWith('12:operator-one');
+    fireEvent.click(screen.getByText('Desktop'));
+    expect(lifecycle.suspend).toHaveBeenCalledOnce();
+  });
+
   it.each(PDA_SHELL_ROUTES)('retains startup replay on %s', (path) => {
     render(
       <MemoryRouter initialEntries={[path]}>

@@ -5,6 +5,7 @@ export const PDA_COMMAND_KINDS = {
   'inv:pda_queue_offline': 'queue',
   'inv:confirm_warehouse_in': 'receive',
   'inv:putaway_confirm': 'putaway',
+  'inv:record_replenishment_progress': 'replenishment',
   'inv:record_issue_pick': 'pick',
   'inv:submit_blind_stock_count': 'stockcheck',
   'inv:record_blind_stock_count': 'stockcheck',

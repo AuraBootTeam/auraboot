@@ -117,6 +117,16 @@ export function createPromptSubmissionFeedback(
     completeResult(result, terminalConfirmed = false) {
       if (!attached || disposed || state.phase !== 'submitting') return;
       const value = result && typeof result === 'object' ? (result as Record<string, unknown>) : {};
+      if (value.code === 'OFFLINE_QUEUED') {
+        publish({
+          phase: 'accepted',
+          message: fallback(
+            '已保存在本机，尚未入账。请勿重复提交，联网后用原账号查看 PDA 作业回执。',
+            'Saved on this device. Not posted yet. Do not submit again. Reconnect with the same account to check the PDA receipt.',
+          ),
+        });
+        return;
+      }
       if (value.__asyncFailed) {
         channel.fail(
           new Error(
