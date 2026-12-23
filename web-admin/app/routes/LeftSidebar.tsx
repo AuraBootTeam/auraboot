@@ -1,7 +1,7 @@
 import { useApplicationCapabilities } from '~/contexts/ApplicationCapabilitiesContext';
 import { filterAgentMenus } from '~/shared/services/agent-surfaces';
 import { useRef, useEffect, useState, useCallback } from 'react';
-import { NavLink, useLocation, useRevalidator } from 'react-router';
+import { useLocation, useRevalidator } from 'react-router';
 import { useRootLoaderData } from '~/root-data';
 import { useI18n } from '~/contexts/I18nContext';
 import NavigationLink, { matchesNavigationTarget } from './NavigationLink';
@@ -36,6 +36,9 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
   const tenantTheme = useTenantTheme();
   const location = useLocation();
   const rootData = useRootLoaderData();
+  const brandName =
+    tenantTheme?.brandName || rootData?.branding?.productName || COMMUNITY_BRANDING.productName;
+  const tenantName = rootData?.user?.tenantName;
   const { agent } = useApplicationCapabilities();
   const menus = filterAgentMenus(rootData?.menus ?? [], agent === 'installed');
   const { t, locale } = useI18n();
@@ -125,44 +128,42 @@ export default function LeftSidebar({ sidebarOpen, setSidebarOpen }: LeftSidebar
       inert={shell && isOverlay && !sidebarOpen ? true : undefined}
       aria-hidden={shell && isOverlay && !sidebarOpen ? true : undefined}
     >
-      {workspace && !collapsed && (
+      {workspace && (
         <>
           <NavigationLink
             to="/"
-            className={`flex shrink-0 items-center gap-3 px-6 ${shell ? '' : 'h-14'}`}
+            className={`border-border flex shrink-0 items-center gap-2 border-b ${collapsed ? 'justify-center' : 'px-5'} ${shell ? '' : 'h-14'}`}
             style={shell ? { height: shell.sidebar.brandHeight } : undefined}
           >
             <img
-              className="h-6 w-6"
+              className="size-7"
               src={
                 tenantTheme?.logoUrl || rootData?.branding?.logoUrl || COMMUNITY_BRANDING.logoUrl
               }
-              alt=""
+              alt={collapsed ? brandName : ''}
             />
-            <span className="text-text text-lg font-semibold tracking-tight">
-              {tenantTheme?.brandName ||
-                rootData?.branding?.productName ||
-                COMMUNITY_BRANDING.productName}
-            </span>
+            {!collapsed && (
+              <span className="text-text truncate text-lg font-semibold tracking-tight">
+                {brandName}
+              </span>
+            )}
           </NavigationLink>
-          <div className="border-border mx-3.5 my-5 rounded-lg border px-3 py-3">
-            <div className="text-text text-xs font-semibold">
-              {rootData?.user?.tenantName || t('sidebar.workspace', undefined, 'Workspace')}
+          {!collapsed && tenantName && tenantName !== brandName && (
+            <div className="text-text-2 mx-5 mt-3 truncate text-sm" title={tenantName}>
+              {tenantName}
             </div>
-            <div className="text-text-3 mt-1 text-[11px]">
-              {t(
-                'sidebar.currentSpace',
-                undefined,
-                locale.startsWith('zh') ? '当前空间' : 'Current space',
-              )}
-            </div>
-          </div>
+          )}
         </>
       )}
       {/* Top bar: toggle + mobile close */}
       <div
-        className={`flex items-center ${collapsed ? 'justify-center' : 'justify-end'} h-8 flex-shrink-0 px-2`}
+        className={`flex items-center ${collapsed ? 'justify-center' : 'justify-end'} h-10 flex-shrink-0 px-3`}
       >
+        {!collapsed && (
+          <span className="text-text-3 ms-2 me-auto text-xs font-medium">
+            {t('sidebar.navigation', undefined, locale.startsWith('zh') ? '导航' : 'Navigation')}
+          </span>
+        )}
         {/* Mobile close */}
         {!collapsed && (!shell || isOverlay) && (
           <button

@@ -1032,6 +1032,7 @@ test.describe('Contextual authoring PC save, move and failure golden', () => {
       await otherDeviceProcess.addCookies(authoritativeTenantCookies);
       await openPersistentProfileRuntime(otherPage);
       await expect(otherPage.getByTestId('authoring-local-recovery')).toHaveCount(0);
+      if (!(await otherPage.getByTestId('theme-toggle').isVisible())) await otherPage.getByTestId('header-tools').click();
       await expect(otherPage.getByTestId('contextual-authoring-enter')).toBeVisible();
       expect(await recoveryKeys(otherPage)).toEqual([]);
       await otherPage.screenshot({
@@ -1176,6 +1177,7 @@ test.describe('Contextual authoring PC save, move and failure golden', () => {
     await page.getByTestId('authoring-local-recovery-discard').click();
 
     await expect(page.getByTestId('authoring-local-recovery')).toHaveCount(0);
+    if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
     await expect(page.getByTestId('contextual-authoring-enter')).toBeVisible();
     expect(await recoveryKeys(page)).toEqual([]);
     expect(await loadChangeItems(page, session.sessionPid)).toEqual(itemsBefore);
@@ -1245,6 +1247,7 @@ async function openPersistentProfileRuntime(
   // runtime; menu navigation is already covered by the surrounding golden suite.
   await page.goto(RUNTIME_ROUTE, { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(new RegExp(`${RUNTIME_ROUTE}$`));
+  if (expected !== 'recovery') await page.getByTestId('header-tools').click();
   await expect(
     page.getByTestId(
       expected === 'recovery' ? 'authoring-local-recovery' : 'contextual-authoring-enter',
@@ -1258,6 +1261,7 @@ async function enterAuthoringFromCurrentRuntime(page: Page): Promise<AuthoringSe
       response.request().method() === 'POST' &&
       apiPath(response.url()) === '/api/authoring/sessions',
   );
+  if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
   await page.getByRole('banner').getByRole('button', { name: '配置此页' }).click();
   const session = await expectApiData<AuthoringSession>(
     await sessionResponse,
@@ -1286,6 +1290,7 @@ async function enterAuthoringFromRuntime(page: Page): Promise<AuthoringSession> 
     await page.goto(RUNTIME_ROUTE, { waitUntil: 'domcontentloaded' });
   }
   await expect(page).toHaveURL(new RegExp(`${RUNTIME_ROUTE}$`));
+  if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
   await expect(page.getByTestId('contextual-authoring-enter')).toBeVisible({ timeout: 15_000 });
 
   const sessionResponse = page.waitForResponse(
@@ -1293,6 +1298,7 @@ async function enterAuthoringFromRuntime(page: Page): Promise<AuthoringSession> 
       response.request().method() === 'POST' &&
       apiPath(response.url()) === '/api/authoring/sessions',
   );
+  if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
   await page.getByRole('banner').getByRole('button', { name: '配置此页' }).click();
   const session = await expectApiData<AuthoringSession>(
     await sessionResponse,

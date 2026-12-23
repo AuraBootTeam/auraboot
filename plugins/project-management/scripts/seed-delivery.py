@@ -153,10 +153,10 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
   widget['y'] += 2
  shortcuts = [
   {'label': label, 'path': path, 'icon': icon} for label, path, icon in [
-   ('项目总览', '/p/tpm_project', '📁'), ('交付报价', '/p/atq_quote', '📋'),
-   ('事项与排期', '/p/atq_line', '📅'), ('里程碑', '/p/tpm_milestone', '🏁')]]
+   ('项目总览', '/p/tpm_project', 'Folder'), ('交付报价', '/p/atq_quote', 'FileText'),
+   ('事项与排期', '/p/atq_line', 'Calendar'), ('里程碑', '/p/tpm_milestone', 'Flag')]]
  if approval_plan:
-  shortcuts.append(dict(label='交付验收', path='/p/tpm_acceptance', icon='📑'))
+  shortcuts.append(dict(label='交付验收', path='/p/tpm_acceptance', icon='ClipboardCheck'))
  template['widgets'].insert(0, dict(id='delivery-actions', type='smart-shortcuts',
   componentType='smart-shortcuts', props={}, x=0, y=0, w=12, h=2,
   config=dict(title={'zh-CN':'客户交付', 'en-US':'Project delivery'},

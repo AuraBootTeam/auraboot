@@ -31,6 +31,11 @@ export class HeaderPage {
   // --- Theme toggle ---
 
   /** The theme toggle container [data-testid="theme-toggle"] */
+  async openTools() {
+    await this.waitForHeader();
+    if (!(await this.themeToggle.isVisible())) await this.page.getByTestId('header-tools').click();
+  }
+
   get themeToggle(): Locator {
     return this.page.locator('[data-testid="theme-toggle"]');
   }
@@ -55,6 +60,7 @@ export class HeaderPage {
   /** Open the current header's theme dropdown after hydration. */
   async openThemeDropdown(): Promise<void> {
     await this.waitForHeader();
+    await this.openTools();
     await this.themeButton.click();
     await expect(this.themeDropdown).toBeVisible();
   }
@@ -136,6 +142,7 @@ export class HeaderPage {
   async isLangToggleVisible(): Promise<boolean> {
     await this.waitForHeader();
     try {
+      await this.openTools();
       await this.langButton.waitFor({ state: 'visible', timeout: 10000 });
       return true;
     } catch {
@@ -145,6 +152,7 @@ export class HeaderPage {
 
   /** Open the language dropdown */
   async openLangDropdown(): Promise<void> {
+    await this.openTools();
     await this.langButton.waitFor({ state: 'visible', timeout: 10000 });
     await this.langButton.click();
     const visible = await this.langDropdown.isVisible({ timeout: 3000 }).catch(() => false);

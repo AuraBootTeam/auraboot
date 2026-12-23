@@ -59,6 +59,9 @@ describe('CommandPalette bundled locale copy', () => {
     renderLocale('zh-CN');
     const trigger = screen.getByTestId('header-search-trigger');
     expect(trigger).toHaveTextContent('搜索');
+    expect(trigger).toHaveAccessibleName(/搜索/);
+    expect(trigger).toHaveClass('w-9', 'md:w-48', 'lg:w-64', 'xl:w-[360px]');
+    expect(trigger.querySelector('kbd')).toHaveClass('ms-auto');
     expect(trigger).not.toHaveTextContent('Search');
     fireEvent.click(trigger);
     expect(screen.getByRole('dialog')).toBeInTheDocument();

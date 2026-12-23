@@ -1506,6 +1506,7 @@ test.describe('Contextual authoring release PC golden', () => {
         response.request().method() === 'POST' &&
         apiPath(response.url()) === '/api/authoring/sessions',
     );
+    if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
     const authoringEntry = page.getByTestId('contextual-authoring-enter');
     await expect(authoringEntry).toBeVisible();
     const entryBox = await authoringEntry.boundingBox();
@@ -3268,6 +3269,7 @@ async function enterAuthoringFromMenu(page: Page): Promise<AuthoringSession> {
   await expect(runtime.getByRole('heading', { name: gatePage.title })).toBeVisible();
   await expect(runtime.getByText(gatePage.recordMarker)).toBeVisible();
 
+  if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
   const entry = page.getByTestId('contextual-authoring-enter');
   await expect(entry).toHaveText('配置此页', { timeout: 15_000 });
   const sessionResponse = page.waitForResponse(

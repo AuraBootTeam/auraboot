@@ -78,13 +78,13 @@ const ChineseTaskHeader: NonNullable<React.ComponentProps<typeof Gantt>['TaskLis
   fontSize,
 }) => (
   <div
-    className="flex items-center border-b border-gray-200"
+    className="flex items-center border-b border-border"
     style={{ height: headerHeight, fontFamily, fontSize }}
   >
     {['任务名称', '开始日期', '完成日期'].map((label) => (
       <div
         key={label}
-        className="border-r border-gray-200 px-2 font-medium"
+        className="border-r border-border px-2 font-medium"
         style={{ width: rowWidth }}
       >
         {label}
@@ -291,7 +291,6 @@ export const GanttView: React.FC<GanttViewProps> = ({
     titleField,
     progressField,
     dependencyField,
-    linkageFilters,
     criticalPathIds,
   ]);
 
@@ -327,7 +326,7 @@ export const GanttView: React.FC<GanttViewProps> = ({
     return () => {
       abortRef.current?.abort();
     };
-  }, [fetchTasks, dependencyField, fetchCriticalPath]);
+  }, [fetchTasks, dependencyField, fetchCriticalPath, linkageFilters]);
 
   // Handle task click
   const handleTaskClick = useCallback(
@@ -410,6 +409,14 @@ export const GanttView: React.FC<GanttViewProps> = ({
     return Math.max(88, Math.min(300, Math.floor(available / (last - first + 1))));
   }, [viewMode, tasks, frameWidth]);
 
+  const period = useMemo(() => {
+    if (!tasks.length) return '';
+    const format = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' });
+    const start = Math.min(...tasks.map(task => task.start.getTime()));
+    const end = Math.max(...tasks.map(task => task.end.getTime()));
+    return format.formatRange(start, end);
+  }, [tasks, locale]);
+
   // No required fields configured
   if (!startDateField || !endDateField) {
     return (
@@ -437,16 +444,7 @@ export const GanttView: React.FC<GanttViewProps> = ({
   }
 
   return (
-    <div className={cn('rounded-lg border border-gray-200 bg-white', className)}>
-      <div
-        data-testid="gantt-view-status"
-        className="mx-4 mt-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800"
-      >
-        {zh ? '甘特图可展示任务数' : 'Switched to Gantt view. Renderable tasks:'}{' '}
-        {diagnostics.validRecords}/{diagnostics.totalRecords}
-        {zh ? '' : '.'}
-      </div>
-
+    <div className={cn('rounded-card border border-border bg-panel text-text', className)}>
       <DataLimitBanner
         fetchedCount={diagnostics.totalRecords}
         totalCount={apiTotal}
@@ -455,15 +453,18 @@ export const GanttView: React.FC<GanttViewProps> = ({
       />
 
       {/* Toolbar */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-gray-700">
-            {tasks.length} {zh ? '个任务' : 'tasks'}
+      <div className="flex items-center flex-wrap justify-between gap-3 border-b border-border px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3" data-testid="gantt-view-status">
+          {period && <span className="text-sm font-semibold text-text">{period}</span>}
+          <span className="text-sm font-medium text-text-2">
+            {diagnostics.validRecords !== diagnostics.totalRecords
+              ? `${diagnostics.validRecords}/${diagnostics.totalRecords}`
+              : tasks.length} {zh ? '个任务' : 'tasks'}
           </span>
           {criticalPathIds.size > 0 && (
             <span className="flex items-center gap-1 text-xs text-red-600">
               <span className="inline-block h-3 w-3 rounded bg-red-400" />
-              Critical path ({criticalPathIds.size})
+              {zh ? '关键路径' : 'Critical path'} ({criticalPathIds.size})
             </span>
           )}
           {loading && (
@@ -480,7 +481,7 @@ export const GanttView: React.FC<GanttViewProps> = ({
                 'rounded-md px-3 py-1 text-xs transition-colors',
                 viewMode === mode
                   ? 'bg-blue-100 font-medium text-blue-700'
-                  : 'text-gray-500 hover:bg-gray-100',
+                  : 'text-text-2 hover:bg-subtle',
               )}
             >
               {zh ? { Day: '日', Week: '周', Month: '月' }[mode] : mode}
@@ -500,7 +501,7 @@ export const GanttView: React.FC<GanttViewProps> = ({
       )}
 
       {/* Gantt Chart */}
-      <div className="overflow-x-auto" ref={frame}>
+      <div className="overflow-x-auto bg-white text-gray-900" ref={frame}>
         {tasks.length > 0 ? (
           <Gantt
             tasks={tasks}
@@ -512,10 +513,10 @@ export const GanttView: React.FC<GanttViewProps> = ({
             preStepsCount={viewMode === 'Month' ? 0 : 1}
             columnWidth={columnWidth}
             listCellWidth="155px"
-            rowHeight={42}
+            rowHeight={50}
             barCornerRadius={4}
             barFill={65}
-            fontSize="12px"
+            fontSize="13px"
             todayColor="rgba(59, 130, 246, 0.06)"
             TaskListHeader={zh ? ChineseTaskHeader : undefined}
             locale={locale}

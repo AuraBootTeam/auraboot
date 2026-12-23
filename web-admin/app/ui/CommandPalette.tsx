@@ -159,7 +159,10 @@ export function CommandPalette() {
   const { agent } = useApplicationCapabilities();
   const { t: rawT } = useI18n();
   const isHydrated = useHydrated();
-  const menus = useMemo(() => filterAgentMenus(rootData?.menus ?? [], agent === 'installed'), [rootData?.menus, agent]);
+  const menus = useMemo(
+    () => filterAgentMenus(rootData?.menus ?? [], agent === 'installed'),
+    [rootData?.menus, agent],
+  );
 
   // t() with fallback (I18nContext returns key if missing, so we detect and use fallback)
   const t = useCallback(
@@ -259,7 +262,8 @@ export function CommandPalette() {
         }
       } catch (error) {
         // Search was aborted or failed
- console.warn('[CommandPalette] previously-silent catch', error);      } finally {
+        console.warn('[CommandPalette] previously-silent catch', error);
+      } finally {
         if (!controller.signal.aborted) {
           setSearching(false);
         }
@@ -493,7 +497,8 @@ export function CommandPalette() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-control border-border-strong bg-panel text-body text-text-2 hover:bg-subtle hidden h-[var(--ds-control-field)] w-9 shrink-0 items-center justify-center gap-2 border px-0 transition-colors sm:flex md:w-48 md:justify-start md:px-3 lg:w-64 xl:w-[360px] dark:border-gray-600 dark:bg-gray-700/50 dark:text-gray-400 dark:hover:bg-gray-700"
+        aria-label={t('search.placeholder', 'Search...')}
+        className="border-border bg-subtle text-text-2 hover:bg-hover hidden h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-lg border text-sm transition-colors sm:flex md:w-48 md:justify-start md:px-3 lg:w-64 xl:w-[360px]"
         data-testid="header-search-trigger"
       >
         <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -504,8 +509,8 @@ export function CommandPalette() {
             d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
           />
         </svg>
-        <span className="hidden md:inline">{t('search.placeholder', 'Search...')}</span>
-        <kbd className="bg-hover text-text-3 hidden items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium md:inline-flex dark:bg-gray-600 dark:text-gray-500">
+        <span className="hidden truncate md:inline">{t('search.placeholder', 'Search...')}</span>
+        <kbd className="bg-panel border-border text-text-2 ms-auto hidden shrink-0 items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-4 md:inline-flex">
           {isMac ? '⌘' : 'Ctrl'}K
         </kbd>
       </button>

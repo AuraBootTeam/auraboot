@@ -224,7 +224,7 @@ export function ShortcutsWidget({
       : items;
   const hiddenCount = items.length - visibleItems.length;
 
-  const cardClass = `rounded-[10px] bg-white border border-[#e3e8ee] dark:bg-gray-900 dark:border-gray-700 flex h-full flex-col ${className}`;
+  const cardClass = `rounded-card bg-panel border border-border flex h-full flex-col ${className}`;
 
   if (loading) {
     return (
@@ -279,13 +279,13 @@ export function ShortcutsWidget({
       </div>
 
       {/* Vertical list */}
-      <ul ref={listRef} data-testid="shortcuts-list" className="flex-1 overflow-y-auto px-2 pb-2">
+      <ul ref={listRef} data-testid="shortcuts-list" className="grid min-h-0 flex-1 content-start gap-x-2 overflow-y-auto px-2 pb-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr))]">
         {visibleItems.map((item, index) => {
           const isDragging = dragIndex === index;
           const isDropTarget =
             dropIndex === index && dragIndex !== null && dragIndex !== index;
           return (
-            <li key={item.engagementId || item.path} className="list-none">
+            <li key={item.engagementId || item.path} className="min-w-0 list-none">
               <a
                 data-testid="shortcut-row"
                 href={item.path}
@@ -303,7 +303,7 @@ export function ShortcutsWidget({
               >
                 <span
                   data-testid="shortcut-icon"
-                  className="w-8 h-8 shrink-0 overflow-hidden rounded-lg bg-[#f0f3f7] dark:bg-gray-800 flex items-center justify-center text-[#635bff] text-[14px] font-semibold"
+                  className="w-8 h-8 shrink-0 overflow-hidden rounded-lg bg-accent-weak flex items-center justify-center text-accent text-[14px] font-semibold"
                 >
                   {renderShortcutIcon(item)}
                 </span>
@@ -331,7 +331,7 @@ export function ShortcutsWidget({
 
         {/* Add row in edit mode */}
         {editing && (
-          <li className="list-none">
+          <li className="min-w-0 list-none">
             <button
               type="button"
               onClick={() => setModalOpen(true)}

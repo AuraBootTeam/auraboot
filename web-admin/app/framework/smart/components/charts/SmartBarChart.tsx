@@ -401,6 +401,20 @@ export const SmartBarChart: React.FC<SmartBarChartProps> = ({
     const adapterOption = chartSpecToEChartsOption(spec, data?.rows ?? []) as EChartsOption;
     // `chartOptions` is the caller's renderer override, so whole-number ticks are applied before it:
     // an explicit axis setting from the dashboard author is never second-guessed.
+    // Keep labels consistent with the chart's grouped axis ticks. The adapter
+    // returns a fresh option here. Explicit author overrides still apply last.
+    if (showLabel && Array.isArray(adapterOption.series)) {
+      const grouped = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 21 });
+      for (const series of adapterOption.series) {
+        if (series.type === 'bar' && series.label && !series.label.formatter) {
+          series.label.formatter = ({ value }: { value?: unknown }) =>
+            typeof value === 'number' ? grouped.format(value) : String(value ?? '');
+        }
+      }
+      if (orientation === 'horizontal' && adapterOption.grid && !Array.isArray(adapterOption.grid)) {
+        adapterOption.grid.right = 72;
+      }
+    }
     const ticksOption = withWholeNumberTicks(adapterOption);
     return chartOptions ? { ...ticksOption, ...chartOptions } : ticksOption;
   }, [data, title, orientation, stacked, showLabel, metricLabels, chartOptions]);

@@ -18,12 +18,11 @@ interface InboxBadgeProps {
   className?: string;
 }
 
-export function InboxBadge({ onClick, isOpen, pollInterval = 30_000, className }: InboxBadgeProps) {
-  const { t } = useI18n();
-  const hydrated = useHydrated();
+export function usePendingCount(pollInterval = 30000) {
   const { user } = useAuth();
   const scope = `${user?.tenantId ?? ''}:${user?.pid ?? ''}`;
-  const scopeRef = useRef(scope); scopeRef.current = scope;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const [count, setCount] = useState(0);
 
   const fetchCount = useCallback(async () => {
@@ -32,7 +31,8 @@ export function InboxBadge({ onClick, isOpen, pollInterval = 30_000, className }
       if (scopeRef.current === scope) setCount(c);
     } catch (error) {
       // Non-critical
- console.warn('[InboxBadge] previously-silent catch', error);    }
+      console.warn('[InboxBadge] previously-silent catch', error);
+    }
   }, [scope]);
 
   useEffect(() => {
@@ -54,6 +54,13 @@ export function InboxBadge({ onClick, isOpen, pollInterval = 30_000, className }
     return () => window.removeEventListener('aura:inbox-update', handler);
   }, [fetchCount]);
 
+  return count;
+}
+
+export function InboxBadge({ onClick, isOpen, pollInterval = 30_000, className }: InboxBadgeProps) {
+  const { t } = useI18n();
+  const hydrated = useHydrated();
+  const count = usePendingCount(pollInterval);
   return (
     <button
       type="button"

@@ -128,7 +128,10 @@ describe('UserMenuWidget', () => {
     expect(trigger.className).toMatch(/w-full/);
     // Identity text is part of the row itself, not hidden behind the popover
     expect(trigger).toHaveTextContent('Admin User');
-    expect(trigger).toHaveTextContent('admin@auraboot.com');
+    expect(trigger).not.toHaveTextContent('admin@auraboot.com');
+    expect(trigger).toHaveTextContent('AU');
+    fireEvent.click(trigger);
+    expect(screen.getByTestId('user-dropdown')).toHaveTextContent('admin@auraboot.com');
   });
 
   it('collapses the sidebar row to the avatar only and widens the popover', () => {

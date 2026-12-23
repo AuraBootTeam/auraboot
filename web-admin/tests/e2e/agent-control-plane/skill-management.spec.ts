@@ -337,6 +337,7 @@ test('SM11/12: search empty state and English keyboard labels use the real menu'
   await page.screenshot({ path: path.join(shots, 'SM11.png'), fullPage: true });
   await search.fill('');
   await search.press('Enter');
+  if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
   await page.getByTestId('lang-toggle').getByRole('button').click();
   await page
     .getByTestId('lang-dropdown')
