@@ -536,3 +536,94 @@ the three views and server access. REPORT_ACCESS_ROUNDS=1 is diagnostic only.
 The result checker rejects this shortcut. Use A05 for offline revocation, EM01
 for SDK logout and B05 for restored playback with and without event streaming.
 Component tests control the ordering of responses in suspended views.
+
+## P1 C04 entry and conversation query cost
+
+The product reference is [FineReport built-in SQL submission](https://help.fanruan.com/finereport/doc-view-3577.html).
+Multiple writes must commit or roll back together. The four modes here describe
+AuraBoot region links. The cost thresholds below are local engineering targets.
+
+Entry submission shares the existing permission configuration and dynamic query
+scopes inside one repeatable-read transaction. Actor, connection and isolation
+must remain stable. Authorization authoring is forbidden during projection.
+Each row still runs its model action, data service, hooks, audit and independent
+stamp read. There is no cache of record decisions across rows or requests.
+The list of visible AuraBot memberships is hydrated in groups of at most 256,
+with grouped message counts and the existing IM last-message projection.
+Reopening a session uses the existing membership policy and latest-activity
+tie-break. Empty, foreign and unrelated conversations have separate test cases.
+
+### Run locally
+
+Use a disposable local `rpt_*` database per edition, with the E2E order model,
+a matching PG_CONN, authenticated Playwright state and the Web, BFF and API
+stack. Enable pg_stat_statements on the cluster, with the extension readable
+in the postgres monitoring database. No statistics reset is needed. Keep one
+worker and avoid other traffic in the measured database. Use the same test
+code, model, grants, data values and environment on the base and candidate
+servers. Generated report IDs, role names, request IDs and periods isolate writes.
+Each run persists 3,663 orders and 50 empty conversations. Use only a test tenant.
+
+~~~sh
+REPORT_SNAPSHOT_TEST=1 REPORT_COST_GATE=1 pnpm exec playwright test \
+  tests/e2e/designer/report-dataset.spec.ts --project=chromium --workers=1 \
+  --retries=0 -g 'C04 repeatable'
+# Preserve each successful run's test output cost.json separately.
+node scripts/check-report-cost.mjs before/cost.json after/cost.json
+
+REPORT_SNAPSHOT_TEST=1 REPORT_AGENT_STUB=1 pnpm exec playwright test \
+  tests/e2e/designer/report-dataset.spec.ts tests/e2e/aurabot/chat-bi-save-report.spec.ts \
+  --project=chromium --workers=1 --retries=0 \
+  -g 'P1 B04 |FE04 |FE05 |R10 rollback|AuraBot analysis saves'
+# Separately, with the live B01 provider above and server stubs disabled
+REPORT_SHARED_LIVE=1 pnpm exec playwright test tests/e2e/designer/report-dataset.spec.ts \
+  --project=chromium --workers=1 --retries=0 -g 'P1 B01 shared recipe'
+~~~
+
+Use the deterministic Agent tool selector on the server for the browser suite.
+Model queries, reports, permission checks, IM persistence and exports use real
+services. The semantic journey compares the last message preview, type and
+count with the stored transcript. For each imported broadcast, row, sum and
+count workbook, fail the final target after earlier writes and verify unchanged
+business rows, creation audits, entries, revisions, periods and events. Race
+two different requests (200/409), then identical requests (200/200, same ID).
+Each race adds exactly one document and one set of business rows and audits.
+
+### Measurement and observed values
+
+Replay three warm-ups and 30 timed calls per group. HTTP time includes BFF
+and network, excluding SQL observation and assertions. Use the 29th ordered
+latency and median counts. Read is top-level SELECT/WITH, write is INSERT,
+UPDATE or DELETE. Auth is a subset of reads identified by the leading table
+matching permission, role, member, policy, auth, ACL, tenant prefix or scope.
+Other access work such as field masks stays in total reads. Repeats count
+calls beyond the first per normalized read statement within the sample. This
+includes necessary per-row checks. Database-wide deltas can include background
+work such as scheduler writes. SQL values and message bodies are excluded.
+The checker requires 30 samples per group, audit activity, message reads and
+at least 50% fewer repeated reads with no p95 increase at both maximum sizes.
+
+Base bbff993d0, enterprise host cca31f5fa. Each pair is base → candidate.
+
+| Edition and workload | Reads | Auth | Writes | Repeats | HTTP p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| OSS entry-1 | 67 → 55 | 34 → 22 | 7 → 7 | 32 → 20 | 505.14 → 455.73 |
+| OSS entry-10 | 430 → 182 | 295 → 49 | 26 → 26 | 392 → 146 | 967.99 → 873.81 |
+| OSS entry-100 | 4042 → 1444 | 2905 → 319 | 215 → 211 | 4002 → 1404 | 2795.36 → 2615.24 |
+| OSS agent-1 | 13 → 14 | 3 → 3 | 2 → 2 | 2 → 2 | 319.31 → 485.44 |
+| OSS agent-10 | 42 → 14 | 3 → 3 | 2 → 3 | 29 → 2 | 418.27 → 394.66 |
+| OSS agent-50 | 160.5 → 14 | 3 → 3 | 2 → 2 | 149 → 2 | 353.77 → 318.86 |
+| Enterprise entry-1 | 72.5 → 60.5 | 39 → 27 | 7 → 7 | 36 → 24 | 397.58 → 369.96 |
+| Enterprise entry-10 | 434.5 → 187 | 300 → 54 | 26 → 26 | 396 → 150 | 1164.52 → 489.26 |
+| Enterprise entry-100 | 4044 → 1435.5 | 2910 → 324 | 215 → 208 | 4003 → 1395 | 3740.97 → 1515.21 |
+| Enterprise agent-1 | 14.5 → 15 | 4 → 4 | 2 → 2 | 2 → 2 | 514.13 → 321.03 |
+| Enterprise agent-10 | 42 → 14 | 4 → 4 | 2.5 → 2 | 29 → 2 | 511.41 → 335.27 |
+| Enterprise agent-50 | 163.5 → 14 | 4 → 4 | 3 → 2 | 149 → 2 | 596.95 → 333.55 |
+
+In the OSS 10-row baseline one permission lookup ran 120 times per request.
+For 50 sessions the old list used one conversation, one latest-message and one
+count lookup per ID. Treat timings as local regression evidence. At one OSS
+session the first p95 rose from 319.31 to 485.44 ms. A separate diagnostic
+replay with REPORT_COST_AGENT_ONLY=1 measured 325.31, 316.19 and 352.26 ms
+for 1, 10 and 50. The original samples remain in the table. The one-session
+case has no batching advantage and remains a timing watchpoint.
