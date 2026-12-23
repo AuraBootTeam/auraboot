@@ -64,4 +64,7 @@ public interface PermissionMatrixService {
 
     /** Atomically change the future default and materialize it on the role's current grants. */
     void setDefaultRoleScope(Long tenantId, Long roleId, String scopeType);
+
+    /** Grant a new model read with creator scope in one transaction. Never replace a tenant's existing scope. */
+    void grantSelfRead(Long roleId, String permissionPid);
 }

@@ -92,6 +92,26 @@ public class PermissionMatrixServiceImpl implements PermissionMatrixService {
 
     @Override
     @Transactional
+    public void grantSelfRead(Long roleId, String permissionPid) {
+        Long tenantId = currentTenant();
+        requireWrite(tenantId, roleId);
+        PermissionDTO permission = permissionService.findAllActive().stream()
+                .filter(p -> permissionPid.equals(p.getPid()) && "model".equals(p.getResourceType())
+                        && "read".equals(p.getAction()) && p.getResourceCode() != null
+                        && ("model." + p.getResourceCode() + ".read").equals(p.getCode()))
+                .findFirst().orElseThrow(() -> new RootUnCheckedException(BadParam, "Expected an active model read"));
+        String resource = permission.getResourceCode();
+        if (rolePermissionService.getPermissionIdsByRoleId(roleId).contains(permission.getId())
+                || dataScopeService.getScopesByRole(tenantId, roleId).stream()
+                        .anyMatch(s -> resource.equals(s.getResourceCode()) && "read".equals(s.getActionCode()))) {
+            throw new RootUnCheckedException(BadParam, "Review the existing grant or scope before changing it");
+        }
+        rolePermissionService.assignPermissionsToRole(roleId, List.of(permission.getId()));
+        dataScopeService.setScope(tenantId, roleId, resource, "read", "self", "MAX");
+    }
+
+    @Override
+    @Transactional
     public void batchUpdateRolePermissions(Long roleId, List<PermissionGrantRequest> grants) {
         requireWrite(currentTenant(),roleId);
         if (grants == null || grants.isEmpty()) {

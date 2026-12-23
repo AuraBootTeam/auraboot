@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: bd0a1051b06875bd77baa27e1154523b1b3876bd4bcf6012bc0aa3df119c7118
+ * Contract SHA-256: f6b2a6b74bb9c1fc883e10c5f5f338270799fc61ba1c17080f1da7c5226c35d2
  */
 export interface paths {
     "/api/activities": {
@@ -19090,6 +19090,23 @@ export interface paths {
         get: operations["getDefaultScope"];
         /** Set role default data scope */
         put: operations["setDefaultScope"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/permissions/matrix/{rolePid}/grant-self-read/{permissionPid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add creator-only model read access to a role */
+        put: operations["grantSelfRead"];
         post?: never;
         delete?: never;
         options?: never;
@@ -78149,6 +78166,29 @@ export interface operations {
                 "application/json": components["schemas"]["RoleDefaultScopeRequest"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    grantSelfRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                permissionPid: string;
+                rolePid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {

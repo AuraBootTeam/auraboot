@@ -69,12 +69,12 @@ describe('service worker document navigation boundary', () => {
     expect(await (await response)!.text()).toBe('fresh document');
     expect(fetch).toHaveBeenCalledWith(request);
   });
-  it('persists only the original operation and its owner after network failure', async () => {
+  it.each(['inv:record_blind_stock_count', 'inv:record_replenishment_progress'])('preserves %s and its owner on network failure', async (commandCode) => {
     const { listeners, cache, fetch } = worker();
     fetch.mockRejectedValueOnce(new TypeError('offline'));
     const body = JSON.stringify({ clientRequestId: 'original', expectedVersion: 3, payload: { countedQty: 2 } });
     const request = new Request(
-      'https://example.test/api/meta/commands/execute/inv:record_blind_stock_count',
+      'https://example.test/api/meta/commands/execute/' + commandCode,
       { method: 'POST', body, headers: { 'X-Aura-PDA-Actor': '12:operator-one', Authorization: 'Bearer sample' } },
     );
     let response: Promise<Response> | undefined;
@@ -83,7 +83,7 @@ describe('service worker document navigation boundary', () => {
     expect(cache.put).toHaveBeenCalledOnce();
     const stored = await (cache.put.mock.calls[0][1] as Response).json();
     expect(stored).toMatchObject({
-      actor: '12:operator-one', commandCode: 'inv:record_blind_stock_count', body,
+      actor: '12:operator-one', commandCode, body,
     });
     expect(JSON.stringify(stored)).not.toContain('Bearer sample');
     expect(await request.clone().text()).toBe(body);

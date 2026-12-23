@@ -33,11 +33,16 @@ export const PDA_SHELL_ROUTES = [
   '/inventory/pda-tasks',
   '/inventory/pda-receive',
   '/inventory/pda-putaway',
+  '/inventory/pda-replenishment',
   '/inventory/pda-pick',
   '/inventory/pda-stockcheck',
 ] as const;
 
-export function isPdaShellPath(pathname: string): boolean {
+export function isPdaShellPath(pathname: string, search = ''): boolean {
+  // A shared detail page is an execution surface only when opened from the PDA.
+  if (/^\/p\/inv_replenishment\/view\/[\w-]+$/.test(pathname)) {
+    return new URLSearchParams(search).get('pda') === 'replenishment';
+  }
   return PDA_SHELL_ROUTES.some((path) => pathname === path || pathname.startsWith(path + '/'));
 }
 
@@ -65,7 +70,7 @@ const status: PdaOfflineShellStatus = {
 
 let started = false;
 export function startPdaOfflineShell(actor: string): PdaOfflineShellStatus {
-  if (typeof window === 'undefined' || !isPdaShellPath(window.location.pathname)) return status;
+  if (typeof window === 'undefined' || !isPdaShellPath(window.location.pathname, window.location.search)) return status;
   setPdaActor(actor);
   if (started) return status;
   started = true;
@@ -127,7 +132,7 @@ export async function replayNow(trigger: string): Promise<PdaOfflineShellStatus>
   if (
     !actor ||
     typeof window === 'undefined' ||
-    !isPdaShellPath(window.location.pathname) ||
+    !isPdaShellPath(window.location.pathname, window.location.search) ||
     !navigator.onLine ||
     status.replaying
   )
@@ -207,6 +212,7 @@ async function flushOutboxEntry(entry: OutboxEntry, actor: string): Promise<bool
       || typeof original.clientRequestId !== 'string' || !original.clientRequestId) return false;
   if (command === ENQUEUE_COMMAND) return (await executeCommand(actor, command, original)).code === '0';
 
+  if (kind === 'replenishment' && !isReplenishmentSnapshot(original)) return false;
   const enqueue = await executeCommand(actor, ENQUEUE_COMMAND, {
     clientRequestId: original.clientRequestId + ':pda-enqueue',
     payload: {
@@ -218,6 +224,16 @@ async function flushOutboxEntry(entry: OutboxEntry, actor: string): Promise<bool
     operationType: 'CREATE',
   });
   return enqueue.code === '0';
+}
+
+// Never infer a physical move or its version from current stock after reconnect.
+function isReplenishmentSnapshot(body: Record<string, unknown>): boolean {
+  const quantity = (body.payload as { quantity?: unknown } | null)?.quantity;
+  return typeof body.targetRecordPid === 'string' && body.targetRecordPid.length > 0
+    && typeof body.expectedVersion === 'number' && Number.isSafeInteger(body.expectedVersion)
+    && body.expectedVersion >= 0 && String(body.operationType).toLowerCase() === 'update'
+    && (typeof quantity === 'number' || typeof quantity === 'string')
+    && Number.isFinite(Number(quantity)) && Number(quantity) > 0;
 }
 
 interface QueueRow {
@@ -264,8 +280,10 @@ async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 're
     const raw = snapshot.$pda;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'skipped';
     body = raw as Record<string, unknown>;
+    if (kind === 'replenishment' && !isReplenishmentSnapshot(body)) return 'skipped';
     if (!body.clientRequestId || (body.targetRecordPid ?? '') !== row.target_pid) return 'skipped';
   } else {
+    if (kind === 'replenishment') return 'skipped';
     const payload = isEmptyPayload(snapshot) ? await resolveDefaultPayload(row.kind, row.target_pid) : snapshot;
     if (payload === null) return 'skipped';
     body = {
