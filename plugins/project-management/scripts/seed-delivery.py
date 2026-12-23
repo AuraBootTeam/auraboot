@@ -25,6 +25,21 @@ def pid(v):
  for k in ['recordId','recordPid','targetRecordId','pid']:
   if v.get(k):return str(v[k])
  raise Exception('Missing record identity: '+str(v))
+approval_plan = None
+if os.environ.get('DELIVERY_APPROVAL') == '1':
+    import approval
+
+    def api(path, data=None, method=None):
+        result = req(path, method or ('GET' if data is None else 'POST'), data, h)
+        if path == '/api/plugins/import/import-directory-sync' and result.get('success') is True:
+            return result
+        if path == '/api/bpm/import/validate' and isinstance(result.get('valid'), bool):
+            return result
+        if path == '/api/bpm/import/execute' and result.get('success') is True:
+            return result
+        return m.response_data(result, path)
+
+    approval_plan = approval.prepare(api, os.environ.get('PLUGINS_PATH', core/'plugins'), resources/'examples')
 existing=req('/api/dynamic/tpm_project/list','GET',headers=h)['data']['records']
 if existing:
  raise SystemExit('Project delivery already contains projects. Nothing was cleared or seeded. Open the existing project list; use a separate empty local evaluation instance to recreate the samples.')
@@ -140,6 +155,8 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
   {'label': label, 'path': path, 'icon': icon} for label, path, icon in [
    ('项目总览', '/p/tpm_project', '📁'), ('交付报价', '/p/atq_quote', '📋'),
    ('事项与排期', '/p/atq_line', '📅'), ('里程碑', '/p/tpm_milestone', '🏁')]]
+ if approval_plan:
+  shortcuts.append(dict(label='交付验收', path='/p/tpm_acceptance', icon='📑'))
  template['widgets'].insert(0, dict(id='delivery-actions', type='smart-shortcuts',
   componentType='smart-shortcuts', props={}, x=0, y=0, w=12, h=2,
   config=dict(title={'zh-CN':'客户交付', 'en-US':'Project delivery'},
@@ -202,6 +219,12 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
         'Delivery views': '/p/atq_line',
         'Quotation dashboard': '/dashboards/view/' + atlas['dashboardCode'],
     }
+    if approval_plan:
+        record = approval.install(api, approval_plan, participants[0], projects[0]['pid'], execute,
+                                  lambda: upload_file('acceptance.pdf', sample_pdf('Integration acceptance'), 'application/pdf'))
+        links['Acceptance'] = '/p/tpm_acceptance/view/' + record
+        (root/'case.json').write_text(json.dumps(dict(recordPid=record)))
+        print('Submit the draft as administrator. Review as delivery-lin using the local sample password.')
     (root/'start.json').write_text(json.dumps(links, ensure_ascii=False, indent=2))
     print('Project delivery is ready. All eight projects and customers are fictional.')
     for label, path in links.items():
