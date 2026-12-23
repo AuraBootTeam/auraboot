@@ -58,7 +58,6 @@ public class CacheConfig {
         cacheManager.setCacheNames(Arrays.asList(
             // Dict caches
             "dictData",
-            "modelFieldBindings",
             "cascadeDict",
             "cascadeTree",
 
@@ -106,6 +105,14 @@ public class CacheConfig {
 
         cacheManager.setAllowNullValues(false);
 
+        // Keep only revisioned metadata longer. Legacy entries retain the default TTL.
+        for (String name : java.util.List.of("dictData", "modelFieldBindings")) {
+            cacheManager.registerCustomCache(name, Caffeine.newBuilder().maximumSize(10_000)
+                    .expireAfter(com.github.benmanes.caffeine.cache.Expiry.creating(
+                            (Object key, Object value) -> key.toString().matches("[0-9]+:v[0-9]+:.*")
+                                    ? Duration.ofHours(2) : Duration.ofMinutes(30)))
+                    .recordStats().build());
+        }
         return cacheManager;
     }
 
