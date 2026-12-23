@@ -14801,3 +14801,123 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
           }
         },
       );
+for (const mode of ['block', 'cellGrid'])
+  test(
+    'D01 D02 ' + mode + ' from catalog to results, export and return',
+    async ({ page, request }, info) => {
+      const code = id(),
+        key = id();
+      for (const [title, area, amount] of [
+        [code, 'West', 325],
+        [key, 'North', 285],
+      ]) {
+        await post(request, '/api/dynamic/e2et_order/create', {
+          e2et_order_title: title,
+          e2et_order_remark: area,
+          e2et_order_amount: amount,
+          e2et_order_urgent: false,
+          e2et_order_status: 'draft',
+          e2et_order_type: 'normal',
+        });
+      }
+      const doc = orderEntry(code);
+      delete doc.fill;
+      const automatic = mode === 'block';
+      if (automatic) {
+        const table = block(
+          { kind: 'model', modelCode: 'e2et_order' },
+          'e2et_order_remark',
+          'e2et_order_amount',
+        );
+        table.datasets[0].fields.push({
+          id: 'e2et_order_title',
+          type: 'string',
+          nullable: false,
+          label: 'Title',
+        });
+        table.datasets[0].filters = doc.datasets[0].filters;
+        Object.assign(doc, table, { title: code });
+      }
+      doc.parameters = [
+        {
+          id: 'recordKey',
+          kind: 'text',
+          input: 'user',
+          required: true,
+          label: '订单编号',
+          ...(automatic ? { default: code } : {}),
+        },
+      ];
+      doc.datasets[0].filters[0].value = { kind: 'param', param: 'recordKey' };
+      const { pid } = await save(request, code, doc);
+      await post(request, '/api/report-publications/' + pid, {
+        action: 'PUBLISH',
+        revision: 1,
+        expected: 0,
+        role: '*',
+      });
+      let starts = 0;
+      page.on('request', (r) => {
+        if (r.url().endsWith('/api/report-runs') && r.method() === 'POST') starts++;
+      });
+      await page.goto('/home?workspace=analysis');
+      const center = page.getByTestId('analysis-center');
+      await center
+        .getByTestId('center-shortcuts')
+        .getByRole('button', { name: /查看报表|Reports/ })
+        .click();
+      await center.getByRole('searchbox').fill(code);
+      const link = center.getByTestId('asset-report-' + pid).getByRole('link');
+      await expect(link).toBeVisible();
+      await center.screenshot({ path: info.outputPath('center.png') });
+      await link.click();
+      const reader = page.getByTestId('reader-query'),
+        run = reader.getByRole('button', { name: /^查询$|^Run query$/ });
+      const input = page.getByLabel('订单编号');
+      const result = reader.getByTestId('sealed-preview');
+      if (!automatic) {
+        await expect(run).toBeDisabled({ timeout: 20000 });
+        expect(starts).toBe(0);
+        await input.fill(code);
+        await run.click();
+      }
+      await expect(result).toContainText('West', { timeout: 30000 });
+      expect(starts).toBe(1);
+      await input.fill(key);
+      await expect(result).toHaveCount(0);
+      await run.click();
+      await expect(result).toContainText('North', { timeout: 30000 });
+      expect(starts).toBe(2);
+      await expect(result).not.toContainText('West');
+      await reader.screenshot({ path: info.outputPath('results.png') });
+      const queued = page.waitForResponse(
+        (r) => r.url().includes('/exports?format=xlsx') && r.request().method() === 'POST',
+      );
+      await result.getByRole('button', { name: /XLSX/ }).click();
+      expect((await queued).ok()).toBe(true);
+      await expect(reader.getByRole('link', { name: /查看我的任务|View tasks/ })).toBeVisible();
+      const ready = reader.getByTestId('reader-download');
+      await expect(ready).toBeVisible({ timeout: 30000 });
+      const download = page.waitForEvent('download');
+      await ready.click();
+      const xlsx = await import('xlsx');
+      const book = xlsx.read(readFileSync(await (await download).path()), { type: 'buffer' });
+      const cells = book.SheetNames.map((name) => xlsx.utils.sheet_to_csv(book.Sheets[name])).join(
+        ' ',
+      );
+      expect(cells).toContain('North');
+      expect(cells).not.toContain('West');
+      if (automatic) expect(cells).toContain('285');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect.poll(() => reader.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath('reader-mobile.png') });
+      await page.getByRole('link', { name: /返回分析中心|Back to analysis center/ }).click();
+      await expect(center.getByRole('searchbox')).toHaveValue(code);
+      await expect(
+        center.getByTestId('center-shortcuts').getByRole('button', { name: /查看报表|Reports/ }),
+      ).toHaveAttribute('aria-pressed', 'true');
+      await expect(link).toBeVisible();
+      await center.getByRole('link', { name: /导出文件|Exports/ }).click();
+      await expect(center.getByLabel(/任务分类|Task category/)).toHaveValue('exports');
+    },
+  );

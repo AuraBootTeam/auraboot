@@ -50,10 +50,13 @@ async function boards(signal: AbortSignal): Promise<Asset[]> {
   return [...rows.values()];
 }
 
-async function reports(signal: AbortSignal): Promise<Asset[]> {
+async function reports(signal: AbortSignal, personalFailure: () => void): Promise<Asset[]> {
   const [library, personal] = await Promise.all([
     request<Schema['Reader'][]>('/api/report-library', { signal }),
-    request<Schema['Personal'][]>(portal, { signal }),
+    request<Schema['Personal'][]>(portal, { signal }).catch(() => {
+      personalFailure();
+      return [];
+    }),
   ]);
   const history = new Map(personal.map((row) => [row.pid, row]));
   return library.flatMap(({ pid, title, place, revision, analysis }) => {
@@ -77,7 +80,11 @@ async function reports(signal: AbortSignal): Promise<Asset[]> {
 
 export async function loadCatalog(access: Access, signal: AbortSignal, resources = false) {
   const sources: Partial<Record<Asset['kind'], Promise<Asset[]>>> = {};
-  if (access.reports) sources.report = reports(signal);
+  let personalFailed = false;
+  if (access.reports)
+    sources.report = reports(signal, () => {
+      personalFailed = true;
+    });
   if (access.boards) sources.dashboard = boards(signal);
   if (access.manage) {
     if (!resources)
@@ -114,6 +121,7 @@ export async function loadCatalog(access: Access, signal: AbortSignal, resources
   const results = await Promise.allSettled(keys.map((k) => sources[k]!));
   signal.throwIfAborted();
   return {
+    personalFailed,
     rows: results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])),
     failed: keys.filter((_, i) => results[i].status === 'rejected'),
   };
@@ -160,6 +168,13 @@ export function selectAssets(rows: Asset[], section: Section, kind: string, quer
       (!kind || r.kind === kind) &&
       [r.title, r.folder].some((s) => s?.toLowerCase().includes(text)),
   );
+  if (section === 'all' && !text && !kind) {
+    const rank = (a: Asset) => (a.favorite ? 0 : a.seen ? 1 : a.kind === 'design' ? 3 : 2);
+    return matches.sort(
+      (a, b) =>
+        rank(a) - rank(b) || (Date.parse(b.seen || '') || 0) - (Date.parse(a.seen || '') || 0),
+    );
+  }
   return section === 'recent'
     ? matches.sort((a, b) => Date.parse(b.seen!) - Date.parse(a.seen!))
     : matches;
