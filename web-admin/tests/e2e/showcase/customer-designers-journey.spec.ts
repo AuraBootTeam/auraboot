@@ -526,10 +526,14 @@ test('SC02: create a model, bind fields, publish and generate CRUD from the real
   expect(await page.evaluate((key) => localStorage.getItem(key), sampleKey)).toBeNull();
   await page.goto(listUrl);
   await expect(row).toBeVisible();
+  await page.getByTestId('header-tools').click();
+  const entry = page.getByTestId('contextual-authoring-enter');
+  await expect(entry).toHaveAccessibleName('配置此页');
   const openSession = page.waitForResponse((response) =>
     new URL(response.url()).pathname === '/api/authoring/sessions'
       && response.request().method() === 'POST');
-  await page.getByRole('banner').getByRole('button', { name: '配置此页' }).click();
+  await entry.click();
+  await expect(page.getByTestId('header-tools').locator('..')).toHaveJSProperty('open', false);
   const sessionResponse = await openSession;
   expect(sessionResponse.ok()).toBe(true);
   const authoringSession = (await sessionResponse.json()).data;
