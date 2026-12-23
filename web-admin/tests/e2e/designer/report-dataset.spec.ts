@@ -13428,6 +13428,64 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1') {
             expected[0],
             expected[2],
           ]);
+
+          // Reuse the exact workbook payload for every mode. A 501-character remark
+          // passes form validation but exceeds the physical varchar(500) on the last row.
+          const counts = async () =>
+            (
+              await db.query(
+                `
+            select
+              (select count(*)::int from mt_e2et_order where e2et_order_title in ($1,$2)) as records,
+              (select count(*)::int from ab_data_change_log where model_code='e2et_order'
+                and snapshot_after->>'e2et_order_title' in ($1,$2)) as audits`,
+                [code, code + 'src'],
+              )
+            ).rows[0];
+          const size = data.rows.source.length + data.rows.main.length;
+          expect(await counts()).toEqual({ records: size, audits: size });
+          const ledger = await entryLedger(db, pid);
+          const invalid = structuredClone(data);
+          invalid.period = '2026-12';
+          invalid.requestId = randomUUID();
+          invalid.rows.main.at(-1).values.e2et_order_remark = 'Z'.repeat(501);
+          const failure = await request.post(entryApi, { data: invalid });
+          expect(failure.status(), (await failure.text()).slice(0, 160)).toBe(422);
+          expect(await failure.text()).toContain('ENTRY_BUSINESS/2/3');
+          expect(await entryLedger(db, pid)).toEqual(ledger);
+          expect(await counts()).toEqual({ records: size, audits: size });
+
+          for (const replay of [false, true]) {
+            const left = {
+              ...data,
+              period: replay ? '2027-01' : '2026-12',
+              requestId: randomUUID(),
+            };
+            const right = replay ? left : structuredClone(left);
+            if (!replay) {
+              right.requestId = randomUUID();
+              right.rows.main[0].values.e2et_order_remark = 'competitor';
+            }
+            const race = await Promise.all(
+              [left, right].map((payload) =>
+                request.post(entryApi, { data: payload, timeout: 35000 }),
+              ),
+            );
+            expect(race.map((r) => r.status()).sort()).toEqual(replay ? [200, 200] : [200, 409]);
+            if (replay)
+              expect((await race[0].json()).data.current.id).toBe(
+                (await race[1].json()).data.current.id,
+              );
+            else expect(await race.find((r) => !r.ok())!.text()).toContain('ENTRY_REVISION');
+            const total = replay ? 3 : 2;
+            expect(await entryLedger(db, pid)).toEqual({
+              entries: total,
+              revision: 1,
+              events: total,
+              periods: total,
+            });
+            expect(await counts()).toEqual({ records: total * size, audits: total * size });
+          }
         } finally {
           await db.end();
         }
@@ -14048,3 +14106,78 @@ if (process.env.REPORT_SHARED_LIVE === '1')
       await post(request, catalogApi, { code, expected: 1, action: 'WITHDRAW' });
     }
   });
+
+test('C04 repeatable query cost replay', async ({ page, browser, request }, info) => {
+  test.skip(process.env.REPORT_SNAPSHOT_TEST !== '1' || process.env.REPORT_COST_GATE !== '1');
+  test.setTimeout(2400000);
+  const { measureReportCost } = await import('./report-cost');
+  await measureReportCost(info, async (measure) => {
+    for (const n of process.env.REPORT_COST_AGENT_ONLY === '1' ? [] : [1, 10, 100]) {
+      const { cmd, code } = await publishEntry(request);
+      const rows = {
+        main: Array.from({ length: n }, (_, k) => ({
+          key: 'r' + k,
+          values: { e2et_order_remark: 'East' + k, e2et_order_amount: 11 + k },
+        })),
+      };
+      let i = 0;
+      await measure(
+        'entry-' + n,
+        () =>
+          request.post(entryApi, {
+            timeout: 90000,
+            data: {
+              ...cmd,
+              period: 2030 + i++ + '-01',
+              expected: 0,
+              action: 'SUBMIT',
+              requestId: randomUUID(),
+              rows,
+            },
+          }),
+        (data) => expect(data.current.revision).toBe(1),
+      );
+      const db = await entryDatabase();
+      try {
+        expect(
+          (
+            await db.query(
+              'select count(*)::int n,sum(e2et_order_amount)::int total from mt_e2et_order where e2et_order_title=$1',
+              [code],
+            )
+          ).rows,
+        ).toEqual([{ n: n * i, total: (i * n * (21 + n)) / 2 }]);
+      } finally {
+        await db.end();
+      }
+    }
+    const user = await actor(page, browser, [], 'all', false);
+    try {
+      const api = '/api/ai/aurabot/conversations';
+      const client = user.context.request;
+      await user.page.close();
+      const expected: string[] = [];
+      expect((await (await client.get(api)).json()).data).toEqual([]);
+      for (const n of [1, 10, 50]) {
+        while (expected.length < n) {
+          const item = await post(client, api, { newConversation: true });
+          expected.push(String(item.conversationId));
+        }
+        await measure(
+          'agent-' + n,
+          () => client.get(api),
+          (data) => {
+            expect(
+              data.map((x: { conversationId: unknown }) => String(x.conversationId)).sort(),
+            ).toEqual([...expected].sort());
+            for (const item of data) expect(item.messageCount).toBe(0);
+          },
+        );
+      }
+      const peer = (await (await request.get(api)).json()).data;
+      for (const row of peer) expect(expected).not.toContain(String(row.conversationId));
+    } finally {
+      await user.context.close();
+    }
+  });
+});
