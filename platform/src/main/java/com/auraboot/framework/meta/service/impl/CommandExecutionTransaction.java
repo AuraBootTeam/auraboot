@@ -203,8 +203,11 @@ public class CommandExecutionTransaction {
         // it did not shape) nor stay silent (the coherent-read gate rejects a non-snapshot
         // transaction). Checked after the domain default so a secondary cannot relax it.
         var secondaries = extensions.getSecondaryCommandHandlers(handlerCode);
-        boolean canRetry = retry && handler != null && commandCode.equals(handlerCode) && secondaries.isEmpty()
-                && handler.supportsSerializationRetry(commandCode);
+        // A retry repeats the complete transaction, including every chained writer.
+        // The default for an extension without an explicit declaration is false.
+        boolean canRetry = retry && handler != null && commandCode.equals(handlerCode)
+                && handler.supportsSerializationRetry(commandCode)
+                && secondaries.stream().allMatch(secondary -> secondary.supportsSerializationRetry(commandCode));
         for (var secondary : secondaries) {
             var required = secondary.commandReadIsolation();
             if (required == null) continue;
