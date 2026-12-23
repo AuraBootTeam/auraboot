@@ -286,4 +286,22 @@ class ChatBiSkillTest {
         assertThat(payload.path("tokens").asInt()).isEqualTo(12);
         org.mockito.Mockito.verifyNoInteractions(ledger, reports, aggregateQueryService);
     }
+
+    @Test
+    void timeHintDistinguishesRowCountsFromCalendarGroupingWithoutExecuting() {
+        when(generator.generate(any())).thenAnswer(call -> {
+            var generation = (com.auraboot.framework.meta.ai.AiFieldProcessor.AiGenerationRequest) call.getArgument(0);
+            boolean limited = generation.getPrompt().contains("问题已指定时间范围");
+            return com.auraboot.framework.meta.ai.AiFieldProcessor.AiGenerationResult.builder()
+                    .success(true).content(limited ? "区域 count * period" : "月份 count * all").tokensUsed(8).build();
+        });
+        for (String text : java.util.List.of("分区域统计今年一月订单数量", "本月按区域的订单笔数",
+                "去年12月至今年1月各区域笔数", "按月汇总订单笔数")) {
+            var input = om.createObjectNode().put("action", "interpret").put("question", text);
+            input.putArray("choices").add("区域").add("月份");
+            JsonNode payload = om.valueToTree(run(input).getPayload());
+            assertThat(payload.path("proposal").asText()).endsWith(text.startsWith("按月") ? "all" : "period");
+        }
+        org.mockito.Mockito.verifyNoInteractions(ledger, reports, aggregateQueryService);
+    }
 }

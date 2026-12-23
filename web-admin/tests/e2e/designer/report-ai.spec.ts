@@ -4,11 +4,11 @@ import { writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
 import { openAsRole, fetchRoleSnapshot } from '../rbac/rbac-helpers';
-import { execute, fixture, SkillDenied } from './report-ai/orders';
+import { execute, fixture, SkillDenied, rows, extendedRows } from './report-ai/orders';
+import { acceptanceBank, acceptanceEdits } from './report-ai/acceptance';
 import { freshBank, blindBank, blindEdits } from './report-ai/blind';
 import { holdout, edits } from './report-ai/holdout';
 import { throughAgent } from './report-ai/throughAgent';
-import { rows, extendedRows } from './report-ai/orders';
 import { bank } from './report-ai/bank';
 import {
   score,
@@ -34,7 +34,8 @@ import type { ReportDocument } from '../../../app/plugins/core-designer/componen
 
 const mode = process.env.REPORT_AI_MODE;
 const t = (_: string, en: string) => en;
-const blind = mode === 'blind' || mode === 'fresh';
+const acceptance = mode === 'acceptance';
+const blind = acceptance || mode === 'blind' || mode === 'fresh';
 if (mode)
   test(
     blind || mode === 'agent'
@@ -42,7 +43,7 @@ if (mode)
       : 'A01 evaluate report questions and enforce reader and review boundaries',
     async ({ request, page, browser }, info) => {
       test.setTimeout(1800000);
-      expect(['control', 'live', 'agent', 'blind', 'fresh']).toContain(mode);
+      expect(['control', 'live', 'agent', 'blind', 'fresh', 'acceptance']).toContain(mode);
       const agent = blind || mode === 'agent';
       const live = mode === 'live' || agent;
       if (agent) {
@@ -50,9 +51,21 @@ if (mode)
         for (const name of ['AURA_LIVE_LLM_PROVIDER', 'AURA_LIVE_LLM_MODEL'])
           expect(process.env[name] ?? '').toMatch(/^(?!.*(?:mock|fake|stub)).+/i);
       }
-      const cases = mode === 'fresh' ? freshBank : blind ? blindBank : agent ? holdout : bank;
-      if (mode === 'fresh') {
-        const seen = new Set([...bank, ...holdout].map((c) => c.question));
+      const cases = acceptance
+        ? acceptanceBank
+        : mode === 'fresh'
+          ? freshBank
+          : blind
+            ? blindBank
+            : agent
+              ? holdout
+              : bank;
+      if (acceptance || mode === 'fresh') {
+        const seen = new Set(
+          [...bank, ...holdout, ...(acceptance ? [...blindBank, ...freshBank] : [])].map(
+            (c) => c.question,
+          ),
+        );
         expect(new Set(cases.map((c) => c.question)).size).toBe(60);
         expect(cases.filter((c) => seen.has(c.question))).toEqual([]);
       }
@@ -201,7 +214,9 @@ if (mode)
               else if (edit) {
                 const plan = propose(doc, r.actual, t);
                 await compile(plan.next);
-                r.reference = (blind ? blindEdits : agent ? edits : expectedEdits)[c.id];
+                r.reference = (
+                  acceptance ? acceptanceEdits : blind ? blindEdits : agent ? edits : expectedEdits
+                )[c.id];
                 r.result = readEdit(c.id, plan.next);
               } else if (!query) r.result = parseCheck(r.actual);
             } catch (error) {

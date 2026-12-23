@@ -43,7 +43,7 @@ class MetaModelServiceCustomColumnMappingTest {
         assertThat(assembled.getSearchable()).isTrue();
         assertThat(assembled.getSortable()).isTrue();
         assertThat(assembled.getFilterable()).isTrue();
-        var projection = new ModelDefinitionProjection(null, null, null, null, null);
+        var projection = new ModelDefinitionProjection(null, null, null);
         var capabilities = projection.normalizeCapabilities(com.auraboot.framework.meta.dto.ModelDefinition.builder()
                 .capabilities(com.auraboot.framework.meta.dto.ModelCapabilities.fullPhysical())
                 .fields(java.util.List.of(assembled)).build());

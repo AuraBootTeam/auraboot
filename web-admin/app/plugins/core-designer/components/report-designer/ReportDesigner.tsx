@@ -153,8 +153,8 @@ export function ReportEmbed({
     };
   }, [pid, notify]);
   return report?.pid === pid ? (
-    <EmbeddedReader key={source} pid={pid} source={source} notify={notify}>
-      {(route) => <ReaderView report={report} route={route} />}
+    <EmbeddedReader key={pid + '.' + report.generation + '.' + source} pid={pid} source={source} notify={notify}>
+      {(route) => <ReaderContent report={report} route={route} />}
     </EmbeddedReader>
   ) : null;
 }

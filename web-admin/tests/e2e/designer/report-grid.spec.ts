@@ -1,3 +1,4 @@
+import { sealedRun } from './report-seal';
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -5404,15 +5405,39 @@ test('R9 CellGrid verifies dependency impact and rollback without changing the s
 });
 
 async function releaseOutput(
-  page: Page,
+  designer: Page,
   request: import('@playwright/test').APIRequestContext,
   block: boolean,
   expected: Map<string, number>,
 ) {
+  const pid = await saveAuditReport(designer);
+  const url = designer.url();
+  // A fresh editor must recover the saved binding without in-memory state
+  // or any local drafts left by the author. Keep only authenticated cookies.
+  const original = designer.context();
+  const context = await original.browser()!.newContext({
+    baseURL: new URL(url).origin,
+    storageState: { cookies: await original.cookies(), origins: [] },
+  });
+  try {
+    await designer.close();
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await verifyRelease(page, request, block, expected, pid);
+  } finally {
+    await context.close();
+  }
+}
+
+async function verifyRelease(
+  page: Page,
+  request: import('@playwright/test').APIRequestContext,
+  block: boolean,
+  expected: Map<string, number>,
+  pid: string,
+) {
   const { execFileSync } = await import('node:child_process');
   const { writeFileSync } = await import('node:fs');
-  const pid = await saveAuditReport(page);
-  await page.reload();
   const saved = page.getByLabel(/模板默认合计列|Template subtotal column/);
   await expect(saved).not.toHaveValue('', { timeout: 30000 });
   if (!block) await expect(saved.locator('option:checked')).toHaveText('C2');
@@ -5430,7 +5455,7 @@ async function releaseOutput(
   );
   await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
   const sealedResponse = await pending;
-  const run = (await sealedResponse.json()).data;
+  const run = await sealedRun(page.request, sealedResponse);
   const command = sealedResponse.request().postDataJSON();
   const total = block ? 2 : 3;
   expect(run.pages).toBe(total);
@@ -5753,7 +5778,8 @@ test('A03 preserve long headings, 15 and 16 digits, zero, blanks and half-even t
   page,
   request,
 }) => {
-  test.setTimeout(100000);
+  const gate = process.env.REPORT_SEAL_GATE === '1';
+  test.setTimeout(gate ? 1200000 : 100000);
   const { execFileSync } = await import('node:child_process');
   const { writeFileSync } = await import('node:fs');
   await modelGrid(page, await seedModel(request));
@@ -5785,57 +5811,73 @@ test('A03 preserve long headings, 15 and 16 digits, zero, blanks and half-even t
     data: { action: 'PUBLISH', revision: version + 1, expected: 0, role: '*' },
   });
   expect(published.ok(), (await published.text()).slice(0, 200)).toBeTruthy();
-  await page.goto('/reports/view/' + pid);
-  const runtime = page.getByTestId('report-runtime');
-  await runtime.locator(':scope > summary').click({ timeout: 30000 });
-  const pending = page.waitForResponse(
-    (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
-  );
-  await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
-  const run = (await (await pending).json()).data;
-  expect(run.pages).toBe(1);
-  const sheet = runtime.getByTestId('paper-sheet');
-  await expect(sheet).toContainText(title);
-  await expect(sheet.getByText('123456789012345', { exact: true })).toBeVisible();
-  await expect(sheet.getByText('1234567890123456', { exact: true })).toBeVisible();
-  await expect(sheet.getByText('0', { exact: true })).toBeVisible();
-  await expect(sheet).toContainText('-2.34');
-  const root = '/api/report-runs/' + run.runId;
-  for (const format of ['print', 'pdf', 'xlsx']) {
-    let url = root + '/print';
-    if (format !== 'print') {
-      const queued = await request.post(root + '/exports?format=' + format, {
-        headers: { 'Idempotency-Key': randomUUID() },
-      });
-      const job = (await queued.json()).data.jobId;
-      await expect
-        .poll(
-          async () => (await (await request.get('/api/report-jobs/' + job)).json()).data.state,
-          { timeout: 30000 },
-        )
-        .toBe('SUCCEEDED');
-      url = '/api/report-artifacts/' + job + '/content';
-    }
-    const res = await request.get(url);
-    expect(res.ok()).toBeTruthy();
-    const file = test.info().outputPath(format === 'print' ? 'print.pdf' : 'precision.' + format);
-    writeFileSync(file, await res.body());
-    if (format === 'xlsx') {
-      const x = await import('xlsx');
-      const book = x.read(readFileSync(file), { cellNF: true });
-      const ws = book.Sheets[book.SheetNames[0]];
-      expect(ws.A1.v).toBe(title);
-      expect(ws.A2.v).toBe(123456789012345);
-      expect(ws.A3.v).toBe('1234567890123456');
-      expect(ws.A4.v).toBe(0);
-      expect(ws.A5?.v ?? '').toBe('');
-      expect(ws.A6.v).toBe(-2.345);
-      expect(ws.A6.z).toContain('-2.34');
-    } else {
-      const text = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
-      expect(text.replace(/\s/g, '')).toContain(title);
-      for (const v of ['123456789012345', '1234567890123456', '0', '-2.34'])
-        expect(text.split(/\s+/)).toContain(v);
+  const seen = new Set<string>();
+  for (let i = 0; i < (gate ? 20 : 1); i++) {
+    const asyncMode = i % 2 === 1;
+    if (gate) await page.setExtraHTTPHeaders(asyncMode ? { Prefer: 'respond-async' } : {});
+    await page.goto('/reports/view/' + pid);
+    const runtime = page.getByTestId('report-runtime');
+    await runtime.locator(':scope > summary').click({ timeout: 30000 });
+    const pending = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+    );
+    await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+    const response = await pending;
+    if (gate) expect(response.status()).toBe(asyncMode ? 202 : 200);
+    const run = await sealedRun(page.request, response);
+    expect(seen.has(run.runId)).toBe(false);
+    seen.add(run.runId);
+    test
+      .info()
+      .annotations.push({ type: 'seal', description: response.status() + ' ' + run.runId });
+    expect(run.pages).toBe(1);
+    const sheet = runtime.getByTestId('paper-sheet');
+    await expect(sheet).toContainText(title, { timeout: 35000 });
+    await expect(sheet.getByText('123456789012345', { exact: true })).toBeVisible();
+    await expect(sheet.getByText('1234567890123456', { exact: true })).toBeVisible();
+    await expect(sheet.getByText('0', { exact: true })).toBeVisible();
+    await expect(sheet).toContainText('-2.34');
+    const root = '/api/report-runs/' + run.runId;
+    for (const format of ['print', 'pdf', 'xlsx']) {
+      let url = root + '/print';
+      if (format !== 'print') {
+        const queued = await request.post(root + '/exports?format=' + format, {
+          headers: { 'Idempotency-Key': randomUUID() },
+        });
+        const job = (await queued.json()).data.jobId;
+        await expect
+          .poll(
+            async () => (await (await request.get('/api/report-jobs/' + job)).json()).data.state,
+            { timeout: 30000 },
+          )
+          .toBe('SUCCEEDED');
+        url = '/api/report-artifacts/' + job + '/content';
+      }
+      const res = await request.get(url);
+      expect(res.ok()).toBeTruthy();
+      const file = test
+        .info()
+        .outputPath(
+          (gate ? i + '-' : '') + (format === 'print' ? 'print.pdf' : 'precision.' + format),
+        );
+      writeFileSync(file, await res.body());
+      if (format === 'xlsx') {
+        const x = await import('xlsx');
+        const book = x.read(readFileSync(file), { cellNF: true });
+        const ws = book.Sheets[book.SheetNames[0]];
+        expect(ws.A1.v).toBe(title);
+        expect(ws.A2.v).toBe(123456789012345);
+        expect(ws.A3.v).toBe('1234567890123456');
+        expect(ws.A4.v).toBe(0);
+        expect(ws.A5?.v ?? '').toBe('');
+        expect(ws.A6.v).toBe(-2.345);
+        expect(ws.A6.z).toContain('-2.34');
+      } else {
+        const text = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
+        expect(text.replace(/\s/g, '')).toContain(title);
+        for (const v of ['123456789012345', '1234567890123456', '0', '-2.34'])
+          expect(text.split(/\s+/)).toContain(v);
+      }
     }
   }
 });
