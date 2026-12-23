@@ -113,10 +113,6 @@ public class IdempotencyServiceImpl implements IdempotencyService {
         String storageKey = scopedKey(normalizedOperation, clientRequestId);
         String requestHash = computeHash(payload);
 
-        // The unique constraint also covers expired rows. Remove only this expired key inside the
-        // same transaction before claiming; concurrent reclaimers still serialize on the insert.
-        if (!retained) idempotencyRecordMapper.deleteExpiredByClientRequestId(tenantId, storageKey);
-
         IdempotencyRecord claim = new IdempotencyRecord();
         claim.setTenantId(tenantId);
         claim.setClientRequestId(storageKey);
@@ -129,6 +125,13 @@ public class IdempotencyServiceImpl implements IdempotencyService {
 
         int inserted = retained ? idempotencyRecordMapper.insertRetainedIdempotent(claim)
                 : idempotencyRecordMapper.insertIdempotent(claim);
+        // Avoid a serializable predicate read on every new key. Only an existing
+        // key can need reclamation. The expiry predicate protects live claims
+        // and the second insert still has to win the tenant-scoped unique key.
+        if (inserted == 0 && !retained
+                && idempotencyRecordMapper.deleteExpiredByClientRequestId(tenantId, storageKey) == 1) {
+            inserted = idempotencyRecordMapper.insertIdempotent(claim);
+        }
         if (inserted > 0) {
             log.debug("Claimed scoped idempotency key for operation={} clientRequestId={}",
                     normalizedOperation, clientRequestId);
