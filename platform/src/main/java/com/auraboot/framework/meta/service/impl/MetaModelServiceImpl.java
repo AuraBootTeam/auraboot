@@ -194,12 +194,13 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
             ModelDefinition modelDefinition = convertToModelDefinition(model);
 
             // 加载字段定义
-            List<FieldDefinition> fields = loadFieldDefinitions(model.getId());
+            var loaded = fieldDefinitionAssembler().loadFieldDefinitions(model.getId());
+            List<FieldDefinition> fields = loaded.definitions();
             fields = mergeDeclaredExtensionFields(modelDefinition, fields);
             modelDefinition.setFields(fields);
 
             // 加载关联关系
-            List<RelationDefinition> relations = loadModelRelations(model.getId());
+            List<RelationDefinition> relations = modelDefinitionProjection().projectRelations(model.getCode(), loaded.persisted());
             modelDefinition.setRelations(relations);
 
             return Optional.of(modelDefinition);
@@ -1119,13 +1120,6 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
         return modelDefinitionProjection().resolveCommandOnlyCreate(model);
     }
 
-    /**
-     * 加载字段定义（优化版 - 批量查询避免N+1问题）
-     * 自动补充系统字段：id, pid, created_at, updated_at, tenant_id 等
-     */
-    private List<FieldDefinition> loadFieldDefinitions(Long modelId) {
-        return fieldDefinitionAssembler().loadFieldDefinitions(modelId);
-    }
 
     private List<FieldDefinition> mergeDeclaredExtensionFields(
             ModelDefinition modelDefinition,
@@ -1141,22 +1135,6 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
         fieldDefinitionAssembler().appendSystemFieldsIfMissing(fields,existingCodes);
     }
 
-    /**
-     * 加载模型关联关系
-     */
-    /**
-     * Materialize the model's navigable relations from its reference fields.
-     *
-     * <p>A relation is derived from each field whose {@code refTarget} declares a
-     * {@link FieldRefTargetBean.BidirectionalConfig} (relation type + target entity, and — for
-     * many-to-many — the junction table and its source/target FK columns). Models without such
-     * fields yield an empty list, so {@code getModelDefinition} behaves exactly as before for them.
-     * This is what makes the relation/sub-table runtime ({@code getRelationData} /
-     * {@code createRelations} / {@code saveWithRelations} / inverse-field sync) reachable.
-     */
-    private List<RelationDefinition> loadModelRelations(Long modelId) {
-        return modelDefinitionProjection().loadModelRelations(modelId);
-    }
 
     /**
      * Build a single {@link RelationDefinition} from a reference field, or {@code null} when the
@@ -1770,7 +1748,7 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
     }
 
     private ModelDefinitionProjection modelDefinitionProjection() {
-        return new ModelDefinitionProjection(metaModelMapper, metaFieldMapper, fieldBindingMapper, objectMapper, this::convertExtensionToMap);
+        return new ModelDefinitionProjection(fieldBindingMapper, objectMapper, this::convertExtensionToMap);
     }
 
     private ModelFieldBindingSupport modelFieldBindingSupport() {
