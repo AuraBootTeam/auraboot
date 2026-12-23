@@ -9,7 +9,7 @@ VIEWS = dict(table='交付清单', kanban='执行看板', calendar='计划日历
 BOARD_CODE = 'atq_delivery_overview'
 
 
-def install(root, today, customer, manager, call, command, upload):
+def install(root, today, customer, project, manager, call, command, upload):
     recipe = json.loads((root / 'seed.json').read_text())
     presets = json.loads((root / 'view-presets.json').read_text())
     board = (root / 'quote-dashboard.json').read_text()
@@ -22,7 +22,7 @@ def install(root, today, customer, manager, call, command, upload):
         'org_dept_name': '交付演示部', 'org_dept_code': 'ATQDELIVERY',
         'org_dept_status': 'active', 'org_dept_order': 1,
     })
-    bindings = dict(customerPid=customer, memberPid=manager, organizationPid=dept['pid'])
+    bindings = dict(customerPid=customer, projectPid=project, memberPid=manager, organizationPid=dept['pid'])
     lines = {}
 
     def resolve(value):

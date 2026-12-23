@@ -133,7 +133,17 @@ assert str(published['code'])=='0',published
 # The general-purpose seed also supports populated environments; never edit their home.
 if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
  home=req('/api/dashboards/workbench',headers=h)['data']
- template=board_template['dashboard']
+ template=json.loads(json.dumps(board_template['dashboard']))
+ for widget in template['widgets']:
+  widget['y'] += 2
+ shortcuts = [
+  {'label': label, 'path': path, 'icon': icon} for label, path, icon in [
+   ('项目总览', '/p/tpm_project', '📁'), ('交付报价', '/p/atq_quote', '📋'),
+   ('事项与排期', '/p/atq_line', '📅'), ('里程碑', '/p/tpm_milestone', '🏁')]]
+ template['widgets'].insert(0, dict(id='delivery-actions', type='smart-shortcuts',
+  componentType='smart-shortcuts', props={}, x=0, y=0, w=12, h=2,
+  config=dict(title={'zh-CN':'客户交付', 'en-US':'Project delivery'},
+              dataSource={'type':'static'}, shortcuts=shortcuts)))
  applied=req('/api/dashboards/'+home['pid'],'PUT',{
   'widgets':template['widgets'],'layoutConfig':template['layoutConfig']},h)
  assert str(applied['code'])=='0',applied
@@ -156,9 +166,21 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
         return target or pid(result)
 
     atlas = quotation.install(
-        core/'plugins/component-atlas', as_of, customers['华辰制造'], participants[0]['userPid'], call,
+        core/'plugins/component-atlas', as_of, customers['华辰制造'], projects[0]['pid'], participants[0]['userPid'], call,
         execute,
         lambda path, mime: upload_file(path.name, path.read_bytes(), mime))
+    # Only the opt-in, fresh local demo owns these rule definitions.
+    decision_receipts = []
+    for definition in json.loads((resources/'examples/acceptance-decisions.json').read_text()):
+        code = definition['decisionCode']
+        call('/api/decision/definitions', definition)
+        draft = call('/api/decision/definitions/' + code + '/versions', definition)
+        version = '/api/decision/versions/' + draft['pid']
+        if not call(version + '/validate', {})['valid']:
+            raise ValueError('Invalid acceptance decision: ' + code)
+        call(version + '/publish', dict(impactAcknowledged=True, note='Initialize local delivery example'))
+        decision_receipts.append(dict(code=code, versionPid=draft['pid']))
+    (out/'delivery-decisions.json').write_text(json.dumps(decision_receipts, indent=2))
     (out/'quotation.json').write_text(json.dumps(atlas, ensure_ascii=False, indent=2))
     root, web = out, os.environ.get('FRONTEND_BASE_URL',base).rstrip('/')
     shutil.copyfile(resources/'scripts/acceptance-matrix.json', root/'acceptance-matrix.json')

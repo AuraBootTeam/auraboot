@@ -8,6 +8,7 @@
     "inputFields": [
       "atq_name",
       "atq_customer",
+      "atq_project",
       "atq_owner",
       "atq_date",
       "atq_due",
@@ -44,6 +45,7 @@
     "inputFields": [
       "atq_name",
       "atq_customer",
+      "atq_project",
       "atq_owner",
       "atq_date",
       "atq_due",

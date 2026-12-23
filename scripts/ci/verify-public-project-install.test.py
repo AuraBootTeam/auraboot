@@ -69,5 +69,21 @@ class ChromeRuntimeTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError): installer.measured_chrome_runtime(binary.with_name('missing'))
 
 
+class JourneyTests(unittest.TestCase):
+    def test_identity_and_attempts(self):
+        specs = [dict(title=t, file='delivery-smoke.spec.ts', ok=True, tests=[
+            dict(expectedStatus='passed', status='expected', results=[dict(status='passed', retry=0)])])
+                 for t in installer.JOURNEYS]
+        report = dict(stats=dict(expected=4, skipped=0, unexpected=0, flaky=0), suites=[dict(specs=specs)])
+        self.assertEqual(installer.browser_receipt(report)['passed'], 4)
+        for change in [lambda: specs[0]['tests'][0]['results'][0].update(retry=1),
+                       lambda: specs[0]['tests'][0]['results'][0].update(retry=0, status='skipped'),
+                       lambda: specs[0]['tests'][0]['results'][0].update(status='passed') or specs[0].update(title=specs[1]['title']),
+                       lambda: specs.pop()]:
+            change()
+            with self.assertRaises(RuntimeError):
+                installer.browser_receipt(report)
+
+
 if __name__ == '__main__':
     unittest.main()

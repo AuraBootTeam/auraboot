@@ -390,17 +390,25 @@ export const GanttView: React.FC<GanttViewProps> = ({
     [modelCode, progressField, onTaskProgressChange, fetchTasks],
   );
 
-  // Column width based on view mode
+  // Reserve the task list before fitting the visible calendar to its actual span.
+  const frame = useRef<HTMLDivElement>(null);
+  const [frameWidth, setFrameWidth] = useState(0);
+  useEffect(() => {
+    const element = frame.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => setFrameWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [tasks, loading]);
+
   const columnWidth = useMemo(() => {
-    switch (viewMode) {
-      case 'Month':
-        return 300;
-      case 'Week':
-        return 250;
-      default:
-        return 65;
-    }
-  }, [viewMode]);
+    if (viewMode !== 'Month' || !tasks.length || !frameWidth) return viewMode === 'Week' ? 250 : viewMode === 'Month' ? 300 : 65;
+    const month = (date: Date) => date.getFullYear() * 12 + date.getMonth();
+    const first = Math.min(...tasks.map(task => month(task.start)));
+    const last = Math.max(...tasks.map(task => month(task.end)));
+    const available = frameWidth - 3 * 155 - 20;
+    return Math.max(88, Math.min(300, Math.floor(available / (last - first + 1))));
+  }, [viewMode, tasks, frameWidth]);
 
   // No required fields configured
   if (!startDateField || !endDateField) {
@@ -492,7 +500,7 @@ export const GanttView: React.FC<GanttViewProps> = ({
       )}
 
       {/* Gantt Chart */}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" ref={frame}>
         {tasks.length > 0 ? (
           <Gantt
             tasks={tasks}
@@ -501,6 +509,7 @@ export const GanttView: React.FC<GanttViewProps> = ({
             onProgressChange={progressField ? handleProgressChange : undefined}
             onClick={handleTaskClick}
             onDoubleClick={handleTaskClick}
+            preStepsCount={viewMode === 'Month' ? 0 : 1}
             columnWidth={columnWidth}
             listCellWidth="155px"
             rowHeight={42}

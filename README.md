@@ -148,6 +148,8 @@ bash scripts/project-delivery-demo.sh
 
 Source Compose runs the Core kernel. Agent-required plugins use the separately verified full application assembly; they are not imported into this Core first-use route.
 
+On the fresh demo administrator’s home, open **客户交付** to explore eight projects. Follow the linked quotation to its six delivery items. Drag **需求与流程梳理** to **进行中** on the board, reload, then filter **报价驾驶舱** by **应用搭建** (two items, CNY 48,000, 24 person-days). The rule center includes the acceptance routing and deadline tables. Live workflow tasks and overdue reminders require the separate Aura BPM runtime. Evaluating a rule does not create an approval.
+
 The `full` profile starts PostgreSQL + the Spring Boot backend + the Node BFF/SSR frontend. Wait for the backend to be healthy before initialization. Download/build time depends on your machine and network; the 120s health-check start period is not an installation-time guarantee.
 
 **Initialize once.** The demo script invokes `scripts/quickstart.sh --project-delivery` for you. Compose alone creates no administrator or menus. Initialization preserves existing administrator passwords but uses `OVERWRITE` for configuration. Never use it to upgrade or repair an existing instance.

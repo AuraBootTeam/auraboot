@@ -123,8 +123,8 @@
               "reload": [],
               "feedback": {
                 "successMessage": {
-                  "zh-CN": "阶段已保存，请刷新核对自动跟进结果。",
-                  "en-US": "Stage saved. Refresh to review follow-up."
+                  "zh-CN": "方案已确认，已进入实施交付阶段。",
+                  "en-US": "Proposal confirmed. Delivery has started."
                 }
               }
             }
@@ -389,7 +389,7 @@
     "showInlineApprovalPanel": false,
     "headerTitleField": "atq_name",
     "headerSubtitleFields": [
-      "atq_customer"
+      "atq_project"
     ],
     "objectSummary": [
       {
@@ -426,8 +426,8 @@
       {
         "field": "atq_progress",
         "label": {
-          "zh-CN": "总体完成度",
-          "en": "Progress"
+          "zh-CN": "方案完成度",
+          "en": "Proposal progress"
         },
         "presentation": {
           "kind": "progress"

@@ -30,7 +30,7 @@
         "label": "报价合计"
       }
     ],
-    "draggable": false
+    "draggable": true
   },
   "calendar": {
     "calendarDateField": "atq_start",
