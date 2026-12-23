@@ -14524,3 +14524,127 @@ if (process.env.REPORT_C05 === '1' && process.env.REPORT_SNAPSHOT_TEST === '1') 
     }
   });
 }
+
+if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+  test('P1 C06 group membership follows the printed row even for identical totals', async ({
+    page,
+    request,
+  }, info) => {
+    const { code } = await sequenceFixture(request, 4);
+    const doc = reductionFixture(code);
+    doc.layout = {
+      kind: 'block',
+      blocks: [
+        {
+          kind: 'groupedTable',
+          id: 'grouped',
+          dataset: 'orders',
+          repeatHeader: true,
+          grandTotal: true,
+          groups: [{ field: 'seq', subtotal: true }],
+          measures: ['amount'],
+        },
+      ],
+    };
+    const { pid } = await save(request, id(), doc);
+    await page.goto('/report-designer/' + pid);
+    const run = await sealBlock(page);
+    const graph = await sealedLineage(request, run.runId);
+    const items = graph.instances!.instances!;
+    expect(items.map((e) => e.sourceRows)).toEqual([
+      [1],
+      [1],
+      [2],
+      [2],
+      [3],
+      [3],
+      [4],
+      [4],
+      [1, 2, 3, 4],
+    ]);
+    expect(items.map((e) => e.ranges?.[0])).toEqual([
+      ...Array(4).fill(['group/1', 'subtotal/1']).flat(),
+      'total/0',
+    ]);
+    const sealed = page.getByTestId('sealed-preview'),
+      trace = sealed.getByTestId('result-lineage');
+    await trace.locator('summary').first().click();
+    for (const i of [0, 2, 5, 8]) {
+      await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+      const cell = sealed.locator('[data-instance="' + items[i].positions!.at(-1) + '"]');
+      await expect(cell).toContainText(i === 8 ? '4' : '1');
+      await cell.click();
+      await expect(trace.getByTestId('instance-trail').locator('select')).toHaveValue(String(i));
+      await expect(trace.getByTestId('instance-ranges')).toContainText(
+        items[i].sourceRows!.join(', '),
+      );
+    }
+    await trace.getByTestId('instance-trail').screenshot({ path: info.outputPath('group.png') });
+  });
+
+  test('P1 C06 matrix hit is positional and unsupported independent review cannot apply', async ({
+    page,
+    request,
+  }, info) => {
+    const { code } = await sequenceFixture(request, 4);
+    const doc = reductionFixture(code);
+    const cell = doc.layout.cells[0];
+    cell.content.expr = {
+      kind: 'lookup',
+      op: 'index',
+      args: [cell.content.expr.over, { kind: 'number', value: '3' }],
+    };
+    const { pid } = await save(request, id(), doc);
+    await page.goto('/report-designer/' + pid);
+    const run = await sealBlock(page);
+    const graph = await sealedLineage(request, run.runId);
+    const entry = graph.instances!.instances!.find((v) => v.target === 'allRows')!;
+    expect(entry.ranges).toEqual(['matrix/B2:B2/4/1', 'hit/B2:B2/4/1/3/1/value']);
+    const sealed = page.getByTestId('sealed-preview'),
+      trace = sealed.getByTestId('result-lineage');
+    await trace.locator('summary').first().click();
+    await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+    await sealed.locator('[data-source="allRows"]').click();
+    await expect(trace.getByTestId('instance-ranges')).toContainText('B2:B2 [3, 1]');
+    await trace.getByTestId('instance-trail').screenshot({ path: info.outputPath('matrix.png') });
+    const q = page.getByTestId('report-quality');
+    await q.locator('summary').first().click();
+    await q.getByTestId('repair-field').selectOption('seq');
+    const response = page.waitForResponse((r) =>
+      r.url().endsWith('/api/report-definitions/quality/repair'),
+    );
+    await q.getByTestId('repair-review-results').click();
+    const result = await response;
+    expect(result.status()).toBe(422);
+    expect(await result.text()).toContain('NO_EVIDENCE');
+    await expect(q.getByTestId('repair-confirm')).toHaveCount(0);
+  });
+
+  test('P1 C06 window scopes distinguish calendar history and missing months', async ({
+    page,
+    request,
+  }, info) => {
+    const { doc } = await seed(request, request, true);
+    const { pid } = await save(request, id(), doc);
+    await page.goto('/report-designer/' + pid);
+    const run = await sealBlock(page);
+    const items = (await sealedLineage(request, run.runId)).instances!.instances!;
+    const months = items.filter((v) => v.target === 'mom');
+    expect(months.map((v) => v.ranges?.[0])).toEqual(
+      expect.arrayContaining(['window/growth/2026-11/2026-10/2026-11/null']),
+    );
+    expect(items.find((v) => v.target === 'running')?.ranges).toEqual([
+      'window/runningSum/2026-11/2026-09/2026-11/value',
+    ]);
+    expect(items.find((v) => v.target === 'yoy')?.ranges).toEqual([
+      'window/growth/2026-11/2025-11/2026-11/value',
+    ]);
+    const sealed = page.getByTestId('sealed-preview'),
+      trace = sealed.getByTestId('result-lineage');
+    await trace.locator('summary').first().click();
+    await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+    await sealed.locator('[data-source="mom"]').nth(1).click();
+    await expect(trace.getByTestId('instance-ranges')).toContainText(/空值|Null/);
+    await trace.getByTestId('instance-trail').screenshot({ path: info.outputPath('window.png') });
+  });
+}

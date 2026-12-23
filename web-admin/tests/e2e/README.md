@@ -668,3 +668,43 @@ directory with the JSON result. It contains synthetic data and should remain pri
 Functional references for [cross-axis page totals](https://help.fanruan.com/finereport/doc-view-4321.html)
 and [scheduling](https://help.fanruan.com/finereport/edition-view-30909-38.html).
 Capacity and retry limits belong to AuraBoot.
+
+### P1 C06 sealed result explanations and repair limits
+
+Use the authenticated report environment and a dedicated PostgreSQL fixture per edition.
+Run against OSS and Enterprise with the same code and separate credentials.
+
+```sh
+REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1 pnpm exec playwright test \
+  tests/e2e/designer/report-{dataset,grid}.spec.ts --workers=1 --project=chromium \
+  -g 'P1 C06 |P1 B02 |P1 B03 |PO02 inherited|A05 open CellGrid|R9 Block batches|R9 CellGrid verifies'
+```
+
+- In the sealed preview, pick a grouped table row. Four identical amounts
+  must resolve to distinct authorized dataset row numbers. Subtotals use
+  the matching group prefix. The grand total covers all four rows.
+  Ordinals are local to the authorized input of this run, including any
+  upstream aggregation. They cannot identify underlying SQL records.
+- Pick the INDEX result. The projected matrix has four candidates and the
+  selected coordinate is [3, 1]. Matrix coordinates are one-based within
+  the expanded reference. A selected null differs from a lookup fallback.
+- Pick the second seller's month-over-month result. A missing October
+  leaves November growth null. Windows show candidate time bounds, which
+  may include history and missing months. Ranking covers peers in the
+  indicated period. Neither source values nor raw grouping keys are added.
+- B02 checks 130 inputs with 128 retained edges. B03 checks independent
+  verification, confirmation, stale proofs, undo and the single zero
+  divisor. Matrix and window traces in either trial are outside the
+  independent verifier. Expect HTTP 422 and no confirmation action.
+  PO02 and A05 cover restricted readers and revocation.
+
+The existing lineage response adds optional `sourceRows` and `ranges` on
+InstanceRead. Range tags are group/subtotal/total with depth, matrix/miss
+with template and shape, hit with additional row, column and null status,
+or window with operation, anchor, first and last candidate months and null
+status. A dash marks an out-of-bounds frame. The trace budget applies to
+these entries too. Truncation never changes calculation results.
+
+Reference workflows include FineReport
+[hierarchical coordinates](https://help.fanruan.com/finereport/edition-view-23785-14.html)
+and [template inspection](https://help.fanruan.com/finereport/doc-view-4258.html).

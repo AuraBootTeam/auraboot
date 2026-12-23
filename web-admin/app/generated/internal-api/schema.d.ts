@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 38213ba2080057bc776c63d2d4950407c73613964bb2a8cb73b4bf699a2e2aee
+ * Contract SHA-256: 6ae86bbfbaafc0b60557e5ca59f5c2b146572f84eefc8e227d131d8cb7ff1706
  */
 export interface paths {
     "/api/activities": {
@@ -36758,9 +36758,11 @@ export interface components {
             parents?: number[];
             positions?: string[];
             possibleCells?: string[];
+            ranges?: string[];
             reads?: number[];
             /** Format: int32 */
             row?: number;
+            sourceRows?: number[];
             target?: string;
             truncated?: boolean;
         };

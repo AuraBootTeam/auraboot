@@ -148,6 +148,32 @@ public final class ReportCalendar {
         return month.minusMonths(Math.floorMod(month.getMonthValue() - start, 12));
     }
 
+    // A candidate interval, not a claim that every month held a value.
+    static String scope(JsonNode op, List<String> visible, int i, boolean missing) {
+        var month = YearMonth.parse(visible.get(i));
+        var first = YearMonth.parse(visible.getFirst());
+        var end = month;
+        String name = op.path("op").asText();
+        switch (name) {
+            case "movingAverage", "yearToDate" -> first = frameStart(month, op);
+            case "growth" -> first = month.minusMonths(op.path("months").asInt());
+            case "rank" -> first = month;
+            case "nth" -> {
+                first = first.plusMonths(op.path("index").asInt() - 1L);
+                end = first.isAfter(month) ? null : first;
+            }
+            case "lag" -> {
+                int offset = op.path("offset").asInt();
+                end = i < offset ? null : month.minusMonths(offset);
+                if (!op.path("skipNulls").asBoolean() && end != null) first = end;
+            }
+            case "runningSum" -> { }
+            default -> throw new IllegalArgumentException("WINDOW_OP");
+        }
+        return "window/" + name + "/" + month + "/" + (end == null ? "-/-" : first + "/" + end)
+                + "/" + (missing ? "null" : "value");
+    }
+
     private BigDecimal frameValue(Map<YearMonth, BigDecimal> series, YearMonth month, JsonNode op) {
         var total = BigDecimal.ZERO;
         int count = 0;

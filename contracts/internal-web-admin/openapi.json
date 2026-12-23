@@ -34735,6 +34735,12 @@
             },
             "type": "array"
           },
+          "ranges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "reads": {
             "items": {
               "format": "int32",
@@ -34745,6 +34751,13 @@
           "row": {
             "format": "int32",
             "type": "integer"
+          },
+          "sourceRows": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
           },
           "target": {
             "type": "string"

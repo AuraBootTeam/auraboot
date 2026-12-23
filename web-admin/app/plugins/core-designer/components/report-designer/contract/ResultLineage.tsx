@@ -344,7 +344,8 @@ function Inspector({
         {graph.detailed &&
           graph.instances &&
           active.target &&
-          ['CELL', 'CHILD', 'WINDOW'].includes(active.kind ?? '') && (
+          (['CELL', 'CHILD', 'WINDOW'].includes(active.kind ?? '') ||
+            (active.kind === 'BLOCK' && (graph.instances.truncated || graph.instances.instances?.some(v => v.target === active.target)))) && (
             <InstanceTrail
               key={JSON.stringify([current, instance?.position, page?.number])}
               graph={graph}
