@@ -522,35 +522,57 @@ run_import_history_query() {
 }
 
 verify_latest_import_statuses() {
-    local plugin_id values_sql failed_rows query
+    local plugin_id plugin_pid index values_sql failed_rows query
 
     if [ "${#successful_plugin_ids[@]}" -eq 0 ]; then
         echo "ERROR: no successful plugin IDs were captured for latest-status verification" >&2
         return 1
     fi
 
+    if [ "${#successful_plugin_pids[@]}" -ne "${#successful_plugin_ids[@]}" ]; then
+        echo "ERROR: incomplete import receipts for latest-status verification" >&2
+        return 1
+    fi
+
     values_sql=""
-    for plugin_id in "${successful_plugin_ids[@]}"; do
+    for index in "${!successful_plugin_ids[@]}"; do
+        plugin_id="${successful_plugin_ids[$index]}"
+        plugin_pid="${successful_plugin_pids[$index]}"
+        if [[ ! "$plugin_pid" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "ERROR: unsafe pluginPid returned by import API" >&2
+            return 1
+        fi
         if [[ ! "$plugin_id" =~ ^[A-Za-z0-9._-]+$ ]]; then
             echo "ERROR: unsafe pluginId returned by import API: $plugin_id" >&2
             return 1
         fi
-        values_sql="${values_sql}('$plugin_id'),"
+        values_sql="${values_sql}('$plugin_id','$plugin_pid'),"
     done
     values_sql="${values_sql%,}"
 
     query="
-with expected(plugin_id) as (values $values_sql),
+with expected(plugin_id, plugin_pid) as (values $values_sql),
+batch_owner as (
+  select min(p.tenant_id) as tenant_id
+  from expected e
+  join ab_plugin p on p.pid = e.plugin_pid and p.plugin_id = e.plugin_id
+  having count(p.tenant_id) = (select count(*) from expected)
+     and count(distinct p.tenant_id) = 1
+),
 latest as (
-  select distinct on (plugin_id) plugin_id, status
+  -- A failed import may have no plugin PID. Filter by tenant before ranking.
+  select distinct on (plugin_id) plugin_id, plugin_pid, status
   from ab_plugin_import_history
-  where plugin_id in (select plugin_id from expected)
+  where tenant_id = (select tenant_id from batch_owner)
+    and plugin_id in (select plugin_id from expected)
   order by plugin_id, id desc
 )
-select e.plugin_id || '|' || coalesce(l.status, 'missing')
+select e.plugin_id || '|' || case
+  when l.status = 'success' and l.plugin_pid is distinct from e.plugin_pid then 'receipt mismatch'
+  else coalesce(l.status, 'missing') end
 from expected e
 left join latest l using (plugin_id)
-where coalesce(l.status, 'missing') != 'success'
+where coalesce(l.status, 'missing') != 'success' or l.plugin_pid is distinct from e.plugin_pid
 "
     local error_file
     error_file="$(mktemp -t aura-import-history.XXXXXX)"

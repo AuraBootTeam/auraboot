@@ -170,8 +170,7 @@ public class SchemaManagementServiceImpl implements SchemaManagementService {
                         executedDDL.add(indexDDL);
                         log.debug("Created index: {}", logSafe(indexDDL));
                     } catch (Exception e) {
-                        // §P1 per-index tolerance: a single bad index DDL must not abort
-                        // the whole table-create flow; the table itself is already created.
+                        if (indexDDL.startsWith("CREATE UNIQUE INDEX")) throw e;
                         log.warn("Failed to create index: {}, error: {}", logSafe(indexDDL), logSafe(e.getMessage()), e);
                     }
                 }
@@ -328,11 +327,7 @@ public class SchemaManagementServiceImpl implements SchemaManagementService {
             columnDef.append(" NOT NULL");
         }
 
-        // 唯一约束
-        if (field.isUnique() && !field.isPrimaryKey()) {
-            columnDef.append(" UNIQUE");
-        }
-        
+        // Business keys are unique per tenant via MultiTenantIndexManager.
         // 默认值
         if (field.getDefaultValue() != null) {
             columnDef.append(" DEFAULT ")
@@ -563,7 +558,14 @@ public class SchemaManagementServiceImpl implements SchemaManagementService {
             String ddl = "ALTER TABLE " + tableName + " ADD COLUMN IF NOT EXISTS " + columnDef;
             
             // 6. 执行DDL
+            List<String> executed = new ArrayList<>();
             dynamicDataMapper.alterTable(ddl);
+            executed.add(ddl);
+            if (field.isUnique() && !field.isPrimaryKey()) {
+                String index = MultiTenantIndexManager.tenantUniqueIndex(tableName, columnName);
+                dynamicDataMapper.alterTable(index);
+                executed.add(index);
+            }
             
             log.info("Successfully added field {} to model {}, table: {}", logSafe(fieldCode), logSafe(modelCode), logSafe(tableName));
             
@@ -572,7 +574,7 @@ public class SchemaManagementServiceImpl implements SchemaManagementService {
                     .operationType(SchemaOperationResult.SchemaOperationType.ADD_FIELD)
                     .modelCode(modelCode)
                     .tableName(tableName)
-                    .executedDDL(List.of(ddl))
+                    .executedDDL(executed)
                     .affectedFields(List.of(fieldCode))
                     .message("Field added successfully")
                     .operationTime(DateUtil.getCurrentLocalDateTimeUtc())
@@ -1169,19 +1171,15 @@ public class SchemaManagementServiceImpl implements SchemaManagementService {
         String tableName = model.getTableName();
         SqlSafetyUtils.validateIdentifier(tableName, "table name");
 
+        // Unique indexes enforce business constraints even when optional indexes are disabled.
+        List<String> allIndexDDLs = generateIndexDDLs(model).stream()
+                .filter(sql -> Boolean.TRUE.equals(options.getCreateIndexes()) || sql.startsWith("CREATE UNIQUE INDEX"))
+                .toList();
         if (!tableMetadataService.tableExists(tableName)) {
             ddlStatements.add(generateCreateTableDDL(model));
-            if (Boolean.TRUE.equals(options.getCreateIndexes())) {
-                ddlStatements.addAll(generateIndexDDLs(model));
-            }
+            ddlStatements.addAll(allIndexDDLs);
             return ddlStatements;
         }
-
-        // Pre-compute all index DDLs once — used to find per-column indexes for newly added columns.
-        // This avoids CREATE INDEX executing *after* its column exists in DB but without the ADD COLUMN
-        // having been committed yet (new-connection columnExists checks see pre-commit state).
-        List<String> allIndexDDLs = Boolean.TRUE.equals(options.getCreateIndexes())
-                ? generateIndexDDLs(model) : List.of();
 
         // Tracks columns added in this sync so their indexes are not duplicated at the end
         Set<String> newlyAddedColumns = new HashSet<>();

@@ -107,10 +107,25 @@ public class CommandExecutionTransaction {
                 : BusinessResourceAuthorization.ReadIsolation.REPEATABLE_READ;
     }
 
+    private static final class HandlerRollback extends CannotSerializeTransactionException {
+        HandlerRollback(Throwable cause) {
+            super("Transactional handler serialization failure", cause);
+        }
+    }
+
     public <T> T execute(String commandCode, boolean dryRun, Supplier<T> operation) {
+        return execute(commandCode, dryRun, false, operation);
+    }
+
+    <T> T execute(String commandCode, boolean dryRun, boolean identifiedUpdate, Supplier<T> operation) {
         boolean ownsTransaction = !TransactionSynchronizationManager.isActualTransactionActive();
         try {
-            return invoke(commandCode, dryRun, operation);
+            return invoke(commandCode, dryRun, identifiedUpdate && ownsTransaction && !dryRun, operation);
+        } catch (HandlerRollback conflict) {
+            // The transaction has rolled back. Re-enter the entire pipeline once,
+            // keeping the original expected version, authorization and request identity.
+            log.info("Retrying {} after handler serialization rollback", commandCode);
+            return invoke(commandCode, false, false, operation);
         } catch (com.auraboot.framework.meta.exception.CurrentStateTargetLockConflictException conflict) {
             // CATCH: only the pre-handler current-state row lock emits this signal. The owned
             // physical transaction has rolled back, including its idempotency claim. Re-enter
@@ -124,16 +139,16 @@ public class CommandExecutionTransaction {
             }
             if (dryRun) throw conflict;
             log.info("Re-executing current-state command {} after target-lock serialization rollback", commandCode);
-            return invoke(commandCode, false, operation);
+            return invoke(commandCode, false, false, operation);
         }
     }
 
-    private <T> T invoke(String commandCode, boolean dryRun, Supplier<T> operation) {
-        return domains == null ? executeTransaction(commandCode, dryRun, operation)
-                : domains.withinInvocation(() -> executeTransaction(commandCode, dryRun, operation));
+    private <T> T invoke(String commandCode, boolean dryRun, boolean retry, Supplier<T> operation) {
+        return domains == null ? executeTransaction(commandCode, dryRun, retry, operation)
+                : domains.withinInvocation(() -> executeTransaction(commandCode, dryRun, retry, operation));
     }
 
-    private <T> T executeTransaction(String commandCode, boolean dryRun, Supplier<T> operation) {
+    private <T> T executeTransaction(String commandCode, boolean dryRun, boolean retry, Supplier<T> operation) {
         var command = currentCommand(commandCode);
         var config = configuration(command);
         Object configured = config.get("concurrencyKey");
@@ -148,7 +163,7 @@ public class CommandExecutionTransaction {
             return concurrency.executeWithLock(key, timeout, () -> {
                 var previous = HELD_CONCURRENCY.get();
                 HELD_CONCURRENCY.set(new HeldConcurrency(commandCode, key));
-                try { return executeTransaction(commandCode, dryRun, operation); }
+                try { return executeTransaction(commandCode, dryRun, retry, operation); }
                 finally { if (previous == null) HELD_CONCURRENCY.remove(); else HELD_CONCURRENCY.set(previous); }
             });
         }
@@ -173,7 +188,10 @@ public class CommandExecutionTransaction {
         // reads outside the permit scope can neither declare (the guard rejects a transaction
         // it did not shape) nor stay silent (the coherent-read gate rejects a non-snapshot
         // transaction). Checked after the domain default so a secondary cannot relax it.
-        for (var secondary : extensions.getSecondaryCommandHandlers(handlerCode)) {
+        var secondaries = extensions.getSecondaryCommandHandlers(handlerCode);
+        boolean canRetry = retry && handler != null && commandCode.equals(handlerCode) && secondaries.isEmpty()
+                && handler.supportsSerializationRetry(commandCode);
+        for (var secondary : secondaries) {
             var required = secondary.commandReadIsolation();
             if (required == null) continue;
             if (isolation != null && isolation != required)
@@ -231,9 +249,14 @@ public class CommandExecutionTransaction {
                 // Handler-local projection caches must start after those boundaries, not around them.
                 return operation.get();
             });
-        } catch (CannotAcquireLockException failure) {
+        } catch (CannotAcquireLockException | CannotSerializeTransactionException failure) {
             // Spring JDBC can classify SQLSTATE 40001 from Connection.commit as lock acquisition.
             if (failure.getRootCause() instanceof SQLException sql && "40001".equals(sql.getSQLState())) {
+                if (failure instanceof com.auraboot.framework.meta.exception.CurrentStateTargetLockConflictException lock) {
+                    throw lock;
+                }
+                if (canRetry) throw new HandlerRollback(failure);
+                if (failure instanceof CannotSerializeTransactionException conflict) throw conflict;
                 throw new CannotSerializeTransactionException("Command transaction conflicted", failure);
             }
             throw failure;

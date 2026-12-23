@@ -42,14 +42,9 @@ public class MultiTenantIndexManager {
         // 1. 为唯一字段创建多租户唯一索引
         for (FieldDefinition field : model.getFields()) {
             if (field.isUnique() && !field.isPrimaryKey()) {
-                String indexName = "idx_" + tableName + "_" + field.getColumnName() + "_tenant_unique";
-                // 关键：唯一索引必须包含tenant_id
-                String indexDDL = String.format(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s (tenant_id, %s)",
-                    indexName, tableName, field.getColumnName()
-                );
+                String indexDDL = tenantUniqueIndex(tableName, field.getColumnName());
                 indexDDLs.add(indexDDL);
-                log.debug("Generated multi-tenant unique index: {}", indexName);
+                log.debug("Generated multi-tenant unique index: {}", indexDDL);
             }
         }
         
@@ -309,5 +304,10 @@ public class MultiTenantIndexManager {
         public void setViolationCount(int violationCount) {
             this.violationCount = violationCount;
         }
+    }
+
+    public static String tenantUniqueIndex(String tableName, String columnName) {
+        String index = "idx_" + tableName + "_" + columnName + "_tenant_unique";
+        return "CREATE UNIQUE INDEX IF NOT EXISTS " + index + " ON " + tableName + " (tenant_id, " + columnName + ")";
     }
 }
