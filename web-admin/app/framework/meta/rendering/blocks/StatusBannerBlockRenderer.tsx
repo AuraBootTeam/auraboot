@@ -187,6 +187,15 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.map((item) => String(item)) : [];
 }
 
+const networkRetryDelays = [1000, 2000, 4000];
+
+function isTransportFailure(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /^(?:network error(?:$|:)|failed to fetch$|networkerror when attempting to fetch resource|load failed$)/i.test(
+    message,
+  );
+}
+
 export const StatusBannerBlockRenderer: React.FC<StatusBannerBlockRendererProps> = ({
   block,
   runtime,
@@ -231,7 +240,42 @@ export const StatusBannerBlockRenderer: React.FC<StatusBannerBlockRendererProps>
   const reloadOnStatusChange = asStringArray(polling.reloadOnStatusChange);
   const pollIntervalMs = Number(polling.intervalMs || 3000);
   const manager = runtime.getDataSourceManager?.();
-  const shouldPoll = Boolean(status && pollStatuses.has(status) && reloadDataSources.length > 0);
+  const failure = dataSourceState?.error;
+  const disconnected = isTransportFailure(failure);
+  const shouldPoll = Boolean(
+    !failure && status && pollStatuses.has(status) && reloadDataSources.length > 0,
+  );
+  // Only replay an existing status poll, never an initial search or a write action.
+  const ownPoll =
+    dataSourceId && reloadDataSources.length === 1 && reloadDataSources[0] === dataSourceId;
+  const queryKey = React.useCallback(
+    () =>
+      JSON.stringify([
+        dataSourceId,
+        resolveRuntimeValue(runtime, dataSourceId && manager?.getConfig?.(dataSourceId)?.params),
+      ]),
+    [dataSourceId, runtime, manager],
+  );
+  const scope = ownPoll ? queryKey() : undefined;
+  const lastPoll = useRef<string | undefined>(undefined);
+  const retries = useRef(0);
+  const recovering = disconnected && scope !== undefined && scope === lastPoll.current;
+  const retryDelay = recovering ? networkRetryDelays[retries.current] : undefined;
+
+  useEffect(() => {
+    if (!disconnected || scope !== lastPoll.current) retries.current = 0;
+    if (!shouldPoll && !recovering) lastPoll.current = undefined;
+  }, [disconnected, scope, shouldPoll, recovering]);
+
+  useEffect(() => {
+    if (!manager || !dataSourceId || retryDelay === undefined || dataSourceState?.loading) return;
+    const timer = window.setTimeout(() => {
+      if (scope !== queryKey() || manager.getState(dataSourceId)?.error !== failure) return;
+      retries.current += 1;
+      void manager.reload([dataSourceId]);
+    }, retryDelay);
+    return () => window.clearTimeout(timer);
+  }, [manager, queryKey, dataSourceId, scope, failure, retryDelay, dataSourceState?.loading]);
   // The summary may finish before its first response while the detail parent
   // still contains the earlier phase. Retain that phase until a summary arrives.
   const parentStatus = String(readPath(context.record ?? context.form, statusField) || '').trim();
@@ -251,6 +295,8 @@ export const StatusBannerBlockRenderer: React.FC<StatusBannerBlockRendererProps>
 
     const runPoll = async () => {
       if (cancelled) return;
+      if (scope !== undefined && scope !== queryKey()) return;
+      lastPoll.current = scope;
       try {
         await manager.reload(reloadDataSources);
       } finally {
@@ -265,7 +311,7 @@ export const StatusBannerBlockRenderer: React.FC<StatusBannerBlockRendererProps>
         window.clearTimeout(timeoutId);
       }
     };
-  }, [manager, pollIntervalMs, reloadDataSources.join('|'), shouldPoll]);
+  }, [manager, pollIntervalMs, reloadDataSources.join('|'), shouldPoll, scope, queryKey]);
 
   useEffect(() => {
     const previousRevision = previousRevisionRef.current;
@@ -332,7 +378,21 @@ export const StatusBannerBlockRenderer: React.FC<StatusBannerBlockRendererProps>
         data-testid={`status-banner-${block.id || 'block'}-error`}
         className="rounded-card border-status-red bg-status-red-bg text-status-red border p-3 text-sm"
       >
-        {message}
+        {disconnected
+          ? getLocalizedText(
+              retryDelay !== undefined || (recovering && dataSourceState.loading)
+                ? {
+                    'zh-CN': '网络连接中断，正在自动重试。',
+                    en: 'Connection lost. Retrying automatically.',
+                  }
+                : {
+                    'zh-CN': '网络连接中断，请在网络恢复后重新查询。',
+                    en: 'Connection lost. Try again when online.',
+                  },
+              locale,
+              t,
+            )
+          : message}
       </div>
     );
   }
