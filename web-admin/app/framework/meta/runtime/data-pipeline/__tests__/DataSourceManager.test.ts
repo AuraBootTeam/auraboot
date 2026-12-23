@@ -1670,3 +1670,83 @@ describe('opt-in read projections', () => {
     expect(mockedFetchResult).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('coalesced parameter-driven named queries', () => {
+  function queue() {
+    mockedFetchResult.mockReset();
+    const manager = new DataSourceManager(createExpressionContext({ state: { warehouse: 'A' } }));
+    manager.register('queue', {
+      type: 'namedQuery',
+      queryCode: 'exceptions',
+      format: 'records',
+      adaptor: 'table',
+      coalesceStateReads: true,
+      autoFetch: false,
+      params: { warehouse: '${state.warehouse}', due: '${state.due}' },
+      dependOn: ['state.warehouse', 'state.due'],
+    });
+    return manager;
+  }
+
+  it('shares synchronous state writes and context refresh, but refreshes on explicit reload', async () => {
+    const manager = queue();
+    mockedFetchResult.mockResolvedValue({ code: '0', data: { records: [{ pid: 'B' }] } } as any);
+    manager.updateContext(createExpressionContext({ state: { warehouse: 'B' } }));
+    const first = manager.notifyStateChanged('warehouse');
+    manager.updateContext(createExpressionContext({ state: { warehouse: 'B', due: 'today' } }));
+    await Promise.all([first, manager.notifyStateChanged('due')]);
+    await manager.fetch('queue', undefined, { contextRefresh: true });
+    expect(mockedFetchResult).toHaveBeenCalledTimes(1);
+    expect(mockedFetchResult.mock.calls[0][1]?.params).toMatchObject({
+      warehouse: 'B',
+      due: 'today',
+    });
+    await manager.reload('queue');
+    expect(mockedFetchResult).toHaveBeenCalledTimes(2);
+    manager.clear();
+  });
+
+  it('never keeps another warehouse on a business-envelope rate limit or forced retry', async () => {
+    const manager = queue();
+    mockedFetchResult
+      .mockResolvedValueOnce({ code: '0', data: { records: [{ pid: 'A' }] } } as any)
+      .mockResolvedValueOnce({
+        code: '40000',
+        message: 'Business error',
+        context: 'Rate limit exceeded for query: exceptions',
+      } as any);
+    await manager.fetch('queue');
+    expect(manager.getData('queue').records).toEqual([{ pid: 'A' }]);
+    manager.updateContext(createExpressionContext({ state: { warehouse: 'B' } }));
+    await manager.notifyStateChanged('warehouse');
+    await manager.reload('queue');
+    expect(manager.getData('queue')).toBeNull();
+    expect(manager.getState('queue')?.error).toMatchObject({ status: 429 });
+    expect(mockedFetchResult).toHaveBeenCalledTimes(2);
+    manager.clear();
+  });
+
+  it('does not resurrect a pending first visit when returning to a warehouse', async () => {
+    const manager = queue();
+    let finish!: (value: any) => void;
+    const rows = (pid: string) => ({ code: '0', data: { records: [{ pid }] } }) as any;
+    mockedFetchResult
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(rows('B'))
+      .mockResolvedValueOnce(rows('new A'));
+    const first = manager.fetch('queue');
+    for (const warehouse of ['B', 'A']) {
+      manager.updateContext(createExpressionContext({ state: { warehouse } }));
+      await manager.notifyStateChanged('warehouse');
+    }
+    finish(rows('stale A'));
+    await first;
+    expect(manager.getData('queue').records).toEqual([{ pid: 'new A' }]);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(3);
+    manager.clear();
+  });
+});

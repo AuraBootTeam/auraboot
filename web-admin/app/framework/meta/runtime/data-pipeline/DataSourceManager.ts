@@ -678,7 +678,16 @@ export class DataSourceManager {
 
     const apiRequest =
       config.type === 'api' ? this.buildApiRequest(config, extraParams) : undefined;
-    const fetchKey = this.buildFetchKey(id, config, extraParams, apiRequest);
+    const scopedQuery = config.type === 'namedQuery' && config.coalesceStateReads === true;
+    const key = this.buildFetchKey(id, config, extraParams, apiRequest);
+    const fetchKey = scopedQuery ? key + '::' + this.getContext().locale : key;
+    if (scopedQuery && this.projectionKeys.get(id) !== fetchKey) {
+      // A previous filter must not supply rows during a new read, failure or backoff.
+      this.fetchVersions.set(id, (this.fetchVersions.get(id) ?? 0) + 1);
+      this.projectionKeys.delete(id);
+      this.inFlightFetches.delete(fetchKey);
+      if (this.getData(id) != null) this.setData(id, null);
+    }
     // Never display or reuse a previous parent's rows while reading a new command target.
     if (apiRequest) {
       const parent = this.buildApiReadScope(config, apiRequest);
@@ -697,13 +706,19 @@ export class DataSourceManager {
       this.apiReadScopes.set(id, parent);
     }
     const projection =
-      config.shareReadBatch === true &&
-      config.method === 'post' &&
-      config.adaptor === 'commandArray' &&
-      apiRequest?.params.operationType === 'EXECUTE';
+      scopedQuery ||
+      (config.shareReadBatch === true &&
+        config.method === 'post' &&
+        config.adaptor === 'commandArray' &&
+        apiRequest?.params.operationType === 'EXECUTE');
     // Hydration can change the record without changing the evaluated command.
     // Only a context-driven refresh may reuse this projection. Explicit reloads stay fresh.
-    if (projection && options?.contextRefresh && this.projectionKeys.get(id) === fetchKey) {
+    if (
+      projection &&
+      options?.contextRefresh &&
+      !options.force &&
+      this.projectionKeys.get(id) === fetchKey
+    ) {
       const previous = this.dataSourceStates.get(id);
       if (previous && !previous.error && previous.data != null) return previous.data;
     }
@@ -777,6 +792,14 @@ export class DataSourceManager {
 
         if (this.isRateLimitError(error)) {
           this.applyRateLimitBackoff(id, config);
+          if (scopedQuery) {
+            this.setData(id, null);
+            const message = this.getContext().locale?.startsWith('zh')
+              ? '查询过于频繁，请稍等一分钟后重试。'
+              : 'Too many requests. Wait one minute and retry.';
+            this.setError(id, Object.assign(new Error(message), { status: 429 }));
+            return null;
+          }
           const cachedData = this.dataSourceStates.get(id)?.data;
           if (cachedData !== undefined && cachedData !== null) {
             return this.keepExistingData(id);
@@ -923,6 +946,12 @@ export class DataSourceManager {
     });
 
     if (!ResultHelper.isSuccess(result)) {
+      if (
+        config.coalesceStateReads &&
+        (Number(result.code) === 429 || this.isRateLimitError(result.context))
+      ) {
+        throw new Error('Too many requests');
+      }
       throw new Error(result.desc || result.message || 'NamedQuery data source request failed');
     }
 
@@ -1091,9 +1120,20 @@ export class DataSourceManager {
       }
     });
 
-    if (ids.length > 0) {
-      await this.reload(ids);
+    await Promise.all(ids.map((id) => this.refreshStateRead(id, true)));
+  }
+
+  private async refreshStateRead(id: string, force = false): Promise<void> {
+    const config = this.dataSources.get(id);
+    if (config?.type === 'namedQuery' && config.coalesceStateReads) {
+      // A single filter action writes several state fields and notifies multiple observers.
+      await Promise.resolve();
+      if (this.dataSources.get(id) === config) {
+        await this.fetch(id, undefined, { contextRefresh: true });
+      }
+      return;
     }
+    await this.fetch(id, undefined, { force });
   }
 
   private async notifyDataSourceChanged(key: string): Promise<void> {
@@ -1187,7 +1227,7 @@ export class DataSourceManager {
       const currentDeps = dependencies.map((dep) => this.evaluateDependency(dep));
 
       if (lastDeps !== null && !areArraysEqual(currentDeps, lastDeps)) {
-        this.fetch(id);
+        void this.refreshStateRead(id);
       }
 
       lastDeps = currentDeps;
@@ -1340,7 +1380,7 @@ export class DataSourceManager {
     const unsubscribe = store.subscribe(
       selector,
       () => {
-        this.fetch(id);
+        void this.refreshStateRead(id);
       },
       {
         equalityFn: areArraysEqual,
