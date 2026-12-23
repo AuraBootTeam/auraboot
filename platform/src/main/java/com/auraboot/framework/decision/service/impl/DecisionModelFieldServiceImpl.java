@@ -34,6 +34,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.Map;
 import java.util.Set;
 
@@ -93,13 +94,17 @@ public class DecisionModelFieldServiceImpl implements DecisionModelFieldService 
 
     @Override
     public DecisionFactCatalogDTO getAuditCatalog(String modelCode, Set<String> names,
-            java.util.function.Predicate<DecisionFactDTO> matches) {
+            Predicate<DecisionFactDTO> matches) {
         long tenant = requireTenant();
-        return revision.readCatalog(() -> buildCatalog(tenant, modelCode, names, matches));
+        List<Model> candidates = names.isEmpty() || names.size() > 512
+                ? metaModelMapper.findCurrentByTenant()
+                : metaModelMapper.findAuditCandidates(tenant, modelCode, names);
+        if (candidates.isEmpty()) return buildCatalog(candidates, modelCode, matches);
+        return revision.readCatalog(() -> buildCatalog(candidates, modelCode, matches));
     }
 
-    private DecisionFactCatalogDTO buildCatalog(long tenant, String modelCode, Set<String> names,
-            java.util.function.Predicate<DecisionFactDTO> matches) {
+    private DecisionFactCatalogDTO buildCatalog(List<Model> candidates, String modelCode,
+            Predicate<DecisionFactDTO> matches) {
         DecisionFactCatalogDTO catalog = new DecisionFactCatalogDTO();
         List<DecisionFactEntityDTO> entities = new ArrayList<>();
         // Per-invocation memo for dict option loads: many fields share a dictCode and
@@ -107,9 +112,6 @@ public class DecisionModelFieldServiceImpl implements DecisionModelFieldService 
         // nothing leaks across evaluations.
         Map<String, List<DecisionFactOptionDTO>> dictMemo = new HashMap<>();
 
-        List<Model> candidates = names.isEmpty() || names.size() > 512
-                ? metaModelMapper.findCurrentByTenant()
-                : metaModelMapper.findAuditCandidates(tenant, modelCode, names);
         for (Model model : candidates) {
             if (model == null || !"published".equalsIgnoreCase(String.valueOf(model.getStatus()))) {
                 continue;
@@ -173,7 +175,7 @@ public class DecisionModelFieldServiceImpl implements DecisionModelFieldService 
     }
 
     private DecisionFactEntityDTO buildModelEntity(Model model,
-            Map<String, List<DecisionFactOptionDTO>> dictMemo, java.util.function.Predicate<DecisionFactDTO> matches) {
+            Map<String, List<DecisionFactOptionDTO>> dictMemo, Predicate<DecisionFactDTO> matches) {
         DecisionFactEntityDTO entity = new DecisionFactEntityDTO();
         entity.setScope("record");
         entity.setEntityCode(model.getCode());
