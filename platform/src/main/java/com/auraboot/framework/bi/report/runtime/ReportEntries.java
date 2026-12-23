@@ -5,8 +5,10 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 import static com.auraboot.framework.permission.constants.MetaPermission.*;
 
 import com.auraboot.framework.meta.service.*;
+import com.auraboot.framework.meta.service.impl.DynamicDataQueryScope;
 import com.auraboot.framework.meta.service.impl.FieldWriteAuthorizationSupport;
 import com.auraboot.framework.permission.engine.PermissionEvaluator;
+import com.auraboot.framework.permission.service.BusinessCommandRecordAuthorization;
 import com.auraboot.framework.permission.service.FieldPermissionService;
 import com.auraboot.framework.permission.service.UserPermissionService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -25,6 +27,7 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class ReportEntries {
+    private final BusinessCommandRecordAuthorization authorization;
     private final JdbcTemplate db;
     private final RunSecurity security;
     private final EntryWorkflow workflow;
@@ -169,7 +172,21 @@ public class ReportEntries {
         return new Problem(422, path);
     }
 
-    private Map<String, Target> apply(
+    Map<String, Target> apply(
+            Form form,
+            Map<String, String> names,
+            Map<String, List<Row>> rows,
+            Map<String, Target> old) {
+        // One repeatable-read document, one actor and connection. Share only guard
+        // configuration. The data service still evaluates every record and invalidates
+        // data-derived filters after mutations. Authorization edits are blocked in scope.
+        try (var ignored = DynamicDataQueryScope.open()) {
+            return authorization.withReadProjectionSnapshot(
+                    () -> writeRows(form, names, rows, old));
+        }
+    }
+
+    private Map<String, Target> writeRows(
             Form form,
             Map<String, String> names,
             Map<String, List<Row>> rows,
