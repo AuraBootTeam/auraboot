@@ -1,5 +1,6 @@
 package com.auraboot.framework.meta.service.impl;
 
+import com.auraboot.framework.meta.service.impl.pipeline.PreActionConstants;
 import com.auraboot.framework.plugin.extension.BusinessResourceAuthorization;
 import com.auraboot.framework.plugin.pf4j.ExtensionRegistry;
 import lombok.RequiredArgsConstructor;
@@ -65,6 +66,18 @@ public class CommandExecutionTransaction {
         if (snapshots == null || !(config.get("permissions") instanceof java.util.List<?> codes)) return false;
         return codes.stream().anyMatch(code -> code instanceof String value && !com.auraboot.framework.permission.service.DomainPermissionPolicy.models(
                 snapshots.resolvePermissionDefinition(com.auraboot.framework.application.tenant.MetaContext.getCurrentTenantId(), value)).isEmpty());
+    }
+
+    // The rule phase performs an ordinary projected list read inside the owning transaction.
+    private static boolean readsRuleContext(java.util.Map<String, Object> config) {
+        if (!(config.get("preActions") instanceof java.util.List<?> actions)) return false;
+        for (Object entry : actions) {
+            if (entry instanceof java.util.Map<?, ?> action
+                    && PreActionConstants.TYPE_RUN_RULE.equals(action.get("type"))
+                    && action.get("contextLookup") instanceof java.util.List<?> lookups
+                    && !lookups.isEmpty()) return true;
+        }
+        return false;
     }
 
     private static final java.util.Set<String> CREATING_SIDE_EFFECTS =
@@ -198,6 +211,11 @@ public class CommandExecutionTransaction {
                 throw new AccessDeniedException("Conflicting command owner transaction requirements");
             isolation = required;
         }
+        if (readsRuleContext(config)) {
+            if (isolation == null) isolation = coherentMinimum(config);
+            if (isolation == BusinessResourceAuthorization.ReadIsolation.READ_COMMITTED)
+                throw new AccessDeniedException("Rule lookup requires a coherent command snapshot");
+        }
         // A declared record-creating effect is an ordinary write outside the command's permit
         // scope: the native field authorization decides it on the locked row and admits it only
         // from a coherent transaction. Checked after the secondaries, so a declared requirement
@@ -241,6 +259,7 @@ public class CommandExecutionTransaction {
             // and template-begun transactions do not populate it by themselves.
             TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(isolation.jdbcLevel());
         }
+        Boolean previousCommand = IN_COMMAND_TRANSACTION.get();
         IN_COMMAND_TRANSACTION.set(Boolean.TRUE);
         try {
             return template.execute(status -> {
@@ -261,7 +280,8 @@ public class CommandExecutionTransaction {
             }
             throw failure;
         } finally {
-            IN_COMMAND_TRANSACTION.remove();
+            if (previousCommand == null) IN_COMMAND_TRANSACTION.remove();
+            else IN_COMMAND_TRANSACTION.set(previousCommand);
             TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(previousIsolation);
         }
     }

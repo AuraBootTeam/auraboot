@@ -47,6 +47,46 @@ class CommandExecutionTransactionTest {
                 .isSameAs(failure);
     }
 
+    private void lookupCommand(String actions) {
+        var definitions = mock(com.auraboot.framework.meta.mapper.CommandDefinitionMapper.class);
+        var command = new com.auraboot.framework.meta.entity.CommandDefinition();
+        command.setModelCode("leave_request");
+        command.setExecutionConfig("{\"preActions\":" + actions + "}");
+        when(definitions.findCurrentByCode("leave:submit")).thenReturn(command);
+        org.springframework.test.util.ReflectionTestUtils.setField(transaction, "definitions", definitions);
+        when(manager.getTransaction(any())).thenReturn(status);
+    }
+
+    private static final String LOOKUP = """
+            [{"type":"bpm:run-rule","contextLookup":[{"modelCode":"balance","exposeAs":"balance"}]}]
+            """;
+
+    @Test void ruleLookupUsesCoherentSnapshotAndRestoresCaller() {
+        lookupCommand(LOOKUP);
+        transaction.execute("leave:submit", false, () -> {
+            assertThat(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())
+                    .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            return true;
+        });
+        verify(manager).getTransaction(argThat(tx -> tx.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+        assertThat(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()).isNull();
+    }
+
+    @Test void ruleWithoutLookupDoesNotChangeIsolation() {
+        lookupCommand("[{\"type\":\"bpm:run-rule\",\"contextLookup\":[]}]");
+        transaction.execute("leave:submit", false, () -> true);
+        verify(manager).getTransaction(argThat(tx -> tx.getIsolationLevel() == TransactionDefinition.ISOLATION_DEFAULT));
+    }
+
+    @Test void ruleLookupCannotSilentlyJoinWeakOuterTransaction() {
+        lookupCommand(LOOKUP);
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        assertThatThrownBy(() -> transaction.execute("leave:submit", false, () -> true))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verifyNoInteractions(manager);
+    }
+
     private void concurrency(String key, com.auraboot.framework.meta.service.ConcurrencyGuard guard) {
         var definitions=mock(com.auraboot.framework.meta.mapper.CommandDefinitionMapper.class);
         var command=new com.auraboot.framework.meta.entity.CommandDefinition();
