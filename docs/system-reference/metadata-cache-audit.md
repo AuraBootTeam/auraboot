@@ -11,7 +11,7 @@ status: active
 | --- | --- | --- |
 | 模型结构 | MetaModelServiceImpl.getModelDefinition 优先读取发布目录，数据库装配通过 MetaDefinitionCacheService | 按编码读取当前策略扩展的 findExtensionByCode 保留实时查询 |
 | 模型字段 | ModelFieldBindingServiceImpl.getModelFields 使用 modelFieldBindings | 按模型 PID 读取原始字段，用户可见性、可编辑性、脱敏每次重新投影 |
-| 字典 | DictVersionService.getCurrentVersion 和 DictService.findEnabledItems 复用 dictData | 只接收 published 版本和 enabled 选项，按 sort_no、value 升序，保持父子值与标签 |
+| 字典 | DictVersionService.getCurrentVersion 和 DictService.findEnabledItems 复用 catalogDictData | 只接收 published 版本和 enabled 选项，按 sort_no、value 升序，保持父子值与标签 |
 | 命令 | CommandMetadataCacheService 缓存定义和绑定 | CommandExecutionTransaction 在选择事务隔离级别时继续读取当前声明，不能用过期声明做授权决定 |
 | 规则审计 | DecisionEvaluationServiceImpl.buildFactMetadataSnapshot 先提取事实别名。MetaModelMapper.findAuditCandidates 按租户、绑定和字段末段筛选 | 模型范围、字段授权、别名冲突处理和输出快照沿用原逻辑。虚拟模型不依赖物理绑定，保留候选。超过 512 个名称时走完整候选路径 |
 | 规则设计器 | DecisionModelFieldServiceImpl.getFactCatalog 提供完整目录 | 不缓存包含用户可见字段、脱敏和权限的最终目录。仍复用平台既有权限服务与授权快照 |
@@ -22,13 +22,23 @@ status: active
 
 迁移 V20261223160000 为字典、字典项、元模型、字段和两类绑定安装行级触发器。INSERT、UPDATE、DELETE 在业务事务中更新租户版本。序列分配不重复的标记，读取时只比较标记是否相同，不能用序号间隔推断实际修改次数。事务回滚也撤销租户版本行的更新。旧事务内如果读到过未提交版本，相应缓存键也不会被后续正常请求命中。首次修改前使用 0。
 
-缓存键包含租户和版本。同一轮只读目录遍历只读一次版本，嵌套调用结束时恢复原作用域。无候选模型时跳过版本查询。需要在相同数据库的主库快照内读版本和元数据。已开启的可重复读事务按原快照完成，下一次读取使用提交后的新键。无需 Redis。已有主动驱逐与可选广播保留。
+V20261223223000 保留旧租户版本，滚动升级期间旧 JVM 仍会看到变更。新 JVM 在同一事务内使用 ab_metadata_scope_revision 的分组版本。先部署迁移，再切换应用。回退应用时保留两套触发器。
+
+| 修改对象 | 同租户失效范围 |
+| --- | --- |
+| ab_dict_item | items 加字典 ID，只重载这一组选项 |
+| ab_dict | current 加字典编码，发布后用当前版本 ID 查选项 |
+| 模型、字段及两类绑定 | fields，共用一个模型字段版本，保留字典缓存 |
+
+改名、换字典和迁移租户时同时更新新旧键。删除保留版本标记，避免命中升级前的零版本。版本表每个修改过的租户和键保留一行，历史编码或 ID 很多时要关注表大小。完整目录在一次查询中读取该租户的分组版本，普通单项查询只查目标键。嵌套读取后恢复外层作用域。无候选模型时跳过版本查询。版本和元数据都从主库读取。可重复读事务按原快照完成，后续事务读已提交版本。无需 Redis。
 
 ### 旧版本回收
 
-各 JVM 用 Caffeine 至多记录 10,000 个租户最近观察到的版本号。这个记录只用于回收，本次读取的版本始终来自数据库或同一次目录遍历。发现版本变化时，在读取事务提交后移除本节点 dictData 和 modelFieldBindings 中该租户上一次观察到的版本键。无事务时立即处理。按完整租户和版本前缀匹配，保留其他租户、未版本化的条目和权限缓存。并发读取采用条件替换，避免两个同起点的提交重复清理。此处只回收本地数据，不逐条广播。
+每个 JVM 用 Caffeine 记录最多 10,000 个租户与分组键的最近版本，仅用于回收。读取提交后通过条件替换确认上一版本，字典按完整键移除单条，模型字段按租户和旧版本前缀清理。无事务时立即处理。不广播逐条回收。原 dictData 写入清理保留，独立的 catalogDictData 不受旧接口整区清理影响。
 
-旧事务后续填入的条目、回滚时生成的未提交版本或观察记录被淘汰留下的键，仍由容量和过期策略回收。首次读取新版本仍需加载相关字段和字典，单个字典变化也会切换整个租户的版本。两个区域各自最多 10,000 条，有版本的键保留 2 小时，未版本化的键保留 30 分钟。权限管理器仍为 5 分钟。每条可能是一整组字段或选项，条数不等于字节上限。频繁批量导入会产生旧键和版本行写入，建议同租户元数据变更短事务执行。直接 TRUNCATE、禁用触发器或回退整个数据库不属于正常发布路径，恢复备份应重启相关 JVM。
+旧事务延迟填入的条目、回滚生成的键及观察记录淘汰后留下的键由容量和过期策略回收。catalogDictData 和 modelFieldBindings 各限 10,000 条，版本键保留 2 小时，旧接口未版本化键保留 30 分钟。权限缓存仍为 5 分钟。条数不等于字节上限。批量导入会额外更新分组版本。直接 TRUNCATE、禁用触发器和整库恢复不在正常发布路径内，恢复备份后应重启相关 JVM。
+
+运行 `psql -X -v ON_ERROR_STOP=1 -f scripts/db/metadata-scope.test.sql` 可在隔离测试库检查跨租户移动、改名、删除与回滚。脚本使用事务内独立 schema，结束时回滚。
 
 ## 验收方法（M10）
 

@@ -380,7 +380,7 @@ public class DictServiceImpl implements DictService {
     }
 
     @Override
-    @Cacheable(value = "dictData", key = "@metadataRevision.suffix() + ':items:' + #dictId", unless = "#result == null || #result.isEmpty()")
+    @Cacheable(value = "catalogDictData", key = "@metadataRevision.dictionaryKey('items:' + #dictId)", unless = "#result == null || #result.isEmpty()")
     public List<DictItem> findEnabledItems(Long dictId) {
         if (dictId == null) {
             return List.of();

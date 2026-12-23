@@ -106,7 +106,7 @@ public class CacheConfig {
         cacheManager.setAllowNullValues(false);
 
         // Keep only revisioned metadata longer. Legacy entries retain the default TTL.
-        for (String name : java.util.List.of("dictData", "modelFieldBindings")) {
+        for (String name : java.util.List.of("dictData", "catalogDictData", "modelFieldBindings")) {
             cacheManager.registerCustomCache(name, Caffeine.newBuilder().maximumSize(10_000)
                     .expireAfter(com.github.benmanes.caffeine.cache.Expiry.creating(
                             (Object key, Object value) -> key.toString().matches("[0-9]+:v[0-9]+:.*")
