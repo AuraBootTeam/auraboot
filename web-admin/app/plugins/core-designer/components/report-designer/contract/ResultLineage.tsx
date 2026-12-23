@@ -1,6 +1,13 @@
 import { InstanceTrail } from './InstanceTrail';
 import { ReviewImpact, type Impact } from './ReviewImpact';
-import { type ReactNode, useCallback, useRef, useEffect, useState, useMemo } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useRef,
+  useEffect,
+  useState,
+  useMemo,
+} from 'react';
 import { request } from '../services/reportDesignerService';
 import { api, type Recipe } from './catalog';
 import { useLabel, inputClass, buttonClass } from './grid/GridSetup';
@@ -345,7 +352,9 @@ function Inspector({
           graph.instances &&
           active.target &&
           (['CELL', 'CHILD', 'WINDOW'].includes(active.kind ?? '') ||
-            (active.kind === 'BLOCK' && (graph.instances.truncated || graph.instances.instances?.some(v => v.target === active.target)))) && (
+            (active.kind === 'BLOCK' &&
+              (graph.instances.truncated ||
+                graph.instances.instances?.some((v) => v.target === active.target)))) && (
             <InstanceTrail
               key={JSON.stringify([current, instance?.position, page?.number])}
               graph={graph}
@@ -452,17 +461,24 @@ function ExternalImpact({ pid }: { pid: string }) {
       });
     return () => controller.abort();
   }, [pid]);
-  return data ? (
-    <section>
+  // Keep the paper at the same position while references arrive during a click.
+  return (
+    <section aria-busy={data === undefined}>
       <p>
         {t(
           '当前报表的最新引用，不限定到所选字段',
           'Current references to the whole report, across fields',
         )}
       </p>
-      <ReviewImpact impact={data} />
+      {data ? (
+        <ReviewImpact impact={data} />
+      ) : (
+        <p role="status" className="rounded-md border bg-white p-3 font-medium">
+          {data === null
+            ? t('跨报表影响不可用', 'External impact unavailable')
+            : t('正在加载下游影响…', 'Loading downstream impact…')}
+        </p>
+      )}
     </section>
-  ) : data === null ? (
-    <p>{t('跨报表影响不可用', 'External impact unavailable')}</p>
-  ) : null;
+  );
 }
