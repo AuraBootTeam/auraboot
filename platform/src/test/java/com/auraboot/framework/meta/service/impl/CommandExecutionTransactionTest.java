@@ -854,6 +854,30 @@ class CommandExecutionTransactionTest {
         verify(manager, times(3)).rollback(status);
     }
 
+    @Test void abortedStatementOnlyRetriesWithOriginalSerializationCause() {
+        enableRetry();
+        var conflict = new org.springframework.jdbc.UncategorizedSQLException("completion", "select",
+                new SQLException("aborted", "25P02", new SQLException("serialization", "40001")));
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        String result = transaction.execute("example:append", false, true, () -> {
+            if (attempts.incrementAndGet() == 1) throw conflict;
+            verify(manager).rollback(status);
+            return "done";
+        });
+        assertThat(result).isEqualTo("done");
+        assertThatThrownBy(() -> transaction.execute("example:append", false, () -> { throw conflict; }))
+                .isInstanceOf(CannotSerializeTransactionException.class).hasCause(conflict);
+        for (var sql : java.util.List.of(new SQLException("aborted", "25P02"),
+                new SQLException("aborted", "25P02", new SQLException("duplicate", "23505")),
+                new SQLException("unrelated", "XX000", new SQLException("serialization", "40001")))) {
+            var failure = new org.springframework.jdbc.UncategorizedSQLException("completion", "select", sql);
+            assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw failure; }))
+                    .isSameAs(failure);
+        }
+        verify(manager, times(5)).rollback(status);
+        verify(manager).commit(status);
+    }
+
     @Test void optedInCommitRollbackReentersWithNewTransaction() {
         enableRetry();
         var failure = new CannotAcquireLockException("commit", new SQLException("rollback", "40001"));
