@@ -368,6 +368,7 @@ returning run_id,format,fence,subscription_id is not null
             InstanceLineage.InstanceSnapshot instances = null;
             ReaderProjection exploration = null;
             if ("block".equals(doc.at("/layout/kind").asText())) {
+                var lineage = new InstanceLineage();
                 var facts = audit == null ? engine.blocks(trial)
                         : audit.collect(() -> engine.blocks(trial));
                 if (c.publication() != null) exploration = ReaderProjection.project(doc, facts);
@@ -382,7 +383,8 @@ returning run_id,format,fence,subscription_id is not null
                                                 List.of(
                                                         facts.preview().digest(),
                                                         facts.preview().sources(),
-                                                        c))), c.options());
+                                                        c))), c.options(), lineage);
+                instances = lineage.freezeGroups(plan);
             } else {
                 var lineage = new InstanceLineage();
                 var calc = (audit == null ? engine.calculate(trial, lineage)

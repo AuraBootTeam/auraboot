@@ -8,7 +8,21 @@ import java.util.function.IntFunction;
 
 /** Row-major arrays retain holes and shape, including after dynamic expansion. */
 final class Lookup {
-    record Table(int rows, int columns, List<Object> values) {
+    record Table(int rows, int columns, List<Object> values, java.util.function.IntConsumer hit) {
+        Table(int rows, int columns, List<Object> values) {
+            this(rows, columns, values, null);
+        }
+
+        Object selected(int index) {
+            if (hit != null) hit.accept(index);
+            return values.get(index);
+        }
+
+        Object result(int row, int column) {
+            check(row >= 1 && row <= rows && column >= 1 && column <= columns, "INDEX_BOUNDS");
+            return selected((row - 1) * columns + column - 1);
+        }
+
         Table {
             check(
                     rows >= 0 && columns > 0 && (long) rows * columns == values.size(),
@@ -164,8 +178,8 @@ final class Lookup {
         if (op.equals("index")) {
             var table = (Table) arg.apply(0);
             int index = integer(arg.apply(1));
-            if (n == 2 && table.rows == 1) return table.get(1, index);
-            return table.get(index, n == 3 ? integer(arg.apply(2)) : 1);
+            if (n == 2 && table.rows == 1) return table.result(1, index);
+            return table.result(index, n == 3 ? integer(arg.apply(2)) : 1);
         }
         if (op.equals("sumifs")) {
             var total = (Table) arg.apply(0);
@@ -180,7 +194,7 @@ final class Lookup {
             }
             BigDecimal sum = BigDecimal.ZERO;
             for (int i = selected.nextSetBit(0); i >= 0; i = selected.nextSetBit(i + 1))
-                if (total.values.get(i) instanceof BigDecimal v) sum = sum.add(v, math);
+                if (total.selected(i) instanceof BigDecimal v) sum = sum.add(v, math);
             return sum;
         }
         var key = arg.apply(0);
@@ -195,15 +209,19 @@ final class Lookup {
                             n >= 5 ? integer(arg.apply(4)) : 0,
                             n >= 6 ? integer(arg.apply(5)) : 1,
                             false);
-            if (i < 0 && n >= 4) return arg.apply(3);
+            if (i < 0 && n >= 4) {
+                if (returns.hit != null) returns.hit.accept(-1);
+                return arg.apply(3);
+            }
             check(i >= 0, "NOT_FOUND");
-            return returns.values.get(i);
+            return returns.selected(i);
         }
         if (op.equals("match")) {
             int mode = n == 3 ? integer(arg.apply(2)) : 1;
             check(mode >= -1 && mode <= 1, "MATCH_MODE");
             int i = find(keys.vector(), key, mode == 0 ? 2 : -mode, 1, mode != 0);
             check(i >= 0, "NOT_FOUND");
+            keys.selected(i);
             return BigDecimal.valueOf(i + 1);
         }
         int col = integer(arg.apply(2)), mode = n == 4 ? integer(arg.apply(3)) : 1;
@@ -212,6 +230,6 @@ final class Lookup {
         for (int r = 1; r <= keys.rows; r++) first.add(keys.get(r, 1));
         int i = find(first, key, mode == 0 ? 2 : -1, 1, mode == 1);
         check(i >= 0, "NOT_FOUND");
-        return keys.get(i + 1, col);
+        return keys.result(i + 1, col);
     }
 }

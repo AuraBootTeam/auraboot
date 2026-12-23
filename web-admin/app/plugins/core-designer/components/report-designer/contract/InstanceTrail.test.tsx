@@ -45,3 +45,18 @@ it('never substitutes the first instance for an unrecorded physical position', (
   expect(screen.getByRole('status').textContent).toContain('incomplete');
   expect(screen.queryByTestId('instance-reads')).toBeNull();
 });
+
+it('distinguishes a matrix null hit, fallback and empty calendar frame', () => {
+  const sealed = structuredClone(graph);
+  sealed.instances!.instances![0].ranges = [
+    'matrix/A2:B2/4/2',
+    'hit/A2:B2/4/2/3/2/null',
+    'miss/D2/4/1',
+    'window/lag/2026-01/-/-/null',
+  ];
+  render(<InstanceTrail graph={sealed} current={0} />);
+  const labels = screen.getByTestId('instance-ranges');
+  expect(labels.textContent).toContain('Matrix hit A2:B2 [3, 2] · Null');
+  expect(labels.textContent).toContain('No match, fallback used');
+  expect(labels.textContent).toContain('Outside window');
+});
