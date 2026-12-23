@@ -127,6 +127,12 @@ public class CommandExecutorImpl implements CommandExecutor {
     @Override
     @Observed(name = "command.execute", contextualName = "command-pipeline")
     public CommandExecuteResult execute(String commandCode, CommandExecuteRequest request) {
+        if (request.getExpectedVersion() != null && request.getClientRequestId() != null
+                && !request.getClientRequestId().isBlank() && request.getTargetRecordPid() != null
+                && !request.getTargetRecordPid().isBlank()) {
+            return executionTransaction.execute(commandCode, request.isDryRun(), true,
+                    () -> executeInTransaction(commandCode, request));
+        }
         return executionTransaction.execute(commandCode, request.isDryRun(), () -> executeInTransaction(commandCode, request));
     }
 

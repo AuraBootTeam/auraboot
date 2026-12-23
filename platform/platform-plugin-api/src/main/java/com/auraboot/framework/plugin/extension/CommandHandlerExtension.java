@@ -30,6 +30,13 @@ import java.util.Set;
  */
 public interface CommandHandlerExtension extends ExtensionPoint {
 
+    /**
+     * Opt in only for commands whose writes and outbox are fully transactional.
+     * The host may repeat one versioned, identified command after SQLSTATE 40001.
+     * Never opt in when a handler performs external or separately committed effects.
+     */
+    default boolean supportsSerializationRetry(String commandCode) { return false; }
+
     /** Server-owned transaction requirement; metadata and callers cannot relax it. */
     default BusinessResourceAuthorization.ReadIsolation commandReadIsolation() { return null; }
 

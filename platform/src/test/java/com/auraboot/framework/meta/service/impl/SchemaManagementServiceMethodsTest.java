@@ -932,4 +932,23 @@ class SchemaManagementServiceMethodsTest {
         verify(dynamicDataMapper,never()).alterTable(anyString());
     }
 
+
+    @Test
+    void uniqueBusinessKeyIsTenantScopedEvenWithoutOptionalIndexes() {
+        testField.setUnique(true);
+        when(metaModelService.getModelDefinitionFromDb("test_model")).thenReturn(Optional.of(testModel));
+        when(multiTenantIndexManager.generateMultiTenantIndexDDLs(testModel)).thenCallRealMethod();
+        SchemaSyncOptions options = SchemaSyncOptions.builder()
+                .syncMode(SchemaSyncOptions.SyncMode.DRY_RUN).createIndexes(false).build();
+        String expected = "CREATE UNIQUE INDEX IF NOT EXISTS idx_tb_test_test_column_tenant_unique"
+                + " ON tb_test (tenant_id, test_column)";
+        List<String> create = schemaManagementService.syncModelToTable("test_model", options).getExecutedDDL();
+        assertFalse(create.get(0).contains("test_column VARCHAR(255) UNIQUE"));
+        assertTrue(create.get(0).contains("pid VARCHAR(32) NOT NULL UNIQUE"));
+        assertEquals(expected, create.get(1));
+        when(tableMetadataService.tableExists("tb_test")).thenReturn(true);
+        List<String> add = schemaManagementService.addFieldToModel("test_model", "test_field").getExecutedDDL();
+        assertFalse(add.get(0).contains(" UNIQUE"));
+        assertEquals(expected, add.get(1));
+    }
 }
