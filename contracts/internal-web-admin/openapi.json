@@ -114280,6 +114280,15 @@
               "default": false,
               "type": "boolean"
             }
+          },
+          {
+            "in": "header",
+            "name": "Prefer",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {

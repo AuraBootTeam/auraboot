@@ -4940,7 +4940,7 @@ test('PG07 compose and repeat a three-level Block header in sealed PDF and Excel
   await editor.getByLabel(/每页明细上限|Details per page/).fill('1');
   await expect(editor.getByTestId('canvas-table').first()).toContainText('Revenue');
   const pid = await saveAuditReport(page);
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.reload();
   const runtime = page.getByTestId('report-runtime');
   await runtime.locator(':scope > summary').click({ timeout: 30000 });
   const response = page.waitForResponse(
@@ -5405,15 +5405,39 @@ test('R9 CellGrid verifies dependency impact and rollback without changing the s
 });
 
 async function releaseOutput(
-  page: Page,
+  designer: Page,
   request: import('@playwright/test').APIRequestContext,
   block: boolean,
   expected: Map<string, number>,
 ) {
+  const pid = await saveAuditReport(designer);
+  const url = designer.url();
+  // A fresh editor must recover the saved binding without in-memory state
+  // or any local drafts left by the author. Keep only authenticated cookies.
+  const original = designer.context();
+  const context = await original.browser()!.newContext({
+    baseURL: new URL(url).origin,
+    storageState: { cookies: await original.cookies(), origins: [] },
+  });
+  try {
+    await designer.close();
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await verifyRelease(page, request, block, expected, pid);
+  } finally {
+    await context.close();
+  }
+}
+
+async function verifyRelease(
+  page: Page,
+  request: import('@playwright/test').APIRequestContext,
+  block: boolean,
+  expected: Map<string, number>,
+  pid: string,
+) {
   const { execFileSync } = await import('node:child_process');
   const { writeFileSync } = await import('node:fs');
-  const pid = await saveAuditReport(page);
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
   const saved = page.getByLabel(/模板默认合计列|Template subtotal column/);
   await expect(saved).not.toHaveValue('', { timeout: 30000 });
   if (!block) await expect(saved.locator('option:checked')).toHaveText('C2');
