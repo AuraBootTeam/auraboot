@@ -1,7 +1,10 @@
+import { Input } from '~/ui/ui/input';
 import { useState } from 'react';
 import { buttonClass as btn, useLabel } from './GridSetup';
 import {
   entryLabel,
+  fieldLabel,
+  correctImport,
   entryIssues,
   downloadTemplate,
   stageWorkbook,
@@ -33,6 +36,107 @@ export function EntryTools({
   const [busy, wait] = useState(false);
   const current = proposal?.original === rows ? proposal.data : undefined;
   const issues = checking || current ? entryIssues(form, current?.next ?? rows) : [];
+  const [limit, more] = useState(100);
+  const [editing, choose] = useState<number>();
+  const [replacement, setReplacement] = useState('');
+  const active = editing == null ? undefined : issues[editing];
+  function editable(issue: (typeof issues)[number]) {
+    if (!current) return false;
+    const { ti, i, j } = issue,
+      area = form.config.tables[ti],
+      c = area.columns[j],
+      part = current.changes[ti];
+    return (
+      !!c &&
+      !c.region &&
+      !c.formula &&
+      area.link?.detail !== c.field &&
+      i >= part.start &&
+      i < part.start + part.count
+    );
+  }
+  function editor() {
+    if (!current || !active || !editable(active)) return null;
+    const { ti, i, j } = active,
+      area = form.config.tables[ti],
+      field = area.columns[j].field,
+      meta = form.fields[area.dataset][field],
+      list = current.next[area.dataset];
+    const raw = list[i].values[field],
+      options =
+        area.columns[j].choices ?? (meta.type === 'boolean' ? ['true', 'false'] : undefined);
+    const count = issues.filter(
+      (x) =>
+        editable(x) &&
+        x.ti === ti &&
+        x.j === j &&
+        x.reason === active.reason &&
+        list[x.i].values[field] === raw,
+    ).length;
+    const fix = (all: boolean) => {
+      stage({ original: rows, data: correctImport(form, current, active, replacement, all) });
+      choose(undefined);
+    };
+    const label = t('更正为', 'Replace with');
+    return (
+      <div
+        data-testid="entry-correction"
+        className="space-y-2 rounded border border-amber-300 bg-white p-3"
+      >
+        <p className="break-all">
+          {area.title} · {t('行', 'Row')} {i + 1} · {fieldLabel(meta, t)} ·{' '}
+          {String(raw ?? '') || t('空值', 'Blank')}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <label>
+            {label}{' '}
+            {options ? (
+              <select
+                className={btn}
+                aria-label={label}
+                value={replacement}
+                onChange={(e) => setReplacement(e.target.value)}
+              >
+                <option value="">{t('请选择', 'Choose')}</option>
+                {options.map((code) => (
+                  <option key={code} value={code}>
+                    {entryLabel(code, meta, t)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <Input
+                aria-label={label}
+                value={replacement}
+                onChange={(e) => setReplacement(e.target.value)}
+              />
+            )}
+          </label>
+          <button
+            type="button"
+            className={btn}
+            disabled={!replacement.trim()}
+            onClick={() => fix(false)}
+          >
+            {t('更正此格', 'Correct cell')}
+          </button>
+          {count > 1 && (
+            <button
+              type="button"
+              className={btn}
+              disabled={!replacement.trim()}
+              onClick={() => fix(true)}
+            >
+              {t('更正本列相同错误', 'Correct matching errors in column')} ({count})
+            </button>
+          )}
+          <button type="button" className={btn} onClick={() => choose(undefined)}>
+            {t('取消', 'Cancel')}
+          </button>
+        </div>
+      </div>
+    );
+  }
   const reasons = {
     rowKey: t('行标识重复或无效，请删除后重建', 'Invalid or duplicate row key. Recreate the row.'),
     empty: t('请添加明细', 'Add a row'),
@@ -45,6 +149,8 @@ export function EntryTools({
     formula: t('除数不能为零', 'Division by zero'),
   };
   async function load(file: File) {
+    choose(undefined);
+    more(100);
     wait(true);
     fail('');
     stage(undefined);
@@ -78,7 +184,9 @@ export function EntryTools({
           type="button"
           className={btn}
           onClick={() =>
-            void downloadTemplate(form).catch(() => fail(t('模板下载失败', 'Template unavailable')))
+            void downloadTemplate(form, t).catch(() =>
+              fail(t('模板下载失败', 'Template unavailable')),
+            )
           }
         >
           {t('下载填报模板', 'Download entry template')}
@@ -140,7 +248,7 @@ export function EntryTools({
                       <tr>
                         {area.columns.map((c) => (
                           <th className="px-2 py-1" key={c.field}>
-                            {form.fields[area.dataset][c.field].label}
+                            {fieldLabel(form.fields[area.dataset][c.field], t)}
                             {(c.region || c.formula || c.field === area.link?.detail) && (
                               <span className="text-blue-700">{t(' · 自动', ' · Auto')}</span>
                             )}
@@ -197,21 +305,29 @@ export function EntryTools({
           </button>
         </div>
       )}
+      {editor()}
       {(checking || current) && (
         <div data-testid="entry-issues" className="max-h-44 overflow-y-auto">
           <p role="status">
             {t('本地检查', 'Local checks')} · {issues.length}
           </p>
-          {issues.slice(0, 100).map(({ ti, i, j, reason }) => {
+          {issues.slice(0, limit).map((issue, index) => {
+            const { ti, i, j, reason } = issue;
             const table = form.config.tables[ti],
               column = table.columns[j];
             return (
               <button
                 key={[ti, i, j].join('-')}
                 type="button"
-                disabled={!!current}
+                disabled={!!current && !editable(issue)}
                 className="block text-left text-red-700 enabled:underline"
-                onClick={() => locate(ti, i, j)}
+                onClick={() => {
+                  if (!current) locate(ti, i, j);
+                  else {
+                    setReplacement('');
+                    choose(index);
+                  }
+                }}
               >
                 {table.title} ·{' '}
                 {reason !== 'empty' && (
@@ -221,15 +337,19 @@ export function EntryTools({
                 )}
                 {column && (
                   <>
-                    {t('列', 'Column')} {j + 1} · {form.fields[table.dataset][column.field].label}{' '}
-                    ·{' '}
+                    {t('列', 'Column')} {j + 1} ·{' '}
+                    {fieldLabel(form.fields[table.dataset][column.field], t)} ·{' '}
                   </>
                 )}
                 {reasons[reason]}
               </button>
             );
           })}
-          {issues.length > 100 && <p>{t('仅显示前 100 项', 'First 100 shown')}</p>}
+          {issues.length > limit && (
+            <button className={btn} type="button" onClick={() => more(limit + 100)}>
+              {t('查看更多', 'Show more')}
+            </button>
+          )}
         </div>
       )}
     </section>
