@@ -1,14 +1,14 @@
 /* Load the same OFL faces as PrintMetrics only when a paper sheet is mounted. */
 @font-face {
   font-family: 'Aura Report';
-  src: url('/api/report-runs/fonts/400') format('truetype');
+  src: url('/api/report-runs/fonts/400?v=28ce34e55390') format('truetype');
   font-weight: 400;
   font-display: swap;
 }
 
 @font-face {
   font-family: 'Aura Report';
-  src: url('/api/report-runs/fonts/700') format('truetype');
+  src: url('/api/report-runs/fonts/700?v=1731a96f6448') format('truetype');
   font-weight: 700;
   font-display: swap;
 }

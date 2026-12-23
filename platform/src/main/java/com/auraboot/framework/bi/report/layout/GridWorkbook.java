@@ -186,6 +186,20 @@ public final class GridWorkbook {
     public static byte[] render(Plan bookPlan, String watermark) throws IOException {
         try (var book = new XSSFWorkbook();
                 var bytes = new ByteArrayOutputStream()) {
+            // POI creates the base XF but omits its built-in Normal name.
+            // The lite schemas omit CTCellStyles. Add the name without changing
+            // font zero (the reference width for Excel column measurements).
+            var sheetStyles = book.getStylesSource().getCTStylesheet();
+            String ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            try (var cursor = sheetStyles.newCursor()) {
+                cursor.toEndToken();
+                cursor.beginElement("cellStyles", ns);
+                cursor.insertAttributeWithValue("count", "1");
+                cursor.beginElement("cellStyle", ns);
+                cursor.insertAttributeWithValue("name", "Normal");
+                cursor.insertAttributeWithValue("xfId", "0");
+                cursor.insertAttributeWithValue("builtinId", "0");
+            }
             Map<Style, XSSFCellStyle> styles = new HashMap<>();
             var summary = book.createCellStyle();
             var summaryFont = book.createFont();

@@ -5869,3 +5869,79 @@ for (const block of [true, false])
       await expect(issue).toHaveCount(0);
     },
   );
+
+for (const orientation of ['portrait', 'landscape']) {
+  test(
+    'B06 generate A4 calibration PDF through the form print queue ' + orientation,
+    async ({ page, request }, info) => {
+      await modelGrid(page, await seedModel(request));
+      await enter(page, 'A1', 'A4 ' + orientation);
+      const panel = page.getByTestId('paper-panel');
+      await panel.locator('summary').first().click();
+      await panel.getByRole('combobox', { name: /纸型|Paper/ }).selectOption('A4');
+      await panel
+        .locator('select')
+        .filter({ has: page.locator('option[value="portrait"]') })
+        .selectOption(orientation);
+      const form = panel.getByTestId('imprint');
+      await form.getByRole('button', { name: /套打与校准|Form printing/ }).click();
+      await action(page, /启用套打|Enable form printing/).click();
+      await action(page, /放置字段|Place field/).click();
+      const left = form.getByLabel(/左距|Left$/);
+      await left.fill('50');
+      await left.blur();
+      const image = await page.evaluate((portrait) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = portrait ? 1680 : 2376;
+        canvas.height = portrait ? 2376 : 1680;
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.scale(8, 8);
+        const w = canvas.width / 8,
+          h = canvas.height / 8;
+        ctx.fillStyle = '#000';
+        for (const x of [20, w - 20])
+          for (const y of [20, h - 20]) {
+            ctx.fillRect(x - 4, y - 0.125, 8, 0.25);
+            ctx.fillRect(x - 0.125, y - 4, 0.25, 8);
+          }
+        ctx.font = '4px sans-serif';
+        ctx.fillText('100%  /  Actual size', 50, 34);
+        ctx.fillText('Cross centers: 20 mm from each edge', 50, 42);
+        ctx.fillText('100 mm', 90, 66);
+        ctx.fillRect(50, 56, 100, 0.25);
+        for (let i = 0; i <= 100; i += 10) ctx.fillRect(50 + i - 0.125, 54, 0.25, 4);
+        return canvas.toDataURL().split(',')[1];
+      }, orientation === 'portrait');
+      await form
+        .locator('input[type=file]')
+        .setInputFiles({
+          name: 'marks.png',
+          mimeType: 'image/png',
+          buffer: Buffer.from(image, 'base64'),
+        });
+      await form.getByLabel(/PDF 印底图|Include background/).check();
+      await panel.getByRole('button', { name: /分页预览|Paper preview/ }).click();
+      await expect(panel.getByTestId('paper-sheet')).toContainText('A4 ' + orientation);
+      await panel.getByRole('button', { name: /加入打印队列|Queue for print/ }).click();
+      await panel
+        .locator('summary')
+        .filter({ hasText: /批量输出|Batch output/ })
+        .click();
+      const download = page.waitForEvent('download');
+      await panel.getByRole('button', { name: /下载合订本|Download combined file/ }).click();
+      const file = info.outputPath(orientation + '.pdf');
+      await (await download).saveAs(file);
+      const { execFileSync } = await import('node:child_process');
+      expect(execFileSync('pdftotext', [file, '-'], { encoding: 'utf8' })).toContain(
+        'A4 ' + orientation,
+      );
+      const dimensions = execFileSync('pdfinfo', [file], { encoding: 'utf8' }).match(
+        /Page size:\s+([.\d]+) x ([.\d]+) pts.*A4/,
+      );
+      expect(dimensions).toBeTruthy();
+      expect(Number(dimensions![1]) < Number(dimensions![2])).toBe(orientation === 'portrait');
+    },
+  );
+}
