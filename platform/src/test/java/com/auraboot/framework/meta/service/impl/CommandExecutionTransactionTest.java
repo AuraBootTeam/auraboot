@@ -878,6 +878,32 @@ class CommandExecutionTransactionTest {
         verify(manager).commit(status);
     }
 
+    @Test void retryRequiresConsentFromEveryChainedHandlerForThisCommand() {
+        enableRetry();
+        var billing = mock(CommandHandlerExtension.class);
+        var other = mock(CommandHandlerExtension.class);
+        when(billing.supportsSerializationRetry("example:append")).thenReturn(true);
+        when(other.supportsSerializationRetry("example:different")).thenReturn(true);
+        when(extensions.getSecondaryCommandHandlers("example:append")).thenReturn(java.util.List.of(billing, other));
+        var failure = new CannotSerializeTransactionException("write", new SQLException("rollback", "40001"));
+        assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw failure; }))
+                .isSameAs(failure);
+        verify(manager).rollback(status);
+
+        when(other.supportsSerializationRetry("example:append")).thenReturn(true);
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        String result = transaction.execute("example:append", false, true, () -> {
+            if (attempts.incrementAndGet() == 1) throw failure;
+            verify(manager, times(2)).rollback(status);
+            return "done";
+        });
+        assertThat(result).isEqualTo("done");
+        verify(manager).commit(status);
+        assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw failure; }))
+                .isSameAs(failure);
+        verify(manager, times(4)).rollback(status);
+    }
+
     @Test void optedInCommitRollbackReentersWithNewTransaction() {
         enableRetry();
         var failure = new CannotAcquireLockException("commit", new SQLException("rollback", "40001"));
