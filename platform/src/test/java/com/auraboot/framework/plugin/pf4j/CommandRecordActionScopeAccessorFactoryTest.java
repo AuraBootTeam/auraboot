@@ -66,7 +66,7 @@ class CommandRecordActionScopeAccessorFactoryTest {
         when(beans.getBean(RecordShareService.class)).thenReturn(shares);
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         row = new HashMap<>(Map.of("pid", "parent-1", "tenant_id", 7L, "deleted_flag", false));
-        when(data.getById("parent", "parent-1")).thenAnswer(call -> row);
+        when(data.getByIdForProcessing("parent", "parent-1")).thenAnswer(call -> row);
         when(rowPermissions.canAccessRecord(7L, "parent", 20L, row)).thenReturn(true);
         when(permissions.canOperate(30L, "parent", "read", row)).thenReturn(PermissionResult.allow(List.of()));
         when(scopes.evaluate(30L, "parent", "update", row)).thenReturn(step(EvaluationVerdict.DENY));
@@ -85,8 +85,58 @@ class CommandRecordActionScopeAccessorFactoryTest {
         var holder = new ConnectionHolder(connection); holder.setSynchronizedWithTransaction(true);
         TransactionSynchronizationManager.bindResource(source, holder);
     }
+    @Test void displayExpansionIsSkippedButTheSameRecordIsReauthorizedAfterTenantChanges() {
+        try (var scope = factory.forInvocation(context)) {
+            var accessor = scope.accessor();
+            assertTrue(accessor.permits("parent", "parent-1", "read"));
+            MetaContext.setContext(8L, 20L, "actor", "Actor");
+            MetaContext.setMemberId(30L);
+            assertFalse(accessor.permits("parent", "parent-1", "read"));
+            identity();
+            when(rowPermissions.canAccessRecord(7L, "parent", 20L, row)).thenReturn(false);
+            assertFalse(accessor.permits("parent", "parent-1", "read"));
+        }
+        verify(data, times(2)).getByIdForProcessing("parent", "parent-1");
+        verify(data, never()).getById(anyString(), anyString());
+        verify(data, never()).getByIdForAuthorization(anyString(), anyString());
+    }
+
+    @Test void concurrentTenantsSharingAnActorAndPublicIdNeverShareReadDecisions() throws Exception {
+        var rendezvous = new java.util.concurrent.CyclicBarrier(2);
+        doAnswer(call -> {
+            long tenant = MetaContext.getCurrentTenantId();
+            rendezvous.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return Map.<String,Object>of("pid", "parent-1", "tenant_id", tenant, "deleted_flag", false);
+        }).when(data).getByIdForProcessing("parent", "parent-1");
+        when(rowPermissions.canAccessRecord(eq(8L), eq("parent"), eq(20L), anyMap())).thenReturn(false);
+        when(permissions.canOperate(eq(30L), eq("parent"), eq("read"), anyMap()))
+                .thenReturn(PermissionResult.allow(List.of()));
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var allowed = workers.submit(() -> tenantRead(7L));
+            var denied = workers.submit(() -> tenantRead(8L));
+            assertTrue(allowed.get());
+            assertFalse(denied.get());
+        }
+        for (long tenant : List.of(7L, 8L)) {
+            verify(rowPermissions).canAccessRecord(eq(tenant), eq("parent"), eq(20L),
+                    argThat(record -> Long.valueOf(tenant).equals(record.get("tenant_id"))));
+        }
+    }
+
+    private boolean tenantRead(long tenant) {
+        MetaContext.setContext(tenant, 20L, "actor", "Actor");
+        MetaContext.setMemberId(30L);
+        var invocation = CommandPipelineContext.builder().tenantId(tenant).userId(20L)
+                .authorizationVerdict(CommandAuthorizationVerdict.authorized("domain.configure")).build();
+        try (var scope = factory.forInvocation(invocation)) {
+            return scope.accessor().permits("parent", "parent-1", "read");
+        } finally {
+            MetaContext.clear();
+        }
+    }
+
     @Test void currentReadsNeverBorrowAnAmbientCommandPermitAndRestoreItAfterSuccess() {
-        when(data.getById("parent","parent-1")).thenAnswer(call->{
+        when(data.getByIdForProcessing("parent","parent-1")).thenAnswer(call->{
             assertFalse(MetaContext.hasCommandPermitScope(),"Current read checks must evaluate ordinary row and Rule Center policy");
             return row;
         });
@@ -99,7 +149,7 @@ class CommandRecordActionScopeAccessorFactoryTest {
         assertFalse(MetaContext.hasCommandPermitScope());
     }
     @Test void currentReadRefusalRestoresTheAmbientCommandPermitWithoutGrantingTheRecord() {
-        when(data.getById("parent","parent-1")).thenAnswer(call->{
+        when(data.getByIdForProcessing("parent","parent-1")).thenAnswer(call->{
             assertFalse(MetaContext.hasCommandPermitScope());
             throw new org.springframework.security.access.AccessDeniedException("Current row denied");
         });
@@ -155,11 +205,11 @@ class CommandRecordActionScopeAccessorFactoryTest {
     void rejectsUntrustedOrUnavailableRowIdentity(String fault) {
         switch(fault) {
             case "wrong-pid" -> row.put("pid","other");
-            case "numeric-alias" -> when(data.getById("parent","123")).thenReturn(row);
+            case "numeric-alias" -> when(data.getByIdForProcessing("parent","123")).thenReturn(row);
             case "wrong-tenant" -> row.put("tenant_id",8L);
             case "missing-tenant" -> row.remove("tenant_id");
             case "deleted" -> row.put("deleted_flag",true);
-            case "missing" -> when(data.getById("parent","parent-1")).thenThrow(new MetaRecordNotFoundException("parent","parent-1"));
+            case "missing" -> when(data.getByIdForProcessing("parent","parent-1")).thenThrow(new MetaRecordNotFoundException("parent","parent-1"));
         }
         try(var scope=factory.forInvocation(context)) {
             assertFalse(scope.accessor().permits("parent","numeric-alias".equals(fault)?"123":"parent-1","read"));
@@ -168,9 +218,9 @@ class CommandRecordActionScopeAccessorFactoryTest {
     }
     @Test void storageAndScopeFailuresAreNotConvertedIntoPermissionOrFallbackQueries() {
         try(var scope=factory.forInvocation(context)) {
-            when(data.getById("parent","parent-1")).thenThrow(new IllegalStateException("storage unavailable"));
+            when(data.getByIdForProcessing("parent","parent-1")).thenThrow(new IllegalStateException("storage unavailable"));
             assertThrows(IllegalStateException.class,()->scope.accessor().permits("parent","parent-1","update"));
-            doAnswer(call->row).when(data).getById("parent","parent-1");
+            doAnswer(call->row).when(data).getByIdForProcessing("parent","parent-1");
             when(scopes.evaluate(30L,"parent","update",row)).thenReturn(null);
             assertFalse(scope.accessor().permits("parent","parent-1","update"));
         }
@@ -195,7 +245,7 @@ class CommandRecordActionScopeAccessorFactoryTest {
                 finally{MetaContext.clear();}}).get());
         }
         scope.close(); assertFalse(bridge.permits("parent","parent-1","read"));
-        verify(data,times(1)).getById("parent","parent-1");
+        verify(data,times(1)).getByIdForProcessing("parent","parent-1");
     }
     @ParameterizedTest @ValueSource(strings={"no-tx","read-only","no-sync","foreign-resource","not-synchronized","autocommit","physical-read-only","closed"})
     void commandBridgeRequiresItsWritablePhysicalCoreTransaction(String fault) throws Exception {
