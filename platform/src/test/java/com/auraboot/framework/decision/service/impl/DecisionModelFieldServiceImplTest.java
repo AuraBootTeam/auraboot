@@ -66,7 +66,8 @@ class DecisionModelFieldServiceImplTest {
                 modelFieldBindingService,
                 versions,
                 dictService,
-                fieldPermissionService, new MetadataRevision(org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.MetadataRevisionMapper.class)));
+                fieldPermissionService, new MetadataRevision(org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.MetadataRevisionMapper.class),
+                        org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class)));
     }
 
     @AfterEach
