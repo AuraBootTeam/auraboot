@@ -21,6 +21,23 @@ class CacheConfigTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void onlyVersionedMetadataGetsTwoHours() {
+        var manager = new CacheConfig().cacheManager(noPublisher());
+        for (String name : java.util.List.of("dictData", "modelFieldBindings")) {
+            Cache<Object, Object> cache = (Cache<Object, Object>) manager.getCache(name).getNativeCache();
+            cache.put("42:v7:current:size", "large");
+            cache.put("42:current:size", "large");
+            var policy = cache.policy().expireVariably().orElseThrow();
+            assertThat(policy.getExpiresAfter("42:v7:current:size").orElseThrow())
+                    .isBetween(Duration.ofMinutes(119), Duration.ofHours(2));
+            assertThat(policy.getExpiresAfter("42:current:size").orElseThrow())
+                    .isBetween(Duration.ofMinutes(29), Duration.ofMinutes(30));
+            assertThat(cache.policy().eviction().orElseThrow().getMaximum()).isEqualTo(10_000);
+        }
+    }
+
+    @Test
     void withPublisherPresentCachesAreBroadcastWrapped() {
         CacheConfig config = new CacheConfig();
         CacheEvictPublisher publisher = message -> { };

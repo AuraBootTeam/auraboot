@@ -461,7 +461,7 @@ public class DictVersionServiceImpl implements DictVersionService {
     }
 
     @Override
-    @Cacheable(value = "dictData", key = "T(com.auraboot.framework.meta.cache.MetaCacheKeyGenerator).getTenantContextSuffix() + ':current:' + #code", unless = "#result == null")
+    @Cacheable(value = "dictData", key = "@metadataRevision.suffix() + ':current:' + #code", unless = "#result == null")
     public Dict getCurrentVersion(    String code) {
         return dictMapper.findCurrentByCode(   code);
     }

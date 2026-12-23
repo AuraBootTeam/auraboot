@@ -56,7 +56,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "T(com.auraboot.framework.meta.cache.MetaCacheKeyGenerator).getTenantContextSuffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
     public MetaModelFieldBindingDTO bindFieldToModel(
             String modelPid,
             String fieldPid,
@@ -116,7 +116,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "T(com.auraboot.framework.meta.cache.MetaCacheKeyGenerator).getTenantContextSuffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
     public boolean unbindFieldFromModel(String modelPid, String fieldPid) {
         log.info("Unbinding field {} from model {}", fieldPid, modelPid);
         
@@ -139,7 +139,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
     }
 
     @Override
-    @Cacheable(value = CACHE_MODEL_FIELDS, key = "T(com.auraboot.framework.meta.cache.MetaCacheKeyGenerator).getTenantContextSuffix() + ':' + #modelPid")
+    @Cacheable(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
     public List<MetaFieldDTO> getModelFields(String modelPid) {
         log.debug("Getting fields for model {}", modelPid);
 
@@ -238,7 +238,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "T(com.auraboot.framework.meta.cache.MetaCacheKeyGenerator).getTenantContextSuffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
     public int reorderFields(String modelPid, Map<String, Integer> fieldOrders) {
         log.info("Reordering fields for model {}", modelPid);
         
@@ -280,7 +280,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "T(com.auraboot.framework.meta.cache.MetaCacheKeyGenerator).getTenantContextSuffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
     public MetaModelFieldBindingDTO updateFieldConfig(
             String modelPid,
             String fieldPid,
@@ -329,7 +329,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "T(com.auraboot.framework.meta.cache.MetaCacheKeyGenerator).getTenantContextSuffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
     public int batchBindFields(String modelPid, List<String> fieldPids) {
         log.info("Batch binding {} fields to model {}", fieldPids.size(), modelPid);
         
@@ -361,7 +361,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "T(com.auraboot.framework.meta.cache.MetaCacheKeyGenerator).getTenantContextSuffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
     public MetaModelFieldBindingDTO bindFieldWithConfig(String modelPid, FieldBindingRequest request) {
         log.info("Binding field {} to model {} with full configuration", request.getFieldPid(), modelPid);
         
@@ -429,7 +429,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "T(com.auraboot.framework.meta.cache.MetaCacheKeyGenerator).getTenantContextSuffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
     public List<MetaModelFieldBindingDTO> batchBindFieldsWithConfig(
             String modelPid, 
             BatchFieldBindingRequest request) {
