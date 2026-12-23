@@ -2580,8 +2580,69 @@ test('R12 compare sealed donut, print copy, PDF and Excel with the web page', as
   page,
   request,
 }) => {
+  await page.context().addInitScript(() => performance.setResourceTimingBufferSize(20000));
   await verifyOperations(page, request, true);
 });
+async function fontTransfers(page: Page) {
+  return page.evaluate(async () => {
+    const entries = [];
+    for (const weight of [400, 700]) {
+      const faces = await document.fonts.load(weight + ' 9pt "Aura Report"', '销售');
+      const url = new URL('/api/report-runs/fonts/' + weight, location.href);
+      const records = (
+        performance.getEntriesByType('resource') as PerformanceResourceTiming[]
+      ).filter((r) => new URL(r.name, location.href).pathname === url.pathname);
+      entries.push({
+        weight,
+        loaded: faces.some((face) => face.status === 'loaded'),
+        requests: records.length,
+        bytes: records.reduce((total, r) => total + r.transferSize, 0),
+        decoded: records.reduce((total, r) => total + r.decodedBodySize, 0),
+        milliseconds: records.reduce((total, r) => total + r.duration, 0),
+      });
+    }
+    return entries;
+  });
+}
+
+async function checkReportFonts(page: Page) {
+  const cold = await fontTransfers(page);
+  const tab = await page.context().newPage();
+  let warm;
+  try {
+    await tab.goto(page.url());
+    await sealBlock(tab);
+    await expect(tab.getByTestId('sealed-preview').getByTestId('paper-sheet')).toBeVisible({
+      timeout: 20000,
+    });
+    warm = await fontTransfers(tab);
+  } finally {
+    await tab.close();
+  }
+  writeFileSync(
+    test.info().outputPath('font-transfers.json'),
+    JSON.stringify({ cold, warm }, null, 2),
+  );
+  for (const [i, face] of cold.entries()) {
+    expect(face.loaded).toBe(true);
+    expect(face.requests).toBe(1);
+    expect(face.bytes).toBeGreaterThan(0);
+    expect(face.decoded).toBeGreaterThan(0);
+    expect(warm[i].loaded).toBe(true);
+    expect(warm[i].bytes).toBeLessThan(1024);
+    expect(warm[i].decoded).toBe(face.decoded);
+    const path = '/api/report-runs/fonts/' + face.weight;
+    const response = await page.request.get(path);
+    expect(response.status()).toBe(200);
+    expect((await response.body()).length).toBe(face.decoded);
+    expect(response.headers()['cache-control']).toContain('private');
+    const tag = response.headers().etag;
+    expect(tag).toMatch(/^"[a-f0-9]{64}"$/);
+    const recheck = await page.request.get(path, { headers: { 'If-None-Match': tag } });
+    expect(recheck.status()).toBe(304);
+    expect((await recheck.body()).length).toBe(0);
+  }
+}
 async function verifyOperations(page: Page, request: APIRequestContext, donut: boolean) {
   const code = id();
   await monthlyOrders(request, code);
@@ -2623,6 +2684,7 @@ async function verifyOperations(page: Page, request: APIRequestContext, donut: b
       return [getComputedStyle(el).fontFamily.includes('Aura Report'), faces[0]?.status];
     }),
   ).toEqual([true, 'loaded']);
+  if (donut && test.info().project.name === 'chromium') await checkReportFonts(page);
   const base = '/api/report-runs/' + run.runId;
   const plan = (await (await request.get(base + '/pages/1')).json()).data;
   const chart = plan.pages[0].lines.find((l: { plot?: unknown }) => l.plot);

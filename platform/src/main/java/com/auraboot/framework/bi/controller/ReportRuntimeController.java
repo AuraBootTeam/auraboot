@@ -44,14 +44,32 @@ public class ReportRuntimeController {
     }
 
 
+    // Cache only immutable metadata. The 10 MiB faces remain streamed resources.
+    private record Face(org.springframework.core.io.ClassPathResource resource, String tag) {
+        static Face load(String weight) {
+            var resource = new org.springframework.core.io.ClassPathResource(
+                    "fonts/report/NotoSansSC-" + weight + ".ttf");
+            try (var input = resource.getInputStream()) {
+                var digest = java.security.MessageDigest.getInstance("SHA-256");
+                var buffer = new byte[16384];
+                for (int n; (n = input.read(buffer)) != -1; ) digest.update(buffer, 0, n);
+                return new Face(resource, HexFormat.of().formatHex(digest.digest()));
+            } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
+                throw new IllegalStateException("Cannot identify report font " + weight, e);
+            }
+        }
+    }
+
+    private static final Map<Integer, Face> FACES = new java.util.concurrent.ConcurrentHashMap<>();
+
     @GetMapping(value = "/api/report-runs/fonts/{weight:400|700}", produces = "font/ttf")
     @RequirePermission(REPORT_DEFINITION_VIEW)
     public ResponseEntity<org.springframework.core.io.Resource> font(@PathVariable int weight) {
-        String name = weight == 700 ? "Bold" : "Regular";
+        var face = FACES.computeIfAbsent(weight, w -> Face.load(w == 700 ? "Bold" : "Regular"));
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(7)).cachePrivate())
-                .body(new org.springframework.core.io.ClassPathResource(
-                        "fonts/report/NotoSansSC-" + name + ".ttf"));
+                .eTag(face.tag())
+                .body(face.resource());
     }
 
     @GetMapping("/api/report-runs/statistics")

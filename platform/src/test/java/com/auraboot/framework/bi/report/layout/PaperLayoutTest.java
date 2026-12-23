@@ -203,6 +203,31 @@ class PaperLayoutTest {
     }
 
     @Test
+    void namesNormalStyleAndPreservesPrintGeometry() throws Exception {
+        var plan = PaperLayout.render(doc, cells, "hash", amount);
+        var bytes = GridWorkbook.render(plan);
+        try (var book = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                new java.io.ByteArrayInputStream(bytes))) {
+            var xml = book.getStylesSource().getCTStylesheet().getDomNode();
+            var path = javax.xml.xpath.XPathFactory.newInstance().newXPath();
+            String normal = "*[local-name()='cellStyles']/*[local-name()='cellStyle']";
+            assertEquals("1", path.evaluate("count(" + normal + ")", xml));
+            assertEquals("Normal", path.evaluate(normal + "/@name", xml));
+            assertEquals("0", path.evaluate(normal + "/@builtinId", xml));
+            assertEquals("0", path.evaluate(normal + "/@xfId", xml));
+            for (var sheet : book) {
+                var setup = sheet.getPrintSetup();
+                assertTrue(sheet.getFitToPage());
+                assertEquals(1, setup.getFitHeight());
+                assertEquals(1, setup.getFitWidth());
+                assertEquals(plan.width() > plan.height(), setup.getLandscape());
+                assertEquals(plan.left(), 25.4 * sheet.getMargin(
+                        org.apache.poi.ss.usermodel.PageMargin.LEFT), 0.001);
+            }
+        }
+    }
+
+    @Test
     void roundTripMeasuredPagesThroughBothRenderers() throws Exception {
         var plan = PaperLayout.render(doc, cells, "hash", amount);
         try (var pdf = org.apache.pdfbox.pdmodel.PDDocument.load(GridPdf.render(plan))) {
