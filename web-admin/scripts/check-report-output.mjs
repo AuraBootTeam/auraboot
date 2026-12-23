@@ -28,7 +28,11 @@ const required = new Map([
   ['webkit', journeys],
 ]);
 const access = process.argv[3] === '--access';
-if (access) {
+if (process.argv[3] === '--complex') {
+  for (const name of required.keys()) {
+    required.set(name, ['P1 C05 generated chart', 'P1 C05 cross expansion,', 'P1 C05 natural inbox']);
+  }
+} else if (access) {
   for (const name of required.keys()) {
     required.set(
       name,

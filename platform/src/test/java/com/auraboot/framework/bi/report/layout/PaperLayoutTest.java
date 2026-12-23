@@ -130,6 +130,16 @@ class PaperLayoutTest {
                 PaperLayout.render(
                         doc, cells, "hash", new PaperLayout.Options(1, 120, 3, "balance"));
         assertEquals(8, plan.pages().size());
+        int running = 0;
+        for (var page : plan.pages()) {
+            int displayed = page.lines().stream().flatMap(row -> row.boxes().stream())
+                    .filter(box -> "balance".equals(box.id()))
+                    .mapToInt(box -> Integer.parseInt(box.raw())).sum();
+            assertEquals(String.valueOf(running), page.brought());
+            assertEquals(String.valueOf(displayed), page.subtotal());
+            running += displayed;
+            assertEquals(String.valueOf(running), page.cumulative());
+        }
         assertEquals("328", plan.pages().getLast().cumulative());
         for (var p : plan.pages()) {
             assertTrue(p.widths().stream().mapToDouble(x -> x).sum() <= 120);
