@@ -5,10 +5,16 @@ import { openPackage } from './xlsxPackage';
 
 export type DataRow = { key: string; values: Record<string, string | number | boolean | null> };
 export type Rows = Record<string, DataRow[]>;
+type Labels = Partial<Record<'zh-CN' | 'en-US', string>>;
+type Translator = (cn: string, en: string) => string;
+type EntryField = Field & {
+  labels?: Labels;
+  options?: { code: string; label?: string; labels?: Labels }[];
+};
 export type Form = {
   sheets?: import('./EntryCanvas').EntrySheet[];
   config: EntryForm;
-  fields: Record<string, Record<string, Field>>;
+  fields: Record<string, Record<string, EntryField>>;
 };
 const Exact = Decimal.clone({ precision: 80 });
 export const fresh = (t: EntryTable): DataRow => ({
@@ -23,7 +29,30 @@ export function entryFlag(value: unknown) {
   if (['false', 'no', '否', '0'].includes(raw)) return 'false';
   return raw === '' ? '' : String(value);
 }
-export function entryLabel(value: unknown, field: Field, t: (cn: string, en: string) => string) {
+export function fieldLabel(f: EntryField, t: Translator) {
+  return t(
+    /[一-鿿]/.test(f.label) ? f.label : f.labels?.['zh-CN'] || f.label,
+    f.labels?.['en-US'] || f.label,
+  );
+}
+
+export function entryCode(field: EntryField, raw: string) {
+  if (!field.options || !raw.trim()) return raw;
+  const text = raw.trim();
+  if (field.options.some((o) => o.code === text)) return text;
+  const matches = field.options.filter((o) =>
+    [o.label, ...Object.values(o.labels ?? {})].some((label) => label?.trim() === text),
+  );
+  return matches.length === 1 ? matches[0].code : raw;
+}
+
+export function entryLabel(value: unknown, field: EntryField, t: Translator) {
+  if (field.options && value != null && value !== '') {
+    const item = field.options.find((o) => o.code === String(value));
+    if (!item) return t('无效选项', 'Invalid choice');
+    const fallback = item.label || t('未命名选项', 'Unnamed option');
+    return t(item.labels?.['zh-CN'] || fallback, item.labels?.['en-US'] || fallback);
+  }
   if (field.type !== 'boolean') return String(value ?? '');
   const flag = entryFlag(value);
   return flag === 'true' ? t('是', 'Yes') : flag === 'false' ? t('否', 'No') : flag;
@@ -69,8 +98,10 @@ export function evaluate(form: Form, rows: Rows) {
             values[c.field] = aggregates.get(c) ?? null;
           } else values[c.field] = source[mode === 'row' ? index : 0]?.values[field] ?? null;
         }
-        if (form.fields[t.dataset]?.[c.field]?.type === 'boolean')
-          values[c.field] = entryFlag(values[c.field]);
+        const field = form.fields[t.dataset]?.[c.field];
+        if (field?.options && typeof values[c.field] === 'string')
+          values[c.field] = entryCode(field, String(values[c.field]));
+        if (field?.type === 'boolean') values[c.field] = entryFlag(values[c.field]);
         if (c.formula) {
           const { left, right, op } = c.formula;
           try {
@@ -159,6 +190,7 @@ export function entryMatrix(
   shared: string[],
   labels: string[],
   capacity: number,
+  alternatives: string[][] = [],
 ) {
   const matrix: string[][] = [];
   const merge = doc.querySelector('mergeCell');
@@ -208,7 +240,13 @@ export function entryMatrix(
     }
     if (rowNumber === 1) {
       const mismatch = labels.findIndex((name, i) => line[i] !== name);
-      if (mismatch >= 0)
+      if (
+        mismatch >= 0 &&
+        !alternatives.some(
+          (headers) =>
+            headers.length === line.length && headers.every((label, i) => line[i] === label),
+        )
+      )
         throw new EntryImportError('HEADER', sheet, columnName(mismatch) + '1', labels[mismatch]);
     }
     matrix.push(line);
@@ -217,17 +255,23 @@ export function entryMatrix(
   return matrix.slice(1);
 }
 
-export async function readEntries(file: File, labels: string[], capacity = 300) {
+export async function readEntries(
+  file: File,
+  labels: string[],
+  capacity = 300,
+  alternatives: string[][] = [],
+) {
   const read = await openPackage(file);
   const first = (await read('xl/workbook.xml')).querySelector('sheets > sheet');
   if (!first) throw Error('PACKAGE');
-  return readSheet(read, first, labels, capacity);
+  return readSheet(read, first, labels, capacity, alternatives);
 }
 async function readSheet(
   read: Awaited<ReturnType<typeof openPackage>>,
   first: Element,
   labels: string[],
   capacity: number,
+  alternatives: string[][] = [],
 ) {
   const id = first?.getAttribute('r:id');
   const rels = await read('xl/_rels/workbook.xml.rels');
@@ -249,6 +293,7 @@ async function readSheet(
     shared,
     labels,
     capacity,
+    alternatives,
   );
 }
 
@@ -295,10 +340,13 @@ export function readEntryLink(search: string, generation: number) {
   return { period, id: id ?? undefined };
 }
 
-export function templateParts(form: Form) {
+export function templateParts(form: Form, t?: Translator) {
   return form.config.tables.map((table, index) => {
     const sheet = index + 1 + '-' + table.title.replace(/[\\/?*:\[\]']/g, '_').slice(0, 26);
-    const labels = table.columns.map((c) => form.fields[table.dataset][c.field].label);
+    const labels = table.columns.map((c) => {
+      const field = form.fields[table.dataset][c.field];
+      return t ? fieldLabel(field, t) : field.label;
+    });
     const headers = labels.map((name, i) =>
       labels.indexOf(name) === labels.lastIndexOf(name) ? name : i + 1 + ' · ' + name,
     );
@@ -306,12 +354,20 @@ export function templateParts(form: Form) {
   });
 }
 
-export async function downloadTemplate(form: Form) {
+export function alternateHeaders(form: Form, index: number) {
+  return [
+    templateParts(form)[index].headers,
+    templateParts(form, (cn) => cn)[index].headers,
+    templateParts(form, (_, en) => en)[index].headers,
+  ];
+}
+
+export async function downloadTemplate(form: Form, t?: Translator) {
   const x = await import('xlsx');
   const book = x.utils.book_new();
-  for (const { sheet, headers } of templateParts(form)) {
+  for (const { sheet, headers } of templateParts(form, t)) {
     const page = x.utils.aoa_to_sheet([headers]);
-    page['!cols'] = headers.map((h) => ({ wch: Math.max(18, h.length * 2 + 4) }));
+    page['!cols'] = headers.map((h) => ({ wch: Math.max(26, h.length * 2 + 4) }));
     x.utils.book_append_sheet(book, page, sheet);
   }
   x.writeFile(book, 'entry.xlsx');
@@ -325,11 +381,11 @@ export async function stageWorkbook(file: File, form: Form, rows: Rows, persiste
   const next = structuredClone(rows);
   const changes = [];
   if (pages.length !== parts.length) throw Error('SHEETS');
-  for (const { sheet, table, headers } of parts) {
+  for (const [ti, { sheet, table, headers }] of parts.entries()) {
     const matches = pages.filter((p) => p.getAttribute('name') === sheet);
     if (matches.length !== 1) throw new EntryImportError('HEADER', sheet, 'A1', sheet);
     const { start, capacity } = importSpace(table, next, persisted);
-    const matrix = await readSheet(read, matches[0], headers, capacity);
+    const matrix = await readSheet(read, matches[0], headers, capacity, alternateHeaders(form, ti));
     const list = next[table.dataset];
     next[table.dataset] = paste(table, list, matrix, start, 0);
     changes.push({ sheet, start, count: matrix.length, replace: start < list.length });
@@ -423,4 +479,43 @@ export function entryIssues(form: Form, rows: Rows) {
     });
   });
   return issues;
+}
+
+// Only replace identical, failing inputs within one imported column. Re-evaluate all links.
+export function correctImport(
+  form: Form,
+  proposal: Awaited<ReturnType<typeof stageWorkbook>>,
+  issue: ReturnType<typeof entryIssues>[number],
+  replacement: string,
+  all: boolean,
+) {
+  const { ti, i, j } = issue,
+    table = form.config.tables[ti],
+    column = table.columns[j],
+    change = proposal.changes[ti];
+  if (
+    !column ||
+    column.region ||
+    column.formula ||
+    column.field === table.link?.detail ||
+    i < change.start ||
+    i >= change.start + change.count
+  )
+    return proposal;
+  const next = structuredClone(proposal.next),
+    list = next[table.dataset];
+  const raw = list[i].values[column.field];
+  for (const item of entryIssues(form, next)) {
+    if (
+      item.ti !== ti ||
+      item.j !== j ||
+      item.reason !== issue.reason ||
+      (!all && item.i !== i) ||
+      item.i < change.start ||
+      item.i >= change.start + change.count
+    )
+      continue;
+    if (list[item.i].values[column.field] === raw) list[item.i].values[column.field] = replacement;
+  }
+  return { ...proposal, next: evaluate(form, next) };
 }

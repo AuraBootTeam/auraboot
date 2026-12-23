@@ -1,5 +1,68 @@
 [
  {
+  "key": "dict.e2et_order_type.normal.label",
+  "zh-CN": "普通",
+  "en-US": "Normal",
+  "source": "import",
+  "refType": "dict"
+ },
+ {
+  "key": "dict.e2et_order_type.express.label",
+  "zh-CN": "加急",
+  "en-US": "Express",
+  "source": "import",
+  "refType": "dict"
+ },
+ {
+  "key": "dict.e2et_order_type.bulk.label",
+  "zh-CN": "批量",
+  "en-US": "Bulk",
+  "source": "import",
+  "refType": "dict"
+ },
+ {
+  "key": "dict.e2et_order_status.draft.label",
+  "zh-CN": "草稿",
+  "en-US": "Draft",
+  "source": "import",
+  "refType": "dict"
+ },
+ {
+  "key": "dict.e2et_order_status.submitted.label",
+  "zh-CN": "已提交",
+  "en-US": "Submitted",
+  "source": "import",
+  "refType": "dict"
+ },
+ {
+  "key": "dict.e2et_order_status.approved.label",
+  "zh-CN": "已审批",
+  "en-US": "Approved",
+  "source": "import",
+  "refType": "dict"
+ },
+ {
+  "key": "dict.e2et_order_status.rejected.label",
+  "zh-CN": "已退回",
+  "en-US": "Rejected",
+  "source": "import",
+  "refType": "dict"
+ },
+ {
+  "key": "dict.e2et_order_status.completed.label",
+  "zh-CN": "已完成",
+  "en-US": "Completed",
+  "source": "import",
+  "refType": "dict"
+ },
+ {
+  "key": "dict.e2et_order_status.cancelled.label",
+  "zh-CN": "已取消",
+  "en-US": "Cancelled",
+  "source": "import",
+  "refType": "dict"
+ },
+ {
   "key": "model.e2et_order._meta.label",
   "zh-CN": "测试订单",
   "en-US": "Test Order",

@@ -14648,3 +14648,156 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1') {
     await trace.getByTestId('instance-trail').screenshot({ path: info.outputPath('window.png') });
   });
 }
+
+if (process.env.REPORT_SNAPSHOT_TEST === '1')
+  for (const mode of ['cellGrid', 'block'])
+    for (const english of [false, true])
+      test(
+        'P1 C08 ' +
+          mode +
+          (english ? ' English' : ' Chinese') +
+          ' dictionary import, correct, post and reload',
+        async ({ page, request, baseURL }, info) => {
+          test.setTimeout(90000);
+          const db = await entryDatabase(),
+            code = id(),
+            doc = orderEntry(code);
+          const inserted: string[] = [];
+          try {
+            // Existing local fixtures may predate the bilingual plugin resources.
+            for (const [key, value] of [
+              ['e2et_order_type.normal', 'Normal'],
+              ['e2et_order_status.draft', 'Draft'],
+            ]) {
+              const pid = randomUUID().replaceAll('-', '').slice(0, 24);
+              const setup = await db.query(
+                `insert into ab_i18n_resource(pid,tenant_id,i18n_key,lang,value,source,status)
+     select $1,d.tenant_id,$2::varchar,'en-US',$3,'import','approved' from ab_dict d where code='e2et_order_type' and is_current and not deleted_flag
+     and not exists (select 1 from ab_i18n_resource where tenant_id=d.tenant_id and i18n_key=$2 and lang='en-US' and not deleted_flag)
+     returning pid`,
+                [pid, 'dict.' + key + '.label', value],
+              );
+              if (setup.rowCount) inserted.push(pid);
+            }
+            if (mode === 'block') {
+              const chart = load('charts.block');
+              doc.layout = { kind: 'block', blocks: chart.layout.blocks.slice(0, 1) };
+              doc.measures = chart.measures.slice(0, 1);
+              delete doc.fill.tables[0].columns[0].cell;
+            }
+            const { pid } = await save(request, code, doc);
+            await post(request, '/api/report-publications/' + pid, {
+              action: 'PUBLISH',
+              revision: 1,
+              expected: 0,
+              role: '*',
+            });
+            await page
+              .context()
+              .addCookies([{ name: 'locale', value: english ? 'en-US' : 'zh-CN', url: baseURL! }]);
+            const entry = page.getByTestId('report-entry'),
+              tools = entry.getByTestId('entry-tools');
+            const open = async () => {
+              await page.goto('/reports/view/' + pid);
+              await entry.getByLabel(/填报期间|Entry period/).fill('2026-10', { timeout: 30000 });
+              await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+            };
+            await open();
+            const download = page.waitForEvent('download');
+            await tools
+              .getByRole('button', { name: /下载填报模板|Download entry template/ })
+              .click();
+            const x = await import('xlsx'),
+              book = x.read(readFileSync(await (await download).path()), { type: 'buffer' }),
+              sheet = book.Sheets[book.SheetNames[0]];
+            expect(sheet.D1.v).toBe(english ? 'Order Type' : '订单类型');
+            const amount = '123456789012.34';
+            x.utils.sheet_add_aoa(
+              sheet,
+              [
+                ['A', amount, code, '普通', 'bad', '是'],
+                ['A', '100', code, 'Normal', 'bad', 'No'],
+                ['C', '12', code, 'normal', english ? 'Draft' : '草稿', true],
+              ],
+              { origin: 'A2' },
+            );
+            await tools
+              .getByTestId('entry-workbook')
+              .setInputFiles({
+                name: 'orders.xlsx',
+                mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                buffer: x.write(book, { type: 'buffer', bookType: 'xlsx' }),
+              });
+            const staged = tools.getByTestId('entry-staged'),
+              issues = tools.getByTestId('entry-issues');
+            await expect(
+              staged.getByRole('cell', { name: english ? 'Normal' : '普通', exact: true }),
+            ).toHaveCount(3);
+            await expect(issues.getByRole('button')).toHaveCount(3);
+            await issues
+              .getByRole('button')
+              .filter({ hasText: /列 5|Column 5/ })
+              .first()
+              .click();
+            const correction = tools.getByTestId('entry-correction');
+            await correction
+              .getByRole('combobox')
+              .selectOption({ label: english ? 'Draft' : '草稿' });
+            await correction
+              .getByRole('button', { name: /更正本列相同错误|Correct matching errors/ })
+              .click();
+            await expect(issues.getByRole('button')).toHaveCount(1);
+            await expect(
+              staged.getByRole('cell', { name: english ? 'Draft' : '草稿', exact: true }),
+            ).toHaveCount(3);
+            await staged.screenshot({ path: info.outputPath('preview.png') });
+            await staged.getByRole('button', { name: /载入并纠错|Load for correction/ }).click();
+            await issues.getByRole('button').click();
+            const duplicate = entry.locator('#entry-1-2-1');
+            await expect(duplicate).toBeFocused();
+            await duplicate.fill('B');
+            await expect(issues.getByRole('button')).toHaveCount(0);
+            await page.setViewportSize({ width: 390, height: 844 });
+            const exact = entry.getByTestId('entry-exact').first();
+            await expect(exact).toHaveText(amount);
+            expect(
+              await exact.evaluate(
+                (e) =>
+                  e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth,
+              ),
+            ).toBe(true);
+            await exact.locator('..').screenshot({ path: info.outputPath('mobile.png') });
+            await page.setViewportSize({ width: 1280, height: 800 });
+            const sending = page.waitForResponse(
+              (r) => r.url().endsWith(entryApi) && r.request().postDataJSON().action === 'SUBMIT',
+            );
+            await entry.getByRole('button', { name: /提交填报|Submit entry/ }).click();
+            const result = await sending;
+            expect(result.status(), (await result.text()).slice(0, 154)).toBe(200);
+            expect((await result.json()).data.current.state).toBe('POSTED');
+            const stored = await db.query(
+              'select e2et_order_type as kind,e2et_order_status as state,e2et_order_amount::text as amount from mt_e2et_order where e2et_order_title=$1 order by e2et_order_remark',
+              [code],
+            );
+            expect(stored.rows).toEqual(
+              [amount, '100.00', '12.00'].map((amount) => ({
+                kind: 'normal',
+                state: 'draft',
+                amount,
+              })),
+            );
+            await open();
+            await expect(entry.locator('#entry-1-1-5 option:checked')).toHaveText(
+              english ? 'Draft' : '草稿',
+            );
+            await expect(entry.getByTestId('entry-exact').first()).toHaveText(amount);
+          } finally {
+            try {
+              for (const id of inserted)
+                await db.query('delete from ab_i18n_resource where pid=$1', [id]);
+            } finally {
+              await db.end();
+            }
+          }
+        },
+      );

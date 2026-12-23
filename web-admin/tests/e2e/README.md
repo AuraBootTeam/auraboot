@@ -708,3 +708,28 @@ these entries too. Truncation never changes calculation results.
 Reference workflows include FineReport
 [hierarchical coordinates](https://help.fanruan.com/finereport/edition-view-23785-14.html)
 and [template inspection](https://help.fanruan.com/finereport/doc-view-4258.html).
+
+## P1 C08 bilingual business entry
+
+Run against a dedicated local report test database with test-fixtures installed,
+an authenticated admin and the same snapshot test settings as B04.
+
+```sh
+REPORT_SNAPSHOT_TEST=1 pnpm exec playwright test tests/e2e/designer/report-dataset.spec.ts \
+  --project=chromium --workers=1 -g 'P1 C08 |P1 B04 |R10 |FE02 |FE08 '
+```
+
+The four C08 cases cover Block and CellGrid in Chinese and English. They download
+the workbook, check its headers, import a mixture of labels and codes, fix two
+matching errors together and focus the remaining duplicate key. At 390 px the
+entire amount 123456789012.34 must be readable. The test verifies the three
+posted amounts and canonical dictionary values directly in PostgreSQL and
+reopens the report to check the localized selection.
+
+String fields bound to dictionaries use enabled values intersected with the
+published choices. Configure approved tenant translations using
+`dict.<dictionary>.<value>.label` for zh-CN and en-US. Missing translations use
+dictionary metadata. Each field supports up to 1,000 enabled choices. A code
+takes precedence over a label. Ambiguous labels require explicit selection.
+Batch correction affects only matching errors in the same imported column.
+The staged workbook can be discarded before loading it into the draft.

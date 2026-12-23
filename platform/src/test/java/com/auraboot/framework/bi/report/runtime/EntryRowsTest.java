@@ -182,4 +182,26 @@ class EntryRowsTest {
         assertEquals("ENTRY_KEYS/1/2",assertThrows(RunProtocol.Problem.class,
                 () -> validate(form,data,false)).getMessage());
     }
+
+    @Test
+    void vocabularyDoesNotMutatePublishedDefinitionAndOnlyCodesAreAccepted() throws Exception {
+        var doc = json.readTree("""
+            {"datasets":[{"id":"a","fields":[{"id":"status","type":"string"}]}],
+             "fill":{"tables":[{"dataset":"a","columns":[{"field":"status","required":true}]}]}}
+            """);
+        var form = describe(doc);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) form.config().at("/tables/0/columns/0"))
+                .putArray("choices").add("draft");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) form.fields().get("a").get("status"))
+                .putObject("labels").put("en-US", "Status");
+        assertFalse(doc.at("/datasets/0/fields/0").has("labels"));
+        assertFalse(doc.at("/fill/tables/0/columns/0").has("choices"));
+        var accepted = validate(form, Map.of("a", List.of(new Row("r", Map.of("status", "draft")))), false);
+        assertEquals("draft", accepted.get("a").getFirst().values().get("status"));
+        for (String raw : List.of("Draft", "草稿", "disabled")) {
+            var error = assertThrows(RunProtocol.Problem.class, () ->
+                    validate(form, Map.of("a", List.of(new Row("r", Map.of("status", raw)))), false));
+            assertEquals("CHOICE/1/1/1", error.getMessage());
+        }
+    }
 }
