@@ -1,3 +1,4 @@
+import { paperSize } from './paperSize';
 import type { ChartBlock, ReportDocument, GridLayout, Page } from './report';
 
 export type OutputChart = {
@@ -6,12 +7,14 @@ export type OutputChart = {
   reason: 'capacity' | 'missing' | 'interactive' | '';
 };
 
-export function capacity(mark: string, legend: boolean, height = 60) {
-  const px = Math.floor(height * 6);
+export function capacity(mark: string, legend: boolean, height = 60, width = 273) {
+  const h = Math.floor(height * 6);
+  const w = Math.floor(width * 6);
+  if (h < 140 || w < 320) return 0;
   if (mark === 'pie' || mark === 'donut')
-    return legend ? Math.min(80, Math.floor((px - 10) / 24)) : 80;
-  if (mark === 'horizontalBar') return Math.min(80, Math.floor((px - (legend ? 86 : 55)) / 10));
-  return 80;
+    return legend ? Math.min(80, Math.floor((h - 10) / 24)) : 80;
+  if (mark === 'horizontalBar') return Math.min(80, Math.floor((h - (legend ? 86 : 55)) / 10));
+  return Math.min(80, Math.floor((w - 220) / 10));
 }
 
 export function blockSources(doc: ReportDocument) {
@@ -40,9 +43,10 @@ export function amountCells(g: GridLayout) {
 
 export function inspectOutput(doc: ReportDocument) {
   const charts: OutputChart[] = [];
+  const width = paperSize(doc.page)[0] - doc.page.marginMm.left - doc.page.marginMm.right;
   const blocks: ChartBlock[] = [];
   const limits = new Map(
-    doc.datasets.map((ds) => [ds.id, ds.source.kind === 'analysis' ? ds.source.query.limit : 0]),
+    doc.datasets.map((ds) => [ds.id, ds.source.kind === 'analysis' ? ds.source.query.limit : 1]),
   );
   const missing: string[] = [];
   function checkSheet(layout: GridLayout, page: Page) {
@@ -60,7 +64,7 @@ export function inspectOutput(doc: ReportDocument) {
     for (const b of doc.layout.blocks)
       if (b.kind === 'chart') {
         blocks.push(b);
-        const over = (limits.get(b.dataset) ?? 0) > capacity(b.shape, b.legend, b.heightMm);
+        const over = (limits.get(b.dataset) ?? 0) > capacity(b.shape, b.legend, b.heightMm, width);
         charts.push({
           title: b.title || b.id,
           mode: over ? 'blocked' : 'image',
@@ -88,7 +92,7 @@ export function inspectOutput(doc: ReportDocument) {
         title: live.title,
         mode: 'detail',
         reason:
-          (limits.get(live.dataset) ?? 0) > capacity(live.mark, true) ? 'capacity' : 'interactive',
+          (limits.get(live.dataset) ?? 0) > capacity(live.mark, true, 60, width) ? 'capacity' : 'interactive',
       });
   }
   const blocked =

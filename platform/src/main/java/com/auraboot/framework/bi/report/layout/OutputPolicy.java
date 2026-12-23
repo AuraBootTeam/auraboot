@@ -56,13 +56,24 @@ public final class OutputPolicy {
         return false;
     }
 
-    static int capacity(String shape, boolean legend, double height) {
-        int px = (int) (height * 6);
-        return switch (shape) {
-            case "pie", "donut" -> legend ? Math.min(80, (px - 10) / 24) : 80;
-            case "horizontalBar" -> Math.min(80, (px - (legend ? 86 : 55)) / 10);
-            default -> 80;
+    // Keep the same integer pixel rounding as the artwork renderer.
+    static int capacity(String shape, boolean legend, double height, double width) {
+        int h = (int) (height * 6), w = (int) (width * 6);
+        if (h < 140 || w < 320) return 0;
+        int slots = switch (shape) {
+            case "pie", "donut" -> legend ? (h - 10) / 24 : 80;
+            case "horizontalBar" -> (h - (legend ? 86 : 55)) / 10;
+            default -> (w - 220) / 10;
         };
+        return Math.min(80, slots);
+    }
+
+    static double printableWidth(JsonNode page) {
+        var dims = PaperLayout.dimensions(page.path("paper"));
+        var margins = page.path("marginMm");
+        double width = "landscape".equals(text(page, "orientation"))
+                ? Math.max(dims[0], dims[1]) : Math.min(dims[0], dims[1]);
+        return width - margins.path("left").asDouble() - margins.path("right").asDouble();
     }
 
     private static boolean matches(JsonNode live, JsonNode block, Map<String, JsonNode> measures) {
@@ -111,13 +122,14 @@ public final class OutputPolicy {
         for (var ds : doc.path("datasets"))
             if ("analysis".equals(ds.at("/source/kind").asText()))
                 limits.put(text(ds, "id"), ds.at("/source/query/limit").asInt());
+        double width = printableWidth(doc.path("page"));
         var blocks = new ArrayList<JsonNode>();
         for (var b : doc.at("/layout/blocks")) {
             if (!"chart".equals(text(b, "kind"))) continue;
             blocks.add(b);
-            boolean overflow = limits.getOrDefault(text(b, "dataset"), 0)
+            boolean overflow = limits.getOrDefault(text(b, "dataset"), 1)
                     > capacity(text(b, "shape"), b.path("legend").asBoolean(),
-                            b.path("heightMm").asDouble());
+                            b.path("heightMm").asDouble(), width);
             var title = b.path("title").asText(text(b, "id"));
             charts.add(overflow ? new Chart(title, "blocked", "capacity")
                     : projected(title, "image", text(b, "id"), drawn));
@@ -131,7 +143,7 @@ public final class OutputPolicy {
             if (blocks.stream().anyMatch(b -> matches(live, b, measures))) continue;
             var shape = text(live, "mark");
             boolean overflow = limits.getOrDefault(text(live, "dataset"), 0)
-                    > capacity(shape, true, 60);
+                    > capacity(shape, true, 60, width);
             charts.add(new Chart(text(live, "title"), "detail",
                     overflow ? "capacity" : "interactive"));
         }

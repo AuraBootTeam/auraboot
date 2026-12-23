@@ -641,18 +641,9 @@ public final class PaperLayout {
         int slots = 0;
         for (var segment : segments) {
             for (var block : tracks.blocks) block.balance(lines, segment.first, segment.end);
-            var brought = running;
-            var total = BigDecimal.ZERO;
-            if (options.contribution != null) {
-                for (var line : lines.subList(segment.first, segment.end))
-                    for (var box : line.boxes)
-                        if (box.id.equals(options.contribution) && box.raw != null) {
-                            require(box.ink.numeric(), "PAGE_CONTRIBUTION");
-                            total = total.add(new BigDecimal(box.raw));
-                        }
-            }
-            running = running.add(total);
             for (var slice : slices) {
+                var brought = running;
+                var total = BigDecimal.ZERO;
                 int n = pages.size() + 1;
                 List<Double> widths = new ArrayList<>();
                 for (int i = 0; i < slice.end; i++)
@@ -668,6 +659,12 @@ public final class PaperLayout {
                     for (var b : line.boxes) {
                         if (b.x >= slice.end || b.x >= slice.repeated && b.x < slice.first)
                             continue;
+                        // A repeated header or frozen column is a visual copy, not a new fact.
+                        if (i > repeat && b.x >= slice.first && b.id.equals(options.contribution)
+                                && b.raw != null) {
+                            require(b.ink.numeric(), "PAGE_CONTRIBUTION");
+                            total = total.add(new BigDecimal(b.raw));
+                        }
                         int pos = b.x < slice.repeated ? b.x : b.x - slice.first + slice.repeated;
                         cells.add(
                                 new Box(
@@ -676,6 +673,7 @@ public final class PaperLayout {
                     }
                     part.add(new Line(line.index, line.track, line.height, cells));
                 }
+                running = running.add(total);
                 pages.add(
                         new Page(
                                 n,

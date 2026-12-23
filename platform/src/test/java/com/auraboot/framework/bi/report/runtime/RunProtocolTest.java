@@ -89,4 +89,15 @@ class RunProtocolTest {
         assertThrows(Problem.class, () -> security.open(3, run, "input", body));
         assertThrows(Problem.class, () -> security.open(3, run, "plan", "classified"));
     }
+    @Test
+    void transientTransportFailuresAreRetryableButDecisionsStayTerminal() {
+        var transientFailure = new java.sql.SQLTransactionRollbackException();
+        assertTrue(RuntimeWorker.retryable(new java.util.concurrent.CompletionException(
+                new org.springframework.transaction.TransactionSystemException("rollback", transientFailure))));
+        assertTrue(RuntimeWorker.retryable(new java.io.UncheckedIOException(new java.io.IOException())));
+        assertFalse(RuntimeWorker.retryable(new org.springframework.security.access.AccessDeniedException(
+                "denied", transientFailure)));
+        assertFalse(RuntimeWorker.retryable(new RunProtocol.Problem(409, "FENCED")));
+        assertFalse(RuntimeWorker.retryable(new IllegalArgumentException("invalid", transientFailure)));
+    }
 }

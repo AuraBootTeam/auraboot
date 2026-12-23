@@ -627,3 +627,44 @@ session the first p95 rose from 319.31 to 485.44 ms. A separate diagnostic
 replay with REPORT_COST_AGENT_ONLY=1 measured 325.31, 316.19 and 352.26 ms
 for 1, 10 and 50. The original samples remain in the table. The one-session
 case has no batching advantage and remains a timing watchpoint.
+
+### P1 C05 complex output and delivery
+
+Run once per edition with its own authenticated admin state, matching local
+`rpt_*` PostgreSQL fixture, live scheduler and export workers, Poppler
+(`pdftotext`) and all three Playwright browsers. The database
+role must own the test job table. Use a dedicated test database. This gate
+temporarily installs a trigger scoped to one generated subscription UUID
+and its first lease. It never sends mail or submits physical print jobs.
+
+```sh
+export REPORT_QUALITY_EDITION=oss # repeat with enterprise and its own environment
+export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/c05-$REPORT_QUALITY_EDITION.json"
+REPORT_C05=1 REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1 \
+  pnpm exec playwright test --config playwright.report-output.config.ts --reporter=line,json &&
+  node scripts/check-report-output.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" --complex
+```
+
+Expect nine passes per edition without retries or skips. Keep the output
+directory with the JSON result. It contains synthetic data and should remain private.
+
+- Generate Block charts from 81 persisted orders. With the fixture paper,
+  60 mm height and legend, pie, horizontal bar and line charts fit 14, 27
+  and 80 categories respectively. A forced image over budget must fail
+  publication. Regeneration at 15, 28 and 81 retains every key and amount in
+  the detail output. Narrow paper can lower capacity.
+- Publish two CellGrid revisions with changed data and pagination. Match
+  cross-axis headers, nested orders, receipt amounts and each page's carry,
+  subtotal and running total across Web, print PDF, async PDF and XLSX.
+  Count each source value on its physical slice only. Reprint the first
+  sealed run after publishing the second, then verify withdrawal blocks it.
+- Allow the UTC cron to fire naturally. Independently inject SQLSTATE 40001
+  at the first artifact write of a one-shot subscription. Insert a receipt
+  after rollback. The retry must reuse its sealed snapshot (328), while the
+  later cron run sees the receipt (319). Expect one downloadable attachment
+  per subscription with the recorded checksum. Cleanup removes the trigger,
+  function and schedules.
+
+Functional references for [cross-axis page totals](https://help.fanruan.com/finereport/doc-view-4321.html)
+and [scheduling](https://help.fanruan.com/finereport/edition-view-30909-38.html).
+Capacity and retry limits belong to AuraBoot.

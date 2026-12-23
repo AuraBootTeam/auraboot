@@ -42,7 +42,7 @@ class ReleaseQualityTest {
         for (var pair : java.util.Map.of("pie", 14, "donut", 14,
                 "horizontalBar", 27, "cartesian", 80).entrySet()) {
             var doc = mapper.readTree("""
-                    {"title":"Quarter","page":{"requireCharts":true},
+                    {"title":"Quarter","page":{"requireCharts":true,"paper":{"size":"A4"},"orientation":"landscape"},
                      "datasets":[{"id":"q","source":{"kind":"analysis","query":{"limit":%d}}}],
                      "layout":{"kind":"block","blocks":[{"kind":"chart","id":"plot",
                        "dataset":"q","shape":"%s","legend":true,"heightMm":60}]}}
@@ -73,5 +73,22 @@ class ReleaseQualityTest {
         ((com.fasterxml.jackson.databind.node.ObjectNode) doc.at("/layout/tabs/0/layout"))
                 .put("repeatHeaderRows", 1);
         assertThrows(RunProtocol.Problem.class, () -> ReleaseQuality.check(doc));
+    }
+
+    @Test
+    void rechecksWidthAfterEditingMarginsOrOrientation() throws Exception {
+        var doc = mapper.readTree("""
+            {"title":"Sales","page":{"paper":{"size":"A4"},"orientation":"portrait",
+            "marginMm":{"left":20,"right":20}},
+            "datasets":[{"id":"a","source":{"kind":"analysis","query":{"limit":80}}}],
+            "layout":{"kind":"block","blocks":[{"kind":"chart","dataset":"a","shape":"cartesian",
+            "heightMm":60,"legend":true}]}}
+            """);
+        ReleaseQuality.check(doc);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) doc.at("/page/marginMm")).put("right", 20.01);
+        assertEquals("CHART_CAPACITY", assertThrows(RunProtocol.Problem.class,
+                () -> ReleaseQuality.check(doc)).getMessage());
+        ((com.fasterxml.jackson.databind.node.ObjectNode) doc.at("/page")).put("orientation", "landscape");
+        ReleaseQuality.check(doc);
     }
 }
