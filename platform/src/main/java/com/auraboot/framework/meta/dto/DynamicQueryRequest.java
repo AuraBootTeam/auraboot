@@ -72,5 +72,9 @@ public class DynamicQueryRequest {
     @com.fasterxml.jackson.annotation.JsonIgnore
     private PhysicalWindow physicalWindow;
 
+    /** Internal list-only readers consume rows, never pagination totals. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean recordsOnly;
+
     public record KeysetContinuation(String field, String direction, Object value, String pid) { }
 }

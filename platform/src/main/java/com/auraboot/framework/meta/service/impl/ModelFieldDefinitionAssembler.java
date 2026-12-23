@@ -25,7 +25,9 @@ final class ModelFieldDefinitionAssembler {
     private final MetaFieldMapper metaFieldMapper;
     private final ObjectMapper objectMapper;
 
-    List<FieldDefinition> loadFieldDefinitions(Long modelId) {
+    record LoadedFields(List<FieldDefinition> definitions, List<Field> persisted) {}
+
+    LoadedFields loadFieldDefinitions(Long modelId) {
         try {
             // 1. 查询模型字段绑定关系
             List<ModelFieldBinding> bindings = fieldBindingMapper.findByModelId(modelId);
@@ -34,6 +36,7 @@ final class ModelFieldDefinitionAssembler {
             List<FieldDefinition> fieldDefinitions = new ArrayList<>();
             Set<String> existingFieldCodes = new HashSet<>();
 
+            List<Field> fieldEntities = List.of();
             if (!bindings.isEmpty()) {
                 // 2. 提取所有fieldId并批量查询（避免N+1）
                 List<Long> fieldIds = bindings.stream()
@@ -41,7 +44,7 @@ final class ModelFieldDefinitionAssembler {
                     .toList();
                 log.debug("Field IDs to load: {}", fieldIds);
 
-                List<Field> fieldEntities = metaFieldMapper.findByIds(fieldIds);
+                fieldEntities = metaFieldMapper.findByIds(fieldIds);
                 log.info("Loaded {} field entities from database for model ID: {}", fieldEntities.size(), modelId);
 
                 if (!fieldEntities.isEmpty()) {
@@ -87,7 +90,7 @@ final class ModelFieldDefinitionAssembler {
 
             log.info("Loaded {} field definitions (including system fields) for model ID: {}",
                      fieldDefinitions.size(), modelId);
-            return fieldDefinitions;
+            return new LoadedFields(fieldDefinitions, fieldEntities);
 
         } catch (Exception e) {
             log.error("Failed to load field definitions for model ID: {}", modelId, e);
