@@ -413,3 +413,52 @@ pnpm exec playwright test designer/report-dataset.spec.ts --project=chromium \
   from another session and return. Check the latest authorized revision,
   filters and paused slide, then repeat after revoking access. Record the
   device, OS, browser and elapsed background time.
+
+### B06 desktop output acceptance
+
+Use the real report runtime with an authenticated Chromium project, Poppler on PATH
+and a fresh output directory. Keep Playwright artifacts (including passing tests).
+Run from web-admin, then verify from the repository root with Python 3, openpyxl,
+Pillow and LibreOffice (soffice on PATH).
+
+```sh
+pnpm exec playwright test tests/e2e/designer/report-{dataset,grid}.spec.ts \
+  --project=chromium --workers=1 --output=/tmp/report-run \
+  -g 'R12 compare|A03 (Block|CellGrid|preserve)|B06 generate|PG04 isolate|CP01 calibrate'
+cd ..
+python3 -m unittest discover -s scripts/report-output
+python3 scripts/report-output/verify.py --collect /tmp/report-run ./bundle ./calc
+```
+
+Keep the bundle unchanged for every desktop. It contains sealed PDF and print
+copies, exported workbooks, synthetic A4 targets and Chromium transfer timings.
+A cold run must transfer both faces. A new tab in the same context must load the
+same decoded lengths with under 1 KiB transferred per face. Conditional GET must
+return 304 with an empty body. Update the paper.css version with the first 12
+characters of each SHA-256 when replacing font resources.
+
+LibreOffice converts the workbooks to PDF with a temporary profile and bundled
+fonts. For each Excel platform, install the two report TTFs from
+platform/src/main/resources/fonts/report, open the exact same workbooks without
+saving changes, and export all sheets to PDF with the workbook print settings.
+Use a separate directory per build with block.pdf, cellgrid.pdf and operations.pdf.
+Supply the actual application build in place of BUILD.
+
+```sh
+python3 scripts/report-output/verify.py --desktop Windows-Excel --version BUILD ./bundle ./win
+python3 scripts/report-output/verify.py --desktop macOS-Excel --version BUILD ./bundle ./mac
+```
+
+Archive each verification.json and the corresponding PDFs. Match the SHA-256
+of each input across runs. Inspect all 2 + 3 + 10 pages for substituted fonts,
+clipping, overflow markers, changed totals, charts and legends. Text comparison
+counts tokens per page including duplicates. It cannot detect every visual
+overlap or reordered value. Record actual print preview scaling and margin
+differences. Insets and workbook margins use left, top, right, bottom order in mm.
+The text height ratio is a bounding-box diagnostic, not the application's zoom.
+
+No command sends a print job. Digital checks locate four crosses 20 mm from
+the paper edges at 254 dpi. Physical acceptance requires separate authorization,
+A4 at actual size in both orientations, a 100 mm ruler check and measured
+horizontal and vertical offsets at every cross within 1 mm. Keep untested
+applications and hardware pending.
