@@ -39,6 +39,19 @@ test('customer delivery from menu through milestone completion @smoke', async ({
     await expect(page.getByTestId('dashboard-block-delivery-projects')).toContainText('华辰制造');
     await expect(page.getByTestId('dashboard-block-delivery-stages').locator('canvas').first()).toBeVisible();
     await page.screenshot({ path: path.join(evidence!, 'delivery-home.png'), fullPage: true });
+    const desktop = page.viewportSize();
+    if (!desktop) throw new Error('The delivery test requires a fixed viewport');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('sidebar')).not.toBeInViewport();
+    const shortcuts = page.getByTestId('dashboard-block-delivery-actions');
+    for (const label of ['项目总览', '交付报价', '事项与排期', '里程碑']) {
+      const link = shortcuts.getByTestId('shortcut-row').filter({ hasText: label });
+      await expect(link).toBeInViewport({ ratio: 1 });
+      await link.click({ trial: true });
+    }
+    await expect(shortcuts.getByTestId('shortcuts-more-button')).toHaveCount(0);
+    await page.screenshot({ path: path.join(evidence!, 'delivery-home-mobile.png') });
+    await page.setViewportSize(desktop);
     await page.getByTestId('shortcut-row').filter({ hasText: '项目总览' }).click();
     await expect(page).toHaveURL(/\/p\/tpm_project$/);
     await page.getByTestId('sidebar').getByRole('link', { name: '项目', exact: true }).click();

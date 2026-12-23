@@ -39,20 +39,20 @@
         "table": {
           "columns": [
             {
-              "field": "decisionCode",
-              "label": {
-                "zh-CN": "决策编码",
-                "en-US": "Decision Code"
-              },
-              "width": 240
-            },
-            {
               "field": "decisionName",
               "label": {
                 "zh-CN": "名称",
                 "en-US": "Name"
               },
               "width": 240
+            },
+            {
+              "field": "enabled",
+              "label": {
+                "zh-CN": "启用",
+                "en-US": "Enabled"
+              },
+              "width": 100
             },
             {
               "field": "scopeType",
@@ -71,12 +71,12 @@
               "width": 150
             },
             {
-              "field": "enabled",
+              "field": "decisionCode",
               "label": {
-                "zh-CN": "启用",
-                "en-US": "Enabled"
+                "zh-CN": "决策编码",
+                "en-US": "Decision Code"
               },
-              "width": 100
+              "width": 240
             },
             {
               "field": "updatedAt",
