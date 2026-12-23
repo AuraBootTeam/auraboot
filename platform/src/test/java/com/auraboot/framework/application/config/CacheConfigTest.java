@@ -24,7 +24,7 @@ class CacheConfigTest {
     @SuppressWarnings("unchecked")
     void onlyVersionedMetadataGetsTwoHours() {
         var manager = new CacheConfig().cacheManager(noPublisher());
-        for (String name : java.util.List.of("dictData", "modelFieldBindings")) {
+        for (String name : java.util.List.of("dictData", "catalogDictData", "modelFieldBindings")) {
             Cache<Object, Object> cache = (Cache<Object, Object>) manager.getCache(name).getNativeCache();
             cache.put("42:v7:current:size", "large");
             cache.put("42:current:size", "large");
