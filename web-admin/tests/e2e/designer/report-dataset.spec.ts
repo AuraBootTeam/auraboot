@@ -12796,7 +12796,14 @@ if (process.env.REPORT_SHARED_LIVE === '1')
       const changed = structuredClone(recipe);
       changed.steps[1].metrics![0].id = 'netSales';
       await post(request, catalogApi, { code, expected: 1, action: 'PUBLISH', recipe: changed });
-      await chat.getByRole('button', { name: /检查新版本|Check version/ }).click();
+      const [inspection] = await Promise.all([
+        page.waitForResponse(
+          (response) => response.url().endsWith(catalogApi + '/' + code + '/2/check'),
+          { timeout: 30000 },
+        ),
+        chat.getByRole('button', { name: /检查新版本|Check version/ }).click(),
+      ]);
+      expect(inspection.ok()).toBeTruthy();
       await expect(chat.getByText(/(字段已变更|Rebind changed fields).*金额/)).toBeVisible();
       for (const { api, run } of runs) {
         const sealed = await api.get('/api/report-runs/' + run + '/pages/1');
