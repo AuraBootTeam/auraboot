@@ -691,10 +691,11 @@ test('immediate exempt publication seals the real tenant audience and dispatches
       WHERE tenant_id=$1 AND version_pid=$2 AND user_pid=(SELECT pid FROM ab_user WHERE email='admin@auraboot.com')`, [version.tenant_id, version.active_version_pid])).rows[0];
     const readFact = await recipient();expect(readFact.first_read_at).toBeTruthy();expect(readFact.acknowledged_at).toBeNull();
     await page.screenshot({ path: test.info().outputPath('recipient-body-read-awaiting-ack.png'), animations: 'disabled', fullPage: true });
+    await page.getByTestId('notification-bell').click();
     await page.getByTestId('inbox-badge').click();
     await page.getByTestId('inbox-mark-all-read').click();
     await expect(page.getByTestId('inbox-badge')).toHaveAttribute('title', /待处理/);
-    await page.getByTestId('inbox-badge').click();
+    await page.getByTestId('notification-bell').click();
     expect((await recipient()).acknowledged_at).toBeNull();
     await acknowledgement.click();
     const confirm = page.getByTestId('confirm-dialog');await expect(confirm).toContainText('确认你已阅读并知悉本版本公告');
@@ -744,6 +745,7 @@ test('immediate exempt publication seals the real tenant audience and dispatches
       expect((await db.query('SELECT is_read FROM ab_notification WHERE tenant_id=$1 AND source_id=$2 AND user_id=(SELECT id FROM ab_user WHERE pid=$3)',[version.tenant_id,version.active_version_pid,recipientLogin.userPid])).rows).toEqual([{is_read:true}]);
       expect((await db.query('SELECT acknowledged_at FROM ab_announcement_recipient WHERE tenant_id=$1 AND version_pid=$2 AND user_pid=$3',[version.tenant_id,version.active_version_pid,recipientLogin.userPid])).rows).toEqual([{acknowledged_at:null}]);
       const inboxLoaded=memberPage.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/inbox');
+      await memberPage.getByTestId('notification-bell').click();
       await memberPage.getByTestId('inbox-badge').click();const inboxResponse=await inboxLoaded;expect(inboxResponse.status()).toBe(200);
       const pending=(await inboxResponse.json()).data.records.find((item:any)=>item.sourceId===version.active_version_pid);
       expect(pending).toBeTruthy();

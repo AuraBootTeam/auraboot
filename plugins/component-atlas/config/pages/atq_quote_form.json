@@ -23,7 +23,7 @@
       "fields": [
         {
           "field": "atq_name",
-          "colSpan": 12,
+          "colSpan": 6,
           "required": true,
           "props": {
             "placeholder": {
@@ -38,7 +38,20 @@
           "dataType": "string",
           "component": "input",
           "layout": {
-            "colSpan": 12
+            "colSpan": 6
+          }
+        },
+        {
+          "field": "atq_project",
+          "colSpan": 6,
+          "label": {
+            "zh-CN": "关联项目",
+            "en-US": "Project"
+          },
+          "dataType": "reference",
+          "component": "select",
+          "layout": {
+            "colSpan": 6
           }
         },
         {
@@ -582,13 +595,13 @@
                   "required": false,
                   "props": {
                     "placeholder": {
-                      "zh-CN": "请填写总体完成度",
+                      "zh-CN": "请填写方案完成度",
                       "en-US": "Enter value"
                     }
                   },
                   "label": {
-                    "zh-CN": "总体完成度",
-                    "en-US": "总体完成度"
+                    "zh-CN": "方案完成度",
+                    "en-US": "Proposal progress"
                   },
                   "dataType": "integer",
                   "component": "progress",

@@ -1,3 +1,4 @@
+import { InboxHeaderWidget } from '~/ui/inbox/InboxDropdown';
 /**
  * NotificationDropdown — Bell icon dropdown in header that shows
  * the latest 5 unread notifications with quick actions.
@@ -16,7 +17,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
   BellIcon,
-  CheckCircleIcon,
   CogIcon,
   ClipboardDocumentCheckIcon,
   ExclamationTriangleIcon,
@@ -31,6 +31,7 @@ import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-rende
 import FEEDBACK from './NotificationFeedback.i18n.json';
 
 interface NotificationDropdownProps {
+  pendingCount?: number;
   unreadCount: number;
   onMarkAllRead: () => void | Promise<void>;
   onCountChange?: (count: number) => void;
@@ -93,8 +94,13 @@ function getPriorityDotClass(priority: string): string {
   }
 }
 
-export function NotificationDropdown({ unreadCount, onMarkAllRead }: NotificationDropdownProps) {
+export function NotificationDropdown({
+  unreadCount,
+  onMarkAllRead,
+  pendingCount,
+}: NotificationDropdownProps) {
   const hydrated = useHydrated();
+  const [inbox, setInbox] = useState(false);
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(false);
@@ -106,11 +112,20 @@ export function NotificationDropdown({ unreadCount, onMarkAllRead }: Notificatio
   const active = useRef(true);
   const navigate = useNavigate();
   const { t, locale } = useI18n();
-  useEffect(() => { active.current = true; return () => { active.current = false; generation.current++; }; }, []);
+  useEffect(() => {
+    // Invalidate requests from the previous effect lifetime before reactivation.
+    generation.current++;
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
 
   // Fetch latest 5 unread notifications when dropdown opens
   const fetchLatest = useCallback(async () => {
-    const requestGeneration = ++generation.current;setLoading(true);setError(null);
+    const requestGeneration = ++generation.current;
+    setLoading(true);
+    setError(null);
     try {
       const result = await fetchResult('/api/notifications', {
         method: 'get',
@@ -138,11 +153,15 @@ export function NotificationDropdown({ unreadCount, onMarkAllRead }: Notificatio
 
   // Toggle dropdown and fetch when opening
   const toggleDropdown = useCallback(() => {
+    setInbox(false);
     setOpen((prev) => !prev);
   }, []);
   useEffect(() => {
     if (open) void fetchLatest();
-    else { generation.current++;setLoading(false); }
+    else {
+      generation.current++;
+      setLoading(false);
+    }
   }, [open, fetchLatest]);
 
   // Close on click outside
@@ -176,7 +195,9 @@ export function NotificationDropdown({ unreadCount, onMarkAllRead }: Notificatio
       if (notification.sourceType && notification.sourceId) {
         // Navigate to the source entity
         const sourceTypeLower = notification.sourceType.toLowerCase();
-        navigate(`/p/${sourceTypeLower === 'announcement' ? 'announcement_reader' : sourceTypeLower}/view/${notification.sourceId}`);
+        navigate(
+          `/p/${sourceTypeLower === 'announcement' ? 'announcement_reader' : sourceTypeLower}/view/${notification.sourceId}`,
+        );
       } else {
         navigate('/notifications');
       }
@@ -187,13 +208,19 @@ export function NotificationDropdown({ unreadCount, onMarkAllRead }: Notificatio
   // Handle mark all read from dropdown
   const handleMarkAllRead = useCallback(async () => {
     if (marking) return;
-    setMarking(true);setError(null);
+    setMarking(true);
+    setError(null);
     try {
       await onMarkAllRead();
-      if (active.current) setNotifications(prev => prev.map(n => ({ ...n, isRead: true, readAt: new Date().toISOString() })));
+      if (active.current)
+        setNotifications((prev) =>
+          prev.map((n) => ({ ...n, isRead: true, readAt: new Date().toISOString() })),
+        );
     } catch {
       if (active.current) setError('markAllFailed');
-    } finally { if (active.current) setMarking(false); }
+    } finally {
+      if (active.current) setMarking(false);
+    }
   }, [onMarkAllRead, marking]);
 
   return (
@@ -206,16 +233,24 @@ export function NotificationDropdown({ unreadCount, onMarkAllRead }: Notificatio
         disabled={!hydrated}
         aria-busy={!hydrated}
         aria-expanded={open}
-        className="relative rounded-xl p-2.5 text-gray-500 transition-all duration-200 hover:scale-105 hover:bg-gray-100 hover:text-gray-700 hover:shadow-md dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+        className="relative flex size-9 items-center justify-center rounded-lg text-text-2 transition-colors hover:bg-hover hover:text-text aria-expanded:bg-hover"
         title={t('notification.center.title')}
         data-testid="notification-bell"
       >
-        <BellIcon className="h-6 w-6" />
-        {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-xs font-medium text-white shadow-sm">
-            {unreadCount > 99 ? '99+' : unreadCount}
-          </span>
-        )}
+        <BellIcon className="size-5" />
+        {pendingCount !== undefined
+          ? (pendingCount > 0 || unreadCount > 0) && (
+              <span className="bg-accent ring-panel absolute end-1 top-1 size-2 rounded-full ring-2">
+                <span className="sr-only">
+                  {t('inbox.title')} {pendingCount} · {t('notification.center.title')} {unreadCount}
+                </span>
+              </span>
+            )
+          : unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-xs font-medium text-white shadow-sm">
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
       </button>
 
       {/* Dropdown panel */}
@@ -224,111 +259,147 @@ export function NotificationDropdown({ unreadCount, onMarkAllRead }: Notificatio
           className="fixed inset-x-4 top-14 z-50 mt-2 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:w-96 dark:border-gray-700 dark:bg-gray-800"
           data-testid="notification-dropdown-panel"
         >
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-gray-700 dark:bg-gray-900/50">
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-              {t('notification.center.title')}
-              {unreadCount > 0 && (
-                <span className="ml-2 inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-900/30 dark:text-red-400">
-                  {t('notification.center.unread_count', { count: String(unreadCount) })}
-                </span>
-              )}
-            </h3>
-            {unreadCount > 0 && (
-              <button
-                onClick={handleMarkAllRead}
-                disabled={marking}
-                aria-busy={marking}
-                className="text-xs font-medium text-indigo-600 transition-colors hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300"
-                data-testid="mark-all-read-btn"
-              >
-                {t('notification.center.mark_all_read')}
-              </button>
-            )}
-          </div>
-
-          {error && <div role="alert" className="border-status-amber bg-status-amber-bg p-3 text-sm">
-            {getLocalizedText(FEEDBACK[error], locale)}
-            <button type="button" onClick={() => void fetchLatest()} className="ms-2 underline">{getLocalizedText(FEEDBACK.retry, locale)}</button>
-          </div>}
-
-          {/* Notification list */}
-          <div className="max-h-80 overflow-y-auto">
-            {loading ? (
-              <div className="flex items-center justify-center py-8">
-                <div className="h-5 w-5 animate-spin rounded-full border-b-2 border-indigo-600"></div>
-                <span className="ml-2 text-sm text-gray-500">{t('common.loading')}</span>
-              </div>
-            ) : error === 'loadFailed' ? null : notifications.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-gray-400">
-                <BellIcon className="mb-2 h-10 w-10" />
-                <p className="text-sm">{t('notification.center.empty')}</p>
-              </div>
-            ) : (
-              notifications.map((notification) => (
+          {pendingCount !== undefined && (
+            <div className="border-border flex gap-1 border-b p-2">
+              {[false, true].map((tab) => (
                 <button
-                  key={notification.id}
-                  onClick={() => handleNotificationClick(notification)}
-                  className={`w-full border-b border-gray-100 px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-gray-50 dark:border-gray-700/50 dark:hover:bg-gray-700/50 ${
-                    !notification.isRead ? 'bg-indigo-50/40 dark:bg-indigo-900/10' : ''
-                  }`}
-                  data-testid="notification-item"
+                  type="button"
+                  key={String(tab)}
+                  aria-pressed={tab === inbox}
+                  title={
+                    tab && pendingCount > 0
+                      ? t('inbox.pendingCount', { count: pendingCount })
+                      : undefined
+                  }
+                  data-testid={tab ? 'inbox-badge' : 'notifications-tab'}
+                  onClick={() => setInbox(tab)}
+                  className="text-text-2 aria-pressed:bg-accent-weak aria-pressed:text-accent flex-1 rounded-lg py-2 text-sm"
                 >
-                  <div className="flex items-start gap-3">
-                    {/* Category icon */}
-                    <div className="mt-0.5 flex-shrink-0">
-                      {getCategoryIcon(notification.category)}
-                    </div>
+                  {tab ? t('inbox.title') : t('notification.center.title')} ·{' '}
+                  {tab ? pendingCount : unreadCount}
+                </button>
+              ))}
+            </div>
+          )}
+          {inbox ? (
+            <InboxHeaderWidget onDismiss={() => setOpen(false)} />
+          ) : (
+            <>
+              {/* Header */}
+              <div className="flex items-center justify-between border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-gray-700 dark:bg-gray-900/50">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                  {t('notification.center.title')}
+                  {unreadCount > 0 && (
+                    <span className="ml-2 inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-900/30 dark:text-red-400">
+                      {t('notification.center.unread_count', { count: String(unreadCount) })}
+                    </span>
+                  )}
+                </h3>
+                {unreadCount > 0 && (
+                  <button
+                    onClick={handleMarkAllRead}
+                    disabled={marking}
+                    aria-busy={marking}
+                    className="text-xs font-medium text-indigo-600 transition-colors hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300"
+                    data-testid="mark-all-read-btn"
+                  >
+                    {t('notification.center.mark_all_read')}
+                  </button>
+                )}
+              </div>
 
-                    {/* Content */}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p
-                          className={`truncate text-sm ${
-                            !notification.isRead
-                              ? 'font-semibold text-gray-900 dark:text-white'
-                              : 'font-medium text-gray-700 dark:text-gray-300'
-                          }`}
-                        >
-                          {notification.title}
-                        </p>
-                        {/* Priority dot */}
-                        {notification.priority === 'high' && (
-                          <span
-                            className={`inline-block h-2 w-2 flex-shrink-0 rounded-full ${getPriorityDotClass(notification.priority)}`}
-                            title={t('notification.priority.high')}
-                          />
+              {error && (
+                <div role="alert" className="border-status-amber bg-status-amber-bg p-3 text-sm">
+                  {getLocalizedText(FEEDBACK[error], locale)}
+                  <button
+                    type="button"
+                    onClick={() => void fetchLatest()}
+                    className="ms-2 underline"
+                  >
+                    {getLocalizedText(FEEDBACK.retry, locale)}
+                  </button>
+                </div>
+              )}
+
+              {/* Notification list */}
+              <div className="max-h-80 overflow-y-auto">
+                {loading ? (
+                  <div className="flex items-center justify-center py-8">
+                    <div className="h-5 w-5 animate-spin rounded-full border-b-2 border-indigo-600"></div>
+                    <span className="ml-2 text-sm text-gray-500">{t('common.loading')}</span>
+                  </div>
+                ) : error === 'loadFailed' ? null : notifications.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-8 text-gray-400">
+                    <BellIcon className="mb-2 h-10 w-10" />
+                    <p className="text-sm">{t('notification.center.empty')}</p>
+                  </div>
+                ) : (
+                  notifications.map((notification) => (
+                    <button
+                      key={notification.id}
+                      onClick={() => handleNotificationClick(notification)}
+                      className={`w-full border-b border-gray-100 px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-gray-50 dark:border-gray-700/50 dark:hover:bg-gray-700/50 ${
+                        !notification.isRead ? 'bg-indigo-50/40 dark:bg-indigo-900/10' : ''
+                      }`}
+                      data-testid="notification-item"
+                    >
+                      <div className="flex items-start gap-3">
+                        {/* Category icon */}
+                        <div className="mt-0.5 flex-shrink-0">
+                          {getCategoryIcon(notification.category)}
+                        </div>
+
+                        {/* Content */}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <p
+                              className={`truncate text-sm ${
+                                !notification.isRead
+                                  ? 'font-semibold text-gray-900 dark:text-white'
+                                  : 'font-medium text-gray-700 dark:text-gray-300'
+                              }`}
+                            >
+                              {notification.title}
+                            </p>
+                            {/* Priority dot */}
+                            {notification.priority === 'high' && (
+                              <span
+                                className={`inline-block h-2 w-2 flex-shrink-0 rounded-full ${getPriorityDotClass(notification.priority)}`}
+                                title={t('notification.priority.high')}
+                              />
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">
+                            {notification.content}
+                          </p>
+                          <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
+                            {formatRelativeTime(notification.createdAt, t)}
+                          </p>
+                        </div>
+
+                        {/* Unread indicator */}
+                        {!notification.isRead && (
+                          <span className="mt-2 h-2 w-2 flex-shrink-0 rounded-full bg-indigo-500" />
                         )}
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">
-                        {notification.content}
-                      </p>
-                      <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
-                        {formatRelativeTime(notification.createdAt, t)}
-                      </p>
-                    </div>
+                    </button>
+                  ))
+                )}
+              </div>
 
-                    {/* Unread indicator */}
-                    {!notification.isRead && (
-                      <span className="mt-2 h-2 w-2 flex-shrink-0 rounded-full bg-indigo-500" />
-                    )}
-                  </div>
-                </button>
-              ))
-            )}
-          </div>
-
-          {/* Footer */}
-          <div className="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/50">
-            <Link
-              to="/notifications"
-              onClick={() => setOpen(false)}
-              className="block w-full px-4 py-2.5 text-center text-sm font-medium text-indigo-600 transition-colors hover:bg-gray-100 dark:text-indigo-400 dark:hover:bg-gray-700/50"
-              data-testid="view-all-notifications"
-            >
-              {t('notification.center.view_all')}
-            </Link>
-          </div>
+              {/* Footer */}
+              <div className="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/50">
+                <Link
+                  to="/notifications"
+                  onClick={() => setOpen(false)}
+                  className="block w-full px-4 py-2.5 text-center text-sm font-medium text-indigo-600 transition-colors hover:bg-gray-100 dark:text-indigo-400 dark:hover:bg-gray-700/50"
+                  data-testid="view-all-notifications"
+                >
+                  {t('notification.center.view_all')}
+                </Link>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

@@ -57,10 +57,10 @@ class CompletionContract(unittest.TestCase):
         installer = importlib.util.module_from_spec(spec); spec.loader.exec_module(installer)
         return installer, [dict(id='compose-public-entry',status='passed'),
             dict(id='public-initialization',status='passed',projects=8,hostNodeDeniedDuringBootstrap=True),
-            dict(id='public-browser',status='passed',executed=3,passed=3,skipped=0,retries=0),
-            dict(id='documented-stop-reopen',status='passed',projects=9,recordsUnchanged=True)]
+            dict(id='public-browser',status='passed',executed=4,passed=4,journeys=list(installer.JOURNEYS),skipped=0,retries=0),
+            dict(id='documented-stop-reopen',status='passed',projects=9,recordsUnchanged=True,quotationLines=6,views=8,attachmentVerified=True,dashboardVerified=True)]
     def test_actual_completion_is_structured_and_requires_restart(self):
-        installer, rows = self.fixture(); self.assertEqual(installer.completion_receipt(rows,True)['browser']['passed'],3)
+        installer, rows = self.fixture(); self.assertEqual(installer.completion_receipt(rows,True)['browser']['passed'],4)
         rows[-1]['recordsUnchanged']=False
         with self.assertRaises(RuntimeError): installer.completion_receipt(rows,True)
     def test_empty_partial_skipped_or_unbound_consumption_cannot_emit_success(self):

@@ -31,6 +31,11 @@ export class HeaderPage {
   // --- Theme toggle ---
 
   /** The theme toggle container [data-testid="theme-toggle"] */
+  async openTools() {
+    await this.waitForHeader();
+    if (!(await this.themeToggle.isVisible())) await this.page.getByTestId('header-tools').click();
+  }
+
   get themeToggle(): Locator {
     return this.page.locator('[data-testid="theme-toggle"]');
   }
@@ -55,6 +60,7 @@ export class HeaderPage {
   /** Open the current header's theme dropdown after hydration. */
   async openThemeDropdown(): Promise<void> {
     await this.waitForHeader();
+    await this.openTools();
     await this.themeButton.click();
     await expect(this.themeDropdown).toBeVisible();
   }
@@ -136,6 +142,7 @@ export class HeaderPage {
   async isLangToggleVisible(): Promise<boolean> {
     await this.waitForHeader();
     try {
+      await this.openTools();
       await this.langButton.waitFor({ state: 'visible', timeout: 10000 });
       return true;
     } catch {
@@ -145,6 +152,7 @@ export class HeaderPage {
 
   /** Open the language dropdown */
   async openLangDropdown(): Promise<void> {
+    await this.openTools();
     await this.langButton.waitFor({ state: 'visible', timeout: 10000 });
     await this.langButton.click();
     const visible = await this.langDropdown.isVisible({ timeout: 3000 }).catch(() => false);
@@ -208,17 +216,15 @@ export class HeaderPage {
 
   /** The user menu button (contains the avatar) */
   get userMenuButton(): Locator {
-    return this.page
-      .locator('[data-testid="user-menu"] > button, button:has(img[alt="User avatar"])')
-      .first();
+    return this.userMenu.locator(':scope > button');
   }
 
   /**
-   * The user avatar image. The avatar lives in the bottom-left
+   * The account image or accessible initials. The avatar lives in the bottom-left
    * UserMenuWidget, outside the <header> element.
    */
   get userAvatar(): Locator {
-    return this.page.locator('img[alt="User avatar"]').first();
+    return this.userMenuButton.getByRole('img', { name: 'User avatar', exact: true });
   }
 
   /** The logout link inside the user dropdown */

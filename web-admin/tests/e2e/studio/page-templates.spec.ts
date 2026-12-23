@@ -354,6 +354,7 @@ test.describe('Page Templates', () => {
       ['en-US', 'English', 'Columns'],
       ['zh-CN', '简体中文', '列结构'],
     ]) {
+      if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
       await page.getByTestId('lang-toggle').getByRole('button').click();
       await page.getByTestId('lang-dropdown').getByRole('button', { name: label }).click();
       await expect(
@@ -395,6 +396,7 @@ test.describe('Page Templates', () => {
       });
       await page.goto('/', { waitUntil: 'domcontentloaded' });
       await expect(page.locator('header[data-hydrated]')).toHaveAttribute('data-hydrated', 'true');
+      if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
       await page.getByTestId('lang-toggle').getByRole('button').click();
       await page
         .getByTestId('lang-dropdown')

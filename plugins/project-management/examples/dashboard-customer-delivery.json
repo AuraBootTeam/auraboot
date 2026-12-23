@@ -6,7 +6,7 @@
     "description": "项目数量、预算与交付阶段实时取自当前账号可见的客户项目；客户名称读取项目关联记录。",
     "layoutConfig": {
       "columns": 12,
-      "rowHeight": 100,
+      "rowHeight": 58,
       "gap": 16,
       "compactType": "vertical"
     },

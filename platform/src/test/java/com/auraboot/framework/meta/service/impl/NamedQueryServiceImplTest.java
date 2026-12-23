@@ -620,4 +620,17 @@ class NamedQueryServiceImplTest {
                 .isInstanceOf(AccessDeniedException.class);
         org.mockito.Mockito.verifyNoInteractions(dynamicDataMapper);
     }
+
+    @Test
+    void restoresOnlySelectedNullColumnsWithoutChangingTheOriginalRow() {
+        var date = new NamedQueryField(10L, "delivery", "due", "due", "date");
+        var name = new NamedQueryField(10L, "delivery", "name", "name", "string");
+        var source = java.util.Map.<String, Object>of("name", "Project");
+        var rows = NamedQueryServiceImpl.restoreProjectedNulls(List.of(source), List.of(date, name));
+        org.assertj.core.api.Assertions.assertThat(rows.get(0))
+                .containsEntry("name", "Project")
+                .containsEntry("due", null)
+                .doesNotContainKey("unselected");
+        org.assertj.core.api.Assertions.assertThat(source).doesNotContainKey("due");
+    }
 }

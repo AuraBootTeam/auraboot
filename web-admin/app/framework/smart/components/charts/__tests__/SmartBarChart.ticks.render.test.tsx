@@ -43,6 +43,17 @@ describe('SmartBarChart whole-number ticks (rendered option)', () => {
     expect(valueAxis().minInterval).toBe(1);
   });
 
+  it('groups visible bar labels and reserves space for the formatted value', () => {
+    mockUseChartData.mockReturnValue(chartData([24000.5]));
+    render(<SmartBarChart dataSource={staticSource} orientation="horizontal" showLabel />);
+    const option = lastOption.current as unknown as {
+      series: { label: { formatter: (p: { value: number }) => string } }[];
+      grid: { right: number };
+    };
+    expect(option.series[0].label.formatter({ value: 24000.5 })).toBe('24,000.5');
+    expect(option.grid.right).toBeGreaterThan(50);
+  });
+
   it('counts of 1 and 6 keep whole-number ticks', () => {
     mockUseChartData.mockReturnValue(chartData([1, 6]));
     render(<SmartBarChart dataSource={staticSource} />);

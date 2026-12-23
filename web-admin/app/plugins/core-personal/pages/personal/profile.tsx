@@ -1,3 +1,4 @@
+import {AccountAvatar} from '~/ui/user/AccountAvatar';
 import { useState, useEffect, useCallback } from 'react';
 import {
   Form,
@@ -123,11 +124,7 @@ function AvatarUpload({
   return (
     <div className="text-center">
       <div className="relative inline-block">
-        <img
-          src={(isEditing && uploadedAvatarUrl) || profile.avatarUrl || '/avatar.jpeg'}
-          alt="用户头像"
-          className="h-32 w-32 rounded-full border-4 border-gray-200 object-cover"
-        />
+        <AccountAvatar src={(isEditing ? uploadedAvatarUrl : null) || profile.avatarUrl} name={profile.nickName || profile.userName} alt="用户头像" className="size-32 rounded-full object-cover text-4xl"/>
         {isEditing && (
           <label className="absolute right-0 bottom-0 cursor-pointer rounded-full bg-blue-600 p-2 text-white transition-colors hover:bg-blue-700">
             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

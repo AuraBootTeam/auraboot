@@ -4,7 +4,7 @@ import { getLocalizedText } from '~/routes/_shared/dynamic-route-utils';
 import { DndSubTableWrapper } from '~/framework/meta/components/subtable/DndSubTableWrapper';
 import { SortableSubTableRow } from '~/framework/meta/components/subtable/SortableSubTableRow';
 import { InlineEditableCell } from '~/framework/meta/components/subtable/InlineEditableCell';
-import { SubTableSummaryRow } from '~/framework/meta/components/subtable/SubTableSummaryRow';
+import { computeVisibleTotals, SubTableSummaryRow } from '~/framework/meta/components/subtable/SubTableSummaryRow';
 import { getLegacyCompatibleRecordPid } from '~/framework/meta/utils/publicRecordId';
 import { ToolbarBlockRenderer } from '../ToolbarBlockRenderer';
 import { Select } from '~/ui/smart/form/Select';
@@ -319,6 +319,25 @@ export function renderSubTableView({
   const pinByDefault = !config.treeConfig && effectiveColumns.length >= 4 && firstColumnFits &&
     ['text', 'string', 'varchar', 'reference'].includes(firstColumnType);
   const pinnedColumn = !isEditable && (config.pinFirstColumn ?? pinByDefault) ? firstColumn?.field : undefined;
+  const summaryRows = editingRowId
+    ? rows.map((r) => (r.pid || String(r.id)) === editingRowId ? { ...r, ...editingValues } : r)
+    : rows;
+  // Only show remaining capacity for an explicit sum ceiling on a visible aggregate.
+  const ceiling = config.crossRowRules?.find(rule =>
+    rule.operator === 'lte' && rule.aggregation === 'sum' &&
+    effectiveColumns.some(column => column.field === rule.field) &&
+    config.summary?.fields?.some(field => field.field === rule.field && field.aggregation === 'sum')
+  );
+  const parentKey = typeof ceiling?.value === 'string' ? ceiling.value.match(/^\$\{record\.([A-Za-z0-9_.-]+)\}$/)?.[1] : undefined;
+  const rawLimit = parentKey ? parentRecordData?.[parentKey] : ceiling?.value;
+  const limit = rawLimit == null || String(rawLimit).trim() === '' ? NaN : Number(rawLimit);
+  const totals = ceiling && Number.isFinite(limit)
+    ? computeVisibleTotals(summaryRows, config.summary, effectiveColumns)
+    : [];
+  const used = totals.find(item => item.field === ceiling?.field);
+  const remaining = used ? Number((limit-used.value).toFixed(10)) : NaN;
+  const zh = locale.startsWith('zh');
+  const formatTotal = new Intl.NumberFormat(locale,{maximumFractionDigits: 10});
   const tableHeader = (
     <thead className="bg-subtle">
       <tr>
@@ -360,6 +379,14 @@ export function renderSubTableView({
       className="rounded-card border-border overflow-x-auto border"
       data-testid="subtable-viewer"
     >
+      {used && Number.isFinite(remaining) && <dl data-testid="subtable-capacity" className="sticky start-0 grid grid-cols-2 gap-3 border-b border-border bg-subtle px-4 py-3 sm:flex sm:flex-wrap sm:gap-x-10">
+        {totals.map(item => <div key={item.field}>
+          <dt className="text-xs text-text-2">{item.label ? getLocalizedText(item.label,locale,t) : resolveColumnLabel(item.field)}</dt>
+          <dd className="mt-1 font-semibold tabular-nums text-text">{formatTotal.format(item.value)}</dd>
+        </div>)}
+        <div><dt className="text-xs text-text-2">{zh?'上限':'Limit'}</dt><dd className="mt-1 font-semibold tabular-nums text-text">{formatTotal.format(limit)}</dd></div>
+        <div><dt className="text-xs text-text-2">{remaining<0?(zh?'超出额度':'Over limit'):(zh?'剩余额度':'Remaining')}</dt><dd className={`mt-1 font-semibold tabular-nums ${remaining<0?'text-status-red':'text-accent'}`}>{formatTotal.format(Math.abs(remaining))}</dd></div>
+      </dl>}
       {toolbarBlock && runtime ? (
         <div
           className="border-border bg-subtle flex justify-end border-b px-4 py-3"
@@ -724,13 +751,7 @@ export function renderSubTableView({
           {config.summary && (
             <SubTableSummaryRow
               columns={effectiveColumns}
-              rows={
-                editingRowId
-                  ? rows.map((r) =>
-                      (r.pid || String(r.id)) === editingRowId ? { ...r, ...editingValues } : r,
-                    )
-                  : rows
-              }
+              rows={summaryRows}
               summary={config.summary}
               locale={locale}
               t={t}

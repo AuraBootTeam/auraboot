@@ -1499,6 +1499,7 @@ async function enterAuthoringFromRuntime(page: Page): Promise<AuthoringSession> 
       response.request().method() === 'POST' &&
       apiPath(response.url()) === '/api/authoring/sessions',
   );
+  if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
   await page.getByRole('banner').getByRole('button', { name: '配置此页' }).click();
   const session = await expectApiData<AuthoringSession>(
     await sessionResponse,

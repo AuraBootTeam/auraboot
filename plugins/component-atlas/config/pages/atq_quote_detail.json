@@ -29,152 +29,9 @@
       ]
     },
     {
-      "id": "delivery-stage",
-      "blockType": "stage-rail",
-      "stageField": "atq_phase",
-      "title": {
-        "zh-CN": "交付阶段",
-        "en-US": "交付阶段"
-      },
-      "stages": [
-        {
-          "value": "需求梳理",
-          "label": {
-            "zh-CN": "需求梳理",
-            "en-US": "需求梳理"
-          }
-        },
-        {
-          "value": "方案复核",
-          "label": {
-            "zh-CN": "方案复核",
-            "en-US": "方案复核"
-          }
-        },
-        {
-          "value": "实施交付",
-          "label": {
-            "zh-CN": "实施交付",
-            "en-US": "实施交付"
-          }
-        },
-        {
-          "value": "交付验收",
-          "label": {
-            "zh-CN": "交付验收",
-            "en-US": "交付验收"
-          }
-        },
-        {
-          "value": "已完成",
-          "label": {
-            "zh-CN": "已完成",
-            "en-US": "已完成"
-          }
-        }
-      ],
-      "detailPlacement": "header"
-    },
-    {
-      "id": "atq-extension-actions",
-      "blockType": "workbench-action-bar",
-      "title": {
-        "zh-CN": "下一步",
-        "en-US": "Next step"
-      },
-      "actions": [
-        {
-          "code": "start-delivery",
-          "label": {
-            "zh-CN": "确认方案并开始交付",
-            "en-US": "Confirm and start delivery"
-          },
-          "permissionCode": "atq.manage",
-          "variant": "primary",
-          "onClick": {
-            "action": "command.execute",
-            "args": {
-              "command": "atq:start_delivery",
-              "operationType": "UPDATE",
-              "targetRecordPid": "${form.pid}",
-              "inputFields": [
-                {
-                  "field": "atq_notes",
-                  "type": "textarea",
-                  "required": true,
-                  "label": {
-                    "zh-CN": "启动说明",
-                    "en-US": "Start notes"
-                  },
-                  "placeholder": {
-                    "zh-CN": "说明本次确认的范围与下一步安排",
-                    "en-US": "Describe scope and next action"
-                  }
-                }
-              ],
-              "inputFieldsTitle": {
-                "zh-CN": "确认方案并开始交付",
-                "en-US": "Start delivery"
-              },
-              "inputFieldsSubmitLabel": {
-                "zh-CN": "确认开始",
-                "en-US": "Confirm start"
-              },
-              "reload": [],
-              "feedback": {
-                "successMessage": {
-                  "zh-CN": "阶段已保存，请刷新核对自动跟进结果。",
-                  "en-US": "Stage saved. Refresh to review follow-up."
-                }
-              }
-            }
-          },
-          "visibleWhen": "form.atq_phase == '方案复核'"
-        }
-      ],
-      "detailPlacement": "header"
-    },
-    {
       "id": "detail-tabs",
       "blockType": "tabs",
       "tabs": [
-        {
-          "key": "overview",
-          "label": {
-            "zh-CN": "方案总览",
-            "en-US": "方案总览"
-          },
-          "blocks": [
-            {
-              "id": "quote_summary",
-              "blockType": "detail-section",
-              "title": {
-                "zh-CN": "方案范围与安排",
-                "en-US": "Scope and schedule"
-              },
-              "columns": 3,
-              "fields": [
-                {
-                  "field": "atq_domain"
-                },
-                {
-                  "field": "atq_priority"
-                },
-                {
-                  "field": "atq_date"
-                },
-                {
-                  "field": "atq_scope",
-                  "colSpan": 12
-                },
-                {
-                  "field": "atq_notes",
-                  "colSpan": 12
-                }
-              ]
-            }
-          ]
-        },
         {
           "key": "lines",
           "label": {
@@ -334,6 +191,43 @@
           ]
         },
         {
+          "key": "overview",
+          "label": {
+            "zh-CN": "方案总览",
+            "en-US": "方案总览"
+          },
+          "blocks": [
+            {
+              "id": "quote_summary",
+              "blockType": "detail-section",
+              "title": {
+                "zh-CN": "方案范围与安排",
+                "en-US": "Scope and schedule"
+              },
+              "columns": 3,
+              "fields": [
+                {
+                  "field": "atq_domain"
+                },
+                {
+                  "field": "atq_priority"
+                },
+                {
+                  "field": "atq_date"
+                },
+                {
+                  "field": "atq_scope",
+                  "colSpan": 12
+                },
+                {
+                  "field": "atq_notes",
+                  "colSpan": 12
+                }
+              ]
+            }
+          ]
+        },
+        {
           "key": "collaboration",
           "label": {
             "zh-CN": "沟通与动态",
@@ -383,13 +277,119 @@
           ]
         }
       ]
+    },
+    {
+      "id": "delivery-stage",
+      "blockType": "stage-rail",
+      "stageField": "atq_phase",
+      "title": {
+        "zh-CN": "交付阶段",
+        "en-US": "交付阶段"
+      },
+      "stages": [
+        {
+          "value": "需求梳理",
+          "label": {
+            "zh-CN": "需求梳理",
+            "en-US": "需求梳理"
+          }
+        },
+        {
+          "value": "方案复核",
+          "label": {
+            "zh-CN": "方案复核",
+            "en-US": "方案复核"
+          }
+        },
+        {
+          "value": "实施交付",
+          "label": {
+            "zh-CN": "实施交付",
+            "en-US": "实施交付"
+          }
+        },
+        {
+          "value": "交付验收",
+          "label": {
+            "zh-CN": "交付验收",
+            "en-US": "交付验收"
+          }
+        },
+        {
+          "value": "已完成",
+          "label": {
+            "zh-CN": "已完成",
+            "en-US": "已完成"
+          }
+        }
+      ],
+      "detailPlacement": "body"
+    },
+    {
+      "id": "atq-extension-actions",
+      "blockType": "workbench-action-bar",
+      "title": {
+        "zh-CN": "下一步",
+        "en-US": "Next step"
+      },
+      "actions": [
+        {
+          "code": "start-delivery",
+          "label": {
+            "zh-CN": "确认方案并开始交付",
+            "en-US": "Confirm and start delivery"
+          },
+          "permissionCode": "atq.manage",
+          "variant": "primary",
+          "onClick": {
+            "action": "command.execute",
+            "args": {
+              "command": "atq:start_delivery",
+              "operationType": "UPDATE",
+              "targetRecordPid": "${form.pid}",
+              "inputFields": [
+                {
+                  "field": "atq_notes",
+                  "type": "textarea",
+                  "required": true,
+                  "label": {
+                    "zh-CN": "启动说明",
+                    "en-US": "Start notes"
+                  },
+                  "placeholder": {
+                    "zh-CN": "说明本次确认的范围与下一步安排",
+                    "en-US": "Describe scope and next action"
+                  }
+                }
+              ],
+              "inputFieldsTitle": {
+                "zh-CN": "确认方案并开始交付",
+                "en-US": "Start delivery"
+              },
+              "inputFieldsSubmitLabel": {
+                "zh-CN": "确认开始",
+                "en-US": "Confirm start"
+              },
+              "reload": [],
+              "feedback": {
+                "successMessage": {
+                  "zh-CN": "方案已确认，已进入实施交付阶段。",
+                  "en-US": "Proposal confirmed. Delivery has started."
+                }
+              }
+            }
+          },
+          "visibleWhen": "form.atq_phase == '方案复核'"
+        }
+      ],
+      "detailPlacement": "body"
     }
   ],
   "extension": {
     "showInlineApprovalPanel": false,
     "headerTitleField": "atq_name",
     "headerSubtitleFields": [
-      "atq_customer"
+      "atq_project"
     ],
     "objectSummary": [
       {
@@ -426,8 +426,8 @@
       {
         "field": "atq_progress",
         "label": {
-          "zh-CN": "总体完成度",
-          "en": "Progress"
+          "zh-CN": "方案完成度",
+          "en": "Proposal progress"
         },
         "presentation": {
           "kind": "progress"

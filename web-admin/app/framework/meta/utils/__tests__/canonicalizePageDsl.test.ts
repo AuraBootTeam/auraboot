@@ -568,7 +568,17 @@ describe('canonicalizePageSchemaDto', () => {
     expect(rowActions.map((action: any) => action.action?.to)).not.toEqual(
       expect.arrayContaining(['/decision-ops']),
     );
-    expect(detailPage!.blocks?.[0] as any).toMatchObject({
+    const tabs = detailPage!.blocks?.[0] as any;
+    expect(tabs).toMatchObject({ id: 'definition_tabs', blockType: 'tabs' });
+    const overview = tabs.tabs[0];
+    expect(overview.key).toBe('overview');
+    expect(overview.blocks[0]).toMatchObject({
+      id: 'decision_definition_overview',
+      blockType: 'detail-section',
+    });
+    expect(overview.blocks[1]).toMatchObject({
+      id: 'decision_definition_actions',
+      blockType: 'custom',
       component: 'DecisionDefinitionActionsBlock',
       props: {
         mode: 'detail',

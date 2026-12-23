@@ -33,6 +33,14 @@ test('customer delivery from menu through milestone completion @smoke', async ({
     await page.locator('#password').fill(process.env.ADMIN_PASSWORD!);
     await page.locator('form button[type=submit]').click();
     await page.waitForURL(url => !url.pathname.includes('/login'));
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.getByTestId('dashboard-block-project-count')).toContainText('8');
+    await expect(page.getByTestId('dashboard-block-project-budget')).toContainText('594,000');
+    await expect(page.getByTestId('dashboard-block-delivery-projects')).toContainText('华辰制造');
+    await expect(page.getByTestId('dashboard-block-delivery-stages').locator('canvas').first()).toBeVisible();
+    await page.screenshot({ path: path.join(evidence!, 'delivery-home.png'), fullPage: true });
+    await page.getByTestId('shortcut-row').filter({ hasText: '项目总览' }).click();
+    await expect(page).toHaveURL(/\/p\/tpm_project$/);
     await page.getByTestId('sidebar').getByRole('link', { name: '项目', exact: true }).click();
     const projectName = fixture.projects[0].name;
     const projectRow = () => page.getByRole('row').filter({ hasText: projectName });
@@ -253,6 +261,15 @@ test('delivery viewer can inspect progress but cannot edit or complete @smoke', 
   await expect(page.getByRole('button', { name: '完成里程碑', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('collection-completion')).toHaveText('3 / 4 已完成');
   await expect(page.getByText('加载中...', { exact: true })).toHaveCount(0);
+  const atlas = JSON.parse(await fs.readFile(path.join(evidence, 'quotation.json'), 'utf8'));
+  for (const pathName of ['/api/dynamic/atq_quote/' + atlas.quotePid, '/api/dynamic/atq_line/list']) {
+    const denied = await page.evaluate(async url => {
+      const response = await fetch(url);
+      return { status: response.status, data: (await response.json()).data };
+    }, pathName);
+    expect(denied.status).toBe(403);
+    expect(denied.data == null).toBe(true);
+  }
   await page.screenshot({ path: path.join(evidence, 'screenshots', 'P10.png') });
   const matrix = JSON.parse(await fs.readFile(path.join(evidence, 'acceptance-matrix.json'), 'utf8'));
   matrix.find((row: { id: string }) => row.id === 'P10').status = 'captured';
@@ -331,6 +348,43 @@ test('first login exposes the quotation, eight personal views and linked dashboa
       await expect(images).toHaveCount(6);
       await images.evaluateAll(async nodes => Promise.all(nodes.map(node => (node as HTMLImageElement).decode())));
     }
+    if (kind === 'tree') {
+      await main.getByText('全部展开', { exact: true }).click();
+      await expect(main).toContainText('业务规则与接口联调');
+    }
+    if (kind === 'form') {
+      await expect(main.locator('input[name=atq_quantity]')).toBeVisible();
+      await expect(main.locator('input[name=atq_start]')).toHaveAttribute('type', 'date');
+      const parent = main.getByRole('combobox', { name: '所属报价单' });
+      await parent.click();
+      await page.getByRole('option').filter({ hasText: '华辰制造 · 供应链协同平台交付报价' }).first().click();
+      await expect(main.locator('input[name=atq_quote_id]')).toHaveValue(atlas.quotePid);
+    }
+    if (kind === 'kanban') {
+      const source = page.getByTestId('kanban-card').filter({ hasText: '需求与流程梳理' });
+      const target = page.getByTestId('kanban-column-body').filter({ hasText: '数据治理与质量核对' });
+      await expect(target).not.toContainText('需求与流程梳理');
+      const card = (await source.boundingBox())!;
+      const column = (await target.boundingBox())!;
+      const updated = page.waitForResponse(r => r.request().method() === 'PUT' &&
+        r.url().endsWith('/api/dynamic/atq_line_list/' + atlas.linePids.discovery));
+      await page.mouse.move(card.x + 80, card.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(card.x + 100, card.y + 20, { steps: 6 });
+      await page.mouse.move(column.x + 60, column.y + 30, { steps: 40 });
+      await page.mouse.up();
+      const result = await updated;
+      expect(result.ok()).toBe(true);
+      expect(String((await result.json()).code)).toBe('0');
+      await expect(target).toContainText('需求与流程梳理');
+      await page.reload();
+      await expect(selector).toBeVisible();
+      if (!(await selector.innerText()).includes(name)) {
+        await selector.click();
+        await page.getByRole('option').filter({ hasText: name }).first().click();
+      }
+      await expect(target).toContainText('需求与流程梳理');
+    }
     await capture(kind);
   }
   await page.setViewportSize({ width: 1610, height: 1650 });
@@ -374,5 +428,40 @@ test('first login exposes the quotation, eight personal views and linked dashboa
   await amount.click();
   await expect(page).toHaveURL(url => url.pathname === '/p/atq_quote/view/' + atlas.quotePid);
   await expect(main).toContainText('华辰制造 · 供应链协同平台交付报价');
+  const row = await page.evaluate(async pid => {
+    const response = await fetch('/api/dynamic/atq_quote/' + pid);
+    if (!response.ok) throw new Error('Quotation read failed: ' + response.status);
+    return (await response.json()).data;
+  }, atlas.quotePid);
+  const fixture = JSON.parse(await fs.readFile(path.join(evidence!, 'fixture.json'), 'utf8'));
+  expect(row.atq_project).toBe(fixture.projects[0].pid);
+  expect(Number(row.atq_budget)).toBe(128000);
   await capture('quotation');
+  const evaluate = (decisionCode: string, data: Record<string, unknown>) =>
+    page.evaluate(async body => {
+      const response = await fetch('/api/decision/evaluate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error('Decision evaluation failed: ' + response.status);
+      return (await response.json()).data;
+    }, { decisionCode, context: { record: { recordPid: atlas.quotePid, data } } });
+  const traces = [];
+  for (const [risk, route, minutes] of [['normal', 'standard', 480], ['high', 'enhanced', 120]] as const) {
+    const decision = await evaluate('tpm_acceptance_route', {
+      tpm_ac_amount: 120000, tpm_ac_risk: risk, tpm_ac_open_issues: 0, tpm_ac_materials_complete: true,
+    });
+    expect(decision.status).toBe('MATCHED');
+    expect(decision.outputs.route).toBe(route);
+    expect(decision.traceId).toBeTruthy();
+    const deadline = await evaluate('tpm_acceptance_deadline', { targetKey: 'tpm_' + route + '_review' });
+    expect(deadline.status).toBe('MATCHED');
+    expect(deadline.outputs.deadlineMinutes).toBe(minutes);
+    expect(deadline.traceId).toBeTruthy();
+    traces.push(decision, deadline);
+  }
+  await page.goto('/p/decisionops_definitions');
+  await expect(main).toContainText('交付验收 · 审批分级');
+  await expect(main).toContainText('交付验收 · 处理时限');
+  await capture('decisions');
+  await fs.writeFile(path.join(evidence!, 'delivery-routing.json'), JSON.stringify(traces, null, 2));
 });

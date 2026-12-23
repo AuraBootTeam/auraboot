@@ -33,6 +33,7 @@ async function seed(page: Page, name: string) {
 async function openInbox(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('header[data-hydrated]')).toHaveAttribute('data-hydrated', 'true');
+  await page.getByTestId('notification-bell').click();
   await page.getByTestId('inbox-badge').click();
   await expect(page.getByTestId('inbox-dropdown')).toBeVisible();
   const response = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === '/api/inbox');
@@ -87,7 +88,8 @@ test('IB-3: mark all read drives the unread count to zero', async ({ page }) => 
   expect(await bodyOK(await page.request.get('/api/inbox/unread-count'))).toBe(0);
   for (const id of ids) expect((await bodyOK(await page.request.get(`/api/inbox/${id}`))).isRead).toBe(true);
   await expect(page.getByTestId('inbox-tab-count-all')).toHaveText('0');
-  await expect(page.getByTestId('inbox-badge').locator('span')).toHaveCount(0);
+  await page.getByTestId('notification-bell').click();
+  await expect(page.getByTestId('inbox-badge')).toHaveText(/0$/);
   await expect(page.getByTestId('toast-stack')).toContainText('所有待办已标为已读');
   await page.screenshot({ path: test.info().outputPath('22-inbox-mark-all-read.png'), fullPage: true });
 });

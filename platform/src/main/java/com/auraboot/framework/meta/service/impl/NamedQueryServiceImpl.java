@@ -880,8 +880,24 @@ public class NamedQueryServiceImpl extends BaseMetaService implements NamedQuery
         List<Map<String, Object>> records = NamedQueryQueryParseUtils.dropEmptyRowNullEntries(
                 dynamicDataMapper.selectByQueryWithoutTenant(sql.toString(), params));
 
+        // MyBatis omits SQL NULL entries in map results. Restore only columns actually
+        // selected by the authorized report projection, before masking, never after it.
+        if (request.getPublishedOutputFields() != null && request.getReportRollup() == null) {
+            records = restoreProjectedNulls(records, selectedFields);
+        }
         records = fieldProtection.apply(protection, records);
         return PaginationResult.of(records, total, pageNum, pageSize);
+    }
+
+    static List<Map<String, Object>> restoreProjectedNulls(
+            List<Map<String, Object>> rows, List<NamedQueryField> projection) {
+        return rows.stream().map(row -> {
+            Map<String, Object> result = new java.util.LinkedHashMap<>(row);
+            for (NamedQueryField field : projection) {
+                result.putIfAbsent(field.getFieldCode(), null);
+            }
+            return result;
+        }).toList();
     }
 
     private void appendResourceBoundaries(NamedQueryTestRequest request, Map<String, NamedQueryField> fields,
