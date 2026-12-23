@@ -1,3 +1,8 @@
+---
+type: system-reference
+status: active
+---
+
 # 业务执行上下文与审批接入
 
 本文记录设计决定和验收范围。实现进度以测试报告为准。Core 负责访问控制，BPM 负责流程绑定和业务动作，SmartEngine 保持原样。

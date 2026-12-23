@@ -1,3 +1,8 @@
+---
+type: system-reference
+status: active
+---
+
 # 规则审计与元数据缓存
 
 ## 读取路径与决策（M01–M05）
