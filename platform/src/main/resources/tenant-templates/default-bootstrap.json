@@ -1135,6 +1135,16 @@
       "resourceType": "function"
     },
     {
+      "code": "report.analysis.explore",
+      "name": "Report analysis exploration",
+      "description": "Explore authorized data and save private plans",
+      "type": "function",
+      "module": "report",
+      "resource": "report:analysis",
+      "action": "explore",
+      "resourceType": "function"
+    },
+    {
       "code": "report.definition.manage",
       "name": "Report definition manage",
       "description": "Report definition — manage (create / update / delete)",

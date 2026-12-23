@@ -224,6 +224,35 @@ export function SharedQuestion({
           </p>
           <div className="grid grid-cols-2 gap-2">
             <label>
+              {t('指标排序', 'Metric order')}
+              <select
+                data-testid="ask-sort"
+                className={input + ' w-full'}
+                value={pending.sort ?? p.sort}
+                onChange={(e) => patch({ sort: e.target.value as Plan['sort'] })}
+              >
+                <option value="source">
+                  {(pending.top ?? p.top)
+                    ? t('默认降序', 'Default descending')
+                    : t('原序', 'Source')}
+                </option>
+                <option value="desc">{t('降序', 'Descending')}</option>
+                <option value="asc">{t('升序', 'Ascending')}</option>
+              </select>
+            </label>
+            <label>
+              Top N
+              <input
+                data-testid="ask-top"
+                className={input + ' w-full'}
+                type="number"
+                min={0}
+                max={10000}
+                value={(pending.top ?? p.top) || ''}
+                onChange={(e) => patch({ top: Number(e.target.value) })}
+              />
+            </label>
+            <label>
               {t('分组', 'Group')}
               <select
                 data-testid="ask-axis"

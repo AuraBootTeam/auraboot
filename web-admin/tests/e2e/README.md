@@ -754,3 +754,42 @@ Check the 390 px reader, return to the same catalog filters and follow the
 export shortcut. R4 covers favorites, recent visits and revocation. Run the
 same D01 D02 cases with Firefox and WebKit for additional browser coverage.
 A browser viewport does not establish device certification or human task time.
+
+## D03 private exploration and D04 conversion consistency
+
+Run the current permission and metadata migrations on an isolated installation.
+Grant `report.analysis.explore` explicitly. No existing role inherits this
+permission from the migration. Designers retain the existing authoring path.
+The explorer can list accessible published datasets and query them or a
+readable model. Dashboard creation additionally requires `dashboard.read`
+and `dashboard.update`. Personal plans store configuration and literal filters
+in user preferences. Reopening a plan executes it under current permissions.
+For sharing, a designer creates a read-only analysis and uses the publication
+and audience controls. Readers do not receive the private plan.
+
+Run the B01 local inference setup above and enable both reports and exports.
+Use independent tenants and storage for OSS and Enterprise.
+
+```sh
+REPORT_SHARED_LIVE=1 REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1 \
+  pnpm exec playwright test tests/e2e/designer/report-dataset.spec.ts \
+  --project=chromium --workers=1 --retries=0 \
+  -g 'D03 |D04 |A04 two|A05 open|C02 cross-year|D01 D02 '
+```
+
+- R5 shared checks the exploration permission without report view or manage,
+  saves and reopens a private plan, opens a personal dashboard, checks a
+  second account, then withdraws the source and retries.
+- R5 model exercises a multi-axis Top 1 with derived metrics. Both generated
+  reports must contain South 50, filtered sum 90 and mean 30. North 40 and
+  its mean 20 must be absent. A later insert must affect live results.
+- B01 uses a pinned shared recipe and March 2026 with an exclusive April
+  boundary. Compare both original groups and both totals between the
+  Agent and pivot. The reviewed descending Top 1 must display South 272
+  with filtered total 455 on the dashboard and both paper plans. The
+  restricted North reader must still see North 183 after publication.
+- For ranked reports, `analysisOrder` identifies the complete tuple and
+  measure. Direction defaults to descending when only a limit is specified.
+  A zero limit retains all groups. Ties preserve input order and nulls come
+  last. Ranked layouts repeat dimension labels so interleaved tuples retain
+  their order. Totals aggregate the complete filtered population.

@@ -3126,9 +3126,29 @@
       ],
       "additionalProperties": false
     },
+    "AnalysisOrder": {
+      "type": "object",
+      "properties": {
+        "axes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SymbolId" },
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 9
+        },
+        "measure": { "$ref": "#/$defs/SymbolId" },
+        "direction": { "enum": ["asc", "desc"] },
+        "top": { "type": "integer", "minimum": 0, "maximum": 10000 }
+      },
+      "required": ["axes", "measure", "direction", "top"],
+      "additionalProperties": false
+    },
     "BlockReport": {
       "type": "object",
       "properties": {
+        "analysisOrder": {
+          "$ref": "#/$defs/AnalysisOrder"
+        },
         "$schema": {
           "const": "auraboot://schemas/report/v2.1"
         },
@@ -3268,6 +3288,9 @@
     "CellGridReport": {
       "type": "object",
       "properties": {
+        "analysisOrder": {
+          "$ref": "#/$defs/AnalysisOrder"
+        },
         "$schema": {
           "const": "auraboot://schemas/report/v2.1"
         },

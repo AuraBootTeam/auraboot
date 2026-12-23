@@ -6347,6 +6347,32 @@
         },
         "type": "object"
       },
+      "ApiResponseExplorationFields": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExplorationFields"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseExportTaskDTO": {
         "properties": {
           "code": {
@@ -9271,6 +9297,31 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/ExecutionJobDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseListExplorationSource": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ExplorationSource"
             },
             "type": [
               "array",
@@ -30735,6 +30786,44 @@
             "type": "integer"
           },
           "type": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ExplorationFields": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/JsonNode"
+            },
+            "type": "array"
+          },
+          "grain": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ExplorationSource": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "title": {
             "type": "string"
           }
         },
@@ -112326,6 +112415,95 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseInteger"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "shared-dataset-controller"
+        ]
+      }
+    },
+    "/api/report-datasets/explore": {
+      "post": {
+        "operationId": "explore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Trial"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseDatasetEnginePreview"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-dataset-controller"
+        ]
+      }
+    },
+    "/api/report-datasets/explore/published": {
+      "get": {
+        "operationId": "explorationSources",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListExplorationSource"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "shared-dataset-controller"
+        ]
+      }
+    },
+    "/api/report-datasets/explore/{code}/{revision}/check": {
+      "get": {
+        "operationId": "fields",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseExplorationFields"
                 }
               }
             },

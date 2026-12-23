@@ -130,3 +130,21 @@ it('distinguishes processed rows, non-null counts and original volume', () => {
   p.ds.fields.push({ ...field, id: 'more' });
   expect(() => decode(p, q, raw)).toThrow('CLARIFY');
 });
+
+it('keeps a reviewed ranking, period and population through report conversion', () => {
+  const { selected } = decode(draft, '今年三月按区域金额 Top 3', '区域 sum 金额 period', today);
+  expect(selected).toMatchObject({ top: 3, sort: 'desc' });
+  const next = corrected(draft, { ...selected, sort: 'asc' });
+  for (const doc of [block(next, true), grid(next)]) {
+    expect(doc.analysisOrder).toEqual({
+      axes: ['region'],
+      measure: 'answer',
+      direction: 'asc',
+      top: 3,
+    });
+    expect(doc.datasets[0].filters).toEqual(next.ds.filters);
+    expect(doc.measures).toEqual(next.measures);
+  }
+  expect(next.ds.filters).toHaveLength(3);
+  expect(() => decode(draft, '按区域金额前10001', '区域 sum 金额 all')).toThrow('CLARIFY');
+});

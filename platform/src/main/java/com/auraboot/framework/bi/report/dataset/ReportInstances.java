@@ -122,10 +122,14 @@ public final class ReportInstances {
     private long work = 4000000;
     private final Map<String, Object> params;
 
+    private final AnalysisOrder ordering;
+    private Set<List<Object>> ranked;
+
     ReportInstances(ReportCompiler.Plan plan, DatasetReducer reducer, Map<String, Object> params) {
         this.reducer = reducer;
         this.params = params;
         var root = plan.steps().getLast().spec();
+        ordering = AnalysisOrder.from(root);
         bindings = root.at("/layout/cellSources");
         master = root.at("/layout/dataset").asText();
         policy = root.path("policy");
@@ -246,6 +250,9 @@ public final class ReportInstances {
         if ("axisMember".equals(n.path("kind").asText()))
             across.add(axes.get(n.path("axis").asText()).path("field").asText());
         check(Collections.disjoint(down, across), "INSTANCE_AXIS");
+        // Each ranked row is a whole tuple. Repeat parent labels when siblings are interleaved.
+        if (!ordering.axes().isEmpty() && !down.isEmpty() && across.isEmpty()
+                && ordering.axes().containsAll(down)) down.addAll(ordering.axes());
         var shape = new Shape(List.copyOf(down), List.copyOf(across));
         shapes.put(id, shape);
         visiting.remove(id);
@@ -255,6 +262,15 @@ public final class ReportInstances {
     private Set<List<Object>> domain(
             String source, List<Map<String, Object>> data, List<String> fields) {
         if (fields.isEmpty()) return Set.of(List.of());
+        if (fields.equals(ordering.axes()) && master.equals(source)) {
+            if (ranked == null) {
+                var values = summarize(master, new Shape(fields, List.of()));
+                var keys = new LinkedHashSet<List<Object>>();
+                for (var row : data) keys.add(DatasetReducer.key(row, fields));
+                ranked = new LinkedHashSet<>(ordering.select(keys, values));
+            }
+            return ranked;
+        }
         spend(data.size());
         var out = new LinkedHashSet<List<Object>>();
         for (var row : data) out.add(DatasetReducer.key(row, fields));
