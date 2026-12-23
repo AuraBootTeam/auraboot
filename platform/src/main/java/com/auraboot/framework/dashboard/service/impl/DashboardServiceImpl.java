@@ -448,8 +448,8 @@ public class DashboardServiceImpl implements DashboardService {
         request.setTitle(newTitle);
         request.setDescription(sourceDashboard.getDescription());
         request.setScope("personal"); // Duplicates are always personal
-        request.setLayoutConfig(visibleConfig(sourceDashboard.getLayoutConfig()));
-        request.setWidgets(visibleConfig(sourceDashboard.getWidgets()));
+        request.setLayoutConfig(visibleConfig(sourceDashboard, sourceDashboard.getLayoutConfig()));
+        request.setWidgets(visibleConfig(sourceDashboard, sourceDashboard.getWidgets()));
         request.setIsDefault(false);
         request.setSortOrder(sourceDashboard.getSortOrder());
         JsonNode sourceExtension = sourceDashboard.getExtension();
@@ -887,10 +887,16 @@ public class DashboardServiceImpl implements DashboardService {
 
     // Published report tiles contain references only. Embedded exploration plans, including
     // those nested in screen component versions, are designer inputs and stay private.
-    private JsonNode visibleConfig(JsonNode config) {
+    private JsonNode visibleConfig(Dashboard board, JsonNode config) {
         if (config == null || config.findValue("exploration") == null) return config;
         Long user = MetaContext.getCurrentUserId();
         if (user != null && userPermissionService.hasPermission(user, MetaPermission.REPORT_DEFINITION_MANAGE)) {
+            return config;
+        }
+        // Only a personal board owner may reopen their own private exploration.
+        if (user != null && "personal".equals(board.getScope()) && board.getOwnerId() != null
+                && board.getOwnerId().equals(MetaContext.getCurrentUserPid())
+                && userPermissionService.hasPermission(user, MetaPermission.REPORT_ANALYSIS_EXPLORE)) {
             return config;
         }
         JsonNode copy = config.deepCopy();
@@ -1063,8 +1069,8 @@ public class DashboardServiceImpl implements DashboardService {
                 .scope(entity.getScope())
                 .ownerId(entity.getOwnerId())
                 .teamId(entity.getTeamId())
-                .layoutConfig(visibleConfig(entity.getLayoutConfig()))
-                .widgets(visibleConfig(entity.getWidgets()))
+                .layoutConfig(visibleConfig(entity, entity.getLayoutConfig()))
+                .widgets(visibleConfig(entity, entity.getWidgets()))
                 .status(entity.getStatus())
                 .isDefault(entity.getIsDefault())
                 .sortOrder(entity.getSortOrder())

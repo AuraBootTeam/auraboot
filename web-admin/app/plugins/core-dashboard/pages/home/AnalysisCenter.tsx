@@ -59,6 +59,7 @@ export default function AnalysisCenter() {
     : [];
   const boards = active && hasPermission('dashboard.read');
   const manage = reports && hasPermission('report.definition.manage');
+  const explore = manage || (active && hasPermission('report.analysis.explore'));
   const access = { reports, boards, manage };
   const tabs: Partial<Record<Section, string>> = {};
   if (reports || boards) {
@@ -67,11 +68,12 @@ export default function AnalysisCenter() {
     if (reports) tabs.views = label('只读分析', 'Published analyses');
     if (reports) tabs.recent = label('最近报表', 'Recent reports');
     if (manage) tabs.dataset = label('共享数据集', 'Shared datasets');
-    if (manage) tabs.explore = label('自助分析', 'Explore');
+
     if (reports) tabs.tasks = label('任务与订阅', 'Jobs and subscriptions');
     if (manage) tabs.manage = label('管理', 'Administration');
   }
-  const section = (hash.slice(1) || 'all') as Section;
+  if (explore) tabs.explore = label('自助分析', 'Explore');
+  const section = (hash.slice(1) || (reports || boards ? 'all' : 'explore')) as Section;
   const allowed = Object.hasOwn(tabs, section);
   const scope = JSON.stringify([user?.tenantId, user?.pid ?? user?.id, access, section]);
   return (

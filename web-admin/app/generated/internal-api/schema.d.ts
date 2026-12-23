@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 6ae86bbfbaafc0b60557e5ca59f5c2b146572f84eefc8e227d131d8cb7ff1706
+ * Contract SHA-256: bd0a1051b06875bd77baa27e1154523b1b3876bd4bcf6012bc0aa3df119c7118
  */
 export interface paths {
     "/api/activities": {
@@ -21137,6 +21137,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-datasets/explore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["explore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-datasets/explore/{code}/{revision}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-datasets/explore/published": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["explorationSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-datasets/preflight": {
         parameters: {
             query?: never;
@@ -27302,6 +27350,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseExplorationFields: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ExplorationFields"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseExportTaskDTO: {
             code?: string;
             context?: unknown;
@@ -28227,6 +28283,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ExecutionJobDTO"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListExplorationSource: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ExplorationSource"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -35386,6 +35450,17 @@ export interface components {
             /** Format: int64 */
             totalUnits?: number;
             type?: string;
+        };
+        ExplorationFields: {
+            fields?: components["schemas"]["JsonNode"][];
+            grain?: string[];
+            issues?: string[];
+        };
+        ExplorationSource: {
+            code?: string;
+            /** Format: int32 */
+            revision?: number;
+            title?: string;
         };
         ExportTaskDTO: {
             /** Format: local-date-time */
@@ -81068,6 +81143,73 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseCheck"];
+                };
+            };
+        };
+    };
+    explore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Trial"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDatasetEnginePreview"];
+                };
+            };
+        };
+    };
+    fields: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseExplorationFields"];
+                };
+            };
+        };
+    };
+    explorationSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListExplorationSource"];
                 };
             };
         };

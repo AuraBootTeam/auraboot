@@ -393,6 +393,7 @@ public final class MetaPermission {
      * Report definition manage permission (create / upsert / delete a report definition).
      * Clean replacement for the stopgap {@link #REPORT_MANAGE} on {@code ReportDefinitionController}.
      */
+    public static final String REPORT_ANALYSIS_EXPLORE = "report.analysis.explore";
     public static final String REPORT_DEFINITION_MANAGE = "report.definition.manage";
     public static final String REPORT_PUBLICATION_REVIEW = "report.publication.review";
     public static final String REPORT_FILL_SUBMIT = "report.fill.submit";

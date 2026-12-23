@@ -18,9 +18,20 @@ import java.util.Map;
 public class ReportDatasetController {
     private final DatasetEngine engine;
 
+    @PostMapping("/api/report-datasets/explore")
+    @RequirePermission(MetaPermission.REPORT_ANALYSIS_EXPLORE)
+    public ApiResponse<DatasetEngine.Preview> explore(@RequestBody DatasetEngine.Trial input) {
+        BlockFacts.requireExploration(input.dsl());
+        return previewTrial(new DatasetEngine.Trial("Explore", input.dsl(), input.parameters(), null, null));
+    }
+
     @PostMapping("/api/report-definitions/trial")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<DatasetEngine.Preview> trial(@RequestBody DatasetEngine.Trial draft) {
+        return previewTrial(draft);
+    }
+
+    private ApiResponse<DatasetEngine.Preview> previewTrial(DatasetEngine.Trial draft) {
         if (draft.code() == null
                 || !draft.code().matches("[A-Za-z][A-Za-z0-9_]{0,63}")
                 || draft.dsl() == null)
