@@ -235,8 +235,14 @@ public class ReportRuntimeController {
     public ResponseEntity<ApiResponse<View>> submit(
             @RequestBody Command command,
             @RequestHeader("Idempotency-Key") String key,
-            @RequestParam(defaultValue = "false") boolean reuse) {
-        var view = worker.preview(ledger.submit(command, key, reuse));
+            @RequestParam(defaultValue = "false") boolean reuse,
+            @RequestHeader(value = "Prefer", defaultValue = "") String prefer) {
+        var id = ledger.submit(command, key, reuse);
+        // The same durable queue and idempotency key back both response modes.
+        var view = Arrays.stream(prefer.split(",")).map(String::strip)
+                        .anyMatch("respond-async"::equalsIgnoreCase)
+                ? ledger.status(id)
+                : worker.preview(id);
         return ResponseEntity.status(
                         Set.of("QUEUED", "RUNNING", "WAIT_RETRY").contains(view.state())
                                 ? 202

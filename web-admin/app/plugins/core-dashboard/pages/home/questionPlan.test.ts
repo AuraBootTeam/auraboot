@@ -97,3 +97,36 @@ describe('grounded period and scope review', () => {
     expect(() => decode(copy, '查询', 'script')).toThrow('QUESTION_RETRY');
   });
 });
+
+it('keeps both incident prompts bounded even on a model omission', () => {
+  for (const q of ['分区域统计今年一月订单数量', '本月按区域的订单笔数']) {
+    const review = decode(draft, q, '区域 count * all', today);
+    expect(review.clarify).toBe(true);
+    expect(review.selected).toMatchObject({ from: '2026-01-01', until: '2026-02-01', field: '' });
+  }
+  expect(period('2024年十二月至二月', today)).toEqual({ from: '2024-12-01', until: '2025-03-01' });
+  expect(period('去年三月到五月', today)?.until).toBe('2025-06-01');
+  for (const q of ['明年一月', '上个月和下个月', '2026年2月30日', '2026年13月'])
+    expect(() => period(q, today)).toThrow('PERIOD');
+});
+it('distinguishes processed rows, non-null counts and original volume', () => {
+  const q = '各区域原始订单笔数';
+  const raw = '区域 count * all';
+  expect(() => decode(draft, q, raw)).toThrow('CLARIFY');
+  const p = structuredClone(draft);
+  const field = { ...p.ds.fields[1], id: 'volume', label: '原始订单笔数' };
+  p.ds.fields.push(field);
+  const metric = (question: string) => corrected(p, decode(p, question, raw).selected).measures[0];
+  expect(metric(q)).toMatchObject({ kind: 'aggregate', op: 'sum', field: 'volume' });
+  expect(metric('按区域统计加工后行数')).toMatchObject({ kind: 'countRows' });
+  expect(metric('各区域金额非空计数')).toMatchObject({
+    kind: 'aggregate',
+    op: 'count',
+    field: 'amount',
+  });
+  expect(() => corrected(p, { ...decode(p, q, raw).selected, op: 'count', field: 'gone' })).toThrow(
+    'CLARIFY',
+  );
+  p.ds.fields.push({ ...field, id: 'more' });
+  expect(() => decode(p, q, raw)).toThrow('CLARIFY');
+});

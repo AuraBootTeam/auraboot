@@ -1,3 +1,4 @@
+import { awaitSeal } from '~/plugins/core-designer/components/report-designer/contract/awaitSeal';
 import { skill } from '../pages/home/questionPlan';
 import { useRef, useCallback, useEffect, useState } from 'react';
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
@@ -218,12 +219,7 @@ export function PublishedPage({
           options: { version: 1, repeatColumns: 0, sliceMm: 0, contribution: null },
         }),
       });
-      for (let i = 0; i < 30 && ['QUEUED', 'RUNNING', 'WAIT_RETRY'].includes(job.state); i++) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        if (signal.aborted) return;
-        job = await request<Job>('/api/report-runs/' + job.runId, { signal, cache: 'no-store' });
-      }
-      if (job.state !== 'SUCCEEDED' || !job.pages) throw Error('REPORT_UNAVAILABLE');
+      job = await awaitSeal(job, signal);
       if (r.analysis) {
         const data = await request<Projection>('/api/report-runs/' + job.runId + '/exploration', {
           signal,

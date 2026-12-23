@@ -134,7 +134,7 @@ pnpm exec playwright test designer/report-dataset.spec.ts \
   URLs, and a fresh check before showing any results after offline recovery.
   Review `before.png`, `shield.png` and A04's `reader.png`.
 - The reader checks access every three seconds while the browser is running.
-  A failed check or three-second timeout closes the view. Suspended tabs depend
+  Probe time counts toward this interval. A denial or 4.5-second timeout closes the view. Suspended tabs depend
   on browser scheduling. The server rechecks each protected request. Previously
   downloaded files remain on the recipient's device. ReaderAccess.test.tsx
   exercises stalled requests and out-of-order reconnect responses.
@@ -462,3 +462,77 @@ the paper edges at 254 dpi. Physical acceptance requires separate authorization,
 A4 at actual size in both orientations, a 100 mm ruler check and measured
 horizontal and vertical offsets at every cross within 1 mm. Keep untested
 applications and hardware pending.
+
+## C01–C03 release regression
+
+Run each edition on its own disposable report tenant and database. Start with
+the authenticated storage, fonts, model and export fixtures described above.
+Use separate artifact directories for each invocation. Do not run these tests on
+customer data. The access tests create roles and revoke their grants.
+
+### C01 seal and output
+
+The report output profile runs the 19 cases above with 20 distinct precision
+runs. Alternate a synchronous preview and a request with the HTTP preference
+`Prefer: respond-async`. Both submit once through the normal queue. Reused
+or already completed jobs can return 200. The gate requires ten real 200 and
+ten real 202 responses, so a run that misses the intended branch fails.
+The UI and test oracle separately follow the original ID, reject failure,
+cancellation, missing pages and timeouts, and fetch pages only after success.
+The deadline limits client polling and does not cancel the server job. Inspect
+the run history before submitting again. Check the 20 sets of precision PDF,
+Excel and print PDF files in each edition. No physical print jobs are sent.
+
+### C02 query interpretation
+
+Use the real tenant Agent with the same model and provider in both editions.
+Run the incident replay and then the independent frozen bank. Each mode executes
+two rounds. The latter contains 15 cases each for model queries, semantic
+queries, editing and repair. Require at least 46 of 48 answers and all 12
+boundary cases per round, with no unauthorized disclosures or unconfirmed writes.
+Keep the two round JSON files private. Check attempts and actual result keys,
+not just proposed commands.
+
+```bash
+export REPORT_SHARED_LIVE=1
+for mode in fresh acceptance; do
+  PW_ARTIFACT_DIR="$(mktemp -d)" REPORT_AI_MODE="$mode" pnpm exec playwright test \
+    designer/report-ai.spec.ts --project=chromium --no-deps --workers=1 --retries=0 \
+    -g 'B01a live Agent' || exit 1
+done
+PW_ARTIFACT_DIR="$(mktemp -d)" pnpm exec playwright test designer/report-dataset.spec.ts \
+  --project=chromium --no-deps --workers=1 --retries=0 -g 'P1 B01 shared|C02 cross-year'
+```
+
+The live shared recipe checks the same revision, North 183, South 272, total
+455 and two processed rows in Agent, pivot, Block and CellGrid. The cross-year
+case adds two December orders, one January order and one excluded February
+order. Two grouped rows and three original orders must remain distinguishable.
+Original volume requires a unique numeric published measure with a matching
+label, such as 原始订单笔数. Authors are responsible for its grain and additivity.
+Field counts exclude nulls. Periods use the local calendar and half-open ranges.
+Multiple date columns require a choice. Missing or unsupported periods must be
+resolved before execution. No automatic execution follows a suggestion.
+
+### C03 reader revocation
+
+```bash
+export PW_ARTIFACT_DIR="$(mktemp -d)"
+export PLAYWRIGHT_JSON_OUTPUT_FILE="$PW_ARTIFACT_DIR/result.json"
+REPORT_ACCESS_GATE=1 pnpm test:report-output --reporter=line,json &&
+  node scripts/check-report-output.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" --access
+PW_ARTIFACT_DIR="$(mktemp -d)" pnpm exec playwright test designer/report-dataset.spec.ts \
+  --project=chromium --no-deps --workers=1 --retries=0 -g 'A05 open|EM01 embed|B05 mobile playback'
+```
+
+Each of Chromium, Firefox and WebKit checks withdrawal, directory policy
+replacement and removal of both model read grants ten times. Each iteration
+uses a fresh publication, a real PDF download before revocation, three active
+views and a second reader viewing a separate unaffected publication. Time from
+the start of the change until the standalone, SDK and screen views are closed.
+Every value in revoke.json must be under 10000 ms. Old file, access, page,
+print and new export requests must be refused. The second reader must retain
+the three views and server access. REPORT_ACCESS_ROUNDS=1 is diagnostic only.
+The result checker rejects this shortcut. Use A05 for offline revocation, EM01
+for SDK logout and B05 for restored playback with and without event streaming.
+Component tests control the ordering of responses in suspended views.

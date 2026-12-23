@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 3bb8baca6f2f972acbe459b01ea72a7ce49ce1ab0a0a9deaaaeeff0363222f9b
+ * Contract SHA-256: 38213ba2080057bc776c63d2d4950407c73613964bb2a8cb73b4bf699a2e2aee
  */
 export interface paths {
     "/api/activities": {
@@ -82455,6 +82455,7 @@ export interface operations {
             };
             header: {
                 "Idempotency-Key": string;
+                Prefer?: string;
             };
             path?: never;
             cookie?: never;

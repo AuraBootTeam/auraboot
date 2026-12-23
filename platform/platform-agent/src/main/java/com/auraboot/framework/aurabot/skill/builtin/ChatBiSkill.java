@@ -284,6 +284,10 @@ public class ChatBiSkill implements AuraBotSkill {
         return result;
     }
 
+    private static final java.util.regex.Pattern EXPLICIT_PERIOD = java.util.regex.Pattern.compile(
+            "今年|去年|前年|本年|上上?个?月|本月|这个月|当月|[上本这]季度?|今天|昨天|今日|昨日"
+                    + "|[0-9一二三四五六七八九十]+(?:年|月|季度)|20[0-9]{2}[-/][0-9]|[Qq][1-4]");
+
     // A proposal carries display names only. It is never treated as a query or as authority.
     private SkillResult interpret(JsonNode params) {
         var labels = params.path("choices");
@@ -304,10 +308,17 @@ public class ChatBiSkill implements AuraBotSkill {
                 有指定日期、相对时间、年份、月份、季度时标记 period。无时间限制标记 all。
                 每月、逐月仅代表按月分组，不代表时间限制。
                 示例：上月各部门的费用总和 -> 部门 sum 费用 period
+                本月各部门的报销笔数 -> 部门 count * period
+                按城市统计去年十二月的订单量 -> 城市 count * period
                 各城市有多少条记录 -> 城市 count * all
                 各部门平均费用 -> 部门 avg 费用 all
                 除单行结果外不输出任何文字。
                 """;
+        // A field used for grouping (e.g. 每月) is not a date filter.
+        // Preserve the raw response for the independent calendar check in the review UI.
+        if (EXPLICIT_PERIOD.matcher(question).find()) {
+            prompt += "问题已指定时间范围。若能回答，最后一个词必须是 period，计数同样适用。\n";
+        }
         var response = generator.generate(AiGenerationRequest.builder().operation("generate")
                 .prompt(prompt).sourceContent(Map.of("fields", labels.toString(), "question", question))
                 .temperature(0.0).maxTokens(80).build());
