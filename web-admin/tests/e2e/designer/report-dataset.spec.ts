@@ -2504,11 +2504,14 @@ async function sealBlock(page: Page) {
   await panel.locator(':scope > summary').waitFor({ timeout: 45000 });
   if ((await panel.getAttribute('open')) === null)
     await panel.locator(':scope > summary').click({ timeout: 45000 });
+  // A reader can already be running its defaults. Only observe the explicit rerun.
+  const rerun = panel.getByRole('button', { name: /运行并封存|Run and seal/ });
+  await expect(rerun).toBeEnabled({ timeout: 30000 });
   const response = page.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
     { timeout: 30000 },
   );
-  await panel.getByRole('button', { name: /运行并封存|Run and seal/ }).click({ timeout: 20000 });
+  await rerun.click({ timeout: 20000 });
   const res = await response;
   expect(res.ok(), (await res.text()).slice(0, 280)).toBeTruthy();
   await expect(panel.getByTestId('sealed-preview')).toBeVisible({ timeout: 20000 });
