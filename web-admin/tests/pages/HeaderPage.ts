@@ -216,17 +216,15 @@ export class HeaderPage {
 
   /** The user menu button (contains the avatar) */
   get userMenuButton(): Locator {
-    return this.page
-      .locator('[data-testid="user-menu"] > button, button:has(img[alt="User avatar"])')
-      .first();
+    return this.userMenu.locator(':scope > button');
   }
 
   /**
-   * The user avatar image. The avatar lives in the bottom-left
+   * The account image or accessible initials. The avatar lives in the bottom-left
    * UserMenuWidget, outside the <header> element.
    */
   get userAvatar(): Locator {
-    return this.page.locator('img[alt="User avatar"]').first();
+    return this.userMenuButton.getByRole('img', { name: 'User avatar', exact: true });
   }
 
   /** The logout link inside the user dropdown */

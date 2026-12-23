@@ -93,8 +93,7 @@ export async function performLogin(
 export async function performLogout(page: Page): Promise<void> {
   // Click user avatar to open dropdown (avatar lives in the bottom-left
   // UserMenuWidget, outside the header)
-  const userAvatar = page.locator('img[alt="User avatar"]');
-  await userAvatar.click();
+  await page.getByTestId('user-menu').locator(':scope > button').click();
 
   // Click logout link
   await page.locator('a[href="/logout"]').click();
