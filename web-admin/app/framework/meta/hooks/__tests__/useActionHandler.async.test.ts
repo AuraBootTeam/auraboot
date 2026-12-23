@@ -628,6 +628,67 @@ describe('useActionHandler - handlerParams.async polling', () => {
     );
   });
 
+  it.each([0, '7', null, '', false, -1, 1.5, 'abc', Number.MAX_SAFE_INTEGER + 1])(
+    'uses the reviewed version of a projected target without a raw read (%s)',
+    async (version) => {
+      const row = { orderId: 'order-1', version };
+      const valid = version === 0 || version === '7';
+      const listener = vi.fn((event: Event) => {
+        row.version = 42;
+        (event as CustomEvent).detail.onSubmit({ quantity: 1 });
+      });
+      window.addEventListener('dialog:form', listener);
+      fetchResultMock.mockResolvedValueOnce({ code: '0', data: { success: true } });
+      const { result } = renderHook(() =>
+        useActionHandler({
+          runtime: makeRuntime({}),
+          navigate: vi.fn() as any,
+          tableName: 'notice',
+          locale: 'en-US',
+          t: ((k: string) => k) as any,
+          context: { loadData: vi.fn() } as any,
+        }),
+      );
+      try {
+        await act(async () =>
+          result.current.handleAction(
+            {
+              code: 'send',
+              action: {
+                type: 'command',
+                command: 'test:send',
+                operationType: 'update',
+                targetRecordPid: '${row.orderId}',
+                expectedVersion: '${row.version}',
+                includeRecordPayload: false,
+                inputFields: [{ field: 'quantity', type: 'number', label: 'Quantity' }],
+              },
+            } as unknown as ButtonConfig,
+            row,
+          ),
+        );
+        expect(listener).toHaveBeenCalledTimes(valid ? 1 : 0);
+        expect(fetchResultMock).toHaveBeenCalledTimes(valid ? 1 : 0);
+        if (valid) {
+          expect(fetchResultMock).toHaveBeenCalledWith(
+            '/api/meta/commands/execute/test:send',
+            expect.objectContaining({
+              params: expect.objectContaining({
+                expectedVersion: Number(version),
+                targetRecordPid: 'order-1',
+                payload: { quantity: 1 },
+              }),
+            }),
+          );
+        } else {
+          expect(result.current.error).toBeTruthy();
+        }
+      } finally {
+        window.removeEventListener('dialog:form', listener);
+      }
+    },
+  );
+
   it('refreshes a versioned record before opening command inputs and pins that version through submit', async () => {
     const oldRecord = { pid: 'quote-1', row_version: 2, count: 1 };
     const freshRecord = { pid: 'quote-1', row_version: 4, count: 3 };
