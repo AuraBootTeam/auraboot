@@ -107,23 +107,29 @@ public class DecisionModelFieldServiceImpl implements DecisionModelFieldService 
             Predicate<DecisionFactDTO> matches) {
         DecisionFactCatalogDTO catalog = new DecisionFactCatalogDTO();
         List<DecisionFactEntityDTO> entities = new ArrayList<>();
-        // Per-invocation memo for dict option loads: many fields share a dictCode and
-        // each miss costs two queries (dict + items). Scoped to this catalog build so
-        // nothing leaks across evaluations.
-        Map<String, List<DecisionFactOptionDTO>> dictMemo = new HashMap<>();
-
+        Map<String, Long> ids = new LinkedHashMap<>();
         for (Model model : candidates) {
-            if (model == null || !"published".equalsIgnoreCase(String.valueOf(model.getStatus()))) {
-                continue;
-            }
-            if (hasText(modelCode) && !modelCode.equals(model.getCode())) {
-                continue;
-            }
-            DecisionFactEntityDTO entity = buildModelEntity(model, dictMemo, matches);
-            if (!entity.getFacts().isEmpty()) {
-                entities.add(entity);
+            if (model != null && "published".equalsIgnoreCase(String.valueOf(model.getStatus()))
+                    && (!hasText(modelCode) || modelCode.equals(model.getCode()))) {
+                ids.put(model.getPid(), model.getId());
             }
         }
+        Map<String, List<MetaFieldDTO>> byModel = ids.size() < 2 ? Map.of()
+                : revision.models(ids.keySet(), missing -> {
+                    var loaded = modelFieldBindingService.loadModelFields(missing.stream().map(ids::get).toList());
+                    Map<String, List<MetaFieldDTO>> result = new HashMap<>();
+                    for (var pid : missing) result.put(pid, loaded.get(ids.get(pid)));
+                    return result;
+                });
+        List<DecisionFactDTO> selected = new ArrayList<>();
+        for (Model model : candidates) {
+            if (model == null || !ids.containsKey(model.getPid())) continue;
+            var fields = ids.size() == 1 ? modelFieldBindingService.getModelFields(model.getPid())
+                    : byModel.get(model.getPid());
+            DecisionFactEntityDTO entity = buildModelEntity(model, fields, selected, matches);
+            if (!entity.getFacts().isEmpty()) entities.add(entity);
+        }
+        fillOptions(selected);
 
         entities.sort(Comparator.comparing(DecisionFactEntityDTO::getModelCode,
                 Comparator.nullsLast(String::compareTo)));
@@ -175,7 +181,7 @@ public class DecisionModelFieldServiceImpl implements DecisionModelFieldService 
     }
 
     private DecisionFactEntityDTO buildModelEntity(Model model,
-            Map<String, List<DecisionFactOptionDTO>> dictMemo, Predicate<DecisionFactDTO> matches) {
+            List<MetaFieldDTO> modelFields, List<DecisionFactDTO> selected, Predicate<DecisionFactDTO> matches) {
         DecisionFactEntityDTO entity = new DecisionFactEntityDTO();
         entity.setScope("record");
         entity.setEntityCode(model.getCode());
@@ -185,7 +191,6 @@ public class DecisionModelFieldServiceImpl implements DecisionModelFieldService 
         entity.setSourceRef(model.getSourceRef());
 
         FieldPermissionSet fieldPermissions = resolveFieldPermissions(model.getCode());
-        List<MetaFieldDTO> modelFields = modelFieldBindingService.getModelFields(model.getPid());
         Set<String> existingFieldCodes = new LinkedHashSet<>();
         for (MetaFieldDTO field : modelFields) {
             if (field == null || !Boolean.TRUE.equals(field.getVisible()) || !hasText(field.getCode())) {
@@ -197,7 +202,7 @@ public class DecisionModelFieldServiceImpl implements DecisionModelFieldService 
             existingFieldCodes.add(field.getCode());
             DecisionFactDTO fact = buildFieldFact(model, field, fieldPermissions);
             if (matches.test(fact)) {
-                fact.setAllowedValues(loadDictOptions(field.getDictCode(), dictMemo));
+                selected.add(fact);
                 entity.getFacts().add(fact);
             }
         }
@@ -406,21 +411,31 @@ public class DecisionModelFieldServiceImpl implements DecisionModelFieldService 
         return null;
     }
 
-    private List<DecisionFactOptionDTO> loadDictOptions(String dictCode,
-            Map<String, List<DecisionFactOptionDTO>> memo) {
-        if (!hasText(dictCode)) {
-            return List.of();
+    // Only load dictionaries referenced by visible, matching facts.
+    private void fillOptions(List<DecisionFactDTO> selected) {
+        var codes = selected.stream().map(DecisionFactDTO::getDictCode).filter(c -> hasText(c)).distinct().toList();
+        Map<String, List<DecisionFactOptionDTO>> options = new HashMap<>();
+        if (codes.size() == 1) {
+            var dict = versions.getCurrentVersion(codes.getFirst());
+            if (published(dict)) options.put(codes.getFirst(), toOptions(dictService.findEnabledItems(dict.getId())));
+        } else if (!codes.isEmpty()) {
+            var current = revision.dictionaries(codes, versions::currentByCodes);
+            var ids = current.values().stream().filter(this::published).map(Dict::getId).distinct().toList();
+            var items = revision.items(ids, dictService::enabledByIds);
+            current.forEach((code, dict) -> {
+                if (published(dict)) options.put(code, toOptions(items.getOrDefault(dict.getId(), List.of())));
+            });
         }
-        List<DecisionFactOptionDTO> memoed = memo.get(dictCode);
-        if (memoed != null) {
-            return memoed;
-        }
-        Dict dict = versions.getCurrentVersion(dictCode);
-        if (dict == null || dict.getId() == null || !"published".equalsIgnoreCase(String.valueOf(dict.getStatus()))) {
-            return List.of();
-        }
+        selected.forEach(fact -> fact.setAllowedValues(options.getOrDefault(fact.getDictCode(), List.of())));
+    }
+
+    private boolean published(Dict dict) {
+        return dict != null && dict.getId() != null && "published".equalsIgnoreCase(String.valueOf(dict.getStatus()));
+    }
+
+    private List<DecisionFactOptionDTO> toOptions(List<DictItem> items) {
         List<DecisionFactOptionDTO> options = new ArrayList<>();
-        for (DictItem item : dictService.findEnabledItems(dict.getId())) {
+        for (DictItem item : items) {
             DecisionFactOptionDTO option = new DecisionFactOptionDTO();
             option.setValue(item.getValue());
             option.setLabel(item.getLabel());
@@ -428,7 +443,6 @@ public class DecisionModelFieldServiceImpl implements DecisionModelFieldService 
             option.setDisabled(!"enabled".equalsIgnoreCase(String.valueOf(item.getStatus())));
             options.add(option);
         }
-        memo.put(dictCode, options);
         return options;
     }
 

@@ -56,7 +56,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.modelKey(#modelPid)")
     public MetaModelFieldBindingDTO bindFieldToModel(
             String modelPid,
             String fieldPid,
@@ -116,7 +116,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.modelKey(#modelPid)")
     public boolean unbindFieldFromModel(String modelPid, String fieldPid) {
         log.info("Unbinding field {} from model {}", fieldPid, modelPid);
         
@@ -139,7 +139,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
     }
 
     @Override
-    @Cacheable(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
+    @Cacheable(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.modelKey(#modelPid)")
     public List<MetaFieldDTO> getModelFields(String modelPid) {
         log.debug("Getting fields for model {}", modelPid);
 
@@ -149,54 +149,35 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
             throw new ResourceNotFoundException("Model not found: " + modelPid);
         }
 
-        // 2. Get all bindings for this model
-        List<ModelFieldBinding> bindings = bindingMapper.findByModelId(model.getId());
-
-        if (bindings.isEmpty()) {
-            return new ArrayList<>();
-        }
-
-        // 3. Get all field IDs
-        List<Long> fieldIds = bindings.stream()
-            .map(ModelFieldBinding::getFieldId)
-            .collect(Collectors.toList());
-
-        // 4. Batch load fields
-        List<Field> fields = metaFieldMapper.findByIds(fieldIds);
-
-        // 5. Create a map for quick lookup
-        Map<Long, Field> fieldMap = fields.stream()
-            .collect(Collectors.toMap(Field::getId, f -> f));
-
-        // 6. Get field PIDs for dictionary lookup
-        List<String> fieldPids = fields.stream()
-            .map(Field::getPid)
-            .collect(Collectors.toList());
-
-        // 7. Batch load dictionary bindings
-        Long tenantId = MetaContext.getCurrentTenantId();
-        Map<String, String> dictCodeMap = new java.util.HashMap<>();
-        if (!fieldPids.isEmpty()) {
-            List<FieldDictBinding> dictBindings = fieldDictBindingMapper.findByFieldPids(fieldPids, tenantId);
-            dictCodeMap = dictBindings.stream()
-                .collect(Collectors.toMap(FieldDictBinding::getFieldPid, FieldDictBinding::getDictCode));
-        }
-
-        // 8. Convert to DTOs with binding info and dict code
-        final Map<String, String> finalDictCodeMap = dictCodeMap;
-        return bindings.stream()
-            .map(binding -> {
-                Field field = fieldMap.get(binding.getFieldId());
-                if (field == null) {
-                    return null;
-                }
-                String dictCode = finalDictCodeMap.get(field.getPid());
-                return convertFieldToDTO(field, binding, dictCode);
-            })
-            .filter(dto -> dto != null)
-            .collect(Collectors.toList());
+        return loadModelFields(List.of(model.getId())).get(model.getId());
     }
 
+    @Override
+    public Map<Long, List<MetaFieldDTO>> loadModelFields(List<Long> ids) {
+        Map<Long, List<MetaFieldDTO>> result = new HashMap<>();
+        if (ids.isEmpty()) return result;
+        long tenant = MetaContext.getCurrentTenantId();
+        ids.forEach(id -> result.put(id, new ArrayList<>()));
+        var bindings = bindingMapper.findByModelIds(tenant, ids);
+        var fieldIds = bindings.stream().map(ModelFieldBinding::getFieldId).distinct().toList();
+        Map<Long, Field> fields = new HashMap<>();
+        Map<String, String> codes = new HashMap<>();
+        for (int i = 0; i < fieldIds.size(); i += 2000) {
+            var page = metaFieldMapper.findByIds(fieldIds.subList(i, Math.min(i + 2000, fieldIds.size())));
+            page.forEach(field -> fields.put(field.getId(), field));
+            if (!page.isEmpty()) {
+                var pids = page.stream().map(Field::getPid).toList();
+                codes.putAll(fieldDictBindingMapper.findByFieldPids(pids, tenant).stream()
+                        .collect(Collectors.toMap(FieldDictBinding::getFieldPid, FieldDictBinding::getDictCode)));
+            }
+        }
+        for (var binding : bindings) {
+            Field field = fields.get(binding.getFieldId());
+            if (field != null) result.get(binding.getModelId()).add(
+                    convertFieldToDTO(field, binding, codes.get(field.getPid())));
+        }
+        return result;
+    }
 
     @Override
     public List<MetaModelFieldBindingDTO> getModelBindings(String modelPid) {
@@ -238,7 +219,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.modelKey(#modelPid)")
     public int reorderFields(String modelPid, Map<String, Integer> fieldOrders) {
         log.info("Reordering fields for model {}", modelPid);
         
@@ -280,7 +261,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.modelKey(#modelPid)")
     public MetaModelFieldBindingDTO updateFieldConfig(
             String modelPid,
             String fieldPid,
@@ -329,7 +310,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.modelKey(#modelPid)")
     public int batchBindFields(String modelPid, List<String> fieldPids) {
         log.info("Batch binding {} fields to model {}", fieldPids.size(), modelPid);
         
@@ -361,7 +342,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.modelKey(#modelPid)")
     public MetaModelFieldBindingDTO bindFieldWithConfig(String modelPid, FieldBindingRequest request) {
         log.info("Binding field {} to model {} with full configuration", request.getFieldPid(), modelPid);
         
@@ -429,7 +410,7 @@ public class ModelFieldBindingServiceImpl implements ModelFieldBindingService {
 
     @Override
     @Transactional
-    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.suffix() + ':' + #modelPid")
+    @CacheEvict(value = CACHE_MODEL_FIELDS, key = "@metadataRevision.modelKey(#modelPid)")
     public List<MetaModelFieldBindingDTO> batchBindFieldsWithConfig(
             String modelPid, 
             BatchFieldBindingRequest request) {

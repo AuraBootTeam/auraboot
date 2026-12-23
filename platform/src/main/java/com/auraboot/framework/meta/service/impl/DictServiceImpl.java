@@ -380,7 +380,7 @@ public class DictServiceImpl implements DictService {
     }
 
     @Override
-    @Cacheable(value = "catalogDictData", key = "@metadataRevision.dictionaryKey('items:' + #dictId)", unless = "#result == null || #result.isEmpty()")
+    @Cacheable(value = "catalogDictData", key = "@metadataRevision.scopedKey('items:' + #dictId)", unless = "#result == null || #result.isEmpty()")
     public List<DictItem> findEnabledItems(Long dictId) {
         if (dictId == null) {
             return List.of();
@@ -1271,4 +1271,11 @@ public class DictServiceImpl implements DictService {
     }
 
 
+
+    @Override
+    public Map<Long, List<DictItem>> enabledByIds(List<Long> ids) {
+        if (ids.isEmpty()) return Map.of();
+        return dictItemMapper.findEnabledByDictIds(MetaContext.getCurrentTenantId(), ids).stream()
+                .collect(Collectors.groupingBy(DictItem::getDictId));
+    }
 }

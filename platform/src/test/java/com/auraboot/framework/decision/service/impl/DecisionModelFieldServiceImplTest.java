@@ -67,7 +67,7 @@ class DecisionModelFieldServiceImplTest {
                 versions,
                 dictService,
                 fieldPermissionService, new MetadataRevision(org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.MetadataRevisionMapper.class),
-                        org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class)));
+                        new org.springframework.cache.caffeine.CaffeineCacheManager("modelFieldBindings", "catalogDictData")));
     }
 
     @AfterEach
@@ -205,6 +205,40 @@ class DecisionModelFieldServiceImplTest {
         org.mockito.Mockito.verify(versions).getCurrentVersion("kind");
         org.mockito.Mockito.verify(dictService).findEnabledItems(99L);
         org.mockito.Mockito.verifyNoMoreInteractions(versions, dictService);
+    }
+
+    @Test
+    void batchCacheRechecksMemberPermissionsBeforeResolvingDictionaries() {
+        var first = model("a", "first", "First");
+        var second = model("b", "second", "Second");
+        first.setId(1L);
+        second.setId(2L);
+        when(metaModelMapper.findCurrentByTenant()).thenReturn(List.of(first, second));
+        var publicField = field("kind", "enum", "Kind");
+        var restricted = field("salary", "enum", "Salary");
+        var other = field("type", "enum", "Type");
+        publicField.setDictCode("kind");
+        restricted.setDictCode("salary");
+        other.setDictCode("type");
+        when(modelFieldBindingService.loadModelFields(org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(Map.of(1L, List.of(publicField, restricted), 2L, List.of(other)));
+        MetaContext.setMemberId(42L);
+        when(fieldPermissionService.getFieldPermissions(42L, "first"))
+                .thenReturn(new FieldPermissionSet(Set.of("kind"), Set.of(), Set.of("salary")));
+        var catalog = service.getFactCatalog(null);
+        assertThat(catalog.getEntities().getFirst().getFacts()).extracting(DecisionFactDTO::getPath)
+                .containsExactly("data.kind");
+        var codes = org.mockito.ArgumentCaptor.<List<String>>captor();
+        org.mockito.Mockito.verify(versions).currentByCodes(codes.capture());
+        assertThat(codes.getValue()).containsExactlyInAnyOrder("kind", "type");
+
+        MetaContext.setMemberId(43L);
+        when(fieldPermissionService.getFieldPermissions(43L, "first"))
+                .thenReturn(new FieldPermissionSet(Set.of("salary"), Set.of(), Set.of("kind")));
+        var next = service.getFactCatalog(null);
+        assertThat(next.getEntities().getFirst().getFacts()).extracting(DecisionFactDTO::getPath)
+                .containsExactly("data.salary");
+        org.mockito.Mockito.verify(modelFieldBindingService).loadModelFields(org.mockito.ArgumentMatchers.anyList());
     }
 
     private Model model(String pid, String code, String displayName) {

@@ -186,4 +186,6 @@ public interface DictVersionService {
      * @return 性能统计
      */
     Map<String, Object> getDictLoadPerformanceStats( );
+
+    Map<String, Dict> currentByCodes(List<String> codes);
 }

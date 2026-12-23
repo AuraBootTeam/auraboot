@@ -1121,6 +1121,71 @@ END $_$;
 
 
 --
+-- Name: ab_touch_model_cache(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_touch_model_cache() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    image record;
+    target_model bigint;
+    target_field bigint;
+    target_pid text;
+    field_pid_key text;
+BEGIN
+    FOR side IN 1..2 LOOP
+        IF side = 1 THEN
+            IF TG_OP = 'INSERT' THEN CONTINUE; END IF;
+            image := OLD;
+        ELSE
+            IF TG_OP = 'DELETE' THEN CONTINUE; END IF;
+            IF TG_OP = 'UPDATE' AND OLD.tenant_id IS NOT DISTINCT FROM NEW.tenant_id THEN
+                CASE TG_TABLE_NAME
+                    WHEN 'ab_meta_model' THEN
+                        IF OLD.pid IS NOT DISTINCT FROM NEW.pid THEN CONTINUE; END IF;
+                    WHEN 'ab_meta_model_field_binding' THEN
+                        IF OLD.model_id IS NOT DISTINCT FROM NEW.model_id THEN CONTINUE; END IF;
+                    WHEN 'ab_meta_field' THEN
+                        IF OLD.id IS NOT DISTINCT FROM NEW.id THEN CONTINUE; END IF;
+                    WHEN 'ab_meta_field_dict_binding' THEN
+                        IF OLD.field_pid IS NOT DISTINCT FROM NEW.field_pid THEN CONTINUE; END IF;
+                END CASE;
+            END IF;
+            image := NEW;
+        END IF;
+        IF image.tenant_id IS NULL THEN CONTINUE; END IF;
+        CASE TG_TABLE_NAME
+            WHEN 'ab_meta_model' THEN target_pid := image.pid;
+            WHEN 'ab_meta_model_field_binding' THEN target_model := image.model_id;
+            WHEN 'ab_meta_field' THEN target_field := image.id;
+            WHEN 'ab_meta_field_dict_binding' THEN field_pid_key := image.field_pid;
+        END CASE;
+
+        INSERT INTO ab_metadata_scope_revision (tenant_id, scope_key, revision)
+        SELECT image.tenant_id, 'model:' || affected.pid, nextval('ab_metadata_cache_token')
+        FROM (
+            SELECT target_pid AS pid WHERE target_pid IS NOT NULL
+            UNION
+            SELECT m.pid FROM ab_meta_model m
+            WHERE m.tenant_id = image.tenant_id AND m.id = target_model
+            UNION
+            SELECT m.pid FROM ab_meta_model_field_binding b
+            JOIN ab_meta_model m ON m.id=b.model_id AND m.tenant_id=b.tenant_id
+            WHERE b.tenant_id=image.tenant_id AND NOT b.deleted_flag
+              AND b.field_id = COALESCE(target_field,
+                  (SELECT f.id FROM ab_meta_field f
+                   WHERE f.tenant_id=image.tenant_id AND f.pid=field_pid_key))
+        ) affected
+        ORDER BY affected.pid
+        ON CONFLICT (tenant_id, scope_key) DO UPDATE SET revision=excluded.revision;
+    END LOOP;
+    RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: agent_task_metadata_v1(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -33609,6 +33674,34 @@ CREATE TRIGGER advance_metadata_scope AFTER INSERT OR DELETE OR UPDATE ON public
 --
 
 CREATE TRIGGER advance_metadata_scope AFTER INSERT OR DELETE OR UPDATE ON public.ab_meta_model_field_binding FOR EACH ROW EXECUTE FUNCTION public.ab_advance_metadata_scope_revision();
+
+
+--
+-- Name: ab_meta_field touch_model_cache; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER touch_model_cache AFTER INSERT OR DELETE OR UPDATE ON public.ab_meta_field FOR EACH ROW EXECUTE FUNCTION public.ab_touch_model_cache();
+
+
+--
+-- Name: ab_meta_field_dict_binding touch_model_cache; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER touch_model_cache AFTER INSERT OR DELETE OR UPDATE ON public.ab_meta_field_dict_binding FOR EACH ROW EXECUTE FUNCTION public.ab_touch_model_cache();
+
+
+--
+-- Name: ab_meta_model touch_model_cache; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER touch_model_cache AFTER INSERT OR DELETE OR UPDATE ON public.ab_meta_model FOR EACH ROW EXECUTE FUNCTION public.ab_touch_model_cache();
+
+
+--
+-- Name: ab_meta_model_field_binding touch_model_cache; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER touch_model_cache AFTER INSERT OR DELETE OR UPDATE ON public.ab_meta_model_field_binding FOR EACH ROW EXECUTE FUNCTION public.ab_touch_model_cache();
 
 
 --

@@ -2,6 +2,9 @@ package com.auraboot.framework.meta.cache;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.mapper.MetadataRevisionMapper;
+import com.auraboot.framework.meta.dto.MetaFieldDTO;
+import com.auraboot.framework.meta.entity.Dict;
+import com.auraboot.framework.meta.entity.DictItem;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.RequiredArgsConstructor;
@@ -12,6 +15,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.function.Function;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -48,23 +55,63 @@ public class MetadataRevision {
         }
         if (!observed.asMap().replace(id, previous, token)) return;
         String prefix = id.tenant() + ":v" + previous + ":";
-        boolean fields = id.key().equals("fields");
-        var cache = caches.getCache(fields ? "modelFieldBindings" : "catalogDictData");
+        var cache = caches.getCache(id.key().startsWith("model:") ? "modelFieldBindings" : "catalogDictData");
         if (cache != null && cache.getNativeCache() instanceof Cache<?, ?> local) {
-            // No broadcast. A dictionary transition retires exactly one local entry.
-            if (fields) {
-                local.asMap().keySet().removeIf(key -> key instanceof String s && s.startsWith(prefix));
-            } else {
-                local.asMap().remove(prefix + id.key());
-            }
+            local.asMap().remove(prefix + id.key());
         }
     }
 
-    public String suffix() {
-        return suffix("fields");
+    public String modelKey(String pid) {
+        return scopedKey("model:" + pid);
     }
 
-    public String dictionaryKey(String key) {
+    public Map<String, List<MetaFieldDTO>> models(Collection<String> pids,
+            Function<List<String>, Map<String, List<MetaFieldDTO>>> loader) {
+        return batch("modelFieldBindings", "model:", pids, loader);
+    }
+
+    public Map<String, Dict> dictionaries(Collection<String> codes, Function<List<String>, Map<String, Dict>> loader) {
+        return batch("catalogDictData", "current:", codes, loader);
+    }
+
+    public Map<Long, List<DictItem>> items(Collection<Long> ids,
+            Function<List<Long>, Map<Long, List<DictItem>>> loader) {
+        return batch("catalogDictData", "items:", ids, loader);
+    }
+
+    /** Resolve raw metadata only. Never put a member-specific projection into the shared cache. */
+    @SuppressWarnings("unchecked")
+    private <K, V> Map<K, V> batch(String region, String prefix, Collection<K> keys,
+                                  Function<List<K>, Map<K, V>> loader) {
+        Scope scope = traversal.get();
+        if (scope == null || !Objects.equals(MetaContext.getCurrentTenantId(), scope.tenant())) {
+            throw new IllegalStateException("Matching tenant catalogue scope required");
+        }
+        var cache = Objects.requireNonNull(caches.getCache(region));
+        Map<K, V> result = new HashMap<>();
+        Map<K, String> missing = new HashMap<>();
+        for (K key : keys) {
+            String cacheKey = scopedKey(prefix + key);
+            var hit = cache.get(cacheKey);
+            if (hit == null) missing.put(key, cacheKey);
+            else result.put(key, (V) hit.get());
+        }
+        var ids = new ArrayList<>(missing.keySet());
+        for (int i = 0; i < ids.size(); i += 1000) {
+            var chunk = ids.subList(i, Math.min(ids.size(), i + 1000));
+            var loaded = loader.apply(chunk);
+            for (K key : chunk) {
+                V value = loaded.get(key);
+                if (value != null) {
+                    result.put(key, value);
+                    cache.put(missing.get(key), value);
+                }
+            }
+        }
+        return result;
+    }
+
+    public String scopedKey(String key) {
         return suffix(key) + ":" + key;
     }
 

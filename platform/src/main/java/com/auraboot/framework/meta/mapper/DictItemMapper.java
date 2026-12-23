@@ -228,4 +228,13 @@ public interface DictItemMapper extends BaseMapper<DictItem> {
      */
     @Delete("DELETE FROM ab_dict_item")
     int deleteByTenant ();
+
+    @Select("""
+        <script>
+        SELECT * FROM ab_dict_item WHERE tenant_id = #{tenant} AND dict_id IN
+        <foreach collection="keys" item="key" open="(" separator="," close=")">#{key}</foreach>
+        AND status = 'enabled' ORDER BY dict_id, sort_no, value
+        </script>
+        """)
+    List<DictItem> findEnabledByDictIds(@Param("tenant") long tenant, @Param("keys") List<Long> keys);
 }

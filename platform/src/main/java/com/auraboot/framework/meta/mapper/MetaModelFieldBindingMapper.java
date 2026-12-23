@@ -227,4 +227,13 @@ public interface MetaModelFieldBindingMapper extends BaseMapper<ModelFieldBindin
                          @Param("defaultValue") String defaultValue,
                          @Param("modelId") Long modelId,
                          @Param("fieldId") Long fieldId);
+
+    @Select("""
+        <script>
+        SELECT * FROM ab_meta_model_field_binding WHERE tenant_id = #{tenant} AND model_id IN
+        <foreach collection="keys" item="key" open="(" separator="," close=")">#{key}</foreach>
+        AND deleted_flag = false ORDER BY model_id, field_order
+        </script>
+        """)
+    List<ModelFieldBinding> findByModelIds(@Param("tenant") long tenant, @Param("keys") List<Long> keys);
 }

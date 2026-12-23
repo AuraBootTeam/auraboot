@@ -461,7 +461,7 @@ public class DictVersionServiceImpl implements DictVersionService {
     }
 
     @Override
-    @Cacheable(value = "catalogDictData", key = "@metadataRevision.dictionaryKey('current:' + #code)", unless = "#result == null")
+    @Cacheable(value = "catalogDictData", key = "@metadataRevision.scopedKey('current:' + #code)", unless = "#result == null")
     public Dict getCurrentVersion(    String code) {
         return dictMapper.findCurrentByCode(   code);
     }
@@ -605,5 +605,12 @@ public class DictVersionServiceImpl implements DictVersionService {
         stats.put("cacheHitRate", 0.0);
         
         return stats;
+    }
+
+    @Override
+    public Map<String, Dict> currentByCodes(List<String> codes) {
+        if (codes.isEmpty()) return Map.of();
+        return dictMapper.findCurrentByCodes(MetaContext.getCurrentTenantId(), codes).stream()
+                .collect(Collectors.toMap(Dict::getCode, d -> d));
     }
 }

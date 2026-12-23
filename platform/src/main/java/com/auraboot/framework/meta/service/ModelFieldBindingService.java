@@ -6,6 +6,7 @@ import com.auraboot.framework.meta.dto.MetaFieldDTO;
 import com.auraboot.framework.meta.dto.MetaModelFieldBindingDTO;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Model-Field Binding Service
@@ -130,4 +131,7 @@ public interface ModelFieldBindingService {
     List<MetaModelFieldBindingDTO> batchBindFieldsWithConfig(
             String modelPid, 
             BatchFieldBindingRequest request);
+
+    /** Load raw bindings for catalogue cache misses, grouped by model ID. */
+    Map<Long, List<MetaFieldDTO>> loadModelFields(List<Long> ids);
 }
