@@ -1634,19 +1634,21 @@ describe('StatusBannerBlockRenderer', () => {
     }
   });
 
-  it.each(['exhaust', 'switch', 'leave', 'recover', 'denied'])(
+  it.each(['exhaust', 'switch', 'leave', 'recover', 'denied', 'endpoint', 'manual'])(
     'bounds status polling after transport loss: %s',
     async (scenario) => {
       vi.useFakeTimers();
       try {
         let error: Error | null = null;
         let label = 'board-1';
+        let endpoint = '/status/1';
+        let loading = false;
         const reload = vi.fn(async () => {});
         const manager = {
           reload,
-          getState: () => ({ loading: false, error }),
+          getState: () => ({ loading, error }),
           getData: () => (error ? null : { status: 'pending' }),
-          getConfig: () => ({ params: { label } }),
+          getConfig: () => ({ endpoint, params: { label } }),
           subscribe: () => () => {},
         };
         const runtime = makeRuntime({ getDataSourceManager: () => manager });
@@ -1678,7 +1680,10 @@ describe('StatusBannerBlockRenderer', () => {
           label = 'board-2';
           view.rerender(element());
         }
-        if (scenario === 'leave' || scenario === 'switch') {
+        // Change the live target before React can clean up the scheduled retry.
+        if (scenario === 'endpoint') endpoint = '/status/2';
+        if (scenario === 'manual') loading = true;
+        if (['leave', 'switch', 'endpoint', 'manual'].includes(scenario)) {
           await tick(15000);
           expect(reload).toHaveBeenCalledTimes(1);
           return;

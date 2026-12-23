@@ -248,14 +248,15 @@ export const StatusBannerBlockRenderer: React.FC<StatusBannerBlockRendererProps>
   // Only replay an existing status poll, never an initial search or a write action.
   const ownPoll =
     dataSourceId && reloadDataSources.length === 1 && reloadDataSources[0] === dataSourceId;
-  const queryKey = React.useCallback(
-    () =>
-      JSON.stringify([
-        dataSourceId,
-        resolveRuntimeValue(runtime, dataSourceId && manager?.getConfig?.(dataSourceId)?.params),
-      ]),
-    [dataSourceId, runtime, manager],
-  );
+  const queryKey = React.useCallback(() => {
+    const config = dataSourceId ? manager?.getConfig?.(dataSourceId) : undefined;
+    return JSON.stringify([
+      dataSourceId,
+      config?.method,
+      resolveRuntimeValue(runtime, config?.endpoint),
+      resolveRuntimeValue(runtime, config?.params),
+    ]);
+  }, [dataSourceId, runtime, manager]);
   const scope = ownPoll ? queryKey() : undefined;
   const lastPoll = useRef<string | undefined>(undefined);
   const retries = useRef(0);
@@ -270,7 +271,8 @@ export const StatusBannerBlockRenderer: React.FC<StatusBannerBlockRendererProps>
   useEffect(() => {
     if (!manager || !dataSourceId || retryDelay === undefined || dataSourceState?.loading) return;
     const timer = window.setTimeout(() => {
-      if (scope !== queryKey() || manager.getState(dataSourceId)?.error !== failure) return;
+      const current = manager.getState(dataSourceId);
+      if (current?.loading || current?.error !== failure || scope !== queryKey()) return;
       retries.current += 1;
       void manager.reload([dataSourceId]);
     }, retryDelay);
