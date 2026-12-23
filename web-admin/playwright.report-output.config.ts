@@ -9,6 +9,9 @@ if (!['oss', 'enterprise'].includes(process.env.REPORT_QUALITY_EDITION ?? ''))
 if (process.env.REPORT_SNAPSHOT_TEST !== '1' || process.env.REPORT_EXPORT_TEST !== '1')
   throw new Error('Enable the snapshot and export test fixtures');
 
+const access = process.env.REPORT_ACCESS_GATE === '1';
+if (!access) process.env.REPORT_SEAL_GATE = '1';
+
 export default defineConfig({
   ...base,
   workers: 1,
@@ -19,8 +22,9 @@ export default defineConfig({
     name: browserName,
     dependencies: [],
     testMatch: /designer\/report-(grid|dataset)\.spec\.ts$/,
-    grep:
-      browserName === 'chromium'
+    grep: access
+      ? / C03 three reader surfaces /
+      : browserName === 'chromium'
         ? / (A02 |A03 |A06 |DA01 |GC08 |R12 compare|PG06 |PG02 |PG03 |PG05 |PG07 )/
         : / A03 (Block|CellGrid) /,
     use: { ...source.use, browserName, defaultBrowserType: browserName, userAgent: undefined },

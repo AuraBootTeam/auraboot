@@ -1,3 +1,4 @@
+import { sealedRun } from './report-seal';
 import { grantRolePermissionByCode } from '../../helpers/designer-role-fixtures';
 import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
 import { openAsRole, fetchRoleSnapshot } from '../rbac/rbac-helpers';
@@ -2500,16 +2501,18 @@ test('R09 publish, run as reader, roll back and withdraw a sealed report', async
 
 async function sealBlock(page: Page) {
   const panel = page.getByTestId('report-runtime');
-  await panel.locator('summary').click({ timeout: 45000 });
+  await panel.locator(':scope > summary').waitFor({ timeout: 45000 });
+  if ((await panel.getAttribute('open')) === null)
+    await panel.locator(':scope > summary').click({ timeout: 45000 });
   const response = page.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
     { timeout: 30000 },
   );
-  await panel.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  await panel.getByRole('button', { name: /运行并封存|Run and seal/ }).click({ timeout: 20000 });
   const res = await response;
   expect(res.ok(), (await res.text()).slice(0, 280)).toBeTruthy();
   await expect(panel.getByTestId('sealed-preview')).toBeVisible({ timeout: 20000 });
-  return (await res.json()).data;
+  return sealedRun(page.request, res);
 }
 test('B01 blank block model, drag, reorder, undo, compile, save and seal', async ({
   page,
@@ -12682,17 +12685,7 @@ if (process.env.REPORT_SHARED_LIVE === '1')
         ],
       };
       await post(request, catalogApi, { code, expected: 0, action: 'PUBLISH', recipe });
-      await page.goto('/home', { waitUntil: 'domcontentloaded' });
-      const panel = page.getByTestId('aurabot-panel');
-      if (!(await panel.isVisible()))
-        await page.getByTestId('ai-panel-toggle').click({ timeout: 30000 });
-      await panel.getByTestId('aurabot-shared').click({ timeout: 30000 });
-      const chat = panel.getByTestId('aurabot-report-chat');
-      await chat.getByRole('button', { name: /引用共享数据集|Use shared dataset/ }).click();
-      await chat.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
-      await chat.getByRole('button', { name: /开始问数|Ask about data/ }).click();
-      const ask = chat.getByTestId('shared-input');
-      await expect(ask).toBeVisible({ timeout: 20000 });
+      const {chat,ask}=await sharedChat(page,code);
       await ask.fill('按区域看看情况');
       await ask.press('Enter');
       await chat
@@ -13758,3 +13751,289 @@ test.describe('B05 mobile playback', () => {
       },
     );
 });
+
+// Run on isolated report tenants. Each iteration revokes a real published report
+// while an independent reader keeps an unrelated publication open as a control.
+if (process.env.REPORT_ACCESS_GATE === '1') {
+  for (const cause of ['withdraw', 'folder', 'model'] as const)
+    test('C03 three reader surfaces ' + cause, async ({ page, browser, request }, info) => {
+      const rounds = Number(process.env.REPORT_ACCESS_ROUNDS || '10');
+      expect([1, 10]).toContain(rounds);
+      test.setTimeout(90000 + rounds * 120000);
+      const { doc } = await seed(request, request, true);
+      const models = ['model.e2et_order.read', 'e2et.order.read'];
+      const grants = [...models, 'report.export.execute', 'dashboard.read'];
+      const reader = await actor(page, browser, grants, 'all', false);
+      const peer = await actor(page, browser, grants, 'all', false);
+      const receipts: unknown[] = [];
+      const publish = async (target?: string) => {
+        const { pid } = await save(request, id(), doc);
+        const policy = {
+          action: 'POLICY',
+          folder: id(),
+          revision: 0,
+          kind: 'role',
+          subject: target,
+          print: true,
+          share: false,
+          export: true,
+          entry: false,
+          schedule: false,
+        };
+        if (target) {
+          await post(request, adminApi, {
+            action: 'MOVE',
+            folder: policy.folder,
+            pid,
+            revision: 0,
+          });
+          await post(request, adminApi, policy);
+        }
+        await post(request, '/api/report-publications/' + pid, {
+          action: 'PUBLISH',
+          revision: 1,
+          expected: 0,
+          role: '*',
+        });
+        return { pid, policy, board: await readerBoard(request, pid) };
+      };
+      async function surfaces(user: typeof reader) {
+        const tab = user.page,
+          host = await user.context.newPage(),
+          screen = await user.context.newPage();
+        return {
+          tab,
+          host,
+          screen,
+          async open({ pid, board }: Awaited<ReturnType<typeof publish>>) {
+            const [run] = await Promise.all([
+              (async () => {
+                await tab.goto('/reports/view/' + pid);
+                return sealBlock(tab);
+              })(),
+              (async () => {
+                if (host.url() === 'about:blank') await host.goto('/report-designer');
+                await expect(
+                  host.getByRole('searchbox', { name: /搜索报表|Search reports/, exact: true }),
+                ).toBeVisible({ timeout: 35000 });
+                await host.evaluate(async (pid) => {
+                  const sdk = '/report-sdk.js';
+                  const { mountReport } = await import(sdk);
+                  const root =
+                    document.getElementById('embed-test') ?? document.createElement('div');
+                  root.id = 'embed-test';
+                  root.dataset.state = 'loading';
+                  root.style.cssText = 'position:fixed;inset:0;z-index:9999;background:white';
+                  document.body.append(root);
+                  mountReport(root, {
+                    pid,
+                    parameters: {},
+                    onState: (s: string) => {
+                      root.dataset.state = s;
+                    },
+                  });
+                }, pid);
+                const root = host.locator('#embed-test');
+                await expect(root).toHaveAttribute('data-state', 'ready', { timeout: 35000 });
+                await root.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+                await expect(root.getByTestId('sealed-preview')).toBeVisible({ timeout: 35000 });
+              })(),
+              (async () => {
+                await screen.goto(board);
+                await screen.getByTestId('screen-open').click({ timeout: 35000 });
+                await expect(screen.getByTestId('screen-report')).toBeVisible({ timeout: 35000 });
+              })(),
+            ]);
+            return run.runId as string;
+          },
+        };
+      }
+      try {
+        const active = await surfaces(reader),
+          control = await surfaces(peer);
+        const controlRun = await control.open(await publish());
+        const client = active.tab.request;
+        const matrix = await request.get('/api/permissions/matrix');
+        const actions = (await matrix.json()).data.modules.flatMap(
+          (m: { resources: { actions: unknown[] }[] }) => m.resources.flatMap((r) => r.actions),
+        );
+        const ids = models.map(
+          (code) => actions.find((a: { code: string }) => a.code === code).permissionId,
+        );
+        async function permission(granted: boolean) {
+          const res = await request.put('/api/permissions/matrix/' + reader.rolePid + '/batch', {
+            data: ids.map((permissionId) => ({ permissionId, granted })),
+          });
+          expect(String((await res.json()).code)).toBe('0');
+        }
+        for (let i = 0; i < rounds; i++) {
+          if (i && cause === 'model') await permission(true);
+          const report = await publish(cause === 'folder' ? reader.roleCode : undefined);
+          const run = await active.open(report);
+          const base = '/api/report-runs/' + run;
+          const file = await client.post(base + '/exports?format=pdf', {
+            headers: { 'Idempotency-Key': id() },
+          });
+          expect(file.ok()).toBeTruthy();
+          const job = (await file.json()).data.jobId;
+          await expect
+            .poll(async () => (await jobStatus(client, '/api/report-jobs/' + job)).state, {
+              timeout: 30000,
+            })
+            .toBe('SUCCEEDED');
+          const url = '/api/report-artifacts/' + job + '/content';
+          expect((await client.get(url)).ok()).toBeTruthy();
+          const start = Date.now();
+          if (cause === 'withdraw')
+            await post(request, '/api/report-publications/' + report.pid, {
+              action: 'WITHDRAW',
+              expected: 1,
+            });
+          else if (cause === 'folder')
+            await post(request, adminApi, {
+              ...report.policy,
+              revision: 1,
+              subject: peer.roleCode,
+            });
+          else await permission(false);
+          const times = await Promise.all(
+            [
+              active.tab.getByTestId('reader-shield'),
+              active.host.locator('#embed-test[data-state="unavailable"]'),
+              active.screen.getByTestId('reader-shield'),
+            ].map(async (l) => {
+              await l.waitFor({ state: 'visible', timeout: 10000 });
+              return Date.now() - start;
+            }),
+          );
+          expect(Math.max(...times)).toBeLessThan(10000);
+          await expect(active.tab.getByTestId('sealed-preview')).toHaveCount(0);
+          await expect(active.host.locator('[data-report-host]')).toHaveCount(0);
+          await expect(active.screen.getByTestId('screen-report')).toHaveCount(0);
+          for (const path of [url, base + '/access', base + '/pages/1', base + '/print']) {
+            const response = await client.get(path);
+            expect([403, 404, 410], path).toContain(response.status());
+          }
+          const denied = await client.post(base + '/exports?format=xlsx', {
+            headers: { 'Idempotency-Key': id() },
+          });
+          expect([403, 404, 410], 'new export after revocation').toContain(denied.status());
+          await expect(control.tab.getByTestId('sealed-preview')).toBeVisible();
+          await expect(
+            control.host.locator('#embed-test').getByTestId('sealed-preview'),
+          ).toBeVisible();
+          await expect(control.screen.getByTestId('screen-report')).toBeVisible();
+          expect(
+            (await control.tab.request.get('/api/report-runs/' + controlRun + '/access')).ok(),
+          ).toBeTruthy();
+          info.annotations.push({ type: 'revoke-ms', description: String(Math.max(...times)) });
+          receipts.push({ cause, run, readerMs: times[0], embedMs: times[1], screenMs: times[2] });
+          writeFileSync(info.outputPath('revoke.json'), JSON.stringify(receipts));
+        }
+      } finally {
+        await peer.context.close();
+        await reader.context.close();
+      }
+    });
+}
+
+async function sharedChat(page: Page, code: string) {
+  await page.goto('/home', { waitUntil: 'domcontentloaded' });
+  const panel = page.getByTestId('aurabot-panel');
+  if (!(await panel.isVisible()))
+    await page.getByTestId('ai-panel-toggle').click({ timeout: 30000 });
+  await panel.getByTestId('aurabot-shared').click({ timeout: 30000 });
+  const chat = panel.getByTestId('aurabot-report-chat');
+  await chat.getByRole('button', { name: /引用共享数据集|Use shared dataset/ }).click();
+  await chat.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
+  await chat.getByRole('button', { name: /开始问数|Ask about data/ }).click();
+  const ask = chat.getByTestId('shared-input');
+  await expect(ask).toBeVisible({ timeout: 20000 });
+
+  return { chat, ask };
+}
+if (process.env.REPORT_SHARED_LIVE === '1')
+  test('C02 cross-year review distinguishes original orders from processed rows', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(150000);
+    const code = id(),
+      area = 'e2et_order_remark',
+      value = 'e2et_order_amount',
+      time = 'e2et_order_desc';
+    for (const [month, amount] of [
+      ['2025-12', 31],
+      ['2025-12', 32],
+      ['2026-01', 33],
+      ['2026-02', 34],
+    ] as const)
+      await post(request, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: code,
+        e2et_order_remark: 'North',
+        e2et_order_desc: month,
+        e2et_order_amount: amount,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+        e2et_order_urgent: false,
+      });
+    const document = block({ kind: 'model', modelCode: 'e2et_order' }, area, value);
+    document.title = code;
+    const ds = document.datasets[0];
+    ds.fields[0].label = '区域';
+    ds.fields.push(
+      { id: time, type: 'string', label: '月份', nullable: false },
+      { id: 'e2et_order_title', type: 'string', label: '批次', nullable: false },
+    );
+    ds.grain = [area, time, value];
+    ds.filters = [
+      {
+        field: 'e2et_order_title',
+        operator: 'eq',
+        value: { kind: 'literal', value: code },
+        missing: 'reject',
+      },
+    ];
+    const recipe = {
+      document,
+      joins: [],
+      steps: [
+        {
+          kind: 'group',
+          keys: [area, time],
+          metrics: [{ id: 'volume', op: 'count', field: value, label: '原始订单笔数' }],
+        },
+      ],
+    };
+    await post(request, catalogApi, { code, expected: 0, action: 'PUBLISH', recipe });
+    try {
+      const { chat, ask } = await sharedChat(page, code);
+      let executions = 0;
+      page.on('request', (r) => {
+        if (r.url().endsWith('/skill/execute') && r.postDataJSON()?.params?.action === 'shared')
+          executions++;
+      });
+      for (const [metric, field, count] of [
+        ['原始订单笔数', 'volume', 3],
+        ['加工后行数', '', 2],
+      ] as const) {
+        await ask.fill('按区域统计2025年12月至2026年1月的' + metric);
+        await ask.press('Enter');
+        await expect(chat.getByTestId('ask-field')).toHaveValue(field, { timeout: 35000 });
+        await expect(chat.getByTestId('ask-op')).toHaveValue(field ? 'sum' : 'count');
+        await expect(chat.getByTestId('ask-from')).toHaveValue('2025-12-01');
+        await expect(chat.getByTestId('ask-until')).toHaveValue('2026-02-01');
+        await expect(chat.getByTestId('ask-scope')).toContainText(metric);
+        expect(executions).toBe(field ? 0 : 1);
+        const done = page.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+        await chat.getByTestId('ask-confirm').click();
+        const result = (await (await done).json()).data.payload;
+        expect(result.source).toEqual({ kind: 'shared', code, version: 1 });
+        expect(result.totals.answer).toBe(count);
+        expect(result.groups.map((g: { key: string[] }) => g.key)).toEqual([['North']]);
+      }
+      expect(executions).toBe(2);
+    } finally {
+      await post(request, catalogApi, { code, expected: 1, action: 'WITHDRAW' });
+    }
+  });
