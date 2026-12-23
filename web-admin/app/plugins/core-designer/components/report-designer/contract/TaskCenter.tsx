@@ -24,14 +24,26 @@ type EntryActivity = EntryLink & {
   updated: string;
 };
 type Result = { items: (Activity | EntryActivity)[]; more: boolean };
-export function TaskCenter({ initiallyOpen = false }: { initiallyOpen?: boolean }) {
+export function TaskCenter({
+  initiallyOpen = false,
+  initialKind,
+}: {
+  initiallyOpen?: boolean;
+  initialKind?: string | null;
+}) {
   const t = useLabel();
   const submit = usePermission('report.fill.submit'),
     review = usePermission('report.fill.review');
   const files = usePermission('report.export.execute'),
     schedules = usePermission('report.schedule.manage');
   const [open, setOpen] = useState(initiallyOpen),
-    [kind, choose] = useState('runs'),
+    [kind, choose] = useState(
+      (initialKind === 'mine' && submit) ||
+        (initialKind === 'review' && review) ||
+        (initialKind === 'exports' && files)
+        ? initialKind
+        : 'runs',
+    ),
     [query, search] = useState(''),
     [offset, jump] = useState(0),
     [nonce, reload] = useState(0);

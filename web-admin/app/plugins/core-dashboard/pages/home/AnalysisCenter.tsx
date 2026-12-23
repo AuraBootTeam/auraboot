@@ -42,9 +42,21 @@ export default function AnalysisCenter() {
   const { user, impersonation, hasPermission } = useAuth();
   const { locale, t } = useI18n();
   const label = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en);
-  const { hash } = useLocation();
+  const { hash, search } = useLocation();
+  const task = new URLSearchParams(search).get('task');
   const active = !!user && !impersonation;
   const reports = active && hasPermission('report.definition.view');
+  const quickTasks = reports
+    ? [
+        ...(hasPermission('report.fill.submit') ? [['mine', label('我的填报', 'My entries')]] : []),
+        ...(hasPermission('report.fill.review')
+          ? [['review', label('待我复核', 'My reviews')]]
+          : []),
+        ...(hasPermission('report.export.execute')
+          ? [['exports', label('导出文件', 'Exports')]]
+          : []),
+      ]
+    : [];
   const boards = active && hasPermission('dashboard.read');
   const manage = reports && hasPermission('report.definition.manage');
   const access = { reports, boards, manage };
@@ -114,6 +126,21 @@ export default function AnalysisCenter() {
             </Link>
           ))}
         </nav>
+        {section === 'all' && quickTasks.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="font-medium text-slate-600">{label('我的任务', 'My tasks')}</span>
+            {quickTasks.map(([id, name]) => (
+              <Link
+                key={id}
+                className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-blue-700 hover:bg-blue-50"
+                to={home + '&task=' + id + '#tasks'}
+              >
+                {name}
+                <ArrowUpRight size={14} />
+              </Link>
+            ))}
+          </div>
+        )}
         {!allowed ? (
           <p role="alert">
             {label(
@@ -126,7 +153,7 @@ export default function AnalysisCenter() {
             <Explore key={scope} />
           </Suspense>
         ) : section === 'tasks' ? (
-          <TaskCenter key={scope} initiallyOpen />
+          <TaskCenter key={scope + task} initiallyOpen initialKind={task} />
         ) : section === 'manage' ? (
           <div key={scope} className="space-y-4">
             <PortalAdmin />
@@ -135,6 +162,7 @@ export default function AnalysisCenter() {
         ) : (
           <Catalog
             key={scope}
+            scope={scope}
             access={access}
             section={section}
             label={label}
@@ -146,12 +174,16 @@ export default function AnalysisCenter() {
   );
 }
 
+// Only navigation state, never asset metadata or permission decisions.
+const positions = new Map<string, { query: string; kind: string; limit: number; target: string }>();
 function Catalog({
+  scope,
   access,
   section,
   label: l,
   translate,
 }: {
+  scope: string;
   access: Access;
   section: Section;
   label: (zh: string, en: string) => string;
@@ -159,11 +191,14 @@ function Catalog({
 }) {
   const [data, set] = useState<Awaited<ReturnType<typeof loadCatalog>>>();
   const [nonce, reload] = useState(0);
-  const [query, search] = useState('');
-  const [kind, filter] = useState('');
-  const [limit, more] = useState(24);
+  const { state, key } = useLocation();
+  const restore = useRef(positions.get(scope + '|' + (state?.centerKey || key))).current;
+  const [query, search] = useState(restore?.query ?? '');
+  const [kind, filter] = useState(restore?.kind ?? '');
+  const [limit, more] = useState(restore?.limit ?? 24);
   const [saving, save] = useState(false);
   const [failed, warn] = useState(false);
+  const [offline, setOffline] = useState(false);
   const write = useRef<AbortController | null>(null);
   const { boards, reports, manage } = access;
   const resources = section === 'dataset';
@@ -174,6 +209,7 @@ function Catalog({
     const refresh = (quiet = false) => {
       window.clearTimeout(deadline);
       controller?.abort();
+      setOffline(!navigator.onLine);
       if (!quiet || document.hidden || !navigator.onLine) set(undefined);
       if (document.hidden || !navigator.onLine) return;
       controller = new AbortController();
@@ -264,17 +300,61 @@ function Catalog({
         ? { ...row, title: translate(row.title.slice(6)) }
         : row,
     ) ?? [];
+  const returned = useRef(false);
+  useEffect(() => {
+    if (!restore || !data || returned.current) return;
+    returned.current = true;
+    const target = document.getElementById(restore.target);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'center' });
+  }, [restore, data]);
   const visible = selectAssets(rows, section, kind, query);
   const types = (Object.keys(names) as Asset['kind'][]).filter(
     (k) =>
       k !== 'dataset' &&
       (k === 'dashboard' ? boards : k === 'report' ? reports : manage && section === 'all'),
   );
+  const shortcuts = [
+    ...(reports ? [{ key: 'report', name: l('查看报表', 'Reports'), icon: BookOpen }] : []),
+    ...(boards ? [{ key: 'dashboard', name: l('浏览看板', 'Dashboards'), icon: ChartColumn }] : []),
+    ...(manage ? [{ key: 'design', name: l('继续设计', 'Designs'), icon: FilePenLine }] : []),
+  ];
   const placeholder = resources
     ? l('搜索数据集', 'Search datasets')
     : l('搜索名称或目录', 'Search by title or folder');
   return (
-    <section className="space-y-4" aria-busy={!data}>
+    <section className="space-y-4" aria-busy={!data && !failed && !offline}>
+      {section === 'all' && (
+        <div className="grid gap-2 sm:grid-cols-3" data-testid="center-shortcuts">
+          {shortcuts.map(({ key: k, name, icon: Icon }) => (
+            <button
+              key={k}
+              aria-pressed={kind === k}
+              className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-medium hover:border-blue-400 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
+              onClick={() => {
+                filter(kind === k ? '' : k);
+                more(24);
+              }}
+            >
+              <Icon size={18} className="text-blue-700" />
+              {name}
+              <span className="ml-auto text-slate-600 tabular-nums">
+                {data && !data.failed.some((x) => x === k)
+                  ? rows.filter((r) => r.kind === k).length
+                  : '—'}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {data?.personalFailed && (
+        <p role="alert">
+          {l(
+            '暂时无法读取报表收藏和最近访问，请刷新。',
+            'Report favorites and recent visits are unavailable. Refresh to retry.',
+          )}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm focus-within:ring-2 focus-within:ring-blue-500">
           <Search className="text-slate-400" size={17} />
@@ -290,7 +370,19 @@ function Catalog({
             }}
           />
         </label>
-        {!resources && section !== 'views' && section !== 'recent' && types.length > 1 && (
+        {(query || kind) && (
+          <button
+            className={button}
+            onClick={() => {
+              search('');
+              filter('');
+              more(24);
+            }}
+          >
+            {l('重置筛选', 'Clear filters')}
+          </button>
+        )}
+        {section === 'favorite' && types.length > 1 && (
           <select
             aria-label={l('资产类型', 'Asset type')}
             className={button}
@@ -330,27 +422,56 @@ function Catalog({
         </p>
       )}
       <p role="status" className="text-sm text-slate-500">
-        {!data
-          ? l('正在读取…', 'Loading…')
-          : visible.length
-            ? l('共 ' + visible.length + ' 项', visible.length + ' items')
-            : l('没有匹配的资产', 'No matching assets')}
+        {offline
+          ? l('连接中断，恢复后将重新加载。', 'Offline. The catalog will reload when connected.')
+          : failed && !data
+            ? l('未能读取资产', 'Could not load assets')
+            : !data
+              ? l('正在读取…', 'Loading…')
+              : visible.length
+                ? l('共 ' + visible.length + ' 项', visible.length + ' items')
+                : l('没有匹配的资产', 'No matching assets')}
       </p>
+      {data && section === 'all' && !query && !kind && rows.some((r) => r.favorite || r.seen) && (
+        <p className="text-sm text-slate-600">
+          {l('收藏与最近查看的报表优先显示', 'Favorites and recent reports shown first')}
+        </p>
+      )}
+      {data && !visible.length && !query && !kind && ['favorite', 'recent'].includes(section) && (
+        <Link className="text-sm text-blue-700 underline" to={home + '#all'}>
+          {l('去全部资产浏览', 'Browse all assets')}
+        </Link>
+      )}
       <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {visible.slice(0, limit).map((row) => {
           const Icon = icons[row.kind];
+          const target = 'center-link-' + row.kind + '-' + assetKey(row);
           return (
             <li
               key={row.kind + '-' + assetKey(row)}
               data-testid={'asset-' + row.kind + '-' + assetKey(row)}
               className="flex min-w-0 items-start gap-1 rounded-xl border border-slate-200 bg-white p-4 hover:border-blue-300"
             >
-              <Link className="min-w-0 flex-1 space-y-2" to={row.href}>
+              <Link
+                className="min-w-0 flex-1 space-y-2"
+                to={row.href}
+                id={target}
+                state={{ fromCenter: section, centerKey: key }}
+                onClick={() => {
+                  if (positions.size >= 32) positions.delete(positions.keys().next().value!);
+                  positions.set(scope + '|' + key, { query, kind, limit, target });
+                }}
+              >
                 <div className="flex items-center gap-2 text-xs text-slate-600">
                   <span className={'rounded-md p-2 ' + accents[row.kind]}>
                     <Icon size={17} />
                   </span>
                   {names[row.kind]}
+                  {row.seen && (
+                    <span className="ml-auto text-xs">
+                      {l('最近查看', 'Viewed')} {new Date(row.seen).toLocaleDateString()}
+                    </span>
+                  )}
                   {row.exploration && (
                     <span className="rounded bg-blue-50 px-2 py-1 text-blue-800">
                       {l('只读分析', 'Published analysis')}
@@ -373,7 +494,7 @@ function Catalog({
                     .join(' · ')}
                 </div>
               </Link>
-              {row.favorite !== undefined && (
+              {row.favorite !== undefined && !(row.kind === 'report' && data?.personalFailed) && (
                 <button
                   className="rounded-lg p-2 text-slate-400 hover:bg-slate-50"
                   disabled={saving}

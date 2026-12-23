@@ -143,3 +143,32 @@ it('does not overwrite favorites when reading the current preference fails', asy
   ).rejects.toThrow();
   expect(set).not.toHaveBeenCalled();
 });
+
+it('prioritizes favorites then recent reads ahead of other content without changing the source', () => {
+  const asset: Asset = { kind: 'report', title: 'West', href: '/view', pid: 'other' };
+  const rows: Asset[] = [
+    { ...asset, kind: 'design', pid: 'draft' },
+    asset,
+    { ...asset, pid: 'recent', seen: '2026-12-01' },
+    { ...asset, pid: 'star', favorite: true },
+  ];
+  expect(selectAssets(rows, 'all', '', '').map(assetKey)).toEqual([
+    'star',
+    'recent',
+    'other',
+    'draft',
+  ]);
+  expect(rows[0].kind).toBe('design');
+  expect(selectAssets(rows, 'all', 'design', 'West').map(assetKey)).toEqual(['draft']);
+});
+it('keeps authorized reports readable when personal metadata fails without offering unsafe writes', async () => {
+  read
+    .mockResolvedValueOnce([{ pid: 'x', title: 'Orders' }])
+    .mockRejectedValueOnce(Error('private'));
+  render(view());
+  expect(await screen.findByText('Orders')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('Refresh');
+  expect(screen.queryByRole('button', { name: 'Favorite Orders' })).toBeNull();
+  expect(screen.queryByText('Designs')).toBeNull();
+  expect(screen.queryByText('Dashboards')).toBeNull();
+});

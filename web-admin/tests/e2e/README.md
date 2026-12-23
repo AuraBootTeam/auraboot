@@ -733,3 +733,24 @@ dictionary metadata. Each field supports up to 1,000 enabled choices. A code
 takes precedence over a label. Ambiguous labels require explicit selection.
 Batch correction affects only matching errors in the same imported column.
 The staged workbook can be discarded before loading it into the draft.
+
+## D01 analysis center and D02 reader
+
+Use the authenticated report fixture for each edition with export workers
+and field encryption enabled. Apply the current metadata cache migration
+before running the entry regression.
+
+```sh
+REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1 pnpm exec playwright test \
+  tests/e2e/designer/report-{dataset,grid}.spec.ts --project=chromium --workers=1 --retries=0 \
+  -g 'D01 D02 |R4 analysis center|PO01 move|PO04 task|PO02 inherited|A04 two|A05 open|EM01 embed|A03 Block compose|A03 CellGrid reconcile|FE02 author'
+```
+
+The two D01 D02 flows publish isolated orders and open the asset from a
+filtered catalog. A valid Block default must run once. CellGrid must wait
+for a required value. Changing the filter hides the old result until the
+next query. The downloaded workbook must contain North and exclude West.
+Check the 390 px reader, return to the same catalog filters and follow the
+export shortcut. R4 covers favorites, recent visits and revocation. Run the
+same D01 D02 cases with Firefox and WebKit for additional browser coverage.
+A browser viewport does not establish device certification or human task time.

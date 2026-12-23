@@ -78,10 +78,12 @@ function RuntimeContent({
   input,
   permissions,
   jobs: openJobs,
+  reader,
   render,
 }: {
   permissions?: { export: boolean; schedule: boolean; print: boolean };
   jobs?: boolean;
+  reader?: 'ready' | 'route' | 'missing';
   input: {
     publication?: number;
     pid: string;
@@ -106,8 +108,48 @@ function RuntimeContent({
   const [plans, setPlans] = useState<Schedule[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setError] = useState('');
-  const [shown, show] = useState<{ job: Task; page: number; plan: Plan }>();
-  useSealedAccess(shown?.job.runId);
+  const primary = reader !== undefined && !openJobs;
+  const blocked = reader === 'missing' || reader === 'route';
+  const signature = JSON.stringify(input.parameters);
+  const [result, show] = useState<{
+    job: Task;
+    page: number;
+    plan: Plan;
+    criteria: string;
+    historical?: boolean;
+  }>();
+  const shown = !primary || result?.criteria === signature ? result : undefined;
+  const [queued, setQueued] = useState<Task>();
+  useEffect(() => {
+    if (
+      open ||
+      !queued ||
+      !pending(queued) ||
+      !exportable ||
+      !shown ||
+      queued.runId !== shown.job.runId
+    )
+      return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(async () => {
+      try {
+        const job = await request<Task>('/api/report-jobs/' + encodeURIComponent(queued.jobId), {
+          signal,
+          cache: 'no-store',
+        });
+        if (!signal.aborted && job.jobId === queued.jobId && job.runId === queued.runId)
+          setQueued(job);
+      } catch {
+        if (!signal.aborted) setQueued({ ...queued, state: 'UNKNOWN' });
+      }
+    }, 1500);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, queued, exportable, shown]);
+  useSealedAccess(result?.job.runId);
   const [format, setFormat] = useState('pdf');
   const [time, setTime] = useState('08:00');
   const [zone, setZone] = useState(
@@ -181,14 +223,14 @@ function RuntimeContent({
       clearTimeout(timer);
     };
   }, [open, refresh, unavailable]);
-  async function act(action: () => Promise<unknown>) {
+  async function act(action: () => Promise<unknown>, keepResult = false) {
     setBusy(true);
     setError('');
     try {
       await action();
-      await refresh();
+      if (!primary || open) await refresh();
     } catch (e) {
-      show(undefined);
+      if (!keepResult) show(undefined);
       const code = e instanceof Error ? e.message : '';
       setError(
         code === 'SEAL_TIMEOUT'
@@ -209,7 +251,13 @@ function RuntimeContent({
   }
   async function preview(job: Task, page = 1) {
     const plan = await request<Plan>(api + '/' + job.runId + '/pages/' + page);
-    show({ job, page, plan });
+    show({
+      job,
+      page,
+      plan,
+      criteria: signature,
+      historical: shown?.job.runId !== job.runId || shown.historical,
+    });
   }
   const [hour, minute] = time.split(':').map(Number);
   const outputs = (j: Task) =>
@@ -219,9 +267,14 @@ function RuntimeContent({
           <button
             key={f}
             className={buttonClass}
-            onClick={() => act(() => post(api + '/' + j.runId + '/exports?format=' + f))}
+            onClick={() =>
+              act(async () => {
+                const job = await post<Task>(api + '/' + j.runId + '/exports?format=' + f);
+                if (primary && !open) setQueued(job);
+              }, primary)
+            }
           >
-            {t('后台导出 ', 'Queue ')}
+            {primary && !open ? t('导出 ', 'Export ') : t('后台导出 ', 'Queue ')}
             {f.toUpperCase()}
           </button>
         ))}
@@ -233,6 +286,7 @@ function RuntimeContent({
   const execute = (reuse = false) =>
     act(async () => {
       show(undefined);
+      setQueued(undefined);
       sealing.current?.abort();
       const controller = new AbortController();
       sealing.current = controller;
@@ -242,7 +296,7 @@ function RuntimeContent({
         signal: controller.signal,
         cache: 'no-store',
       });
-      if (!controller.signal.aborted) show({ job, page: 1, plan });
+      if (!controller.signal.aborted) show({ job, page: 1, plan, criteria: signature });
     });
   useEffect(() => {
     const pulse = ctx?.state.refresh ?? 0;
@@ -252,497 +306,612 @@ function RuntimeContent({
     }
     if (busy || handled.current === pulse || !root.current) return;
     handled.current = pulse;
-    if (ctx?.invalid) return;
-    root.current.open = true;
+    if (ctx?.invalid || blocked) return;
+    if (!primary) root.current.open = true;
     void execute();
   });
+  const initial = useRef(true);
+  useEffect(() => {
+    if (!initial.current) return;
+    if (!primary || blocked || busy || ctx?.state.refresh) {
+      initial.current = false;
+      return;
+    }
+    // Cancel the development StrictMode probe before creating a server job.
+    const timer = window.setTimeout(() => {
+      initial.current = false;
+      void execute();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  });
+  const previewPanel = (
+    <>
+      {primary && busy && (
+        <p role="status" className="py-2 text-sm text-blue-800">
+          {t('正在处理，请稍候…', 'Working…')}
+        </p>
+      )}
+      {primary && !open && exportable && queued && queued.runId === shown?.job.runId && (
+        <p role="status">
+          {queued.state === 'SUCCEEDED' && available(queued) ? (
+            <a
+              download
+              data-testid="reader-download"
+              className="mr-3 font-medium text-blue-700 underline"
+              href={'/api/report-artifacts/' + encodeURIComponent(queued.jobId) + '/content'}
+            >
+              {t('下载 ', 'Download ')}
+              {queued.format.toUpperCase()}
+            </a>
+          ) : pending(queued) ? (
+            t('正在导出… ', 'Exporting… ')
+          ) : (
+            t('请到任务中查看导出状态。', 'Check export status in tasks. ')
+          )}
+          <a href="/home?workspace=analysis&task=exports#tasks" className="text-blue-700 underline">
+            {t('查看我的任务', 'View tasks')}
+          </a>
+        </p>
+      )}
+      {primary && result && !shown && (
+        <p role="status">
+          {t('条件已修改，请重新查询。', 'Filters changed. Run the query again.')}
+        </p>
+      )}
+      {err && (
+        <p role="alert" className="text-red-700">
+          {err}
+        </p>
+      )}
+      {shown && (
+        <section className="rounded bg-slate-100 p-3" data-testid="sealed-preview">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <b>
+              {primary
+                ? shown.historical
+                  ? t('历史结果', 'Historical result')
+                  : t('查询结果', 'Results')
+                : t('封存预览', 'Sealed preview')}{' '}
+              · v{shown.job.revision}
+            </b>
+            <button
+              className={buttonClass}
+              disabled={shown.page === 1}
+              onClick={() => act(() => preview(shown.job, shown.page - 1))}
+            >
+              {t('向前翻页', 'Back')}
+            </button>
+            {shown.page} / {shown.job.pages}
+            <button
+              className={buttonClass}
+              disabled={shown.page === shown.job.pages}
+              onClick={() => act(() => preview(shown.job, shown.page + 1))}
+            >
+              {t('向后翻页', 'Forward')}
+            </button>
+            {primary && (
+              <span className="text-sm text-slate-600">
+                {stamp(shown.job.sealedAt || shown.job.createdAt)}
+              </span>
+            )}
+            <OutputCheck charts={shown.plan.outputCharts} />
+            {outputs(shown.job)}
+            {fileAccess &&
+              permissions?.print &&
+              input.publication &&
+              ((shown.job.pages ?? 0) > 100 ? (
+                <small>{t('打印副本上限为 100 页', 'Print copies are limited to 100 pages')}</small>
+              ) : (
+                <a
+                  className={buttonClass}
+                  href={api + '/' + shown.job.runId + '/print'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t('打开带水印打印副本', 'Open watermarked print copy')}
+                </a>
+              ))}
+          </div>
+          <ResultLineage
+            key={'lineage:' + shown.job.runId}
+            pid={input.pid}
+            runId={shown.job.runId}
+            page={shown.plan.pages[0]}
+          >
+            <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
+            <ChartArea
+              scope={input.pid + '.' + shown.job.revision}
+              rotation={rotation}
+              key={shown.job.runId}
+              id={shown.job.runId}
+            >
+              <LiveAnalysis
+                widthMm={
+                  primary ? (shown.plan.pages[0].frame?.paper ?? shown.plan).width : undefined
+                }
+                key={shown.job.runId}
+                id={shown.job.runId}
+                plan={shown.plan}
+                render={render}
+              />
+            </ChartArea>
+          </ResultLineage>
+        </section>
+      )}
+    </>
+  );
   return (
-    <details
-      ref={root}
-      data-testid="report-runtime"
-      open={open}
-      onToggle={(e) => toggle(e.currentTarget.open)}
-      className="rounded-lg border bg-white p-3 text-sm"
-    >
-      <summary className="cursor-pointer font-semibold">
-        {t('运行记录与订阅', 'Runs and subscriptions')} · v{input.revision}
-      </summary>
-      {open && (
-        <fieldset disabled={busy} className="mt-3 min-w-0 space-y-4">
+    <>
+      {primary && (
+        <section
+          className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"
+          data-testid="reader-query"
+        >
           <div className="flex flex-wrap items-center gap-3">
             <button
-              className="flex items-center gap-1 rounded bg-blue-700 px-3 py-2 text-white"
-              disabled={ctx?.invalid}
-              onClick={() => execute()}
-            >
-              <Archive size={16} />
-              {t('运行并封存', 'Run and seal')}
-            </button>
-            <button
-              className={buttonClass}
-              disabled={ctx?.invalid}
-              onClick={() => execute(true)}
-              data-testid="reuse-run"
-            >
-              {t('复用 60 秒内快照（可能有延迟）', 'Reuse snapshot up to 60s old')}
-            </button>
-            <Operations pid={input.pid} />
-            <span className="text-slate-600">
-              {t(
-                '使用已保存的版本、当前试算参数和分页设置。结果保留 24 小时。',
-                'Uses the saved revision, trial parameters and paper settings. Results expire in 24 hours.',
-              )}
-            </span>
-            <button
-              className={buttonClass}
-              aria-label={t('刷新运行记录', 'Refresh runs')}
-              onClick={() => act(refresh)}
+              disabled={blocked || busy}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-700 px-5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+              onClick={() => void execute()}
             >
               <RefreshCw size={16} />
+              {t('查询', 'Run query')}
             </button>
-          </div>
-          {err && (
-            <p role="alert" className="text-red-700">
-              {err}
-            </p>
-          )}
-          {shown && (
-            <section className="rounded bg-slate-100 p-3" data-testid="sealed-preview">
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <b>
-                  {t('封存预览', 'Sealed preview')} · v{shown.job.revision}
-                </b>
-                <button
-                  className={buttonClass}
-                  disabled={shown.page === 1}
-                  onClick={() => act(() => preview(shown.job, shown.page - 1))}
-                >
-                  {t('向前翻页', 'Back')}
-                </button>
-                {shown.page} / {shown.job.pages}
-                <button
-                  className={buttonClass}
-                  disabled={shown.page === shown.job.pages}
-                  onClick={() => act(() => preview(shown.job, shown.page + 1))}
-                >
-                  {t('向后翻页', 'Forward')}
-                </button>
-                <OutputCheck charts={shown.plan.outputCharts} />
-                {outputs(shown.job)}
-                {fileAccess &&
-                  permissions?.print &&
-                  input.publication &&
-                  ((shown.job.pages ?? 0) > 100 ? (
-                    <small>
-                      {t('打印副本上限为 100 页', 'Print copies are limited to 100 pages')}
-                    </small>
-                  ) : (
-                    <a
-                      className={buttonClass}
-                      href={api + '/' + shown.job.runId + '/print'}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {t('打开带水印打印副本', 'Open watermarked print copy')}
-                    </a>
-                  ))}
-              </div>
-              <ResultLineage
-                key={'lineage:' + shown.job.runId}
-                pid={input.pid}
-                runId={shown.job.runId}
-                page={shown.plan.pages[0]}
+            {subscribe && (
+              <button
+                disabled={blocked || busy}
+                className={buttonClass}
+                onClick={() => {
+                  toggle(true);
+                  requestAnimationFrame(() =>
+                    root.current
+                      ?.querySelector('[data-subscribe]')
+                      ?.scrollIntoView({ block: 'start' }),
+                  );
+                }}
               >
-                <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
-                <ChartArea
-                  scope={input.pid + '.' + shown.job.revision}
-                  rotation={rotation}
-                  key={shown.job.runId}
-                  id={shown.job.runId}
-                >
-                  <LiveAnalysis
-                    key={shown.job.runId}
-                    id={shown.job.runId}
-                    plan={shown.plan}
-                    render={render}
-                  />
-                </ChartArea>
-              </ResultLineage>
-            </section>
-          )}
-          {subscribe && (
-            <section className="rounded-lg border p-3">
-              <h4 className="flex gap-2 font-semibold">
-                <Inbox size={18} />
-                {t('订阅到我的收件箱', 'My subscription inbox')}
-              </h4>
-              <div className="my-2 flex flex-wrap items-center gap-2">
-                {delivery?.available && (
-                  <>
-                    <label>
-                      {t('到达提醒', 'Delivery notice')}{' '}
-                      <select
-                        className={inputClass}
-                        value={channel}
-                        onChange={(e) => sendVia(e.target.value)}
-                      >
-                        <option value="INBOX">{t('仅站内', 'Inbox only')}</option>
-                        <option value="EMAIL">{t('邮件', 'Email')}</option>
-                        <option value="WECOM">{t('企业微信', 'WeCom')}</option>
-                      </select>
-                    </label>
-                    {channel !== 'INBOX' && (
-                      <span>
-                        {t(
-                          '仅发送登录入口，按当前账号授权读取',
-                          'Authenticated link only, using your data permissions',
-                        )}
-                      </span>
-                    )}
-                    {delivery.departments.length > 0 && (
-                      <select
-                        aria-label={t('限定所属部门', 'Require department')}
-                        className={inputClass}
-                        value={department}
-                        onChange={(e) => assign(e.target.value)}
-                      >
-                        <option value="">{t('不限部门', 'Any department')}</option>
-                        {delivery.departments.map((d) => (
-                          <option key={d}>{d}</option>
-                        ))}
-                      </select>
-                    )}
-                  </>
-                )}
-                <select
-                  aria-label={t('订阅频率', 'Frequency')}
-                  className={inputClass}
-                  value={once ? 'once' : 'daily'}
-                  onChange={(e) => setOnce(e.target.value === 'once')}
-                >
-                  <option value="daily">{t('每天', 'Daily')}</option>
-                  <option value="once">{t('立即投递一次', 'Deliver once now')}</option>
-                </select>
-                {!once && (
-                  <>
-                    <input
-                      aria-label={t('订阅时间', 'Schedule time')}
-                      className={inputClass}
-                      type="time"
-                      value={time}
-                      onChange={(e) => setTime(e.target.value)}
-                    />
-                    <input
-                      className={inputClass}
-                      aria-label={t('时区', 'Time zone')}
-                      value={zone}
-                      onChange={(e) => setZone(e.target.value)}
-                    />
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={workdays}
-                        onChange={(e) => weekdays(e.target.checked)}
-                      />{' '}
-                      {t('仅周一至周五', 'Weekdays only')}
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={backlog}
-                        onChange={(e) => catchUp(e.target.checked)}
-                      />{' '}
-                      {t('补齐近 24 小时', 'Catch up 24 hours')}
-                    </label>
-                    <input
-                      className={inputClass}
-                      value={dates}
-                      onChange={(e) => exclude(e.target.value)}
-                      aria-label={t('跳过日期', 'Skip dates')}
-                      placeholder={t(
-                        '跳过日期，YYYY-MM-DD 逗号分隔',
-                        'Exclude YYYY-MM-DD, comma separated',
-                      )}
-                    />
-                  </>
-                )}
-                {plans.some((s) => s.nextAt) && (
-                  <fieldset
-                    data-testid="schedule-dependencies"
-                    className="max-h-48 w-full overflow-y-auto rounded border p-2"
-                  >
-                    <legend>
-                      {t('上游任务全部交付后执行', 'Run after all deliveries')} · {upstreams.length}
-                      /8
-                    </legend>
-                    {plans
-                      .filter((s) => s.nextAt)
-                      .map((s) => (
-                        <label className="flex items-center gap-2 py-1" key={s.id}>
-                          <input
-                            type="checkbox"
-                            checked={upstreams.includes(s.id)}
-                            disabled={upstreams.length >= 8 && !upstreams.includes(s.id)}
-                            onChange={(e) =>
-                              depend(
-                                e.target.checked
-                                  ? [...upstreams, s.id]
-                                  : upstreams.filter((id) => id !== s.id),
-                              )
-                            }
-                          />
-                          {s.format.toUpperCase()} · {s.zone} ·{' '}
-                          {new Date(s.nextAt!).toLocaleString()} · {s.id.slice(0, 8)}
-                        </label>
-                      ))}
-                  </fieldset>
-                )}
-                <select
-                  className={inputClass}
-                  aria-label={t('订阅格式', 'Subscription format')}
-                  value={format}
-                  onChange={(e) => setFormat(e.target.value)}
-                >
-                  <option value="pdf">PDF</option>
-                  <option value="xlsx">Excel</option>
-                </select>
-                <button
-                  className={buttonClass}
-                  disabled={ctx?.invalid || (!once && !time)}
-                  onClick={() =>
-                    act(() =>
-                      post(schedules, {
-                        input,
-                        format,
-                        zone,
-                        channel: delivery?.available ? channel : 'INBOX',
-                        department: department || undefined,
-                        upstreams,
-                        ...(once
-                          ? { firstAt: new Date().toISOString() }
-                          : {
-                              weekdaysOnly: workdays,
-                              holidays,
-                              catchUp: backlog,
-                              cron: '0 ' + minute + ' ' + hour + ' * * *',
-                            }),
-                      }),
-                    )
-                  }
-                >
-                  {t('创建订阅', 'Subscribe')}
-                </button>
-              </div>
-              {delivery?.entries.slice(0, 10).map((d) => (
-                <p key={d.job_id} data-testid="dispatch-status" className="py-1 text-sm">
-                  {d.channel === 'EMAIL' ? t('邮件', 'Email') : t('企业微信', 'WeCom')} ·{' '}
-                  {d.job_id.slice(0, 8)} ·{' '}
-                  {d.state === 'ACCEPTED'
-                    ? t('网关已接收', 'Gateway accepted')
-                    : d.state === 'FAILED'
-                      ? t('投递失败', 'Failed')
-                      : d.state === 'DENIED'
-                        ? t('授权失效', 'Denied')
-                        : t('待投递', 'Pending')}{' '}
-                  · {t('尝试', 'Attempts')} {d.attempts}
-                </p>
-              ))}
-              {plans
-                .filter((s) => s.nextAt)
-                .map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex flex-wrap items-center gap-2"
-                    data-testid="subscription"
-                  >
-                    <span>{s.id.slice(0, 8)}</span>
-                    {s.weekdaysOnly && <span>{t('工作日', 'Weekdays')}</span>}
-                    {s.holidays?.length > 0 && (
-                      <span>
-                        {t('跳过', 'Skip')} {s.holidays.join(', ')}
-                      </span>
-                    )}
-                    {s.catchUp && <span>{t('补齐遗漏', 'Catch up')}</span>}
-                    {s.upstreams?.length > 0 && (
-                      <span>
-                        {s.waiting ? t('等待上游', 'Waiting') : t('依赖', 'Depends on')}{' '}
-                        {s.upstreams.map((id) => id.slice(0, 8)).join(' · ')}
-                      </span>
-                    )}
-                    <button
-                      className={buttonClass}
-                      disabled={s.waiting}
-                      onClick={() => act(() => post(schedules + '/' + s.id + '/compensate'))}
-                    >
-                      {t('立即补跑', 'Run make-up')}
-                    </button>
-                    {s.format.toUpperCase()} · {s.zone} ·{' '}
-                    {new Date(s.nextAt!).toLocaleString(undefined, { timeZone: s.zone })}
-                    <button
-                      className={buttonClass}
-                      onClick={() =>
-                        act(() => post(schedules + '/' + s.id + '/pause?paused=' + !s.paused))
-                      }
-                    >
-                      {s.paused
-                        ? t('恢复订阅', 'Resume subscription')
-                        : t('暂停订阅', 'Pause subscription')}
-                    </button>
-                    <button
-                      className={buttonClass}
-                      onClick={() => {
-                        if (window.confirm(t('停止后续投递？', 'Stop future deliveries?')))
-                          void act(() => request(schedules + '/' + s.id, { method: 'DELETE' }));
-                      }}
-                    >
-                      {t('取消订阅', 'Unsubscribe')}
-                    </button>
-                  </div>
-                ))}
-            </section>
-          )}
-          <div className="max-h-96 divide-y overflow-auto" data-testid="run-history">
-            {!jobs.length && (
-              <p className="p-2 text-slate-500">{t('暂无运行记录', 'No runs yet')}</p>
+                {t('订阅', 'Subscribe to report')}
+              </button>
             )}
-            {jobs.map((j) => (
-              <div
-                key={j.jobId}
-                data-job={j.jobId}
-                className="flex flex-wrap items-center justify-between gap-2 py-3"
+            <span className="text-sm text-slate-600">
+              {reader === 'route'
+                ? t('请从关联业务记录打开此报表。', 'Open this report from its linked record.')
+                : blocked
+                  ? t('请补全或修正查询条件。', 'Complete or correct the filters.')
+                  : t('查询结果保留 24 小时。', 'Results are kept for 24 hours.')}
+            </span>
+          </div>
+          {!open && (
+            <fieldset className="min-w-0 space-y-3" disabled={busy}>
+              {previewPanel}
+            </fieldset>
+          )}
+        </section>
+      )}
+      <details
+        ref={root}
+        data-testid="report-runtime"
+        open={open}
+        onToggle={(e) => toggle(e.currentTarget.open)}
+        className="rounded-lg border bg-white p-3 text-sm"
+      >
+        <summary className="cursor-pointer font-semibold">
+          {primary
+            ? t('历史记录与订阅', 'History and subscriptions')
+            : t('运行记录与订阅', 'Runs and subscriptions')}{' '}
+          · v{input.revision}
+        </summary>
+        {open && (
+          <fieldset disabled={busy} className="mt-3 min-w-0 space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                className="flex items-center gap-1 rounded bg-blue-700 px-3 py-2 text-white"
+                disabled={ctx?.invalid || blocked}
+                onClick={() => execute()}
               >
-                <div>
-                  <b>
-                    {j.subscriptionId ? t('收件箱 · ', 'Inbox · ') : ''}
-                    {j.format === 'view' ? t('预览', 'Preview') : j.format.toUpperCase()} · v
-                    {j.revision}
-                  </b>
-                  <time className="ml-3 text-slate-600">{stamp(j.createdAt)}</time>
-                  <div className="mt-1 text-xs text-slate-600">
-                    {!available(j)
-                      ? j.revoked
-                        ? t('已撤销', 'Revoked')
-                        : t('已过期', 'Expired')
-                      : j.deliveredAt
-                        ? t('已送达', 'Delivered')
-                        : labels[j.state]}{' '}
-                    · {t('执行次数 ', 'Attempts ')}
-                    {j.attempts}
-                    {j.sealedAt && ' · ' + t('封存于 ', 'Sealed ') + stamp(j.sealedAt)}{' '}
-                    {j.bytes && ' · ' + Math.ceil(j.bytes / 1024) + ' KB'}
-                    {j.error && (
-                      <span className="text-red-700">
-                        {' '}
-                        ·{' '}
-                        {j.error === 'REVISION_CHANGED'
-                          ? t('版本已变更，请重新订阅', 'Revision changed. Subscribe again.')
-                          : unavailable}
-                      </span>
-                    )}
-                  </div>
-                  {audit?.id === j.jobId && (
-                    <div
-                      className="mt-2 rounded bg-slate-50 p-2 text-xs leading-6"
-                      data-testid="attempts"
-                    >
-                      <div>
-                        {t('有效期至', 'Expires')} {stamp(j.expiresAt)}
-                      </div>
-                      {j.digest && (
-                        <div>
-                          {t('封存摘要', 'Snapshot digest')} <code>{j.digest.slice(0, 16)}</code>
-                        </div>
-                      )}
-                      {audit.list.map((a) => (
-                        <div key={a.number}>
-                          #{a.number}　{stamp(a.startedAt)} →{' '}
-                          {a.endedAt ? stamp(a.endedAt) : t('执行中', 'Running')} ·{' '}
-                          {a.outcome === 'SUCCEEDED'
-                            ? t('成功', 'Completed')
-                            : a.outcome === 'LEASE_LOST'
-                              ? t('租约中断', 'Lease lost')
-                              : a.endedAt
-                                ? t('已停止', 'Stopped')
-                                : t('等待结果', 'Pending')}
-                        </div>
-                      ))}
-                    </div>
+                <Archive size={16} />
+                {t('运行并封存', 'Run and seal')}
+              </button>
+              <button
+                className={buttonClass}
+                disabled={ctx?.invalid || blocked}
+                onClick={() => execute(true)}
+                data-testid="reuse-run"
+              >
+                {t('复用 60 秒内快照（可能有延迟）', 'Reuse snapshot up to 60s old')}
+              </button>
+              <Operations pid={input.pid} />
+              {!primary && (
+                <span className="text-slate-600">
+                  {t(
+                    '使用已保存的版本、当前试算参数和分页设置。结果保留 24 小时。',
+                    'Uses the saved revision, trial parameters and paper settings. Results expire in 24 hours.',
                   )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    className={buttonClass}
-                    onClick={() =>
-                      audit?.id === j.jobId
-                        ? inspect(undefined)
-                        : act(async () =>
-                            inspect({
-                              id: j.jobId,
-                              list: await request<Attempt[]>(
-                                '/api/report-jobs/' + j.jobId + '/attempts',
-                              ),
-                            }),
-                          )
-                    }
-                  >
-                    {audit?.id === j.jobId
-                      ? t('收起详情', 'Hide details')
-                      : t('执行详情', 'Run details')}
-                  </button>
-                  {available(j) && pending(j) && (
-                    <button
-                      className={buttonClass}
-                      onClick={() =>
-                        act(() =>
-                          post('/api/report-jobs/' + j.jobId + '/cancel?fence=' + j.attempts),
-                        )
-                      }
-                    >
-                      {t('取消任务', 'Cancel job')}
-                    </button>
-                  )}
-                  {available(j) && j.state === 'SUCCEEDED' && (
+                </span>
+              )}
+              <button
+                className={buttonClass}
+                aria-label={t('刷新运行记录', 'Refresh runs')}
+                onClick={() => act(refresh)}
+              >
+                <RefreshCw size={16} />
+              </button>
+            </div>
+            {previewPanel}
+            {subscribe && (
+              <section data-subscribe className="rounded-lg border p-3">
+                <h4 className="flex gap-2 font-semibold">
+                  <Inbox size={18} />
+                  {t('订阅到我的收件箱', 'My subscription inbox')}
+                </h4>
+                <div className="my-2 flex flex-wrap items-center gap-2">
+                  {delivery?.available && (
                     <>
-                      {j.format === 'view' && (
-                        <button className={buttonClass} onClick={() => act(() => preview(j))}>
-                          {t('查看封存', 'View snapshot')}
-                        </button>
-                      )}
-                      {j.bytes && exportable && (
-                        <a
-                          className={buttonClass}
-                          href={'/api/report-artifacts/' + j.jobId + '/content'}
-                          download
+                      <label>
+                        {t('到达提醒', 'Delivery notice')}{' '}
+                        <select
+                          className={inputClass}
+                          value={channel}
+                          onChange={(e) => sendVia(e.target.value)}
                         >
-                          {t('下载文件', 'Download file')}
-                        </a>
+                          <option value="INBOX">{t('仅站内', 'Inbox only')}</option>
+                          <option value="EMAIL">{t('邮件', 'Email')}</option>
+                          <option value="WECOM">{t('企业微信', 'WeCom')}</option>
+                        </select>
+                      </label>
+                      {channel !== 'INBOX' && (
+                        <span>
+                          {t(
+                            '仅发送登录入口，按当前账号授权读取',
+                            'Authenticated link only, using your data permissions',
+                          )}
+                        </span>
                       )}
-                      {j.runId === j.jobId && (
-                        <button
-                          className={buttonClass}
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                t(
-                                  '撤销本次封存及全部关联文件？',
-                                  'Revoke this snapshot and its files?',
-                                ),
-                              )
-                            )
-                              void act(() => post(api + '/' + j.runId + '/revoke'));
-                          }}
+                      {delivery.departments.length > 0 && (
+                        <select
+                          aria-label={t('限定所属部门', 'Require department')}
+                          className={inputClass}
+                          value={department}
+                          onChange={(e) => assign(e.target.value)}
                         >
-                          {t('撤销结果', 'Revoke result')}
-                        </button>
+                          <option value="">{t('不限部门', 'Any department')}</option>
+                          {delivery.departments.map((d) => (
+                            <option key={d}>{d}</option>
+                          ))}
+                        </select>
                       )}
                     </>
                   )}
+                  <select
+                    aria-label={t('订阅频率', 'Frequency')}
+                    className={inputClass}
+                    value={once ? 'once' : 'daily'}
+                    onChange={(e) => setOnce(e.target.value === 'once')}
+                  >
+                    <option value="daily">{t('每天', 'Daily')}</option>
+                    <option value="once">{t('立即投递一次', 'Deliver once now')}</option>
+                  </select>
+                  {!once && (
+                    <>
+                      <input
+                        aria-label={t('订阅时间', 'Schedule time')}
+                        className={inputClass}
+                        type="time"
+                        value={time}
+                        onChange={(e) => setTime(e.target.value)}
+                      />
+                      <input
+                        className={inputClass}
+                        aria-label={t('时区', 'Time zone')}
+                        value={zone}
+                        onChange={(e) => setZone(e.target.value)}
+                      />
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={workdays}
+                          onChange={(e) => weekdays(e.target.checked)}
+                        />{' '}
+                        {t('仅周一至周五', 'Weekdays only')}
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={backlog}
+                          onChange={(e) => catchUp(e.target.checked)}
+                        />{' '}
+                        {t('补齐近 24 小时', 'Catch up 24 hours')}
+                      </label>
+                      <input
+                        className={inputClass}
+                        value={dates}
+                        onChange={(e) => exclude(e.target.value)}
+                        aria-label={t('跳过日期', 'Skip dates')}
+                        placeholder={t(
+                          '跳过日期，YYYY-MM-DD 逗号分隔',
+                          'Exclude YYYY-MM-DD, comma separated',
+                        )}
+                      />
+                    </>
+                  )}
+                  {plans.some((s) => s.nextAt) && (
+                    <fieldset
+                      data-testid="schedule-dependencies"
+                      className="max-h-48 w-full overflow-y-auto rounded border p-2"
+                    >
+                      <legend>
+                        {t('上游任务全部交付后执行', 'Run after all deliveries')} ·{' '}
+                        {upstreams.length}
+                        /8
+                      </legend>
+                      {plans
+                        .filter((s) => s.nextAt)
+                        .map((s) => (
+                          <label className="flex items-center gap-2 py-1" key={s.id}>
+                            <input
+                              type="checkbox"
+                              checked={upstreams.includes(s.id)}
+                              disabled={upstreams.length >= 8 && !upstreams.includes(s.id)}
+                              onChange={(e) =>
+                                depend(
+                                  e.target.checked
+                                    ? [...upstreams, s.id]
+                                    : upstreams.filter((id) => id !== s.id),
+                                )
+                              }
+                            />
+                            {s.format.toUpperCase()} · {s.zone} ·{' '}
+                            {new Date(s.nextAt!).toLocaleString()} · {s.id.slice(0, 8)}
+                          </label>
+                        ))}
+                    </fieldset>
+                  )}
+                  <select
+                    className={inputClass}
+                    aria-label={t('订阅格式', 'Subscription format')}
+                    value={format}
+                    onChange={(e) => setFormat(e.target.value)}
+                  >
+                    <option value="pdf">PDF</option>
+                    <option value="xlsx">Excel</option>
+                  </select>
+                  <button
+                    className={buttonClass}
+                    disabled={blocked || ctx?.invalid || (!once && !time)}
+                    onClick={() =>
+                      act(() =>
+                        post(schedules, {
+                          input,
+                          format,
+                          zone,
+                          channel: delivery?.available ? channel : 'INBOX',
+                          department: department || undefined,
+                          upstreams,
+                          ...(once
+                            ? { firstAt: new Date().toISOString() }
+                            : {
+                                weekdaysOnly: workdays,
+                                holidays,
+                                catchUp: backlog,
+                                cron: '0 ' + minute + ' ' + hour + ' * * *',
+                              }),
+                        }),
+                      )
+                    }
+                  >
+                    {t('创建订阅', 'Subscribe')}
+                  </button>
                 </div>
-              </div>
-            ))}
-          </div>
-        </fieldset>
-      )}
-    </details>
+                {delivery?.entries.slice(0, 10).map((d) => (
+                  <p key={d.job_id} data-testid="dispatch-status" className="py-1 text-sm">
+                    {d.channel === 'EMAIL' ? t('邮件', 'Email') : t('企业微信', 'WeCom')} ·{' '}
+                    {d.job_id.slice(0, 8)} ·{' '}
+                    {d.state === 'ACCEPTED'
+                      ? t('网关已接收', 'Gateway accepted')
+                      : d.state === 'FAILED'
+                        ? t('投递失败', 'Failed')
+                        : d.state === 'DENIED'
+                          ? t('授权失效', 'Denied')
+                          : t('待投递', 'Pending')}{' '}
+                    · {t('尝试', 'Attempts')} {d.attempts}
+                  </p>
+                ))}
+                {plans
+                  .filter((s) => s.nextAt)
+                  .map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex flex-wrap items-center gap-2"
+                      data-testid="subscription"
+                    >
+                      <span>{s.id.slice(0, 8)}</span>
+                      {s.weekdaysOnly && <span>{t('工作日', 'Weekdays')}</span>}
+                      {s.holidays?.length > 0 && (
+                        <span>
+                          {t('跳过', 'Skip')} {s.holidays.join(', ')}
+                        </span>
+                      )}
+                      {s.catchUp && <span>{t('补齐遗漏', 'Catch up')}</span>}
+                      {s.upstreams?.length > 0 && (
+                        <span>
+                          {s.waiting ? t('等待上游', 'Waiting') : t('依赖', 'Depends on')}{' '}
+                          {s.upstreams.map((id) => id.slice(0, 8)).join(' · ')}
+                        </span>
+                      )}
+                      <button
+                        className={buttonClass}
+                        disabled={s.waiting}
+                        onClick={() => act(() => post(schedules + '/' + s.id + '/compensate'))}
+                      >
+                        {t('立即补跑', 'Run make-up')}
+                      </button>
+                      {s.format.toUpperCase()} · {s.zone} ·{' '}
+                      {new Date(s.nextAt!).toLocaleString(undefined, { timeZone: s.zone })}
+                      <button
+                        className={buttonClass}
+                        onClick={() =>
+                          act(() => post(schedules + '/' + s.id + '/pause?paused=' + !s.paused))
+                        }
+                      >
+                        {s.paused
+                          ? t('恢复订阅', 'Resume subscription')
+                          : t('暂停订阅', 'Pause subscription')}
+                      </button>
+                      <button
+                        className={buttonClass}
+                        onClick={() => {
+                          if (window.confirm(t('停止后续投递？', 'Stop future deliveries?')))
+                            void act(() => request(schedules + '/' + s.id, { method: 'DELETE' }));
+                        }}
+                      >
+                        {t('取消订阅', 'Unsubscribe')}
+                      </button>
+                    </div>
+                  ))}
+              </section>
+            )}
+            <div className="max-h-96 divide-y overflow-auto" data-testid="run-history">
+              {!jobs.length && (
+                <p className="p-2 text-slate-500">{t('暂无运行记录', 'No runs yet')}</p>
+              )}
+              {jobs.map((j) => (
+                <div
+                  key={j.jobId}
+                  data-job={j.jobId}
+                  className="flex flex-wrap items-center justify-between gap-2 py-3"
+                >
+                  <div>
+                    <b>
+                      {j.subscriptionId ? t('收件箱 · ', 'Inbox · ') : ''}
+                      {j.format === 'view' ? t('预览', 'Preview') : j.format.toUpperCase()} · v
+                      {j.revision}
+                    </b>
+                    <time className="ml-3 text-slate-600">{stamp(j.createdAt)}</time>
+                    <div className="mt-1 text-xs text-slate-600">
+                      {!available(j)
+                        ? j.revoked
+                          ? t('已撤销', 'Revoked')
+                          : t('已过期', 'Expired')
+                        : j.deliveredAt
+                          ? t('已送达', 'Delivered')
+                          : labels[j.state]}{' '}
+                      · {t('执行次数 ', 'Attempts ')}
+                      {j.attempts}
+                      {j.sealedAt && ' · ' + t('封存于 ', 'Sealed ') + stamp(j.sealedAt)}{' '}
+                      {j.bytes && ' · ' + Math.ceil(j.bytes / 1024) + ' KB'}
+                      {j.error && (
+                        <span className="text-red-700">
+                          {' '}
+                          ·{' '}
+                          {j.error === 'REVISION_CHANGED'
+                            ? t('版本已变更，请重新订阅', 'Revision changed. Subscribe again.')
+                            : unavailable}
+                        </span>
+                      )}
+                    </div>
+                    {audit?.id === j.jobId && (
+                      <div
+                        className="mt-2 rounded bg-slate-50 p-2 text-xs leading-6"
+                        data-testid="attempts"
+                      >
+                        <div>
+                          {t('有效期至', 'Expires')} {stamp(j.expiresAt)}
+                        </div>
+                        {j.digest && (
+                          <div>
+                            {t('封存摘要', 'Snapshot digest')} <code>{j.digest.slice(0, 16)}</code>
+                          </div>
+                        )}
+                        {audit.list.map((a) => (
+                          <div key={a.number}>
+                            #{a.number}　{stamp(a.startedAt)} →{' '}
+                            {a.endedAt ? stamp(a.endedAt) : t('执行中', 'Running')} ·{' '}
+                            {a.outcome === 'SUCCEEDED'
+                              ? t('成功', 'Completed')
+                              : a.outcome === 'LEASE_LOST'
+                                ? t('租约中断', 'Lease lost')
+                                : a.endedAt
+                                  ? t('已停止', 'Stopped')
+                                  : t('等待结果', 'Pending')}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      className={buttonClass}
+                      onClick={() =>
+                        audit?.id === j.jobId
+                          ? inspect(undefined)
+                          : act(async () =>
+                              inspect({
+                                id: j.jobId,
+                                list: await request<Attempt[]>(
+                                  '/api/report-jobs/' + j.jobId + '/attempts',
+                                ),
+                              }),
+                            )
+                      }
+                    >
+                      {audit?.id === j.jobId
+                        ? t('收起详情', 'Hide details')
+                        : t('执行详情', 'Run details')}
+                    </button>
+                    {available(j) && pending(j) && (
+                      <button
+                        className={buttonClass}
+                        onClick={() =>
+                          act(() =>
+                            post('/api/report-jobs/' + j.jobId + '/cancel?fence=' + j.attempts),
+                          )
+                        }
+                      >
+                        {t('取消任务', 'Cancel job')}
+                      </button>
+                    )}
+                    {available(j) && j.state === 'SUCCEEDED' && (
+                      <>
+                        {j.format === 'view' && (
+                          <button className={buttonClass} onClick={() => act(() => preview(j))}>
+                            {t('查看封存', 'View snapshot')}
+                          </button>
+                        )}
+                        {j.bytes && exportable && (
+                          <a
+                            className={buttonClass}
+                            href={'/api/report-artifacts/' + j.jobId + '/content'}
+                            download
+                          >
+                            {t('下载文件', 'Download file')}
+                          </a>
+                        )}
+                        {j.runId === j.jobId && (
+                          <button
+                            className={buttonClass}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  t(
+                                    '撤销本次封存及全部关联文件？',
+                                    'Revoke this snapshot and its files?',
+                                  ),
+                                )
+                              )
+                                void act(() => post(api + '/' + j.runId + '/revoke'));
+                            }}
+                          >
+                            {t('撤销结果', 'Revoke result')}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </fieldset>
+        )}
+      </details>
+    </>
   );
 }
