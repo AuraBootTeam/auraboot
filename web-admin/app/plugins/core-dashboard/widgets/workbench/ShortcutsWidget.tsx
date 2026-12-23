@@ -224,7 +224,7 @@ export function ShortcutsWidget({
       : items;
   const hiddenCount = items.length - visibleItems.length;
 
-  const cardClass = `rounded-card bg-panel border border-border flex h-full flex-col ${className}`;
+  const cardClass = `rounded-card bg-panel border border-border flex flex-col ${className.split(/\s+/).includes('h-auto') ? '' : 'h-full'} ${className}`;
 
   if (loading) {
     return (
@@ -278,8 +278,8 @@ export function ShortcutsWidget({
         </div>
       </div>
 
-      {/* Vertical list */}
-      <ul ref={listRef} data-testid="shortcuts-list" className="grid min-h-0 flex-1 content-start gap-x-2 overflow-y-auto px-2 pb-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr))]">
+      {/* Fill the available width and preserve touch targets as the grid wraps. */}
+      <ul ref={listRef} data-testid="shortcuts-list" className="grid min-h-0 flex-1 content-start gap-x-2 overflow-y-auto px-2 pb-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))]">
         {visibleItems.map((item, index) => {
           const isDragging = dragIndex === index;
           const isDropTarget =
@@ -295,7 +295,7 @@ export function ShortcutsWidget({
                 onDragLeave={editing ? handleDragLeave : undefined}
                 onDrop={editing ? (e) => handleDrop(index, e) : undefined}
                 onDragEnd={editing ? handleDragEnd : undefined}
-                className={`group flex items-center gap-3 rounded-md px-2 py-2 transition-colors hover:bg-[#f6f8fb] dark:hover:bg-gray-800 ${
+                className={`group flex items-center gap-2 rounded-md px-2 py-2 transition-colors hover:bg-[#f6f8fb] dark:hover:bg-gray-800 ${
                   editing ? (dragIndex !== null ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'
                 } ${isDragging ? 'opacity-50' : ''} ${
                   isDropTarget ? 'ring-1 ring-[#635bff]' : ''

@@ -148,16 +148,6 @@ bash scripts/project-delivery-demo.sh
 
 Source Compose runs the Core kernel. Agent-required plugins use the separately verified full application assembly; they are not imported into this Core first-use route.
 
-On the fresh demo administrator’s home, open **客户交付** to explore eight projects. Follow the linked quotation to its six delivery items. Drag **需求与流程梳理** to **进行中** on the board, reload, then filter **报价驾驶舱** by **应用搭建** (two items, CNY 48,000, 24 person-days). The rule center includes the acceptance routing and deadline tables. Live workflow tasks and overdue reminders require the separate Aura BPM runtime. Evaluating a rule does not create an approval.
-
-**Optional workflow showcase.** Start from a separate empty local Aura BPM sandbox after its normal bootstrap and configuration import. The Core-only image does not include a workflow engine. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` for that sandbox and use this checkout’s plugins directory as seen by the backend (read-only mount for containers). Run once, instead of the plain demo command.
-
-```bash
-BACKEND_URL=http://127.0.0.1:6443 PLUGINS_PATH="$PWD/plugins" bash scripts/project-delivery-demo.sh --with-approval
-```
-
-Open **交付验收** from the administrator home. Submit the CNY 120,000 high-risk draft with its attached PDF. Check the enhanced route and the two-hour SLA in the monitor. Sign in separately as `delivery-lin` with the sandbox password, review the record, approve and reopen the history. To observe reminders, leave the task pending until its configured deadline. No history or reminders are pre-generated. Use an isolated evaluation password only. If setup fails midway, keep the receipt and start with a new sandbox.
-
 The `full` profile starts PostgreSQL + the Spring Boot backend + the Node BFF/SSR frontend. Wait for the backend to be healthy before initialization. Download/build time depends on your machine and network; the 120s health-check start period is not an installation-time guarantee.
 
 **Initialize once.** The demo script invokes `scripts/quickstart.sh --project-delivery` for you. Compose alone creates no administrator or menus. Initialization preserves existing administrator passwords but uses `OVERWRITE` for configuration. Never use it to upgrade or repair an existing instance.
@@ -237,6 +227,30 @@ pnpm dev:full
 ```
 
 `pnpm dev:full` is the default foreground developer entrypoint. If you need the frontend in background mode, run `pnpm sync-plugins` once and then start `pnpm dev:web` and `pnpm dev:bff` separately.
+
+### Development preview · quotation, views and approvals
+
+The following examples require newer source than **1.1 RC1**. For the published RC1 walkthrough, follow [Docker](#docker-recommended) above. To try these examples, use a separate checkout and a fresh Docker project. Do not reuse an existing database or .env file. Stop any other evaluation using the same ports first.
+
+```bash
+git clone https://github.com/AuraBootTeam/auraboot.git auraboot-delivery-preview
+cd auraboot-delivery-preview
+git checkout --detach b965c35ecdb517e6c4d832788c6f82996cfcc8bd
+export COMPOSE_PROJECT_NAME=auraboot-delivery-preview
+python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation
+docker compose --profile full up --build -d --wait
+bash scripts/project-delivery-demo.sh
+```
+
+On the fresh demo administrator’s home, open **客户交付** to explore eight projects. Follow the linked quotation to its six delivery items. Drag **需求与流程梳理** to **进行中** on the board, reload, then filter **报价驾驶舱** by **应用搭建** (two items, CNY 48,000, 24 person-days). The rule center includes the acceptance routing and deadline tables. Live workflow tasks and overdue reminders require the separate Aura BPM runtime. Evaluating a rule does not create an approval.
+
+**Optional workflow showcase.** Start from a separate empty local Aura BPM sandbox after its normal bootstrap and configuration import. The Core-only image does not include a workflow engine. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` for that sandbox and use this checkout’s plugins directory as seen by the backend (read-only mount for containers). Run once, instead of the plain demo command.
+
+```bash
+BACKEND_URL=http://127.0.0.1:6443 PLUGINS_PATH="$PWD/plugins" bash scripts/project-delivery-demo.sh --with-approval
+```
+
+Open **交付验收** from the administrator home. Submit the CNY 120,000 high-risk draft with its attached PDF. Check the enhanced route and the two-hour SLA in the monitor. Sign in separately as `delivery-lin` with the sandbox password, review the record, approve and reopen the history. To observe reminders, leave the task pending until its configured deadline. No history or reminders are pre-generated. Use an isolated evaluation password only. If setup fails midway, keep the receipt and start with a new sandbox.
 
 ### Verify Your Setup
 
