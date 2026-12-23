@@ -6,6 +6,7 @@ import com.auraboot.framework.plugin.pf4j.ExtensionRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.CannotSerializeTransactionException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -268,7 +269,12 @@ public class CommandExecutionTransaction {
                 // Handler-local projection caches must start after those boundaries, not around them.
                 return operation.get();
             });
-        } catch (CannotAcquireLockException | CannotSerializeTransactionException failure) {
+        } catch (CannotAcquireLockException | CannotSerializeTransactionException | UncategorizedSQLException failure) {
+            // A best-effort audit write may encounter 40001 first. PostgreSQL then
+            // reports 25P02 on the next statement and retains the original cause.
+            // An aborted transaction alone is insufficient evidence for a retry.
+            if (failure instanceof UncategorizedSQLException aborted
+                    && !"25P02".equals(aborted.getSQLException().getSQLState())) throw failure;
             // Spring JDBC can classify SQLSTATE 40001 from Connection.commit as lock acquisition.
             if (failure.getRootCause() instanceof SQLException sql && "40001".equals(sql.getSQLState())) {
                 if (failure instanceof com.auraboot.framework.meta.exception.CurrentStateTargetLockConflictException lock) {
