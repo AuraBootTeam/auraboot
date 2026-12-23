@@ -13774,7 +13774,8 @@ if (process.env.REPORT_ACCESS_GATE === '1') {
       const peer = await actor(page, browser, grants, 'all', false);
       const receipts: unknown[] = [];
       const publish = async (target?: string) => {
-        const { pid } = await save(request, id(), doc);
+        const title = id();
+        const { pid } = await save(request, title, { ...doc, title });
         const policy = {
           action: 'POLICY',
           folder: id(),
@@ -13802,7 +13803,7 @@ if (process.env.REPORT_ACCESS_GATE === '1') {
           expected: 0,
           role: '*',
         });
-        return { pid, policy, board: await readerBoard(request, pid) };
+        return { pid, title, policy, board: await readerBoard(request, pid) };
       };
       async function surfaces(user: typeof reader) {
         const tab = user.page,
@@ -13812,17 +13813,20 @@ if (process.env.REPORT_ACCESS_GATE === '1') {
           tab,
           host,
           screen,
-          async open({ pid, board }: Awaited<ReturnType<typeof publish>>) {
+          async open({ pid, title, board }: Awaited<ReturnType<typeof publish>>) {
             const [run] = await Promise.all([
               (async () => {
                 await tab.goto('/reports/view/' + pid);
                 return sealBlock(tab);
               })(),
               (async () => {
-                if (host.url() === 'about:blank') await host.goto('/report-designer');
-                await expect(
-                  host.getByRole('searchbox', { name: /搜索报表|Search reports/, exact: true }),
-                ).toBeVisible({ timeout: 35000 });
+                // A revoked host can be terminally shielded at the session boundary.
+                // Re-enter after a grant and wait for this publication before mounting.
+                await host.goto('/report-designer', { waitUntil: 'domcontentloaded', timeout: 45000 });
+                await host
+                  .getByRole('searchbox', { name: /搜索报表|Search reports/, exact: true })
+                  .fill(title, { timeout: 35000 });
+                await expect(host.getByTestId('portal-' + pid)).toBeVisible({ timeout: 35000 });
                 await host.evaluate(async (pid) => {
                   const sdk = '/report-sdk.js';
                   const { mountReport } = await import(sdk);
