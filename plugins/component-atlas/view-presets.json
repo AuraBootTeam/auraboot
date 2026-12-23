@@ -81,6 +81,9 @@
       "atq_assignee",
       "atq_start",
       "atq_deadline",
+      "atq_quantity",
+      "atq_unit",
+      "atq_unit_price",
       "atq_amount",
       "atq_quote_id"
     ],

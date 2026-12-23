@@ -348,6 +348,18 @@ test('first login exposes the quotation, eight personal views and linked dashboa
       await expect(images).toHaveCount(6);
       await images.evaluateAll(async nodes => Promise.all(nodes.map(node => (node as HTMLImageElement).decode())));
     }
+    if (kind === 'tree') {
+      await main.getByText('全部展开', { exact: true }).click();
+      await expect(main).toContainText('业务规则与接口联调');
+    }
+    if (kind === 'form') {
+      await expect(main.locator('input[name=atq_quantity]')).toBeVisible();
+      await expect(main.locator('input[name=atq_start]')).toHaveAttribute('type', 'date');
+      const parent = main.getByRole('combobox', { name: '所属报价单' });
+      await parent.click();
+      await page.getByRole('option').filter({ hasText: '华辰制造 · 供应链协同平台交付报价' }).first().click();
+      await expect(main.locator('input[name=atq_quote_id]')).toHaveValue(atlas.quotePid);
+    }
     if (kind === 'kanban') {
       const source = page.getByTestId('kanban-card').filter({ hasText: '需求与流程梳理' });
       const target = page.getByTestId('kanban-column-body').filter({ hasText: '数据治理与质量核对' });
