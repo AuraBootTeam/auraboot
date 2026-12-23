@@ -180,8 +180,7 @@ export function renderListPage(model: ListPageModel) {
   return (
     <DataSourceProvider manager={dataSourceManager}>
       <div
-        className="bg-subtle min-h-[calc(100vh-3.5rem)] w-full px-4 py-5 sm:px-6 lg:px-8"
-        style={workspace ? { backgroundColor: '#F7F7F8' } : undefined}
+        className={`${workspace ? 'bg-bg' : 'bg-subtle'} min-h-[calc(100vh-3.5rem)] w-full px-4 py-5 sm:px-6 lg:px-8`}
         data-testid="dynamic-list"
         data-model-code={modelCode}
         data-ready={(skipListData ? Boolean(model.runtime) && isCustomListDataReady(schema, dataSourceManager) : dataReady) && !loading && !viewsLoading && listQuerySettled}

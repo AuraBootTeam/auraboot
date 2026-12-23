@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 3bb8baca6f2f972acbe459b01ea72a7ce49ce1ab0a0a9deaaaeeff0363222f9b
+ * Contract SHA-256: 6ae86bbfbaafc0b60557e5ca59f5c2b146572f84eefc8e227d131d8cb7ff1706
  */
 export interface paths {
     "/api/activities": {
@@ -36758,9 +36758,11 @@ export interface components {
             parents?: number[];
             positions?: string[];
             possibleCells?: string[];
+            ranges?: string[];
             reads?: number[];
             /** Format: int32 */
             row?: number;
+            sourceRows?: number[];
             target?: string;
             truncated?: boolean;
         };
@@ -82455,6 +82457,7 @@ export interface operations {
             };
             header: {
                 "Idempotency-Key": string;
+                Prefer?: string;
             };
             path?: never;
             cookie?: never;

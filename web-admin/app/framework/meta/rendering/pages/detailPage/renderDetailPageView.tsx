@@ -17,7 +17,7 @@ import { NbaSuggestionBar } from '~/framework/meta/rendering/blocks/NbaSuggestio
 import { LayoutRenderer } from '~/framework/meta/rendering/layout/LayoutRenderer';
 import FormDialog from '~/framework/meta/runtime/actions/FormDialog';
 import type { SchemaRuntime } from '~/framework/meta/runtime/schema-runtime';
-import type { BlockConfig, ButtonConfig, FieldConfig } from '~/framework/meta/schemas/types';
+import type { BlockConfig, FieldConfig } from '~/framework/meta/schemas/types';
 import { deriveTestId } from '~/framework/meta/rendering/utils/deriveTestId';
 import {
   resolveDetailMissingRecordTitle,
@@ -26,8 +26,7 @@ import {
   resolveDetailPdfFileName,
   resolveDetailRelatedLinks,
 } from './detailLayoutValues';
-import { resolveTextFallback, getDetailHeaderStatusTone } from './detailFieldDisplay';
-import { resolveSettingsCardDisplayValue } from './detailFieldDisplay';
+import { resolveTextFallback, getDetailHeaderStatusTone, resolveSettingsCardDisplayValue } from './detailFieldDisplay';
 import { prepareDetailRuntimeBlock } from './detailBlockValues';
 import { DetailBlockRenderer } from './DetailBlockRenderer';
 import { FallbackDetailView } from './FallbackDetailView';
@@ -373,7 +372,7 @@ export function renderDetailPageView({
         presentation
           ? 'bg-panel min-h-0 w-full min-w-0'
           : workspace
-            ? `${workspaceShell?.useThemeTokens ? 'bg-bg' : 'bg-[#F7F7F8]'} min-h-[calc(100vh-56px)] pb-8 lg:px-8 ${compactWorkspaceDetail ? 'px-4 pt-5 sm:px-6 sm:pt-7' : 'px-6 pt-7'}`
+            ? `bg-bg min-h-[calc(100vh-56px)] pb-8 lg:px-8 ${compactWorkspaceDetail ? 'px-4 pt-5 sm:px-6 sm:pt-7' : 'px-6 pt-7'}`
             : 'bg-subtle mx-auto min-h-[calc(100vh-56px)] w-full px-4 py-6 sm:px-6 lg:px-8'
       }
       style={

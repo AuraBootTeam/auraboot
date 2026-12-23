@@ -152,6 +152,8 @@ public class RepairComparison {
                 byId.computeIfAbsent(c.id(), k -> new ArrayDeque<>()).add(c);
             }
             var reads = snapshot.instances();
+            // Independent verification currently covers scalar guards and reductions only.
+            require(reads.stream().noneMatch(r -> !r.ranges().isEmpty()), 422, "NO_EVIDENCE");
             var cells = reads.stream().map(r -> byId.get(r.target()).remove()).toList();
             require(cells.size() == preview.instances().size(), 422, "NO_EVIDENCE");
             var errors = new HashSet<Integer>();

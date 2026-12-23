@@ -22,6 +22,7 @@ export interface TreeViewProps {
   viewConfig?: ViewConfig;
   /** Model code for data fetching */
   modelCode: string;
+  fieldLabels?: Record<string, string>;
   /** Callback when a tree node (record) is clicked */
   onNodeClick?: (recordPid: string) => void;
   /** External filter conditions */
@@ -101,6 +102,7 @@ const ChevronIcon: React.FC<{ expanded: boolean }> = ({ expanded }) => (
 export const TreeView: React.FC<TreeViewProps> = ({
   viewConfig,
   modelCode,
+  fieldLabels,
   onNodeClick,
   linkageFilters,
   className,
@@ -117,6 +119,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const parentField = viewConfig?.treeParentField;
   const titleField = viewConfig?.treeTitleField || 'name';
   const displayFields = viewConfig?.treeDisplayFields || [];
+  const number = useMemo(() => new Intl.NumberFormat(locale, {maximumFractionDigits: 10}), [locale]);
 
   // Fetch all records
   const fetchData = useCallback(async () => {
@@ -143,14 +146,14 @@ export const TreeView: React.FC<TreeViewProps> = ({
         setLoading(false);
       }
     }
-  }, [modelCode, linkageFilters]);
+  }, [modelCode]);
 
   useEffect(() => {
     fetchData();
     return () => {
       abortRef.current?.abort();
     };
-  }, [fetchData]);
+  }, [fetchData, linkageFilters]);
 
   // Build tree from flat records
   const tree = useMemo(
@@ -204,6 +207,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
   // Count total nodes
   const totalNodes = records.length;
 
+  const showHeaders = displayFields.length > 0 && displayFields.every(
+    field => fieldLabels?.[field] && fieldLabels[field] !== field,
+  );
+  const valueColumn = 'w-32 shrink-0 text-end break-words';
+
   // Render a single tree node row
   const renderNode = (node: TreeNode): React.ReactNode => {
     const isExpanded = expandedIds.has(node.id);
@@ -220,14 +228,15 @@ export const TreeView: React.FC<TreeViewProps> = ({
           data-testid={`tree-row-${node.id}`}
           onClick={() => handleNodeClick(node.id)}
           onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               handleNodeClick(node.id);
             }
           }}
           className={cn(
-            'flex cursor-pointer items-center gap-2 px-3 py-2 transition-colors duration-100',
-            'border-b border-gray-100 hover:bg-blue-50',
+            'flex cursor-pointer items-center gap-2 px-3 py-3 transition-colors duration-100',
+            'border-b border-border hover:bg-subtle',
             isSelected && 'border-l-2 border-l-blue-500 bg-blue-50',
           )}
           style={{ paddingLeft: node.depth * 24 + 12 }}
@@ -241,7 +250,9 @@ export const TreeView: React.FC<TreeViewProps> = ({
               'flex h-5 w-5 flex-shrink-0 items-center justify-center rounded',
               hasChildren ? 'cursor-pointer hover:bg-gray-200' : 'cursor-default',
             )}
-            tabIndex={-1}
+            aria-expanded={hasChildren ? isExpanded : undefined}
+            aria-label={hasChildren ? titleValue : undefined}
+            disabled={!hasChildren}
           >
             {hasChildren ? (
               <ChevronIcon expanded={isExpanded} />
@@ -257,37 +268,39 @@ export const TreeView: React.FC<TreeViewProps> = ({
           {/* Title */}
           <span
             className={cn(
-              'truncate text-sm font-medium',
-              isSelected ? 'text-blue-700' : 'text-gray-800',
+              'min-w-0 break-words text-sm font-medium',
+              isSelected ? 'text-blue-700' : 'text-text',
             )}
           >
             {titleValue}
           </span>
 
+          {/* Children count badge */}
+          {hasChildren && (
+            <span className="shrink-0 rounded-full bg-subtle px-2 text-xs text-text-2">
+              ({node.children.length})
+            </span>
+          )}
+
           {/* Display fields (secondary info) */}
           {displayFields.length > 0 && (
-            <div className="ml-auto flex flex-shrink-0 items-center gap-3">
+            <div className="ms-auto flex flex-shrink-0 items-center gap-3">
               {displayFields.map((field) => {
                 const val = node.record[field];
-                if (val === null || val === undefined || val === '') return null;
+                if (val === null || val === undefined || val === '') return <span key={field} className={cn(valueColumn, 'text-text-3')}>—</span>;
                 return (
                   <span
                     key={field}
-                    className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500"
+                    className={cn(valueColumn, 'text-sm tabular-nums text-text-2')}
                   >
-                    {String(val)}
+                    {typeof val === 'number' ? number.format(val) : String(val)}
                   </span>
                 );
               })}
             </div>
           )}
 
-          {/* Children count badge */}
-          {hasChildren && (
-            <span className="ml-1 flex-shrink-0 text-xs text-gray-400">
-              ({node.children.length})
-            </span>
-          )}
+
         </div>
 
         {/* Render children if expanded */}
@@ -323,16 +336,16 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
   return (
     <div
-      className={cn('rounded-lg border border-gray-200 bg-white', className)}
+      className={cn('rounded-card border border-border bg-panel', className)}
       data-testid="tree-view-container"
     >
       {/* Toolbar */}
       <div
-        className="flex items-center justify-between border-b border-gray-200 px-4 py-2"
+        className="flex items-center justify-between border-b border-border bg-subtle px-4 py-3"
         data-testid="tree-toolbar"
       >
         <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-gray-700" data-testid="tree-node-count">
+          <span className="text-sm font-medium text-text" data-testid="tree-node-count">
             {totalNodes} {zh ? '个节点' : 'nodes'}
           </span>
           {loading && (
@@ -344,7 +357,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             type="button"
             onClick={expandAll}
             data-testid="tree-expand-all"
-            className="rounded-md px-3 py-1 text-xs text-gray-500 transition-colors hover:bg-gray-100"
+            className="rounded-md px-3 py-1 text-xs text-text-2 transition-colors hover:bg-subtle"
           >
             {zh ? '全部展开' : 'Expand All'}
           </button>
@@ -352,7 +365,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             type="button"
             onClick={collapseAll}
             data-testid="tree-collapse-all"
-            className="rounded-md px-3 py-1 text-xs text-gray-500 transition-colors hover:bg-gray-100"
+            className="rounded-md px-3 py-1 text-xs text-text-2 transition-colors hover:bg-subtle"
           >
             {zh ? '全部收起' : 'Collapse All'}
           </button>
@@ -362,7 +375,15 @@ export const TreeView: React.FC<TreeViewProps> = ({
       {/* Tree content */}
       <div className="overflow-auto" style={{ maxHeight: 600 }}>
         {tree.length > 0 ? (
-          tree.map(renderNode)
+          <div style={{ minWidth: 220 + displayFields.length * 140 }}>
+            {showHeaders && (
+              <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-panel px-3 py-3 text-sm font-medium text-text-2">
+                <span className="ms-7 me-auto">{fieldLabels?.[titleField] || (zh ? '名称' : 'Name')}</span>
+                {displayFields.map(field => <span className={valueColumn} key={field}>{fieldLabels?.[field]}</span>)}
+              </div>
+            )}
+            {tree.map(renderNode)}
+          </div>
         ) : !loading ? (
           <ViewEmptyState
             variant="no-data"

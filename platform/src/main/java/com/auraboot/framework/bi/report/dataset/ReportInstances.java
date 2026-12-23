@@ -324,6 +324,17 @@ public final class ReportInstances {
                 });
     }
 
+    private Lookup.Table observed(Lookup.Table table, String name) {
+        if (lineage == null) return table;
+        String shape = name + "/" + table.rows() + "/" + table.columns();
+        lineage.range("matrix/" + shape);
+        return new Lookup.Table(table.rows(), table.columns(), table.values(), i -> {
+            if (i < 0) lineage.range("miss/" + shape);
+            else lineage.range("hit/" + shape + "/" + (1 + i / table.columns()) + "/"
+                    + (1 + i % table.columns()) + "/" + (table.values().get(i) == null ? "null" : "value"));
+        });
+    }
+
     private Lookup.Table project(
             JsonNode ref, Map<String, Object> context, String owner, boolean matrix) {
         String target =
@@ -337,12 +348,13 @@ public final class ReportInstances {
             check(table != null, "SPILL_REF");
             spend(table.values().size());
             if (lineage != null) lineage.read(target, List.of());
-            return table;
+            return matrix ? observed(table, InstanceLineage.address(grid, target) + "#") : table;
         }
         if (!"range".equals(ref.path("kind").asText())) {
             String id = ref.path("cell").asText();
             var values = projectId(id, source(id).equals(source(owner)) ? context : Map.of());
-            return new Lookup.Table(values.size(), 1, values);
+            var table = new Lookup.Table(values.size(), 1, values);
+            return matrix ? observed(table, InstanceLineage.address(grid, id)) : table;
         }
         var ids = grid.range(ref, "/layout/cells");
         if (!matrix) {
@@ -387,7 +399,8 @@ public final class ReportInstances {
             int stride = shape(id).across.isEmpty() ? cols : 1;
             for (int j = 0; j < tile.size(); j++) flat.set(offset + j * stride, tile.get(j));
         }
-        return new Lookup.Table(rows, cols, flat);
+        return observed(new Lookup.Table(rows, cols, flat),
+                InstanceLineage.address(grid, a) + ":" + InstanceLineage.address(grid, b));
     }
 
     private List<Object> projectId(String id, Map<String, Object> context) {
@@ -576,6 +589,11 @@ public final class ReportInstances {
                                                                                         col
                                                                                                 .getLast())
                                                                         .toString());
+                                if (lineage != null) {
+                                    var months = calendar.months();
+                                    lineage.range(ReportCalendar.scope(n.path("operation"), months,
+                                            col.isEmpty() ? months.size() - 1 : i, list.get(i) == null));
+                                }
                                 yield typed(list.get(i), "decimal");
                             }
                             case "formula" ->

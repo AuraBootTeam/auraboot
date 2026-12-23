@@ -3,6 +3,7 @@ package com.auraboot.framework.bi.report.layout;
 import static com.auraboot.framework.bi.report.layout.PaperLayout.*;
 
 import com.auraboot.framework.bi.report.dataset.BlockFacts;
+import com.auraboot.framework.bi.report.dataset.InstanceLineage;
 import com.auraboot.framework.bi.report.dataset.ReportInstances.Cell;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -44,7 +45,18 @@ public final class BlockLayout {
     }
 
     public static Plan render(JsonNode doc, BlockFacts facts, String digest, Options options) {
-        return new BlockLayout(doc, facts, options).plan(digest).withOutput(doc);
+        return render(doc, facts, digest, options, null);
+    }
+
+    private InstanceLineage lineage;
+    private int groupOrdinal;
+    private final Map<List<Object>, List<Integer>> members = new HashMap<>();
+
+    public static Plan render(JsonNode doc, BlockFacts facts, String digest, Options options,
+                              InstanceLineage lineage) {
+        var layout = new BlockLayout(doc, facts, options);
+        layout.lineage = lineage;
+        return layout.plan(digest).withOutput(doc);
     }
 
     private BlockLayout(JsonNode doc, BlockFacts facts, Options options) {
@@ -397,6 +409,19 @@ public final class BlockLayout {
         var levels = new ArrayList<Map<List<Object>, Map<String, BigDecimal>>>();
         for (int n = 0; n <= keys.size(); n++)
             levels.add(facts.groups(dataset, keys.subList(0, n)));
+        if (lineage != null) {
+            members.clear();
+            groupOrdinal = 0;
+            int ordinal = 0;
+            for (var source : facts.rows(dataset)) {
+                ordinal++;
+                var tuple = keys.stream().map(source::get).toList();
+                for (int n = 0; n <= keys.size(); n++) {
+                    var list = members.computeIfAbsent(tuple.subList(0, n), ignored -> new ArrayList<>());
+                    if (list.size() <= 128) list.add(ordinal);
+                }
+            }
+        }
         var leaves = new ArrayList<>(levels.getLast().keySet());
         leaves.sort(
                 (a, c) -> {
@@ -443,6 +468,9 @@ public final class BlockLayout {
                     size - 1,
                     text((key.size() == size ? label(key.getLast()) + " " : "") + note, null));
         for (String m : names) cells.add(metric(m, data));
+        if (lineage != null)
+            lineage.group(id, index, ++groupOrdinal, note == null ? "group" : key.isEmpty() ? "total" : "subtotal",
+                    key.size(), members.getOrDefault(key, List.of()));
         line(cells, false, note != null, note == null);
     }
 

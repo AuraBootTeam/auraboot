@@ -40,3 +40,16 @@ describe('notification dropdown failure and recovery', () => {
     expect(markAll).toHaveBeenCalledOnce();
   });
 });
+
+it('presents separate counts without double-counting pending work as unread messages', async () => {
+  http.fetchResult.mockResolvedValue({code:'0',data:{records:[notification],total:1}});
+  const onMarkAllRead = vi.fn();
+  render(<MemoryRouter><NotificationDropdown pendingCount={7} unreadCount={2} onMarkAllRead={onMarkAllRead}/></MemoryRouter>);
+  const trigger = screen.getByTestId('notification-bell');
+  expect(trigger).not.toHaveTextContent('9');
+  fireEvent.click(trigger);
+  await screen.findByText(notification.title);
+  expect(screen.getByTestId('notifications-tab')).toHaveTextContent('2');
+  expect(screen.getByTestId('inbox-badge')).toHaveTextContent('7');
+  expect(onMarkAllRead).not.toHaveBeenCalled();
+});

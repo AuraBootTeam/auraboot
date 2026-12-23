@@ -47,6 +47,9 @@
     "atq_progress": 68,
     "atq_customer": {
       "$binding": "customerPid"
+    },
+    "atq_project": {
+      "$binding": "projectPid"
     }
   },
   "attachment": "交付范围确认.txt",

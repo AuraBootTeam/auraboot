@@ -38,9 +38,9 @@ it('keeps polling one slow run across ticks and retries a terminal failure on th
     .mockResolvedValueOnce(published)
     .mockResolvedValueOnce({ runId: 'two', state: 'RUNNING' });
   const page = render(view(0));
-  await act(() => vi.advanceTimersByTimeAsync(1001));
+  await act(() => vi.advanceTimersByTimeAsync(501));
   page.rerender(view(1));
-  await act(() => vi.advanceTimersByTimeAsync(1001));
+  await act(() => vi.advanceTimersByTimeAsync(501));
   expect(request.mock.calls.map((c) => c[0])).toEqual([
     '/api/report-library?pid=orders',
     '/api/report-runs?reuse=true',

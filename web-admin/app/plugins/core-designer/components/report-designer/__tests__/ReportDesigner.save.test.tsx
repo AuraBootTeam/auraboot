@@ -25,7 +25,15 @@ vi.mock('../contract/grid/GridSetup', () => ({
 vi.mock('../contract/DatasetPreview', () => ({ DatasetPreview: () => null }));
 const doc = {
   title: 'Brief',
-  page: { orientation: 'portrait' },
+  page: {
+    paper: { kind: 'standard', size: 'A4' },
+    orientation: 'portrait',
+    marginMm: { top: 12, right: 12, bottom: 12, left: 12 },
+    fit: 'width',
+    maxDataRows: 30,
+    keepGroup: true,
+    keepTotal: true,
+  },
   parameters: [],
   measures: [],
   version: '2.1.0',

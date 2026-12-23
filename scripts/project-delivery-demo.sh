@@ -5,6 +5,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 export BACKEND_URL="${BACKEND_URL:-http://localhost:3000}"
 export ADMIN_EMAIL="${ADMIN_EMAIL:-admin@auraboot.com}"
+if [[ ${1:-} == --with-approval && -z ${ADMIN_PASSWORD:-} ]]; then
+  echo 'Set ADMIN_PASSWORD for the initialized local BPM instance.' >&2
+  exit 2
+fi
 export ADMIN_PASSWORD="${ADMIN_PASSWORD:-Test2026x}"
 for tool in bash curl python3; do
   command -v "$tool" >/dev/null || { printf 'Install %s before continuing.\n' "$tool" >&2; exit 2; }
@@ -40,6 +44,14 @@ try:
 except OSError as error:
     raise SystemExit(f'Cannot write DELIVERY_EVIDENCE_ROOT: {error}')
 PY
-AURA_DEMO_REQUIRE_EMPTY=1 bash "$SCRIPT_DIR/quickstart.sh" --project-delivery
+if [[ $# == 0 ]]; then
+  export DELIVERY_APPROVAL=0
+  AURA_DEMO_REQUIRE_EMPTY=1 bash "$SCRIPT_DIR/quickstart.sh" --project-delivery
+elif [[ $# == 1 && $1 == --with-approval ]]; then
+  export DELIVERY_APPROVAL=1
+else
+  echo 'Usage: bash scripts/project-delivery-demo.sh [--with-approval]' >&2
+  exit 2
+fi
 export DELIVERY_BACKEND_URL="$BACKEND_URL"
 DELIVERY_NEW_LOCAL_HOME=1 python3 "$PROJECT_ROOT/plugins/project-management/scripts/seed-delivery.py"

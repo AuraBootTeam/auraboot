@@ -117,6 +117,18 @@ export function computeSummary(
   });
 }
 
+// A quota is consumed by sums only. Another aggregate may precede the sum
+// on the same field, and hidden columns must never enter the capacity strip.
+export function computeVisibleTotals(
+  rows: Record<string, unknown>[],
+  summary: SummaryConfig | undefined,
+  columns: Pick<ColumnConfig, 'field'>[],
+): ComputedSummaryValue[] {
+  const visible = new Set(columns.map(column => column.field));
+  const fields = summary?.fields?.filter(item => item.aggregation === 'sum' && visible.delete(item.field));
+  return fields?.length ? computeSummary(rows, { fields }) : [];
+}
+
 function formatSummaryNumber(num: number): string {
   return num.toLocaleString(undefined, {
     minimumFractionDigits: 0,

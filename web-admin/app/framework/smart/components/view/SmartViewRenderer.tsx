@@ -15,8 +15,7 @@ import { TreeView } from './TreeView';
 import { TimelineView } from './TimelineView';
 import { FormView } from './FormView';
 import { BulkActionToolbar } from '~/framework/smart/components/bulk/BulkActionToolbar';
-import { BulkEditModal } from '~/framework/smart/components/bulk/BulkEditModal';
-import type { BulkEditField } from '~/framework/smart/components/bulk/BulkEditModal';
+import { BulkEditModal, type BulkEditField } from '~/framework/smart/components/bulk/BulkEditModal';
 import { ExportButton } from '~/framework/smart/components/data-tools/ExportButton';
 import { ImportModal } from '~/framework/smart/components/data-tools/ImportModal';
 import { canUseImport } from '~/framework/smart/components/data-tools/importCapability';
@@ -80,6 +79,7 @@ export interface SmartViewRendererProps {
   /** Callback for bulk delete */
   onBulkDelete?: (ids: string[]) => Promise<void>;
   /** Available fields for bulk edit */
+  fieldLabels?: Record<string, string>;
   bulkEditFields?: BulkEditField[];
   /** Callback after data changes (refresh list) */
   onDataRefresh?: () => void;
@@ -117,6 +117,7 @@ export const SmartViewRenderer: React.FC<SmartViewRendererProps> = ({
   selectedKeys,
   onClearSelection,
   onBulkDelete,
+  fieldLabels,
   bulkEditFields,
   onDataRefresh,
 }) => {
@@ -210,6 +211,7 @@ export const SmartViewRenderer: React.FC<SmartViewRendererProps> = ({
           <TreeView
             viewConfig={view.viewConfig}
             modelCode={view.modelCode}
+            fieldLabels={fieldLabels}
             onNodeClick={onTreeNodeClick}
             linkageFilters={linkageFilters}
             className={className}

@@ -1,3 +1,4 @@
+import { sealedRun } from './report-seal';
 import { grantRolePermissionByCode } from '../../helpers/designer-role-fixtures';
 import { provisionOwnedTenantUser } from '../../helpers/owned-tenant-user';
 import { openAsRole, fetchRoleSnapshot } from '../rbac/rbac-helpers';
@@ -2500,16 +2501,18 @@ test('R09 publish, run as reader, roll back and withdraw a sealed report', async
 
 async function sealBlock(page: Page) {
   const panel = page.getByTestId('report-runtime');
-  await panel.locator('summary').click({ timeout: 45000 });
+  await panel.locator(':scope > summary').waitFor({ timeout: 45000 });
+  if ((await panel.getAttribute('open')) === null)
+    await panel.locator(':scope > summary').click({ timeout: 45000 });
   const response = page.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
     { timeout: 30000 },
   );
-  await panel.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  await panel.getByRole('button', { name: /运行并封存|Run and seal/ }).click({ timeout: 20000 });
   const res = await response;
   expect(res.ok(), (await res.text()).slice(0, 280)).toBeTruthy();
   await expect(panel.getByTestId('sealed-preview')).toBeVisible({ timeout: 20000 });
-  return (await res.json()).data;
+  return sealedRun(page.request, res);
 }
 test('B01 blank block model, drag, reorder, undo, compile, save and seal', async ({
   page,
@@ -2580,8 +2583,69 @@ test('R12 compare sealed donut, print copy, PDF and Excel with the web page', as
   page,
   request,
 }) => {
+  await page.context().addInitScript(() => performance.setResourceTimingBufferSize(20000));
   await verifyOperations(page, request, true);
 });
+async function fontTransfers(page: Page) {
+  return page.evaluate(async () => {
+    const entries = [];
+    for (const weight of [400, 700]) {
+      const faces = await document.fonts.load(weight + ' 9pt "Aura Report"', '销售');
+      const url = new URL('/api/report-runs/fonts/' + weight, location.href);
+      const records = (
+        performance.getEntriesByType('resource') as PerformanceResourceTiming[]
+      ).filter((r) => new URL(r.name, location.href).pathname === url.pathname);
+      entries.push({
+        weight,
+        loaded: faces.some((face) => face.status === 'loaded'),
+        requests: records.length,
+        bytes: records.reduce((total, r) => total + r.transferSize, 0),
+        decoded: records.reduce((total, r) => total + r.decodedBodySize, 0),
+        milliseconds: records.reduce((total, r) => total + r.duration, 0),
+      });
+    }
+    return entries;
+  });
+}
+
+async function checkReportFonts(page: Page) {
+  const cold = await fontTransfers(page);
+  const tab = await page.context().newPage();
+  let warm;
+  try {
+    await tab.goto(page.url());
+    await sealBlock(tab);
+    await expect(tab.getByTestId('sealed-preview').getByTestId('paper-sheet')).toBeVisible({
+      timeout: 20000,
+    });
+    warm = await fontTransfers(tab);
+  } finally {
+    await tab.close();
+  }
+  writeFileSync(
+    test.info().outputPath('font-transfers.json'),
+    JSON.stringify({ cold, warm }, null, 2),
+  );
+  for (const [i, face] of cold.entries()) {
+    expect(face.loaded).toBe(true);
+    expect(face.requests).toBe(1);
+    expect(face.bytes).toBeGreaterThan(0);
+    expect(face.decoded).toBeGreaterThan(0);
+    expect(warm[i].loaded).toBe(true);
+    expect(warm[i].bytes).toBeLessThan(1024);
+    expect(warm[i].decoded).toBe(face.decoded);
+    const path = '/api/report-runs/fonts/' + face.weight;
+    const response = await page.request.get(path);
+    expect(response.status()).toBe(200);
+    expect((await response.body()).length).toBe(face.decoded);
+    expect(response.headers()['cache-control']).toContain('private');
+    const tag = response.headers().etag;
+    expect(tag).toMatch(/^"[a-f0-9]{64}"$/);
+    const recheck = await page.request.get(path, { headers: { 'If-None-Match': tag } });
+    expect(recheck.status()).toBe(304);
+    expect((await recheck.body()).length).toBe(0);
+  }
+}
 async function verifyOperations(page: Page, request: APIRequestContext, donut: boolean) {
   const code = id();
   await monthlyOrders(request, code);
@@ -2623,6 +2687,7 @@ async function verifyOperations(page: Page, request: APIRequestContext, donut: b
       return [getComputedStyle(el).fontFamily.includes('Aura Report'), faces[0]?.status];
     }),
   ).toEqual([true, 'loaded']);
+  if (donut && test.info().project.name === 'chromium') await checkReportFonts(page);
   const base = '/api/report-runs/' + run.runId;
   const plan = (await (await request.get(base + '/pages/1')).json()).data;
   const chart = plan.pages[0].lines.find((l: { plot?: unknown }) => l.plot);
@@ -12620,17 +12685,7 @@ if (process.env.REPORT_SHARED_LIVE === '1')
         ],
       };
       await post(request, catalogApi, { code, expected: 0, action: 'PUBLISH', recipe });
-      await page.goto('/home', { waitUntil: 'domcontentloaded' });
-      const panel = page.getByTestId('aurabot-panel');
-      if (!(await panel.isVisible()))
-        await page.getByTestId('ai-panel-toggle').click({ timeout: 30000 });
-      await panel.getByTestId('aurabot-shared').click({ timeout: 30000 });
-      const chat = panel.getByTestId('aurabot-report-chat');
-      await chat.getByRole('button', { name: /引用共享数据集|Use shared dataset/ }).click();
-      await chat.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
-      await chat.getByRole('button', { name: /开始问数|Ask about data/ }).click();
-      const ask = chat.getByTestId('shared-input');
-      await expect(ask).toBeVisible({ timeout: 20000 });
+      const {chat,ask}=await sharedChat(page,code);
       await ask.fill('按区域看看情况');
       await ask.press('Enter');
       await chat
@@ -12741,7 +12796,14 @@ if (process.env.REPORT_SHARED_LIVE === '1')
       const changed = structuredClone(recipe);
       changed.steps[1].metrics![0].id = 'netSales';
       await post(request, catalogApi, { code, expected: 1, action: 'PUBLISH', recipe: changed });
-      await chat.getByRole('button', { name: /检查新版本|Check version/ }).click();
+      const [inspection] = await Promise.all([
+        page.waitForResponse(
+          (response) => response.url().endsWith(catalogApi + '/' + code + '/2/check'),
+          { timeout: 30000 },
+        ),
+        chat.getByRole('button', { name: /检查新版本|Check version/ }).click(),
+      ]);
+      expect(inspection.ok()).toBeTruthy();
       await expect(chat.getByText(/(字段已变更|Rebind changed fields).*金额/)).toBeVisible();
       for (const { api, run } of runs) {
         const sealed = await api.get('/api/report-runs/' + run + '/pages/1');
@@ -13366,6 +13428,64 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1') {
             expected[0],
             expected[2],
           ]);
+
+          // Reuse the exact workbook payload for every mode. A 501-character remark
+          // passes form validation but exceeds the physical varchar(500) on the last row.
+          const counts = async () =>
+            (
+              await db.query(
+                `
+            select
+              (select count(*)::int from mt_e2et_order where e2et_order_title in ($1,$2)) as records,
+              (select count(*)::int from ab_data_change_log where model_code='e2et_order'
+                and snapshot_after->>'e2et_order_title' in ($1,$2)) as audits`,
+                [code, code + 'src'],
+              )
+            ).rows[0];
+          const size = data.rows.source.length + data.rows.main.length;
+          expect(await counts()).toEqual({ records: size, audits: size });
+          const ledger = await entryLedger(db, pid);
+          const invalid = structuredClone(data);
+          invalid.period = '2026-12';
+          invalid.requestId = randomUUID();
+          invalid.rows.main.at(-1).values.e2et_order_remark = 'Z'.repeat(501);
+          const failure = await request.post(entryApi, { data: invalid });
+          expect(failure.status(), (await failure.text()).slice(0, 160)).toBe(422);
+          expect(await failure.text()).toContain('ENTRY_BUSINESS/2/3');
+          expect(await entryLedger(db, pid)).toEqual(ledger);
+          expect(await counts()).toEqual({ records: size, audits: size });
+
+          for (const replay of [false, true]) {
+            const left = {
+              ...data,
+              period: replay ? '2027-01' : '2026-12',
+              requestId: randomUUID(),
+            };
+            const right = replay ? left : structuredClone(left);
+            if (!replay) {
+              right.requestId = randomUUID();
+              right.rows.main[0].values.e2et_order_remark = 'competitor';
+            }
+            const race = await Promise.all(
+              [left, right].map((payload) =>
+                request.post(entryApi, { data: payload, timeout: 35000 }),
+              ),
+            );
+            expect(race.map((r) => r.status()).sort()).toEqual(replay ? [200, 200] : [200, 409]);
+            if (replay)
+              expect((await race[0].json()).data.current.id).toBe(
+                (await race[1].json()).data.current.id,
+              );
+            else expect(await race.find((r) => !r.ok())!.text()).toContain('ENTRY_REVISION');
+            const total = replay ? 3 : 2;
+            expect(await entryLedger(db, pid)).toEqual({
+              entries: total,
+              revision: 1,
+              events: total,
+              periods: total,
+            });
+            expect(await counts()).toEqual({ records: total * size, audits: total * size });
+          }
         } finally {
           await db.end();
         }
@@ -13696,3 +13816,835 @@ test.describe('B05 mobile playback', () => {
       },
     );
 });
+
+// Run on isolated report tenants. Each iteration revokes a real published report
+// while an independent reader keeps an unrelated publication open as a control.
+if (process.env.REPORT_ACCESS_GATE === '1') {
+  for (const cause of ['withdraw', 'folder', 'model'] as const)
+    test('C03 three reader surfaces ' + cause, async ({ page, browser, request }, info) => {
+      const rounds = Number(process.env.REPORT_ACCESS_ROUNDS || '10');
+      expect([1, 10]).toContain(rounds);
+      test.setTimeout(90000 + rounds * 120000);
+      const { doc } = await seed(request, request, true);
+      const models = ['model.e2et_order.read', 'e2et.order.read'];
+      const grants = [...models, 'report.export.execute', 'dashboard.read'];
+      const reader = await actor(page, browser, grants, 'all', false);
+      const peer = await actor(page, browser, grants, 'all', false);
+      const receipts: unknown[] = [];
+      const publish = async (target?: string) => {
+        const title = id();
+        const { pid } = await save(request, title, { ...doc, title });
+        const policy = {
+          action: 'POLICY',
+          folder: id(),
+          revision: 0,
+          kind: 'role',
+          subject: target,
+          print: true,
+          share: false,
+          export: true,
+          entry: false,
+          schedule: false,
+        };
+        if (target) {
+          await post(request, adminApi, {
+            action: 'MOVE',
+            folder: policy.folder,
+            pid,
+            revision: 0,
+          });
+          await post(request, adminApi, policy);
+        }
+        await post(request, '/api/report-publications/' + pid, {
+          action: 'PUBLISH',
+          revision: 1,
+          expected: 0,
+          role: '*',
+        });
+        return { pid, title, policy, board: await readerBoard(request, pid) };
+      };
+      async function surfaces(user: typeof reader) {
+        const tab = user.page,
+          host = await user.context.newPage(),
+          screen = await user.context.newPage();
+        return {
+          tab,
+          host,
+          screen,
+          async open({ pid, title, board }: Awaited<ReturnType<typeof publish>>) {
+            const [run] = await Promise.all([
+              (async () => {
+                await tab.goto('/reports/view/' + pid);
+                return sealBlock(tab);
+              })(),
+              (async () => {
+                // A revoked host can be terminally shielded at the session boundary.
+                // Re-enter after a grant and wait for this publication before mounting.
+                await host.goto('/report-designer', { waitUntil: 'domcontentloaded', timeout: 45000 });
+                await host
+                  .getByRole('searchbox', { name: /搜索报表|Search reports/, exact: true })
+                  .fill(title, { timeout: 35000 });
+                await expect(host.getByTestId('portal-' + pid)).toBeVisible({ timeout: 35000 });
+                await host.evaluate(async (pid) => {
+                  const sdk = '/report-sdk.js';
+                  const { mountReport } = await import(sdk);
+                  const root =
+                    document.getElementById('embed-test') ?? document.createElement('div');
+                  root.id = 'embed-test';
+                  root.dataset.state = 'loading';
+                  root.style.cssText = 'position:fixed;inset:0;z-index:9999;background:white';
+                  document.body.append(root);
+                  mountReport(root, {
+                    pid,
+                    parameters: {},
+                    onState: (s: string) => {
+                      root.dataset.state = s;
+                    },
+                  });
+                }, pid);
+                const root = host.locator('#embed-test');
+                await expect(root).toHaveAttribute('data-state', 'ready', { timeout: 35000 });
+                await root.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+                await expect(root.getByTestId('sealed-preview')).toBeVisible({ timeout: 35000 });
+              })(),
+              (async () => {
+                await screen.goto(board);
+                await screen.getByTestId('screen-open').click({ timeout: 35000 });
+                await expect(screen.getByTestId('screen-report')).toBeVisible({ timeout: 35000 });
+              })(),
+            ]);
+            return run.runId as string;
+          },
+        };
+      }
+      try {
+        const active = await surfaces(reader),
+          control = await surfaces(peer);
+        const controlRun = await control.open(await publish());
+        const client = active.tab.request;
+        const matrix = await request.get('/api/permissions/matrix');
+        const actions = (await matrix.json()).data.modules.flatMap(
+          (m: { resources: { actions: unknown[] }[] }) => m.resources.flatMap((r) => r.actions),
+        );
+        const ids = models.map(
+          (code) => actions.find((a: { code: string }) => a.code === code).permissionId,
+        );
+        async function permission(granted: boolean) {
+          const res = await request.put('/api/permissions/matrix/' + reader.rolePid + '/batch', {
+            data: ids.map((permissionId) => ({ permissionId, granted })),
+          });
+          expect(String((await res.json()).code)).toBe('0');
+        }
+        for (let i = 0; i < rounds; i++) {
+          if (i && cause === 'model') await permission(true);
+          const report = await publish(cause === 'folder' ? reader.roleCode : undefined);
+          const run = await active.open(report);
+          const base = '/api/report-runs/' + run;
+          const file = await client.post(base + '/exports?format=pdf', {
+            headers: { 'Idempotency-Key': id() },
+          });
+          expect(file.ok()).toBeTruthy();
+          const job = (await file.json()).data.jobId;
+          await expect
+            .poll(async () => (await jobStatus(client, '/api/report-jobs/' + job)).state, {
+              timeout: 30000,
+            })
+            .toBe('SUCCEEDED');
+          const url = '/api/report-artifacts/' + job + '/content';
+          expect((await client.get(url)).ok()).toBeTruthy();
+          const start = Date.now();
+          if (cause === 'withdraw')
+            await post(request, '/api/report-publications/' + report.pid, {
+              action: 'WITHDRAW',
+              expected: 1,
+            });
+          else if (cause === 'folder')
+            await post(request, adminApi, {
+              ...report.policy,
+              revision: 1,
+              subject: peer.roleCode,
+            });
+          else await permission(false);
+          const times = await Promise.all(
+            [
+              active.tab.getByTestId('reader-shield'),
+              active.host.locator('#embed-test[data-state="unavailable"]'),
+              active.screen.getByTestId('reader-shield'),
+            ].map(async (l) => {
+              await l.waitFor({ state: 'visible', timeout: 10000 });
+              return Date.now() - start;
+            }),
+          );
+          expect(Math.max(...times)).toBeLessThan(10000);
+          await expect(active.tab.getByTestId('sealed-preview')).toHaveCount(0);
+          await expect(active.host.locator('[data-report-host]')).toHaveCount(0);
+          await expect(active.screen.getByTestId('screen-report')).toHaveCount(0);
+          for (const path of [url, base + '/access', base + '/pages/1', base + '/print']) {
+            const response = await client.get(path);
+            expect([403, 404, 410], path).toContain(response.status());
+          }
+          const denied = await client.post(base + '/exports?format=xlsx', {
+            headers: { 'Idempotency-Key': id() },
+          });
+          expect([403, 404, 410], 'new export after revocation').toContain(denied.status());
+          await expect(control.tab.getByTestId('sealed-preview')).toBeVisible();
+          await expect(
+            control.host.locator('#embed-test').getByTestId('sealed-preview'),
+          ).toBeVisible();
+          await expect(control.screen.getByTestId('screen-report')).toBeVisible();
+          expect(
+            (await control.tab.request.get('/api/report-runs/' + controlRun + '/access')).ok(),
+          ).toBeTruthy();
+          info.annotations.push({ type: 'revoke-ms', description: String(Math.max(...times)) });
+          receipts.push({ cause, run, readerMs: times[0], embedMs: times[1], screenMs: times[2] });
+          writeFileSync(info.outputPath('revoke.json'), JSON.stringify(receipts));
+        }
+      } finally {
+        await peer.context.close();
+        await reader.context.close();
+      }
+    });
+}
+
+async function sharedChat(page: Page, code: string) {
+  await page.goto('/home', { waitUntil: 'domcontentloaded' });
+  const panel = page.getByTestId('aurabot-panel');
+  if (!(await panel.isVisible()))
+    await page.getByTestId('ai-panel-toggle').click({ timeout: 30000 });
+  await panel.getByTestId('aurabot-shared').click({ timeout: 30000 });
+  const chat = panel.getByTestId('aurabot-report-chat');
+  await chat.getByRole('button', { name: /引用共享数据集|Use shared dataset/ }).click();
+  await chat.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
+  await chat.getByRole('button', { name: /开始问数|Ask about data/ }).click();
+  const ask = chat.getByTestId('shared-input');
+  await expect(ask).toBeVisible({ timeout: 20000 });
+
+  return { chat, ask };
+}
+if (process.env.REPORT_SHARED_LIVE === '1')
+  test('C02 cross-year review distinguishes original orders from processed rows', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(150000);
+    const code = id(),
+      area = 'e2et_order_remark',
+      value = 'e2et_order_amount',
+      time = 'e2et_order_desc';
+    for (const [month, amount] of [
+      ['2025-12', 31],
+      ['2025-12', 32],
+      ['2026-01', 33],
+      ['2026-02', 34],
+    ] as const)
+      await post(request, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: code,
+        e2et_order_remark: 'North',
+        e2et_order_desc: month,
+        e2et_order_amount: amount,
+        e2et_order_status: 'draft',
+        e2et_order_type: 'normal',
+        e2et_order_urgent: false,
+      });
+    const document = block({ kind: 'model', modelCode: 'e2et_order' }, area, value);
+    document.title = code;
+    const ds = document.datasets[0];
+    ds.fields[0].label = '区域';
+    ds.fields.push(
+      { id: time, type: 'string', label: '月份', nullable: false },
+      { id: 'e2et_order_title', type: 'string', label: '批次', nullable: false },
+    );
+    ds.grain = [area, time, value];
+    ds.filters = [
+      {
+        field: 'e2et_order_title',
+        operator: 'eq',
+        value: { kind: 'literal', value: code },
+        missing: 'reject',
+      },
+    ];
+    const recipe = {
+      document,
+      joins: [],
+      steps: [
+        {
+          kind: 'group',
+          keys: [area, time],
+          metrics: [{ id: 'volume', op: 'count', field: value, label: '原始订单笔数' }],
+        },
+      ],
+    };
+    await post(request, catalogApi, { code, expected: 0, action: 'PUBLISH', recipe });
+    try {
+      const { chat, ask } = await sharedChat(page, code);
+      let executions = 0;
+      page.on('request', (r) => {
+        if (r.url().endsWith('/skill/execute') && r.postDataJSON()?.params?.action === 'shared')
+          executions++;
+      });
+      for (const [metric, field, count] of [
+        ['原始订单笔数', 'volume', 3],
+        ['加工后行数', '', 2],
+      ] as const) {
+        await ask.fill('按区域统计2025年12月至2026年1月的' + metric);
+        await ask.press('Enter');
+        await expect(chat.getByTestId('ask-field')).toHaveValue(field, { timeout: 35000 });
+        await expect(chat.getByTestId('ask-op')).toHaveValue(field ? 'sum' : 'count');
+        await expect(chat.getByTestId('ask-from')).toHaveValue('2025-12-01');
+        await expect(chat.getByTestId('ask-until')).toHaveValue('2026-02-01');
+        await expect(chat.getByTestId('ask-scope')).toContainText(metric);
+        expect(executions).toBe(field ? 0 : 1);
+        const done = page.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+        await chat.getByTestId('ask-confirm').click();
+        const result = (await (await done).json()).data.payload;
+        expect(result.source).toEqual({ kind: 'shared', code, version: 1 });
+        expect(result.totals.answer).toBe(count);
+        expect(result.groups.map((g: { key: string[] }) => g.key)).toEqual([['North']]);
+      }
+      expect(executions).toBe(2);
+    } finally {
+      await post(request, catalogApi, { code, expected: 1, action: 'WITHDRAW' });
+    }
+  });
+
+test('C04 repeatable query cost replay', async ({ page, browser, request }, info) => {
+  test.skip(process.env.REPORT_SNAPSHOT_TEST !== '1' || process.env.REPORT_COST_GATE !== '1');
+  test.setTimeout(2400000);
+  const { measureReportCost } = await import('./report-cost');
+  await measureReportCost(info, async (measure) => {
+    for (const n of process.env.REPORT_COST_AGENT_ONLY === '1' ? [] : [1, 10, 100]) {
+      const { cmd, code } = await publishEntry(request);
+      const rows = {
+        main: Array.from({ length: n }, (_, k) => ({
+          key: 'r' + k,
+          values: { e2et_order_remark: 'East' + k, e2et_order_amount: 11 + k },
+        })),
+      };
+      let i = 0;
+      await measure(
+        'entry-' + n,
+        () =>
+          request.post(entryApi, {
+            timeout: 90000,
+            data: {
+              ...cmd,
+              period: 2030 + i++ + '-01',
+              expected: 0,
+              action: 'SUBMIT',
+              requestId: randomUUID(),
+              rows,
+            },
+          }),
+        (data) => expect(data.current.revision).toBe(1),
+      );
+      const db = await entryDatabase();
+      try {
+        expect(
+          (
+            await db.query(
+              'select count(*)::int n,sum(e2et_order_amount)::int total from mt_e2et_order where e2et_order_title=$1',
+              [code],
+            )
+          ).rows,
+        ).toEqual([{ n: n * i, total: (i * n * (21 + n)) / 2 }]);
+      } finally {
+        await db.end();
+      }
+    }
+    const user = await actor(page, browser, [], 'all', false);
+    try {
+      const api = '/api/ai/aurabot/conversations';
+      const client = user.context.request;
+      await user.page.close();
+      const expected: string[] = [];
+      expect((await (await client.get(api)).json()).data).toEqual([]);
+      for (const n of [1, 10, 50]) {
+        while (expected.length < n) {
+          const item = await post(client, api, { newConversation: true });
+          expected.push(String(item.conversationId));
+        }
+        await measure(
+          'agent-' + n,
+          () => client.get(api),
+          (data) => {
+            expect(
+              data.map((x: { conversationId: unknown }) => String(x.conversationId)).sort(),
+            ).toEqual([...expected].sort());
+            for (const item of data) expect(item.messageCount).toBe(0);
+          },
+        );
+      }
+      const peer = (await (await request.get(api)).json()).data;
+      for (const row of peer) expect(expected).not.toContain(String(row.conversationId));
+    } finally {
+      await user.context.close();
+    }
+  });
+});
+
+if (process.env.REPORT_C05 === '1' && process.env.REPORT_SNAPSHOT_TEST === '1') {
+  test('P1 C05 generated chart capacities and published detail fallbacks', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(420000);
+    const { outputs, release, revise } = await import('./report-output-c05');
+    const { analysisReport } =
+      await import('~/plugins/core-designer/components/report-designer/contract/analysis');
+    const { bindAnalysis } =
+      await import('~/plugins/core-designer/components/report-designer/contract/analysisBinding');
+    const { analysisSpec } = await import('~/framework/smart/charts/analysis-chart');
+    const { code: key, cmd } = await publishEntry(request);
+    const records = Array.from({ length: 81 }, (_, k) => ({
+      label: 'K' + String(k + 1).padStart(3, '0'),
+      amount: (10101 + 100 * k) / 100,
+    }));
+    await post(request, entryApi, {
+      ...cmd,
+      action: 'SUBMIT',
+      expected: 0,
+      requestId: randomUUID(),
+      rows: {
+        main: records.map(({ label, amount }) => ({
+          key: label,
+          values: { e2et_order_remark: label, e2et_order_amount: amount },
+        })),
+      },
+    });
+    for (const [mark, max] of [
+      ['pie', 14],
+      ['horizontalBar', 27],
+      ['line', 80],
+    ] as const) {
+      const generate = (limit: number) => {
+        const query = {
+          type: 'aggregate' as const,
+          modelCode: 'e2et_order',
+          dimensions: ['e2et_order_remark'],
+          metrics: [{ field: 'e2et_order_amount', aggregation: 'sum' as const, alias: 'gross' }],
+          orderBy: [{ field: 'gross', direction: 'asc' as const }],
+          filters: [{ field: 'e2et_order_title', operator: 'eq' as const, value: key }],
+          limit,
+        };
+        return analysisReport(
+          bindAnalysis(query, ['e2et_order_remark', 'gross'])!,
+          { e2et_order_remark: 'Key', gross: 'Gross' },
+          'Orders ' + limit,
+          'block',
+          analysisSpec(query, mark),
+          'No.',
+          '',
+        );
+      };
+      const invalid = generate(max);
+      invalid.page.requireCharts = true;
+      const source = invalid.datasets[0].source;
+      if (source.kind !== 'analysis') throw new Error('Missing analysis source');
+      source.query.limit = max + 1;
+      const rejected = await save(request, id(), invalid);
+      const pub = '/api/report-publications/' + rejected.pid;
+      const denied = await request.post(pub, {
+        data: { action: 'PUBLISH', expected: 0, revision: 1, role: '*' },
+      });
+      expect(denied.status()).toBe(422);
+      expect(await denied.text()).toContain('CHART_CAPACITY');
+      expect((await (await request.get(pub)).json()).data).toHaveLength(0);
+      const initial = generate(max);
+      initial.page.requireCharts = true;
+      const { pid } = await save(request, id(), initial);
+      for (const revision of [1, 2]) {
+        const limit = max + revision - 1;
+        if (revision === 2) await revise(request, pid, generate(limit));
+        await release(request, pid, revision);
+        await page.goto('/reports/view/' + pid);
+        const run = await sealBlock(page);
+        const check = page.getByTestId('sealed-preview').getByTestId('output-check');
+        await expect(check).toContainText(
+          revision === 1 ? /静态图片|print image/ : /容量|超限|上限|capacity/i,
+        );
+        const { result, excel, document } = await outputs(page, run, mark + limit);
+        for (const [kind, pages] of Object.entries(result)) {
+          const matches = [...pages.join('\n').matchAll(/(K\d{3})[\s,]+(\d+\.\d+)/g)];
+          expect(
+            matches.map((m) => [m[1], Math.round(Number(m[2]) * 100)]),
+            kind + mark + limit,
+          ).toEqual(records.slice(0, limit).map((r) => [r.label, Math.round(r.amount * 100)]));
+        }
+        expect(excel.includes(Buffer.from('xl/media/'))).toBe(revision === 1);
+        expect(document.includes(Buffer.from('/Subtype /Image'))).toBe(revision === 1);
+      }
+    }
+  });
+
+  test('P1 C05 cross expansion, nested orders, consecutive releases and historical print', async ({
+    request,
+    page,
+  }) => {
+    test.setTimeout(270000);
+    const { outputs, release, revise, read, pdf } = await import('./report-output-c05');
+    const { doc, key } = await seed(request, request, true);
+    doc.page.maxDataRows = 6;
+    doc.page.subtotalSource = 'balance';
+    for (const cell of doc.layout.cells)
+      if (['paidLine', 'balance', 'receiptsSum'].includes(cell.id))
+        cell.format = { kind: 'number', scale: 2 };
+    const add = async (n: number) =>
+      post(request, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: key + 'receiptsQ' + String(n).padStart(2, '0'),
+        e2et_order_remark: 'R1',
+        e2et_order_desc: 'S01',
+        e2et_order_amount: n / 100,
+        e2et_order_type: 'normal',
+        e2et_order_urgent: false,
+        e2et_order_status: 'draft',
+        e2et_order_date: '2026-10-01',
+      });
+    for (let i = 1; i <= 8; i++) await add(i);
+    const { pid } = await save(request, id(), doc);
+    let original: string[] = [];
+    let history = '';
+    for (const revision of [1, 2]) {
+      const n = revision === 1 ? 8 : 9;
+      if (revision === 2) {
+        await add(n);
+        doc.page.maxDataRows = 5;
+        doc.title = 'Release two';
+        await revise(request, pid, doc);
+      }
+      await release(request, pid, revision);
+      await page.goto('/reports/view/' + pid);
+      const run = await sealBlock(page);
+      expect(run.revision).toBe(revision);
+      expect(run.pages).toBeGreaterThan(3);
+      const { result, root } = await outputs(page, run, 'cross' + revision);
+      const expected = Array.from({ length: n }, (_, k) => 'Q' + String(k + 1).padStart(2, '0'));
+      const balances = [7500 - (n * (n + 1)) / 2, 4000, 19800, 1500];
+      let running = 0;
+      const observed: number[] = [];
+      for (let i = 1; i <= run.pages; i++) {
+        const p = (await read(request, root + '/pages/' + i)).pages[0];
+        const amounts = p.lines.flatMap((l: { boxes: { id: string; raw: string }[] }) =>
+          l.boxes.filter((b) => b.id === 'balance').map((b) => Math.round(Number(b.raw) * 100)),
+        );
+        observed.push(...amounts);
+        const subtotal = amounts.reduce((a: number, b: number) => a + b, 0);
+        expect(
+          [p.brought, p.subtotal, p.cumulative].map((v) => Math.round(Number(v) * 100)),
+        ).toEqual([running, subtotal, running + subtotal]);
+        for (const [kind, pages] of Object.entries(result)) {
+          const totals = pages[i - 1].match(/承前\s*([\d.]+)\s*本页\s*([\d.]+)\s*累计\s*([\d.]+)/);
+          expect(
+            totals?.slice(1).map((s) => Math.round(Number(s) * 100)),
+            kind + ' totals page ' + i,
+          ).toEqual([running, subtotal, running + subtotal]);
+        }
+        running += subtotal;
+      }
+      expect(observed).toEqual(balances);
+      for (const [kind, pages] of Object.entries(result)) {
+        const text = pages.join('\n');
+        expect((text.match(/Q\d\d/g) || []).sort(), kind).toEqual(expected);
+        expect((text.match(/P[1-4]\b/g) || []).sort(), kind).toEqual(['P1', 'P2', 'P3', 'P4']);
+        const amounts = Array.from(text.matchAll(/(P[1-4]|Q\d{2})[\s,]+(\d+(?:\.\d+)?)/g), (m) => [
+          m[1],
+          Math.round(Number(m[2]) * 100),
+        ]).sort();
+        expect(amounts, kind).toEqual([
+          ['P1', 10000],
+          ['P2', 15000],
+          ['P3', 16000],
+          ['P4', 27000],
+          ...expected.map((label, i) => [label, i + 1]),
+        ]);
+        const children = Array.from(text.matchAll(/(O\d)\s*·\s*(\d+)/g), (m) => [
+          m[1],
+          Number(m[2]),
+        ]).sort();
+        expect(children, kind).toEqual([
+          ['O1', 125],
+          ['O2', 200],
+          ['O3', 200],
+          ['O4', 198],
+          ['O5', 285],
+        ]);
+        expect(text, kind).toContain((balances[0] / 100).toFixed(2));
+        expect(text, kind).toContain((325 - balances[0] / 100).toFixed(2));
+        for (const page of pages)
+          for (const month of ['2026-09', '2026-10', '2026-11'])
+            expect(page, kind).toContain(month);
+      }
+      if (revision === 1) {
+        original = result.print;
+        history = root;
+      } else expect(result.print).not.toEqual(original);
+    }
+    const repeated = await request.get(history + '/print');
+    expect(repeated.status()).toBe(200);
+    expect(pdf(await repeated.body())).toEqual(original);
+    writeFileSync(test.info().outputPath('reprint.pdf'), await repeated.body());
+    await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 2 });
+    expect([403, 404, 409, 410]).toContain((await request.get(history + '/print')).status());
+  });
+
+  test('P1 C05 natural inbox delivery and retry from the same sealed snapshot', async ({
+    request,
+    page,
+  }, info) => {
+    test.setTimeout(180000);
+    const { release, token, read, download, workbook, checksum } =
+      await import('./report-output-c05');
+    const { doc, key } = await seed(request, request, true);
+    doc.page.subtotalSource = 'balance';
+    const { pid } = await save(request, id(), doc);
+    await release(request, pid, 1);
+    const db = await entryDatabase();
+    const path = '/api/report-schedules/runtime';
+    const jobPath = '/api/report-jobs/';
+    const subscriptions: string[] = [];
+    const name = 'c05_' + randomUUID().replaceAll('-', '');
+    const receipts = [];
+    try {
+      const now = Date.now();
+      const due = new Date(Math.ceil((now + 30000) / 60000) * 60000);
+      const input = { pid, revision: 1, publication: 1, parameters: {} };
+      const registration = async (timing: object) => {
+        const headers = token();
+        const data = { input, zone: 'UTC', format: 'xlsx', ...timing };
+        const register = async () => {
+          const result = await request.post(path, { headers, data });
+          expect(result.status(), (await result.text()).slice(0, 240)).toBe(200);
+          return (await result.json()).data as string;
+        };
+        const subscription = await register();
+        subscriptions.push(subscription);
+        expect(subscription).toMatch(/^[0-9a-f-]{36}$/);
+        expect(await register()).toBe(subscription);
+        return subscription;
+      };
+      const scheduled = await registration({
+        cron: '0 ' + due.getUTCMinutes() + ' ' + due.getUTCHours() + ' * * *',
+      });
+      const once = new Date(Date.now() + 9000);
+      const retry = await registration({ firstAt: once.toISOString() });
+      // Local rpt_* fixtures only. Reject the first artifact commit for this one
+      // subscription. All scheduling, checkpointing, retries and writes use real workers.
+      await db.query(`
+    create function ${name}() returns trigger language plpgsql as $$
+    begin raise exception 'test serialization failure' using errcode='40001'; end $$;
+    create trigger ${name} before update of artifact on ab_report_job
+    for each row when (new.subscription_id='${retry}'::uuid and new.fence=1 and new.state='SUCCEEDED')
+    execute function ${name}()`);
+      const history = async () => await read(request, '/api/report-runs?pid=' + pid);
+      const jobs = async (id: string) =>
+        (await history()).filter((v: { subscriptionId: string }) => v.subscriptionId === id);
+      expect(await jobs(scheduled)).toEqual([]);
+      expect(await jobs(retry)).toEqual([]);
+      await expect
+        .poll(async () => (await jobs(retry))[0]?.state, { timeout: 32000, intervals: [300, 600] })
+        .toBe('WAIT_RETRY');
+      const failed = (await jobs(retry))[0];
+      expect(failed.digest).toBeTruthy();
+      expect(failed.deliveredAt).toBeFalsy();
+      expect(failed.checksum).toBeFalsy();
+      expect((await request.get('/api/report-artifacts/' + failed.jobId + '/content')).ok()).toBe(
+        false,
+      );
+      // A newly committed receipt must not be included in the sealed retry.
+      await post(request, '/api/dynamic/e2et_order/create', {
+        e2et_order_title: key + 'receiptsZ99',
+        e2et_order_remark: 'R1',
+        e2et_order_desc: 'S01',
+        e2et_order_amount: 9,
+        e2et_order_type: 'normal',
+        e2et_order_urgent: false,
+        e2et_order_status: 'draft',
+        e2et_order_date: '2026-10-01',
+      });
+      for (const id of [retry, scheduled]) {
+        await expect
+          .poll(async () => (await jobs(id))[0]?.state, {
+            timeout: 95000,
+            intervals: [500, 1000, 1500],
+          })
+          .toBe('SUCCEEDED');
+        const list = await jobs(id);
+        expect(list).toHaveLength(1);
+        const job = list[0];
+        const expected = id === retry ? once : due;
+        expect(new Date(job.scheduledAt).getTime()).toBe(expected.getTime());
+        expect(new Date(job.deliveredAt).getTime()).toBeGreaterThanOrEqual(expected.getTime());
+        const attempts = await read(request, jobPath + job.jobId + '/attempts');
+        expect(attempts.map((a: { outcome: string }) => a.outcome)).toEqual(
+          id === retry ? ['TRANSIENT', 'SUCCEEDED'] : ['SUCCEEDED'],
+        );
+        if (id === retry) {
+          expect(job.jobId).toBe(failed.jobId);
+          expect(job.digest).toBe(failed.digest);
+          expect(job.sealedAt).toBe(failed.sealedAt);
+        }
+        const bytes = await download(request, job.jobId);
+        expect(checksum(bytes)).toBe(job.checksum);
+        const body = workbook(bytes).join('\n');
+        expect(body).toContain(id === retry ? '328' : '319');
+        expect(body.includes('Z99')).toBe(id === scheduled);
+        expect(
+          (
+            await db.query(
+              'select count(*)::int n,count(artifact)::int files from ab_report_job where subscription_id=$1',
+              [id],
+            )
+          ).rows,
+        ).toEqual([{ n: 1, files: 1 }]);
+        receipts.push({
+          expected,
+          attempts,
+          digest: job.digest,
+          checksum: job.checksum,
+          delivered: job.deliveredAt,
+        });
+        writeFileSync(info.outputPath(id === retry ? 'retry.xlsx' : 'scheduled.xlsx'), bytes);
+      }
+      writeFileSync(info.outputPath('delivery.json'), JSON.stringify(receipts));
+      await page.goto('/reports/view/' + pid + '?jobs=1');
+      await expect(page.getByTestId('run-history').locator('a')).toHaveCount(2, { timeout: 30000 });
+      await page.getByTestId('run-history').screenshot({ path: info.outputPath('inbox.png') });
+    } finally {
+      try {
+        await db.query(
+          'drop trigger if exists ' +
+            name +
+            ' on ab_report_job; drop function if exists ' +
+            name +
+            '()',
+        );
+      } finally {
+        await db.end();
+        for (const id of subscriptions) await request.delete(path + '/' + id);
+      }
+    }
+  });
+}
+
+if (process.env.REPORT_SNAPSHOT_TEST === '1') {
+  test('P1 C06 group membership follows the printed row even for identical totals', async ({
+    page,
+    request,
+  }, info) => {
+    const { code } = await sequenceFixture(request, 4);
+    const doc = reductionFixture(code);
+    doc.layout = {
+      kind: 'block',
+      blocks: [
+        {
+          kind: 'groupedTable',
+          id: 'grouped',
+          dataset: 'orders',
+          repeatHeader: true,
+          grandTotal: true,
+          groups: [{ field: 'seq', subtotal: true }],
+          measures: ['amount'],
+        },
+      ],
+    };
+    const { pid } = await save(request, id(), doc);
+    await page.goto('/report-designer/' + pid);
+    const run = await sealBlock(page);
+    const graph = await sealedLineage(request, run.runId);
+    const items = graph.instances!.instances!;
+    expect(items.map((e) => e.sourceRows)).toEqual([
+      [1],
+      [1],
+      [2],
+      [2],
+      [3],
+      [3],
+      [4],
+      [4],
+      [1, 2, 3, 4],
+    ]);
+    expect(items.map((e) => e.ranges?.[0])).toEqual([
+      ...Array(4).fill(['group/1', 'subtotal/1']).flat(),
+      'total/0',
+    ]);
+    const sealed = page.getByTestId('sealed-preview'),
+      trace = sealed.getByTestId('result-lineage');
+    await trace.locator('summary').first().click();
+    for (const i of [0, 2, 5, 8]) {
+      await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+      const cell = sealed.locator('[data-instance="' + items[i].positions!.at(-1) + '"]');
+      await expect(cell).toContainText(i === 8 ? '4' : '1');
+      await cell.click();
+      await expect(trace.getByTestId('instance-trail').locator('select')).toHaveValue(String(i));
+      await expect(trace.getByTestId('instance-ranges')).toContainText(
+        items[i].sourceRows!.join(', '),
+      );
+    }
+    await trace.getByTestId('instance-trail').screenshot({ path: info.outputPath('group.png') });
+  });
+
+  test('P1 C06 matrix hit is positional and unsupported independent review cannot apply', async ({
+    page,
+    request,
+  }, info) => {
+    const { code } = await sequenceFixture(request, 4);
+    const doc = reductionFixture(code);
+    const cell = doc.layout.cells[0];
+    cell.content.expr = {
+      kind: 'lookup',
+      op: 'index',
+      args: [cell.content.expr.over, { kind: 'number', value: '3' }],
+    };
+    const { pid } = await save(request, id(), doc);
+    await page.goto('/report-designer/' + pid);
+    const run = await sealBlock(page);
+    const graph = await sealedLineage(request, run.runId);
+    const entry = graph.instances!.instances!.find((v) => v.target === 'allRows')!;
+    expect(entry.ranges).toEqual(['matrix/B2:B2/4/1', 'hit/B2:B2/4/1/3/1/value']);
+    const sealed = page.getByTestId('sealed-preview'),
+      trace = sealed.getByTestId('result-lineage');
+    await trace.locator('summary').first().click();
+    await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+    await sealed.locator('[data-source="allRows"]').click();
+    await expect(trace.getByTestId('instance-ranges')).toContainText('B2:B2 [3, 1]');
+    await trace.getByTestId('instance-trail').screenshot({ path: info.outputPath('matrix.png') });
+    const q = page.getByTestId('report-quality');
+    await q.locator('summary').first().click();
+    await q.getByTestId('repair-field').selectOption('seq');
+    const response = page.waitForResponse((r) =>
+      r.url().endsWith('/api/report-definitions/quality/repair'),
+    );
+    await q.getByTestId('repair-review-results').click();
+    const result = await response;
+    expect(result.status()).toBe(422);
+    expect(await result.text()).toContain('NO_EVIDENCE');
+    await expect(q.getByTestId('repair-confirm')).toHaveCount(0);
+  });
+
+  test('P1 C06 window scopes distinguish calendar history and missing months', async ({
+    page,
+    request,
+  }, info) => {
+    const { doc } = await seed(request, request, true);
+    const { pid } = await save(request, id(), doc);
+    await page.goto('/report-designer/' + pid);
+    const run = await sealBlock(page);
+    const items = (await sealedLineage(request, run.runId)).instances!.instances!;
+    const months = items.filter((v) => v.target === 'mom');
+    expect(months.map((v) => v.ranges?.[0])).toEqual(
+      expect.arrayContaining(['window/growth/2026-11/2026-10/2026-11/null']),
+    );
+    expect(items.find((v) => v.target === 'running')?.ranges).toEqual([
+      'window/runningSum/2026-11/2026-09/2026-11/value',
+    ]);
+    expect(items.find((v) => v.target === 'yoy')?.ranges).toEqual([
+      'window/growth/2026-11/2025-11/2026-11/value',
+    ]);
+    const sealed = page.getByTestId('sealed-preview'),
+      trace = sealed.getByTestId('result-lineage');
+    await trace.locator('summary').first().click();
+    await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+    await sealed.locator('[data-source="mom"]').nth(1).click();
+    await expect(trace.getByTestId('instance-ranges')).toContainText(/空值|Null/);
+    await trace.getByTestId('instance-trail').screenshot({ path: info.outputPath('window.png') });
+  });
+}

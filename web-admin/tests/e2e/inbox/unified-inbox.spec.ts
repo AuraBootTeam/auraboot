@@ -197,12 +197,14 @@ test.describe('Inbox Header Widget', () => {
   test('inbox badge is visible in header', async ({ page }) => {
     await page.goto('/');
     // Wait for the inbox badge to appear instead of networkidle
+    await page.getByTestId('notification-bell').click();
     const badge = page.getByTestId('inbox-badge');
     await expect(badge).toBeVisible({ timeout: 15_000 });
   });
 
   test('clicking badge opens dropdown', async ({ page }) => {
     await page.goto('/');
+    await page.getByTestId('notification-bell').click();
     await expect(page.getByTestId('inbox-badge')).toBeVisible({ timeout: 15_000 });
 
     // Click inbox badge
@@ -221,6 +223,7 @@ test.describe('Inbox Header Widget', () => {
 
   test('view all link navigates to inbox page', async ({ page }) => {
     await page.goto('/');
+    await page.getByTestId('notification-bell').click();
     await expect(page.getByTestId('inbox-badge')).toBeVisible({ timeout: 15_000 });
 
     // Open dropdown
@@ -237,6 +240,7 @@ test.describe('Inbox Header Widget', () => {
 
   test('dropdown closes on escape', async ({ page }) => {
     await page.goto('/');
+    await page.getByTestId('notification-bell').click();
     await expect(page.getByTestId('inbox-badge')).toBeVisible({ timeout: 15_000 });
 
     // Open dropdown

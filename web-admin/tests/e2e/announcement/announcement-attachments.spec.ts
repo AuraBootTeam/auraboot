@@ -178,6 +178,7 @@ test('native upload freezes retained bytes and an ordinary recipient downloads t
     await reader.keyboard.press('Escape');await expect(bell).toBeHidden();
     await expect(reader.getByTestId('notification-bell')).toBeFocused();
     await reader.route(url=>url.pathname==='/api/inbox',route=>route.abort('failed'),{times:1});
+    await reader.getByTestId('notification-bell').click();
     await reader.getByTestId('inbox-badge').click();
     const inbox=reader.getByTestId('inbox-dropdown');await expect(inbox.getByRole('alert')).toBeVisible();
     const inboxLoaded=reader.waitForResponse(response=>response.request().method()==='GET'&&new URL(response.url()).pathname==='/api/inbox');
@@ -188,7 +189,7 @@ test('native upload freezes retained bytes and an ordinary recipient downloads t
     const inboxBounds=await inbox.boundingBox();expect(inboxBounds!.x).toBeGreaterThanOrEqual(0);
     expect(inboxBounds!.x+inboxBounds!.width).toBeLessThanOrEqual(390);
     await reader.screenshot({path:info.outputPath('recipient-narrow-inbox-pending.png'),fullPage:true,animations:'disabled'});
-    await reader.keyboard.press('Escape');await expect(inbox).toBeHidden();await expect(reader.getByTestId('inbox-badge')).toBeFocused();
+    await reader.keyboard.press('Escape');await expect(inbox).toBeHidden();await expect(reader.getByTestId('notification-bell')).toBeFocused();
     expect((await db.query('SELECT acknowledged_at FROM ab_announcement_recipient WHERE tenant_id=$1 AND version_pid=$2 AND user_pid=$3',[tenant,version,identities[0].userPid])).rows[0].acknowledged_at).toBeNull();
     const acknowledge=reader.getByRole('button',{name:'确认已知悉',exact:true});
     await expect(acknowledge).toBeVisible();

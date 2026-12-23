@@ -5,13 +5,10 @@ import com.auraboot.framework.common.util.DateUtil;
 import com.auraboot.framework.common.util.LogSanitizer;
 import com.auraboot.framework.meta.entity.Field;
 import com.auraboot.framework.meta.entity.Model;
-import com.auraboot.framework.meta.entity.ModelFieldBinding;
 import com.auraboot.framework.meta.dto.*;
 import com.auraboot.framework.meta.constant.SystemFieldConstants;
 import com.auraboot.framework.meta.entity.payload.ExtensionBean;
 import com.auraboot.framework.meta.entity.payload.FieldRefTargetBean;
-import com.auraboot.framework.meta.mapper.MetaModelMapper;
-import com.auraboot.framework.meta.mapper.MetaFieldMapper;
 import com.auraboot.framework.meta.mapper.MetaModelFieldBindingMapper;
 import com.auraboot.framework.meta.exception.MetaServiceException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,10 +22,6 @@ import java.util.stream.Collectors;
 @Slf4j
 @RequiredArgsConstructor
 final class ModelDefinitionProjection extends BaseMetaService {
-    private final MetaModelMapper metaModelMapper;
-
-    private final MetaFieldMapper metaFieldMapper;
-
     private final MetaModelFieldBindingMapper fieldBindingMapper;
 
     private final ObjectMapper objectMapper;
@@ -186,23 +179,9 @@ final class ModelDefinitionProjection extends BaseMetaService {
         return false;
     }
 
-    List<RelationDefinition> loadModelRelations(Long modelId){
-        Model model = metaModelMapper.selectById(modelId);
-        if (model == null) {
-            return Collections.emptyList();
-        }
-        List<ModelFieldBinding> bindings = fieldBindingMapper.findByModelId(modelId);
-        if (bindings == null || bindings.isEmpty()) {
-            return Collections.emptyList();
-        }
-        List<Long> fieldIds = bindings.stream()
-                .map(ModelFieldBinding::getFieldId)
-                .collect(Collectors.toList());
-        List<Field> fields = metaFieldMapper.findByIds(fieldIds);
-        if (fields == null || fields.isEmpty()) {
-            return Collections.emptyList();
-        }
-        String sourceModel = model.getCode();
+    // Synthetic and extension fields do not contribute persisted relations.
+    List<RelationDefinition> projectRelations(String sourceModel, List<Field> fields) {
+        if (fields.isEmpty()) return Collections.emptyList();
         String sourceTable = generateTableName(sourceModel);
         return fields.stream()
                 .map(field -> buildRelationDefinition(field, sourceModel, sourceTable))

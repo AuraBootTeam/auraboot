@@ -213,6 +213,7 @@ class BackgroundDataAccessorImplTest {
 
         ArgumentCaptor<DynamicQueryRequest> captor = ArgumentCaptor.forClass(DynamicQueryRequest.class);
         verify(dds).list(eq("cr_crawl_url"), captor.capture());
+        assertThat(captor.getValue().isRecordsOnly()).isTrue();
         assertThat(captor.getValue().getConditions()).hasSize(1);
         assertThat(captor.getValue().getConditions().get(0).getFieldName()).isEqualTo("cr_cu_url_hash");
         assertThat(captor.getValue().getConditions().get(0).getValue()).isEqualTo("abc123");
@@ -248,6 +249,7 @@ class BackgroundDataAccessorImplTest {
 
         ArgumentCaptor<DynamicQueryRequest> captor = ArgumentCaptor.forClass(DynamicQueryRequest.class);
         verify(dds).list(eq("crm_activity_common"), captor.capture());
+        assertThat(captor.getValue().isRecordsOnly()).isTrue();
         QueryCondition condition = captor.getValue().getConditions().getFirst();
         assertThat(condition.getFieldName()).isEqualTo("crm_act_related_id");
         assertThat(condition.getOperator()).isEqualTo(QueryCondition.Operator.IN);

@@ -141,7 +141,7 @@ not the deployed business paths; those require actual target execution and final
 `verify-public-project-install.py` is an admitted Linux CI entry for the documented
 Compose checkout and `scripts/project-delivery-demo.sh` path. It selects an
 attempt-specific Compose project and ports, refuses inherited state, runs the
-existing three `playwright.delivery.config.ts` journeys with recordings disabled,
+four named `playwright.delivery.config.ts` journeys with recordings disabled,
 and verifies record preservation after the documented stop/reopen commands.
 It retains its stopped containers, volumes, files and failure logs. It does not
 publish images or qualify Enterprise/AI scenarios. Run only through the frozen

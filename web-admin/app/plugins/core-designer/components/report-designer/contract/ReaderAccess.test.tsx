@@ -54,7 +54,7 @@ it('expires an unresponsive lease and aborts the pending check', async () => {
       <span>private</span>
     </ReaderAccess>,
   );
-  await act(() => vi.advanceTimersByTimeAsync(6200));
+  await act(() => vi.advanceTimersByTimeAsync(7501));
   expect(probe.mock.calls[0][0].aborted).toBe(true);
   expect(screen.queryByText('private')).toBeNull();
   expect(screen.getByRole('alert')).toBeVisible();
@@ -71,4 +71,62 @@ it('requires the same audience-visible publication and operation grants', async 
     vi.mocked(request).mockResolvedValueOnce(next ? [next] : []);
     expect(await check(new AbortController().signal)).toBe(next === current);
   }
+});
+
+it('keeps a suspended run hidden until the new foreground check finishes', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  try {
+    let allow!: (v: boolean) => void;
+    const delayed = new Promise<boolean>((resolve) => {
+      allow = resolve;
+    });
+    vi.mocked(request).mockResolvedValue(true);
+    render(
+      <ReaderAccess probe={() => delayed}>
+        <Sealed />
+      </ReaderAccess>,
+    );
+    hidden.mockReturnValue(true);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    hidden.mockReturnValue(false);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(screen.queryByRole('button', { name: 'download' })).toBeNull();
+    expect(request).toHaveBeenCalledWith('/api/report-runs/old/access', expect.anything());
+    await act(async () => {
+      allow(false);
+    });
+    expect(screen.getByTestId('reader-shield')).toBeTruthy();
+  } finally {
+    hidden.mockRestore();
+  }
+});
+it('closes playback when a nested report loses its binding', async () => {
+  render(
+    <ReaderAccess probe={async () => true}>
+      <div>screen</div>
+      <ReaderAccess probe={async () => false}>tile</ReaderAccess>
+    </ReaderAccess>,
+  );
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(screen.queryByText('screen')).toBeNull();
+  expect(screen.getByTestId('reader-shield')).toBeTruthy();
+});
+
+it('immediately rechecks a late allow and does not grant another interval', async () => {
+  const probe = vi
+    .fn()
+    .mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(true), 4000)))
+    .mockResolvedValue(false);
+  render(
+    <ReaderAccess probe={probe}>
+      <span>private</span>
+    </ReaderAccess>,
+  );
+  await act(() => vi.advanceTimersByTimeAsync(7002));
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId('reader-shield')).toBeVisible();
 });

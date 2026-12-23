@@ -15,22 +15,22 @@
       "type": "stack",
       "gap": 12
     },
-      "extension": {
-        "dataSource": {
-          "type": "api",
-          "endpoint": "/api/decision/definitions",
-          "method": "get",
-          "pagination": true
-        },
-        "options": {
-          "detailNavigation": "detail",
-          "detailUrl": "/p/decisionops_definitions/view/{decisionCode}"
-        },
-        "skipFieldMeta": true,
-        "hideSavedViews": true,
-        "hideBuiltInImport": true,
-        "hideBuiltInExport": true,
-        "hideBuiltInPrint": true
+    "extension": {
+      "dataSource": {
+        "type": "api",
+        "endpoint": "/api/decision/definitions",
+        "method": "get",
+        "pagination": true
+      },
+      "options": {
+        "detailNavigation": "detail",
+        "detailUrl": "/p/decisionops_definitions/view/{decisionCode}"
+      },
+      "skipFieldMeta": true,
+      "hideSavedViews": true,
+      "hideBuiltInImport": true,
+      "hideBuiltInExport": true,
+      "hideBuiltInPrint": true
     },
     "blocks": [
       {
@@ -148,130 +148,158 @@
     },
     "blocks": [
       {
-        "id": "decision_definition_actions",
-        "blockType": "custom",
-        "component": "DecisionDefinitionActionsBlock",
-        "props": {
-          "mode": "detail",
-          "rolloutUrl": "/p/decisionops_rollouts?decisionCode={decisionCode}&baselineVersion={baselineVersion}&candidateVersion={candidateVersion}"
-        }
-      },
-      {
-        "id": "decision_definition_overview",
-        "blockType": "form-section",
-        "title": {
-          "zh-CN": "定义概览",
-          "en-US": "Definition Overview"
-        },
-        "fields": [
+        "id": "definition_tabs",
+        "blockType": "tabs",
+        "tabs": [
           {
-            "field": "decisionName",
+            "key": "overview",
             "label": {
-              "zh-CN": "名称",
-              "en-US": "Name"
-            }
-          },
-          {
-            "field": "decisionCode",
-            "label": {
-              "zh-CN": "决策编码",
-              "en-US": "Decision Code"
-            }
-          },
-          {
-            "field": "enabled",
-            "label": {
-              "zh-CN": "启用",
-              "en-US": "Enabled"
+              "zh-CN": "业务说明",
+              "en-US": "Overview"
             },
-            "component": "switch"
+            "blocks": [
+              {
+                "id": "decision_definition_overview",
+                "blockType": "detail-section",
+                "title": {
+                  "zh-CN": "定义概览",
+                  "en-US": "Definition Overview"
+                },
+                "fields": [
+                  {
+                    "field": "decisionName",
+                    "label": {
+                      "zh-CN": "名称",
+                      "en-US": "Name"
+                    }
+                  },
+                  {
+                    "field": "enabled",
+                    "label": {
+                      "zh-CN": "启用",
+                      "en-US": "Enabled"
+                    },
+                    "component": "switch"
+                  },
+                  {
+                    "field": "description",
+                    "label": {
+                      "zh-CN": "描述",
+                      "en-US": "Description"
+                    },
+                    "colSpan": 12
+                  }
+                ],
+                "columns": 2
+              },
+              {
+                "id": "decision_definition_actions",
+                "blockType": "custom",
+                "component": "DecisionDefinitionActionsBlock",
+                "props": {
+                  "mode": "detail",
+                  "rolloutUrl": "/p/decisionops_rollouts?decisionCode={decisionCode}&baselineVersion={baselineVersion}&candidateVersion={candidateVersion}"
+                }
+              }
+            ]
           },
           {
-            "field": "pid",
+            "key": "governance",
             "label": {
-              "zh-CN": "PID",
-              "en-US": "PID"
-            }
-          }
-        ]
-      },
-      {
-        "id": "decision_definition_scope",
-        "blockType": "form-section",
-        "title": {
-          "zh-CN": "治理范围",
-          "en-US": "Governance Scope"
-        },
-        "fields": [
-          {
-            "field": "scopeType",
-            "label": {
-              "zh-CN": "范围",
-              "en-US": "Scope"
-            }
-          },
-          {
-            "field": "scopeRef",
-            "label": {
-              "zh-CN": "范围引用",
-              "en-US": "Scope Ref"
-            }
-          },
-          {
-            "field": "ownerModule",
-            "label": {
-              "zh-CN": "所属模块",
-              "en-US": "Owner Module"
-            }
-          },
-          {
-            "field": "description",
-            "label": {
-              "zh-CN": "描述",
-              "en-US": "Description"
-            }
-          }
-        ]
-      },
-      {
-        "id": "decision_definition_audit",
-        "blockType": "form-section",
-        "title": {
-          "zh-CN": "审计信息",
-          "en-US": "Audit"
-        },
-        "fields": [
-          {
-            "field": "createdBy",
-            "label": {
-              "zh-CN": "创建人",
-              "en-US": "Created By"
+              "zh-CN": "配置与审计",
+              "en-US": "Configuration & audit"
             },
-            "component": "memberpicker"
-          },
-          {
-            "field": "createdAt",
-            "label": {
-              "zh-CN": "创建时间",
-              "en-US": "Created At"
-            },
-            "component": "datetime"
-          },
-          {
-            "field": "updatedBy",
-            "label": {
-              "zh-CN": "更新人",
-              "en-US": "Updated By"
-            },
-            "component": "memberpicker"
-          },
-          {
-            "field": "updatedAt",
-            "label": {
-              "zh-CN": "更新时间",
-              "en-US": "Updated At"
-            },
-            "component": "datetime"
+            "blocks": [
+              {
+                "id": "decision_definition_scope",
+                "blockType": "detail-section",
+                "title": {
+                  "zh-CN": "治理范围",
+                  "en-US": "Governance Scope"
+                },
+                "fields": [
+                  {
+                    "field": "decisionCode",
+                    "label": {
+                      "zh-CN": "决策编码",
+                      "en-US": "Decision Code"
+                    }
+                  },
+                  {
+                    "field": "ownerModule",
+                    "label": {
+                      "zh-CN": "所属模块",
+                      "en-US": "Owner Module"
+                    }
+                  },
+                  {
+                    "field": "scopeType",
+                    "label": {
+                      "zh-CN": "范围",
+                      "en-US": "Scope"
+                    }
+                  },
+                  {
+                    "field": "scopeRef",
+                    "label": {
+                      "zh-CN": "范围引用",
+                      "en-US": "Scope Ref"
+                    }
+                  },
+                  {
+                    "field": "pid",
+                    "label": {
+                      "zh-CN": "PID",
+                      "en-US": "PID"
+                    }
+                  }
+                ],
+                "columns": 2
+              },
+              {
+                "id": "decision_definition_audit",
+                "blockType": "detail-section",
+                "title": {
+                  "zh-CN": "审计信息",
+                  "en-US": "Audit"
+                },
+                "fields": [
+                  {
+                    "field": "createdBy",
+                    "label": {
+                      "zh-CN": "创建人",
+                      "en-US": "Created By"
+                    },
+                    "component": "memberpicker"
+                  },
+                  {
+                    "field": "createdAt",
+                    "label": {
+                      "zh-CN": "创建时间",
+                      "en-US": "Created At"
+                    },
+                    "component": "datetime"
+                  },
+                  {
+                    "field": "updatedBy",
+                    "label": {
+                      "zh-CN": "更新人",
+                      "en-US": "Updated By"
+                    },
+                    "component": "memberpicker"
+                  },
+                  {
+                    "field": "updatedAt",
+                    "label": {
+                      "zh-CN": "更新时间",
+                      "en-US": "Updated At"
+                    },
+                    "component": "datetime"
+                  }
+                ],
+                "columns": 2
+              }
+            ]
           }
         ]
       }
@@ -862,22 +890,22 @@
       "type": "stack",
       "gap": 12
     },
-      "extension": {
-        "dataSource": {
-          "type": "api",
-          "endpoint": "/api/connectors",
-          "method": "get",
-          "pagination": true
-        },
-        "options": {
-          "detailNavigation": "detail",
-          "detailUrl": "/p/decisionops_connectors/view/{pid}"
-        },
-        "skipFieldMeta": true,
-        "hideSavedViews": true,
-        "hideBuiltInImport": true,
-        "hideBuiltInExport": true,
-        "hideBuiltInPrint": true
+    "extension": {
+      "dataSource": {
+        "type": "api",
+        "endpoint": "/api/connectors",
+        "method": "get",
+        "pagination": true
+      },
+      "options": {
+        "detailNavigation": "detail",
+        "detailUrl": "/p/decisionops_connectors/view/{pid}"
+      },
+      "skipFieldMeta": true,
+      "hideSavedViews": true,
+      "hideBuiltInImport": true,
+      "hideBuiltInExport": true,
+      "hideBuiltInPrint": true
     },
     "blocks": [
       {
@@ -1780,13 +1808,13 @@
               "code": "view",
               "label": {
                 "zh-CN": "详情",
-              "en-US": "Details"
-            },
-            "action": {
-              "type": "navigate",
-              "to": "/p/decisionops_rollouts/view/{pid}"
+                "en-US": "Details"
+              },
+              "action": {
+                "type": "navigate",
+                "to": "/p/decisionops_rollouts/view/{pid}"
+              }
             }
-          }
           ],
           "defaultSort": {
             "field": "createdAt",

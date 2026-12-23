@@ -35,6 +35,28 @@
     }
   },
   {
+    "code": "atq_project",
+    "displayName:zh-CN": "关联项目",
+    "displayName:en": "Project",
+    "dataType": "reference",
+    "constraints": {
+      "required": false
+    },
+    "feature": {
+      "searchable": false,
+      "sortable": true
+    },
+    "refTarget": {
+      "targetModel": "tpm_project",
+      "targetField": "tpm_pj_name",
+      "displayField": "tpm_pj_name",
+      "valueField": "pid"
+    },
+    "extension": {
+      "referenceModelCode": "tpm_project"
+    }
+  },
+  {
     "code": "atq_owner",
     "displayName:zh-CN": "交付负责人",
     "displayName:en": "交付负责人",
@@ -350,8 +372,8 @@
   },
   {
     "code": "atq_progress",
-    "displayName:zh-CN": "总体完成度",
-    "displayName:en": "总体完成度",
+    "displayName:zh-CN": "方案完成度",
+    "displayName:en": "Proposal progress",
     "dataType": "integer",
     "extension": {
       "renderComponent": "progress"

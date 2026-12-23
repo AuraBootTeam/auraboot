@@ -1,9 +1,18 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Activity,
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { request } from '../services/reportDesignerService';
 import { useLabel } from './grid/GridSetup';
 
 type Probe = (signal: AbortSignal) => Promise<boolean>;
 const Register = createContext<Set<() => string> | null>(null);
+const ParentDenial = createContext<(() => void) | null>(null);
 export function AccessFallback({ probe, children }: { probe: Probe; children: ReactNode }) {
   return useContext(Register) ? children : <ReaderAccess probe={probe}>{children}</ReaderAccess>;
 }
@@ -41,12 +50,29 @@ export function publicationProbe(r: {
 
 // Unmount all descendants together. No stale page, selection, portal or pending
 // state update can become visible once this instance has lost its lease.
-export function ReaderAccess({ probe, children }: { probe: Probe; children: ReactNode }) {
+export function ReaderAccess({
+  probe,
+  children,
+  onDenied,
+}: {
+  probe: Probe;
+  children: ReactNode;
+  onDenied?: () => void;
+}) {
   const t = useLabel();
-  const [state, set] = useState<'ready' | 'offline' | 'denied'>(() =>
-    typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'ready',
+  const [state, set] = useState<'ready' | 'checking' | 'offline' | 'denied'>(() =>
+    typeof navigator !== 'undefined' && navigator.onLine === false
+      ? 'offline'
+      : typeof document !== 'undefined' && document.hidden
+        ? 'checking'
+        : 'ready',
   );
   const [runs] = useState(() => new Set<() => string>());
+  const parentDeny = useContext(ParentDenial);
+  const cascade = useRef<() => void>(() => {});
+  const [propagate] = useState(() => () => cascade.current());
+  const deniedCallback = useRef(onDenied);
+  deniedCallback.current = onDenied;
   const latest = useRef(probe);
   latest.current = probe;
   useEffect(() => {
@@ -67,22 +93,29 @@ export function ReaderAccess({ probe, children }: { probe: Probe; children: Reac
       set('offline');
     }
     function deny() {
+      if (denied) return;
       denied = true;
       cancel();
       set('denied');
+      deniedCallback.current?.();
+      parentDeny?.();
     }
-    function schedule() {
-      next = window.setTimeout(check, 3000);
+    cascade.current = deny;
+    // Count probe time towards the interval. A delayed allow must never buy
+    // another full lease. Even two consecutive slow probes are bounded by 9s.
+    function schedule(elapsed = 0) {
+      next = window.setTimeout(check, Math.max(0, 3000 - elapsed));
     }
     function check() {
-      if (denied || active) return;
+      if (denied || active || document.hidden) return;
       if (navigator.onLine === false) {
         offline();
         return;
       }
       window.clearTimeout(next);
       const { signal } = (active = new AbortController());
-      timeout = window.setTimeout(deny, 3000);
+      const started = performance.now();
+      timeout = window.setTimeout(deny, 4500);
       const ids = new Set([...Array.from(runs, (get) => get()), ...suspended]);
       void Promise.all([
         latest.current(signal),
@@ -102,17 +135,23 @@ export function ReaderAccess({ probe, children }: { probe: Probe; children: Reac
           suspended.clear();
           cancel();
           set('ready');
-          schedule();
+          schedule(performance.now() - started);
         })
         .catch(() => {
           if (!signal.aborted) deny();
         });
     }
     function visible() {
-      if (!document.hidden) check();
+      if (denied) return;
+      if (document.hidden) {
+        // Keep the run identities even when Activity disconnects its effects.
+        for (const current of runs) suspended.add(current());
+        cancel();
+        set('checking');
+      } else check();
     }
     if (navigator.onLine === false) offline();
-    else schedule();
+    else if (!document.hidden) schedule();
     window.addEventListener('offline', offline);
     window.addEventListener('online', check);
     window.addEventListener('pagehide', offline);
@@ -128,8 +167,8 @@ export function ReaderAccess({ probe, children }: { probe: Probe; children: Reac
       window.removeEventListener('focus', check);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [runs]);
-  if (state !== 'ready')
+  }, [runs, parentDeny]);
+  if (state === 'offline' || state === 'denied')
     return (
       <section role="alert" className="m-auto p-6" data-testid="reader-shield">
         {state === 'offline'
@@ -150,5 +189,16 @@ export function ReaderAccess({ probe, children }: { probe: Probe; children: Reac
         </button>
       </section>
     );
-  return <Register.Provider value={runs}>{children}</Register.Provider>;
+  return (
+    <ParentDenial.Provider value={propagate}>
+      <Register.Provider value={runs}>
+        {state === 'checking' && (
+          <div role="status" data-testid="reader-checking">
+            {t('正在核对访问权限…', 'Checking access…')}
+          </div>
+        )}
+        <Activity mode={state === 'ready' ? 'visible' : 'hidden'}>{children}</Activity>
+      </Register.Provider>
+    </ParentDenial.Provider>
+  );
 }

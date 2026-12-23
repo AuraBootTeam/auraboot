@@ -191,6 +191,8 @@ final class BlockGraphics {
                         && series.size() <= 12
                         && labels.size() <= 80,
                 "CHART_SIZE");
+        require(labels.size() <= OutputPolicy.capacity(plot.shape(), plot.legend(), height, width),
+                pie ? "PIE_SIZE" : "CHART_DENSITY");
         return draw(
                 w,
                 h,
@@ -198,7 +200,6 @@ final class BlockGraphics {
                     g.setColor(Color.WHITE);
                     g.fillRect(0, 0, w, h);
                     if (pie) {
-                        require(!plot.legend() || labels.size() * 24 <= h - 10, "PIE_SIZE");
                         var total = new BigDecimal(plot.total());
                         int d = Math.min((plot.legend() ? w / 2 : w) - 32, h - 24);
                         int x = ((plot.legend() ? w / 2 : w) - d) / 2;
@@ -239,7 +240,6 @@ final class BlockGraphics {
                     }
                     int top = plot.legend() ? 46 : 15, left = 110, pw = w - 220, ph = h - top - 40;
                     double step = (horizontal ? ph : pw) / (double) labels.size();
-                    require(step >= 10, "CHART_DENSITY");
                     var leftScale = plot.scales().get("left");
                     var rightScale = plot.scales().get("right");
                     boolean dual = series.stream().anyMatch(s -> "right".equals(s.axis()));

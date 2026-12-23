@@ -5,6 +5,7 @@ import com.auraboot.framework.agent.mapper.AgentDefinitionMapper;
 import com.auraboot.framework.common.util.UniqueIdGenerator;
 import com.auraboot.framework.aurabot.dto.AuraBotConversationItem;
 import com.auraboot.framework.aurabot.dto.AuraBotConversationMessage;
+import com.auraboot.framework.im.dto.ConversationLastMessageRow;
 import com.auraboot.framework.im.dto.SendMessageRequest;
 import com.auraboot.framework.im.mapper.ImConversationMapper;
 import com.auraboot.framework.im.mapper.ImConversationMemberMapper;
@@ -56,12 +57,26 @@ public class AuraBotConversationService {
         }
 
         List<AuraBotConversationItem> items = new ArrayList<>();
-        for (Long conversationId : conversationIds) {
-            ImConversation conversation = conversationMapper.selectById(conversationId);
-            if (conversation == null || !isAuraBotConversation(conversation)) {
-                continue;
+        var visible = panelConversations(tenantId, conversationIds);
+        for (int from = 0; from < visible.size(); from += BATCH) {
+            var batch = visible.subList(from, Math.min(from + BATCH, visible.size()));
+            var ids = batch.stream().map(ImConversation::getId).toList();
+            Map<Long, ConversationLastMessageRow> latest = new LinkedHashMap<>();
+            for (var row : messageMapper.findLastMessagesByConversationIds(tenantId, ids)) {
+                latest.put(row.getConversationId(), row);
             }
-            items.add(toConversationItem(conversation, tenantId));
+            Map<Long, Integer> counts = new LinkedHashMap<>();
+            for (var row : messageMapper.selectMaps(new QueryWrapper<ImMessage>()
+                    .select("conversation_id AS cid", "COUNT(*) AS total")
+                    .eq("tenant_id", tenantId).in("conversation_id", ids).groupBy("conversation_id"))) {
+                counts.put(((Number) row.get("cid")).longValue(),
+                        Math.toIntExact(((Number) row.get("total")).longValue()));
+            }
+            for (var conversation : batch) {
+                var last = latest.get(conversation.getId());
+                items.add(item(conversation, counts.getOrDefault(conversation.getId(), 0),
+                        last == null ? null : last.getContent(), last == null ? null : last.getMessageType()));
+            }
         }
         items.sort((a, b) -> {
             Instant at = a.getUpdatedAt() != null ? a.getUpdatedAt() : Instant.EPOCH;
@@ -71,6 +86,27 @@ public class AuraBotConversationService {
         return items;
     }
 
+    private static final int BATCH = 256;
+
+    // Keep membership order for equal timestamps. Never hydrate message details
+    // for unrelated IM channels, absent records or a different tenant.
+    private List<ImConversation> panelConversations(Long tenantId, List<Long> ids) {
+        List<ImConversation> result = new ArrayList<>();
+        for (int from = 0; from < ids.size(); from += BATCH) {
+            var batch = ids.subList(from, Math.min(from + BATCH, ids.size()));
+            Map<Long, ImConversation> panels = new LinkedHashMap<>();
+            for (var row : conversationMapper.selectBatchIds(batch)) {
+                if (tenantId.equals(row.getTenantId()) && isAuraBotConversation(row)) {
+                    panels.put(row.getId(), row);
+                }
+            }
+            for (var id : batch) {
+                if (panels.containsKey(id)) result.add(panels.get(id));
+            }
+        }
+        return result;
+    }
+
     @Transactional
     public AuraBotConversationItem ensureConversation(Long tenantId, Long memberId, String agentCode, boolean newConversation) {
         String resolvedAgentCode = (agentCode == null || agentCode.isBlank()) ? "aurabot" : agentCode.trim();
@@ -78,10 +114,8 @@ public class AuraBotConversationService {
         List<Long> conversationIds = newConversation ? List.of() : memberMapper.findConversationIdsByMember(
                 tenantId, ImConstants.MEMBER_TYPE_HUMAN, memberId);
         List<ImConversation> matching = new ArrayList<>();
-        for (Long conversationId : conversationIds) {
-            ImConversation existing = conversationMapper.selectById(conversationId);
-            if (existing != null && isAuraBotConversation(existing)
-                    && resolvedAgentCode.equals(readMetadata(existing).get(AGENT_CODE_KEY))) {
+        for (var existing : panelConversations(tenantId, conversationIds)) {
+            if (resolvedAgentCode.equals(readMetadata(existing).get(AGENT_CODE_KEY))) {
                 matching.add(existing);
             }
         }
@@ -186,7 +220,6 @@ public class AuraBotConversationService {
     }
 
     private AuraBotConversationItem toConversationItem(ImConversation conversation, Long tenantId) {
-        Map<String, String> metadata = readMetadata(conversation);
         List<ImMessage> lastMessages = messageMapper.findBeforeSeq(
                 conversation.getId(), tenantId, Long.MAX_VALUE, 1);
         ImMessage lastMessage = lastMessages.isEmpty() ? null : lastMessages.get(0);
@@ -196,13 +229,19 @@ public class AuraBotConversationService {
                         .eq("tenant_id", tenantId)
         ));
 
+        return item(conversation, messageCount, lastMessage == null ? null : lastMessage.getContent(),
+                lastMessage == null ? null : lastMessage.getMessageType());
+    }
+
+    private AuraBotConversationItem item(ImConversation conversation, int messageCount, String content, String type) {
+        var metadata = readMetadata(conversation);
         return AuraBotConversationItem.builder()
                 .conversationId(conversation.getId())
                 .title(conversation.getName())
                 .agentCode(metadata.getOrDefault(AGENT_CODE_KEY, "aurabot"))
                 .agentName(metadata.getOrDefault(AGENT_NAME_KEY, conversation.getName()))
-                .lastMessagePreview(lastMessage != null ? abbreviate(lastMessage.getContent()) : null)
-                .lastMessageType(lastMessage != null ? lastMessage.getMessageType() : null)
+                .lastMessagePreview(content == null ? null : abbreviate(content))
+                .lastMessageType(type)
                 .messageCount(messageCount)
                 .updatedAt(conversation.getLastMessageAt() != null ? conversation.getLastMessageAt() : conversation.getUpdatedAt())
                 .build();

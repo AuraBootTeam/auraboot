@@ -226,6 +226,22 @@ returning run_id,format,fence,subscription_id is not null
         require(update(l, "stage=?", stage) == 1, 409, "FENCED");
     }
 
+    // The transaction manager and async renderers may wrap a failed attempt.
+    // Only unwrap transport wrappers. A domain or access failure stays terminal.
+    static boolean retryable(Throwable failure) {
+        for (int depth = 0; failure != null && depth < 8; depth++) {
+            if (failure instanceof TransientDataAccessException
+                    || failure instanceof UncheckedIOException
+                    || failure instanceof java.sql.SQLTransientException) return true;
+            if (!(failure instanceof CompletionException
+                    || failure instanceof ExecutionException
+                    || failure instanceof org.springframework.transaction.TransactionSystemException))
+                return false;
+            failure = failure.getCause();
+        }
+        return false;
+    }
+
     private void execute(Lease l) {
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(3);
         var heartbeat =
@@ -272,8 +288,7 @@ returning run_id,format,fence,subscription_id is not null
             MetaContext.runWithSnapshot(
                     a, () -> perform(l, envelope.input(), row.get("digest") != null));
         } catch (Exception e) {
-            boolean retry =
-                    e instanceof TransientDataAccessException || e instanceof UncheckedIOException;
+            boolean retry = retryable(e);
             String code =
                     e instanceof Problem p
                             ? p.getMessage()
@@ -353,6 +368,7 @@ returning run_id,format,fence,subscription_id is not null
             InstanceLineage.InstanceSnapshot instances = null;
             ReaderProjection exploration = null;
             if ("block".equals(doc.at("/layout/kind").asText())) {
+                var lineage = new InstanceLineage();
                 var facts = audit == null ? engine.blocks(trial)
                         : audit.collect(() -> engine.blocks(trial));
                 if (c.publication() != null) exploration = ReaderProjection.project(doc, facts);
@@ -367,7 +383,8 @@ returning run_id,format,fence,subscription_id is not null
                                                 List.of(
                                                         facts.preview().digest(),
                                                         facts.preview().sources(),
-                                                        c))), c.options());
+                                                        c))), c.options(), lineage);
+                instances = lineage.freezeGroups(plan);
             } else {
                 var lineage = new InstanceLineage();
                 var calc = (audit == null ? engine.calculate(trial, lineage)

@@ -258,7 +258,7 @@ final class DynamicDataListingSupport extends BaseMetaService {
             records = nativeReadFields.project(model, records);
 
         Long total = (long) records.size();
-        if (window == null) {
+        if (window == null && !request.isRecordsOnly()) {
             // Build count query with same filters (including row-level data permission)
             QueryBuilderService.QueryBuilder countBuilder = queryBuilderService.buildConditionQuery(
                     model, request.getConditions());

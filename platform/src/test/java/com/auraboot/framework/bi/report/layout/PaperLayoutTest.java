@@ -130,6 +130,16 @@ class PaperLayoutTest {
                 PaperLayout.render(
                         doc, cells, "hash", new PaperLayout.Options(1, 120, 3, "balance"));
         assertEquals(8, plan.pages().size());
+        int running = 0;
+        for (var page : plan.pages()) {
+            int displayed = page.lines().stream().flatMap(row -> row.boxes().stream())
+                    .filter(box -> "balance".equals(box.id()))
+                    .mapToInt(box -> Integer.parseInt(box.raw())).sum();
+            assertEquals(String.valueOf(running), page.brought());
+            assertEquals(String.valueOf(displayed), page.subtotal());
+            running += displayed;
+            assertEquals(String.valueOf(running), page.cumulative());
+        }
         assertEquals("328", plan.pages().getLast().cumulative());
         for (var p : plan.pages()) {
             assertTrue(p.widths().stream().mapToDouble(x -> x).sum() <= 120);
@@ -200,6 +210,31 @@ class PaperLayoutTest {
         assertEquals(2, PaperLayout.render(doc, cells, "", amount).pages().size());
         ((ObjectNode) doc.at("/layout/rows/2")).put("heightMm", 450);
         assertThrows(BusinessException.class, () -> PaperLayout.render(doc, cells, "", amount));
+    }
+
+    @Test
+    void namesNormalStyleAndPreservesPrintGeometry() throws Exception {
+        var plan = PaperLayout.render(doc, cells, "hash", amount);
+        var bytes = GridWorkbook.render(plan);
+        try (var book = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                new java.io.ByteArrayInputStream(bytes))) {
+            var xml = book.getStylesSource().getCTStylesheet().getDomNode();
+            var path = javax.xml.xpath.XPathFactory.newInstance().newXPath();
+            String normal = "*[local-name()='cellStyles']/*[local-name()='cellStyle']";
+            assertEquals("1", path.evaluate("count(" + normal + ")", xml));
+            assertEquals("Normal", path.evaluate(normal + "/@name", xml));
+            assertEquals("0", path.evaluate(normal + "/@builtinId", xml));
+            assertEquals("0", path.evaluate(normal + "/@xfId", xml));
+            for (var sheet : book) {
+                var setup = sheet.getPrintSetup();
+                assertTrue(sheet.getFitToPage());
+                assertEquals(1, setup.getFitHeight());
+                assertEquals(1, setup.getFitWidth());
+                assertEquals(plan.width() > plan.height(), setup.getLandscape());
+                assertEquals(plan.left(), 25.4 * sheet.getMargin(
+                        org.apache.poi.ss.usermodel.PageMargin.LEFT), 0.001);
+            }
+        }
     }
 
     @Test

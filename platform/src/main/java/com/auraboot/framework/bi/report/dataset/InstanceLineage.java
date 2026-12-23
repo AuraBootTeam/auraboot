@@ -10,7 +10,7 @@ import java.util.*;
 public final class InstanceLineage {
     public record InstanceRead(String target, int row, int column, int container,
                                List<Integer> parents, List<Integer> reads, List<Integer> conditions,
-                               List<String> positions, String childAddress, List<String> possibleCells, boolean truncated) {}
+                               List<String> positions, String childAddress, List<String> possibleCells, List<String> ranges, List<Integer> sourceRows, boolean truncated) {}
     public record InstanceSnapshot(List<InstanceRead> instances, boolean truncated) {}
 
     private record Key(int scope, String id, List<Object> dimensions) {}
@@ -21,6 +21,8 @@ public final class InstanceLineage {
         final Set<Integer> reads = new LinkedHashSet<>(), conditions = new LinkedHashSet<>();
         final List<String> positions = new ArrayList<>();
         String childAddress;
+        final List<String> ranges = new ArrayList<>();
+        List<Integer> sourceRows = List.of();
         List<String> possibleCells = List.of();
         boolean truncated;
         Entry(Key key, int row, int column) {
@@ -53,7 +55,7 @@ public final class InstanceLineage {
         return active;
     }
 
-    private static String address(GridIndex grid, String id) {
+    static String address(GridIndex grid, String id) {
         String column = "";
         for (int x = grid.column(id) + 1; x > 0; x = (x - 1) / 26)
             column = (char) ('A' + (x - 1) % 26) + column;
@@ -103,6 +105,53 @@ public final class InstanceLineage {
         set.add(edge);
     }
 
+    void range(String description) {
+        if (active < 0) return;
+        var e = entries.get(active);
+        if (remaining == 0 || e.ranges.size() >= 128) {
+            e.truncated = truncated = true;
+            return;
+        }
+        remaining--;
+        e.ranges.add(description);
+    }
+
+    private final Map<Integer, Integer> tracks = new HashMap<>();
+
+    // Track identities survive pagination. Never join by formatted or numeric value.
+    public void group(String id, int track, int ordinal, String kind, int depth, List<Integer> rows) {
+        int entry = begin(-1, id, List.of(track), ordinal, 1);
+        if (entry < 0) return;
+        tracks.put(track, entry);
+        range(kind + "/" + depth);
+        var e = entries.get(entry);
+        int count = Math.min(remaining, Math.min(128, rows.size()));
+        if (count < rows.size()) e.truncated = truncated = true;
+        remaining -= count;
+        e.sourceRows = List.copyOf(rows.subList(0, count));
+    }
+
+    public InstanceSnapshot freezeGroups(PaperLayout.Plan plan) {
+        for (var page : plan.pages()) {
+            int y = 0;
+            for (var line : page.lines()) {
+                var slot = tracks.get(line.track());
+                if (slot != null) {
+                    var e = entries.get(slot);
+                    for (var box : line.boxes()) {
+                        if (e.positions.size() >= 32) {
+                            e.truncated = truncated = true;
+                            break;
+                        }
+                        e.positions.add(page.number() + "/" + y + "/" + box.x());
+                    }
+                }
+                y++;
+            }
+        }
+        return snapshot();
+    }
+
     private void locate(PaperLayout.Plan plan, int scope, String prefix) {
         for (var page : plan.pages()) {
             int y = 0;
@@ -142,7 +191,7 @@ public final class InstanceLineage {
             }
             result.add(new InstanceRead(e.key.id, e.row, e.column, e.key.scope,
                     List.copyOf(parents), List.copyOf(e.reads), List.copyOf(e.conditions),
-                    List.copyOf(e.positions), e.childAddress, e.possibleCells, e.truncated));
+                    List.copyOf(e.positions), e.childAddress, e.possibleCells, List.copyOf(e.ranges), e.sourceRows, e.truncated));
         }
         return new InstanceSnapshot(List.copyOf(result), truncated);
     }

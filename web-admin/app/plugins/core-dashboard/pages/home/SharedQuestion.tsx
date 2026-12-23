@@ -38,6 +38,12 @@ export function SharedQuestion({
   const fields = p.ds.fields;
   const names = fields.map((f) => f.label);
   const source = p.ds.source;
+  const revision = JSON.stringify([source, fields]);
+  useEffect(() => {
+    review(undefined);
+    warn('');
+    previous.current = undefined;
+  }, [revision]);
   if (source.kind !== 'shared') return null;
   function manual() {
     let range;
@@ -193,6 +199,27 @@ export function SharedQuestion({
             {t(
               '记录数统计共享加工后的行数，可能与原始订单笔数不同。',
               'Counts refer to processed rows and may differ from original orders.',
+            )}
+          </p>
+          <p data-testid="ask-scope">
+            {pending.op === 'count'
+              ? pending.field
+                ? t('非空计数', 'Non-null count')
+                : t('加工后行数', 'Processed rows')
+              : {
+                  sum: t('合计', 'Sum'),
+                  avg: t('平均', 'Mean'),
+                  min: t('最小', 'Min'),
+                  max: t('最大', 'Max'),
+                }[pending.op]}{' '}
+            {fields.find((f) => f.id === pending.field)?.label}
+            {needsTime && (
+              <span>
+                {' '}
+                · {pending.from || '?'} ≤{' '}
+                {fields.find((f) => f.id === pending.date)?.label ?? t('日期', 'Date')} &lt;{' '}
+                {pending.until || '?'}
+              </span>
             )}
           </p>
           <div className="grid grid-cols-2 gap-2">

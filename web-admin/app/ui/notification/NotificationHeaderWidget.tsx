@@ -17,13 +17,23 @@ import { ResultHelper } from '~/utils/type';
  * Header owns the single managed SSE connection and remounts this widget at every
  * tenant/actor boundary. A delayed initial count cannot overwrite a newer frame.
  */
-export function NotificationHeaderWidget({ streamCount }: { streamCount?: number }) {
+export function NotificationHeaderWidget({
+  streamCount,
+  pendingCount,
+}: {
+  streamCount?: number;
+  pendingCount?: number;
+}) {
   const [unreadCount, setUnreadCount] = useState(0);
   const revision = useRef(0);
   const active = useRef(true);
   useEffect(() => {
+    // Invalidate requests from the previous effect lifetime before reactivation.
+    revision.current++;
     active.current = true;
-    return () => { active.current = false; revision.current++; };
+    return () => {
+      active.current = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -40,13 +50,20 @@ export function NotificationHeaderWidget({ streamCount }: { streamCount?: number
         method: 'get',
       });
       const count = result.data?.count;
-      if (active.current && requestRevision === revision.current && ResultHelper.isSuccess(result)
-        && typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) {
+      if (
+        active.current &&
+        requestRevision === revision.current &&
+        ResultHelper.isSuccess(result) &&
+        typeof count === 'number' &&
+        Number.isSafeInteger(count) &&
+        count >= 0
+      ) {
         setUnreadCount(count);
       }
     } catch (error) {
       // A badge must never take the header down.
- console.warn('[NotificationHeaderWidget] previously-silent catch', error);    }
+      console.warn('[NotificationHeaderWidget] previously-silent catch', error);
+    }
   }, []);
 
   useEffect(() => {
@@ -56,7 +73,8 @@ export function NotificationHeaderWidget({ streamCount }: { streamCount?: number
   const handleMarkAllRead = useCallback(async () => {
     try {
       const result = await fetchResult('/api/notifications/read-all', { method: 'put' });
-      if (!ResultHelper.isSuccess(result)) throw new Error('Notification read state was not confirmed');
+      if (!ResultHelper.isSuccess(result))
+        throw new Error('Notification read state was not confirmed');
       revision.current++;
       if (active.current) setUnreadCount(0);
     } finally {
@@ -66,6 +84,7 @@ export function NotificationHeaderWidget({ streamCount }: { streamCount?: number
 
   return (
     <NotificationDropdown
+      pendingCount={pendingCount}
       unreadCount={unreadCount}
       onMarkAllRead={handleMarkAllRead}
       onCountChange={setUnreadCount}

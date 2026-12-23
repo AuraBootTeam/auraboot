@@ -1,8 +1,10 @@
 import { useApplicationCapabilities } from '~/contexts/ApplicationCapabilitiesContext';
 import React, { useState, useEffect, useRef } from 'react';
 import { useSSE } from '~/hooks/useSSE';
-import { Link } from 'react-router';
-import { Folder } from 'lucide-react';
+import { Link, useLocation } from 'react-router';
+import { ChevronRight, Settings2 } from 'lucide-react';
+import { matchesNavigationTarget } from './NavigationLink';
+import { resolveMenuLabel } from './SidebarSubmenu';
 import {
   usePagePresentation,
   usePresentationNavigation,
@@ -21,11 +23,35 @@ import { useTenantTheme } from '~/contexts/TenantThemeContext';
 import { useTheme } from '~/contexts/ThemeContext';
 import { useI18n } from '~/contexts/I18nContext';
 import { useHydrated } from '~/hooks/useHydrated';
-import { InboxHeaderWidget } from '~/ui/inbox/InboxDropdown';
+import { usePendingCount } from '~/ui/inbox/InboxBadge';
 import { NotificationHeaderWidget } from '~/ui/notification/NotificationHeaderWidget';
 import { CommandPalette } from '~/ui/CommandPalette';
 import { UserMenuWidget } from '~/ui/user/UserMenuWidget';
 import { useAuraBot } from '~/plugins/core-aurabot/components-shell/AuraBotProvider';
+
+type MenuEntry = { name: string; nameKey?: string; path?: string; submenu?: MenuEntry[] };
+
+// Only use navigation labels available to this user. Never show raw route IDs.
+function currentTrail(items: MenuEntry[], pathname: string, search: string): MenuEntry[] {
+  let best: MenuEntry[] = [];
+  for (const item of items) {
+    const children = item.submenu && currentTrail(item.submenu, pathname, search);
+    const path = item.path;
+    if (children?.length) {
+      if (children.at(-1)?.path?.includes('?')) return [item, ...children];
+      best = [item, ...children];
+    } else if (path?.startsWith('/') && matchesNavigationTarget(pathname, search, path)) {
+      if (path.includes('?')) return [item];
+      if (!best.length) best = [item];
+    }
+  }
+  return best;
+}
+
+function ActivityCenter({ streamCount }: { streamCount?: number }) {
+  const pendingCount = usePendingCount();
+  return <NotificationHeaderWidget streamCount={streamCount} pendingCount={pendingCount} />;
+}
 
 interface HeaderProps {
   sidebarOpen?: boolean;
@@ -75,6 +101,24 @@ export default function Header({
   const hasMenus = (rootData?.menus?.length ?? 0) > 0;
   const { theme, setTheme, isDark } = useTheme();
   const { t, locale, setLocale } = useI18n();
+  const { pathname, search } = useLocation();
+  const labels = React.useMemo(() => {
+    if (simplified) return [];
+    const trail = currentTrail(rootData?.menus ?? [], pathname, search)
+      .map((item) => resolveMenuLabel(t, item))
+      .filter(Boolean);
+    if (workspace) {
+      const section = presentation.section || (trail.length > 1 ? trail[0] : '');
+      return [section, presentation.title || trail.at(-1)].filter(
+        (value, index, all) => value && all.indexOf(value) === index,
+      );
+    }
+    if (pathname === '/home' || pathname === '/') return [];
+    return trail.slice(-2);
+  }, [pathname, search, presentation, workspace, rootData?.menus, simplified, t]);
+  const brandRail = showSidebar && hasMenus && !workspace && !simplified;
+  const homeSearch = brandRail && (pathname === '/' || pathname === '/home');
+  const compactBrand = brandRail && sidebarWidth === 68;
   const isHydrated = useHydrated();
 
   const [showThemeDropdown, setShowThemeDropdown] = useState(false);
@@ -147,9 +191,14 @@ export default function Header({
     ],
   });
 
+  const toolsRef = useRef<HTMLDetailsElement>(null);
+  const toolRow =
+    'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-text hover:bg-subtle aria-pressed:bg-subtle aria-pressed:text-accent';
   // Close dropdowns when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
+      if (toolsRef.current && !toolsRef.current.contains(event.target as Node))
+        toolsRef.current.open = false;
       if (themeDropdownRef.current && !themeDropdownRef.current.contains(event.target as Node)) {
         setShowThemeDropdown(false);
       }
@@ -160,6 +209,10 @@ export default function Header({
 
     const handleEscapeKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (toolsRef.current?.open) {
+          toolsRef.current.open = false;
+          toolsRef.current.querySelector('summary')?.focus();
+        }
         setShowThemeDropdown(false);
         setShowLangDropdown(false);
       }
@@ -177,7 +230,7 @@ export default function Header({
     { value: 'light', label: t('theme.light'), icon: SunIcon },
     { value: 'dark', label: t('theme.dark'), icon: MoonIcon },
     { value: 'auto', label: t('theme.auto'), icon: ComputerDesktopIcon },
-  ];
+  ] as const;
 
   const languageOptions = [
     { value: 'zh-CN', label: '简体中文', flag: '🇨🇳' },
@@ -189,7 +242,7 @@ export default function Header({
   return (
     <>
       <header
-        className={`print-hide fixed top-0 right-0 left-0 z-50 border-b ${themedShell ? 'border-border bg-panel' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'} ${workspace ? 'shadow-none ltr:lg:left-[var(--workspace-sidebar-width)] rtl:lg:right-[var(--workspace-sidebar-width)]' : 'shadow-lg backdrop-blur-sm'}`}
+        className={`print-hide fixed top-0 right-0 left-0 z-50 border-b ${themedShell ? 'border-border bg-panel' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'} ${workspace ? 'shadow-none ltr:lg:left-[var(--workspace-sidebar-width)] rtl:lg:right-[var(--workspace-sidebar-width)]' : 'shadow-none'}`}
         style={
           shell
             ? {
@@ -203,7 +256,7 @@ export default function Header({
         data-hydrated={hydrated ? 'true' : 'false'}
       >
         <div
-          className={`flex items-center justify-between px-2 sm:px-6 lg:px-8 ${shell ? '' : 'h-14'} ${themedShell ? 'bg-panel' : 'bg-gradient-to-r from-white/50 to-gray-50/50 dark:from-gray-800/50 dark:to-gray-900/50'}`}
+          className={`flex items-center justify-between gap-3 px-2 sm:px-4 lg:pe-8 ${brandRail ? 'lg:ps-0' : 'lg:ps-8'} ${shell ? '' : 'h-14'} bg-transparent`}
           style={shell ? { height: '100%' } : undefined}
         >
           {/* Left: logo and menu button */}
@@ -215,40 +268,33 @@ export default function Header({
                 aria-expanded={Boolean(sidebarOpen)}
                 aria-label={sidebarToggleLabel}
                 data-testid="header-sidebar-toggle"
-                className={`rounded-lg border p-3 shadow-sm transition-all duration-200 hover:shadow-md focus:ring-2 focus:ring-offset-2 focus:outline-none ${shell ? '' : 'lg:hidden'} ${themedShell ? 'border-border bg-subtle text-accent hover:bg-hover focus:ring-accent' : 'border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100 focus:ring-blue-500 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-400 dark:hover:bg-blue-900/30 dark:focus:ring-offset-gray-800'}`}
+                className={`text-text-2 hover:bg-hover focus-visible:ring-accent flex size-10 shrink-0 items-center justify-center rounded-lg focus-visible:ring-2 ${shell ? '' : 'lg:hidden'}`}
                 onClick={() => setSidebarOpen?.(!sidebarOpen)}
               >
-                <Bars3Icon className="h-6 w-6" />
+                <Bars3Icon className="size-5" />
               </button>
             )}
 
-            {workspace ? (
-              <div
-                className="text-text-2 flex items-center gap-3 text-xs"
-                data-testid="workspace-breadcrumb"
+            {!workspace && (
+              <Link
+                to="/"
+                className={`ms-2 flex min-w-0 shrink-0 items-center lg:ms-0 ${brandRail ? 'lg:border-border lg:h-14 lg:w-[var(--workspace-sidebar-width)] lg:border-e lg:px-5' : ''}`}
               >
-                <Folder className="text-text-3 h-4 w-4" />
-                <span>{presentation.section}</span>
-                <span className="text-text-3">/</span>
-                <span className="text-text font-medium">{presentation.title}</span>
-              </div>
-            ) : (
-              <Link to="/" className="ms-2 flex shrink-0 items-center sm:ms-4 lg:ms-0">
                 <img
-                  className="h-7 w-7 rounded-lg sm:h-8 sm:w-8"
+                  className="size-7 shrink-0"
                   src={branding.logoUrl}
                   alt={branding.productName}
                 />
                 <span
                   data-testid="header-brand-name"
-                  className="ms-3 hidden text-xl font-bold text-gray-900 xl:inline dark:text-white"
+                  className={`text-text ms-2 hidden truncate text-lg font-semibold tracking-tight ${compactBrand ? '' : homeSearch ? 'max-sm:inline lg:inline xl:inline' : 'lg:inline xl:inline'}`}
                 >
                   {branding.productName}
                 </span>
                 {envChipLabel && (
                   <span
                     data-testid="header-env-chip"
-                    className="ml-2 hidden rounded bg-[#f6f9fc] px-1.5 py-0.5 text-[11px] font-medium text-gray-500 xl:inline-flex dark:bg-gray-700 dark:text-gray-300"
+                    className={`bg-subtle text-text-2 ms-2 hidden shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${compactBrand ? '' : 'xl:inline-flex'}`}
                   >
                     {envChipLabel}
                   </span>
@@ -257,18 +303,46 @@ export default function Header({
             )}
 
             {/* Current tenant name — hidden when env chip already encodes it (avoids "AuraBoot [Dev] · AuraBoot Dev") */}
-            {!workspace && !simplified && user?.tenantName && !tenantDuplicatesChip && (
-              <span className="ms-3 hidden items-center text-sm text-gray-400 2xl:flex dark:text-gray-500">
-                <span className="mx-2">·</span>
-                <span data-testid="current-tenant-name">{user.tenantName}</span>
-              </span>
+            {!workspace &&
+              !simplified &&
+              user?.tenantName &&
+              !tenantDuplicatesChip &&
+              user.tenantName !== branding.productName && (
+                <span className="text-text-2 ms-6 hidden max-w-48 min-w-0 items-center text-sm 2xl:flex">
+                  <span className="truncate" data-testid="current-tenant-name">
+                    {user.tenantName}
+                  </span>
+                </span>
+              )}
+            {labels.length > 0 && (
+              <div
+                data-testid={workspace ? 'workspace-breadcrumb' : 'header-breadcrumb'}
+                className={`flex min-w-0 items-center gap-2 text-sm ${brandRail ? 'ms-3 lg:ms-8' : 'ms-2 lg:ms-0'}`}
+              >
+                {labels.length > 1 && (
+                  <>
+                    <span className="text-text-2 hidden max-w-48 truncate md:inline">
+                      {labels[0]}
+                    </span>
+                    <ChevronRight
+                      aria-hidden
+                      className="text-text-3 hidden size-3.5 shrink-0 md:block rtl:rotate-180"
+                    />
+                  </>
+                )}
+                <span aria-current="page" className="text-text truncate font-medium">
+                  {labels.at(-1)}
+                </span>
+              </div>
             )}
           </div>
 
+          {homeSearch && <CommandPalette />}
+
           {/* Right: toolbar */}
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             {/* Global search Cmd+K */}
-            {!simplified && <CommandPalette />}
+            {!simplified && !homeSearch && <CommandPalette />}
 
             {/* AuraBot remains explicitly accessible on business workspaces. */}
             {!simplified && (
@@ -276,10 +350,11 @@ export default function Header({
                 onClick={toggleAI}
                 disabled={agent !== 'installed' || agentLoading}
                 data-testid="ai-panel-toggle"
-                className={`hidden h-8 w-8 items-center justify-center rounded-xl transition-all duration-200 hover:scale-105 hover:shadow-md sm:flex ${
+                aria-expanded={aiState.panelState === 'expanded'}
+                className={`disabled:bg-subtle disabled:text-text-3 hidden h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed sm:flex ${
                   aiState.panelState === 'expanded'
                     ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400'
-                    : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200'
+                    : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900'
                 }`}
                 title={
                   !agentLoading && agent === 'installed'
@@ -287,18 +362,17 @@ export default function Header({
                     : t(`application.agent.${agentLoading ? 'loading' : agent}`)
                 }
               >
-                <SparklesIcon className="h-5 w-5" />
+                <SparklesIcon className="size-[17px]" />
+                <span className="hidden lg:inline">AuraBot</span>
               </button>
             )}
 
-            {/* Unified inbox entry point */}
-            {!simplified && showNotifications && (
-              <InboxHeaderWidget key={`inbox:${notificationScope}`} />
+            {!simplified && (
+              <span aria-hidden className="bg-border mx-1 hidden h-5 w-px sm:block" />
             )}
-
             {/* Notification centre bell (unread badge + SSE live updates) */}
             {!simplified && showNotifications && (
-              <NotificationHeaderWidget
+              <ActivityCenter
                 key={`notifications:${notificationScope}`}
                 streamCount={
                   notificationCount?.scope === notificationScope
@@ -308,100 +382,96 @@ export default function Header({
               />
             )}
 
-            {/* Language switch — only shown in non-compact mode */}
-            {!workspace && !simplified && showLanguageSwitch && (
-              <div
-                className="relative hidden sm:block"
-                ref={langDropdownRef}
-                data-testid="lang-toggle"
+            <details
+              ref={toolsRef}
+              className="relative"
+              onToggle={(e) => {
+                if (!e.currentTarget.open) {
+                  setShowThemeDropdown(false);
+                  setShowLangDropdown(false);
+                }
+              }}
+            >
+              <summary
+                data-testid="header-tools"
+                aria-label={locale?.startsWith('zh') ? '更多设置' : 'More settings'}
+                className="text-text-2 hover:bg-hover flex size-9 cursor-pointer list-none items-center justify-center rounded-lg [&::-webkit-details-marker]:hidden"
               >
-                <button
-                  onClick={() => setShowLangDropdown(!showLangDropdown)}
-                  className="flex h-8 w-8 items-center justify-center rounded-xl text-gray-500 transition-all duration-200 hover:scale-105 hover:bg-gray-100 hover:text-gray-700 hover:shadow-md dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-                >
-                  <GlobeAltIcon className="h-5 w-5" />
-                </button>
-
-                {showLangDropdown && (
-                  <div
-                    data-testid="lang-dropdown"
-                    className="absolute end-0 z-50 mt-2 w-48 rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
-                  >
-                    {languageOptions.map((option) => (
-                      <button
-                        key={option.value}
-                        onClick={() => {
-                          setLocale(option.value);
-                          setShowLangDropdown(false);
-                        }}
-                        className={`flex w-full items-center px-4 py-2 text-start text-sm transition-colors hover:bg-gray-100 dark:hover:bg-gray-700 ${
-                          locale === option.value
-                            ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400'
-                            : 'text-gray-700 dark:text-gray-300'
-                        }`}
-                      >
-                        <span className="me-2.5">{option.flag}</span>
-                        {option.label}
-                      </button>
-                    ))}
+                <Settings2 size={18} />
+              </summary>
+              <div className="border-border bg-panel absolute end-0 top-full mt-2 w-52 rounded-xl border p-1.5 shadow-lg">
+                {!workspace && !simplified && showLanguageSwitch && (
+                  <div ref={langDropdownRef} data-testid="lang-toggle">
+                    <button
+                      className={toolRow}
+                      aria-expanded={showLangDropdown}
+                      onClick={() => setShowLangDropdown(!showLangDropdown)}
+                    >
+                      <GlobeAltIcon className="size-4" />
+                      {locale?.startsWith('zh') ? '语言' : 'Language'}
+                    </button>
+                    {showLangDropdown && (
+                      <div data-testid="lang-dropdown">
+                        {languageOptions.map((o) => (
+                          <button
+                            key={o.value}
+                            className={toolRow}
+                            aria-pressed={locale === o.value}
+                            onClick={() => {
+                              setLocale(o.value);
+                              setShowLangDropdown(false);
+                            }}
+                          >
+                            {o.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
-
-            {/* Theme switch */}
-            <div
-              className="relative hidden sm:block"
-              ref={themeDropdownRef}
-              data-testid="theme-toggle"
-            >
-              <button
-                onClick={() => setShowThemeDropdown(!showThemeDropdown)}
-                className="flex h-8 w-8 items-center justify-center rounded-xl text-gray-500 transition-all duration-200 hover:scale-105 hover:bg-gray-100 hover:text-gray-700 hover:shadow-md dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-              >
-                {isHydrated && isDark ? (
-                  <MoonIcon className="h-6 w-6" />
-                ) : (
-                  <SunIcon className="h-6 w-6" />
-                )}
-              </button>
-
-              {showThemeDropdown && (
-                <div
-                  data-testid="theme-dropdown"
-                  className="absolute end-0 z-50 mt-2 w-48 rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
-                >
-                  {themeOptions.map((option) => {
-                    const IconComponent = option.icon;
-                    return (
-                      <button
-                        key={option.value}
-                        onClick={() => {
-                          setTheme(option.value as any);
-                          setShowThemeDropdown(false);
-                        }}
-                        className={`flex w-full items-center px-4 py-2 text-start text-sm transition-colors hover:bg-gray-100 dark:hover:bg-gray-700 ${
-                          theme === option.value
-                            ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400'
-                            : 'text-gray-700 dark:text-gray-300'
-                        }`}
-                      >
-                        <IconComponent className="me-3 h-4 w-4" />
-                        {option.label}
-                      </button>
-                    );
-                  })}
+                <div ref={themeDropdownRef} data-testid="theme-toggle">
+                  <button
+                    className={toolRow}
+                    aria-expanded={showThemeDropdown}
+                    onClick={() => setShowThemeDropdown(!showThemeDropdown)}
+                  >
+                    {isHydrated && isDark ? (
+                      <MoonIcon className="size-4" />
+                    ) : (
+                      <SunIcon className="size-4" />
+                    )}
+                    {locale?.startsWith('zh') ? '外观' : 'Appearance'}
+                  </button>
+                  {showThemeDropdown && (
+                    <div data-testid="theme-dropdown">
+                      {themeOptions.map((o) => (
+                        <button
+                          key={o.value}
+                          className={toolRow}
+                          aria-pressed={theme === o.value}
+                          onClick={() => {
+                            setTheme(o.value);
+                            setShowThemeDropdown(false);
+                          }}
+                        >
+                          <o.icon className="size-4" />
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-
-            {!simplified && (
-              <div
-                id="page-configuration-actions"
-                className="border-border-strong ms-2 flex items-center border-s ps-3 empty:hidden"
-              />
-            )}
-
+                {!simplified && (
+                  <div
+                    id="page-configuration-actions"
+                    onClick={() => {
+                      if (toolsRef.current) toolsRef.current.open = false;
+                    }}
+                    className="border-border mt-1 border-t pt-1 empty:hidden"
+                  />
+                )}
+              </div>
+            </details>
             {/* Account menu lives in UserMenuWidget (bottom-start corner) */}
             {!user && (
               <div className="flex items-center space-x-3">

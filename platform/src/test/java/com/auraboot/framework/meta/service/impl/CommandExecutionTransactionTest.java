@@ -790,4 +790,50 @@ class CommandExecutionTransactionTest {
         var missing=new java.util.TreeSet<>(lookups.keySet());missing.removeAll(used);
         assertThat(missing).as("handler lookups that bypass the shared resolver").isEmpty();
     }
+
+    private void enableRetry() {
+        var handler = mock(CommandHandlerExtension.class);
+        when(extensions.getCommandHandler("example:append")).thenReturn(Optional.of(handler));
+        when(handler.supportsSerializationRetry("example:append")).thenReturn(true);
+        when(manager.getTransaction(any())).thenReturn(status);
+    }
+
+    @Test void optedInRollbackReentersOnceAfterTransactionEnds() {
+        enableRetry();
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var failure = new CannotSerializeTransactionException("write", new SQLException("rollback", "40001"));
+        String result = transaction.execute("example:append", false, true, () -> {
+            if (attempts.incrementAndGet() == 1) throw failure;
+            verify(manager).rollback(status);
+            return "done";
+        });
+        assertThat(result).isEqualTo("done");
+        verify(manager).commit(status);
+        assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw failure; }))
+                .isSameAs(failure);
+        verify(manager, times(3)).rollback(status);
+    }
+
+    @Test void optedInCommitRollbackReentersWithNewTransaction() {
+        enableRetry();
+        var failure = new CannotAcquireLockException("commit", new SQLException("rollback", "40001"));
+        doThrow(failure).doNothing().when(manager).commit(status);
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        assertThat(transaction.execute("example:append", false, true, attempts::incrementAndGet)).isEqualTo(2);
+    }
+
+    @Test void skipRetryForUnversionedDryRunNestedChainedAndNonSerializationConflicts() {
+        enableRetry();
+        var failure = new CannotSerializeTransactionException("rollback", new SQLException("rollback", "40001"));
+        var stale = new CannotSerializeTransactionException("stale");
+        assertThatThrownBy(() -> transaction.execute("example:append", false, () -> { throw failure; })).isSameAs(failure);
+        assertThatThrownBy(() -> transaction.execute("example:append", true, true, () -> { throw failure; })).isSameAs(failure);
+        assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw stale; })).isSameAs(stale);
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw failure; })).isSameAs(failure);
+        TransactionSynchronizationManager.setActualTransactionActive(false);
+        when(extensions.getSecondaryCommandHandlers("example:append")).thenReturn(java.util.List.of(mock(CommandHandlerExtension.class)));
+        assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw failure; })).isSameAs(failure);
+        verify(manager, times(5)).rollback(status);
+    }
 }

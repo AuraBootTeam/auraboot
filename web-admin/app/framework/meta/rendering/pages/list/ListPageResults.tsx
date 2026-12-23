@@ -579,6 +579,9 @@ export function renderListPageResults(
             onCardClick={(card) => navigateToRecordView(getLegacyCompatibleRecordPid(card))}
             onEventClick={navigateToRecordView}
             onGalleryCardClick={navigateToRecordView}
+            fieldLabels={Object.fromEntries(tableColumns
+              .filter((column: ColumnConfig) => column.field && !column.isActionColumn)
+              .map((column: ColumnConfig) => [column.field, resolveColumnLabel(column)]))}
             onTreeNodeClick={navigateToRecordView}
             onDataRefresh={() => loadData({ page: 0, size: pagination.pageSize })}
             linkageFilters={[]}

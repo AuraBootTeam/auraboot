@@ -31,7 +31,11 @@ export function useFittingRows(listRef: RefObject<HTMLElement | null>, deps: unk
       const pitch = Number.isFinite(step) && step > firstBox.height ? step : firstBox.height;
       const style = getComputedStyle(list);
       const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-      setFittingRows(pitch > 0 ? Math.max(1, Math.floor((list.clientHeight - padding) / pitch)) : null);
+      // Count every track in a responsive shortcut grid, including after a narrow-to-wide resize.
+      const columns = style.display === 'grid'
+        ? Math.max(1, style.gridTemplateColumns.split(' ').filter(track => parseFloat(track) > 0).length)
+        : 1;
+      setFittingRows(pitch > 0 ? columns * Math.max(1, Math.floor((list.clientHeight - padding) / pitch)) : null);
     };
     measure();
     const observer = new ResizeObserver(measure);

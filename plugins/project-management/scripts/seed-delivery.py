@@ -25,6 +25,21 @@ def pid(v):
  for k in ['recordId','recordPid','targetRecordId','pid']:
   if v.get(k):return str(v[k])
  raise Exception('Missing record identity: '+str(v))
+approval_plan = None
+if os.environ.get('DELIVERY_APPROVAL') == '1':
+    import approval
+
+    def api(path, data=None, method=None):
+        result = req(path, method or ('GET' if data is None else 'POST'), data, h)
+        if path == '/api/plugins/import/import-directory-sync' and result.get('success') is True:
+            return result
+        if path == '/api/bpm/import/validate' and isinstance(result.get('valid'), bool):
+            return result
+        if path == '/api/bpm/import/execute' and result.get('success') is True:
+            return result
+        return m.response_data(result, path)
+
+    approval_plan = approval.prepare(api, os.environ.get('PLUGINS_PATH', core/'plugins'), resources/'examples')
 existing=req('/api/dynamic/tpm_project/list','GET',headers=h)['data']['records']
 if existing:
  raise SystemExit('Project delivery already contains projects. Nothing was cleared or seeded. Open the existing project list; use a separate empty local evaluation instance to recreate the samples.')
@@ -133,7 +148,19 @@ assert str(published['code'])=='0',published
 # The general-purpose seed also supports populated environments; never edit their home.
 if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
  home=req('/api/dashboards/workbench',headers=h)['data']
- template=board_template['dashboard']
+ template=json.loads(json.dumps(board_template['dashboard']))
+ for widget in template['widgets']:
+  widget['y'] += 2
+ shortcuts = [
+  {'label': label, 'path': path, 'icon': icon} for label, path, icon in [
+   ('项目总览', '/p/tpm_project', 'Folder'), ('交付报价', '/p/atq_quote', 'FileText'),
+   ('事项与排期', '/p/atq_line', 'Calendar'), ('里程碑', '/p/tpm_milestone', 'Flag')]]
+ if approval_plan:
+  shortcuts.append(dict(label='交付验收', path='/p/tpm_acceptance', icon='ClipboardCheck'))
+ template['widgets'].insert(0, dict(id='delivery-actions', type='smart-shortcuts',
+  componentType='smart-shortcuts', props={}, x=0, y=0, w=12, h=2,
+  config=dict(title={'zh-CN':'客户交付', 'en-US':'Project delivery'},
+              dataSource={'type':'static'}, shortcuts=shortcuts)))
  applied=req('/api/dashboards/'+home['pid'],'PUT',{
   'widgets':template['widgets'],'layoutConfig':template['layoutConfig']},h)
  assert str(applied['code'])=='0',applied
@@ -156,9 +183,21 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
         return target or pid(result)
 
     atlas = quotation.install(
-        core/'plugins/component-atlas', as_of, customers['华辰制造'], participants[0]['userPid'], call,
+        core/'plugins/component-atlas', as_of, customers['华辰制造'], projects[0]['pid'], participants[0]['userPid'], call,
         execute,
         lambda path, mime: upload_file(path.name, path.read_bytes(), mime))
+    # Only the opt-in, fresh local demo owns these rule definitions.
+    decision_receipts = []
+    for definition in json.loads((resources/'examples/acceptance-decisions.json').read_text()):
+        code = definition['decisionCode']
+        call('/api/decision/definitions', definition)
+        draft = call('/api/decision/definitions/' + code + '/versions', definition)
+        version = '/api/decision/versions/' + draft['pid']
+        if not call(version + '/validate', {})['valid']:
+            raise ValueError('Invalid acceptance decision: ' + code)
+        call(version + '/publish', dict(impactAcknowledged=True, note='Initialize local delivery example'))
+        decision_receipts.append(dict(code=code, versionPid=draft['pid']))
+    (out/'delivery-decisions.json').write_text(json.dumps(decision_receipts, indent=2))
     (out/'quotation.json').write_text(json.dumps(atlas, ensure_ascii=False, indent=2))
     root, web = out, os.environ.get('FRONTEND_BASE_URL',base).rstrip('/')
     shutil.copyfile(resources/'scripts/acceptance-matrix.json', root/'acceptance-matrix.json')
@@ -180,6 +219,12 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
         'Delivery views': '/p/atq_line',
         'Quotation dashboard': '/dashboards/view/' + atlas['dashboardCode'],
     }
+    if approval_plan:
+        record = approval.install(api, approval_plan, participants[0], projects[0]['pid'], execute,
+                                  lambda: upload_file('acceptance.pdf', sample_pdf('Integration acceptance'), 'application/pdf'))
+        links['Acceptance'] = '/p/tpm_acceptance/view/' + record
+        (root/'case.json').write_text(json.dumps(dict(recordPid=record)))
+        print('Submit the draft as administrator. Review as delivery-lin using the local sample password.')
     (root/'start.json').write_text(json.dumps(links, ensure_ascii=False, indent=2))
     print('Project delivery is ready. All eight projects and customers are fictional.')
     for label, path in links.items():

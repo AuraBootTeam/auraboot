@@ -27,6 +27,7 @@ import java.util.function.BooleanSupplier;
 
 /** Scalar scope checks; tenant-bounded records never leave the host's authorization boundary. */
 @Component
+@lombok.extern.slf4j.Slf4j
 @RequiredArgsConstructor
 public class CommandRecordActionScopeAccessorFactory {
     private final ApplicationContext beans;
@@ -98,7 +99,13 @@ public class CommandRecordActionScopeAccessorFactory {
             read.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             read.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
             read.setReadOnly(true);
-            return Boolean.TRUE.equals(read.execute(status -> permits(actor, model, pid, action)));
+            boolean trace = log.isTraceEnabled();
+            long started = trace ? System.nanoTime() : 0;
+            try {
+                return Boolean.TRUE.equals(read.execute(status -> permits(actor, model, pid, action)));
+            } finally {
+                if (trace) log.trace("Command record scope action={} elapsedNs={}", action, System.nanoTime() - started);
+            }
         };
     }
 
@@ -107,7 +114,9 @@ public class CommandRecordActionScopeAccessorFactory {
         try {
             // Current read authority must include row and Rule Center policy, independently
             // of the command permit used for governed writes. Restore the permit on every exit.
-            record = MetaContext.runWithoutCommandPermit(() -> beans.getBean(DynamicDataService.class).getById(model, pid));
+            // Keep business, row and field gates. Authorization never needs display-only reference labels.
+            record = MetaContext.runWithoutCommandPermit(() ->
+                    beans.getBean(DynamicDataService.class).getByIdForProcessing(model, pid));
         } catch (MetaRecordNotFoundException missing) { return false; }
         if (record == null || !pid.equals(record.get("pid")) || Boolean.TRUE.equals(record.get("deleted_flag"))) return false;
         Object tenant = record.get("tenant_id");

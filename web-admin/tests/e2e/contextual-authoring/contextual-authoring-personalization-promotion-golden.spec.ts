@@ -221,6 +221,7 @@ test.describe('Contextual authoring personalization and promotion PC golden', ()
       );
       await page.goto('/p/e2et_record', { waitUntil: 'domcontentloaded' });
       await waitForDynamicPageLoad(page, 15_000);
+      if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
       await page.getByTestId('contextual-authoring-enter').click();
       const opened = await apiData<AuthoringSession>(await openResponse, 'open ownership session');
       expect(opened.ownership).toMatchObject({

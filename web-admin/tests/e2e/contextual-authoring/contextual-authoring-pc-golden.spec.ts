@@ -64,6 +64,7 @@ test.describe('Contextual authoring PC Web golden', () => {
     const runtimeMain = page.getByRole('main').first();
     await expect(runtimeMain.getByRole('heading', { name: gatePage.title })).toBeVisible();
     await expect(runtimeMain.getByText(gatePage.recordMarker)).toBeVisible();
+    if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
     await page.getByRole('banner').getByRole('button', { name: '配置此页' }).click();
 
     const surface = page.getByTestId('contextual-authoring-surface');
@@ -94,6 +95,7 @@ test.describe('Contextual authoring PC Web golden', () => {
   }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openRuntimeFromMenu(page);
+    if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
     await page.getByRole('banner').getByRole('button', { name: '配置此页' }).click();
     await expect(page.getByTestId('contextual-authoring-surface')).toBeVisible();
 
@@ -140,6 +142,7 @@ test.describe('Contextual authoring PC Web golden', () => {
   }, testInfo) => {
     await page.setViewportSize({ width: 1600, height: 900 });
     await openRuntimeFromMenu(page);
+    if (!(await page.getByTestId('theme-toggle').isVisible())) await page.getByTestId('header-tools').click();
     await page.getByRole('banner').getByRole('button', { name: '配置此页' }).click();
 
     await expect(page.getByTestId('authoring-outline')).toBeVisible();

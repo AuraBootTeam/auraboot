@@ -29,6 +29,7 @@ test.describe('Header Features Tests', () => {
    * Verify that theme can be switched between light, dark, and auto modes.
    */
   test('H-001: Theme switching @smoke', async ({ page }) => {
+    await header.openTools();
     await expect(header.themeButton).toBeVisible();
 
     // Select dark mode

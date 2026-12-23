@@ -877,6 +877,24 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
               record,
               context,
             );
+            // A scoped projection can supply its reviewed target version without
+            // permission to fetch the underlying model. Pin it before opening inputs.
+            const versionSpec = (actionDef as { expectedVersion?: unknown }).expectedVersion;
+            let reviewedVersion: number | undefined;
+            if (versionSpec !== undefined) {
+              const value = resolveRuntimeTemplate(versionSpec, actionRuntimeContext);
+              if (
+                typeof value === 'number' ||
+                (typeof value === 'string' && /^\d+$/.test(value.trim()))
+              ) {
+                reviewedVersion = toExpectedVersion(value);
+              }
+              if (!targetRecordPid || reviewedVersion === undefined) {
+                throw new Error(
+                  t('error.data_load_failed', undefined, 'Unable to load the current record'),
+                );
+              }
+            }
             const includeRecordPayload = (actionDef as any).includeRecordPayload;
             if (includeRecordPayload !== undefined && typeof includeRecordPayload !== 'boolean') {
               throw new Error('Command includeRecordPayload must be boolean');
@@ -908,6 +926,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
               targetRecordPid &&
               resolvedRecordModel &&
               !offboardingAction &&
+              reviewedVersion === undefined &&
               resolveTargetExpectedVersion(targetRecordPid, actionRecord) != null
             ) {
               const freshResult = await fetchResult(
@@ -995,7 +1014,9 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                   inputPresentation,
                   actionSignal,
                   submissionFeedback,
-                  ...(inputPresentation?.preview ? [{ previewPayload: payload, previewToken: token }] : []),
+                  ...(inputPresentation?.preview
+                    ? [{ previewPayload: payload, previewToken: token }]
+                    : []),
                 );
               } catch (error) {
                 if (error instanceof ActionCancelledError) return;
@@ -1093,7 +1114,7 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                 command: effectiveCommand,
                 targetRecordPid,
                 payload,
-                version: actionRecord?.row_version,
+                version: reviewedVersion ?? actionRecord?.row_version,
               },
               commandIdentity.current,
             );
@@ -1112,13 +1133,15 @@ export function useActionHandler(options: UseActionHandlerOptions): UseActionHan
                   locale,
                   t,
                 ),
-                expectedVersion: await resolveCommandExpectedVersion(
-                  targetRecordPid,
-                  operationType,
-                  (effectiveCommand as any)?.modelCode,
-                  actionRecord,
-                  token,
-                ),
+                expectedVersion:
+                  reviewedVersion ??
+                  (await resolveCommandExpectedVersion(
+                    targetRecordPid,
+                    operationType,
+                    (effectiveCommand as any)?.modelCode,
+                    actionRecord,
+                    token,
+                  )),
               },
             );
             if (actionSignal?.aborted || actionScope?.aborted) return;

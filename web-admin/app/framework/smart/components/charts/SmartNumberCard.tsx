@@ -42,26 +42,7 @@ function numericValue(raw: unknown): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function hexToRgba(hex: string, alpha: number): string {
-  const normalized = hex.replace('#', '').trim();
-  const fullHex =
-    normalized.length === 3
-      ? normalized
-          .split('')
-          .map((char) => char + char)
-          .join('')
-      : normalized;
 
-  if (!/^[0-9a-fA-F]{6}$/.test(fullHex)) {
-    return `rgba(59, 130, 246, ${alpha})`;
-  }
-
-  const int = Number.parseInt(fullHex, 16);
-  const r = (int >> 16) & 255;
-  const g = (int >> 8) & 255;
-  const b = int & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
 
 interface NumberCardItem {
   field: string;
@@ -222,7 +203,7 @@ export const SmartNumberCard: React.FC<SmartNumberCardProps> = ({
   const data = chartState.data;
   const loading = chartState.loading;
   const error = chartState.error;
-  const accentLine = hexToRgba(color, 0.22);
+
   const cardLabel = label || title;
   const isEmpty = !loading && !error && !data?.rows?.length;
   // The caption under the value: a configured description first; else `title` only when it is not
@@ -452,20 +433,11 @@ export const SmartNumberCard: React.FC<SmartNumberCardProps> = ({
       }
     >
       <div className="flex h-full min-w-0 flex-col p-3 sm:p-4" style={{ containerType: 'inline-size' }}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <span className="block truncate text-[11px] font-semibold tracking-[0.16em] text-slate-500 uppercase dark:text-slate-400">
-              {cardLabel}
-            </span>
-            <span
-              className="mt-3 block h-1 w-10 rounded-full"
-              style={{ backgroundColor: accentLine }}
-              aria-hidden="true"
-            />
-          </div>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{backgroundColor:color}} aria-hidden="true"/>
+          <span className="block truncate text-sm font-medium text-text-2">{cardLabel}</span>
         </div>
-
-        <div className="mt-auto">
+        <div className="mt-2">
           {loading ? (
             <div className="space-y-3" aria-label="Loading">
               <div className="h-10 w-24 animate-pulse rounded-2xl bg-slate-200/80" />
@@ -494,14 +466,7 @@ export const SmartNumberCard: React.FC<SmartNumberCardProps> = ({
           ) : (
             <>
               <MetricValue value={formattedValue} />
-              <div className="mt-2 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <span
-                  className="inline-block h-2 w-2 rounded-full"
-                  style={{ backgroundColor: color }}
-                  aria-hidden="true"
-                />
-                {caption ? <span>{caption}</span> : null}
-              </div>
+              {caption && <div className="mt-1 text-xs text-text-2">{caption}</div>}
             </>
           )}
         </div>

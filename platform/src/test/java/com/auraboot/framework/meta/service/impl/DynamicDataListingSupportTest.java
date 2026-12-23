@@ -13,6 +13,16 @@ import static org.mockito.Mockito.*;
 
 /** Listing preserves named-query delegation and stable physical pagination. */
 class DynamicDataListingSupportTest {
+    @Test void recordsOnlyIsInternalAndDoesNotOverridePublicPagination() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var request = DynamicQueryRequest.builder().pageNum(1).pageSize(20).build();
+        json.readerForUpdating(request).readValue("{\"recordsOnly\":true,\"pageNum\":2}");
+        assertThat(request.getPageNum()).isEqualTo(2);
+        assertThat(request.isRecordsOnly()).isFalse();
+        assertThat(json.valueToTree(DynamicQueryRequest.builder().recordsOnly(true).build())
+                .has("recordsOnly")).isFalse();
+    }
+
     @BeforeEach void context() { MetaContext.setContext(42L,43L,"u-43","tester"); MetaContext.setMemberId(44L); }
     @AfterEach void clear() { MetaContext.clear(); }
     final NamedQueryService queries=mock(NamedQueryService.class);
@@ -112,11 +122,15 @@ class DynamicDataListingSupportTest {
         MetaContext.runWithCommandPermitScope("ALL",()->{
             var offset=listing.list("fixture_bundle",DynamicQueryRequest.builder().pageNum(1).pageSize(2).build());
             assertThat(offset.getTotal()).isEqualTo(1L);assertThat(offset.getRecords()).hasSize(1);
+            var rows = listing.list("fixture_bundle", DynamicQueryRequest.builder()
+                    .pageNum(1).pageSize(2).recordsOnly(true).build());
+            assertThat(rows.getRecords()).isEqualTo(offset.getRecords());
+            verify(mapper, times(1)).countByQuery(anyString(), anyMap());
             var cursor=listing.list("fixture_bundle",DynamicQueryRequest.builder().pageNum(1).pageSize(2).cursor(RequiredReadReferencesTest.id(1)).build());
             assertThat(cursor.getTotal()).isEqualTo(1L);assertThat(cursor.getNextCursor()).isEqualTo(allowed);
         });
         verify(policies,never()).buildRowFilter(any(),anyString(),any());
-        verify(policies,times(2)).buildRequiredReadFilterForQuery(42L,"fixture_bundle",43L,null,null);
+        verify(policies,times(3)).buildRequiredReadFilterForQuery(42L,"fixture_bundle",43L,null,null);
     }
     @Test void differentQueriesNeverReuseARequiredSubsetAndCountExcludesCursorContinuation() {
         var mapper=mock(DynamicDataMapper.class);var policies=mock(DataPermissionEngine.class);

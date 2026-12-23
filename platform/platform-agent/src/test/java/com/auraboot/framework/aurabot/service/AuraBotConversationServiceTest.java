@@ -62,11 +62,44 @@ class AuraBotConversationServiceTest {
                 conversation(2L, "another_agent", "2026-10-02T00:00:00Z")), 1L);
     }
 
+    @Test void onlyVisiblePanelsReceiveTenantScopedSummariesInMembershipOrder() {
+        var a = conversation(1L, "one", "2026-10-01T00:00:00Z");
+        var b = conversation(2L, "two", "2026-10-01T00:00:00Z");
+        var foreign = conversation(3L, "three", "2026-10-02T00:00:00Z");
+        foreign.setTenantId(8L);
+        var unrelated = conversation(4L, "four", "2026-10-02T00:00:00Z");
+        unrelated.setMetadata("{}");
+        var ids = List.of(2L, 3L, 1L, 4L, 5L);
+        when(members.findVisibleConversationIdsByMember(7L, ImConstants.MEMBER_TYPE_HUMAN, 9L)).thenReturn(ids);
+        when(conversations.selectBatchIds(ids)).thenReturn(List.of(a, foreign, b, unrelated));
+        when(messages.findLastMessagesByConversationIds(7L, List.of(2L, 1L))).thenReturn(List.of(
+                new com.auraboot.framework.im.dto.ConversationLastMessageRow(1L, "hello", "text", null)));
+        when(messages.selectMaps(any())).thenReturn(List.of(java.util.Map.of("cid", 1L, "total", 23L)));
+        var rows = service.listConversations(7L, 9L);
+        assertEquals(2, rows.size());
+        assertEquals(2L, rows.getFirst().getConversationId());
+        assertEquals(0, rows.getFirst().getMessageCount());
+        assertEquals(23, rows.getLast().getMessageCount());
+        assertEquals("hello", rows.getLast().getLastMessagePreview());
+        assertEquals("text", rows.getLast().getLastMessageType());
+        verify(messages).selectMaps(any());
+        verify(messages).findLastMessagesByConversationIds(7L, List.of(2L, 1L));
+        verifyNoMoreInteractions(messages);
+    }
+
+    @Test void boundsMembershipBatchesAndSkipsEmptySummaries() {
+        var ids = java.util.stream.LongStream.rangeClosed(1, 257).boxed().toList();
+        when(members.findVisibleConversationIdsByMember(7L, ImConstants.MEMBER_TYPE_HUMAN, 9L)).thenReturn(ids);
+        assertEquals(List.of(), service.listConversations(7L, 9L));
+        verify(conversations).selectBatchIds(ids.subList(0, 256));
+        verify(conversations).selectBatchIds(List.of(257L));
+        verifyNoInteractions(messages);
+    }
+
     private void assertReopened(List<ImConversation> candidates, Long expected) {
         when(members.findConversationIdsByMember(7L, ImConstants.MEMBER_TYPE_HUMAN, 9L))
                 .thenReturn(candidates.stream().map(ImConversation::getId).toList());
-        when(conversations.selectById(anyLong())).thenAnswer(call -> candidates.stream()
-                .filter(c -> c.getId().equals(call.getArgument(0))).findFirst().orElse(null));
+        when(conversations.selectBatchIds(anyCollection())).thenReturn(candidates);
         when(messages.findBeforeSeq(anyLong(), eq(7L), eq(Long.MAX_VALUE), eq(1))).thenReturn(List.of());
         when(messages.selectCount(any())).thenReturn(0L);
         assertEquals(expected, service.ensureConversation(7L, 9L, "aurabot", false).getConversationId());

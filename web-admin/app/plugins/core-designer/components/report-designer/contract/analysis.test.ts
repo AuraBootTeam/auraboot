@@ -191,3 +191,20 @@ describe('published chart policy', () => {
       }
   });
 });
+
+it('rechecks the actual printable width after a stock or margin change', () => {
+  const source = { ...raw, limit: 80 };
+  const doc = analysisReport(
+    bindAnalysis(source, ['ticket', 'region'])!, {}, 'Orders', 'block',
+    analysisSpec(source, 'line'), 'No.', '',
+  );
+  doc.page.paper = { kind: 'standard', size: 'A4' };
+  doc.page.orientation = 'portrait';
+  doc.page.marginMm.left = 20;
+  doc.page.marginMm.right = 20;
+  expect(inspectOutput(doc).blocked).toBe(false);
+  doc.page.marginMm.right = 20.01;
+  expect(inspectOutput(doc).blocked).toBe(true);
+  doc.page.orientation = 'landscape';
+  expect(inspectOutput(doc).blocked).toBe(false);
+});

@@ -161,6 +161,30 @@ metrics:
         const audit = new Client(PG_CONN);
         await audit.connect();
         try {
+          expect(analysisId).toBeTruthy();
+          await expect(async () => {
+            const stored = await audit.query(
+              `select conversation_id::text as cid, message_type, content,
+                count(*) over ()::int as total
+               from ab_im_message where conversation_id = (
+                 select conversation_id from ab_im_message where card_payload::text like $1
+                 order by created_at desc limit 1
+               ) order by seq desc limit 1`,
+              ['%' + analysisId + '%'],
+            );
+            expect(stored.rows).toHaveLength(1);
+            const { cid, total, content, message_type } = stored.rows[0];
+            const response = await page.request.get('/api/ai/aurabot/conversations');
+            expect(response.ok()).toBeTruthy();
+            const summary = (await response.json()).data.find(
+              (item: { conversationId: string }) => String(item.conversationId) === cid,
+            );
+            expect(summary.messageCount).toBe(total);
+            expect(summary.lastMessageType).toBe(message_type);
+            expect(summary.lastMessagePreview ?? null).toBe(
+              content?.trim().replace(/\s+/g, ' ').slice(0, 80) || null,
+            );
+          }).toPass({ timeout: 15000 });
           await expect
             .poll(
               async () =>
@@ -385,7 +409,7 @@ metrics:
         await test.step('R7 recheck the sealed source, native chart and current report impact', async () => {
           const trace = runtime.getByTestId('sealed-preview').getByTestId('result-lineage');
           await trace.locator('summary').first().click();
-          const select = trace.getByRole('combobox');
+          const select = trace.getByRole('combobox', { name: '选择结果或依赖', exact: true });
           const target = select
             .locator(semantic ? 'option[data-kind=CHART]' : 'option[data-kind=MEASURE]')
             .first();

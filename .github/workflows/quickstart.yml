@@ -67,6 +67,7 @@ jobs:
         run: |
           python3 scripts/prepare-quickstart-env.test.py
           python3 scripts/docker/postgres-bootstrap.test.py
+          python3 -B plugins/project-management/scripts/approval_test.py
 
       - name: Prepare private protocol signing key
         if: steps.changes.outputs.run == 'true'

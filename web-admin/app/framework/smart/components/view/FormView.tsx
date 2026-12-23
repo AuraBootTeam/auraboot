@@ -13,6 +13,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useI18n } from '~/contexts/I18nContext';
 import { fetchResult } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
 import type { ViewConfig } from '~/framework/smart/types/savedView';
@@ -78,12 +79,14 @@ export const FormView: React.FC<FormViewProps> = ({
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const { locale } = useI18n();
+  const zh = locale.startsWith('zh');
   const formFields = viewConfig?.formFields;
-  const formTitle = viewConfig?.formTitle || 'Submit';
+  const formTitle = viewConfig?.formTitle || (zh ? '提交' : 'Submit');
   const formDescription = viewConfig?.formDescription;
-  const submitLabel = viewConfig?.formSubmitLabel || 'Submit';
+  const submitLabel = viewConfig?.formSubmitLabel || (zh ? '提交' : 'Submit');
   const successMessage =
-    viewConfig?.formSuccessMessage || 'Thank you! Your submission has been received.';
+    viewConfig?.formSuccessMessage || (zh ? '已提交，记录已保存。' : 'Thank you! Your submission has been received.');
 
   // Fetch model field metadata
   useEffect(() => {
@@ -107,10 +110,13 @@ export const FormView: React.FC<FormViewProps> = ({
             dataType: f.dataType || 'string',
             required: f.required || false,
             dictCode: f.dictCode,
-            referenceModelCode: f.referenceModelCode || f.refTarget?.targetModel,
+            referenceModelCode: f.referenceModelCode || f.refTarget?.targetModel ||
+              f.refTarget?.targetEntity || f.extension?.referenceModelCode,
             referenceDisplayField:
-              f.referenceDisplayField || f.refTarget?.displayField || f.refTarget?.targetField,
-            component: f.extension?.renderComponent,
+              f.referenceDisplayField || f.refTarget?.displayField || f.refTarget?.targetField ||
+              f.extension?.refTarget?.displayField,
+            component: f.extension?.renderComponent ||
+              (['date', 'datetime', 'timestamp'].includes(f.dataType) ? 'SmartDatePicker' : undefined),
           }));
 
           // Filter to configured fields if specified
@@ -164,7 +170,7 @@ export const FormView: React.FC<FormViewProps> = ({
           const newId = result.data?.pid || result.data?.id;
           if (newId) onSubmitSuccess?.(String(newId));
         } else {
-          setError(result.desc || 'Submission failed');
+          setError(result.message || result.desc || (zh ? '提交失败' : 'Submission failed'));
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Submission failed');
@@ -172,7 +178,7 @@ export const FormView: React.FC<FormViewProps> = ({
         setSubmitting(false);
       }
     },
-    [modelCode, formData, onSubmitSuccess],
+    [modelCode, formData, onSubmitSuccess, zh],
   );
 
   const handleReset = useCallback(() => {
@@ -182,8 +188,8 @@ export const FormView: React.FC<FormViewProps> = ({
   }, []);
 
   const expressionContext = useMemo(
-    () => createExpressionContext({ form: formData, locale: 'zh-CN' }),
-    [formData],
+    () => createExpressionContext({ form: formData, locale }),
+    [formData, locale],
   );
 
   if (loading) {
@@ -230,7 +236,7 @@ export const FormView: React.FC<FormViewProps> = ({
             className="mt-4 rounded-md bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
             data-testid="form-view-submit-another"
           >
-            Submit Another
+            {zh ? '继续登记' : 'Submit Another'}
           </button>
         </div>
       </div>
@@ -278,7 +284,7 @@ export const FormView: React.FC<FormViewProps> = ({
           className="w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           data-testid="form-view-submit"
         >
-          {submitting ? 'Submitting...' : submitLabel}
+          {submitting ? (zh ? '提交中…' : 'Submitting...') : submitLabel}
         </button>
       </form>
     </div>

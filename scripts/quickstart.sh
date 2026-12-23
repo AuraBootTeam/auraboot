@@ -86,7 +86,7 @@ if [[ "$PROJECT_DELIVERY" == 1 ]]; then
   PLUGINS=(core-meta platform-admin page-manager org-management project-management customer-delivery-extension)
   # Only the fresh demo provisions the linked dashboard behind the atlas menu.
   if [[ "${AURA_DEMO_REQUIRE_EMPTY:-0}" == 1 ]]; then
-    PLUGINS+=(component-atlas)
+    PLUGINS+=(core-decisionops component-atlas)
   fi
 fi
 

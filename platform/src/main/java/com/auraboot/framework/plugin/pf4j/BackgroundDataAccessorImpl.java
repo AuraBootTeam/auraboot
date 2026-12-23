@@ -132,6 +132,7 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
             DynamicQueryRequest request = DynamicQueryRequest.builder()
                     .pageNum(1)
                     .pageSize(10000)
+                    .recordsOnly(true)
                     .conditions(conditions)
                     .build();
             PaginationResult<Map<String, Object>> result = dynamicDataService.list(modelCode, request);
@@ -188,6 +189,7 @@ public class BackgroundDataAccessorImpl implements BackgroundDataAccessor {
             DynamicQueryRequest request = DynamicQueryRequest.builder()
                     .pageNum(1)
                     .pageSize(10000)
+                    .recordsOnly(true)
                     .conditions(List.of(QueryCondition.builder()
                             .fieldName(fieldName)
                             .operator(QueryCondition.Operator.IN)

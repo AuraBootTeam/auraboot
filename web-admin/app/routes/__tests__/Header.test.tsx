@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import Header from '../Header';
+vi.mock('react-router', async () => vi.importActual<typeof import('react-router')>('react-router'));
 
 const presentation = vi.hoisted(() => ({ workspace: false, configured: false, headerHeight: 56 }));
 vi.mock('~/shared/layout/PagePresentationContext', () => ({
@@ -41,11 +42,11 @@ vi.mock('~/contexts/I18nContext', () => ({
 }));
 vi.mock('~/hooks/useHydrated', () => ({ useHydrated: () => true }));
 vi.mock('~/hooks/useSSE', () => ({ useSSE: () => null }));
-vi.mock('~/ui/inbox/InboxDropdown', () => ({
-  InboxHeaderWidget: () => <button aria-label="notifications">99</button>,
-}));
+vi.mock('~/ui/inbox/InboxBadge', () => ({ usePendingCount: () => 99 }));
 vi.mock('~/ui/notification/NotificationHeaderWidget', () => ({
-  NotificationHeaderWidget: () => <button aria-label="notification center">0</button>,
+  NotificationHeaderWidget: ({ pendingCount }: { pendingCount: number }) => (
+    <button aria-label="notification center">{pendingCount}</button>
+  ),
 }));
 vi.mock('~/ui/CommandPalette', () => ({
   CommandPalette: () => (
@@ -78,7 +79,7 @@ beforeEach(() => {
 });
 
 describe('Header — polish', () => {
-  it('keeps sibling notification identities distinct on mount and account changes', () => {
+  it('combines activity under one entry on mount and account changes', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       Object.assign(rootLoaderData.value.user, { tenantId: 'tenant-a', pid: 'reader-a' });
@@ -87,7 +88,8 @@ describe('Header — polish', () => {
           <Header />
         </MemoryRouter>,
       );
-      expect(screen.getByRole('button', { name: 'notifications', exact: true })).toBeVisible();
+      expect(screen.getAllByRole('button', { name: 'notification center' })).toHaveLength(1);
+      expect(screen.getByText('99')).toBeVisible();
       expect(
         screen.getByRole('button', { name: 'notification center', exact: true }),
       ).toBeVisible();
@@ -97,7 +99,8 @@ describe('Header — polish', () => {
           <Header />
         </MemoryRouter>,
       );
-      expect(screen.getByRole('button', { name: 'notifications', exact: true })).toBeVisible();
+      expect(screen.getAllByRole('button', { name: 'notification center' })).toHaveLength(1);
+      expect(screen.getByText('99')).toBeVisible();
       expect(
         screen.getByRole('button', { name: 'notification center', exact: true }),
       ).toBeVisible();
@@ -263,4 +266,37 @@ it('renders the configured header with the shared actual-height variable and kee
   });
   expect(screen.getByTestId('ai-panel-toggle')).toBeInTheDocument();
   expect(screen.getByTestId('header-search-trigger')).toBeInTheDocument();
+});
+
+it('keeps one search entry without repeating the dashboard heading', () => {
+  render(
+    <MemoryRouter initialEntries={['/home']}>
+      <Header />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByTestId('header-breadcrumb')).toBeNull();
+  expect(screen.getAllByTestId('header-search-trigger')).toHaveLength(1);
+});
+
+it('uses the matching nested page label for query-specific navigation', () => {
+  Object.assign(rootLoaderData.value, {
+    menus: [
+      {
+        name: 'Delivery',
+        submenu: [
+          { path: '/items', name: 'All' },
+          { path: '/items?mine=1', name: 'My tasks' },
+        ],
+      },
+    ],
+  });
+  render(
+    <MemoryRouter initialEntries={['/items?mine=1']}>
+      <Header />
+    </MemoryRouter>,
+  );
+  const trail = screen.getByTestId('header-breadcrumb');
+  expect(trail).toHaveTextContent('Delivery');
+  expect(trail).toHaveTextContent('My tasks');
+  expect(trail).not.toHaveTextContent('All');
 });

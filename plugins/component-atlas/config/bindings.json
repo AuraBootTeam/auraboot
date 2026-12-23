@@ -294,5 +294,13 @@
     "required": false,
     "visible": true,
     "editable": true
+  },
+  {
+    "modelCode": "atq_quote",
+    "fieldCode": "atq_project",
+    "sequence": 38,
+    "visible": true,
+    "editable": true,
+    "required": false
   }
 ]

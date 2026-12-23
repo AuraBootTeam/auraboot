@@ -15,6 +15,46 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class MetaModelServiceDatabaseReadTest {
+    @Test void coldDefinitionUsesOneTenantModelAndOneFieldSnapshotForRelations() {
+        MetaContext.setContext(1L, 7L, null, "system");
+        var models = mock(MetaModelMapper.class);
+        var fields = mock(MetaFieldMapper.class);
+        var bindings = mock(MetaModelFieldBindingMapper.class);
+        var service = new MetaModelServiceImpl(models, fields, mock(QueryBuilderService.class),
+                bindings, mock(AutoPermissionAssignmentService.class), mock(MetaDefinitionCacheService.class),
+                mock(ApplicationEventPublisher.class), mock(ApplicationRuntimeDefinitionCatalog.class));
+        ReflectionTestUtils.setField(service, "objectMapper", new com.fasterxml.jackson.databind.ObjectMapper());
+        var model = new com.auraboot.framework.meta.entity.Model();
+        model.setId(17L);
+        model.setCode("fixture_board");
+        var binding = new com.auraboot.framework.meta.entity.ModelFieldBinding();
+        binding.setFieldId(29L);
+        binding.setFieldOrder(1);
+        var field = new com.auraboot.framework.meta.entity.Field();
+        field.setId(29L);
+        field.setCode("parent_id");
+        field.setDataType("string");
+        var target = new com.auraboot.framework.meta.entity.payload.FieldRefTargetBean();
+        target.setTargetEntity("fixture_panel");
+        var bidi = new com.auraboot.framework.meta.entity.payload.FieldRefTargetBean.BidirectionalConfig();
+        bidi.setRelationType("MANY_TO_ONE");
+        target.setBidirectional(bidi);
+        field.setRefTarget(target);
+        when(models.findCurrentByCodeForTenant(1L, "fixture_board")).thenReturn(model);
+        when(bindings.findByModelId(17L)).thenReturn(java.util.List.of(binding));
+        when(fields.findByIds(java.util.List.of(29L))).thenReturn(java.util.List.of(field));
+        var result = service.getModelDefinitionFromDb("fixture_board").orElseThrow();
+        assertThat(result.getFields()).extracting(f -> f.getCode()).contains("parent_id", "pid");
+        assertThat(result.getRelations()).singleElement().satisfies(r -> {
+            assertThat(r.getSourceModel()).isEqualTo("fixture_board");
+            assertThat(r.getTargetModel()).isEqualTo("fixture_panel");
+        });
+        verify(models).findCurrentByCodeForTenant(1L, "fixture_board");
+        verify(bindings).findByModelId(17L);
+        verify(fields).findByIds(java.util.List.of(29L));
+        verifyNoMoreInteractions(models, bindings, fields);
+    }
+
     @Test void unpublishArchivesModelAndRetainsItsTable() {
         MetaContext.setContext(1L,7L,null,"system");
         var mapper=mock(MetaModelMapper.class);

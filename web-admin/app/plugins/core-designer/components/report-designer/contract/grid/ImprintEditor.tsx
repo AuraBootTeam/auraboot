@@ -1,3 +1,4 @@
+import { paperSize } from '../paperSize';
 import { useEffect, useState, useRef } from 'react';
 import { useAuth } from '~/contexts/AuthContext';
 import type { CellGridReport, Imprint, Page } from '../report';
@@ -5,22 +6,7 @@ import { type Edit } from './commands';
 import { address, type Coordinates } from './coordinates';
 import { buttonClass as button, inputClass as input, useLabel } from './GridSetup';
 
-export function paperSize(page: Page) {
-  const paper = page.paper;
-  const [x, y] =
-    paper.kind === 'custom'
-      ? [paper.widthMm, paper.heightMm]
-      : {
-          A3: [297, 420],
-          A4: [210, 297],
-          A5: [148, 210],
-          letter: [215.9, 279.4],
-          legal: [215.9, 355.6],
-        }[paper.size];
-  const a = Math.min(x, y),
-    b = Math.max(x, y);
-  return page.orientation === 'portrait' ? [a, b] : [b, a];
-}
+export { paperSize };
 export function calibrationStock(page: Page) {
   const paper = page.paper;
   return [

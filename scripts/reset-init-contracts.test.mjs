@@ -574,6 +574,10 @@ test('plugin import validates latest import state instead of whole history', () 
   assert.match(script, /successful_plugin_ids=\(\)/);
   assert.match(script, /verify_latest_import_statuses\(\)/);
   assert.match(script, /distinct on \(plugin_id\)/);
+  assert.match(script, /join ab_plugin p on p.pid = e.plugin_pid and p.plugin_id = e.plugin_id/);
+  assert.match(script, /count\(distinct p.tenant_id\) = 1/);
+  assert.match(script, /from ab_plugin_import_history\s+where tenant_id = \(select tenant_id from batch_owner\)/);
+  assert.match(script, /l.plugin_pid is distinct from e.plugin_pid/);
   assert.match(script, /latest import status is not success/);
   assert.doesNotMatch(script, /where status <> 'success'/i);
 });

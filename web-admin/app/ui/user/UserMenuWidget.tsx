@@ -1,3 +1,4 @@
+import { AccountAvatar } from '~/ui/user/AccountAvatar';
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import {
@@ -128,6 +129,7 @@ export function UserMenuWidget({
       ref={userDropdownRef}
     >
       <button
+        aria-expanded={showUserDropdown}
         onClick={() => setShowUserDropdown(!showUserDropdown)}
         className={
           isSidebar
@@ -137,19 +139,25 @@ export function UserMenuWidget({
             : 'flex items-center rounded-full ring-2 ring-transparent transition-all duration-200 hover:scale-105 hover:bg-gray-100 hover:shadow-md hover:ring-gray-200 dark:hover:bg-gray-700 dark:hover:ring-gray-600'
         }
       >
-        <img
-          className="h-[30px] w-[30px] flex-shrink-0 rounded-full border border-[#e3e8ee] object-cover shadow-sm dark:border-gray-700"
-          src="/avatar.jpeg"
+        <AccountAvatar
+          src={user.avatarUrl}
+          name={user.name}
           alt="User avatar"
+          className="size-8 shrink-0 rounded-full object-cover text-xs"
         />
         {isSidebar && !collapsed && (
           <span className="min-w-0 flex-1 overflow-hidden">
             <span className="block truncate text-sm font-medium text-gray-900 dark:text-white">
               {user.name || t('user.defaultName')}
             </span>
-            <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
-              {user.email}
-            </span>
+            {user.tenantName && (
+              <span className="text-text-2 block truncate text-xs">{user.tenantName}</span>
+            )}
+          </span>
+        )}
+        {isSidebar && !collapsed && (
+          <span className="text-text-3" aria-hidden>
+            ···
           </span>
         )}
       </button>
@@ -291,7 +299,6 @@ export function UserMenuWidget({
                   {t('user.profile', undefined, locale.startsWith('zh') ? '个人资料' : 'Profile')}
                 </span>
               </Link>
-
             </div>
           )}
 

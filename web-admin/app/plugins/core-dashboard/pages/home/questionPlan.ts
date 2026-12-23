@@ -26,7 +26,7 @@ export function period(text: string, today = new Date()): Period | undefined {
       ),
     );
   if (
-    /同比|环比|以来|截至|之前|之后|最近|过去|近\d|上半年|下半年|本周|上周|每周|财年|年初|月底|月初|上旬|下旬|中旬|去年同期/.test(
+    /同比|环比|以来|截至|之前|之后|最近|过去|近\d|上半年|下半年|本周|上周|每周|财年|年初|月底|月初|上旬|下旬|中旬|去年同期|明年|下个?月|下季度?|这周|上个?星期|前天|明天|前\d+天|近[一二三四五六七八九十]|[0-9]{4}年?度|(?:19|21)\d\d年/.test(
       s,
     )
   )
@@ -36,18 +36,23 @@ export function period(text: string, today = new Date()): Period | undefined {
       /(?:(今年|去年|前年|本年|20\d{2}年)?(?:(\d{1,2})月份?(?:(\d{1,2})[日号])?|第?(\d)季度|[Qq](\d))|(20\d{2})[-/](\d{1,2})(?:[-/](\d{1,2}))?|上上个?月|上个?月|本月|这个月|当月|上季度?|本季度?|这季度?|今天|今日|昨天|昨日|今年|去年|前年|本年|20\d{2}年)/g,
     ),
   ];
+  let residue = s;
+  for (const m of matches.slice().reverse())
+    residue = residue.slice(0, m.index) + ' ' + residue.slice(m.index! + m[0].length);
+  if (/\d+\s*[年月日号]|\d\s*[-/]\d|季度|(?:19|20|21)\d\d|\d\s+月|\d+\s*天/.test(residue))
+    throw Error('PERIOD');
   if (!matches.length) {
     if (/\d+[年月日号]|季度|周末|明年|下月/.test(s)) throw Error('PERIOD');
     return;
   }
-  function parse(m: RegExpMatchArray): Period {
+  function parse(m: RegExpMatchArray, inherited = year): Period {
     const value = m[0],
       label = m[1] ?? value;
     const y = m[6]
       ? Number(m[6])
       : /^20\d{2}年/.test(label)
         ? Number(label.slice(0, 4))
-        : year - (label === '去年' ? 1 : label === '前年' ? 2 : 0);
+        : inherited - (label === '去年' ? 1 : label === '前年' ? 2 : 0);
     const q = Number(m[4] ?? m[5]);
     if (m[4] || m[5]) {
       if (q < 1 || q > 4) throw Error('PERIOD');
@@ -76,7 +81,11 @@ export function period(text: string, today = new Date()): Period | undefined {
   const [a, b] = matches;
   if (matches.length !== 2 || !/^(至|到|~|—|-)$/.test(s.slice(a.index! + a[0].length, b.index)))
     throw Error('PERIOD');
-  const last = parse(b);
+  // An unqualified end month inherits the explicit start year.
+  const inherit = a[1] && !b[1] && (b[2] || b[4] || b[5]);
+  const startYear = Number(first.from.slice(0, 4));
+  let last = parse(b, inherit ? startYear : year);
+  if (inherit && last.from.slice(5, 7) < first.from.slice(5, 7)) last = parse(b, startYear + 1);
   if (last.from < first.from) throw Error('PERIOD');
   return { from: first.from, until: last.until };
 }
@@ -136,6 +145,24 @@ export function decode(p: Plan, question: string, answer: string, today = new Da
     from: range?.from ?? '',
     until: range?.until ?? '',
   };
+  if (/原始(?:订单|交易|记录)?(?:笔数|数量|数|行数)|原始.*多少笔|多少笔原始/.test(compact)) {
+    const metrics = fields.filter((f) => {
+      const metric = /^原始(订单|交易|记录)?(笔数|数量|数|行数)$/.exec(f.label);
+      return metric && (!metric[1] || compact.includes(metric[1]));
+    });
+    if (metrics.length !== 1 || !['integer', 'decimal'].includes(metrics[0].type))
+      throw Error('CLARIFY');
+    selected.field = metrics[0].id;
+    selected.op = 'sum';
+  } else if (/加工后.*(行数|记录数|几行|多少行)/.test(compact)) {
+    selected.field = '';
+    selected.op = 'count';
+  } else if (/非空/.test(compact)) {
+    const target = fields.filter((f) => compact.includes(f.label) && f.id !== selected.axis);
+    if (target.length !== 1) throw Error('CLARIFY');
+    selected.op = 'count';
+    selected.field = target[0].id;
+  }
   // A periodic grouping is not a restriction to one reporting period.
   const monthlyGroup = /(逐月|按月|每个?月|各个?月|分月|月度|by month|monthly)/i.test(compact);
   if (monthlyGroup) {
@@ -152,7 +179,7 @@ export function corrected(p: Plan, v: Selection, previous?: Plan['ds']['filters'
     field = ds.fields.find((f) => f.id === v.field);
   if (
     !ds.fields.some((f) => f.id === v.axis) ||
-    (!field && v.op !== 'count') ||
+    (!field && (v.op !== 'count' || !!v.field)) ||
     (v.op !== 'count' && field && !['integer', 'decimal'].includes(field.type))
   )
     throw Error('CLARIFY');

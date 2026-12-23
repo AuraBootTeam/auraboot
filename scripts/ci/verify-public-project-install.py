@@ -70,6 +70,33 @@ def measured_chrome_runtime(executable):
                 scope='Observed CI-installed browser; no global install or browser download')
 
 
+JOURNEYS = (
+    'customer delivery from menu through milestone completion @smoke',
+    'delivery viewer can inspect progress but cannot edit or complete @smoke',
+    'assigned view resolves the signed-in member and preserves shared attachments @smoke',
+    'first login exposes the quotation, eight personal views and linked dashboard @smoke',
+)
+
+def browser_receipt(report):
+    stats = report['stats']
+    require(stats['expected'] == len(JOURNEYS) and stats['unexpected'] == 0
+            and stats['skipped'] == 0 and stats['flaky'] == 0, 'Incomplete public journeys')
+    suites = report['suites']
+    require(len(suites) == 1 and not suites[0].get('suites') and not report.get('errors'),
+            'Unexpected browser suite or runner errors')
+    titles = []
+    for spec in suites[0]['specs']:
+        require(spec['file'] == 'delivery-smoke.spec.ts' and spec['ok'] and len(spec['tests']) == 1,
+                'Invalid delivery spec')
+        test = spec['tests'][0]
+        require(test['expectedStatus'] == 'passed' and test['status'] == 'expected'
+                and len(test['results']) == 1 and test['results'][0]['status'] == 'passed'
+                and test['results'][0]['retry'] == 0, 'Expected one successful attempt per journey')
+        titles.append(spec['title'])
+    require(sorted(titles) == sorted(JOURNEYS), 'Missing, duplicate or substituted public journey')
+    return dict(executed=len(titles), passed=len(titles), skipped=0, retries=0, journeys=titles)
+
+
 def completion_receipt(checks, source_build_executed):
     expected = {'compose-public-entry', 'public-initialization', 'public-browser', 'documented-stop-reopen'}
     if not source_build_executed:
@@ -78,9 +105,12 @@ def completion_receipt(checks, source_build_executed):
             and all(c.get('status') == 'passed' for c in checks), 'Complete actual stage results required')
     rows = {c['id']: c for c in checks}
     browser = rows['public-browser']; restored = rows['documented-stop-reopen']
-    require(browser.get('executed') == browser.get('passed') == 3
-            and browser.get('skipped') == browser.get('retries') == 0, 'Original three browser journeys required')
-    require(restored.get('projects') == 9 and restored.get('recordsUnchanged') is True,
+    require(browser.get('executed') == browser.get('passed') == len(JOURNEYS)
+            and sorted(browser.get('journeys', [])) == sorted(JOURNEYS)
+            and browser.get('skipped') == browser.get('retries') == 0, 'All named browser journeys required')
+    require(restored.get('projects') == 9 and restored.get('recordsUnchanged') is True
+            and restored.get('quotationLines') == 6 and restored.get('views') == 8
+            and restored.get('attachmentVerified') is True and restored.get('dashboardVerified') is True,
             'Actual nine-record stop/reopen comparison required')
     require(rows['public-initialization'].get('projects') == 8
             and rows['public-initialization'].get('hostNodeDeniedDuringBootstrap') is True,
@@ -156,9 +186,33 @@ def main():
             with urllib.request.urlopen(req, timeout=60) as response:
                 return json.load(response)
         token = module.business_session(request, env['ADMIN_EMAIL'], env['ADMIN_PASSWORD'])
-        response = request('/api/dynamic/tpm_project/list', headers={'Authorization': 'Bearer ' + token})
-        require(str(response['code']) == '0', 'Project read after restart failed')
-        return response['data']['records']
+        headers = {'Authorization': 'Bearer ' + token}
+        def read(path):
+            return module.response_data(request(path, headers=headers), path)
+        def indexed(records):
+            return {row['pid']: row for row in records}
+        projects = indexed(read('/api/dynamic/tpm_project/list')['records'])
+        atlas = json.loads((output / 'quotation.json').read_text())
+        quote = read('/api/dynamic/atq_quote/' + atlas['quotePid'])
+        require(quote['atq_project'] in projects, 'Missing project link')
+        lines = indexed(read('/api/dynamic/atq_line/list?pageSize=100')['records'])
+        require(len(lines) == 6 and set(lines) == set(atlas['linePids'].values())
+                and all(row['atq_quote_id'] == atlas['quotePid'] for row in lines.values()),
+                'Missing quotation lines')
+        views = indexed(read('/api/views/accessible?modelCode=atq_line&pageKey=atq_line_list'))
+        require(len(views) == 8 and {v['viewType'] for v in views.values()} ==
+                {'table', 'kanban', 'calendar', 'gallery', 'gantt', 'tree', 'timeline', 'form'},
+                'Missing delivery views')
+        dashboard = read('/api/dashboards/' + atlas['dashboardPid'])
+        require(dashboard['code'] == atlas['dashboardCode'] and dashboard['widgets'], 'Missing dashboard')
+        files = [item for project in projects.values() if project.get('tpm_pj_files')
+                 for item in json.loads(project['tpm_pj_files']) if item['name'] == 'delivery-notes.txt']
+        require(len(files) == 1, 'Missing project attachment')
+        download = urllib.request.Request(env['BACKEND_URL'] + '/api/file/download/' + files[0]['fileId'],
+                                          headers=headers)
+        with urllib.request.urlopen(download, timeout=60) as response:
+            require(response.read() == b'Delivery review notes: scope agreed.', 'Attachment content changed')
+        return dict(projects=projects, quote=quote, lines=lines, views=views, dashboard=dashboard)
 
     freeze_command = ['node', str(Path(os.environ['AURA_CI_WORKSPACE_ROOT']) /
         'auraboot-workspace/tools/local-ci/server.mjs'), 'verify-freeze',
@@ -293,19 +347,15 @@ def main():
             result = subprocess.run(['pnpm', 'exec', 'playwright', 'test', '--config', 'playwright.delivery.config.ts'],
                                     cwd=root / 'web-admin', env=env, stdout=log, stderr=subprocess.STDOUT, timeout=900)
         require(result.returncode == 0, 'Public project browser journeys failed')
-        stats = json.loads((output / 'browser-results.json').read_text())['stats']
-        require(stats['expected'] == 3 and stats['unexpected'] == 0 and stats['skipped'] == 0
-                and stats.get('flaky', 0) == 0, 'Three actual browser journeys required without skips or flaky passes')
-        check('public-browser', executed=3, passed=3, skipped=0, retries=0)
+        check('public-browser', **browser_receipt(json.loads((output / 'browser-results.json').read_text())))
         before = snapshot()
-        require(len(before) == 9, 'Browser must create the ninth project')
+        require(len(before['projects']) == 9, 'Browser must create the ninth project')
         run(compose + ['stop'], 'documented-stop')
         run(compose + ['up', '-d'], 'documented-reopen')
         ready()
         after = snapshot()
-        normalize = lambda rows: sorted(rows, key=lambda row: json.dumps(row, sort_keys=True))
-        require(normalize(before) == normalize(after), 'Business records changed after documented stop/reopen')
-        check('documented-stop-reopen', projects=9, recordsUnchanged=True)
+        require(before == after, 'Business records changed after documented stop/reopen')
+        check('documented-stop-reopen', projects=9, recordsUnchanged=True, quotationLines=6, views=8, attachmentVerified=True, dashboardVerified=True)
         run(freeze_command, 'frozen-after')
         require((private / 'frozen-before.log').read_bytes() == (private / 'frozen-after.log').read_bytes(),
                 'Frozen public source identity changed')

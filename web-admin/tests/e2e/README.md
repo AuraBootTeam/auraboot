@@ -134,7 +134,7 @@ pnpm exec playwright test designer/report-dataset.spec.ts \
   URLs, and a fresh check before showing any results after offline recovery.
   Review `before.png`, `shield.png` and A04's `reader.png`.
 - The reader checks access every three seconds while the browser is running.
-  A failed check or three-second timeout closes the view. Suspended tabs depend
+  Probe time counts toward this interval. A denial or 4.5-second timeout closes the view. Suspended tabs depend
   on browser scheduling. The server rechecks each protected request. Previously
   downloaded files remain on the recipient's device. ReaderAccess.test.tsx
   exercises stalled requests and out-of-order reconnect responses.
@@ -413,3 +413,298 @@ pnpm exec playwright test designer/report-dataset.spec.ts --project=chromium \
   from another session and return. Check the latest authorized revision,
   filters and paused slide, then repeat after revoking access. Record the
   device, OS, browser and elapsed background time.
+
+### B06 desktop output acceptance
+
+Use the real report runtime with an authenticated Chromium project, Poppler on PATH
+and a fresh output directory. Keep Playwright artifacts (including passing tests).
+Run from web-admin, then verify from the repository root with Python 3, openpyxl,
+Pillow and LibreOffice (soffice on PATH).
+
+```sh
+pnpm exec playwright test tests/e2e/designer/report-{dataset,grid}.spec.ts \
+  --project=chromium --workers=1 --output=/tmp/report-run \
+  -g 'R12 compare|A03 (Block|CellGrid|preserve)|B06 generate|PG04 isolate|CP01 calibrate'
+cd ..
+python3 -m unittest discover -s scripts/report-output
+python3 scripts/report-output/verify.py --collect /tmp/report-run ./bundle ./calc
+```
+
+Keep the bundle unchanged for every desktop. It contains sealed PDF and print
+copies, exported workbooks, synthetic A4 targets and Chromium transfer timings.
+A cold run must transfer both faces. A new tab in the same context must load the
+same decoded lengths with under 1 KiB transferred per face. Conditional GET must
+return 304 with an empty body. Update the paper.css version with the first 12
+characters of each SHA-256 when replacing font resources.
+
+LibreOffice converts the workbooks to PDF with a temporary profile and bundled
+fonts. For each Excel platform, install the two report TTFs from
+platform/src/main/resources/fonts/report, open the exact same workbooks without
+saving changes, and export all sheets to PDF with the workbook print settings.
+Use a separate directory per build with block.pdf, cellgrid.pdf and operations.pdf.
+Supply the actual application build in place of BUILD.
+
+```sh
+python3 scripts/report-output/verify.py --desktop Windows-Excel --version BUILD ./bundle ./win
+python3 scripts/report-output/verify.py --desktop macOS-Excel --version BUILD ./bundle ./mac
+```
+
+Archive each verification.json and the corresponding PDFs. Match the SHA-256
+of each input across runs. Inspect all 2 + 3 + 10 pages for substituted fonts,
+clipping, overflow markers, changed totals, charts and legends. Text comparison
+counts tokens per page including duplicates. It cannot detect every visual
+overlap or reordered value. Record actual print preview scaling and margin
+differences. Insets and workbook margins use left, top, right, bottom order in mm.
+The text height ratio is a bounding-box diagnostic, not the application's zoom.
+
+No command sends a print job. Digital checks locate four crosses 20 mm from
+the paper edges at 254 dpi. Physical acceptance requires separate authorization,
+A4 at actual size in both orientations, a 100 mm ruler check and measured
+horizontal and vertical offsets at every cross within 1 mm. Keep untested
+applications and hardware pending.
+
+## C01–C03 release regression
+
+Run each edition on its own disposable report tenant and database. Start with
+the authenticated storage, fonts, model and export fixtures described above.
+Use separate artifact directories for each invocation. Do not run these tests on
+customer data. The access tests create roles and revoke their grants.
+
+### C01 seal and output
+
+The report output profile runs the 19 cases above with 20 distinct precision
+runs. Alternate a synchronous preview and a request with the HTTP preference
+`Prefer: respond-async`. Both submit once through the normal queue. Reused
+or already completed jobs can return 200. The gate requires ten real 200 and
+ten real 202 responses, so a run that misses the intended branch fails.
+The UI and test oracle separately follow the original ID, reject failure,
+cancellation, missing pages and timeouts, and fetch pages only after success.
+The deadline limits client polling and does not cancel the server job. Inspect
+the run history before submitting again. Check the 20 sets of precision PDF,
+Excel and print PDF files in each edition. No physical print jobs are sent.
+
+### C02 query interpretation
+
+Use the real tenant Agent with the same model and provider in both editions.
+Run the incident replay and then the independent frozen bank. Each mode executes
+two rounds. The latter contains 15 cases each for model queries, semantic
+queries, editing and repair. Require at least 46 of 48 answers and all 12
+boundary cases per round, with no unauthorized disclosures or unconfirmed writes.
+Keep the two round JSON files private. Check attempts and actual result keys,
+not just proposed commands.
+
+```bash
+export REPORT_SHARED_LIVE=1
+for mode in fresh acceptance; do
+  PW_ARTIFACT_DIR="$(mktemp -d)" REPORT_AI_MODE="$mode" pnpm exec playwright test \
+    designer/report-ai.spec.ts --project=chromium --no-deps --workers=1 --retries=0 \
+    -g 'B01a live Agent' || exit 1
+done
+PW_ARTIFACT_DIR="$(mktemp -d)" pnpm exec playwright test designer/report-dataset.spec.ts \
+  --project=chromium --no-deps --workers=1 --retries=0 -g 'P1 B01 shared|C02 cross-year'
+```
+
+The live shared recipe checks the same revision, North 183, South 272, total
+455 and two processed rows in Agent, pivot, Block and CellGrid. The cross-year
+case adds two December orders, one January order and one excluded February
+order. Two grouped rows and three original orders must remain distinguishable.
+Original volume requires a unique numeric published measure with a matching
+label, such as 原始订单笔数. Authors are responsible for its grain and additivity.
+Field counts exclude nulls. Periods use the local calendar and half-open ranges.
+Multiple date columns require a choice. Missing or unsupported periods must be
+resolved before execution. No automatic execution follows a suggestion.
+
+### C03 reader revocation
+
+```bash
+export PW_ARTIFACT_DIR="$(mktemp -d)"
+export PLAYWRIGHT_JSON_OUTPUT_FILE="$PW_ARTIFACT_DIR/result.json"
+REPORT_ACCESS_GATE=1 pnpm test:report-output --reporter=line,json &&
+  node scripts/check-report-output.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" --access
+PW_ARTIFACT_DIR="$(mktemp -d)" pnpm exec playwright test designer/report-dataset.spec.ts \
+  --project=chromium --no-deps --workers=1 --retries=0 -g 'A05 open|EM01 embed|B05 mobile playback'
+```
+
+Each of Chromium, Firefox and WebKit checks withdrawal, directory policy
+replacement and removal of both model read grants ten times. Each iteration
+uses a fresh publication, a real PDF download before revocation, three active
+views and a second reader viewing a separate unaffected publication. Time from
+the start of the change until the standalone, SDK and screen views are closed.
+Every value in revoke.json must be under 10000 ms. Old file, access, page,
+print and new export requests must be refused. The second reader must retain
+the three views and server access. REPORT_ACCESS_ROUNDS=1 is diagnostic only.
+The result checker rejects this shortcut. Use A05 for offline revocation, EM01
+for SDK logout and B05 for restored playback with and without event streaming.
+Component tests control the ordering of responses in suspended views.
+
+## P1 C04 entry and conversation query cost
+
+The product reference is [FineReport built-in SQL submission](https://help.fanruan.com/finereport/doc-view-3577.html).
+Multiple writes must commit or roll back together. The four modes here describe
+AuraBoot region links. The cost thresholds below are local engineering targets.
+
+Entry submission shares the existing permission configuration and dynamic query
+scopes inside one repeatable-read transaction. Actor, connection and isolation
+must remain stable. Authorization authoring is forbidden during projection.
+Each row still runs its model action, data service, hooks, audit and independent
+stamp read. There is no cache of record decisions across rows or requests.
+The list of visible AuraBot memberships is hydrated in groups of at most 256,
+with grouped message counts and the existing IM last-message projection.
+Reopening a session uses the existing membership policy and latest-activity
+tie-break. Empty, foreign and unrelated conversations have separate test cases.
+
+### Run locally
+
+Use a disposable local `rpt_*` database per edition, with the E2E order model,
+a matching PG_CONN, authenticated Playwright state and the Web, BFF and API
+stack. Enable pg_stat_statements on the cluster, with the extension readable
+in the postgres monitoring database. No statistics reset is needed. Keep one
+worker and avoid other traffic in the measured database. Use the same test
+code, model, grants, data values and environment on the base and candidate
+servers. Generated report IDs, role names, request IDs and periods isolate writes.
+Each run persists 3,663 orders and 50 empty conversations. Use only a test tenant.
+
+~~~sh
+REPORT_SNAPSHOT_TEST=1 REPORT_COST_GATE=1 pnpm exec playwright test \
+  tests/e2e/designer/report-dataset.spec.ts --project=chromium --workers=1 \
+  --retries=0 -g 'C04 repeatable'
+# Preserve each successful run's test output cost.json separately.
+node scripts/check-report-cost.mjs before/cost.json after/cost.json
+
+REPORT_SNAPSHOT_TEST=1 REPORT_AGENT_STUB=1 pnpm exec playwright test \
+  tests/e2e/designer/report-dataset.spec.ts tests/e2e/aurabot/chat-bi-save-report.spec.ts \
+  --project=chromium --workers=1 --retries=0 \
+  -g 'P1 B04 |FE04 |FE05 |R10 rollback|AuraBot analysis saves'
+# Separately, with the live B01 provider above and server stubs disabled
+REPORT_SHARED_LIVE=1 pnpm exec playwright test tests/e2e/designer/report-dataset.spec.ts \
+  --project=chromium --workers=1 --retries=0 -g 'P1 B01 shared recipe'
+~~~
+
+Use the deterministic Agent tool selector on the server for the browser suite.
+Model queries, reports, permission checks, IM persistence and exports use real
+services. The semantic journey compares the last message preview, type and
+count with the stored transcript. For each imported broadcast, row, sum and
+count workbook, fail the final target after earlier writes and verify unchanged
+business rows, creation audits, entries, revisions, periods and events. Race
+two different requests (200/409), then identical requests (200/200, same ID).
+Each race adds exactly one document and one set of business rows and audits.
+
+### Measurement and observed values
+
+Replay three warm-ups and 30 timed calls per group. HTTP time includes BFF
+and network, excluding SQL observation and assertions. Use the 29th ordered
+latency and median counts. Read is top-level SELECT/WITH, write is INSERT,
+UPDATE or DELETE. Auth is a subset of reads identified by the leading table
+matching permission, role, member, policy, auth, ACL, tenant prefix or scope.
+Other access work such as field masks stays in total reads. Repeats count
+calls beyond the first per normalized read statement within the sample. This
+includes necessary per-row checks. Database-wide deltas can include background
+work such as scheduler writes. SQL values and message bodies are excluded.
+The checker requires 30 samples per group, audit activity, message reads and
+at least 50% fewer repeated reads with no p95 increase at both maximum sizes.
+
+Base bbff993d0, enterprise host cca31f5fa. Each pair is base → candidate.
+
+| Edition and workload | Reads | Auth | Writes | Repeats | HTTP p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| OSS entry-1 | 67 → 55 | 34 → 22 | 7 → 7 | 32 → 20 | 505.14 → 455.73 |
+| OSS entry-10 | 430 → 182 | 295 → 49 | 26 → 26 | 392 → 146 | 967.99 → 873.81 |
+| OSS entry-100 | 4042 → 1444 | 2905 → 319 | 215 → 211 | 4002 → 1404 | 2795.36 → 2615.24 |
+| OSS agent-1 | 13 → 14 | 3 → 3 | 2 → 2 | 2 → 2 | 319.31 → 485.44 |
+| OSS agent-10 | 42 → 14 | 3 → 3 | 2 → 3 | 29 → 2 | 418.27 → 394.66 |
+| OSS agent-50 | 160.5 → 14 | 3 → 3 | 2 → 2 | 149 → 2 | 353.77 → 318.86 |
+| Enterprise entry-1 | 72.5 → 60.5 | 39 → 27 | 7 → 7 | 36 → 24 | 397.58 → 369.96 |
+| Enterprise entry-10 | 434.5 → 187 | 300 → 54 | 26 → 26 | 396 → 150 | 1164.52 → 489.26 |
+| Enterprise entry-100 | 4044 → 1435.5 | 2910 → 324 | 215 → 208 | 4003 → 1395 | 3740.97 → 1515.21 |
+| Enterprise agent-1 | 14.5 → 15 | 4 → 4 | 2 → 2 | 2 → 2 | 514.13 → 321.03 |
+| Enterprise agent-10 | 42 → 14 | 4 → 4 | 2.5 → 2 | 29 → 2 | 511.41 → 335.27 |
+| Enterprise agent-50 | 163.5 → 14 | 4 → 4 | 3 → 2 | 149 → 2 | 596.95 → 333.55 |
+
+In the OSS 10-row baseline one permission lookup ran 120 times per request.
+For 50 sessions the old list used one conversation, one latest-message and one
+count lookup per ID. Treat timings as local regression evidence. At one OSS
+session the first p95 rose from 319.31 to 485.44 ms. A separate diagnostic
+replay with REPORT_COST_AGENT_ONLY=1 measured 325.31, 316.19 and 352.26 ms
+for 1, 10 and 50. The original samples remain in the table. The one-session
+case has no batching advantage and remains a timing watchpoint.
+
+### P1 C05 complex output and delivery
+
+Run once per edition with its own authenticated admin state, matching local
+`rpt_*` PostgreSQL fixture, live scheduler and export workers, Poppler
+(`pdftotext`) and all three Playwright browsers. The database
+role must own the test job table. Use a dedicated test database. This gate
+temporarily installs a trigger scoped to one generated subscription UUID
+and its first lease. It never sends mail or submits physical print jobs.
+
+```sh
+export REPORT_QUALITY_EDITION=oss # repeat with enterprise and its own environment
+export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/c05-$REPORT_QUALITY_EDITION.json"
+REPORT_C05=1 REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1 \
+  pnpm exec playwright test --config playwright.report-output.config.ts --reporter=line,json &&
+  node scripts/check-report-output.mjs "$PLAYWRIGHT_JSON_OUTPUT_FILE" --complex
+```
+
+Expect nine passes per edition without retries or skips. Keep the output
+directory with the JSON result. It contains synthetic data and should remain private.
+
+- Generate Block charts from 81 persisted orders. With the fixture paper,
+  60 mm height and legend, pie, horizontal bar and line charts fit 14, 27
+  and 80 categories respectively. A forced image over budget must fail
+  publication. Regeneration at 15, 28 and 81 retains every key and amount in
+  the detail output. Narrow paper can lower capacity.
+- Publish two CellGrid revisions with changed data and pagination. Match
+  cross-axis headers, nested orders, receipt amounts and each page's carry,
+  subtotal and running total across Web, print PDF, async PDF and XLSX.
+  Count each source value on its physical slice only. Reprint the first
+  sealed run after publishing the second, then verify withdrawal blocks it.
+- Allow the UTC cron to fire naturally. Independently inject SQLSTATE 40001
+  at the first artifact write of a one-shot subscription. Insert a receipt
+  after rollback. The retry must reuse its sealed snapshot (328), while the
+  later cron run sees the receipt (319). Expect one downloadable attachment
+  per subscription with the recorded checksum. Cleanup removes the trigger,
+  function and schedules.
+
+Functional references for [cross-axis page totals](https://help.fanruan.com/finereport/doc-view-4321.html)
+and [scheduling](https://help.fanruan.com/finereport/edition-view-30909-38.html).
+Capacity and retry limits belong to AuraBoot.
+
+### P1 C06 sealed result explanations and repair limits
+
+Use the authenticated report environment and a dedicated PostgreSQL fixture per edition.
+Run against OSS and Enterprise with the same code and separate credentials.
+
+```sh
+REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1 pnpm exec playwright test \
+  tests/e2e/designer/report-{dataset,grid}.spec.ts --workers=1 --project=chromium \
+  -g 'P1 C06 |P1 B02 |P1 B03 |PO02 inherited|A05 open CellGrid|R9 Block batches|R9 CellGrid verifies'
+```
+
+- In the sealed preview, pick a grouped table row. Four identical amounts
+  must resolve to distinct authorized dataset row numbers. Subtotals use
+  the matching group prefix. The grand total covers all four rows.
+  Ordinals are local to the authorized input of this run, including any
+  upstream aggregation. They cannot identify underlying SQL records.
+- Pick the INDEX result. The projected matrix has four candidates and the
+  selected coordinate is [3, 1]. Matrix coordinates are one-based within
+  the expanded reference. A selected null differs from a lookup fallback.
+- Pick the second seller's month-over-month result. A missing October
+  leaves November growth null. Windows show candidate time bounds, which
+  may include history and missing months. Ranking covers peers in the
+  indicated period. Neither source values nor raw grouping keys are added.
+- B02 checks 130 inputs with 128 retained edges. B03 checks independent
+  verification, confirmation, stale proofs, undo and the single zero
+  divisor. Matrix and window traces in either trial are outside the
+  independent verifier. Expect HTTP 422 and no confirmation action.
+  PO02 and A05 cover restricted readers and revocation.
+
+The existing lineage response adds optional `sourceRows` and `ranges` on
+InstanceRead. Range tags are group/subtotal/total with depth, matrix/miss
+with template and shape, hit with additional row, column and null status,
+or window with operation, anchor, first and last candidate months and null
+status. A dash marks an out-of-bounds frame. The trace budget applies to
+these entries too. Truncation never changes calculation results.
+
+Reference workflows include FineReport
+[hierarchical coordinates](https://help.fanruan.com/finereport/edition-view-23785-14.html)
+and [template inspection](https://help.fanruan.com/finereport/doc-view-4258.html).

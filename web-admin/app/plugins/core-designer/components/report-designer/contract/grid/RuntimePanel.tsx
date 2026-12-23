@@ -1,3 +1,4 @@
+import { awaitSeal } from '../awaitSeal';
 import { AccessFallback, useSealedAccess } from '../ReaderAccess';
 import { OutputCheck } from '../OutputCheck';
 import type { Plan } from './PaperPanel';
@@ -119,6 +120,8 @@ function RuntimeContent({
   const holidays = dates.split(/[,，\s]+/).filter(Boolean);
   const [once, setOnce] = useState(false);
   const serial = useRef(0);
+  const sealing = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => sealing.current?.abort(), [input.pid, input.revision, input.publication]);
   const suffix = '?pid=' + encodeURIComponent(input.pid);
   const labels: Record<string, string> = {
     QUEUED: t('排队中', 'Queued'),
@@ -188,11 +191,17 @@ function RuntimeContent({
       show(undefined);
       const code = e instanceof Error ? e.message : '';
       setError(
-        code === 'QUEUE_FULL'
-          ? t('队列已满，请稍后重试。', 'Queue full. Try again later.')
-          : code === 'SCHEDULE_TIME'
-            ? t('请核对时区和时间。', 'Check the time zone and time.')
-            : unavailable,
+        code === 'SEAL_TIMEOUT'
+          ? t('等待封存超时，请在运行记录中检查进度。', 'Seal timed out. Check run history.')
+          : code === 'SEAL_FAILED'
+            ? t('封存失败，请检查运行记录。', 'Sealing failed. Check run history.')
+            : code === 'SEAL_CANCELLED'
+              ? t('封存已取消。', 'Sealing cancelled.')
+              : code === 'QUEUE_FULL'
+                ? t('队列已满，请稍后重试。', 'Queue full. Try again later.')
+                : code === 'SCHEDULE_TIME'
+                  ? t('请核对时区和时间。', 'Check the time zone and time.')
+                  : unavailable,
       );
     } finally {
       setBusy(false);
@@ -224,8 +233,16 @@ function RuntimeContent({
   const execute = (reuse = false) =>
     act(async () => {
       show(undefined);
+      sealing.current?.abort();
+      const controller = new AbortController();
+      sealing.current = controller;
       const j = await post<Task>(reuse ? api + '?reuse=true' : api, input);
-      if (j.state === 'SUCCEEDED') await preview(j);
+      const job = await awaitSeal(j, controller.signal);
+      const plan = await request<Plan>(api + '/' + job.runId + '/pages/1', {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      if (!controller.signal.aborted) show({ job, page: 1, plan });
     });
   useEffect(() => {
     const pulse = ctx?.state.refresh ?? 0;
