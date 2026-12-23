@@ -112,31 +112,35 @@ trio = ["trio (>=0.32.0)"]
 
 [[package]]
 name = "apache-airflow"
-version = "3.3.2"
+version = "3.4.0"
 description = "Programmatically author, schedule and monitor data pipelines"
 optional = false
-python-versions = "!=3.15,>=3.10"
+python-versions = "!=3.15,>=3.11"
 groups = ["main"]
+markers = "python_version >= \"3.14\""
 files = [
-    {file = "apache_airflow-3.3.2-py3-none-any.whl", hash = "sha256:c1fd40a00cfc50e7ef8d0aa07a1418b059f22db03ad25c2793bb030b176dc085"},
-    {file = "apache_airflow-3.3.2.tar.gz", hash = "sha256:cdbe0dcd47ff2e9ab267fcc050bc6e4fa6e40fb86bf3671e05d9672206da59bb"},
+    {file = "apache_airflow-3.4.0-py3-none-any.whl", hash = "sha256:3d58ee1725712299658f3b453cab9a74391f4e80555fe3843b16b02a90b63c21"},
+    {file = "apache_airflow-3.4.0.tar.gz", hash = "sha256:831e2c96654720944ec2a73df285524cbee84403a1175b89aa341bb10d3be754"},
 ]
 
 [package.dependencies]
-apache-airflow-core = "3.3.2"
-apache-airflow-task-sdk = "1.3.2"
+apache-airflow-core = "3.4.0"
+apache-airflow-task-sdk = "1.4.0"
 
 [package.extras]
 aiobotocore = ["apache-airflow-providers-amazon[aiobotocore] (>=9.6.0)"]
 airbyte = ["apache-airflow-providers-airbyte (>=5.0.0)"]
 akeyless = ["apache-airflow-providers-akeyless (>=0.1.0)"]
 alibaba = ["apache-airflow-providers-alibaba (>=3.0.0)"]
-all = ["amqp (>=5.2.0)", "apache-airflow-core[all]", "apache-airflow-core[async]", "apache-airflow-core[graphviz]", "apache-airflow-core[gunicorn]", "apache-airflow-core[kerberos]", "apache-airflow-core[memray]", "apache-airflow-core[otel]", "apache-airflow-core[statsd]", "apache-airflow-providers-airbyte (>=5.0.0)", "apache-airflow-providers-akeyless (>=0.1.0)", "apache-airflow-providers-alibaba (>=3.0.0)", "apache-airflow-providers-amazon (>=9.0.0)", "apache-airflow-providers-amazon[aiobotocore] (>=9.6.0)", "apache-airflow-providers-amazon[python3-saml]", "apache-airflow-providers-amazon[s3fs]", "apache-airflow-providers-apache-cassandra (>=3.7.0) ; python_version != \"3.14\"", "apache-airflow-providers-apache-drill (>=2.8.1)", "apache-airflow-providers-apache-druid (>=3.12.0)", "apache-airflow-providers-apache-flink (>=1.6.0)", "apache-airflow-providers-apache-hdfs", "apache-airflow-providers-apache-hdfs (>=4.6.0)", "apache-airflow-providers-apache-hive (>=8.2.1)", "apache-airflow-providers-apache-iceberg (>=1.2.0)", "apache-airflow-providers-apache-impala (>=1.5.2)", "apache-airflow-providers-apache-kafka (>=1.6.1)", "apache-airflow-providers-apache-kylin (>=3.8.0)", "apache-airflow-providers-apache-livy (>=3.9.2)", "apache-airflow-providers-apache-pig (>=4.6.0)", "apache-airflow-providers-apache-pinot (>=4.5.1)", "apache-airflow-providers-apache-spark (>=4.11.1)", "apache-airflow-providers-apache-tinkerpop (>=1.0.0)", "apache-airflow-providers-apprise (>=1.4.1)", "apache-airflow-providers-arangodb (>=2.7.0)", "apache-airflow-providers-asana (>=2.7.0)", "apache-airflow-providers-atlassian-jira (>=2.7.1)", "apache-airflow-providers-celery (>=3.8.3)", "apache-airflow-providers-clickhousedb (>=1.0.0)", "apache-airflow-providers-cloudant (>=4.0.1)", "apache-airflow-providers-cncf-kubernetes (>=9.0.0)", "apache-airflow-providers-cohere (>=1.4.0)", "apache-airflow-providers-common-ai (>=0.1.0)", "apache-airflow-providers-common-compat (>=1.2.1)", "apache-airflow-providers-common-io (>=1.4.2)", "apache-airflow-providers-common-messaging (>=2.0.0)", "apache-airflow-providers-common-sql (>=1.18.0)", "apache-airflow-providers-common-sql[pandas]", "apache-airflow-providers-common-sql[polars]", "apache-airflow-providers-databricks (>=6.11.0)", "apache-airflow-providers-datadog (>=3.8.0)", "apache-airflow-providers-dbt-cloud (>=3.11.0)", "apache-airflow-providers-dingding (>=3.7.0)", "apache-airflow-providers-discord (>=3.9.0)", "apache-airflow-providers-docker (>=3.14.1)", "apache-airflow-providers-edge3 (>=1.0.0)", "apache-airflow-providers-elasticsearch (>=6.6.0)", "apache-airflow-providers-exasol (>=4.6.1)", "apache-airflow-providers-fab (>=2.2.0)", "apache-airflow-providers-fab (>=3.6.0)", "apache-airflow-providers-facebook (>=3.7.0)", "apache-airflow-providers-ftp (>=3.12.0)", "apache-airflow-providers-git (>=0.0.2)", "apache-airflow-providers-github (>=2.8.0)", "apache-airflow-providers-google (>=10.24.0)", "apache-airflow-providers-grpc (>=3.7.0)", "apache-airflow-providers-hashicorp (>=4.0.0)", "apache-airflow-providers-http (>=4.13.2)", "apache-airflow-providers-imap (>=3.8.0)", "apache-airflow-providers-influxdb (>=2.8.0)", "apache-airflow-providers-informatica (>=0.1.1)", "apache-airflow-providers-jdbc (>=4.5.2)", "apache-airflow-providers-jenkins (>=3.7.2)", "apache-airflow-providers-keycloak (>=0.0.1)", "apache-airflow-providers-microsoft-azure (>=10.5.1)", "apache-airflow-providers-microsoft-mssql (>=3.9.2)", "apache-airflow-providers-microsoft-psrp (>=3.0.0)", "apache-airflow-providers-microsoft-winrm (>=3.6.1)", "apache-airflow-providers-mongo (>=4.2.2)", "apache-airflow-providers-mysql (>=5.7.2)", "apache-airflow-providers-neo4j (>=3.8.0)", "apache-airflow-providers-odbc (>=4.8.0)", "apache-airflow-providers-openai (>=1.5.0)", "apache-airflow-providers-openfaas (>=3.7.0)", "apache-airflow-providers-openlineage (>=2.3.0)", "apache-airflow-providers-opensearch (>=1.9.3)", "apache-airflow-providers-opsgenie (>=5.8.0)", "apache-airflow-providers-oracle (>=3.12.0)", "apache-airflow-providers-pagerduty (>=3.8.1)", "apache-airflow-providers-papermill (>=3.8.2)", "apache-airflow-providers-pgvector (>=1.4.0)", "apache-airflow-providers-pinecone (>=2.1.1)", "apache-airflow-providers-postgres (>=5.13.1)", "apache-airflow-providers-presto (>=5.7.0)", "apache-airflow-providers-qdrant (>=1.3.0)", "apache-airflow-providers-redis (>=4.0.0)", "apache-airflow-providers-salesforce (>=5.9.0)", "apache-airflow-providers-samba (>=4.9.0)", "apache-airflow-providers-segment (>=3.7.0)", "apache-airflow-providers-sendgrid (>=4.0.0)", "apache-airflow-providers-sftp (>=5.0.0)", "apache-airflow-providers-singularity (>=3.7.0)", "apache-airflow-providers-slack (>=8.9.1)", "apache-airflow-providers-smtp (>=1.8.1)", "apache-airflow-providers-snowflake (>=5.8.0)", "apache-airflow-providers-sqlite (>=3.9.1)", "apache-airflow-providers-ssh (>=3.14.0)", "apache-airflow-providers-standard (>=0.0.1)", "apache-airflow-providers-tableau (>=5.0.0)", "apache-airflow-providers-telegram (>=4.7.0)", "apache-airflow-providers-teradata (>=2.6.1)", "apache-airflow-providers-trino (>=5.8.1)", "apache-airflow-providers-vertica (>=3.9.1)", "apache-airflow-providers-vespa (>=0.1.0)", "apache-airflow-providers-weaviate (>=3.0.0)", "apache-airflow-providers-yandex (>=4.0.0)", "apache-airflow-providers-ydb (>=1.4.0)", "apache-airflow-providers-zendesk (>=4.9.0)", "atlasclient (>=0.1.2)", "authlib (>=1.0.0)", "cloudpickle (>=2.2.1)", "python-ldap (>=3.4.4)", "sentry-sdk (>=2.30.0)", "uv (>=0.12.10)"]
+all = ["amqp (>=5.2.0)", "apache-airflow-core[all]", "apache-airflow-core[async]", "apache-airflow-core[graphviz]", "apache-airflow-core[gunicorn]", "apache-airflow-core[kerberos]", "apache-airflow-core[memray]", "apache-airflow-core[otel]", "apache-airflow-core[statsd]", "apache-airflow-providers-airbyte (>=5.0.0)", "apache-airflow-providers-akeyless (>=0.1.0)", "apache-airflow-providers-alibaba (>=3.0.0)", "apache-airflow-providers-amazon (>=9.0.0)", "apache-airflow-providers-amazon[aiobotocore] (>=9.6.0)", "apache-airflow-providers-amazon[python3-saml]", "apache-airflow-providers-amazon[s3fs]", "apache-airflow-providers-anthropic (>=0.1.0)", "apache-airflow-providers-apache-arrow (>=0.1.0)", "apache-airflow-providers-apache-beam (>=5.8.1)", "apache-airflow-providers-apache-cassandra (>=3.7.0) ; python_version != \"3.14\"", "apache-airflow-providers-apache-drill (>=2.8.1)", "apache-airflow-providers-apache-druid (>=3.12.0)", "apache-airflow-providers-apache-flink (>=1.6.0)", "apache-airflow-providers-apache-hdfs", "apache-airflow-providers-apache-hdfs (>=4.6.0)", "apache-airflow-providers-apache-hive (>=8.2.1)", "apache-airflow-providers-apache-iceberg (>=1.2.0)", "apache-airflow-providers-apache-impala (>=1.5.2)", "apache-airflow-providers-apache-kafka (>=1.6.1)", "apache-airflow-providers-apache-kylin (>=3.8.0)", "apache-airflow-providers-apache-livy (>=3.9.2)", "apache-airflow-providers-apache-pig (>=4.6.0)", "apache-airflow-providers-apache-pinot (>=4.5.1)", "apache-airflow-providers-apache-spark (>=4.11.1)", "apache-airflow-providers-apache-tinkerpop (>=1.0.0) ; python_version != \"3.14\"", "apache-airflow-providers-apprise (>=1.4.1)", "apache-airflow-providers-arangodb (>=2.7.0)", "apache-airflow-providers-asana (>=2.7.0)", "apache-airflow-providers-atlassian-jira (>=2.7.1)", "apache-airflow-providers-celery (>=3.8.3)", "apache-airflow-providers-clickhousedb (>=1.0.0)", "apache-airflow-providers-cloudant (>=4.0.1)", "apache-airflow-providers-cncf-kubernetes (>=9.0.0)", "apache-airflow-providers-cohere (>=1.4.0)", "apache-airflow-providers-common-ai (>=0.1.0)", "apache-airflow-providers-common-compat (>=1.2.1)", "apache-airflow-providers-common-io (>=1.4.2)", "apache-airflow-providers-common-messaging (>=2.0.0)", "apache-airflow-providers-common-sql (>=1.18.0)", "apache-airflow-providers-common-sql[pandas]", "apache-airflow-providers-common-sql[polars]", "apache-airflow-providers-databricks (>=6.11.0)", "apache-airflow-providers-datadog (>=3.8.0)", "apache-airflow-providers-dbt-cloud (>=3.11.0)", "apache-airflow-providers-dingding (>=3.7.0)", "apache-airflow-providers-discord (>=3.9.0)", "apache-airflow-providers-docker (>=3.14.1)", "apache-airflow-providers-duckdb (>=0.2.0)", "apache-airflow-providers-edge3 (>=1.0.0)", "apache-airflow-providers-elasticsearch (>=6.6.0)", "apache-airflow-providers-exasol (>=4.6.1)", "apache-airflow-providers-fab (>=3.6.0)", "apache-airflow-providers-fab[oauth]", "apache-airflow-providers-facebook (>=3.7.0)", "apache-airflow-providers-ftp (>=3.12.0)", "apache-airflow-providers-git (>=0.0.2)", "apache-airflow-providers-github (>=2.8.0)", "apache-airflow-providers-google (>=10.24.0)", "apache-airflow-providers-grpc (>=3.7.0)", "apache-airflow-providers-hashicorp (>=4.0.0)", "apache-airflow-providers-http (>=4.13.2)", "apache-airflow-providers-ibm-db2 (>=0.1.0) ; platform_machine != \"aarch64\"", "apache-airflow-providers-ibm-mq (>=0.1.0) ; platform_machine != \"aarch64\" and platform_machine != \"arm64\"", "apache-airflow-providers-imap (>=3.8.0)", "apache-airflow-providers-influxdb (>=2.8.0)", "apache-airflow-providers-informatica (>=0.1.1)", "apache-airflow-providers-jdbc (>=4.5.2)", "apache-airflow-providers-jenkins (>=3.7.2)", "apache-airflow-providers-keycloak (>=0.0.1)", "apache-airflow-providers-microsoft-azure (>=10.5.1)", "apache-airflow-providers-microsoft-mssql (>=3.9.2)", "apache-airflow-providers-microsoft-psrp (>=3.0.0)", "apache-airflow-providers-microsoft-winrm (>=3.6.1)", "apache-airflow-providers-modal (>=0.1.0)", "apache-airflow-providers-mongo (>=4.2.2)", "apache-airflow-providers-mysql (>=5.7.2)", "apache-airflow-providers-neo4j (>=3.8.0)", "apache-airflow-providers-odbc (>=4.8.0)", "apache-airflow-providers-openai (>=1.5.0)", "apache-airflow-providers-openfaas (>=3.7.0)", "apache-airflow-providers-openlineage (>=2.3.0)", "apache-airflow-providers-opensearch (>=1.9.3)", "apache-airflow-providers-opsgenie (>=5.8.0)", "apache-airflow-providers-oracle (>=3.12.0)", "apache-airflow-providers-pagerduty (>=3.8.1)", "apache-airflow-providers-papermill (>=3.8.2)", "apache-airflow-providers-pgvector (>=1.4.0)", "apache-airflow-providers-pinecone (>=2.1.1)", "apache-airflow-providers-postgres (>=5.13.1)", "apache-airflow-providers-presto (>=5.7.0)", "apache-airflow-providers-qdrant (>=1.3.0)", "apache-airflow-providers-redis (>=4.0.0)", "apache-airflow-providers-salesforce (>=5.9.0)", "apache-airflow-providers-samba (>=4.9.0)", "apache-airflow-providers-segment (>=3.7.0)", "apache-airflow-providers-sendgrid (>=4.0.0)", "apache-airflow-providers-sftp (>=5.0.0)", "apache-airflow-providers-singularity (>=3.7.0)", "apache-airflow-providers-slack (>=8.9.1)", "apache-airflow-providers-smtp (>=1.8.1)", "apache-airflow-providers-snowflake (>=5.8.0)", "apache-airflow-providers-sqlite (>=3.9.1)", "apache-airflow-providers-ssh (>=3.14.0)", "apache-airflow-providers-standard (>=0.0.1)", "apache-airflow-providers-tableau (>=5.0.0)", "apache-airflow-providers-telegram (>=4.7.0)", "apache-airflow-providers-teradata (>=2.6.1)", "apache-airflow-providers-trino (>=5.8.1)", "apache-airflow-providers-vertica (>=3.9.1)", "apache-airflow-providers-vespa (>=0.1.0)", "apache-airflow-providers-weaviate (>=3.0.0)", "apache-airflow-providers-yandex (>=4.0.0)", "apache-airflow-providers-ydb (>=1.4.0)", "apache-airflow-providers-zendesk (>=4.9.0)", "atlasclient (>=0.1.2)", "cloudpickle (>=2.2.1,<3.1.2)", "python-ldap (>=3.4.4)", "sentry-sdk (>=2.30.0)", "uv (>=0.13.6)"]
 all-core = ["apache-airflow-core[all]"]
 all-task-sdk = ["apache-airflow-task-sdk[all]"]
 amazon = ["apache-airflow-providers-amazon (>=9.0.0)"]
 amazon-aws-auth = ["apache-airflow-providers-amazon[python3-saml]"]
+anthropic = ["apache-airflow-providers-anthropic (>=0.1.0)"]
+apache-arrow = ["apache-airflow-providers-apache-arrow (>=0.1.0)"]
 apache-atlas = ["atlasclient (>=0.1.2)"]
+apache-beam = ["apache-airflow-providers-apache-beam (>=5.8.1)"]
 apache-cassandra = ["apache-airflow-providers-apache-cassandra (>=3.7.0) ; python_version != \"3.14\""]
 apache-drill = ["apache-airflow-providers-apache-drill (>=2.8.1)"]
 apache-druid = ["apache-airflow-providers-apache-druid (>=3.12.0)"]
@@ -151,7 +155,7 @@ apache-livy = ["apache-airflow-providers-apache-livy (>=3.9.2)"]
 apache-pig = ["apache-airflow-providers-apache-pig (>=4.6.0)"]
 apache-pinot = ["apache-airflow-providers-apache-pinot (>=4.5.1)"]
 apache-spark = ["apache-airflow-providers-apache-spark (>=4.11.1)"]
-apache-tinkerpop = ["apache-airflow-providers-apache-tinkerpop (>=1.0.0)"]
+apache-tinkerpop = ["apache-airflow-providers-apache-tinkerpop (>=1.0.0) ; python_version != \"3.14\""]
 apache-webhdfs = ["apache-airflow-providers-apache-hdfs"]
 apprise = ["apache-airflow-providers-apprise (>=1.4.1)"]
 arangodb = ["apache-airflow-providers-arangodb (>=2.7.0)"]
@@ -161,7 +165,7 @@ atlassian-jira = ["apache-airflow-providers-atlassian-jira (>=2.7.1)"]
 celery = ["apache-airflow-providers-celery (>=3.8.3)"]
 clickhousedb = ["apache-airflow-providers-clickhousedb (>=1.0.0)"]
 cloudant = ["apache-airflow-providers-cloudant (>=4.0.1)"]
-cloudpickle = ["cloudpickle (>=2.2.1)"]
+cloudpickle = ["cloudpickle (>=2.2.1,<3.1.2)"]
 cncf-kubernetes = ["apache-airflow-providers-cncf-kubernetes (>=9.0.0)"]
 cohere = ["apache-airflow-providers-cohere (>=1.4.0)"]
 common-ai = ["apache-airflow-providers-common-ai (>=0.1.0)"]
@@ -175,22 +179,26 @@ dbt-cloud = ["apache-airflow-providers-dbt-cloud (>=3.11.0)"]
 dingding = ["apache-airflow-providers-dingding (>=3.7.0)"]
 discord = ["apache-airflow-providers-discord (>=3.9.0)"]
 docker = ["apache-airflow-providers-docker (>=3.14.1)"]
+duckdb = ["apache-airflow-providers-duckdb (>=0.2.0)"]
 edge3 = ["apache-airflow-providers-edge3 (>=1.0.0)"]
 elasticsearch = ["apache-airflow-providers-elasticsearch (>=6.6.0)"]
 exasol = ["apache-airflow-providers-exasol (>=4.6.1)"]
 fab = ["apache-airflow-providers-fab (>=3.6.0)"]
+fab-oauth = ["apache-airflow-providers-fab[oauth]"]
 facebook = ["apache-airflow-providers-facebook (>=3.7.0)"]
 ftp = ["apache-airflow-providers-ftp (>=3.12.0)"]
 git = ["apache-airflow-providers-git (>=0.0.2)"]
 github = ["apache-airflow-providers-github (>=2.8.0)"]
-github-enterprise = ["apache-airflow-providers-fab (>=2.2.0)", "authlib (>=1.0.0)"]
+github-enterprise = ["apache-airflow-providers-fab[oauth]"]
 google = ["apache-airflow-providers-google (>=10.24.0)"]
-google-auth = ["apache-airflow-providers-fab (>=2.2.0)", "authlib (>=1.0.0)"]
+google-auth = ["apache-airflow-providers-fab[oauth]"]
 graphviz = ["apache-airflow-core[graphviz]"]
 grpc = ["apache-airflow-providers-grpc (>=3.7.0)"]
 gunicorn = ["apache-airflow-core[gunicorn]"]
 hashicorp = ["apache-airflow-providers-hashicorp (>=4.0.0)"]
 http = ["apache-airflow-providers-http (>=4.13.2)"]
+ibm-db2 = ["apache-airflow-providers-ibm-db2 (>=0.1.0) ; platform_machine != \"aarch64\""]
+ibm-mq = ["apache-airflow-providers-ibm-mq (>=0.1.0) ; platform_machine != \"aarch64\" and platform_machine != \"arm64\""]
 imap = ["apache-airflow-providers-imap (>=3.8.0)"]
 influxdb = ["apache-airflow-providers-influxdb (>=2.8.0)"]
 informatica = ["apache-airflow-providers-informatica (>=0.1.1)"]
@@ -204,6 +212,7 @@ microsoft-azure = ["apache-airflow-providers-microsoft-azure (>=10.5.1)"]
 microsoft-mssql = ["apache-airflow-providers-microsoft-mssql (>=3.9.2)"]
 microsoft-psrp = ["apache-airflow-providers-microsoft-psrp (>=3.0.0)"]
 microsoft-winrm = ["apache-airflow-providers-microsoft-winrm (>=3.6.1)"]
+modal = ["apache-airflow-providers-modal (>=0.1.0)"]
 mongo = ["apache-airflow-providers-mongo (>=4.2.2)"]
 mysql = ["apache-airflow-providers-mysql (>=5.7.2)"]
 neo4j = ["apache-airflow-providers-neo4j (>=3.8.0)"]
@@ -245,7 +254,159 @@ tableau = ["apache-airflow-providers-tableau (>=5.0.0)"]
 telegram = ["apache-airflow-providers-telegram (>=4.7.0)"]
 teradata = ["apache-airflow-providers-teradata (>=2.6.1)"]
 trino = ["apache-airflow-providers-trino (>=5.8.1)"]
-uv = ["uv (>=0.12.10)"]
+uv = ["uv (>=0.13.6)"]
+vertica = ["apache-airflow-providers-vertica (>=3.9.1)"]
+vespa = ["apache-airflow-providers-vespa (>=0.1.0)"]
+weaviate = ["apache-airflow-providers-weaviate (>=3.0.0)"]
+yandex = ["apache-airflow-providers-yandex (>=4.0.0)"]
+ydb = ["apache-airflow-providers-ydb (>=1.4.0)"]
+zendesk = ["apache-airflow-providers-zendesk (>=4.9.0)"]
+
+[[package]]
+name = "apache-airflow"
+version = "3.4.1"
+description = "Programmatically author, schedule and monitor data pipelines"
+optional = false
+python-versions = "!=3.15.*,>=3.11"
+groups = ["main"]
+markers = "python_version < \"3.14\""
+files = [
+    {file = "apache_airflow-3.4.1-py3-none-any.whl", hash = "sha256:4ceabfed964ff455573469b18d1ecf48e8cc5f25f0fe0cf7d1be555d6f2d48d5"},
+    {file = "apache_airflow-3.4.1.tar.gz", hash = "sha256:02147cc34e7cd907be1d312a7bee1c651a6a86cae8055b32a135f83df534679b"},
+]
+
+[package.dependencies]
+apache-airflow-core = "3.4.1"
+apache-airflow-task-sdk = "1.4.1"
+
+[package.extras]
+aiobotocore = ["apache-airflow-providers-amazon[aiobotocore] (>=9.6.0)"]
+airbyte = ["apache-airflow-providers-airbyte (>=5.0.0)"]
+akeyless = ["apache-airflow-providers-akeyless (>=0.1.0)"]
+alibaba = ["apache-airflow-providers-alibaba (>=3.0.0)"]
+all = ["amqp (>=5.2.0)", "apache-airflow-core[all]", "apache-airflow-core[async]", "apache-airflow-core[graphviz]", "apache-airflow-core[gunicorn]", "apache-airflow-core[kerberos]", "apache-airflow-core[memray]", "apache-airflow-core[otel]", "apache-airflow-core[statsd]", "apache-airflow-providers-airbyte (>=5.0.0)", "apache-airflow-providers-akeyless (>=0.1.0)", "apache-airflow-providers-alibaba (>=3.0.0)", "apache-airflow-providers-amazon (>=9.0.0)", "apache-airflow-providers-amazon[aiobotocore] (>=9.6.0)", "apache-airflow-providers-amazon[python3-saml]", "apache-airflow-providers-amazon[s3fs]", "apache-airflow-providers-anthropic (>=0.1.0)", "apache-airflow-providers-apache-arrow (>=0.1.0)", "apache-airflow-providers-apache-beam (>=5.8.1)", "apache-airflow-providers-apache-cassandra (>=3.7.0)", "apache-airflow-providers-apache-drill (>=2.8.1)", "apache-airflow-providers-apache-druid (>=3.12.0)", "apache-airflow-providers-apache-flink (>=1.6.0)", "apache-airflow-providers-apache-hdfs", "apache-airflow-providers-apache-hdfs (>=4.6.0)", "apache-airflow-providers-apache-hive (>=8.2.1)", "apache-airflow-providers-apache-iceberg (>=1.2.0)", "apache-airflow-providers-apache-impala (>=1.5.2)", "apache-airflow-providers-apache-kafka (>=1.6.1)", "apache-airflow-providers-apache-kylin (>=3.8.0)", "apache-airflow-providers-apache-livy (>=3.9.2)", "apache-airflow-providers-apache-pig (>=4.6.0)", "apache-airflow-providers-apache-pinot (>=4.5.1)", "apache-airflow-providers-apache-spark (>=4.11.1)", "apache-airflow-providers-apache-tinkerpop (>=1.0.0)", "apache-airflow-providers-apprise (>=1.4.1)", "apache-airflow-providers-arangodb (>=2.7.0)", "apache-airflow-providers-asana (>=2.7.0)", "apache-airflow-providers-atlassian-jira (>=2.7.1)", "apache-airflow-providers-celery (>=3.8.3)", "apache-airflow-providers-clickhousedb (>=1.0.0)", "apache-airflow-providers-cloudant (>=4.0.1)", "apache-airflow-providers-cncf-kubernetes (>=9.0.0)", "apache-airflow-providers-cohere (>=1.4.0)", "apache-airflow-providers-common-ai (>=0.1.0)", "apache-airflow-providers-common-compat (>=1.2.1)", "apache-airflow-providers-common-io (>=1.4.2)", "apache-airflow-providers-common-messaging (>=2.0.0)", "apache-airflow-providers-common-sql (>=1.18.0)", "apache-airflow-providers-common-sql[pandas]", "apache-airflow-providers-common-sql[polars]", "apache-airflow-providers-databricks (>=6.11.0)", "apache-airflow-providers-datadog (>=3.8.0)", "apache-airflow-providers-dbt-cloud (>=3.11.0)", "apache-airflow-providers-dingding (>=3.7.0)", "apache-airflow-providers-discord (>=3.9.0)", "apache-airflow-providers-docker (>=3.14.1)", "apache-airflow-providers-duckdb (>=0.2.0)", "apache-airflow-providers-edge3 (>=1.0.0)", "apache-airflow-providers-elasticsearch (>=6.6.0)", "apache-airflow-providers-exasol (>=4.6.1)", "apache-airflow-providers-fab (>=3.10.2)", "apache-airflow-providers-fab[oauth] (>=3.10.2)", "apache-airflow-providers-facebook (>=3.7.0)", "apache-airflow-providers-ftp (>=3.12.0)", "apache-airflow-providers-git (>=0.0.2)", "apache-airflow-providers-github (>=2.8.0)", "apache-airflow-providers-google (>=10.24.0)", "apache-airflow-providers-grpc (>=3.7.0)", "apache-airflow-providers-hashicorp (>=4.0.0)", "apache-airflow-providers-http (>=4.13.2)", "apache-airflow-providers-ibm-db2 (>=0.1.0) ; platform_machine != \"aarch64\"", "apache-airflow-providers-ibm-mq (>=0.1.0) ; platform_machine != \"aarch64\" and platform_machine != \"arm64\"", "apache-airflow-providers-imap (>=3.8.0)", "apache-airflow-providers-influxdb (>=2.8.0)", "apache-airflow-providers-informatica (>=0.1.1)", "apache-airflow-providers-jdbc (>=4.5.2)", "apache-airflow-providers-jenkins (>=3.7.2)", "apache-airflow-providers-keycloak (>=0.0.1)", "apache-airflow-providers-microsoft-azure (>=10.5.1)", "apache-airflow-providers-microsoft-mssql (>=3.9.2)", "apache-airflow-providers-microsoft-psrp (>=3.0.0)", "apache-airflow-providers-microsoft-winrm (>=3.6.1)", "apache-airflow-providers-modal (>=0.1.0)", "apache-airflow-providers-mongo (>=4.2.2)", "apache-airflow-providers-mysql (>=5.7.2)", "apache-airflow-providers-neo4j (>=3.8.0)", "apache-airflow-providers-odbc (>=4.8.0)", "apache-airflow-providers-openai (>=1.5.0)", "apache-airflow-providers-openfaas (>=3.7.0)", "apache-airflow-providers-openlineage (>=2.3.0)", "apache-airflow-providers-opensearch (>=1.9.3)", "apache-airflow-providers-opsgenie (>=5.8.0)", "apache-airflow-providers-oracle (>=3.12.0)", "apache-airflow-providers-pagerduty (>=3.8.1)", "apache-airflow-providers-papermill (>=3.8.2)", "apache-airflow-providers-pgvector (>=1.4.0)", "apache-airflow-providers-pinecone (>=2.1.1)", "apache-airflow-providers-postgres (>=5.13.1)", "apache-airflow-providers-presto (>=5.7.0)", "apache-airflow-providers-qdrant (>=1.3.0)", "apache-airflow-providers-redis (>=4.0.0)", "apache-airflow-providers-salesforce (>=5.9.0)", "apache-airflow-providers-samba (>=4.9.0)", "apache-airflow-providers-segment (>=3.7.0)", "apache-airflow-providers-sendgrid (>=4.0.0)", "apache-airflow-providers-sftp (>=5.0.0)", "apache-airflow-providers-singularity (>=3.7.0)", "apache-airflow-providers-slack (>=8.9.1)", "apache-airflow-providers-smtp (>=1.8.1)", "apache-airflow-providers-snowflake (>=5.8.0)", "apache-airflow-providers-sqlite (>=3.9.1)", "apache-airflow-providers-ssh (>=3.14.0)", "apache-airflow-providers-standard (>=0.0.1)", "apache-airflow-providers-tableau (>=5.0.0)", "apache-airflow-providers-telegram (>=4.7.0)", "apache-airflow-providers-teradata (>=2.6.1)", "apache-airflow-providers-trino (>=5.8.1)", "apache-airflow-providers-vertica (>=3.9.1)", "apache-airflow-providers-vespa (>=0.1.0)", "apache-airflow-providers-weaviate (>=3.0.0)", "apache-airflow-providers-yandex (>=4.0.0)", "apache-airflow-providers-ydb (>=1.4.0)", "apache-airflow-providers-zendesk (>=4.9.0)", "atlasclient (>=0.1.2)", "cloudpickle (>=2.2.1,<3.1.2)", "python-ldap (>=3.4.4)", "sentry-sdk (>=2.30.0)", "uv (>=0.13.12)"]
+all-core = ["apache-airflow-core[all]"]
+all-task-sdk = ["apache-airflow-task-sdk[all]"]
+amazon = ["apache-airflow-providers-amazon (>=9.0.0)"]
+amazon-aws-auth = ["apache-airflow-providers-amazon[python3-saml]"]
+anthropic = ["apache-airflow-providers-anthropic (>=0.1.0)"]
+apache-arrow = ["apache-airflow-providers-apache-arrow (>=0.1.0)"]
+apache-atlas = ["atlasclient (>=0.1.2)"]
+apache-beam = ["apache-airflow-providers-apache-beam (>=5.8.1)"]
+apache-cassandra = ["apache-airflow-providers-apache-cassandra (>=3.7.0)"]
+apache-drill = ["apache-airflow-providers-apache-drill (>=2.8.1)"]
+apache-druid = ["apache-airflow-providers-apache-druid (>=3.12.0)"]
+apache-flink = ["apache-airflow-providers-apache-flink (>=1.6.0)"]
+apache-hdfs = ["apache-airflow-providers-apache-hdfs (>=4.6.0)"]
+apache-hive = ["apache-airflow-providers-apache-hive (>=8.2.1)"]
+apache-iceberg = ["apache-airflow-providers-apache-iceberg (>=1.2.0)"]
+apache-impala = ["apache-airflow-providers-apache-impala (>=1.5.2)"]
+apache-kafka = ["apache-airflow-providers-apache-kafka (>=1.6.1)"]
+apache-kylin = ["apache-airflow-providers-apache-kylin (>=3.8.0)"]
+apache-livy = ["apache-airflow-providers-apache-livy (>=3.9.2)"]
+apache-pig = ["apache-airflow-providers-apache-pig (>=4.6.0)"]
+apache-pinot = ["apache-airflow-providers-apache-pinot (>=4.5.1)"]
+apache-spark = ["apache-airflow-providers-apache-spark (>=4.11.1)"]
+apache-tinkerpop = ["apache-airflow-providers-apache-tinkerpop (>=1.0.0)"]
+apache-webhdfs = ["apache-airflow-providers-apache-hdfs"]
+apprise = ["apache-airflow-providers-apprise (>=1.4.1)"]
+arangodb = ["apache-airflow-providers-arangodb (>=2.7.0)"]
+asana = ["apache-airflow-providers-asana (>=2.7.0)"]
+async = ["apache-airflow-core[async]"]
+atlassian-jira = ["apache-airflow-providers-atlassian-jira (>=2.7.1)"]
+celery = ["apache-airflow-providers-celery (>=3.8.3)"]
+clickhousedb = ["apache-airflow-providers-clickhousedb (>=1.0.0)"]
+cloudant = ["apache-airflow-providers-cloudant (>=4.0.1)"]
+cloudpickle = ["cloudpickle (>=2.2.1,<3.1.2)"]
+cncf-kubernetes = ["apache-airflow-providers-cncf-kubernetes (>=9.0.0)"]
+cohere = ["apache-airflow-providers-cohere (>=1.4.0)"]
+common-ai = ["apache-airflow-providers-common-ai (>=0.1.0)"]
+common-compat = ["apache-airflow-providers-common-compat (>=1.2.1)"]
+common-io = ["apache-airflow-providers-common-io (>=1.4.2)"]
+common-messaging = ["apache-airflow-providers-common-messaging (>=2.0.0)"]
+common-sql = ["apache-airflow-providers-common-sql (>=1.18.0)"]
+databricks = ["apache-airflow-providers-databricks (>=6.11.0)"]
+datadog = ["apache-airflow-providers-datadog (>=3.8.0)"]
+dbt-cloud = ["apache-airflow-providers-dbt-cloud (>=3.11.0)"]
+dingding = ["apache-airflow-providers-dingding (>=3.7.0)"]
+discord = ["apache-airflow-providers-discord (>=3.9.0)"]
+docker = ["apache-airflow-providers-docker (>=3.14.1)"]
+duckdb = ["apache-airflow-providers-duckdb (>=0.2.0)"]
+edge3 = ["apache-airflow-providers-edge3 (>=1.0.0)"]
+elasticsearch = ["apache-airflow-providers-elasticsearch (>=6.6.0)"]
+exasol = ["apache-airflow-providers-exasol (>=4.6.1)"]
+fab = ["apache-airflow-providers-fab (>=3.10.2)"]
+fab-oauth = ["apache-airflow-providers-fab[oauth] (>=3.10.2)"]
+facebook = ["apache-airflow-providers-facebook (>=3.7.0)"]
+ftp = ["apache-airflow-providers-ftp (>=3.12.0)"]
+git = ["apache-airflow-providers-git (>=0.0.2)"]
+github = ["apache-airflow-providers-github (>=2.8.0)"]
+github-enterprise = ["apache-airflow-providers-fab[oauth] (>=3.10.2)"]
+google = ["apache-airflow-providers-google (>=10.24.0)"]
+google-auth = ["apache-airflow-providers-fab[oauth] (>=3.10.2)"]
+graphviz = ["apache-airflow-core[graphviz]"]
+grpc = ["apache-airflow-providers-grpc (>=3.7.0)"]
+gunicorn = ["apache-airflow-core[gunicorn]"]
+hashicorp = ["apache-airflow-providers-hashicorp (>=4.0.0)"]
+http = ["apache-airflow-providers-http (>=4.13.2)"]
+ibm-db2 = ["apache-airflow-providers-ibm-db2 (>=0.1.0) ; platform_machine != \"aarch64\""]
+ibm-mq = ["apache-airflow-providers-ibm-mq (>=0.1.0) ; platform_machine != \"aarch64\" and platform_machine != \"arm64\""]
+imap = ["apache-airflow-providers-imap (>=3.8.0)"]
+influxdb = ["apache-airflow-providers-influxdb (>=2.8.0)"]
+informatica = ["apache-airflow-providers-informatica (>=0.1.1)"]
+jdbc = ["apache-airflow-providers-jdbc (>=4.5.2)"]
+jenkins = ["apache-airflow-providers-jenkins (>=3.7.2)"]
+kerberos = ["apache-airflow-core[kerberos]"]
+keycloak = ["apache-airflow-providers-keycloak (>=0.0.1)"]
+ldap = ["python-ldap (>=3.4.4)"]
+memray = ["apache-airflow-core[memray]"]
+microsoft-azure = ["apache-airflow-providers-microsoft-azure (>=10.5.1)"]
+microsoft-mssql = ["apache-airflow-providers-microsoft-mssql (>=3.9.2)"]
+microsoft-psrp = ["apache-airflow-providers-microsoft-psrp (>=3.0.0)"]
+microsoft-winrm = ["apache-airflow-providers-microsoft-winrm (>=3.6.1)"]
+modal = ["apache-airflow-providers-modal (>=0.1.0)"]
+mongo = ["apache-airflow-providers-mongo (>=4.2.2)"]
+mysql = ["apache-airflow-providers-mysql (>=5.7.2)"]
+neo4j = ["apache-airflow-providers-neo4j (>=3.8.0)"]
+odbc = ["apache-airflow-providers-odbc (>=4.8.0)"]
+openai = ["apache-airflow-providers-openai (>=1.5.0)"]
+openfaas = ["apache-airflow-providers-openfaas (>=3.7.0)"]
+openlineage = ["apache-airflow-providers-openlineage (>=2.3.0)"]
+opensearch = ["apache-airflow-providers-opensearch (>=1.9.3)"]
+opsgenie = ["apache-airflow-providers-opsgenie (>=5.8.0)"]
+oracle = ["apache-airflow-providers-oracle (>=3.12.0)"]
+otel = ["apache-airflow-core[otel]"]
+pagerduty = ["apache-airflow-providers-pagerduty (>=3.8.1)"]
+pandas = ["apache-airflow-providers-common-sql[pandas]"]
+papermill = ["apache-airflow-providers-papermill (>=3.8.2)"]
+pgvector = ["apache-airflow-providers-pgvector (>=1.4.0)"]
+pinecone = ["apache-airflow-providers-pinecone (>=2.1.1)"]
+polars = ["apache-airflow-providers-common-sql[polars]"]
+postgres = ["apache-airflow-providers-postgres (>=5.13.1)"]
+presto = ["apache-airflow-providers-presto (>=5.7.0)"]
+qdrant = ["apache-airflow-providers-qdrant (>=1.3.0)"]
+rabbitmq = ["amqp (>=5.2.0)"]
+redis = ["apache-airflow-providers-redis (>=4.0.0)"]
+s3fs = ["apache-airflow-providers-amazon[s3fs]"]
+salesforce = ["apache-airflow-providers-salesforce (>=5.9.0)"]
+samba = ["apache-airflow-providers-samba (>=4.9.0)"]
+segment = ["apache-airflow-providers-segment (>=3.7.0)"]
+sendgrid = ["apache-airflow-providers-sendgrid (>=4.0.0)"]
+sentry = ["sentry-sdk (>=2.30.0)"]
+sftp = ["apache-airflow-providers-sftp (>=5.0.0)"]
+singularity = ["apache-airflow-providers-singularity (>=3.7.0)"]
+slack = ["apache-airflow-providers-slack (>=8.9.1)"]
+smtp = ["apache-airflow-providers-smtp (>=1.8.1)"]
+snowflake = ["apache-airflow-providers-snowflake (>=5.8.0)"]
+sqlite = ["apache-airflow-providers-sqlite (>=3.9.1)"]
+ssh = ["apache-airflow-providers-ssh (>=3.14.0)"]
+standard = ["apache-airflow-providers-standard (>=0.0.1)"]
+statsd = ["apache-airflow-core[statsd]"]
+tableau = ["apache-airflow-providers-tableau (>=5.0.0)"]
+telegram = ["apache-airflow-providers-telegram (>=4.7.0)"]
+teradata = ["apache-airflow-providers-teradata (>=2.6.1)"]
+trino = ["apache-airflow-providers-trino (>=5.8.1)"]
+uv = ["uv (>=0.13.12)"]
 vertica = ["apache-airflow-providers-vertica (>=3.9.1)"]
 vespa = ["apache-airflow-providers-vespa (>=0.1.0)"]
 weaviate = ["apache-airflow-providers-weaviate (>=3.0.0)"]
@@ -255,14 +416,15 @@ zendesk = ["apache-airflow-providers-zendesk (>=4.9.0)"]
 
 [[package]]
 name = "apache-airflow-core"
-version = "3.3.2"
+version = "3.4.0"
 description = "Core packages for Apache Airflow, schedule and API server"
 optional = false
-python-versions = "!=3.15,>=3.10"
+python-versions = "!=3.15,>=3.11"
 groups = ["main"]
+markers = "python_version >= \"3.14\""
 files = [
-    {file = "apache_airflow_core-3.3.2-py3-none-any.whl", hash = "sha256:99258922bccec15be4700ff89f3c942b8acd93407e263c287ce863e671bb3c50"},
-    {file = "apache_airflow_core-3.3.2.tar.gz", hash = "sha256:53f38e7749a2689a1d67c6e661284ecddaa687c1f7f3cae2d76b2eca7758210f"},
+    {file = "apache_airflow_core-3.4.0-py3-none-any.whl", hash = "sha256:f04800503c650a63c2f0ab84c7bc68658f2ca4a4fa2838c14f7cba6c9a94a241"},
+    {file = "apache_airflow_core-3.4.0.tar.gz", hash = "sha256:2779881392fb4915b370f58a003d4375e92acbeb0167b0ef8208869e7e255ec4"},
 ]
 
 [package.dependencies]
@@ -272,38 +434,29 @@ alembic = ">=1.13.1,<2.0"
 apache-airflow-providers-common-compat = ">=1.7.4"
 apache-airflow-providers-common-io = ">=1.6.3"
 apache-airflow-providers-common-sql = ">=1.28.1"
-apache-airflow-providers-smtp = ">=2.3.1"
+apache-airflow-providers-smtp = ">=3.2.0"
 apache-airflow-providers-standard = ">=1.9.0"
-apache-airflow-task-sdk = "1.3.2"
+apache-airflow-task-sdk = "1.4.0"
 argcomplete = ">=1.10"
-asgiref = [
-    {version = ">=2.3.0", markers = "python_version < \"3.14\""},
-    {version = ">=3.11.1", markers = "python_version >= \"3.14\""},
-]
+asgiref = {version = ">=3.11.1", markers = "python_version >= \"3.14\""}
 attrs = ">=22.1.0,<25.2.0 || >25.2.0"
 cachetools = ">=6.0.0"
-cadwyn = ">=6.1.1"
+cadwyn = ">=8.1.0"
 colorlog = ">=6.8.2"
 cron-descriptor = ">=1.2.24"
 croniter = ">=6.2.2"
 cryptography = ">=44.0.3"
 deprecated = ">=1.2.13"
 dill = ">=0.2.2"
-fastapi = {version = ">=0.129.0,<0.137.0", extras = ["standard-no-fastapi-cloud-cli"]}
-httpx = ">=0.25.0"
-importlib-metadata = [
-    {version = ">=6.5", markers = "python_version < \"3.12\""},
-    {version = ">=7.0", markers = "python_version >= \"3.12\""},
-]
+fastapi = {version = ">=0.142.0", extras = ["standard-no-fastapi-cloud-cli"]}
+httpx2 = ">=2.0.0"
+importlib-metadata = {version = ">=7.0", markers = "python_version >= \"3.12\""}
 isoduration = ">=20.11.0"
 itsdangerous = ">=2.0"
 jinja2 = ">=3.1.5"
 jsonschema = ">=4.19.1"
 lazy-object-proxy = ">=1.2.0"
-libcst = [
-    {version = ">=1.8.2", markers = "python_version < \"3.14\""},
-    {version = ">=1.8.6", markers = "python_version >= \"3.14\""},
-]
+libcst = {version = ">=1.8.6", markers = "python_version >= \"3.14\""}
 linkify-it-py = ">=2.0.0"
 lockfile = ">=0.12.2"
 methodtools = ">=0.4.7"
@@ -317,7 +470,7 @@ pathspec = ">=0.9.0"
 pendulum = ">=3.1.0"
 pluggy = ">=1.5.0"
 psutil = ">=5.8.0"
-pydantic = ">=2.11.0"
+pydantic = ">=2.12.0"
 pygments = ">=2.0.1,<2.19.0 || >2.19.0"
 pygtrie = ">=2.5.0"
 pyjwt = ">=2.11.0"
@@ -329,8 +482,101 @@ requests = ">=2.32.0,<3"
 rich = ">=13.6.0"
 rich-argparse = ">=1.0.0"
 setproctitle = ">=1.3.3"
-sqlalchemy = {version = ">=2.0.50", extras = ["asyncio"]}
-starlette = ">=1.0.1"
+sqlalchemy = {version = ">=2.0.50,<2.1.0 || >2.1.0", extras = ["asyncio"]}
+starlette = ">=1.3.1"
+structlog = ">=26.1.0"
+svcs = ">=25.1.0"
+tabulate = ">=0.9.0"
+tenacity = ">=8.3.0"
+termcolor = ">=3.0.0"
+typing-extensions = ">=4.14.1"
+universal-pathlib = ">=0.3.8"
+uuid6 = ">=2024.7.10"
+uvicorn = ">=0.37.0"
+
+[package.extras]
+all = ["graphviz (>=0.20) ; sys_platform != \"darwin\"", "gunicorn (>=23.0.0,!=25.1.0)", "opentelemetry-exporter-prometheus (>=0.47b0)", "pykerberos (>=1.1.13)", "requests-kerberos (>=0.14.0)", "statsd (>=3.3.0)", "thrift-sasl (>=0.4.2)"]
+async = ["eventlet (>=0.37.0)", "gevent (>=25.4.1)", "greenback (>=1.2.1)", "greenlet (>=3.1.0) ; python_version < \"3.14\"", "greenlet (>=3.3.2) ; python_version >= \"3.14\""]
+graphviz = ["graphviz (>=0.20) ; sys_platform != \"darwin\""]
+gunicorn = ["gunicorn (>=23.0.0,!=25.1.0)"]
+kerberos = ["pykerberos (>=1.1.13)", "requests-kerberos (>=0.14.0)", "thrift-sasl (>=0.4.2)"]
+memray = ["memray (>=1.19.0)"]
+otel = ["opentelemetry-exporter-prometheus (>=0.47b0)"]
+statsd = ["statsd (>=3.3.0)"]
+
+[[package]]
+name = "apache-airflow-core"
+version = "3.4.1"
+description = "Core packages for Apache Airflow, schedule and API server"
+optional = false
+python-versions = "!=3.15.*,>=3.11"
+groups = ["main"]
+markers = "python_version < \"3.14\""
+files = [
+    {file = "apache_airflow_core-3.4.1-py3-none-any.whl", hash = "sha256:4559a86cb0de1725abbe5edf32c19407ce5fdcf4f2dea262007e65e705ca474f"},
+    {file = "apache_airflow_core-3.4.1.tar.gz", hash = "sha256:94315329b7eef008963c2beb341fb17444c137002ec62b48d01dc4f680330430"},
+]
+
+[package.dependencies]
+a2wsgi = ">=1.10.8"
+aiosqlite = ">=0.20.0,<0.22.0 || >0.22.0"
+alembic = ">=1.13.1,<2.0"
+apache-airflow-providers-common-compat = ">=1.7.4"
+apache-airflow-providers-common-io = ">=1.6.3"
+apache-airflow-providers-common-sql = ">=1.28.1"
+apache-airflow-providers-smtp = ">=3.2.0"
+apache-airflow-providers-standard = ">=1.9.0"
+apache-airflow-task-sdk = "1.4.1"
+argcomplete = ">=1.10"
+asgiref = {version = ">=2.3.0", markers = "python_version < \"3.14\""}
+attrs = ">=22.1.0,<25.2.0 || >25.2.0"
+cachetools = ">=6.0.0"
+cadwyn = ">=8.1.0"
+colorlog = ">=6.8.2"
+cron-descriptor = ">=1.2.24"
+croniter = ">=6.2.2"
+cryptography = ">=44.0.3"
+deprecated = ">=1.2.13"
+dill = ">=0.2.2"
+fastapi = {version = ">=0.142.0", extras = ["standard-no-fastapi-cloud-cli"]}
+httpx2 = ">=2.0.0"
+importlib-metadata = [
+    {version = ">=6.5", markers = "python_version < \"3.12\""},
+    {version = ">=7.0", markers = "python_version >= \"3.12\""},
+]
+isoduration = ">=20.11.0"
+itsdangerous = ">=2.0"
+jinja2 = ">=3.1.5"
+jsonschema = ">=4.19.1"
+lazy-object-proxy = ">=1.2.0"
+libcst = {version = ">=1.8.2", markers = "python_version < \"3.14\""}
+linkify-it-py = ">=2.0.0"
+lockfile = ">=0.12.2"
+methodtools = ">=0.4.7"
+msgspec = ">=0.19.0"
+natsort = ">=8.4.0"
+opentelemetry-api = ">=1.27.0"
+opentelemetry-exporter-otlp = ">=1.27.0"
+opentelemetry-proto = ">=1.27.0,<9999"
+packaging = ">=25.0"
+pathspec = ">=0.9.0"
+pendulum = ">=3.1.0"
+pluggy = ">=1.5.0"
+psutil = ">=5.8.0"
+pydantic = ">=2.12.0"
+pygments = ">=2.0.1,<2.19.0 || >2.19.0"
+pygtrie = ">=2.5.0"
+pyjwt = ">=2.11.0"
+python-daemon = ">=3.0.0"
+python-dateutil = ">=2.7.0"
+python-slugify = ">=5.0"
+pyyaml = ">=6.0.4"
+requests = ">=2.32.0,<3"
+rich = ">=13.6.0"
+rich-argparse = ">=1.0.0"
+setproctitle = ">=1.3.3"
+sqlalchemy = {version = ">=2.0.50,<2.1.0 || >2.1.0", extras = ["asyncio"]}
+starlette = ">=1.3.1"
 structlog = ">=26.1.0"
 svcs = ">=25.1.0"
 tabulate = ">=0.9.0"
@@ -424,20 +670,20 @@ sqlalchemy = ["sqlalchemy (>=1.4.54)"]
 
 [[package]]
 name = "apache-airflow-providers-smtp"
-version = "3.0.1"
+version = "3.2.2"
 description = "Provider package apache-airflow-providers-smtp for Apache Airflow"
 optional = false
-python-versions = ">=3.10"
+python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "apache_airflow_providers_smtp-3.0.1-py3-none-any.whl", hash = "sha256:f4519b99fbd636059dd69283704fe9cd38f8510d26d897ea4e340c33c3d12563"},
-    {file = "apache_airflow_providers_smtp-3.0.1.tar.gz", hash = "sha256:f34feaf9a988e21e0eec65ee594af02cbb0130386692b01cc0d3330d5c193002"},
+    {file = "apache_airflow_providers_smtp-3.2.2-py3-none-any.whl", hash = "sha256:afd076560e4593b3af3caa5a45b61c8e91d6e9497791212e7b84d26bd21f38ae"},
+    {file = "apache_airflow_providers_smtp-3.2.2.tar.gz", hash = "sha256:bddbfcf118e77e4ab01f95bc48504a7fc31e5b13c682ddd5699b7b49ce40deec"},
 ]
 
 [package.dependencies]
-aiosmtplib = ">=0.1.6"
+aiosmtplib = ">=5.1.0"
 apache-airflow = ">=2.11.0"
-apache-airflow-providers-common-compat = ">=1.10.1"
+apache-airflow-providers-common-compat = ">=1.12.0"
 
 [[package]]
 name = "apache-airflow-providers-standard"
@@ -460,28 +706,77 @@ openlineage = ["apache-airflow-providers-openlineage"]
 
 [[package]]
 name = "apache-airflow-task-sdk"
-version = "1.3.2"
+version = "1.4.0"
 description = "Python Task SDK for Apache Airflow DAG Authors"
 optional = false
-python-versions = "!=3.15,>=3.10"
+python-versions = "!=3.15,>=3.11"
 groups = ["main"]
+markers = "python_version >= \"3.14\""
 files = [
-    {file = "apache_airflow_task_sdk-1.3.2-py3-none-any.whl", hash = "sha256:5ff196842b7bc203e13332592ab78ed82cfa1225368a16bb91bf9d5705c62293"},
-    {file = "apache_airflow_task_sdk-1.3.2.tar.gz", hash = "sha256:d9a1c7785684a215df3927b028a44b2b6927dacebd54c0d281b5906febc3efef"},
+    {file = "apache_airflow_task_sdk-1.4.0-py3-none-any.whl", hash = "sha256:714b5ecc3ab800f97fdc0667160434bc22b199b1c1abfb3b2df8c99e2a8abf54"},
+    {file = "apache_airflow_task_sdk-1.4.0.tar.gz", hash = "sha256:90ca443fcef88201d237ea15f2676a79c8250b5141f1221cb74ff1d709af5c2e"},
 ]
 
 [package.dependencies]
-apache-airflow-core = ">=3.3.0,<3.4.0"
-asgiref = [
-    {version = ">=2.3.0", markers = "python_version < \"3.14\""},
-    {version = ">=3.11.1", markers = "python_version >= \"3.14\""},
-]
+apache-airflow-core = ">=3.4.0,<3.5.0"
+asgiref = {version = ">=3.11.1", markers = "python_version >= \"3.14\""}
 attrs = ">=24.2.0,<25.2.0 || >25.2.0"
 babel = ">=2.17.0"
+cadwyn = ">=8.1.0"
 colorlog = ">=6.8.2"
 fsspec = ">=2023.10.0"
 greenback = ">=1.2.1"
-httpx = ">=0.27.0"
+httpx2 = ">=2.0.0"
+isoduration = ">=20.11.0"
+jinja2 = ">=3.1.5"
+jsonschema = ">=4.19.1"
+methodtools = ">=0.4.7"
+msgspec = ">=0.19.0"
+opentelemetry-api = ">=1.27.0"
+packaging = ">=25.0"
+pathspec = ">=0.9.0"
+pendulum = ">=3.1.0"
+pluggy = ">=1.5.0"
+psutil = ">=6.1.0"
+pydantic = ">2.11.0"
+pygtrie = ">=2.5.0"
+python-dateutil = ">=2.7.0"
+pyyaml = ">=6.0.3"
+structlog = ">=26.1.0"
+tenacity = ">=8.3.0"
+truststore = ">=0.10.0"
+typing-extensions = ">=4.14.1"
+
+[package.extras]
+all = ["datadog (>=0.50.0)", "opentelemetry-api (>=1.27.0)", "opentelemetry-exporter-otlp (>=1.27.0)", "opentelemetry-proto (>=1.27.0,<9999)", "sentry-sdk (>=2.30.0)", "statsd (>=3.3.0)"]
+datadog = ["datadog (>=0.50.0)"]
+otel = ["opentelemetry-api (>=1.27.0)", "opentelemetry-exporter-otlp (>=1.27.0)", "opentelemetry-proto (>=1.27.0,<9999)"]
+sentry = ["sentry-sdk (>=2.30.0)"]
+statsd = ["statsd (>=3.3.0)"]
+
+[[package]]
+name = "apache-airflow-task-sdk"
+version = "1.4.1"
+description = "Python Task SDK for Apache Airflow DAG Authors"
+optional = false
+python-versions = "!=3.15.*,>=3.11"
+groups = ["main"]
+markers = "python_version < \"3.14\""
+files = [
+    {file = "apache_airflow_task_sdk-1.4.1-py3-none-any.whl", hash = "sha256:3bc701ea0fb1bdd03d94b340ee2e4de9ef60ae89994923d8d64ad439555891a0"},
+    {file = "apache_airflow_task_sdk-1.4.1.tar.gz", hash = "sha256:92a3606ccfbde90932307af5baf3cac3948f2024ce2d44b9f3aa0933a70df018"},
+]
+
+[package.dependencies]
+apache-airflow-core = ">=3.4.0,<3.5.0"
+asgiref = {version = ">=2.3.0", markers = "python_version < \"3.14\""}
+attrs = ">=24.2.0,<25.2.0 || >25.2.0"
+babel = ">=2.17.0"
+cadwyn = ">=8.1.0"
+colorlog = ">=6.8.2"
+fsspec = ">=2023.10.0"
+greenback = ">=1.2.1"
+httpx2 = ">=2.0.0"
 importlib-metadata = {version = ">=6.5", markers = "python_version < \"3.12\""}
 isoduration = ">=20.11.0"
 jinja2 = ">=3.1.5"
@@ -497,8 +792,10 @@ psutil = ">=6.1.0"
 pydantic = ">2.11.0"
 pygtrie = ">=2.5.0"
 python-dateutil = ">=2.7.0"
+pyyaml = ">=6.0.3"
 structlog = ">=26.1.0"
 tenacity = ">=8.3.0"
+truststore = ">=0.10.0"
 typing-extensions = ">=4.14.1"
 
 [package.extras]
@@ -599,26 +896,44 @@ files = [
 
 [[package]]
 name = "cadwyn"
-version = "6.2.2"
+version = "9.2.1"
 description = "Production-ready community-driven modern Stripe-like API versioning in FastAPI"
 optional = false
-python-versions = ">=3.10"
+python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "cadwyn-6.2.2-py3-none-any.whl", hash = "sha256:f58f7d126585af6e05d84932d69206a53b4b7c57b56085d3a88b0f02137e2448"},
-    {file = "cadwyn-6.2.2.tar.gz", hash = "sha256:afaac5ea29056f643006479d921c9b2d32751d6fe8430559e1010fdf324eb61a"},
+    {file = "cadwyn-9.2.1-py3-none-any.whl", hash = "sha256:cc88e0b7300592e530687365da1181312e45cf01c1a13c35b37ef966b58bfbe7"},
+    {file = "cadwyn-9.2.1.tar.gz", hash = "sha256:efa350eee2a829e7dc051691868c10b204ea5d7bf04e9a399b0fdbad480dc6ef"},
 ]
 
 [package.dependencies]
-fastapi = ">=0.128.6"
+cadwyn-core = "9.2.1"
+fastapi = ">=0.168.0"
 jinja2 = ">=3.1.2"
-pydantic = ">=2.11.0"
+pydantic = ">=2.12.0"
 starlette = ">=0.30.0"
 typing-extensions = ">=4.8.0"
 typing-inspection = ">=0.4.0"
 
 [package.extras]
-standard = ["fastapi[standard] (>=0.119.0)", "typer (>=0.7.0)"]
+standard = ["fastapi[standard] (>=0.168.0)", "typer (>=0.7.0)"]
+
+[[package]]
+name = "cadwyn-core"
+version = "9.2.1"
+description = "Cadwyn's Stripe-like API versioning without FastAPI"
+optional = false
+python-versions = ">=3.11"
+groups = ["main"]
+files = [
+    {file = "cadwyn_core-9.2.1-py3-none-any.whl", hash = "sha256:2f4cf3ed809986617742ab64eb9691719afe120f48d9581ef4759be72e134eea"},
+    {file = "cadwyn_core-9.2.1.tar.gz", hash = "sha256:824469fddec9bf1221b603fc0add1e547fc67b8e264b9976010fe7c2d66c40ff"},
+]
+
+[package.dependencies]
+pydantic = ">=2.12.0"
+typing-extensions = ">=4.8.0"
+typing-inspection = ">=0.4.0"
 
 [[package]]
 name = "certifi"
@@ -1097,51 +1412,57 @@ idna = ">=2.0.0"
 
 [[package]]
 name = "fastapi"
-version = "0.136.3"
+version = "0.168.4"
 description = "FastAPI framework, high performance, easy to learn, fast to code, ready for production"
 optional = false
-python-versions = ">=3.10"
+python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "fastapi-0.136.3-py3-none-any.whl", hash = "sha256:3d2a69bdf04b7e9f3afa292c3bc7a98816bbfafa10bc9b45f3f3700d2f761620"},
-    {file = "fastapi-0.136.3.tar.gz", hash = "sha256:e487fae93ad408e6f47641ee4dfe389864fd7bec92e547ea8498fc13f43e83ab"},
+    {file = "fastapi-0.168.4-py3-none-any.whl", hash = "sha256:93a769d406576581ac037d6f4b6a16f065b6a010f4749175a11a20506cafaf66"},
+    {file = "fastapi-0.168.4.tar.gz", hash = "sha256:20f79c987662b83fffef28c71b4893335f5019638e05ab99d9da7c836bed107a"},
 ]
 
 [package.dependencies]
 annotated-doc = ">=0.0.2"
+anyio = ">=4.1.0"
 email-validator = {version = ">=2.0.0", optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
-fastapi-cli = {version = ">=0.0.8", extras = ["standard-no-fastapi-cloud-cli"], optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
+fastapi-cli = {version = ">=0.0.32", extras = ["standard-no-fastapi-cloud-cli"], optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
 httpx = {version = ">=0.23.0,<1.0.0", optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
+httpx2 = {version = ">=2.0.0", optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
 jinja2 = {version = ">=3.1.5", optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
+opentelemetry-api = ">=1.44.0"
+opentelemetry-exporter-otlp-proto-http = {version = ">=1.44.0", optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
+opentelemetry-sdk = {version = ">=1.44.0", optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
 pydantic = ">=2.9.0"
 pydantic-extra-types = {version = ">=2.0.0", optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
 pydantic-settings = {version = ">=2.0.0", optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
 python-multipart = {version = ">=0.0.18", optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
-starlette = ">=0.46.0"
-typing-extensions = ">=4.8.0"
+starlette = ">=1.6.0"
+typing-extensions = ">=4.13.0"
 typing-inspection = ">=0.4.2"
 uvicorn = {version = ">=0.12.0", extras = ["standard"], optional = true, markers = "extra == \"standard-no-fastapi-cloud-cli\""}
 
 [package.extras]
-all = ["email-validator (>=2.0.0)", "fastapi-cli[standard] (>=0.0.8)", "httpx (>=0.23.0,<1.0.0)", "itsdangerous (>=1.1.0)", "jinja2 (>=3.1.5)", "pydantic-extra-types (>=2.0.0)", "pydantic-settings (>=2.0.0)", "python-multipart (>=0.0.18)", "pyyaml (>=5.3.1)", "uvicorn[standard] (>=0.12.0)"]
-standard = ["email-validator (>=2.0.0)", "fastapi-cli[standard] (>=0.0.8)", "fastar (>=0.9.0)", "httpx (>=0.23.0,<1.0.0)", "jinja2 (>=3.1.5)", "pydantic-extra-types (>=2.0.0)", "pydantic-settings (>=2.0.0)", "python-multipart (>=0.0.18)", "uvicorn[standard] (>=0.12.0)"]
-standard-no-fastapi-cloud-cli = ["email-validator (>=2.0.0)", "fastapi-cli[standard-no-fastapi-cloud-cli] (>=0.0.8)", "httpx (>=0.23.0,<1.0.0)", "jinja2 (>=3.1.5)", "pydantic-extra-types (>=2.0.0)", "pydantic-settings (>=2.0.0)", "python-multipart (>=0.0.18)", "uvicorn[standard] (>=0.12.0)"]
+all = ["email-validator (>=2.0.0)", "fastapi-cli[standard] (>=0.0.32)", "httpx (>=0.23.0,<1.0.0)", "httpx2 (>=2.0.0)", "itsdangerous (>=1.1.0)", "jinja2 (>=3.1.5)", "opentelemetry-exporter-otlp-proto-http (>=1.44.0)", "opentelemetry-sdk (>=1.44.0)", "pydantic-extra-types (>=2.0.0)", "pydantic-settings (>=2.0.0)", "python-multipart (>=0.0.18)", "pyyaml (>=5.3.1)", "uvicorn[standard] (>=0.12.0)"]
+opentelemetry = ["opentelemetry-exporter-otlp-proto-http (>=1.44.0)", "opentelemetry-sdk (>=1.44.0)"]
+standard = ["email-validator (>=2.0.0)", "fastapi-cli[standard] (>=0.0.32)", "fastar (>=0.9.0)", "httpx (>=0.23.0,<1.0.0)", "httpx2 (>=2.0.0)", "jinja2 (>=3.1.5)", "opentelemetry-exporter-otlp-proto-http (>=1.44.0)", "opentelemetry-sdk (>=1.44.0)", "pydantic-extra-types (>=2.0.0)", "pydantic-settings (>=2.0.0)", "python-multipart (>=0.0.18)", "uvicorn[standard] (>=0.12.0)"]
+standard-no-fastapi-cloud-cli = ["email-validator (>=2.0.0)", "fastapi-cli[standard-no-fastapi-cloud-cli] (>=0.0.32)", "httpx (>=0.23.0,<1.0.0)", "httpx2 (>=2.0.0)", "jinja2 (>=3.1.5)", "opentelemetry-exporter-otlp-proto-http (>=1.44.0)", "opentelemetry-sdk (>=1.44.0)", "pydantic-extra-types (>=2.0.0)", "pydantic-settings (>=2.0.0)", "python-multipart (>=0.0.18)", "uvicorn[standard] (>=0.12.0)"]
 
 [[package]]
 name = "fastapi-cli"
-version = "0.0.24"
+version = "0.0.35"
 description = "Run and manage FastAPI apps from the command line with FastAPI CLI. 🚀"
 optional = false
-python-versions = ">=3.10"
+python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "fastapi_cli-0.0.24-py3-none-any.whl", hash = "sha256:4a1f78ed798f106b4fee85ca93b85d8fe33c0a3570f775964d37edb80b8f0edc"},
-    {file = "fastapi_cli-0.0.24.tar.gz", hash = "sha256:1afc9c9e21d7ebc8a3ca5e31790cd8d837742be7e4f8b9236e99cb3451f0de00"},
+    {file = "fastapi_cli-0.0.35-py3-none-any.whl", hash = "sha256:612ad1d25e28c427ab6c9e74bc00093a5969c3edb6a0d60839b0ad8713146fae"},
+    {file = "fastapi_cli-0.0.35.tar.gz", hash = "sha256:81bf6e05d796e2ba5d8fde405d2f38b335cf302946d69c63a545530d74cbbfeb"},
 ]
 
 [package.dependencies]
 rich-toolkit = ">=0.14.8"
-typer = ">=0.16.0"
+typer = ">=0.26.1"
 uvicorn = {version = ">=0.15.0", extras = ["standard"]}
 
 [package.extras]
@@ -1429,6 +1750,28 @@ socks = ["socksio (==1.*)"]
 trio = ["trio (>=0.22.0,<1.0)"]
 
 [[package]]
+name = "httpcore2"
+version = "2.3.0"
+description = "A minimal low-level HTTP client."
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+files = [
+    {file = "httpcore2-2.3.0-py3-none-any.whl", hash = "sha256:477e9e334f74e5240dcac002e890580f36a57d40ff0fb14cc9655731d23b8415"},
+    {file = "httpcore2-2.3.0.tar.gz", hash = "sha256:07327e251560960eea8e969d92d4c6a325feb13cca39e25340731336c3baf924"},
+]
+
+[package.dependencies]
+h11 = ">=0.16"
+truststore = ">=0.10"
+
+[package.extras]
+asyncio = ["anyio (>=4.5.0,<5.0)"]
+http2 = ["h2 (>=3,<5)"]
+socks = ["socksio (==1.*)"]
+trio = ["trio (>=0.22.0,<1.0)"]
+
+[[package]]
 name = "httptools"
 version = "0.8.0"
 description = "A collection of framework independent HTTP protocol utils."
@@ -1512,6 +1855,31 @@ cli = ["click (==8.*)", "pygments (==2.*)", "rich (>=10,<14)"]
 http2 = ["h2 (>=3,<5)"]
 socks = ["socksio (==1.*)"]
 zstd = ["zstandard (>=0.18.0)"]
+
+[[package]]
+name = "httpx2"
+version = "2.3.0"
+description = "The next generation HTTP client."
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+files = [
+    {file = "httpx2-2.3.0-py3-none-any.whl", hash = "sha256:6f393663bdf6dbe7fe90118e3eb5b2bd024a675cae0390ac08cec9198812d8b7"},
+    {file = "httpx2-2.3.0.tar.gz", hash = "sha256:227e7c41d95a76d4077a52640564132777215fc3394e07b66a3116c33d668fa9"},
+]
+
+[package.dependencies]
+anyio = "*"
+httpcore2 = "2.3.0"
+idna = "*"
+truststore = ">=0.10"
+
+[package.extras]
+brotli = ["brotli ; platform_python_implementation == \"CPython\"", "brotlicffi ; platform_python_implementation != \"CPython\""]
+cli = ["click (==8.*)", "pygments (==2.*)", "rich (>=10,<15)"]
+http2 = ["h2 (>=3,<5)"]
+socks = ["socksio (==1.*)"]
+zstd = ["zstandard (>=0.18.0) ; python_version <= \"3.13\""]
 
 [[package]]
 name = "idna"
@@ -3142,6 +3510,7 @@ description = "YAML parser and emitter for Python"
 optional = false
 python-versions = ">=3.8"
 groups = ["main", "dev"]
+markers = "python_version >= \"3.14\""
 files = [
     {file = "PyYAML-6.0.3-cp38-cp38-macosx_10_13_x86_64.whl", hash = "sha256:c2514fceb77bc5e7a2f7adfaa1feb2fb311607c9cb518dbc378688ec73d8292f"},
     {file = "PyYAML-6.0.3-cp38-cp38-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:9c57bb8c96f6d1808c030b1687b9b5fb476abaa47f0db9c0101f5e9f394e97f4"},
@@ -3216,6 +3585,92 @@ files = [
     {file = "pyyaml-6.0.3-cp39-cp39-win32.whl", hash = "sha256:1ebe39cb5fc479422b83de611d14e2c0d3bb2a18bbcb01f229ab3cfbd8fee7a0"},
     {file = "pyyaml-6.0.3-cp39-cp39-win_amd64.whl", hash = "sha256:2e71d11abed7344e42a8849600193d15b6def118602c4c176f748e4583246007"},
     {file = "pyyaml-6.0.3.tar.gz", hash = "sha256:d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f"},
+]
+
+[[package]]
+name = "pyyaml"
+version = "6.0.5"
+description = "YAML parser and emitter for Python"
+optional = false
+python-versions = ">=3.10"
+groups = ["main", "dev"]
+markers = "python_version < \"3.14\""
+files = [
+    {file = "pyyaml-6.0.5-cp310-cp310-macosx_10_15_x86_64.whl", hash = "sha256:7ee8c95b9882fd00cc32ef3bb61a1cce63d373f70ccc486b669ae2b97a87516e"},
+    {file = "pyyaml-6.0.5-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:4669bbe5e38dc123de3f08337093f3e611152519c271209ba8fcd3d7ffc5e783"},
+    {file = "pyyaml-6.0.5-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:02659ca813c5fcd9927f99c156c02f0f350a779be99147391bc6180466729e3f"},
+    {file = "pyyaml-6.0.5-cp310-cp310-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl", hash = "sha256:e7e18b33d66191caf8c1a2a98482efc73425775aefbe8a171ffbbdf50297efd2"},
+    {file = "pyyaml-6.0.5-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b8af7b47814023c0a0be0a7d33e1d33100c02d11a3adbd77c04eb9e1d25c32b6"},
+    {file = "pyyaml-6.0.5-cp310-cp310-musllinux_1_2_aarch64.whl", hash = "sha256:b1e508addd80d6736a5bb61b284238d246cdaebd9412879b108c3edfe9085e6b"},
+    {file = "pyyaml-6.0.5-cp310-cp310-musllinux_1_2_x86_64.whl", hash = "sha256:5ab1c80dfbb3270f09263756b8daa60521272e2e317ff392fb002d9738a3570c"},
+    {file = "pyyaml-6.0.5-cp310-cp310-win32.whl", hash = "sha256:bf4b84e9a030f6e4b11fc8d6e3083f9de062709c76ccbfb05f646513369c0a7c"},
+    {file = "pyyaml-6.0.5-cp310-cp310-win_amd64.whl", hash = "sha256:062fea43a552b0ffbf93d8da953736ec9968bae79439e54aefb697e13fd5d954"},
+    {file = "pyyaml-6.0.5-cp311-cp311-macosx_10_15_x86_64.whl", hash = "sha256:890ee49b130b8df5afe1a7864b6fa931e5fba236299a8cff995ede44b845e2b3"},
+    {file = "pyyaml-6.0.5-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:20923b6b33608f3d296a1ad81f123046fd7a75bdc0fd2e6f5e91919e501dff54"},
+    {file = "pyyaml-6.0.5-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:0d383bcd79d1279fb7930ba3067be8c8456636d2e0c58da5f80e9207f35046a5"},
+    {file = "pyyaml-6.0.5-cp311-cp311-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl", hash = "sha256:9a2a3ae0fb2974694e23827d63534b19f28619f24c694fd55b6a9bdc61924bcf"},
+    {file = "pyyaml-6.0.5-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:de71486f7196b2a0300b1df9688baefd98f4795ef18d9b67d0b284a62bec6fae"},
+    {file = "pyyaml-6.0.5-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:d85502b5bd804df96195b2b30b6e4694d6d028af28a8a94b0445f53b8a2b786c"},
+    {file = "pyyaml-6.0.5-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:f7e4db8e8cc1b38cdbf6cc86f0908b3c274fa72c069ddd883eccd85161d79cc2"},
+    {file = "pyyaml-6.0.5-cp311-cp311-win32.whl", hash = "sha256:4f013bb6f65cdb963f1f0b4a92e4f2369786af3b3e38cebc72704b21c703c972"},
+    {file = "pyyaml-6.0.5-cp311-cp311-win_amd64.whl", hash = "sha256:7a96540ef91a14000deb0c261d0cd4e4c8c68615bcee32fbfbcdf3a61cee7b89"},
+    {file = "pyyaml-6.0.5-cp312-cp312-macosx_10_15_x86_64.whl", hash = "sha256:0fffddba0026fe4ef2b98b7a6f0066e70b83dff1cf0fb51749d779c139cf6872"},
+    {file = "pyyaml-6.0.5-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:33484b3c959ab405a3b120f664b0d8eb6aeae302b4e3fe3eab0e558d9eac7b5c"},
+    {file = "pyyaml-6.0.5-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:aabd838ca752102019b47c6306198daae637831f1baa181ffbeb6d4f14ac612d"},
+    {file = "pyyaml-6.0.5-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl", hash = "sha256:83a144c90b4cfaa44c0805987cbd133ea52fbf3e58b4d40eaf0e63c441dda52e"},
+    {file = "pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426"},
+    {file = "pyyaml-6.0.5-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:01bc28a0460b74fb5125d953cb8fcbccb5ecf56e8d8774d9f0f9e9e366181fb5"},
+    {file = "pyyaml-6.0.5-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:a8f976664832f3ed08c675098dbc9cba566b1d3b3b87693fa9c35f5d9ae9c315"},
+    {file = "pyyaml-6.0.5-cp312-cp312-win32.whl", hash = "sha256:bc89cfde795ecb6a2dc2486697f0efe0a96a8aef48af2787edf1aec31ad399cf"},
+    {file = "pyyaml-6.0.5-cp312-cp312-win_amd64.whl", hash = "sha256:f570b8a68c24563f835c398a63114daabc93edac6d96500018bf944ebe6b3e17"},
+    {file = "pyyaml-6.0.5-cp312-cp312-win_arm64.whl", hash = "sha256:56b07bdc81243a3e010d92823d95058b5a87f8cb145b226b7c0485bce44fae35"},
+    {file = "pyyaml-6.0.5-cp313-cp313-macosx_10_15_x86_64.whl", hash = "sha256:6d8c1a4960ce9ce489d7495ee344dda3234bab80c187a1d916d9516a7eb88846"},
+    {file = "pyyaml-6.0.5-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:a4b16f83777eef76db37cc56ff6a00db7a9fd140e3b3eac8e3c10ba8bde7fe9b"},
+    {file = "pyyaml-6.0.5-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:3979ce0c178aac8e75a6b4f03df9a6fe9d1f0a69b641b820c096ac0c19d96a36"},
+    {file = "pyyaml-6.0.5-cp313-cp313-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl", hash = "sha256:d5265bc061c7156650077716201d6105c70512a80209ef1cb6b5ac937b980f2e"},
+    {file = "pyyaml-6.0.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7ff4001d34d9ff63ad938638843db68848258d6c7f5d3590b2fd95ace847002e"},
+    {file = "pyyaml-6.0.5-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:f647603562ec4d26b4a0af1d4126809e9e5ab876664d187d1fc0021fa75a9ff9"},
+    {file = "pyyaml-6.0.5-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:544e1ee9cafed6c542e73f221e9802014b979aa26a359900e3c828b8d083c27f"},
+    {file = "pyyaml-6.0.5-cp313-cp313-win32.whl", hash = "sha256:8f1588aac963d527bc5bf95a48066abf2271b256c13a2e11305f32baf13dfb5f"},
+    {file = "pyyaml-6.0.5-cp313-cp313-win_amd64.whl", hash = "sha256:3070a496f8da53a60a49c809704bb9114f12ddada9eac7c5adabf7b41dd62230"},
+    {file = "pyyaml-6.0.5-cp313-cp313-win_arm64.whl", hash = "sha256:c9fdb09796dcf62f6f23a501abdb1a2b97d8ae5a4896b08b08b14a0452c900a0"},
+    {file = "pyyaml-6.0.5-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:3db641018e7a2de2f5c43c4130a9f6858ab7f1091c31bc9dab9fe8e5620ae39b"},
+    {file = "pyyaml-6.0.5-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:cc7d000b00dad317f2a7498e5a1dad502aab02e1e174e6bd209e9c7b4eaece4b"},
+    {file = "pyyaml-6.0.5-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:e89399a0b45571b040cc90c71e88749f99681a15f04e42b74a59181bfbbcd9aa"},
+    {file = "pyyaml-6.0.5-cp314-cp314-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl", hash = "sha256:ffdb7956c5bca882b520fa9c5a1e48393211028b32bd2220b10f26d001d7ae03"},
+    {file = "pyyaml-6.0.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:33a42822785818bfb7622680a044ac602ff6552c4fd42b126d6ffeee0829e041"},
+    {file = "pyyaml-6.0.5-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:1b893bedc082063067ef924d65a3a334d3c25621a006d6073640fcc5136eb293"},
+    {file = "pyyaml-6.0.5-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:3d5946ea0489776e7c869b0e3a4c844fcc8526700e57a5282d65303ac1cfada0"},
+    {file = "pyyaml-6.0.5-cp314-cp314-win_amd64.whl", hash = "sha256:141dbb7ddd9207ca020721adc8e4ab8ace1e05303a9c92d0d22f1a40201d30e1"},
+    {file = "pyyaml-6.0.5-cp314-cp314-win_arm64.whl", hash = "sha256:4febb3bef66a34343284932b0ba3dbc18be693592b419c13b0b2b667efa1f129"},
+    {file = "pyyaml-6.0.5-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:d5a766d9e9f6ca9f1e5e43006a9c8dcd0eea7e1913d85f37d1c9e2920e723ec9"},
+    {file = "pyyaml-6.0.5-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:b3d0974632f0810bc6e2e31d7d09ffa7a58c4e9dd26aa1a0cf2ddbe0a0509ac2"},
+    {file = "pyyaml-6.0.5-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:00c1e74dbc5ce2b78be70ec547d311b31b7598f8eb5b0375a5925431f7e6e71b"},
+    {file = "pyyaml-6.0.5-cp314-cp314t-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl", hash = "sha256:503402dd85b6f52374204ca7c7b11af5afccf244e3b6ed986338cf96a96c9a37"},
+    {file = "pyyaml-6.0.5-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:14f372f8aebda41c9b59772dd2bd1dc130c2200b0e8c00772ea9e9ebcff6cf88"},
+    {file = "pyyaml-6.0.5-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:a4fab30d431d21b4e84685c570c4b39a1d6a625dcc65219b739426eb0f9a2767"},
+    {file = "pyyaml-6.0.5-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:78d791e838cca4b5a8880141356c64ab00d533453dec738342808de42713b347"},
+    {file = "pyyaml-6.0.5-cp314-cp314t-win_amd64.whl", hash = "sha256:bcc5c900edf28be86ef0062dd9f5e84502f2de0172d61cf8f8465cb1b4bad4be"},
+    {file = "pyyaml-6.0.5-cp314-cp314t-win_arm64.whl", hash = "sha256:6852f7dbe5c9f189e3674bbe939bc78bc0f83b0f5eb7db69ff36f0133ea2b822"},
+    {file = "pyyaml-6.0.5-cp315-cp315-macosx_10_15_x86_64.whl", hash = "sha256:ed98192279dd03cf6ca5147b4a0e478c9e8665fdb1655b40a51d1139768eec2c"},
+    {file = "pyyaml-6.0.5-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:898692e16e960e3fc48a300f4b005b89041eb6381cfbf09a9fdfc8cdbb03daac"},
+    {file = "pyyaml-6.0.5-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:0f935902142c023cf270be95ea6ef994e733d066bfc6b9f1427060bf46776a53"},
+    {file = "pyyaml-6.0.5-cp315-cp315-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl", hash = "sha256:aa2ba242109a54cd494b790ee5c50fa280a90df2a866c2fd3ad16fafeb3becef"},
+    {file = "pyyaml-6.0.5-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0ad91b16a4731b59f48a9cf700b05bd47d4d32f12a86ea239c31e7154c435fc6"},
+    {file = "pyyaml-6.0.5-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:19b913617aa21ec50cbf762a2bded1c87a37ba284743fee5223b716490785592"},
+    {file = "pyyaml-6.0.5-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:54a8ddd7e0eb8eff9fa26b201b0fd21c004c3d7f35b3763a037f56479880e089"},
+    {file = "pyyaml-6.0.5-cp315-cp315-win_amd64.whl", hash = "sha256:e5e6d932c47ac683ea3d13749264b9d79595bf0dc0bf8d978fb118f10c6b9f32"},
+    {file = "pyyaml-6.0.5-cp315-cp315-win_arm64.whl", hash = "sha256:39fd8d3b6f00bc6809fba328ca10d6e28fe129d33f8f2c6486ac3e587d12af2b"},
+    {file = "pyyaml-6.0.5-cp315-cp315t-macosx_10_15_x86_64.whl", hash = "sha256:ec172e6f219922dcaaf7fc0681ce477d6e9bc23f0d4b6d70b3a891166c2567d6"},
+    {file = "pyyaml-6.0.5-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:e0266cb4c1362d126ed25049dd57c8504411c9a6c1a545d286a1a364801f437b"},
+    {file = "pyyaml-6.0.5-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:75ab866ab87566bc5b592be38476c5f9ec580726492d6917e8cd7be2de1704ad"},
+    {file = "pyyaml-6.0.5-cp315-cp315t-manylinux2014_s390x.manylinux_2_17_s390x.manylinux_2_28_s390x.whl", hash = "sha256:6727d1d02d61f0b3d1d8f3d1e9cdf5ba9f0a81a51634cb015278f5b5f2e80818"},
+    {file = "pyyaml-6.0.5-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:22cacb3b1e63564251e61185f2c37af5e5b86766f4c83a08d8eadb1bb799fcef"},
+    {file = "pyyaml-6.0.5-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:04cfd47f3835a72097fe032e33021e0f59546dd2cff3a20b13b9c43faeaa4aac"},
+    {file = "pyyaml-6.0.5-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:ac872f477d3bc86414a25276fa040f2845e90436b9d1ab1615a59e67435b88df"},
+    {file = "pyyaml-6.0.5-cp315-cp315t-win_amd64.whl", hash = "sha256:0ca525bb8f626a083c253ec7ce5ab1df26e9452055511fab49b936b080a012fd"},
+    {file = "pyyaml-6.0.5-cp315-cp315t-win_arm64.whl", hash = "sha256:36eb9133875df9c67a76d2896f6ca8bfd02202e7b1b133ded8986c585e7a02a3"},
+    {file = "pyyaml-6.0.5.tar.gz", hash = "sha256:0a4ff1cc504d5eb9d6b29df2b701379809d9a98a6d30c09a0ae135feb9b3b5f4"},
 ]
 
 [[package]]
@@ -3741,14 +4196,14 @@ sqlcipher = ["sqlcipher3_binary"]
 
 [[package]]
 name = "sqlparse"
-version = "0.6.0"
+version = "0.6.1"
 description = "A non-validating SQL parser."
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "sqlparse-0.6.0-py3-none-any.whl", hash = "sha256:b861c0288ce2fa56209a9a6412d2e066ac664b3873b89c26c9d8415e8e32996f"},
-    {file = "sqlparse-0.6.0.tar.gz", hash = "sha256:113c35c75365ab9cc9c7231d68c6428fb11c085fc8e9eb1ad659b7ddbf6cd2b9"},
+    {file = "sqlparse-0.6.1-py3-none-any.whl", hash = "sha256:3be5a72d04c873d690d7c6dedd33d6fae2ef82759881ceec02fc2efd0cba564f"},
+    {file = "sqlparse-0.6.1.tar.gz", hash = "sha256:ca722573f848ff2d30e40ea30f53a104b7dea7635ea9285891263eb2c58fb6e7"},
 ]
 
 [package.extras]
@@ -3863,6 +4318,18 @@ groups = ["main"]
 files = [
     {file = "text-unidecode-1.3.tar.gz", hash = "sha256:bad6603bb14d279193107714b288be206cac565dfa49aa5b105294dd5c4aab93"},
     {file = "text_unidecode-1.3-py2.py3-none-any.whl", hash = "sha256:1311f10e8b895935241623731c2ba64f4c455287888b18189350b67134a822e8"},
+]
+
+[[package]]
+name = "truststore"
+version = "0.10.5"
+description = "Verify certificates using native system trust stores"
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+files = [
+    {file = "truststore-0.10.5-py3-none-any.whl", hash = "sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c"},
+    {file = "truststore-0.10.5.tar.gz", hash = "sha256:30d36967ccaded5cbb38d602c433f53600036c79d502f4533a49b60a03bbefcd"},
 ]
 
 [[package]]
