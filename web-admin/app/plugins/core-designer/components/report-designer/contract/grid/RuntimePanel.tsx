@@ -426,6 +426,9 @@ function RuntimeContent({
               id={shown.job.runId}
             >
               <LiveAnalysis
+                widthMm={
+                  primary ? (shown.plan.pages[0].frame?.paper ?? shown.plan).width : undefined
+                }
                 key={shown.job.runId}
                 id={shown.job.runId}
                 plan={shown.plan}

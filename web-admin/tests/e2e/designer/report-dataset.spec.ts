@@ -14913,6 +14913,14 @@ for (const mode of ['block', 'cellGrid'])
       if (automatic) expect(cells).toContain('285');
       await page.setViewportSize({ width: 390, height: 844 });
       await expect.poll(() => reader.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+      const viewport = reader.getByTestId('paper-viewport');
+      const fits = () => viewport.evaluate((n) => n.scrollWidth <= n.clientWidth + 1);
+      await expect.poll(fits).toBe(true);
+      await reader.getByRole('button', { name: /原始大小|Actual size/ }).click();
+      await expect.poll(fits).toBe(false);
+      await reader.getByRole('button', { name: /适应宽度|Fit width/ }).click();
+      await expect.poll(fits).toBe(true);
+      await viewport.screenshot({ path: info.outputPath('paper-fit.png') });
       await page.screenshot({ path: info.outputPath('reader-mobile.png') });
       await page.getByRole('link', { name: /返回分析中心|Back to analysis center/ }).click();
       await expect(center.getByRole('searchbox')).toHaveValue(code);
