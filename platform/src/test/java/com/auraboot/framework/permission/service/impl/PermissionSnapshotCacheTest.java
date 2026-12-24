@@ -533,6 +533,65 @@ class PermissionSnapshotCacheTest {
     }
 
     @Test
+    void ordinaryAliasesAndGrantsAreFreshAfterRevocationAndIsolatedByTenantAndRole() {
+        var codes = List.of("invoice:update", "invoice.update", "model.invoice.update");
+        when(permissionMapper.findLatestByCodes(100L, codes))
+                .thenReturn(List.of(permission(50L, codes.get(2))));
+        when(permissionMapper.findLatestByCodes(200L, codes))
+                .thenReturn(List.of(permission(60L, codes.get(2))));
+        stubUserRole(100L, 5L, 7L);
+        stubUserRole(100L, 6L, 8L);
+        stubUserRole(200L, 5L, 9L);
+        when(rolePermissionMapper.findPermissionIdsByRole(7L)).thenReturn(Set.of(50L), Set.of());
+        when(rolePermissionMapper.findPermissionIdsByRole(8L)).thenReturn(Set.of());
+        when(rolePermissionMapper.findPermissionIdsByRole(9L)).thenReturn(Set.of(60L));
+        beginTransaction(false, TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        try {
+            java.util.function.BiFunction<Long, Long, Boolean> granted = (tenant, member) ->
+                    cache.withFreshReads(() -> {
+                        cache.primeOrdinaryAliases(tenant, "invoice", "update", codes);
+                        assertThat(cache.resolvePermissionId(tenant, codes.get(0))).isNull();
+                        assertThat(cache.resolvePermissionId(tenant, codes.get(1))).isNull();
+                        var id = cache.resolvePermissionId(tenant, codes.get(2));
+                        assertThat(id).isEqualTo(tenant == 100L ? 50L : 60L);
+                        return cache.getEffectivePermissionIds(tenant, 1L, member).contains(id);
+                    });
+            assertThat(granted.apply(100L, 5L)).isTrue();
+            assertThat(granted.apply(100L, 6L)).isFalse();
+            assertThat(granted.apply(200L, 5L)).isTrue();
+            assertThat(granted.apply(100L, 5L)).isFalse();
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+        verify(permissionMapper, times(3)).findLatestByCodes(100L, codes);
+        verify(permissionMapper, never()).findByTenantIdAndCode(any(), any());
+        verify(permissionMapper, never()).findResolvableDomainDefinitions(any());
+    }
+
+    @Test
+    void primingDoesNotReplaceTheDomainCatalogOrEscapeTheDecision() {
+        var codes = List.of("invoice:read", "invoice.read", "model.invoice.read");
+        var domain = permission(70L, "sales.read");
+        domain.setResourceType("operation");
+        domain.setResourceCode("sales");
+        domain.setAction("read");
+        domain.setExtension(Map.of("domainModels", Map.of("invoice", List.of("read"))));
+        when(permissionMapper.findLatestByCodes(100L, codes)).thenReturn(List.of(permission(55L, codes.get(2))));
+        when(permissionMapper.findResolvableDomainDefinitions(100L)).thenReturn(List.of(domain));
+        when(permissionMapper.findByTenantIdAndCode(100L, codes.get(2))).thenReturn(null);
+        cache.withFreshReads(() -> {
+            cache.primeOrdinaryAliases(100L, "invoice", "read", codes);
+            assertThat(cache.resolvePermissionId(100L, codes.get(2))).isEqualTo(55L);
+            verify(permissionMapper, never()).findResolvableDomainDefinitions(any());
+            assertThat(cache.hasDomainModel(100L, "invoice")).isTrue();
+            assertThat(cache.withFreshReads(() -> cache.resolvePermissionId(100L, codes.get(2)))).isNull();
+            assertThat(cache.resolvePermissionId(100L, codes.get(2))).isEqualTo(55L);
+            return null;
+        });
+        verify(permissionMapper, times(2)).findResolvableDomainDefinitions(100L);
+    }
+
+    @Test
     void separateFreshCallbacksEachReadAgainOutsideATransaction() {
         when(permissionMapper.findByTenantIdAndCode(100L, "read")).thenReturn(permission(50L, "read"));
         cache.withFreshReads(() -> cache.resolvePermissionId(100L, "read"));

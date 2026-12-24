@@ -267,6 +267,7 @@ public class BusinessCommandRecordAuthorization {
                                                   String nativeAction, boolean ordinaryModelAction) {
         var tenant = MetaContext.getCurrentTenantId();
         List<EvaluationStep> trace = new ArrayList<>();
+        if (ordinaryModelAction) snapshots.primeOrdinaryAliases(tenant, model, nativeAction, codes);
         List<BusinessGrantDecision.Grant> matched = new ArrayList<>();
         java.util.function.Supplier<Boolean> sharedRecord = new java.util.function.Supplier<>() {
             Boolean shared;
