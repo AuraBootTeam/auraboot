@@ -28,7 +28,10 @@ async function list() {
   const data = await prefs.get<unknown[]>(key, { strict: true });
   return (data ?? []).map(plan);
 }
-export default function Explore({ assistant = false }: { assistant?: boolean } = {}) {
+export default function Explore({
+  assistant = false,
+  quick = false,
+}: { assistant?: boolean; quick?: boolean } = {}) {
   const l = useLabel();
   const { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
@@ -71,6 +74,7 @@ export default function Explore({ assistant = false }: { assistant?: boolean } =
       )}
       {p ? (
         <Workspace
+          quick={quick}
           initial={p}
           close={() => {
             open(undefined);
@@ -81,7 +85,11 @@ export default function Explore({ assistant = false }: { assistant?: boolean } =
         />
       ) : (
         <>
-          <h2 className="font-semibold">{l('选择分析数据源', 'Choose a source')}</h2>
+          <h2 className="font-semibold">
+            {quick
+              ? l('1 · 选择业务数据或打开个人方案', '1 · Select business data or a saved plan')
+              : l('选择分析数据源', 'Choose a source')}
+          </h2>
           <div className="flex flex-wrap items-center gap-3">
             {!assistant && (
               <button className={btn} onClick={() => choose(!model)}>
@@ -154,22 +162,29 @@ export default function Explore({ assistant = false }: { assistant?: boolean } =
   );
 }
 type Props = {
+  quick: boolean;
   initial: Plan;
   close: () => void;
   save: (v: Plan) => Promise<void>;
   exists: (title: string) => boolean;
 };
-function Workspace({ initial, close, save, exists }: Props) {
+function Workspace({ quick, initial, close, save, exists }: Props) {
   const l = useLabel(),
     { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
-  const [p, set] = useState(initial),
+  const [p, update] = useState(initial),
+    [draft, saveDraft] = useState<string>(),
     [result, show] = useState<Result>(),
     [parent, back] = useState<Plan>(),
     [busy, lock] = useState(false),
     [note, message] = useState(''),
     [error, warn] = useState(''),
     [link, to] = useState('');
+  function set(next: Plan) {
+    update(next);
+    saveDraft(undefined);
+    to('');
+  }
   function change(patch: Partial<Plan>) {
     set({ ...p, ...patch });
     show(undefined);
@@ -251,7 +266,9 @@ function Workspace({ initial, close, save, exists }: Props) {
         }),
       });
       const record = await reportDesignerService.save(dsl, { code });
-      to('/report-designer/' + encodeURIComponent(record.pid));
+      const path = '/report-designer/' + encodeURIComponent(record.pid);
+      if (quick) saveDraft(path);
+      to(path);
     }
   }
   const source = p.ds.source,
@@ -300,6 +317,7 @@ function Workspace({ initial, close, save, exists }: Props) {
             p={p}
             clear={() => {
               show(undefined);
+              saveDraft(undefined);
               warn('');
               to('');
             }}
@@ -310,6 +328,17 @@ function Workspace({ initial, close, save, exists }: Props) {
             }}
           />
         </>
+      )}
+      {quick && (
+        <div className="rounded-lg bg-blue-50 p-3">
+          <strong>{l('2 · 拖拽字段', '2 · Arrange fields')}</strong>
+          <p>
+            {l(
+              '把部门等分类拖到行，金额拖到指标。需要交叉表时再添加列。设置筛选后运行分析，核对分组和总计。',
+              'Drag categories to rows and amounts to measures. Add columns for a pivot. Filter, run and check totals.',
+            )}
+          </p>
+        </div>
       )}
       <ExploreFields key={parent ? 'detail' : 'summary'} p={p} change={change} />
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
@@ -382,6 +411,14 @@ function Workspace({ initial, close, save, exists }: Props) {
       )}
       {result && (
         <>
+          {quick && (
+            <div className="flex flex-wrap gap-3">
+              <strong>{l('3 · 核对分组与合计', '3 · Verify groups and totals')}</strong>
+              <span>
+                {l('筛选后分组', 'Filtered groups')} {result.groups.length}
+              </span>
+            </div>
+          )}
           <Results
             key={JSON.stringify([p.rank, p.sort, p.view, p.top])}
             data={result}
@@ -413,7 +450,7 @@ function Workspace({ initial, close, save, exists }: Props) {
             >
               {l('保存方案', 'Save plan')}
             </button>
-            {manage && (
+            {manage && !quick && (
               <>
                 <button
                   className={btn}
@@ -433,26 +470,59 @@ function Workspace({ initial, close, save, exists }: Props) {
                 </button>
               </>
             )}
-            {hasPermission('dashboard.update') && hasPermission('dashboard.read') && (
+            {!quick && hasPermission('dashboard.update') && hasPermission('dashboard.read') && (
               <button className={btn} onClick={() => action(() => generate('board'))}>
                 {l('生成个人看板', 'Create dashboard')}
               </button>
             )}
             {manage && (
               <>
+                {quick ? (
+                  <p className="w-full font-semibold">
+                    {l(
+                      '4 · 生成草稿。区块适合汇总展示，自由表格适合逐格排版。',
+                      '4 · Save a draft. Use Block for summaries or CellGrid for cell formatting.',
+                    )}
+                  </p>
+                ) : (
+                  <button
+                    className={btn}
+                    data-testid="prepare-reader"
+                    onClick={() => action(() => generate('reader'))}
+                  >
+                    {l('发布只读分析…', 'Publish read-only analysis…')}
+                  </button>
+                )}
                 <button
+                  disabled={quick && (!p.title.trim() || !!draft)}
                   className={btn}
-                  data-testid="prepare-reader"
-                  onClick={() => action(() => generate('reader'))}
+                  onClick={() => action(() => generate('block'))}
                 >
-                  {l('发布只读分析…', 'Publish read-only analysis…')}
-                </button>
-                <button className={btn} onClick={() => action(() => generate('block'))}>
                   {l('生成区块报表', 'Create Block')}
                 </button>
-                <button className={btn} onClick={() => action(() => generate('grid'))}>
+                <button
+                  disabled={quick && (!p.title.trim() || !!draft)}
+                  className={btn}
+                  onClick={() => action(() => generate('grid'))}
+                >
                   {l('生成自由表格', 'Create CellGrid')}
                 </button>
+              </>
+            )}
+            {quick && draft && (
+              <>
+                <button
+                  className={btn}
+                  onClick={() => {
+                    saveDraft(undefined);
+                    to('');
+                  }}
+                >
+                  {l('另建草稿', 'Create another draft')}
+                </button>
+                <Link className="rounded bg-blue-700 px-4 py-2 text-white" to={draft + '#publish'}>
+                  {l('草稿已保存 · 选择分享对象', 'Draft saved · Choose readers')}
+                </Link>
               </>
             )}
             {link && (
@@ -469,8 +539,8 @@ function Workspace({ initial, close, save, exists }: Props) {
             )}
             {manage
               ? l(
-                  ' 排名报表按组合逐行显示。导出方案包含筛选值。分享请使用只读发布并指定授权角色。',
-                  ' Ranked reports show one row per tuple. Files contain filters. Share through read-only publication with selected roles.',
+                  ' 排名报表按组合逐行显示。导出方案包含筛选值。发布时请选择分享对象。',
+                  ' Ranked reports show one row per tuple. Files contain filters. Share through read-only publication with selected readers.',
                 )
               : l(
                   ' 如需分享，请联系报表设计者发布只读分析。',

@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: f6b2a6b74bb9c1fc883e10c5f5f338270799fc61ba1c17080f1da7c5226c35d2
+ * Contract SHA-256: 50e8539379d71be1b6948f184980998a362c236655298568d35c353e0df28c26
  */
 export interface paths {
     "/api/activities": {
@@ -21992,6 +21992,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-publications/{pid}/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["simulateReportReader"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-reviews/{pid}": {
         parameters: {
             query?: never;
@@ -30229,6 +30245,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["QueuePage"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseReaderDecision: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReaderDecision"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -41635,6 +41659,18 @@ export interface components {
             /** Format: int32 */
             revision?: number;
             title?: string;
+        };
+        ReaderCheck: {
+            /** Format: int32 */
+            revision?: number;
+            role?: string;
+            user?: string;
+        };
+        ReaderDecision: {
+            audience?: boolean;
+            export?: boolean;
+            folder?: boolean;
+            view?: boolean;
         };
         ReaderProjection: {
             groups?: components["schemas"]["DisplayGroup"][];
@@ -82555,6 +82591,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReportPublicationsEntry"];
+                };
+            };
+        };
+    };
+    simulateReportReader: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReaderCheck"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReaderDecision"];
                 };
             };
         };

@@ -154,6 +154,7 @@ export type Section =
   | 'favorite'
   | 'recent'
   | 'dataset'
+  | 'quick'
   | 'explore'
   | 'tasks'
   | 'manage';
