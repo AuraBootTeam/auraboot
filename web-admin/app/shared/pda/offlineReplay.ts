@@ -68,18 +68,32 @@ const status: PdaOfflineShellStatus = {
   lastError: null,
 };
 
-// A throttled read must not block durable enqueue writes or trigger a second startup sweep.
+// Only the retry deadline and actor survive a reload in this tab. Never persist
+// server diagnostics, request bodies or credentials in session storage.
+const RETRY_WINDOW = 'pda-replay-retry';
+function pendingMessage() {
+  return document.documentElement.lang.toLowerCase().startsWith('zh')
+    ? '服务暂时不可用，回执仍待确认。请勿重复操作，系统将在一分钟后重试。'
+    : 'Service unavailable. Receipt pending. Do not repeat the move. Retrying in one minute.';
+}
+
+// Deferring a sweep must not block durable enqueue writes.
 let cooldown: { actor: string; until: number; error: string } | undefined;
 
-function deferSweep(actor: string, error: string) {
-  const pending = { actor, until: Date.now() + 60_000, error };
+function deferSweep(actor: string, error: string, until = Date.now() + 60_000) {
+  const pending = { actor, until, error };
+  try {
+    sessionStorage.setItem(RETRY_WINDOW, JSON.stringify({ actor, until }));
+  } catch {
+    // A blocked storage API still allows an in-memory retry.
+  }
   cooldown = pending;
   window.setTimeout(() => {
     if (cooldown !== pending || currentPdaActor() !== actor) return;
     cooldown = undefined;
     if (status.lastError === error) status.lastError = null;
     void replayNow('queue-window');
-  }, 60_000);
+  }, Math.max(0, until - Date.now()));
 }
 
 let started = false;
@@ -88,6 +102,18 @@ export function startPdaOfflineShell(actor: string): PdaOfflineShellStatus {
   if (cooldown && cooldown.actor !== actor) {
     if (status.lastError === cooldown.error) status.lastError = null;
     cooldown = undefined;
+  }
+  if (!cooldown) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(RETRY_WINDOW) ?? 'null');
+      const now = Date.now();
+      if (saved?.actor === actor && Number.isSafeInteger(saved.until) && saved.until > now && saved.until <= now + 60_000) {
+        status.lastError = pendingMessage();
+        deferSweep(actor, status.lastError, saved.until);
+      } else if (saved) sessionStorage.removeItem(RETRY_WINDOW);
+    } catch {
+      // Ignore unreadable tab state.
+    }
   }
   setPdaActor(actor);
   if (started) return status;
@@ -294,13 +320,14 @@ async function sweepQueue(actor: string): Promise<{ total: number; replayed: num
   for (const row of queued) {
     if (currentPdaActor() !== actor) break;
     const outcome = await replayRow(row, actor);
+    if (outcome === 'deferred') break;
     if (outcome === 'replayed') replayed += 1;
     if (outcome === 'rejected') rejected += 1;
   }
   return { total: queued.length, replayed, rejected };
 }
 
-async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 'rejected' | 'skipped'> {
+async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 'rejected' | 'skipped' | 'deferred'> {
   const command = row.command_code;
   const kind = pdaCommandKind(command);
   if (!kind || kind === 'queue' || !row.create_key) return 'skipped';
@@ -327,6 +354,14 @@ async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 're
   if (currentPdaActor() !== actor) return 'skipped';
   if (['401', '419', 'OFFLINE_QUEUED', 'network_error', 'json_parse_error', 'timeout_error'].includes(replay.code)) return 'skipped';
 
+  // Infrastructure failures do not establish a business rejection. Retry the
+  // original snapshot and idempotency key before advancing later commands.
+  if (replay.code === '1' || replay.code === '429' || Number(replay.httpStatus) >= 500) {
+    const error = pendingMessage();
+    status.lastError = error;
+    deferSweep(actor, error);
+    return 'deferred';
+  }
   const accepted = replay.code === '0';
   const marked = await executeCommand(actor, accepted ? MARK_REPLAYED_COMMAND : MARK_REJECTED_COMMAND, {
     payload: accepted ? { inv_pq_replayed_at: new Date().toISOString() }

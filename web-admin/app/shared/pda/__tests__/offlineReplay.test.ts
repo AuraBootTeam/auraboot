@@ -50,6 +50,54 @@ describe('PDA replay scheduling boundary', () => {
     expect(status.lastError).toBeNull();
   });
 
+  it('keeps a failed server move ahead of later captures and retries the same identity', async () => {
+    window.history.replaceState({}, '', '/inventory/pda-putaway');
+    const replay = await import('../offlineReplay');
+    const status = replay.startPdaOfflineShell(operator);
+    const records = ['a', 'b'].map(key => ({
+      entry_pid: key, queued_at: new Date().toISOString(), kind: 'putaway', command_code: 'inv:putaway_confirm',
+      target_pid: key, create_key: key, row_version: 1,
+      payload: { $pda: { targetRecordPid: key, clientRequestId: key, expectedVersion: 2, payload: { quantity: 1 } } },
+    }));
+    const moves: string[] = [];
+    fetchResult.mockImplementation(async (url: string, options) => {
+      if (url.endsWith('/list')) return { code: '0', data: { records } };
+      if (url.endsWith('/inv:putaway_confirm')) {
+        moves.push(options.body.clientRequestId);
+        if (moves.length === 1) return { code: '1', httpStatus: 500 };
+      }
+      return { code: '0' };
+    });
+    await replay.replayNow('route-entry');
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(moves).toEqual(['a']);
+    expect(status.lastError).toMatch(/minute|分钟/);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(moves).toEqual(['a', 'a', 'b']);
+    expect(status.lastError).toBeNull();
+    expect(fetchResult.mock.calls.some(([url]) => url.endsWith('/inv:pda_mark_rejected'))).toBe(false);
+  });
+
+  it('restores only the remaining delay on reload, without persisting diagnostics', async () => {
+    window.history.replaceState({}, '', '/inventory/pda-tasks');
+    const replay = await import('../offlineReplay');
+    replay.startPdaOfflineShell(operator);
+    fetchResult.mockResolvedValueOnce({ code: '429', message: 'private detail' });
+    await replay.replayNow('route-entry');
+    expect(sessionStorage.getItem('pda-replay-retry')).not.toContain('private detail');
+    const issued = Date.now();
+    vi.clearAllTimers();
+    vi.setSystemTime(issued + 10_000);
+    vi.resetModules();
+    const next = await import('../offlineReplay');
+    next.startPdaOfflineShell(operator);
+    await next.replayNow('route-entry');
+    await vi.advanceTimersByTimeAsync(49_999);
+    expect(fetchResult).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchResult).toHaveBeenCalledTimes(2);
+  });
+
   it('does not run an old operator’s delayed retry after a session switch', async () => {
     window.history.replaceState({}, '', '/inventory/pda-tasks');
     const replay = await import('../offlineReplay');
@@ -102,6 +150,7 @@ describe('PDA replay scheduling boundary', () => {
   });
 
   afterEach(() => {
+    sessionStorage.removeItem('pda-replay-retry');
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -236,9 +285,10 @@ describe('PDA replay scheduling boundary', () => {
         code: '40000', message: 'System error', httpStatus: 500,
         context: { detail: 'private database details', messageKey: 'private error key' },
       },
-      marker: 'inv:pda_mark_rejected',
-      payload: { inv_pq_reject_reason: 'System error' },
+      marker: null, payload: null,
     },
+    { name: 'system error envelope', result: { code: '1', message: 'Internal system error' }, marker: null, payload: null },
+    { name: 'busy server', result: { code: '503', httpStatus: 503 }, marker: null, payload: null },
     { name: 'network failure', result: { code: 'network_error' }, marker: null, payload: null },
   ])('preserves command identity and handles $name on replay', async ({ result, marker, payload }) => {
     window.history.replaceState({}, '', '/inventory/pda-putaway');
