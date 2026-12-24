@@ -132,6 +132,11 @@ public class PermissionSnapshotCache {
         }
         String normalized = normalizePermissionCode(permissionCode);
         if (freshReadValues.get() != null) {
+            var aliases = (AliasDefinitions) freshReadValues.get().get(
+                    new FreshLookupKey(PERMISSION_CATALOG_CACHE, new OrdinaryAliases(tenantId)));
+            if (aliases != null && aliases.codes().contains(normalized)) {
+                return aliases.definitions().get(normalized);
+            }
             Permission domain = getDomainPermissionCatalog(tenantId).definitionsByNormalizedCode().get(normalized);
             if (domain != null) return domain;
             return getOrLoad(PERMISSION_CATALOG_CACHE, new PermissionDefinitionKey(tenantId, normalized),
@@ -321,16 +326,15 @@ public class PermissionSnapshotCache {
                 || codes.size() != 3 || !codes.equals(com.auraboot.framework.permission.engine.evaluator
                         .PermissionCodeCandidates.forResourceAction(model, action))) return;
         var aliases = codes.stream().map(this::normalizePermissionCode).toList();
-        var rows = permissionMapper.findDomainsAndAliases(tenantId, aliases);
-        var domains = catalog(rows.stream().filter(row -> row.getExtension() instanceof Map<?, ?> extension
-                && extension.containsKey("domainModels")).toList());
-        getOrLoad(PERMISSION_CATALOG_CACHE, new DomainCatalogKey(tenantId), () -> domains);
-        var definitions = catalog(rows).definitionsByNormalizedCode();
-        for (String code : aliases) {
-            getOrLoad(PERMISSION_CATALOG_CACHE, new PermissionDefinitionKey(tenantId, code),
-                    () -> definitions.get(code));
-        }
+        // Same newest-live-code rule as domain resolution, including ordinary replacements.
+        // Only this decision sees the aliases. Load the domain catalog lazily if policy asks.
+        var definitions = catalog(permissionMapper.findLatestByCodes(tenantId, aliases)).definitionsByNormalizedCode();
+        freshReadValues.get().put(new FreshLookupKey(PERMISSION_CATALOG_CACHE,
+                new OrdinaryAliases(tenantId)), new AliasDefinitions(aliases, definitions));
     }
+
+    private record OrdinaryAliases(Long tenantId) {}
+    private record AliasDefinitions(List<String> codes, Map<String, Permission> definitions) {}
 
     private PermissionCatalog getDomainPermissionCatalog(Long tenantId) {
         if (freshReadValues.get() == null) return getPermissionCatalog(tenantId);

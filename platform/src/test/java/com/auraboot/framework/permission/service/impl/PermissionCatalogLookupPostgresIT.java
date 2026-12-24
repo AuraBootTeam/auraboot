@@ -57,10 +57,6 @@ class PermissionCatalogLookupPostgresIT {
                 assertThat(ids(connection, "findByTenantIdAndCode", 100L, "missing")).isEmpty();
                 assertThat(aliasIds(connection, 100L)).containsExactlyInAnyOrder(1L, 5L);
                 assertThat(aliasIds(connection, 200L)).containsExactlyInAnyOrder(2L, 10L);
-                assertThat(batchIds(connection, 100L, "findDomainsAndAliases")).containsExactlyInAnyOrder(1L, 5L, 6L, 8L);
-                assertThat(batchIds(connection, 200L, "findDomainsAndAliases")).containsExactlyInAnyOrder(2L, 10L);
-                statement.execute("UPDATE pg_temp.ab_permission SET deleted_flag=true WHERE id=5");
-                assertThat(batchIds(connection, 100L, "findDomainsAndAliases")).containsExactlyInAnyOrder(1L, 4L, 6L, 8L);
             } finally {
                 connection.rollback();
             }
@@ -68,11 +64,7 @@ class PermissionCatalogLookupPostgresIT {
     }
 
     private List<Long> aliasIds(Connection connection, long tenant) throws Exception {
-        return batchIds(connection, tenant, "findLatestByCodes");
-    }
-
-    private List<Long> batchIds(Connection connection, long tenant, String method) throws Exception {
-        String script = String.join("\n", PermissionMapper.class.getMethod(method, Long.class, List.class)
+        String script = String.join("\n", PermissionMapper.class.getMethod("findLatestByCodes", Long.class, List.class)
                 .getAnnotation(Select.class).value());
         var codes = List.of("DOMAIN.READ", "shadow.read", "missing");
         var configuration = new org.apache.ibatis.session.Configuration();
@@ -80,12 +72,8 @@ class PermissionCatalogLookupPostgresIT {
                 .createSqlSource(configuration, script, java.util.Map.class)
                 .getBoundSql(java.util.Map.of("tenantId", tenant, "codes", codes));
         try (var statement = connection.prepareStatement(sql.getSql())) {
-            int index = 1;
-            for (var parameter : sql.getParameterMappings()) {
-                String name = parameter.getProperty();
-                if ("tenantId".equals(name)) statement.setLong(index++, tenant);
-                else statement.setObject(index++, sql.getAdditionalParameter(name));
-            }
+            statement.setLong(1, tenant);
+            for (int i = 0; i < codes.size(); i++) statement.setString(i + 2, codes.get(i));
             try (var rows = statement.executeQuery()) {
                 List<Long> ids = new ArrayList<>();
                 while (rows.next()) ids.add(rows.getLong("id"));

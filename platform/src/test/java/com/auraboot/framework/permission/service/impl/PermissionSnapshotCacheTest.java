@@ -535,9 +535,9 @@ class PermissionSnapshotCacheTest {
     @Test
     void ordinaryAliasesAndGrantsAreFreshAfterRevocationAndIsolatedByTenantAndRole() {
         var codes = List.of("invoice:update", "invoice.update", "model.invoice.update");
-        when(permissionMapper.findDomainsAndAliases(100L, codes))
+        when(permissionMapper.findLatestByCodes(100L, codes))
                 .thenReturn(List.of(permission(50L, codes.get(2))));
-        when(permissionMapper.findDomainsAndAliases(200L, codes))
+        when(permissionMapper.findLatestByCodes(200L, codes))
                 .thenReturn(List.of(permission(60L, codes.get(2))));
         stubUserRole(100L, 5L, 7L);
         stubUserRole(100L, 6L, 8L);
@@ -563,9 +563,32 @@ class PermissionSnapshotCacheTest {
         } finally {
             TransactionSynchronizationManager.clear();
         }
-        verify(permissionMapper, times(3)).findDomainsAndAliases(100L, codes);
+        verify(permissionMapper, times(3)).findLatestByCodes(100L, codes);
         verify(permissionMapper, never()).findByTenantIdAndCode(any(), any());
         verify(permissionMapper, never()).findResolvableDomainDefinitions(any());
+    }
+
+    @Test
+    void primingDoesNotReplaceTheDomainCatalogOrEscapeTheDecision() {
+        var codes = List.of("invoice:read", "invoice.read", "model.invoice.read");
+        var domain = permission(70L, "sales.read");
+        domain.setResourceType("operation");
+        domain.setResourceCode("sales");
+        domain.setAction("read");
+        domain.setExtension(Map.of("domainModels", Map.of("invoice", List.of("read"))));
+        when(permissionMapper.findLatestByCodes(100L, codes)).thenReturn(List.of(permission(55L, codes.get(2))));
+        when(permissionMapper.findResolvableDomainDefinitions(100L)).thenReturn(List.of(domain));
+        when(permissionMapper.findByTenantIdAndCode(100L, codes.get(2))).thenReturn(null);
+        cache.withFreshReads(() -> {
+            cache.primeOrdinaryAliases(100L, "invoice", "read", codes);
+            assertThat(cache.resolvePermissionId(100L, codes.get(2))).isEqualTo(55L);
+            verify(permissionMapper, never()).findResolvableDomainDefinitions(any());
+            assertThat(cache.hasDomainModel(100L, "invoice")).isTrue();
+            assertThat(cache.withFreshReads(() -> cache.resolvePermissionId(100L, codes.get(2)))).isNull();
+            assertThat(cache.resolvePermissionId(100L, codes.get(2))).isEqualTo(55L);
+            return null;
+        });
+        verify(permissionMapper, times(2)).findResolvableDomainDefinitions(100L);
     }
 
     @Test
