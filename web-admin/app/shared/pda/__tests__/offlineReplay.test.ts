@@ -35,6 +35,37 @@ describe('PDA replay scheduling boundary', () => {
     });
   });
 
+  it('defers startup and reconnect reads for one minute after a queue throttle', async () => {
+    window.history.replaceState({}, '', '/inventory/pda-tasks');
+    const replay = await import('../offlineReplay');
+    const status = replay.startPdaOfflineShell(operator);
+    fetchResult.mockResolvedValueOnce({ code: '429', message: 'Wait one minute' });
+    await replay.replayNow('route-entry');
+    await vi.advanceTimersByTimeAsync(59_999);
+    await replay.replayNow('online-event');
+    expect(status.lastError).toBe('Wait one minute');
+    expect(fetchResult).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchResult.mock.calls.map(call => call[0])).toEqual(['/api/datasource/list', '/api/datasource/list']);
+    expect(status.lastError).toBeNull();
+  });
+
+  it('does not run an old operator’s delayed retry after a session switch', async () => {
+    window.history.replaceState({}, '', '/inventory/pda-tasks');
+    const replay = await import('../offlineReplay');
+    replay.startPdaOfflineShell(operator);
+    fetchResult.mockResolvedValueOnce({ code: '429', message: 'Wait one minute' });
+    await replay.replayNow('route-entry');
+    await vi.advanceTimersByTimeAsync(3001);
+    replay.suspendPdaOfflineShell();
+    const status = replay.startPdaOfflineShell('12:operator-two');
+    await replay.replayNow('route-entry');
+    expect(status.lastError).toBeNull();
+    expect(fetchResult).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchResult).toHaveBeenCalledTimes(2);
+  });
+
   it('accepts outbox notifications only from the current same-origin service worker', async () => {
     window.history.replaceState({}, '', '/inventory/pda-pick');
     const replay = await import('../offlineReplay');

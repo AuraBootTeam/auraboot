@@ -68,9 +68,27 @@ const status: PdaOfflineShellStatus = {
   lastError: null,
 };
 
+// A throttled read must not block durable enqueue writes or trigger a second startup sweep.
+let cooldown: { actor: string; until: number; error: string } | undefined;
+
+function deferSweep(actor: string, error: string) {
+  const pending = { actor, until: Date.now() + 60_000, error };
+  cooldown = pending;
+  window.setTimeout(() => {
+    if (cooldown !== pending || currentPdaActor() !== actor) return;
+    cooldown = undefined;
+    if (status.lastError === error) status.lastError = null;
+    void replayNow('queue-window');
+  }, 60_000);
+}
+
 let started = false;
 export function startPdaOfflineShell(actor: string): PdaOfflineShellStatus {
   if (typeof window === 'undefined' || !isPdaShellPath(window.location.pathname, window.location.search)) return status;
+  if (cooldown && cooldown.actor !== actor) {
+    if (status.lastError === cooldown.error) status.lastError = null;
+    cooldown = undefined;
+  }
   setPdaActor(actor);
   if (started) return status;
   started = true;
@@ -144,6 +162,12 @@ export async function replayNow(trigger: string): Promise<PdaOfflineShellStatus>
       console.info(
         `[pda-offline] drained ${drained} offline-captured enqueue(s) (trigger=${trigger})`,
       );
+    }
+    if (currentPdaActor() !== actor) return status;
+    if (cooldown?.actor === actor) {
+      if (Date.now() < cooldown.until) return status;
+      if (status.lastError === cooldown.error) status.lastError = null;
+      cooldown = undefined;
     }
     const replayed = await sweepQueue(actor);
     if (replayed.total > 0) {
@@ -253,6 +277,12 @@ async function sweepQueue(actor: string): Promise<{ total: number; replayed: num
     method: 'get',
     params: { datasourceId: QUEUE_VIEW, format: 'records', status: 'queued' },
   });
+  if (Number(listed.code) === 429 && currentPdaActor() === actor) {
+    const error = listed.message || 'Too many requests. Refresh receipts in one minute.';
+    status.lastError = error;
+    deferSweep(actor, error);
+    return { total: 0, replayed: 0, rejected: 0 };
+  }
   if (listed.code !== '0') throw new Error(listed.message ?? 'Could not load PDA queue');
   const freshCutoff = Date.now() - 24 * 3600 * 1000;
   const queued = (listed.data?.records ?? [])
