@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
@@ -124,6 +125,30 @@ describe('Header — polish', () => {
     const inner = header!.querySelector('.h-14');
     expect(inner).not.toBeNull();
     expect(header!.innerHTML).not.toMatch(/\bh-16\b/);
+  });
+
+  it('closes the tools menu when a portal action opens page configuration', () => {
+    render(
+      <MemoryRouter>
+        <Header />
+      </MemoryRouter>,
+    );
+    const toggle = screen.getByTestId('header-tools');
+    const tools = toggle.closest('details')!;
+    fireEvent.click(toggle);
+    expect(tools.open).toBe(true);
+    const configure = vi.fn();
+    render(
+      createPortal(
+        <button onClick={configure}>
+          <span>Configure page</span>
+        </button>,
+        document.getElementById('page-configuration-actions')!,
+      ),
+    );
+    fireEvent.click(screen.getByText('Configure page'));
+    expect(configure).toHaveBeenCalledOnce();
+    expect(tools.open).toBe(false);
   });
 
   it('expands the search trigger progressively across responsive breakpoints', () => {

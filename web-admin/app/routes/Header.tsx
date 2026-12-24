@@ -218,9 +218,22 @@ export default function Header({
       }
     };
 
+    // Portal actions bubble through their React owner, outside the Header tree.
+    const tools = toolsRef.current;
+    const closeAfterPageAction = (event: MouseEvent) => {
+      if (
+        tools?.open &&
+        event.target instanceof Element &&
+        event.target.closest('#page-configuration-actions button')
+      ) {
+        tools.open = false;
+      }
+    };
+    tools?.addEventListener('click', closeAfterPageAction, true);
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleEscapeKey);
     return () => {
+      tools?.removeEventListener('click', closeAfterPageAction, true);
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleEscapeKey);
     };
@@ -464,9 +477,6 @@ export default function Header({
                 {!simplified && (
                   <div
                     id="page-configuration-actions"
-                    onClick={() => {
-                      if (toolsRef.current) toolsRef.current.open = false;
-                    }}
                     className="border-border mt-1 border-t pt-1 empty:hidden"
                   />
                 )}
