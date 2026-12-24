@@ -10,6 +10,7 @@ export async function measureReportCost(
       name: string,
       send: () => Promise<APIResponse>,
       check: (data: any) => void,
+      concurrency?: number,
     ) => Promise<void>,
   ) => Promise<void>,
 ) {
@@ -31,16 +32,24 @@ export async function measureReportCost(
     return new Map(result.rows.map((r) => [r.id, r]));
   }
   try {
-    await run(async (name, send, check) => {
+    await run(async (name, send, check, concurrency = 1) => {
+      const latency: number[] = [],
+        reads: number[] = [];
       for (let i = -3; i < 30; i++) {
         const before = await snapshot();
-        const start = performance.now();
-        const response = await send();
-        const ms = performance.now() - start;
-        expect(response.status(), (await response.text()).slice(0, 150)).toBe(200);
-        check((await response.json()).data);
-        await response.dispose();
+        const batch = await Promise.all(
+          Array.from({ length: concurrency }, async () => {
+            const start = performance.now();
+            const response = await send();
+            const ms = performance.now() - start;
+            expect(response.status(), (await response.text()).slice(0, 150)).toBe(200);
+            check((await response.json()).data);
+            await response.dispose();
+            return ms;
+          }),
+        );
         if (i < 0) continue;
+        latency.push(...batch);
         const sql = [];
         let read = 0,
           write = 0,
@@ -58,8 +67,22 @@ export async function measureReportCost(
           sql.push({ table, id, calls });
         }
         expect(read).toBeGreaterThan(0);
-        samples.push({ name, ms, read, write, auth, repeat, sql });
+        reads.push(read / concurrency);
+        samples.push({ name, ms: batch[0], batch, concurrency, read, write, auth, repeat, sql });
         writeFileSync(info.outputPath('cost.json'), JSON.stringify(samples));
+      }
+      if (name.startsWith('D13-')) {
+        const p95 = (a: number[]) => a.sort((a, b) => a - b)[Math.ceil(0.95 * a.length) - 1];
+        const metrics = {
+          name,
+          concurrency,
+          samples: latency.length,
+          p95Ms: p95(latency),
+          p95Reads: p95(reads),
+        };
+        writeFileSync(info.outputPath(name + '.json'), JSON.stringify(metrics));
+        expect(metrics.p95Ms).toBeLessThan(3000);
+        expect(metrics.p95Reads).toBeLessThan(150);
       }
     });
   } finally {

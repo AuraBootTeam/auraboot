@@ -1,3 +1,4 @@
+import { AssetStewards } from './AnalysisActions';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
@@ -164,6 +165,7 @@ export default function AnalysisCenter() {
           <TaskCenter key={scope + task} initiallyOpen initialKind={task} />
         ) : section === 'manage' ? (
           <div key={scope} className="space-y-4">
+            <AssetStewards />
             <PortalAdmin />
             <Operations />
           </div>

@@ -8,7 +8,7 @@ export type Evidence = {
   groups: { key: unknown[]; values: Record<string, number | null> }[];
   totals: Record<string, number | null>;
   sources: { id: string; rows: number }[];
-  instances?: { id: string; row: unknown[]; value: string | null }[];
+  instances?: { id: string; row: unknown[]; column?: unknown[]; value: string | null }[];
 };
 const clean = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
 export function matchFields(headers: string[], source: Inspection): Mapping {
@@ -165,7 +165,10 @@ export function explain(e: Evidence, key: string, question: string) {
   return { rows: data.filter((d) => Math.abs(d.value - middle) > 3 * mad), middle, mad };
 }
 
-export function gridEvidence(e: Evidence, proposal: ReturnType<typeof propose>) {
+export function gridEvidence(
+  e: Evidence,
+  proposal: Pick<ReturnType<typeof propose>, 'doc' | 'measure'>,
+) {
   const layout = proposal.doc.layout;
   if (layout.kind !== 'cellGrid') return e;
   const groups = new Map<string, Evidence['groups'][number]>();

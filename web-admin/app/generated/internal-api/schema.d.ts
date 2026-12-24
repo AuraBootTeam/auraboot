@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: b84ca5db92647b258b5a82ff6eae8b9553a380c9af4a8f298a2a4a7b0dfe8265
+ * Contract SHA-256: be41aa7403c3a71e25e19bfc6a98e94a02a26db32cef05fede6801765b3dd0b1
  */
 export interface paths {
     "/api/activities": {
@@ -21992,6 +21992,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-portal/explore/follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["exploreFollowUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-portal/follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["followUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-portal/stewards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reportStewards"];
+        put?: never;
+        post: operations["transferReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-portal/tasks": {
         parameters: {
             query?: never;
@@ -36122,6 +36170,13 @@ export interface components {
             query?: string;
             state?: string;
         };
+        FollowUp: {
+            action?: string;
+            dataset?: components["schemas"]["JsonNode"];
+            /** Format: int32 */
+            page?: number;
+            pid?: string;
+        };
         ForgotPasswordRequest: {
             /** Format: email */
             email: string;
@@ -45027,6 +45082,12 @@ export interface components {
             totalOutputTokens?: number;
             /** Format: int64 */
             totalTraces?: number;
+        };
+        Transfer: {
+            /** Format: int32 */
+            expected?: number;
+            report?: string;
+            user?: string;
         };
         TransferRequest: {
             newDeptPid: string;
@@ -82627,6 +82688,98 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReportEntryInboxPage"];
+                };
+            };
+        };
+    };
+    exploreFollowUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowUp"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListMapStringObject"];
+                };
+            };
+        };
+    };
+    followUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowUp"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListMapStringObject"];
+                };
+            };
+        };
+    };
+    reportStewards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListMapStringObject"];
+                };
+            };
+        };
+    };
+    transferReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Transfer"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBoolean"];
                 };
             };
         };

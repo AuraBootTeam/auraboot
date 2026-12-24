@@ -32415,6 +32415,24 @@
         },
         "type": "object"
       },
+      "FollowUp": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "page": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pid": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ForgotPasswordRequest": {
         "properties": {
           "email": {
@@ -58318,6 +58336,21 @@
           "totalTraces": {
             "format": "int64",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Transfer": {
+        "properties": {
+          "expected": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "report": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -114441,6 +114474,114 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReportEntryInboxPage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
+    "/api/report-portal/explore/follow-up": {
+      "post": {
+        "operationId": "exploreFollowUp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMapStringObject"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
+    "/api/report-portal/follow-up": {
+      "post": {
+        "operationId": "followUp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMapStringObject"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
+    "/api/report-portal/stewards": {
+      "get": {
+        "operationId": "reportStewards",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListMapStringObject"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      },
+      "post": {
+        "operationId": "transferReport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transfer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBoolean"
                 }
               }
             },
