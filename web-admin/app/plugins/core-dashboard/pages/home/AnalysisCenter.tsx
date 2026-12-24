@@ -72,6 +72,7 @@ export default function AnalysisCenter() {
     if (reports) tabs.tasks = label('任务与订阅', 'Jobs and subscriptions');
     if (manage) tabs.manage = label('管理', 'Administration');
   }
+  if (manage) tabs.quick = label('快速制表', 'Quick report');
   if (explore) tabs.explore = label('自助分析', 'Explore');
   const section = (hash.slice(1) || (reports || boards ? 'all' : 'explore')) as Section;
   const allowed = Object.hasOwn(tabs, section);
@@ -150,9 +151,9 @@ export default function AnalysisCenter() {
               'Section unavailable. Check your permissions.',
             )}
           </p>
-        ) : section === 'explore' ? (
+        ) : section === 'explore' || section === 'quick' ? (
           <Suspense fallback={<p>{label('加载中…', 'Loading…')}</p>}>
-            <Explore key={scope} />
+            <Explore key={scope + section} quick={section === 'quick'} />
           </Suspense>
         ) : section === 'tasks' ? (
           <TaskCenter key={scope + task} initiallyOpen initialKind={task} />

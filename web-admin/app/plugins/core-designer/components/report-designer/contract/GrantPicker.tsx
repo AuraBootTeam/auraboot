@@ -39,7 +39,11 @@ async function find(kind: string, keyword: string, page: number): Promise<Option
   }>('/api/roles?' + params);
   return {
     rows: roles.records.flatMap((r) =>
-      r.status === 'active' && r.code && !r.code.includes(',')
+      r.status === 'active' &&
+      r.code &&
+      r.code !== '*' &&
+      !r.code.startsWith('@') &&
+      !r.code.includes(',')
         ? [{ value: r.code, label: r.name, hint: r.code }]
         : [],
     ),
@@ -49,9 +53,11 @@ async function find(kind: string, keyword: string, page: number): Promise<Option
 
 export function GrantPicker({
   kind,
+  single = false,
   subject,
   onChange,
 }: {
+  single?: boolean;
   kind: string;
   subject: string;
   onChange: (next: string) => void;
@@ -130,7 +136,7 @@ export function GrantPicker({
       onChange(selected.filter((v) => v !== row.value).join(','));
     } else if (selected.length < size) {
       remember((old) => new Map(old).set(row.value, row.label));
-      onChange([...selected, row.value].join(','));
+      onChange(single ? row.value : [...selected, row.value].join(','));
     }
   }
   const label =
@@ -155,7 +161,7 @@ export function GrantPicker({
           }}
         />
         <span>
-          {t('已选', 'Selected')} {selected.length} / {size}
+          {t('已选', 'Selected')} {selected.length} / {single ? 1 : size}
         </span>
         <button
           className={buttonClass}

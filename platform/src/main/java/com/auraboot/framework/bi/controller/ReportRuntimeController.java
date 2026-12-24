@@ -216,6 +216,13 @@ public class ReportRuntimeController {
         return ApiResponse.success(publications.history(pid));
     }
 
+    @PostMapping("/api/report-publications/{pid}/simulate")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<ReportPublications.ReaderDecision> simulateReportReader(
+            @PathVariable String pid, @RequestBody ReportPublications.ReaderCheck check) {
+        return ApiResponse.success(publications.simulate(pid, check));
+    }
+
     @PostMapping("/api/report-publications/{pid}")
     @RequirePermission(REPORT_DEFINITION_MANAGE)
     public ApiResponse<ReportPublications.Entry> change(

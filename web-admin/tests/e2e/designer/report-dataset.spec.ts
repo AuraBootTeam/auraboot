@@ -11608,10 +11608,10 @@ test('R5 shared dataset pins the revision and refuses a reader deep link, D03 pr
   }
 });
 
-async function regionView(page: Page, code: string, title: string) {
+async function regionView(page: Page, code: string, title: string, quick = false) {
   await page.setViewportSize({ width: 1500, height: 1300 });
   await page.goto('/home?workspace=analysis');
-  await page.getByRole('link', { name: /自助分析|^Explore$/ }).click({ timeout: 45000 });
+  await page.getByRole('link', { name: quick ? /快速制表|Quick report/ : /自助分析|^Explore$/ }).click({ timeout: 45000 });
   await command(page, /选择业务模型|Choose business model/).click();
   await page.getByLabel(/报表标题|Report title/).fill(title);
   await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
@@ -15050,3 +15050,156 @@ for (const mode of ['block', 'cellGrid'])
       await expect(center.getByLabel(/任务分类|Task category/)).toHaveValue('exports');
     },
   );
+for (const mode of ['block', 'grid'] as const) {
+  test(
+    'D05 D06 quick ' +
+      mode +
+      ' from orders to scoped publication, simulation, export and withdrawal',
+    async ({ page, request, browser }, info) => {
+      test.setTimeout(165000);
+      const reader = await actor(
+        page,
+        browser,
+        ['model.e2et_order.read', 'e2et.order.read', 'report.export.execute'],
+        'all',
+        false,
+      );
+      const tag = id(),
+        tab = reader.page,
+        client = tab.request;
+      try {
+        const other = await provisionOwnedTenantUser(page, tag, [reader.roleCode]);
+        const code = await exploreOrders(request);
+        await regionView(page, code, code, true);
+        const result = page.getByTestId('explore-result');
+        for (const amount of ['40', '50', '90']) await expect(result).toContainText(amount);
+        await result.screenshot({ path: info.outputPath('totals.png') });
+        await command(
+          page,
+          mode === 'grid' ? /生成自由表格|Create CellGrid/ : /生成区块报表|Create Block/,
+        ).click();
+        await page
+          .getByRole('link', { name: /选择分享对象|Choose readers/ })
+          .click({ timeout: 25000 });
+        await page.waitForURL('**/report-designer/*#publish');
+        const pid = new URL(page.url()).pathname.split('/').pop()!;
+        const api = '/api/report-publications/' + pid;
+        const panel = page.getByTestId('publication');
+        const kind = panel.getByLabel(/分享对象|Share with/);
+        const publish = panel.getByRole('button', { name: /发布当前版本|Publish revision/ });
+        await expect(kind).toBeVisible({ timeout: 30000 });
+        const simulate = panel.getByTestId('simulate-reader');
+        const pick = async (target: typeof panel, keyword: string) => {
+          await target.getByRole('searchbox').fill(keyword);
+          await target
+            .locator('label')
+            .filter({ hasText: keyword })
+            .getByRole('checkbox')
+            .check({ timeout: 15000 });
+        };
+        await kind.selectOption('user');
+        await expect(publish).toBeDisabled();
+        await pick(panel.getByTestId('share-target'), reader.roleCode);
+        await panel.getByRole('button', { name: /模拟读者|Simulate reader/ }).click();
+        const check = async (key: string, allow: boolean) => {
+          await pick(simulate, key);
+          await simulate.getByRole('button', { name: /检查权限|Check access/ }).click();
+          const state = simulate.getByRole('status');
+          await expect(state).toContainText(
+            allow ? /阅读 · 允许|View · Allowed/ : /阅读 · 拒绝|View · Denied/,
+          );
+          await expect(state).toContainText(
+            allow ? /导出 · 允许|Export · Allowed/ : /导出 · 拒绝|Export · Denied/,
+          );
+        };
+        await check(tag, false);
+        await check(reader.roleCode, true);
+        if (mode === 'grid') {
+          const create = (name: string, data: Record<string, unknown>) =>
+            post(request, '/api/dynamic/' + name + '/create', data);
+          const root = await create('org_department', { org_dept_code: tag, org_dept_name: tag });
+          const dept = await create('org_department', {
+            org_dept_code: tag + 's',
+            org_dept_name: 'Sub',
+            org_dept_parent_id: root.pid,
+          });
+          const pos = await create('org_position', {
+            org_pos_code: tag,
+            org_pos_name: tag,
+            org_pos_level: '1',
+            org_pos_dept_id: dept.pid,
+          });
+          await create('org_employee', {
+            org_emp_code: tag,
+            org_emp_name: 'Reader',
+            org_emp_dept_id: dept.pid,
+            org_emp_position_id: pos.pid,
+            org_emp_status: 'active',
+            org_emp_type: 'human',
+            org_emp_member_id: reader.memberPid,
+            org_emp_user_id: reader.userPid,
+          });
+          for (const k of ['department', 'department_tree']) {
+            await kind.selectOption(k);
+            await expect(simulate.getByRole('status')).toHaveCount(0);
+            await panel.getByTestId('share-target').getByRole('searchbox').fill(tag);
+            await panel
+              .getByTestId('share-target')
+              .locator('label')
+              .filter({ hasText: tag, hasNotText: 'Sub' })
+              .getByRole('checkbox')
+              .check();
+            await check(reader.roleCode, k === 'department_tree');
+          }
+        }
+        await simulate.screenshot({ path: info.outputPath('simulation.png') });
+        const data = { user: other.userPid, revision: 1, role: '@user:' + reader.userPid };
+        expect((await client.post(api + '/simulate', { data })).status()).toBe(403);
+        expect(
+          (await request.post(api + '/simulate', { data: { ...data, revision: 99 } })).status(),
+        ).toBe(412);
+        expect(
+          (await request.post(api + '/simulate', { data: { ...data, role: '@user:' } })).status(),
+        ).toBe(422);
+        await publish.click();
+        await expect(panel).toContainText('#1', { timeout: 15000 });
+        await page.reload();
+        await expect(page.getByTestId('publication').getByLabel(/分享对象|Share with/)).toHaveValue(
+          mode === 'grid' ? 'department_tree' : 'user',
+          { timeout: 30000 },
+        );
+        const peer = await openAsRole(browser, other.email, other.password, 'zh-CN');
+        try {
+          const library = await peer.page.request.get('/api/report-library?pid=' + pid);
+          expect((await library.json()).data).toEqual([]);
+          expect((await peer.page.request.get('/api/report-library/embed?pid=' + pid)).status()).toBe(403);
+          await peer.page.goto('/home?workspace=analysis#quick');
+          await expect(peer.page.getByRole('link', { name: /快速制表|Quick report/ })).toHaveCount(0);
+        } finally {
+          await peer.context.close();
+        }
+        await tab.goto('/reports/view/' + pid);
+        const run = await sealBlock(tab);
+        for (const amount of ['40', '50', '90'])
+          await expect(tab.getByTestId('sealed-preview')).toContainText(amount);
+        const file = await client.post('/api/report-runs/' + run.runId + '/exports?format=pdf', {
+          headers: { 'Idempotency-Key': id() },
+        });
+        const job = (await file.json()).data.jobId;
+        await expect
+          .poll(async () => (await jobStatus(client, '/api/report-jobs/' + job)).state, {
+            timeout: 20000,
+          })
+          .toBe('SUCCEEDED');
+        const url = '/api/report-artifacts/' + job + '/content';
+        expect((await client.get(url)).ok()).toBeTruthy();
+        await panel.getByRole('button', { name: /撤回发布|Withdraw release/ }).click();
+        await expect(panel).toContainText('#2');
+        await expect(tab.getByTestId('reader-shield')).toBeVisible({ timeout: 10000 });
+        expect((await client.get(url)).status()).toBe(403);
+      } finally {
+        await reader.context.close();
+      }
+    },
+  );
+}

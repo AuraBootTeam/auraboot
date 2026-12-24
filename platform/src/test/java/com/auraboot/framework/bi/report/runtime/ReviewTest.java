@@ -31,14 +31,26 @@ class ReviewTest {
     }
 
     @Test
+    void memberAndDepartmentGrantsAreDistinctAndFailClosed() {
+        var subjects = new HashMap<>(Map.of("user", Set.of("alice"), "department", Set.of("east"),
+                "department_tree", Set.of("east", "sales")));
+        assertTrue(ReportPublications.matches(null, "@user:bob,alice", 1, subjects));
+        assertFalse(ReportPublications.matches(null, "@user:alice2", 1, subjects));
+        assertFalse(ReportPublications.matches(null, "@department:sales", 1, subjects));
+        assertTrue(ReportPublications.matches(null, "@department_tree:sales", 1, subjects));
+        assertFalse(ReportPublications.matches(null, "@other:alice", 1, subjects));
+        assertFalse(ReportPublications.matches(null, "@user:", 1, subjects));
+    }
+
+    @Test
     void candidateIncludesAudienceAndStoredDocument() {
-        var original = new ReportPublications.Candidate(1, 1L, "{}", "A", "x", "stamp");
+        var original = new ReportPublications.Candidate(1, "1", "{}", "A", "x", "stamp");
         assertNotEquals(
                 original.fingerprint(),
-                new ReportPublications.Candidate(1, 2L, "{}", "A", "x", "stamp").fingerprint());
+                new ReportPublications.Candidate(1, "2", "{}", "A", "x", "stamp").fingerprint());
         assertNotEquals(
                 original.fingerprint(),
-                new ReportPublications.Candidate(1, 1L, "{\"x\":1}", "A", "x", "stamp")
+                new ReportPublications.Candidate(1, "1", "{\"x\":1}", "A", "x", "stamp")
                         .fingerprint());
     }
 }

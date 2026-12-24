@@ -54,8 +54,9 @@ public class ReportPublications {
 
     private static final String HISTORY =
             """
-            select p.*,r.code audience_code from ab_report_publication p
-            left join ab_role r on r.tenant_id=p.tenant_id and r.id=p.audience
+            select p.*,case when starts_with(p.audience::text,'@')
+                          then p.audience::text else r.code end audience_code from ab_report_publication p
+            left join ab_role r on r.tenant_id=p.tenant_id and r.id::text=p.audience::text
             where p.tenant_id=? and p.env_id=? and p.report_pid=? order by p.generation desc
             """;
 
@@ -114,12 +115,13 @@ public class ReportPublications {
 
     public List<Reader> catalog(String pid) {
         var places = ReportDirectory.load(db, pid);
+        var identities = new HashMap<String, Set<String>>();
         var a = actor();
         return db
                 .query(
                         """
 select p.report_pid,p.generation,p.revision,p.title,case when ?::text is null then '[]'::jsonb else
- coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel, jsonb_exists(p.dsl,'fill'), jsonb_exists(p.dsl,'readerView')
+ coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel, jsonb_exists(p.dsl,'fill'), jsonb_exists(p.dsl,'readerView'),p.audience::text
 from ab_report h join lateral (
 select * from ab_report_publication where tenant_id=h.tenant_id and report_pid=h.pid and env_id=?
 order by generation desc limit 1) p on true
@@ -128,8 +130,8 @@ and (?::text is null or h.pid=?) and p.action<>'WITHDRAW' and
 """
                                 + AUDIENCE
                                 + " order by p.title,p.report_pid",
-                        (r, n) ->
-                                new Reader(
+                        (r, n) -> !matches(db, r.getString(9), a.memberId(), identities)
+                                ? null : new Reader(
                                         r.getString(1),
                                         r.getInt(2),
                                         r.getInt(3),
@@ -152,15 +154,70 @@ and (?::text is null or h.pid=?) and p.action<>'WITHDRAW' and
                         pid,
                         a.memberId())
                 .stream()
+                .filter(Objects::nonNull)
                 .filter(r -> places.getOrDefault(r.pid(), ReportDirectory.ROOT).visible())
                 .toList();
     }
 
+    private String audience(String selection) {
+        require(selection != null && !selection.isBlank() && selection.length() <= 2048, 422, "AUDIENCE");
+        if ("*".equals(selection)) return null;
+        if (selection.startsWith("@")) {
+            var parts = selection.substring(1).split(":", 2);
+            require(parts.length == 2 && Set.of("user", "department", "department_tree").contains(parts[0]),
+                    422, "AUDIENCE");
+            var ids = ReportDirectory.validateSubjects(db, parts[0], parts[1]);
+            return "@" + parts[0] + ":" + String.join(",", new TreeSet<>(ids));
+        }
+        var ids = db.queryForList("select id from ab_role where tenant_id=? and code=?"
+                + " and status='active' and not deleted_flag", Long.class, actor().tenantId(), selection);
+        require(ids.size() == 1, 422, "AUDIENCE");
+        return ids.getFirst().toString();
+    }
+
+    // SQL checks legacy numeric role IDs. Directory identities are fetched once per kind and request.
+    static boolean matches(JdbcTemplate db, String scope, long member, Map<String, Set<String>> cache) {
+        if (scope == null || !scope.startsWith("@")) return true;
+        var parts = scope.substring(1).split(":", 2);
+        if (parts.length != 2 || !Set.of("user", "department", "department_tree").contains(parts[0]))
+            return false;
+        var identities = cache.computeIfAbsent(parts[0], kind -> ReportDirectory.subjects(db, kind, member));
+        return Arrays.stream(parts[1].split(",")).anyMatch(identities::contains);
+    }
+
+    public record ReaderCheck(String user, String role, int revision) {}
+    public record ReaderDecision(boolean audience, boolean folder, boolean view, boolean export) {}
+
+    /** Check the candidate distribution policy without assuming another user's identity. */
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public ReaderDecision simulate(String pid, ReaderCheck request) {
+        var tenant = actor().tenantId();
+        var targets = db.queryForList("""
+                select m.id,m.user_id from ab_tenant_member m join ab_user u on u.id=m.user_id
+                where m.tenant_id=? and u.pid=? and not m.deleted_flag and not u.deleted_flag
+                and m.status='active'
+                """, tenant, request.user());
+        require(targets.size() == 1, 422, "READER");
+        require(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from ab_report"
+                + " where tenant_id=? and pid=? and version=? and not deleted_flag)",
+                Boolean.class, tenant, pid, request.revision())), 412, "STALE_DRAFT");
+        long member = (long) targets.getFirst().get("id");
+        long user = (long) targets.getFirst().get("user_id");
+        var scope = audience(request.role());
+        boolean included = scope == null || (scope.startsWith("@")
+                ? matches(db, scope, member, new HashMap<>())
+                : ReportDirectory.subjects(db, "role", member).contains(request.role()));
+        var directory = ReportDirectory.load(db, pid, member).getOrDefault(pid, ReportDirectory.ROOT);
+        boolean view = included && directory.visible() && security.readerPermission(user, member, false);
+        return new ReaderDecision(included, directory.visible(), view,
+                view && directory.place().export() && security.readerPermission(user, member, true));
+    }
+
     private static final String AUDIENCE =
             """
-(p.audience is null or exists (
+(p.audience is null or starts_with(p.audience::text,'@') or exists (
 select 1 from ab_user_role u join ab_role r on r.id=u.role_id and r.tenant_id=u.tenant_id
-where u.tenant_id=p.tenant_id and u.member_id=? and u.role_id=p.audience
+where u.tenant_id=p.tenant_id and u.member_id=? and u.role_id::text=p.audience::text
 and not u.deleted_flag and not r.deleted_flag and r.status='active' and u.status='active'
 and (u.effective_date is null or u.effective_date<=current_date)
 and (u.expiry_date is null or u.expiry_date>=current_date)))
@@ -171,7 +228,7 @@ and (u.expiry_date is null or u.expiry_date>=current_date)))
         var rows =
                 db.queryForList(
                         """
-select p.dsl::text as body,p.source_stamp from ab_report_publication p
+select p.dsl::text as body,p.source_stamp,p.audience::text as audience from ab_report_publication p
 join lateral (select * from ab_report_publication where tenant_id=p.tenant_id and env_id=p.env_id and report_pid=p.report_pid order by generation desc limit 1) live on true
 where p.tenant_id=? and p.env_id=? and p.report_pid=? and p.generation=? and p.revision=?
 and p.action<>'WITHDRAW' and live.action<>'WITHDRAW' and (not ? or live.generation=p.generation)
@@ -187,7 +244,8 @@ and
                         cmd.revision(),
                         current,
                         a.memberId());
-        require(rows.size() == 1, 403, "PUBLICATION_UNAVAILABLE");
+        require(rows.size() == 1 && matches(db, (String) rows.getFirst().get("audience"),
+                        a.memberId(), new HashMap<>()), 403, "PUBLICATION_UNAVAILABLE");
         var access =
                 ReportDirectory.load(db, cmd.pid()).getOrDefault(cmd.pid(), ReportDirectory.ROOT);
         require(access.visible(), 403, "PUBLICATION_UNAVAILABLE");
@@ -216,7 +274,7 @@ and
     }
 
     record Candidate(
-            int revision, Long audience, String body, String title, String digest, String stamp) {
+            int revision, String audience, String body, String title, String digest, String stamp) {
         String fingerprint() {
             return hash(digest + "/" + audience + "/" + body);
         }
@@ -247,28 +305,17 @@ and
                 publish || (head > 0 && !"WITHDRAW".equals(current.getFirst().get("action"))),
                 409,
                 "NO_LIVE_PUBLICATION");
-        Long audience = null;
+        String audience = null;
         Map<String, Object> item;
         if (publish) {
             require(
                     Objects.equals(change.revision(), draft.getFirst().get("version")),
                     412,
                     "STALE_DRAFT");
-            require(change.role() != null && !change.role().isBlank(), 422, "AUDIENCE");
-            if (!"*".equals(change.role())) {
-                var ids =
-                        db.queryForList(
-                                "select id from ab_role where tenant_id=? and code=? and"
-                                        + " status='active' and not deleted_flag",
-                                Long.class,
-                                tenant,
-                                change.role());
-                require(ids.size() == 1, 422, "AUDIENCE");
-                audience = ids.getFirst();
-            }
+            audience = audience(change.role());
             item = draft.getFirst();
         } else {
-            audience = (Long) current.getFirst().get("audience");
+            audience = Objects.toString(current.getFirst().get("audience"), null);
             var old =
                     db.queryForList(
                             "select revision as version,dsl::text body,source_stamp,digest from"

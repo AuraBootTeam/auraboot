@@ -369,7 +369,7 @@ class RunLedgerPostgresTest {
     @Test
     void targetRevalidatesDependenciesBeforeAcceptingOneTimePromotion() throws Exception {
         for (String name :
-                List.of("20261217155500__report_publication", "20261218134500__report_review")) {
+                List.of("20261217155500__report_publication", "20261218134500__report_review","20261225090000__report_publication_audience")) {
             try (var in = getClass().getResourceAsStream("/db/migration/core/V" + name + ".sql")) {
                 db.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
             }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { request } from '../services/reportDesignerService';
-import { buttonClass, inputClass, useLabel } from './grid/GridSetup';
+import { buttonClass, useLabel } from './grid/GridSetup';
+import { PublicationAudience, complete, scopeOf, useScopes } from './PublicationAudience';
 import { ReviewPanel } from './ReviewPanel';
 type Entry = {
   generation: number;
@@ -28,7 +29,13 @@ export function PublicationPanel({
   const [busy, wait] = useState(false),
     [error, fail] = useState(false),
     [role, grant] = useState('');
-  const t = useLabel();
+  const t = useLabel(),
+    scopes = useScopes();
+  const direct = typeof window !== 'undefined' && window.location.hash === '#publish';
+  const loaded = !!entries;
+  useEffect(() => {
+    if (direct && loaded) document.getElementById('publish')?.scrollIntoView({ block: 'start' });
+  }, [direct, loaded]);
   useEffect(() => {
     let live = true;
     request<Entry[]>(api)
@@ -76,7 +83,12 @@ export function PublicationPanel({
     }
   }
   return (
-    <details data-testid="publication" className="rounded-lg border bg-white p-4">
+    <details
+      id="publish"
+      open={direct || undefined}
+      data-testid="publication"
+      className="rounded-lg border bg-white p-4"
+    >
       <summary className="cursor-pointer font-semibold">
         {t('发布与授权', 'Publication and access')} ·{' '}
         {active ? 'v' + head.revision : t('未发布', 'Offline')}
@@ -85,14 +97,17 @@ export function PublicationPanel({
         {t('发布前质量检查', 'Pre-publication checks')} · {status}
       </p>
       <fieldset disabled={busy || !entries} className="mt-4 space-y-3">
+        <PublicationAudience
+          key={head?.generation ?? 0}
+          role={role}
+          grant={grant}
+          api={api}
+          revision={revision}
+        />
         <div className="flex flex-wrap items-center gap-3">
-          <label>
-            {t('可读角色编码', 'Reader role code')}{' '}
-            <input className={inputClass} value={role} onChange={(e) => grant(e.target.value)} />
-          </label>
           <button
             className={buttonClass}
-            disabled={blocked || managed || !role.trim()}
+            disabled={blocked || managed || !complete(role)}
             onClick={() => change('PUBLISH')}
           >
             {t('发布当前版本', 'Publish revision')} v{revision}
@@ -110,8 +125,8 @@ export function PublicationPanel({
         </div>
         <p className="text-slate-600">
           {t(
-            '填写角色编码限制阅读范围。输入 * 向本租户所有具备查看权限的成员开放。回滚仅恢复内容，保留当前授权。',
-            'Enter a role code or * for all viewers in this tenant. Rollback keeps current access.',
+            '仅具备查看权限且符合目录授权的对象可读。回滚仅恢复内容，保留当前授权。',
+            'Readers also need view and directory access. Rollback keeps current access.',
           )}
         </p>
         {entries?.map((e) => (
@@ -120,7 +135,13 @@ export function PublicationPanel({
               #{e.generation} · {names[e.action]} v{e.revision}
             </strong>
             <span>{e.title}</span>
-            <span>{e.role}</span>
+            <span>
+              {e.role.startsWith('@')
+                ? scopes[scopeOf(e.role)] + ' · ' + e.role.split(',').length
+                : e.role === '*'
+                  ? scopes.all
+                  : e.role}
+            </span>
             <time>{new Date(e.created).toLocaleString()}</time>
             {!managed && active && e !== head && e.action !== 'WITHDRAW' && (
               <button className={buttonClass} onClick={() => change('ROLLBACK', e.generation)}>
@@ -131,7 +152,7 @@ export function PublicationPanel({
         ))}
         {entries && (
           <ReviewPanel
-            blocked={blocked}
+            blocked={blocked || !complete(role)}
             pid={pid}
             role={role}
             revision={revision}
@@ -148,7 +169,7 @@ export function PublicationPanel({
       {error && (
         <p role="alert">
           {t(
-            '请核对角色编码、依赖和版本，刷新后重试。',
+            '请核对分享对象、依赖和版本，刷新后重试。',
             'Check role, dependencies and revision, then reload.',
           )}
         </p>

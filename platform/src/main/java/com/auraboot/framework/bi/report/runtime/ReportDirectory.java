@@ -23,7 +23,51 @@ public final class ReportDirectory {
 
     static final Access ROOT = new Access(new Place("", 0, true, true, true, true, true), true, "");
 
+    static Set<String> validateSubjects(JdbcTemplate db, String kind, String subject) {
+        String sql =
+                switch (kind) {
+                    case "user" ->
+                            "select count(*) from ab_tenant_member m join ab_user u on"
+                                    + " u.id=m.user_id where m.tenant_id=? and u.pid=? and not"
+                                    + " u.deleted_flag and not m.deleted_flag and"
+                                    + " m.status='active'";
+                    case "role" ->
+                            "select count(*) from ab_role where tenant_id=? and code=? and not"
+                                    + " deleted_flag and status='active'";
+                    case "department", "department_tree" ->
+                            "select count(*) from mt_org_department where tenant_id=? and pid=?"
+                                + " and not deleted_flag and"
+                                + " coalesce(lower(org_dept_status),'active')='active'";
+                    default -> null;
+                };
+        String[] subjects = subject.split(",", -1);
+        require(subjects.length <= 20, 422, "SUBJECT");
+        var unique = new LinkedHashSet<String>();
+        for (String raw : subjects) {
+            String value = raw.strip();
+            require(
+                    unique.add(value)
+                            && value.length() <= 100
+                            && (sql == null
+                                    ? "all".equals(kind) && value.isEmpty()
+                                    : !value.isEmpty()
+                                            && db.queryForObject(
+                                                            sql,
+                                                            Integer.class,
+                                                            actor().tenantId(),
+                                                            value)
+                                                    > 0),
+                    422,
+                    "SUBJECT");
+        }
+        return unique;
+    }
+
     static Map<String, Access> load(JdbcTemplate db, String pid) {
+        return load(db, pid, actor().memberId());
+    }
+
+    static Map<String, Access> load(JdbcTemplate db, String pid, long member) {
         var a = actor();
         var rows = new HashMap<String, Access>();
         var identities = new HashMap<String, Set<String>>();
@@ -60,7 +104,7 @@ order by d.report_pid,length(f.folder)
                                     kind.equals("all")
                                             ? Set.<String>of()
                                             : identities.computeIfAbsent(
-                                                    kind, k -> subjects(db, k));
+                                                    kind, k -> subjects(db, k, member));
                             String extra = r.getString("extra");
                             boolean granted =
                                     kind.equals("all")
@@ -95,6 +139,10 @@ order by d.report_pid,length(f.folder)
     }
 
     static Set<String> subjects(JdbcTemplate db, String kind) {
+        return subjects(db, kind, actor().memberId());
+    }
+
+    static Set<String> subjects(JdbcTemplate db, String kind, long member) {
         var a = actor();
         String sql =
                 switch (kind) {
@@ -114,7 +162,7 @@ and m.status='active' and not m.deleted_flag and not u.deleted_flag
                     case "department_tree" -> TREE;
                     default -> throw new IllegalStateException();
                 };
-        return new HashSet<>(db.queryForList(sql, String.class, a.tenantId(), a.memberId()));
+        return new HashSet<>(db.queryForList(sql, String.class, a.tenantId(), member));
     }
 
     private static final String MEMBERSHIP =

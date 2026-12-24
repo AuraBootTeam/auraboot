@@ -15372,6 +15372,32 @@
         },
         "type": "object"
       },
+      "ApiResponseReaderDecision": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReaderDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseReaderProjection": {
         "properties": {
           "code": {
@@ -48163,6 +48189,38 @@
           },
           "title": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReaderCheck": {
+        "properties": {
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReaderDecision": {
+        "properties": {
+          "audience": {
+            "type": "boolean"
+          },
+          "export": {
+            "type": "boolean"
+          },
+          "folder": {
+            "type": "boolean"
+          },
+          "view": {
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -114365,6 +114423,46 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReportPublicationsEntry"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-publications/{pid}/simulate": {
+      "post": {
+        "operationId": "simulateReportReader",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReaderCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReaderDecision"
                 }
               }
             },
