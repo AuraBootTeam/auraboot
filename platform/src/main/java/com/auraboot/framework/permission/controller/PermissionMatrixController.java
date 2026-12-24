@@ -104,6 +104,15 @@ public class PermissionMatrixController {
         return ApiResponse.success();
     }
 
+    @PutMapping("/{rolePid}/grant-self-read/{permissionPid}")
+    @Operation(summary = "Add creator-only model read access to a role")
+    public ApiResponse<Void> grantSelfRead(@PathVariable String rolePid, @PathVariable String permissionPid) {
+        Role role = roleService.findByPid(rolePid);
+        if (role == null) throw new RootUnCheckedException(BadParam, "Role not found by PID: " + rolePid);
+        matrixService.grantSelfRead(role.getId(), permissionPid);
+        return ApiResponse.success();
+    }
+
     /**
      * Update data scope configuration for a specific role+resource+action combination.
      *

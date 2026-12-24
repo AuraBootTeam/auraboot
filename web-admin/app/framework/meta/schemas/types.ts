@@ -282,6 +282,8 @@ export interface PaginationRequestConfig {
 export interface DataSourceConfig {
   /** Opt in only for side-effect-free command projections in the same synchronous batch. */
   shareReadBatch?: boolean;
+  /** For parameter-driven named queries only. Explicit reloads always request fresh rows. */
+  coalesceStateReads?: boolean;
   id?: string;
   type?: 'api' | 'static' | 'namedQuery'; // 'namedQuery' delegates to nq:{queryCode} format
   /** Optional model scope for runtime reloads after same-model mutations. */
@@ -891,6 +893,8 @@ export interface SubTableConfig {
   readOnly?: boolean;
   /** Overrides automatic first-column pinning for a read-only table. */
   pinFirstColumn?: boolean;
+  /** Stack labeled cells and keep actions visible on narrow, read-only lists. */
+  mobileLayout?: 'cards';
   editableWhen?: string;
   columns: ColumnConfig[];
   /** Parent-record actions rendered above the child collection, including when it is empty. */

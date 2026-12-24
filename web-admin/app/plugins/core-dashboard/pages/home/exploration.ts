@@ -132,7 +132,18 @@ export function plan(input: unknown): Plan {
   }
   return p;
 }
-export function block(p: Plan): BlockReport {
+function ordering(p: Plan): BlockReport['analysisOrder'] {
+  if (!p.top && p.sort === 'source') return;
+  return {
+    axes: dimensions(p),
+    measure: p.rank ?? p.measures[0].id,
+    direction: p.sort === 'asc' ? 'asc' : 'desc',
+    top: p.top,
+  };
+}
+
+export function block(p: Plan, report = false): BlockReport {
+  const order = report && ordering(p);
   const base = {
     id: 'analysis',
     dataset: p.ds.id,
@@ -142,11 +153,12 @@ export function block(p: Plan): BlockReport {
   };
   return {
     ...blank(p.title, p.ds),
+    ...(order ? { analysisOrder: order } : {}),
     measures: p.measures,
     layout: {
       kind: 'block',
       blocks: [
-        p.rows.length && p.columns.length
+        !order && p.rows.length && p.columns.length
           ? {
               ...base,
               kind: 'crossTab',
@@ -158,7 +170,7 @@ export function block(p: Plan): BlockReport {
           : {
               ...base,
               kind: 'groupedTable',
-              groups: dimensions(p).map((field) => ({ field, subtotal: true })),
+              groups: dimensions(p).map((field) => ({ field, subtotal: !order })),
             },
       ],
     },
@@ -167,6 +179,8 @@ export function block(p: Plan): BlockReport {
 export function grid(p: Plan) {
   const doc = blank(p.title, p.ds),
     layout = doc.layout;
+  const order = ordering(p);
+  if (order) doc.analysisOrder = order;
   doc.measures = p.measures;
   layout.repeatHeaderRows = 1;
   let parent: string | undefined;
@@ -186,6 +200,20 @@ export function grid(p: Plan) {
     if (!measure) parent = cell.id;
     else cell.format = measure.format;
   }
+  // Totals use unscoped measures, including for non-additive metrics and Top N.
+  const title = write(layout, { r: 2, c: 0 }, { kind: 'text', text: '筛选后总计' });
+  title.style = 'total';
+  title.scope = { left: { mode: 'none' }, top: { mode: 'none' } };
+  p.measures.forEach((measure, i) => {
+    const cell = write(
+      layout,
+      { r: 2, c: axes.length + i },
+      { kind: 'measure', measure: measure.id },
+    );
+    cell.scope = { left: { mode: 'none' }, top: { mode: 'none' } };
+    cell.style = 'total';
+    cell.format = measure.format;
+  });
   return doc;
 }
 export function drill(p: Plan, g: Group): Plan {

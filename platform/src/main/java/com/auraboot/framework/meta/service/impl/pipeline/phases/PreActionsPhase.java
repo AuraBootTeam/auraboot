@@ -6,6 +6,7 @@ import com.auraboot.framework.exception.BusinessException;
 import com.auraboot.framework.meta.dto.DynamicQueryRequest;
 import com.auraboot.framework.meta.dto.PaginationResult;
 import com.auraboot.framework.meta.dto.QueryCondition;
+import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.meta.service.impl.pipeline.CommandPhase;
 import com.auraboot.framework.meta.service.impl.pipeline.CommandPipelineContext;
@@ -167,8 +168,9 @@ public class PreActionsPhase implements CommandPhase {
                 List<QueryCondition> conditions =
                         resolveFilters((List<Map<String, Object>>) lookup.get("filters"), scope);
                 DynamicQueryRequest request = DynamicQueryRequest.builder()
-                        .pageNum(1).pageSize(1).conditions(conditions).build();
-                PaginationResult<Map<String, Object>> result = dynamicDataService.list(modelCode, request);
+                        .pageNum(1).pageSize(1).recordsOnly(true).conditions(conditions).build();
+                PaginationResult<Map<String, Object>> result = MetaContext.readRuleContext(
+                        modelCode, () -> dynamicDataService.list(modelCode, request));
                 if (result != null && result.getRecords() != null && !result.getRecords().isEmpty()) {
                     lookupScope.put(exposeAs, result.getRecords().get(0));
                 } else {

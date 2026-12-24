@@ -767,7 +767,9 @@ export function AuraBotChat() {
   // P1 — vision: pending image attachments staged for the next send. Cleared
   // on send (success path) or via the per-chip remove button.
   const [questionMode, setQuestionMode] = useState(false);
-  const canDesign = usePermission('report.definition.manage');
+  const design = usePermission('report.definition.manage');
+  const explore = usePermission('report.analysis.explore');
+  const canExplore = design || explore;
   const [attachments, setAttachments] = useState<ChatImageAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
@@ -878,7 +880,7 @@ export function AuraBotChat() {
   }, [dispatchSend, inputValue]);
 
   const hasMessages = messages.length > 0;
-  if (questionMode && canDesign) {
+  if (questionMode && canExplore) {
     return (
       <section data-testid="aurabot-report-chat" className="h-full space-y-3 overflow-auto p-3">
         <button type="button" className="rounded border px-3 py-1 text-sm" onClick={() => setQuestionMode(false)}>
@@ -899,7 +901,7 @@ export function AuraBotChat() {
 
   return (
     <div className="flex h-full flex-col">
-      {canDesign && (
+      {canExplore && (
         <button type="button" data-testid="aurabot-shared" disabled={isLoading}
           className="mx-4 mt-2 self-start rounded border px-3 py-1 text-sm"
           onClick={() => setQuestionMode(true)}>

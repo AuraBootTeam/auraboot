@@ -30,6 +30,8 @@ async function list() {
 }
 export default function Explore({ assistant = false }: { assistant?: boolean } = {}) {
   const l = useLabel();
+  const { hasPermission } = useAuth();
+  const manage = hasPermission('report.definition.manage');
   const [saved, store] = useState<Plan[]>(),
     [p, open] = useState<Plan>(),
     [model, choose] = useState(false),
@@ -87,6 +89,7 @@ export default function Explore({ assistant = false }: { assistant?: boolean } =
               </button>
             )}
             <SharedPicker
+              exploreOnly={!manage}
               append
               actionLabel={
                 assistant ? l('开始问数', 'Ask about data') : l('开始分析', 'Start analysis')
@@ -159,6 +162,7 @@ type Props = {
 function Workspace({ initial, close, save, exists }: Props) {
   const l = useLabel(),
     { hasPermission } = useAuth();
+  const manage = hasPermission('report.definition.manage');
   const [p, set] = useState(initial),
     [result, show] = useState<Result>(),
     [parent, back] = useState<Plan>(),
@@ -194,7 +198,7 @@ function Workspace({ initial, close, save, exists }: Props) {
   function execute(v: Plan) {
     show(undefined);
     set(v);
-    return action(async () => show(await run(plan(v))));
+    return action(async () => show(await run(plan(v), undefined, !manage)));
   }
   async function generate(kind: 'board' | 'grid' | 'block' | 'reader') {
     const v = plan(p),
@@ -237,7 +241,7 @@ function Workspace({ initial, close, save, exists }: Props) {
                     ),
                   },
                 }
-              : block(v),
+              : block(v, true),
         code = 'explore_' + crypto.randomUUID().replaceAll('-', '');
       await request('/api/report-definitions/paper', {
         method: 'POST',
@@ -284,11 +288,13 @@ function Workspace({ initial, close, save, exists }: Props) {
       </div>
       {source.kind === 'shared' && (
         <>
-          <UpgradeBinding
-            key={source.code + source.version}
-            dataset={p.ds}
-            apply={(ds) => change({ ds })}
-          />
+          {manage && (
+            <UpgradeBinding
+              key={source.code + source.version}
+              dataset={p.ds}
+              apply={(ds) => change({ ds })}
+            />
+          )}
           <SharedQuestion
             key={source.code + '.' + source.version}
             p={p}
@@ -407,40 +413,48 @@ function Workspace({ initial, close, save, exists }: Props) {
             >
               {l('保存方案', 'Save plan')}
             </button>
-            <button
-              className={btn}
-              onClick={() =>
-                action(async () => {
-                  const a = document.createElement('a');
-                  a.href = URL.createObjectURL(
-                    new Blob([JSON.stringify(plan(p))], { type: 'application/json' }),
-                  );
-                  a.download = 'analysis.json';
-                  a.click();
-                  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-                })
-              }
-            >
-              {l('导出方案', 'Export plan')}
-            </button>
+            {manage && (
+              <>
+                <button
+                  className={btn}
+                  onClick={() =>
+                    action(async () => {
+                      const a = document.createElement('a');
+                      a.href = URL.createObjectURL(
+                        new Blob([JSON.stringify(plan(p))], { type: 'application/json' }),
+                      );
+                      a.download = 'analysis.json';
+                      a.click();
+                      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+                    })
+                  }
+                >
+                  {l('导出方案', 'Export plan')}
+                </button>
+              </>
+            )}
             {hasPermission('dashboard.update') && hasPermission('dashboard.read') && (
               <button className={btn} onClick={() => action(() => generate('board'))}>
                 {l('生成个人看板', 'Create dashboard')}
               </button>
             )}
-            <button
-              className={btn}
-              data-testid="prepare-reader"
-              onClick={() => action(() => generate('reader'))}
-            >
-              {l('发布只读分析…', 'Publish read-only analysis…')}
-            </button>
-            <button className={btn} onClick={() => action(() => generate('block'))}>
-              {l('生成区块报表', 'Create Block')}
-            </button>
-            <button className={btn} onClick={() => action(() => generate('grid'))}>
-              {l('生成自由表格', 'Create CellGrid')}
-            </button>
+            {manage && (
+              <>
+                <button
+                  className={btn}
+                  data-testid="prepare-reader"
+                  onClick={() => action(() => generate('reader'))}
+                >
+                  {l('发布只读分析…', 'Publish read-only analysis…')}
+                </button>
+                <button className={btn} onClick={() => action(() => generate('block'))}>
+                  {l('生成区块报表', 'Create Block')}
+                </button>
+                <button className={btn} onClick={() => action(() => generate('grid'))}>
+                  {l('生成自由表格', 'Create CellGrid')}
+                </button>
+              </>
+            )}
             {link && (
               <Link className="text-blue-700 underline" to={link}>
                 {l('打开生成结果', 'Open result')}
@@ -450,9 +464,18 @@ function Workspace({ initial, close, save, exists }: Props) {
           </div>
           <p className="text-xs leading-5 text-slate-500">
             {l(
-              '方案包含筛选值，分享文件前请检查。接收人及看板查看者需有设计和数据权限。排序与 Top N 按组合分组生效，仅用于分析和看板。报表保留全部筛选分组，自由表格按行列维度逐级展开。',
-              'Plans include filter values. Check before sharing. Recipients and dashboard viewers need design and data access. Ranking applies to tuples in analysis and dashboards only. Reports include all filtered groups. CellGrid expands dimensions downwards.',
+              '方案仅自己可见。排序和 Top N 按维度组合生效，总计包含全部筛选结果。',
+              'Plans are private. Ranking applies to dimension tuples. Totals include all filtered rows.',
             )}
+            {manage
+              ? l(
+                  ' 排名报表按组合逐行显示。导出方案包含筛选值。分享请使用只读发布并指定授权角色。',
+                  ' Ranked reports show one row per tuple. Files contain filters. Share through read-only publication with selected roles.',
+                )
+              : l(
+                  ' 如需分享，请联系报表设计者发布只读分析。',
+                  ' Ask a designer to publish a read-only analysis to share results.',
+                )}
           </p>
         </>
       )}

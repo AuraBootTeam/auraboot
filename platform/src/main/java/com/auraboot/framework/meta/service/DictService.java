@@ -6,6 +6,7 @@ import com.auraboot.framework.meta.entity.DictItem;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 字典管理服务接口
@@ -274,4 +275,6 @@ public interface DictService {
      * Called after plugin import creates a new dict to properly tag items.
      */
     void markItemsAsPluginSource(String dictPid);
+
+    Map<Long, List<DictItem>> enabledByIds(List<Long> ids);
 }

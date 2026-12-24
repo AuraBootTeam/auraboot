@@ -944,6 +944,7 @@ describe('SubTableViewer', () => {
         config={{
           ...buildConfig(),
           readOnly: true,
+          mobileLayout: 'cards',
           rowActions: [
             {
               code: 'adjust_line',
@@ -967,7 +968,9 @@ describe('SubTableViewer', () => {
         parentRecordData={{ status: 'draft' }}
       />,
     );
-    await screen.findByTestId('sortable-row-receipt-line-versioned');
+    const line = await screen.findByTestId('sortable-row-receipt-line-versioned');
+    expect(screen.getByTestId('subtable-table')).toHaveAttribute('data-mobile-layout', 'cards');
+    expect(line).toHaveTextContent('Quantity');
     fireEvent.click(screen.getByTestId('subtable-row-action-adjust_line-0'));
     await waitFor(() =>
       expect(fetchResultMock).toHaveBeenCalledWith(

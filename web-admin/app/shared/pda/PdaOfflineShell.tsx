@@ -10,13 +10,13 @@ import {
 
 /** Schedule inventory replay only while an authenticated PDA route is active. */
 export function PdaOfflineShell({ user }: { user: { pid?: unknown; tenantId?: unknown } | null }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const actor = pdaActorIdentity(user);
   useEffect(() => {
-    if (!actor || !isPdaShellPath(pathname)) return;
+    if (!actor || !isPdaShellPath(pathname, search)) return;
     startPdaOfflineShell(actor);
     if (navigator.onLine) void replayNow('route-entry');
     return suspendPdaOfflineShell;
-  }, [actor, pathname]);
+  }, [actor, pathname, search]);
   return null;
 }

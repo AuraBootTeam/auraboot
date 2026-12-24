@@ -15,13 +15,14 @@ const { auth, read, list, get, set } = vi.hoisted(() => ({
   auth: {
     user: { pid: 'first', tenantId: 1 },
     impersonation: false,
-    hasPermission: (p: string) => p === 'report.definition.view',
+    hasPermission: (p: string): boolean => p === 'report.definition.view',
   },
   read: vi.fn(),
   list: vi.fn(),
   get: vi.fn(),
   set: vi.fn(),
 }));
+vi.mock('../Explore', () => ({ default: () => <div>Personal exploration</div> }));
 vi.mock('~/contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('~/contexts/I18nContext', () => ({
   useI18n: () => ({ locale: 'en', t: (s: string) => s }),
@@ -56,6 +57,20 @@ beforeEach(() => {
   read.mockResolvedValue([]);
   list.mockResolvedValue([]);
   get.mockResolvedValue([]);
+});
+it('opens personal exploration without a report or dashboard grant', async () => {
+  const previous = auth.hasPermission;
+  try {
+    auth.hasPermission = (p) => p === 'report.analysis.explore';
+    render(view(''));
+    expect(await screen.findByText('Personal exploration')).toBeVisible();
+    expect(screen.queryByTestId('center-manage')).toBeNull();
+    expect(screen.queryByTestId('center-dataset')).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    expect(list).not.toHaveBeenCalled();
+  } finally {
+    auth.hasPermission = previous;
+  }
 });
 it('never reads denied sections or impersonated personal data', () => {
   const { unmount } = render(view('manage'));
@@ -142,4 +157,33 @@ it('does not overwrite favorites when reading the current preference fails', asy
     toggleFavorite({ code: 'a', kind: 'dashboard', title: 'A', href: '/a' }, signal()),
   ).rejects.toThrow();
   expect(set).not.toHaveBeenCalled();
+});
+
+it('prioritizes favorites then recent reads ahead of other content without changing the source', () => {
+  const asset: Asset = { kind: 'report', title: 'West', href: '/view', pid: 'other' };
+  const rows: Asset[] = [
+    { ...asset, kind: 'design', pid: 'draft' },
+    asset,
+    { ...asset, pid: 'recent', seen: '2026-12-01' },
+    { ...asset, pid: 'star', favorite: true },
+  ];
+  expect(selectAssets(rows, 'all', '', '').map(assetKey)).toEqual([
+    'star',
+    'recent',
+    'other',
+    'draft',
+  ]);
+  expect(rows[0].kind).toBe('design');
+  expect(selectAssets(rows, 'all', 'design', 'West').map(assetKey)).toEqual(['draft']);
+});
+it('keeps authorized reports readable when personal metadata fails without offering unsafe writes', async () => {
+  read
+    .mockResolvedValueOnce([{ pid: 'x', title: 'Orders' }])
+    .mockRejectedValueOnce(Error('private'));
+  render(view());
+  expect(await screen.findByText('Orders')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('Refresh');
+  expect(screen.queryByRole('button', { name: 'Favorite Orders' })).toBeNull();
+  expect(screen.queryByText('Designs')).toBeNull();
+  expect(screen.queryByText('Dashboards')).toBeNull();
 });

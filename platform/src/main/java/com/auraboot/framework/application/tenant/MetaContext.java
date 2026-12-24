@@ -57,6 +57,9 @@ public class MetaContext {
     private static final ThreadLocal<CommandPermitExecution> COMMAND_PERMIT = new ThreadLocal<>();
 
     private static final class CommandPermitExecution {
+        private final Long tenant = exists() ? getCurrentTenantId() : null;
+        private final Long actor = exists() ? getCurrentUserId() : null;
+        private final Long member = getCurrentMemberId();
         private final String scopeGrade;
         private final String targetModel;
         private final String targetRecordId;
@@ -69,6 +72,43 @@ public class MetaContext {
             this.targetModel = targetModel;
             this.targetRecordId = targetRecordId;
         }
+    }
+
+    /** Derived from the current model permit. A mode never creates a permission. */
+    public enum CommandExecutionMode { USER, SYSTEM_WITH_SHARING, SYSTEM_WITHOUT_SHARING }
+
+    private static CommandPermitExecution currentPermit() {
+        CommandPermitExecution permit = COMMAND_PERMIT.get();
+        if (permit != null && (!java.util.Objects.equals(permit.tenant, exists() ? getCurrentTenantId() : null)
+                || !java.util.Objects.equals(permit.actor, exists() ? getCurrentUserId() : null)
+                || !java.util.Objects.equals(permit.member, getCurrentMemberId()))) {
+            throw new org.springframework.security.access.AccessDeniedException("Command permit identity changed");
+        }
+        return permit;
+    }
+
+    /** Legacy unbound scopes cannot establish a system authority for a rule lookup. */
+    public static CommandExecutionMode commandModeFor(String model) {
+        if (!exists() || getCurrentTenantId() == null || getCurrentUserId() == null
+                || model == null || model.isBlank() || !isCommandPermitBoundTo(model)) return CommandExecutionMode.USER;
+        return switch (getCommandPermitScopeFor(model)) {
+            case "SELF" -> CommandExecutionMode.SYSTEM_WITH_SHARING;
+            case "TARGET", "ALL" -> CommandExecutionMode.SYSTEM_WITHOUT_SHARING;
+            default -> CommandExecutionMode.USER;
+        };
+    }
+
+    /** Only a bound self or single-record grant may follow a command into a rule query.
+     * A broad write permit is not permission to read a model-wide collection. */
+    public static <T> T readRuleContext(String model, java.util.function.Supplier<T> read) {
+        var mode = commandModeFor(model);
+        if (mode == CommandExecutionMode.SYSTEM_WITH_SHARING
+                || (mode == CommandExecutionMode.SYSTEM_WITHOUT_SHARING
+                    && "TARGET".equals(getCommandPermitScopeFor(model))
+                    && getCommandPermitTargetFor(model) != null && !getCommandPermitTargetFor(model).isBlank())) {
+            return read.get();
+        }
+        return runWithoutCommandPermit(read);
     }
 
     @Getter
@@ -705,7 +745,7 @@ public class MetaContext {
      * by unrelated models touched inside the same command.</p>
      */
     public static String getCommandPermitScope() {
-        CommandPermitExecution permit = COMMAND_PERMIT.get();
+        CommandPermitExecution permit = currentPermit();
         return permit == null ? null : permit.scopeGrade;
     }
 
@@ -717,7 +757,7 @@ public class MetaContext {
      * as a global scope for the legacy explicit {@link #runWithCommandPermitScope} bridge.</p>
      */
     public static String getCommandPermitScopeFor(String modelCode) {
-        CommandPermitExecution permit = COMMAND_PERMIT.get();
+        CommandPermitExecution permit = currentPermit();
         if (permit == null
                 || (permit.targetModel != null
                 && !java.util.Objects.equals(permit.targetModel, modelCode))) {
@@ -744,7 +784,7 @@ public class MetaContext {
 
     /** Whether a resolved command permit plan exists, for propagation and diagnostics. */
     public static boolean hasCommandPermitScope() {
-        return COMMAND_PERMIT.get() != null;
+        return currentPermit() != null;
     }
 
     /** Whether the current command permit grade is authoritative for {@code modelCode}. */
@@ -754,7 +794,7 @@ public class MetaContext {
 
     /** Exact model binding; the legacy global permit does not qualify. */
     public static boolean isCommandPermitBoundTo(String modelCode) {
-        CommandPermitExecution permit = COMMAND_PERMIT.get();
+        CommandPermitExecution permit = currentPermit();
         return modelCode != null && permit != null && modelCode.equals(permit.targetModel)
                 && getCommandPermitScopeFor(modelCode) != null;
     }
@@ -764,7 +804,7 @@ public class MetaContext {
      * A mismatched model never inherits another model's target.
      */
     public static String getCommandPermitTargetFor(String modelCode) {
-        CommandPermitExecution permit = COMMAND_PERMIT.get();
+        CommandPermitExecution permit = currentPermit();
         if (permit == null
                 || !java.util.Objects.equals(permit.targetModel, modelCode)) {
             return null;
@@ -777,7 +817,7 @@ public class MetaContext {
      * an unversioned target, or a direct non-command call.
      */
     public static Long getCommandExpectedVersion(String modelCode, String recordId) {
-        CommandPermitExecution permit = COMMAND_PERMIT.get();
+        CommandPermitExecution permit = currentPermit();
         if (permit == null
                 || permit.expectedVersion == null
                 || !java.util.Objects.equals(permit.targetModel, modelCode)
@@ -793,7 +833,7 @@ public class MetaContext {
      * produced by the first, not with the stale boundary snapshot.
      */
     public static void advanceCommandExpectedVersion(String modelCode, String recordId) {
-        CommandPermitExecution permit = COMMAND_PERMIT.get();
+        CommandPermitExecution permit = currentPermit();
         if (permit != null
                 && permit.expectedVersion != null
                 && java.util.Objects.equals(permit.targetModel, modelCode)

@@ -48,10 +48,17 @@ public final class BlockFacts {
         return new SemanticLevels(levels, grain);
     }
 
+    private final AnalysisOrder ordering;
+
+    public boolean ordered() {
+        return !ordering.axes().isEmpty();
+    }
+
     private int work = 2500000;
     private DatasetEngine.Preview preview;
 
     public BlockFacts(ReportCompiler.Plan plan, Map<String, Object> params) {
+        ordering = AnalysisOrder.from(plan.steps().getLast().spec());
         this.params = params;
         reducer = new DatasetReducer(plan, DatasetReader.GROUP_CAP);
         Map<String, JsonNode> byId = new HashMap<>();
@@ -62,6 +69,37 @@ public final class BlockFacts {
         }
         for (var key : plan.steps().getLast().spec().at("/layout/blockOrder"))
             blocks.add(Objects.requireNonNull(byId.get(key.asText())));
+    }
+
+    /** The explorer accepts only the plan produced by the pivot editor. */
+    public static void requireExploration(JsonNode doc) {
+        check(doc != null && doc.path("datasets").size() == 1
+                && "block".equals(doc.at("/layout/kind").asText())
+                && doc.at("/layout/blocks").size() == 1
+                && !doc.has("panel")
+                && !doc.has("fill") && !doc.has("charts") && !doc.has("stage")
+                && !doc.has("readerView") && !doc.has("execution"), "EXPLORATION_SCOPE");
+        var ds = doc.at("/datasets/0");
+        var block = doc.at("/layout/blocks/0");
+        check(Set.of("shared", "model").contains(ds.at("/source/kind").asText())
+                && Set.of("groupedTable", "crossTab").contains(block.path("kind").asText())
+                && doc.path("measures").size() <= 8
+                && previewAxes(block).size() + doc.path("measures").size() <= 10, "EXPLORATION_SOURCE");
+        var parameters = new HashSet<String>();
+        for (var param : doc.path("parameters")) {
+            check("text".equals(param.path("kind").asText()) && "user".equals(param.path("input").asText())
+                    && param.path("multiple").asBoolean() && param.path("required").asBoolean()
+                    && param.size() == 6 && param.path("id").asText().matches("screenSelection[0-9]+"),
+                    "EXPLORATION_PARAMETER");
+            parameters.add(param.path("id").asText());
+        }
+        for (var filter : ds.path("filters"))
+            check("literal".equals(filter.at("/value/kind").asText())
+                    || ("in".equals(filter.path("operator").asText())
+                        && parameters.contains(filter.at("/value/param").asText())), "EXPLORATION_FILTER");
+        for (var measure : doc.path("measures"))
+            check(!measure.has("metricCode") && Set.of("aggregate", "derived", "countRows")
+                    .contains(measure.path("kind").asText()), "EXPLORATION_MEASURE");
     }
 
     public List<JsonNode> blocks() {
@@ -137,6 +175,11 @@ public final class BlockFacts {
                     }
                     output.put(key, values);
                 });
+        if (ordered() && fields.equals(ordering.axes())) {
+            var ranked = new LinkedHashMap<List<Object>, Map<String, BigDecimal>>();
+            for (var key : ordering.select(output.keySet(), output)) ranked.put(key, output.get(key));
+            return ranked;
+        }
         return output;
     }
 }

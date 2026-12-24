@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import {
   entryFlag,
+  alternateHeaders,
+  correctImport,
+  entryCode,
   entryLabel,
   moveEntry,
   entryIssues,
@@ -280,4 +283,61 @@ it('keeps row identity while reordering, re-evaluates positional links and flags
   expect(moveEntry(input, 0, -1)).toBe(input);
   next.input[1].key = next.input[0].key;
   expect(entryIssues(f, next)).toContainEqual({ ti: 0, i: 1, j: -1, reason: 'rowKey' });
+});
+
+const state = {
+  id: 'state',
+  label: '状态',
+  type: 'string' as const,
+  nullable: false,
+  labels: { 'en-US': 'Status' },
+  options: [
+    { code: 'a', label: '启用', labels: { 'en-US': 'Enabled' } },
+    { code: 'b', label: '关闭', labels: { 'en-US': 'Disabled' } },
+  ],
+};
+const orders: Form = {
+  config: {
+    review: false,
+    tables: [
+      {
+        dataset: 'orders',
+        title: 'Orders',
+        single: false,
+        columns: [{ field: 'state', required: true, choices: ['a', 'b'] }],
+      },
+    ],
+  },
+  fields: { orders: { state } },
+};
+it('recognizes localized headers and unambiguous values without exposing unknown codes', () => {
+  expect(alternateHeaders(orders, 0)).toEqual([['状态'], ['状态'], ['Status']]);
+  expect(entryCode(state, ' 启用 ')).toBe('a');
+  expect(entryLabel('a', state, (_, en) => en)).toBe('Enabled');
+  expect(entryLabel('private', state, (_, en) => en)).toBe('Invalid choice');
+  const ambiguous = { ...state, options: state.options.map((o) => ({ ...o, label: '重复' })) };
+  expect(entryCode(ambiguous, '重复')).toBe('重复');
+  expect(entryCode(ambiguous, 'b')).toBe('b');
+});
+it('limits corrections to matching errors in imported rows and leaves the draft intact', () => {
+  const next = {
+    orders: ['bad', 'bad', 'bad', 'other', 'b'].map((state, i) => ({
+      key: String(i),
+      values: { state },
+    })),
+  };
+  const proposal = { next, changes: [{ sheet: 'Orders', start: 1, count: 4, replace: false }] };
+  const issues = entryIssues(orders, next);
+  expect(correctImport(orders, proposal, issues[0], 'Enabled', true)).toBe(proposal);
+  for (const all of [false, true]) {
+    const changed = correctImport(orders, proposal, issues[1], 'Enabled', all);
+    expect(changed.next.orders.map((r) => r.values.state)).toEqual([
+      'bad',
+      'a',
+      all ? 'a' : 'bad',
+      'other',
+      'b',
+    ]);
+  }
+  expect(next.orders[1].values.state).toBe('bad');
 });

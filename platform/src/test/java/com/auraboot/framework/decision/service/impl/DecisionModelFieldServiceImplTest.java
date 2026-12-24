@@ -8,9 +8,10 @@ import com.auraboot.framework.decision.mapper.DrtVersionMapper;
 import com.auraboot.framework.meta.dto.MetaFieldDTO;
 import com.auraboot.framework.meta.entity.Model;
 import com.auraboot.framework.meta.entity.payload.ExtensionBean;
-import com.auraboot.framework.meta.mapper.DictItemMapper;
-import com.auraboot.framework.meta.mapper.DictMapper;
+import com.auraboot.framework.meta.service.DictService;
+import com.auraboot.framework.meta.service.DictVersionService;
 import com.auraboot.framework.meta.mapper.MetaModelMapper;
+import com.auraboot.framework.meta.cache.MetadataRevision;
 import com.auraboot.framework.meta.service.MetaModelService;
 import com.auraboot.framework.meta.service.ModelFieldBindingService;
 import com.auraboot.framework.permission.engine.model.FieldPermissionSet;
@@ -45,10 +46,10 @@ class DecisionModelFieldServiceImplTest {
     private ModelFieldBindingService modelFieldBindingService;
 
     @Mock
-    private DictMapper dictMapper;
+    private DictVersionService versions;
 
     @Mock
-    private DictItemMapper dictItemMapper;
+    private DictService dictService;
 
     @Mock
     private FieldPermissionService fieldPermissionService;
@@ -63,9 +64,10 @@ class DecisionModelFieldServiceImplTest {
                 metaModelMapper,
                 metaModelService,
                 modelFieldBindingService,
-                dictMapper,
-                dictItemMapper,
-                fieldPermissionService);
+                versions,
+                dictService,
+                fieldPermissionService, new MetadataRevision(org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.MetadataRevisionMapper.class),
+                        new org.springframework.cache.caffeine.CaffeineCacheManager("modelFieldBindings", "catalogDictData")));
     }
 
     @AfterEach
@@ -171,6 +173,72 @@ class DecisionModelFieldServiceImplTest {
                 .singleElement()
                 .extracting(DecisionFactDTO::getEditable)
                 .isEqualTo(Boolean.FALSE);
+    }
+
+    @Test
+    void auditLoadsOnlyMatchedVisibleDictionariesOnce() {
+        Model model = model("m", "leave", "Leave");
+        var names = Set.of("kind", "alternate", "secret");
+        when(metaModelMapper.findAuditCandidates(7L, null, names)).thenReturn(List.of(model));
+        MetaContext.setMemberId(42L);
+        when(fieldPermissionService.getFieldPermissions(42L, "leave")).thenReturn(
+                new FieldPermissionSet(Set.of("kind", "alternate", "unrelated"), Set.of(), Set.of("secret")));
+        var fields = List.of("kind", "alternate", "secret", "unrelated").stream().map(code -> {
+            var f = field(code, "enum", code);
+            f.setDictCode("alternate".equals(code) ? "kind" : code);
+            return f;
+        }).toList();
+        when(modelFieldBindingService.getModelFields("m")).thenReturn(fields);
+        var dict = new com.auraboot.framework.meta.entity.Dict();
+        dict.setId(99L);
+        dict.setStatus("published");
+        when(versions.getCurrentVersion("kind")).thenReturn(dict);
+        var item = new com.auraboot.framework.meta.entity.DictItem();
+        item.setStatus("enabled");
+        item.setLabel("Annual");
+        item.setValue("annual");
+        when(dictService.findEnabledItems(99L)).thenReturn(List.of(item));
+        var result = service.getAuditCatalog(null, names, fact -> names.contains(fact.getPath().substring(5)));
+        var facts = result.getEntities().getFirst().getFacts();
+        assertThat(facts).extracting(DecisionFactDTO::getPath).containsExactly("data.alternate", "data.kind");
+        assertThat(facts.getFirst().getAllowedValues().getFirst().getLabel()).isEqualTo("Annual");
+        org.mockito.Mockito.verify(versions).getCurrentVersion("kind");
+        org.mockito.Mockito.verify(dictService).findEnabledItems(99L);
+        org.mockito.Mockito.verifyNoMoreInteractions(versions, dictService);
+    }
+
+    @Test
+    void batchCacheRechecksMemberPermissionsBeforeResolvingDictionaries() {
+        var first = model("a", "first", "First");
+        var second = model("b", "second", "Second");
+        first.setId(1L);
+        second.setId(2L);
+        when(metaModelMapper.findCurrentByTenant()).thenReturn(List.of(first, second));
+        var publicField = field("kind", "enum", "Kind");
+        var restricted = field("salary", "enum", "Salary");
+        var other = field("type", "enum", "Type");
+        publicField.setDictCode("kind");
+        restricted.setDictCode("salary");
+        other.setDictCode("type");
+        when(modelFieldBindingService.loadModelFields(org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(Map.of(1L, List.of(publicField, restricted), 2L, List.of(other)));
+        MetaContext.setMemberId(42L);
+        when(fieldPermissionService.getFieldPermissions(42L, "first"))
+                .thenReturn(new FieldPermissionSet(Set.of("kind"), Set.of(), Set.of("salary")));
+        var catalog = service.getFactCatalog(null);
+        assertThat(catalog.getEntities().getFirst().getFacts()).extracting(DecisionFactDTO::getPath)
+                .containsExactly("data.kind");
+        var codes = org.mockito.ArgumentCaptor.<List<String>>captor();
+        org.mockito.Mockito.verify(versions).currentByCodes(codes.capture());
+        assertThat(codes.getValue()).containsExactlyInAnyOrder("kind", "type");
+
+        MetaContext.setMemberId(43L);
+        when(fieldPermissionService.getFieldPermissions(43L, "first"))
+                .thenReturn(new FieldPermissionSet(Set.of("salary"), Set.of(), Set.of("kind")));
+        var next = service.getFactCatalog(null);
+        assertThat(next.getEntities().getFirst().getFacts()).extracting(DecisionFactDTO::getPath)
+                .containsExactly("data.salary");
+        org.mockito.Mockito.verify(modelFieldBindingService).loadModelFields(org.mockito.ArgumentMatchers.anyList());
     }
 
     private Model model(String pid, String code, String displayName) {

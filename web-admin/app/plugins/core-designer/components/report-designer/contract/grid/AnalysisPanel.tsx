@@ -292,13 +292,50 @@ export type Inspect = { id: string; click: (raw: string | null) => void };
 import { useSealedAccess } from '../ReaderAccess';
 type Job = { runId: string; state: string; pages?: number };
 const api = '/api/report-runs';
+function PaperViewport({ children, widthMm }: { children: ReactNode; widthMm?: number }) {
+  const t = useLabel();
+  const viewport = useRef<HTMLDivElement>(null);
+  const [width, resize] = useState(0);
+  const [fit, setFit] = useState(true);
+  useEffect(() => {
+    const node = viewport.current;
+    if (!node || !widthMm) return;
+    const measure = () => resize(node.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [widthMm]);
+  const ratio = widthMm && width > 2 ? Math.min(1, ((width - 2) * 25.4) / (widthMm * 96)) : 1;
+  const zoom = widthMm ? (fit ? ratio : 1) : 0.7;
+  return (
+    <>
+      {widthMm && ratio < 1 && (
+        <div className="flex items-center justify-end gap-2 text-xs text-slate-600">
+          <span>{Math.round(zoom * 100)}%</span>
+          <button type="button" className={button} onClick={() => setFit(!fit)}>
+            {fit ? t('原始大小', 'Actual size') : t('适应宽度', 'Fit width')}
+          </button>
+        </div>
+      )}
+      <div ref={viewport} className="min-w-0 overflow-auto" data-testid="paper-viewport">
+        <div className="mx-auto w-max" style={{ zoom }}>
+          {children}
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function LiveAnalysis<Plan>({
+  widthMm,
   id,
   plan,
   render,
 }: {
   id: string;
   plan: Plan;
+  widthMm?: number;
   render: (plan: Plan, inspect?: Inspect[]) => ReactNode;
 }) {
   const t = useLabel();
@@ -683,11 +720,7 @@ export function LiveAnalysis<Plan>({
               )}
             </section>
           )}
-          <div className="overflow-auto">
-            <div className="mx-auto w-max" style={{ zoom: 0.7 }}>
-              {render(plan, inspect)}
-            </div>
-          </div>
+          <PaperViewport widthMm={widthMm}>{render(plan, inspect)}</PaperViewport>
         </>
       )}
     </fieldset>

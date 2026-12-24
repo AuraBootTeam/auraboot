@@ -156,6 +156,29 @@ public class SharedDatasets {
         return list(null, true).stream().filter(e -> !"WITHDRAW".equals(e.action())).toList();
     }
 
+    public record ExplorationSource(String code, int revision, String title) {}
+
+    /** Project only source bindings for access checks. Never evaluate recipes to list the catalog. */
+    public List<ExplorationSource> discover(java.util.function.Predicate<JsonNode> readable) {
+        var actor = actor();
+        var result = new ArrayList<ExplorationSource>();
+        db.query("""
+                select code, revision, title,
+                       jsonb_path_query_array(definition, '$.document.datasets[*].source')
+                from (select distinct on (code) code, revision, action, title, definition
+                      from ab_report_dataset_revision
+                      where tenant_id=? and env_id=? and action<>'DRAFT'
+                      order by code, revision desc) current_release
+                where action in ('PUBLISH', 'ROLLBACK') order by code
+                """, row -> {
+            var sources = security.parse(row.getString(4), JsonNode.class);
+            if (sources.isEmpty()) return;
+            for (var source : sources) if (!readable.test(source)) return;
+            result.add(new ExplorationSource(row.getString(1), row.getInt(2), row.getString(3)));
+        }, actor.tenantId(), env(actor));
+        return result;
+    }
+
     private List<Entry> list(String code, boolean published) {
         var a = actor();
         return db.query(

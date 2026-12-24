@@ -423,7 +423,7 @@ public final class BlockLayout {
             }
         }
         var leaves = new ArrayList<>(levels.getLast().keySet());
-        leaves.sort(
+        if (!facts.ordered()) leaves.sort(
                 (a, c) -> {
                     for (int i = 0; i < a.size(); i++) {
                         int v = label(a.get(i)).compareTo(label(c.get(i)));

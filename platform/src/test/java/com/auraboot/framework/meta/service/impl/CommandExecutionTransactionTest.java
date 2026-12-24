@@ -47,6 +47,46 @@ class CommandExecutionTransactionTest {
                 .isSameAs(failure);
     }
 
+    private void lookupCommand(String actions) {
+        var definitions = mock(com.auraboot.framework.meta.mapper.CommandDefinitionMapper.class);
+        var command = new com.auraboot.framework.meta.entity.CommandDefinition();
+        command.setModelCode("leave_request");
+        command.setExecutionConfig("{\"preActions\":" + actions + "}");
+        when(definitions.findCurrentByCode("leave:submit")).thenReturn(command);
+        org.springframework.test.util.ReflectionTestUtils.setField(transaction, "definitions", definitions);
+        when(manager.getTransaction(any())).thenReturn(status);
+    }
+
+    private static final String LOOKUP = """
+            [{"type":"bpm:run-rule","contextLookup":[{"modelCode":"balance","exposeAs":"balance"}]}]
+            """;
+
+    @Test void ruleLookupUsesCoherentSnapshotAndRestoresCaller() {
+        lookupCommand(LOOKUP);
+        transaction.execute("leave:submit", false, () -> {
+            assertThat(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())
+                    .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            return true;
+        });
+        verify(manager).getTransaction(argThat(tx -> tx.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+        assertThat(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()).isNull();
+    }
+
+    @Test void ruleWithoutLookupDoesNotChangeIsolation() {
+        lookupCommand("[{\"type\":\"bpm:run-rule\",\"contextLookup\":[]}]");
+        transaction.execute("leave:submit", false, () -> true);
+        verify(manager).getTransaction(argThat(tx -> tx.getIsolationLevel() == TransactionDefinition.ISOLATION_DEFAULT));
+    }
+
+    @Test void ruleLookupCannotSilentlyJoinWeakOuterTransaction() {
+        lookupCommand(LOOKUP);
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        assertThatThrownBy(() -> transaction.execute("leave:submit", false, () -> true))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verifyNoInteractions(manager);
+    }
+
     private void concurrency(String key, com.auraboot.framework.meta.service.ConcurrencyGuard guard) {
         var definitions=mock(com.auraboot.framework.meta.mapper.CommandDefinitionMapper.class);
         var command=new com.auraboot.framework.meta.entity.CommandDefinition();
@@ -812,6 +852,56 @@ class CommandExecutionTransactionTest {
         assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw failure; }))
                 .isSameAs(failure);
         verify(manager, times(3)).rollback(status);
+    }
+
+    @Test void abortedStatementOnlyRetriesWithOriginalSerializationCause() {
+        enableRetry();
+        var conflict = new org.springframework.jdbc.UncategorizedSQLException("completion", "select",
+                new SQLException("aborted", "25P02", new SQLException("serialization", "40001")));
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        String result = transaction.execute("example:append", false, true, () -> {
+            if (attempts.incrementAndGet() == 1) throw conflict;
+            verify(manager).rollback(status);
+            return "done";
+        });
+        assertThat(result).isEqualTo("done");
+        assertThatThrownBy(() -> transaction.execute("example:append", false, () -> { throw conflict; }))
+                .isInstanceOf(CannotSerializeTransactionException.class).hasCause(conflict);
+        for (var sql : java.util.List.of(new SQLException("aborted", "25P02"),
+                new SQLException("aborted", "25P02", new SQLException("duplicate", "23505")),
+                new SQLException("unrelated", "XX000", new SQLException("serialization", "40001")))) {
+            var failure = new org.springframework.jdbc.UncategorizedSQLException("completion", "select", sql);
+            assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw failure; }))
+                    .isSameAs(failure);
+        }
+        verify(manager, times(5)).rollback(status);
+        verify(manager).commit(status);
+    }
+
+    @Test void retryRequiresConsentFromEveryChainedHandlerForThisCommand() {
+        enableRetry();
+        var billing = mock(CommandHandlerExtension.class);
+        var other = mock(CommandHandlerExtension.class);
+        when(billing.supportsSerializationRetry("example:append")).thenReturn(true);
+        when(other.supportsSerializationRetry("example:different")).thenReturn(true);
+        when(extensions.getSecondaryCommandHandlers("example:append")).thenReturn(java.util.List.of(billing, other));
+        var failure = new CannotSerializeTransactionException("write", new SQLException("rollback", "40001"));
+        assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw failure; }))
+                .isSameAs(failure);
+        verify(manager).rollback(status);
+
+        when(other.supportsSerializationRetry("example:append")).thenReturn(true);
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        String result = transaction.execute("example:append", false, true, () -> {
+            if (attempts.incrementAndGet() == 1) throw failure;
+            verify(manager, times(2)).rollback(status);
+            return "done";
+        });
+        assertThat(result).isEqualTo("done");
+        verify(manager).commit(status);
+        assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> { throw failure; }))
+                .isSameAs(failure);
+        verify(manager, times(4)).rollback(status);
     }
 
     @Test void optedInCommitRollbackReentersWithNewTransaction() {

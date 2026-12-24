@@ -1634,6 +1634,80 @@ describe('StatusBannerBlockRenderer', () => {
     }
   });
 
+  it.each(['exhaust', 'switch', 'leave', 'recover', 'denied', 'endpoint', 'manual'])(
+    'bounds status polling after transport loss: %s',
+    async (scenario) => {
+      vi.useFakeTimers();
+      try {
+        let error: Error | null = null;
+        let label = 'board-1';
+        let endpoint = '/status/1';
+        let loading = false;
+        const reload = vi.fn(async () => {});
+        const manager = {
+          reload,
+          getState: () => ({ loading, error }),
+          getData: () => (error ? null : { status: 'pending' }),
+          getConfig: () => ({ endpoint, params: { label } }),
+          subscribe: () => () => {},
+        };
+        const runtime = makeRuntime({ getDataSourceManager: () => manager });
+        runtime.getContext().locale = 'zh-CN';
+        const block = {
+          id: 'trace',
+          blockType: 'status-banner',
+          dataSource: 'summary',
+          poll: { enabledWhenStatuses: ['pending'], reload: ['summary'], intervalMs: 1000 },
+        } as BlockConfig;
+        const element = () => <StatusBannerBlockRenderer block={block} runtime={runtime} />;
+        const view = render(element());
+        const tick = async (ms: number) =>
+          act(async () => {
+            await vi.advanceTimersByTimeAsync(ms);
+          });
+        await tick(1000);
+        expect(reload).toHaveBeenCalledTimes(1);
+        error = new Error(scenario === 'denied' ? 'Forbidden' : 'Network error: Failed to fetch');
+        view.rerender(element());
+        if (scenario === 'denied') {
+          await tick(15000);
+          expect(reload).toHaveBeenCalledTimes(1);
+          return;
+        }
+        expect(view.getByRole('alert').textContent).toContain('正在自动重试');
+        if (scenario === 'leave') view.unmount();
+        if (scenario === 'switch') {
+          label = 'board-2';
+          view.rerender(element());
+        }
+        // Change the live target before React can clean up the scheduled retry.
+        if (scenario === 'endpoint') endpoint = '/status/2';
+        if (scenario === 'manual') loading = true;
+        if (['leave', 'switch', 'endpoint', 'manual'].includes(scenario)) {
+          await tick(15000);
+          expect(reload).toHaveBeenCalledTimes(1);
+          return;
+        }
+        for (const delay of [1000, 2000, 4000]) {
+          await tick(delay);
+          error = scenario === 'recover' ? null : new Error('Failed to fetch');
+          view.rerender(element());
+          if (!error) {
+            expect(view.queryByRole('alert')).toBeNull();
+            await tick(1000);
+            expect(reload).toHaveBeenCalledTimes(3);
+            return;
+          }
+        }
+        await tick(30000);
+        expect(reload).toHaveBeenCalledTimes(4);
+        expect(view.getByRole('alert').textContent).toContain('重新查询');
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('polls only the lightweight source and reloads heavy sources on revision or phase changes', async () => {
     let record = {
       bom_task_status: 'parsing',

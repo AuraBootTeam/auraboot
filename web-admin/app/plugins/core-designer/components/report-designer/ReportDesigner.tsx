@@ -1,3 +1,4 @@
+import { readerQuery } from './contract/readerQuery';
 import { TaskCenter } from './contract/TaskCenter';
 import { ReportApp } from './contract/ReportApp';
 import { EmbeddedReader } from './contract/EmbeddedReader';
@@ -6,7 +7,7 @@ import { usePanel, PanelContext, PanelFields } from './contract/panel/Panel';
 import { submitValues, type Values } from './contract/panel/engine';
 import { DatasetStudio } from './contract/DatasetStudio';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useAuth, usePermission } from '~/contexts/AuthContext';
 import { request } from './services/reportDesignerService';
 import { ContractPanel, type Definition } from './contract/ContractPanel';
@@ -50,6 +51,32 @@ function ReaderView(props: { report: Reader; route?: Values }) {
     </ReaderAccess>
   );
 }
+function ReaderBack() {
+  const { state, search } = useLocation();
+  const t = useLabel();
+  const section = state?.fromCenter;
+  if (['all', 'recent', 'views', 'favorite'].includes(section))
+    return (
+      <Link
+        to={'/home?workspace=analysis#' + section}
+        state={{ centerKey: state.centerKey }}
+        className="inline-flex min-h-10 items-center text-sm text-blue-700 hover:underline"
+      >
+        {t('返回分析中心', 'Back to analysis center')}
+      </Link>
+    );
+  if (new URLSearchParams(search).get('jobs') === '1')
+    return (
+      <Link to="/home?workspace=analysis#tasks" className="text-blue-700">
+        {t('返回我的任务', 'Back to tasks')}
+      </Link>
+    );
+  return (
+    <a href={base} className="text-blue-700">
+      {t('返回目录', 'Back to library')}
+    </a>
+  );
+}
 const defaults: Values = {};
 function ReaderContent({ report: r, route }: { report: Reader; route?: Values }) {
   const t = useLabel();
@@ -71,11 +98,7 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
         }
       >
         <div className="mx-auto max-w-screen-xl space-y-5">
-          {!route && (
-            <a href={base} className="text-blue-700">
-              {t('返回目录', 'Back to library')}
-            </a>
-          )}
+          {!route && <ReaderBack />}
           <h1 className="text-2xl font-semibold">
             {r.title} · v{r.revision}
           </h1>
@@ -87,6 +110,11 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
               params={plain}
               setParams={setParams}
             />
+          )}
+          {!route && !r.panel && Object.keys(plain).length > 0 && (
+            <button className="text-sm text-blue-700 hover:underline" onClick={() => setParams({})}>
+              {t('恢复默认条件', 'Reset filters')}
+            </button>
           )}
           {r.fill && r.place.entry && (
             <EntryPanel
@@ -104,6 +132,11 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
             />
           )}
           <RuntimePanel
+            reader={
+              !route && !r.fill && !r.analysis
+                ? readerQuery(r.parameters, params, r.panel ? ctx.invalid : undefined)
+                : undefined
+            }
             permissions={r.place}
             jobs={
               !!route ||
@@ -153,7 +186,12 @@ export function ReportEmbed({
     };
   }, [pid, notify]);
   return report?.pid === pid ? (
-    <EmbeddedReader key={pid + '.' + report.generation + '.' + source} pid={pid} source={source} notify={notify}>
+    <EmbeddedReader
+      key={pid + '.' + report.generation + '.' + source}
+      pid={pid}
+      source={source}
+      notify={notify}
+    >
       {(route) => <ReaderContent report={report} route={route} />}
     </EmbeddedReader>
   ) : null;
@@ -247,7 +285,7 @@ function Workspace({
         <p role="alert">
           {t('报表不可用，请核对发布状态和权限。', 'Check publication status and access.')}
         </p>
-        <a href={base}>{t('返回目录', 'Back to library')}</a>
+        <ReaderBack />
       </main>
     );
   if (id)

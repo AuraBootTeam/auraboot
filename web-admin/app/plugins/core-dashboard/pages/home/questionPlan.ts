@@ -103,6 +103,8 @@ export async function skill<T>(params: Record<string, unknown>, signal?: AbortSi
 }
 export type Op = 'sum' | 'count' | 'avg' | 'min' | 'max';
 export type Selection = {
+  sort?: Plan['sort'];
+  top?: number;
   axis: string;
   op: Op;
   field: string;
@@ -137,7 +139,15 @@ export function decode(p: Plan, question: string, answer: string, today = new Da
     (f) => f.type === 'date' || (f.type === 'string' && /月份|年月|日期|month|date/i.test(f.label)),
   );
   const range = period(question, today);
+  const limit = /(?:top|前|后|倒数)([0-9]+)/i.exec(compact);
+  if (limit && (+limit[1] < 1 || +limit[1] > 10000)) throw Error('CLARIFY');
   const selected: Selection = {
+    top: limit ? Number(limit[1]) : p.top,
+    sort: /升序|从低到高|从小到大|倒数|后\d+/.test(compact)
+      ? 'asc'
+      : limit || /降序|从高到低|从大到小/.test(compact)
+        ? 'desc'
+        : p.sort,
     axis: one(group).id,
     op: op as Op,
     field: op === 'count' && value === '*' ? '' : one(value).id,
@@ -228,8 +238,8 @@ export function corrected(p: Plan, v: Selection, previous?: Plan['ds']['filters'
     rows: [v.axis],
     columns: [],
     rank: undefined,
-    sort: 'source',
-    top: 0,
+    sort: v.sort ?? p.sort,
+    top: v.top ?? p.top,
     measures: field
       ? [
           { ...metric, kind: 'aggregate', op: v.op, field: field.id },

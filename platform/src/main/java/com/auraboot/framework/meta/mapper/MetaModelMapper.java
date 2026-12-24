@@ -198,6 +198,26 @@ public interface MetaModelMapper extends BaseMapper<Model> {
     @Select("SELECT * FROM ab_meta_model  WHERE    is_current = TRUE AND deleted_flag = false ORDER BY created_at DESC")
     List<Model> findCurrentByTenant(     );
 
+    /** Conservative prefilter only. The caller still projects each field for the current member.
+     * Virtual models may declare fields outside the physical binding tables. */
+    @Select("""
+        <script>
+        SELECT m.* FROM ab_meta_model m
+        WHERE m.tenant_id = #{tenant} AND m.is_current AND NOT m.deleted_flag
+        <if test="modelCode != null">AND m.code = #{modelCode}</if>
+        AND (lower(coalesce(m.source_type, 'physical')) NOT IN ('physical', '') OR EXISTS (
+            SELECT 1 FROM ab_meta_model_field_binding b
+            JOIN ab_meta_field f ON f.id = b.field_id AND f.tenant_id = b.tenant_id
+            WHERE b.model_id = m.id AND b.tenant_id = m.tenant_id AND NOT b.deleted_flag
+              AND NOT f.deleted_flag AND regexp_replace(f.code, '^.*[.]', '') IN
+              <foreach collection="names" item="name" open="(" separator="," close=")">#{name}</foreach>
+        ))
+        ORDER BY m.created_at DESC
+        </script>
+        """)
+    List<Model> findAuditCandidates(@Param("tenant") long tenant, @Param("modelCode") String modelCode,
+                                    @Param("names") java.util.Set<String> names);
+
     /**
      * 查询指定模型的所有版本
 

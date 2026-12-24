@@ -44,10 +44,10 @@ public final class EntryRows {
                     for (var c : t.path("columns"))
                         for (var f : d.path("fields"))
                             if (f.path("id").equals(c.path("field")))
-                                columns.put(f.path("id").asText(), f);
+                                columns.put(f.path("id").asText(), f.deepCopy());
             fields.put(id, columns);
         }
-        return new Form(doc.path("fill"), fields, EntrySheet.describe(doc));
+        return new Form(doc.path("fill").deepCopy(), fields, EntrySheet.describe(doc));
     }
 
     // XLSX native booleans, pasted labels and the wire representation share one vocabulary.

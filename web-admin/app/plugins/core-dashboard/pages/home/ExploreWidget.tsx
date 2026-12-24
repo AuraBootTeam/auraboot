@@ -21,12 +21,15 @@ import {
   type Group,
 } from './exploration';
 
-export function run(p: Plan, signal?: AbortSignal) {
-  return request<Result>('/api/report-definitions/trial', {
-    method: 'POST',
-    signal,
-    body: JSON.stringify({ code: 'Explore', dsl: block(p), parameters: {} }),
-  });
+export function run(p: Plan, signal?: AbortSignal, exploreOnly = false) {
+  return request<Result>(
+    exploreOnly ? '/api/report-datasets/explore' : '/api/report-definitions/trial',
+    {
+      method: 'POST',
+      signal,
+      body: JSON.stringify({ code: 'Explore', dsl: block(p), parameters: {} }),
+    },
+  );
 }
 const colors = [
   '#2563eb',
@@ -53,6 +56,7 @@ export function Results({
   linkMode?: boolean;
 }) {
   const l = useLabel();
+  const { hasPermission } = useAuth();
   const [page, setPage] = useState(0),
     [column, setColumn] = useState(0);
   const groups = ranked(p, data.groups);
@@ -100,7 +104,9 @@ export function Results({
   };
   return (
     <section data-testid="explore-result" className="space-y-3 overflow-auto text-sm">
-      {'title' in p && <ResultLineage doc={block(p)} totals={data.totals} sources={data.sources} />}
+      {hasPermission('report.definition.manage') && 'title' in p && (
+        <ResultLineage doc={block(p)} totals={data.totals} sources={data.sources} />
+      )}
       <div className="flex flex-wrap items-center gap-3 text-slate-600">
         <strong>{l('筛选后总计', 'Filtered totals')}</strong>
         {p.measures.map((m, i) => (
@@ -208,8 +214,8 @@ export default function ExploreWidget({
   const allowed =
     user &&
     !impersonation &&
-    hasPermission('report.definition.manage') &&
-    hasPermission('report.definition.view');
+    ((hasPermission('report.definition.manage') && hasPermission('report.definition.view')) ||
+      hasPermission('report.analysis.explore'));
   const l = useLabel();
   return allowed ? (
     <Live
@@ -227,6 +233,8 @@ function Live({ source, linkage, linkageFilters, onLinkageEmit }: { source: unkn
   const [result, set] = useState<{ p: Plan; data: Result } | null>();
   const [revision, refresh] = useState(0);
   const l = useLabel();
+  const { hasPermission } = useAuth();
+  const exploreOnly = !hasPermission('report.definition.manage');
   const signature = JSON.stringify([source, linkageFilters]);
   useEffect(() => {
     const controller = new AbortController();
@@ -271,12 +279,15 @@ function Live({ source, linkage, linkageFilters, onLinkageEmit }: { source: unkn
           } else throw Error('LINK_OPERATOR');
         }
         const data = filters?.length
-          ? await request<Result>('/api/report-definitions/trial', {
-              method: 'POST',
-              signal: controller.signal,
-              body: JSON.stringify({ code: 'Explore', dsl, parameters }),
-            })
-          : await run(p, controller.signal);
+          ? await request<Result>(
+              exploreOnly ? '/api/report-datasets/explore' : '/api/report-definitions/trial',
+              {
+                method: 'POST',
+                signal: controller.signal,
+                body: JSON.stringify({ code: 'Explore', dsl, parameters }),
+              },
+            )
+          : await run(p, controller.signal, exploreOnly);
         if (!controller.signal.aborted) set({ p, data });
       } catch {
         if (!controller.signal.aborted) set(null);
@@ -284,7 +295,7 @@ function Live({ source, linkage, linkageFilters, onLinkageEmit }: { source: unkn
     }
     void load();
     return () => controller.abort();
-  }, [signature, revision]);
+  }, [signature, revision, exploreOnly]);
   return (
     <div className="h-full overflow-auto p-3">
       <button

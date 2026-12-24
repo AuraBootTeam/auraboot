@@ -52,7 +52,9 @@ export default function WorkbenchPage() {
   const show =
     !!user &&
     !impersonation &&
-    (hasPermission('report.definition.view') || hasPermission('dashboard.read'));
+    (hasPermission('report.definition.view') ||
+      hasPermission('dashboard.read') ||
+      hasPermission('report.analysis.explore'));
   return (
     <Workbench
       analysis={

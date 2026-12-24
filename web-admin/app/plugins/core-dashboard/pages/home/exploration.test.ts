@@ -57,7 +57,13 @@ describe('Exploration', () => {
     const doc = grid(p);
     validateGrid(doc.layout);
     expect(doc.datasets[0].source).toEqual({ kind: 'shared', code: 'sales', version: 3 });
-    const cells = doc.layout.cells.filter((c) => c.content.kind !== 'text');
+    const cells = doc.layout.cells.filter((c) => c.row === 'r2');
+    expect(
+      doc.layout.cells.find((c) => c.row === 'r3' && c.content.kind === 'measure'),
+    ).toMatchObject({
+      scope: { left: { mode: 'none' }, top: { mode: 'none' } },
+      content: { measure: 'sales' },
+    });
     expect(cells.slice(1).map((c) => c.scope.left)).toEqual(
       cells.slice(0, 2).map((c) => ({ mode: 'explicit', cell: c.id })),
     );
@@ -104,4 +110,23 @@ describe('Exploration', () => {
     expect(p.ds.filters).toHaveLength(1);
     expect(() => drill(p, { key: ['east', null], values: {} })).toThrow();
   });
+});
+
+it('ranks entire tuples by the selected measure without changing pivot axes or filters', () => {
+  const p = example();
+  p.measures.push({
+    kind: 'countRows',
+    dataset: 'orders',
+    id: 'count',
+    label: 'Orders',
+    format: { kind: 'number' },
+  });
+  p.rank = 'count';
+  p.top = 4;
+  const expected = { axes: ['region', 'status'], measure: 'count', direction: 'desc', top: 4 };
+  expect(block(p, true).analysisOrder).toEqual(expected);
+  expect(grid(p).analysisOrder).toEqual(expected);
+  expect(block(p, true).layout.blocks[0].kind).toBe('groupedTable');
+  expect(block(p).layout.blocks[0].kind).toBe('crossTab');
+  expect(grid(drill(p, groups[0])).analysisOrder).toBeUndefined();
 });

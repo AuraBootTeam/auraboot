@@ -708,3 +708,88 @@ these entries too. Truncation never changes calculation results.
 Reference workflows include FineReport
 [hierarchical coordinates](https://help.fanruan.com/finereport/edition-view-23785-14.html)
 and [template inspection](https://help.fanruan.com/finereport/doc-view-4258.html).
+
+## P1 C08 bilingual business entry
+
+Run against a dedicated local report test database with test-fixtures installed,
+an authenticated admin and the same snapshot test settings as B04.
+
+```sh
+REPORT_SNAPSHOT_TEST=1 pnpm exec playwright test tests/e2e/designer/report-dataset.spec.ts \
+  --project=chromium --workers=1 -g 'P1 C08 |P1 B04 |R10 |FE02 |FE08 '
+```
+
+The four C08 cases cover Block and CellGrid in Chinese and English. They download
+the workbook, check its headers, import a mixture of labels and codes, fix two
+matching errors together and focus the remaining duplicate key. At 390 px the
+entire amount 123456789012.34 must be readable. The test verifies the three
+posted amounts and canonical dictionary values directly in PostgreSQL and
+reopens the report to check the localized selection.
+
+String fields bound to dictionaries use enabled values intersected with the
+published choices. Configure approved tenant translations using
+`dict.<dictionary>.<value>.label` for zh-CN and en-US. Missing translations use
+dictionary metadata. Each field supports up to 1,000 enabled choices. A code
+takes precedence over a label. Ambiguous labels require explicit selection.
+Batch correction affects only matching errors in the same imported column.
+The staged workbook can be discarded before loading it into the draft.
+
+## D01 analysis center and D02 reader
+
+Use the authenticated report fixture for each edition with export workers
+and field encryption enabled. Apply the current metadata cache migration
+before running the entry regression.
+
+```sh
+REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1 pnpm exec playwright test \
+  tests/e2e/designer/report-{dataset,grid}.spec.ts --project=chromium --workers=1 --retries=0 \
+  -g 'D01 D02 |R4 analysis center|PO01 move|PO04 task|PO02 inherited|A04 two|A05 open|EM01 embed|A03 Block compose|A03 CellGrid reconcile|FE02 author'
+```
+
+The two D01 D02 flows publish isolated orders and open the asset from a
+filtered catalog. A valid Block default must run once. CellGrid must wait
+for a required value. Changing the filter hides the old result until the
+next query. The downloaded workbook must contain North and exclude West.
+Check the 390 px reader, return to the same catalog filters and follow the
+export shortcut. R4 covers favorites, recent visits and revocation. Run the
+same D01 D02 cases with Firefox and WebKit for additional browser coverage.
+A browser viewport does not establish device certification or human task time.
+
+## D03 private exploration and D04 conversion consistency
+
+Run the current permission and metadata migrations on an isolated installation.
+Grant `report.analysis.explore` explicitly. No existing role inherits this
+permission from the migration. Designers retain the existing authoring path.
+The explorer can list accessible published datasets and query them or a
+readable model. Dashboard creation additionally requires `dashboard.read`
+and `dashboard.update`. Personal plans store configuration and literal filters
+in user preferences. Reopening a plan executes it under current permissions.
+For sharing, a designer creates a read-only analysis and uses the publication
+and audience controls. Readers do not receive the private plan.
+
+Run the B01 local inference setup above and enable both reports and exports.
+Use independent tenants and storage for OSS and Enterprise.
+
+```sh
+REPORT_SHARED_LIVE=1 REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1 \
+  pnpm exec playwright test tests/e2e/designer/report-dataset.spec.ts \
+  --project=chromium --workers=1 --retries=0 \
+  -g 'D03 |D04 |A04 two|A05 open|C02 cross-year|D01 D02 '
+```
+
+- R5 shared checks the exploration permission without report view or manage,
+  saves and reopens a private plan, opens a personal dashboard, checks a
+  second account, then withdraws the source and retries.
+- R5 model exercises a multi-axis Top 1 with derived metrics. Both generated
+  reports must contain South 50, filtered sum 90 and mean 30. North 40 and
+  its mean 20 must be absent. A later insert must affect live results.
+- B01 uses a pinned shared recipe and March 2026 with an exclusive April
+  boundary. Compare both original groups and both totals between the
+  Agent and pivot. The reviewed descending Top 1 must display South 272
+  with filtered total 455 on the dashboard and both paper plans. The
+  restricted North reader must still see North 183 after publication.
+- For ranked reports, `analysisOrder` identifies the complete tuple and
+  measure. Direction defaults to descending when only a limit is specified.
+  A zero limit retains all groups. Ties preserve input order and nulls come
+  last. Ranked layouts repeat dimension labels so interleaved tuples retain
+  their order. Totals aggregate the complete filtered population.

@@ -557,7 +557,7 @@ class DecisionEvaluationServiceImplTest {
             var entity = new com.auraboot.framework.decision.dto.DecisionFactEntityDTO();
             entity.setModelCode("crm_customer"); entity.setFacts(List.of(fact));
             var catalogue = new com.auraboot.framework.decision.dto.DecisionFactCatalogDTO(); catalogue.setEntities(List.of(entity));
-            when(decisionModelFieldService.getFactCatalog("crm_customer")).thenReturn(catalogue);
+            when(decisionModelFieldService.getAuditCatalog(org.mockito.ArgumentMatchers.eq("crm_customer"), org.mockito.ArgumentMatchers.argThat(names -> names.contains("level")), org.mockito.ArgumentMatchers.any())).thenReturn(catalogue);
 
             evaluateWith(metaRequest(Map.of("virtualSources", List.of(
                     Map.of("modelCode", "crm_customer", "recordId", "rec-1")))));
@@ -670,7 +670,7 @@ class DecisionEvaluationServiceImplTest {
             entity.setFacts(List.of(fact));
             DecisionFactCatalogDTO catalog = new DecisionFactCatalogDTO();
             catalog.setEntities(List.of(entity));
-            when(decisionModelFieldService.getFactCatalog(org.mockito.ArgumentMatchers.nullable(String.class)))
+            when(decisionModelFieldService.getAuditCatalog(org.mockito.ArgumentMatchers.nullable(String.class), org.mockito.ArgumentMatchers.anySet(), org.mockito.ArgumentMatchers.any()))
                     .thenReturn(catalog);
 
             DrtLogEntity logEntry = evaluateAndCapture(
@@ -685,7 +685,7 @@ class DecisionEvaluationServiceImplTest {
         @Test
         @DisplayName("事实目录查询异常优雅跳过")
         void catalogFailureSkippedGracefully() {
-            when(decisionModelFieldService.getFactCatalog(org.mockito.ArgumentMatchers.nullable(String.class)))
+            when(decisionModelFieldService.getAuditCatalog(org.mockito.ArgumentMatchers.nullable(String.class), org.mockito.ArgumentMatchers.anySet(), org.mockito.ArgumentMatchers.any()))
                     .thenThrow(new IllegalStateException("catalog down"));
 
             DrtLogEntity logEntry = evaluateAndCapture(
@@ -732,7 +732,7 @@ class DecisionEvaluationServiceImplTest {
             catalogEntity.setFacts(List.of(fact));
             DecisionFactCatalogDTO catalog = new DecisionFactCatalogDTO();
             catalog.setEntities(List.of(catalogEntity));
-            when(decisionModelFieldService.getFactCatalog(org.mockito.ArgumentMatchers.nullable(String.class)))
+            when(decisionModelFieldService.getAuditCatalog(org.mockito.ArgumentMatchers.nullable(String.class), org.mockito.ArgumentMatchers.anySet(), org.mockito.ArgumentMatchers.any()))
                     .thenReturn(catalog);
 
             DrtEvaluateRequest request = request();
@@ -845,7 +845,7 @@ class DecisionEvaluationServiceImplTest {
                     "reference", Map.of("targetEntity", "crm_customer", "displayField", "name"))));
             DecisionFactCatalogDTO catalog = new DecisionFactCatalogDTO();
             catalog.setEntities(List.of(catalogEntity));
-            when(decisionModelFieldService.getFactCatalog(org.mockito.ArgumentMatchers.nullable(String.class)))
+            when(decisionModelFieldService.getAuditCatalog(org.mockito.ArgumentMatchers.nullable(String.class), org.mockito.ArgumentMatchers.anySet(), org.mockito.ArgumentMatchers.any()))
                     .thenReturn(catalog);
             service.evaluate(request);
 

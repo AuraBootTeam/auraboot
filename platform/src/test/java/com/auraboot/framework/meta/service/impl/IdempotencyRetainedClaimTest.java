@@ -62,8 +62,49 @@ class IdempotencyRetainedClaimTest {
         var captor = ArgumentCaptor.forClass(IdempotencyRecord.class);
         verify(mapper).insertIdempotent(captor.capture());
         assertThat(captor.getValue().getExpiresAt()).isAfter(before.plusSeconds(86399)).isBefore(Instant.now().plusSeconds(86401));
-        verify(mapper).deleteExpiredByClientRequestId(7L,"finite:key");
+        verify(mapper, never()).deleteExpiredByClientRequestId(any(), any());
         verify(mapper,never()).insertRetainedIdempotent(any());
+    }
+
+    @Test void liveFiniteKeysReplayTheSameOutcomeAndRejectDifferentIntent() {
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        when(mapper.insertIdempotent(any())).thenReturn(1, 0, 0);
+        assertThat(service.claimScopedIdempotency("key", "finite", Map.of("qty", 1), 7L)).isNull();
+        var captured = ArgumentCaptor.forClass(IdempotencyRecord.class);
+        verify(mapper).insertIdempotent(captured.capture());
+        var existing = captured.getValue();
+        existing.setStatus("completed");
+        existing.setOutcome("{\"pid\":\"original\"}");
+        when(mapper.findByClientRequestId(7L, "finite:key")).thenReturn(existing);
+        assertThat(service.claimScopedIdempotency("key", "finite", Map.of("qty", 1), 7L))
+                .containsEntry("pid", "original");
+        assertThatThrownBy(() -> service.claimScopedIdempotency("key", "finite", Map.of("qty", 2), 7L))
+                .isInstanceOf(RequestIntentConflictException.class);
+        verify(mapper, times(3)).insertIdempotent(any());
+        verify(mapper, times(2)).deleteExpiredByClientRequestId(7L, "finite:key");
+    }
+
+    @Test void expiredKeyRequiresANewSuccessfulClaimWithinTheSameTransaction() {
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        when(mapper.insertIdempotent(any())).thenReturn(0, 1);
+        when(mapper.deleteExpiredByClientRequestId(7L, "finite:key")).thenReturn(1);
+        assertThat(service.claimScopedIdempotency("key", "finite", Map.of(), 7L)).isNull();
+        var sequence = inOrder(mapper);
+        var first = ArgumentCaptor.forClass(IdempotencyRecord.class);
+        sequence.verify(mapper).insertIdempotent(first.capture());
+        sequence.verify(mapper).deleteExpiredByClientRequestId(7L, "finite:key");
+        sequence.verify(mapper).insertIdempotent(same(first.getValue()));
+        sequence.verifyNoMoreInteractions();
+    }
+
+    @Test void losingReclaimDoesNotAuthorizeAnUnownedWrite() {
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        when(mapper.insertIdempotent(any())).thenReturn(0);
+        when(mapper.deleteExpiredByClientRequestId(7L, "finite:key")).thenReturn(1);
+        assertThatThrownBy(() -> service.claimScopedIdempotency("key", "finite", Map.of(), 7L))
+                .hasMessageContaining("changed while being claimed");
+        verify(mapper, times(2)).insertIdempotent(any());
+        verify(mapper).findByClientRequestId(7L, "finite:key");
     }
 
     @Test void olderProvidersFailClosedInsteadOfDowngradingRetention() {

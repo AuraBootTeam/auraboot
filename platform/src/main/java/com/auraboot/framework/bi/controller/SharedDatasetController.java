@@ -14,6 +14,9 @@ import com.auraboot.framework.meta.dto.AggregateQueryRequest;
 import com.auraboot.framework.meta.service.NamedQueryService;
 import com.auraboot.framework.permission.annotation.RequirePermission;
 import com.auraboot.framework.permission.engine.PermissionEvaluator;
+import com.auraboot.framework.permission.constants.MetaPermission;
+import com.auraboot.framework.permission.service.UserPermissionService;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.auraboot.framework.semantic.entity.AbSemanticMetric;
 import com.auraboot.framework.semantic.mapper.AbSemanticMetricMapper;
 import com.auraboot.framework.semantic.mapper.AbSemanticModelMapper;
@@ -74,6 +77,34 @@ public class SharedDatasetController {
         return ApiResponse.success(catalog.list(code));
     }
 
+    private final UserPermissionService userPermissions;
+
+    public record ExplorationFields(List<JsonNode> fields, List<String> grain, List<String> issues) {}
+
+    @GetMapping("/explore/published")
+    @RequirePermission(MetaPermission.REPORT_ANALYSIS_EXPLORE)
+    public ApiResponse<List<ExplorationSource>> explorationSources() {
+        var member = MetaContext.getCurrentMemberId();
+        var reads = new HashMap<String, Boolean>();
+        var queries = readableQueries().stream().map(Source::code).collect(java.util.stream.Collectors.toSet());
+        boolean semantic = userPermissions.hasPermission(
+                MetaContext.getCurrentUserId(), MetaPermission.META_SEMANTIC_USE);
+        return ApiResponse.success(catalog.discover(src -> switch (src.path("kind").asText()) {
+            case "model" -> reads.computeIfAbsent(src.path("modelCode").asText(),
+                    model -> permissions.canAction(member, model, "read"));
+            case "namedQuery" -> queries.contains(src.path("queryCode").asText());
+            case "semantic" -> semantic;
+            default -> false;
+        }));
+    }
+
+    @GetMapping("/explore/{code}/{revision}/check")
+    @RequirePermission(MetaPermission.REPORT_ANALYSIS_EXPLORE)
+    public ApiResponse<ExplorationFields> fields(@PathVariable String code, @PathVariable int revision) {
+        var check = catalog.publishedCheck(code, revision);
+        return ApiResponse.success(new ExplorationFields(check.fields(), check.grain(), check.issues()));
+    }
+
     @GetMapping("/published")
     @RequirePermission(REPORT_DEFINITION_MANAGE)
     public ApiResponse<List<Entry>> published() {
@@ -117,6 +148,10 @@ public class SharedDatasetController {
     @GetMapping("/queries")
     @RequirePermission(REPORT_DEFINITION_MANAGE)
     public ApiResponse<List<Source>> queries() {
+        return ApiResponse.success(readableQueries());
+    }
+
+    private List<Source> readableQueries() {
         var result = new ArrayList<Source>();
         for (var q : named.findEnabled()) {
             if (!"published".equalsIgnoreCase(q.getStatus())
@@ -135,7 +170,7 @@ public class SharedDatasetController {
                             List.of(),
                             List.of()));
         }
-        return ApiResponse.success(result);
+        return result;
     }
 
     @GetMapping("/queries/{code}")

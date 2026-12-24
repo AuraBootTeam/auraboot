@@ -866,6 +866,8 @@ public class DecisionEvaluationServiceImpl implements DecisionEvaluationService 
             return Map.of();
         }
 
+        Set<String> names = new LinkedHashSet<>();
+        for (String key : relevantKeys) names.add(key.substring(key.lastIndexOf('.') + 1));
         List<FactMetadataMatch> matchedFacts = new ArrayList<>();
         Set<String> seenFacts = new LinkedHashSet<>();
         List<String> catalogModelCodes = new ArrayList<>();
@@ -877,7 +879,8 @@ public class DecisionEvaluationServiceImpl implements DecisionEvaluationService 
         for (String modelCode : catalogModelCodes) {
             DecisionFactCatalogDTO catalog;
             try {
-                catalog = decisionModelFieldService.getFactCatalog(modelCode);
+                catalog = decisionModelFieldService.getAuditCatalog(modelCode, names,
+                        fact -> factAliases(fact).stream().anyMatch(relevantKeys::contains));
             } catch (RuntimeException ex) {
                 log.debug("Skipping decision trace fact metadata snapshot: {}", ex.getMessage());
                 continue;

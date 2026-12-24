@@ -604,4 +604,13 @@ public interface DictMapper extends BaseMapper<Dict> {
      */
     @Update("UPDATE ab_dict SET status = 'disabled', deleted_flag = TRUE WHERE pid = #{pid}")
     int softDeleteByPid(@Param("pid") String pid);
+
+    @Select("""
+        <script>
+        SELECT * FROM ab_dict WHERE tenant_id = #{tenant} AND code IN
+        <foreach collection="keys" item="key" open="(" separator="," close=")">#{key}</foreach>
+        AND is_current = TRUE
+        </script>
+        """)
+    List<Dict> findCurrentByCodes(@Param("tenant") long tenant, @Param("keys") List<String> keys);
 }

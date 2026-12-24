@@ -273,6 +273,10 @@ export function useSubTableRowActions({
           token,
         });
 
+        if (result.code === 'OFFLINE_QUEUED' && submissionFeedback.getState().phase === 'submitting') {
+          submissionFeedback.completeResult(result);
+          return;
+        }
         if (!ResultHelper.isSuccess(result)) {
           throw commandExecutionError(result, command, t, locale);
         }

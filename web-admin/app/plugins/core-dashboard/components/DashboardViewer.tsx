@@ -295,7 +295,9 @@ export const DashboardViewer: React.FC<DashboardViewerProps> = ({
           {[...widgets]
             .sort((a, b) => a.y - b.y || a.x - b.x)
             .map((widget) => {
-              const autoHeight = normalizeChartType(widget.type) === 'number-card';
+              // A stacked shortcut grid can need several rows even if the desktop card only needs one.
+              const kind = normalizeChartType(widget.type);
+              const autoHeight = kind === 'number-card' || kind === 'shortcuts';
               const authoredHeight =
                 widget.h * layoutConfig.rowHeight + (widget.h - 1) * layoutConfig.gap;
               return (

@@ -76,6 +76,32 @@ class PermissionMatrixServiceImplTest {
     @InjectMocks
     private PermissionMatrixServiceImpl service;
 
+    @Test void addsOnlyANewReadWithCreatorScope() {
+        var read = permission(9L, "model.orders.read", null, null, "model", "orders", "read");
+        when(permissionService.findAllActive()).thenReturn(List.of(read));
+        service.grantSelfRead(7L, "pid-9");
+        verify(authoringAccess).requireWrite();
+        verify(authoringAccess).requireTarget(7L);
+        verify(rolePermissionService).assignPermissionsToRole(7L, List.of(9L));
+        verify(dataScopeService).setScope(100L, 7L, "orders", "read", "self", "MAX");
+    }
+
+    @Test void refusesExistingGrantsScopesAndNonReads() {
+        var read = permission(9L, "model.orders.read", null, null, "model", "orders", "read");
+        var edit = permission(10L, "model.orders.update", null, null, "model", "orders", "update");
+        when(permissionService.findAllActive()).thenReturn(List.of(read, edit));
+        assertThatThrownBy(() -> service.grantSelfRead(7L, "pid-10")).isInstanceOf(RootUnCheckedException.class);
+        when(rolePermissionService.getPermissionIdsByRoleId(7L)).thenReturn(Set.of(9L));
+        assertThatThrownBy(() -> service.grantSelfRead(7L, "pid-9")).isInstanceOf(RootUnCheckedException.class);
+        var scope = new RoleDataScope();
+        scope.setResourceCode("orders");
+        scope.setActionCode("read");
+        when(dataScopeService.getScopesByRole(100L, 8L)).thenReturn(List.of(scope));
+        assertThatThrownBy(() -> service.grantSelfRead(8L, "pid-9")).isInstanceOf(RootUnCheckedException.class);
+        org.mockito.Mockito.verify(rolePermissionService, org.mockito.Mockito.never())
+                .assignPermissionsToRole(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyList());
+    }
+
     @Test void actionScopeUsesTheSameAuthoringBoundaryAndCurrentPermissionMapping() {
         var p=permission(9L,"model.orders.read",null,null,"model","orders","read");
         when(permissionService.findAllActive()).thenReturn(List.of(p));

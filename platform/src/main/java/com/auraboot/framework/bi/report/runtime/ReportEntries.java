@@ -35,6 +35,7 @@ public class ReportEntries {
     private final DynamicDataService records;
     private final PermissionEvaluator models;
     private final MetaModelService metadata;
+    private final EntryVocabulary vocabulary;
     private final DataPermissionEngine policies;
     private final FieldPermissionService fields;
     private final FieldMaskService masks;
@@ -105,6 +106,7 @@ public class ReportEntries {
     }
 
     private Map<String, String> access(JsonNode doc, Form form) {
+        var dictionaries = new HashMap<String, com.auraboot.framework.meta.dto.DictDataResult>();
         var auth = new FieldWriteAuthorizationSupport(metadata, fields, policies);
         Map<String, String> names = new LinkedHashMap<>();
         for (var dataset : doc.path("datasets")) {
@@ -133,6 +135,7 @@ public class ReportEntries {
                             && auth.nonWritableInputKeys(model, keys).isEmpty(),
                     403,
                     "ENTRY_FIELDS");
+            vocabulary.bind(form, ds, model, domain.getPid(), dictionaries, actor().tenantId());
             names.put(ds, model);
         }
         require(names.size() == form.fields().size(), 422, "ENTRY_MODEL");

@@ -13,4 +13,7 @@ public interface DecisionModelFieldService {
     List<DecisionModelFieldDTO> listFields();
 
     DecisionFactCatalogDTO getFactCatalog(String modelCode);
+
+    DecisionFactCatalogDTO getAuditCatalog(String modelCode, java.util.Set<String> names,
+            java.util.function.Predicate<com.auraboot.framework.decision.dto.DecisionFactDTO> matches);
 }

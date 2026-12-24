@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 6ae86bbfbaafc0b60557e5ca59f5c2b146572f84eefc8e227d131d8cb7ff1706
+ * Contract SHA-256: f6b2a6b74bb9c1fc883e10c5f5f338270799fc61ba1c17080f1da7c5226c35d2
  */
 export interface paths {
     "/api/activities": {
@@ -19097,6 +19097,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/permissions/matrix/{rolePid}/grant-self-read/{permissionPid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add creator-only model read access to a role */
+        put: operations["grantSelfRead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/permissions/matrix/{rolePid}/policy/{permissionPid}": {
         parameters: {
             query?: never;
@@ -21129,6 +21146,54 @@ export interface paths {
             cookie?: never;
         };
         get: operations["publishedCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-datasets/explore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["explore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-datasets/explore/{code}/{revision}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-datasets/explore/published": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["explorationSources"];
         put?: never;
         post?: never;
         delete?: never;
@@ -27302,6 +27367,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseExplorationFields: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ExplorationFields"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseExportTaskDTO: {
             code?: string;
             context?: unknown;
@@ -28227,6 +28300,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ExecutionJobDTO"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListExplorationSource: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ExplorationSource"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -35386,6 +35467,17 @@ export interface components {
             /** Format: int64 */
             totalUnits?: number;
             type?: string;
+        };
+        ExplorationFields: {
+            fields?: components["schemas"]["JsonNode"][];
+            grain?: string[];
+            issues?: string[];
+        };
+        ExplorationSource: {
+            code?: string;
+            /** Format: int32 */
+            revision?: number;
+            title?: string;
         };
         ExportTaskDTO: {
             /** Format: local-date-time */
@@ -78086,6 +78178,29 @@ export interface operations {
             };
         };
     };
+    grantSelfRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                permissionPid: string;
+                rolePid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
     getPolicy: {
         parameters: {
             query?: never;
@@ -81068,6 +81183,73 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseCheck"];
+                };
+            };
+        };
+    };
+    explore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Trial"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDatasetEnginePreview"];
+                };
+            };
+        };
+    };
+    fields: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseExplorationFields"];
+                };
+            };
+        };
+    };
+    explorationSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListExplorationSource"];
                 };
             };
         };

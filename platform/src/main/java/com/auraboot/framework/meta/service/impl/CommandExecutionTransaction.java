@@ -1,10 +1,12 @@
 package com.auraboot.framework.meta.service.impl;
 
+import com.auraboot.framework.meta.service.impl.pipeline.PreActionConstants;
 import com.auraboot.framework.plugin.extension.BusinessResourceAuthorization;
 import com.auraboot.framework.plugin.pf4j.ExtensionRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.CannotSerializeTransactionException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -65,6 +67,18 @@ public class CommandExecutionTransaction {
         if (snapshots == null || !(config.get("permissions") instanceof java.util.List<?> codes)) return false;
         return codes.stream().anyMatch(code -> code instanceof String value && !com.auraboot.framework.permission.service.DomainPermissionPolicy.models(
                 snapshots.resolvePermissionDefinition(com.auraboot.framework.application.tenant.MetaContext.getCurrentTenantId(), value)).isEmpty());
+    }
+
+    // The rule phase performs an ordinary projected list read inside the owning transaction.
+    private static boolean readsRuleContext(java.util.Map<String, Object> config) {
+        if (!(config.get("preActions") instanceof java.util.List<?> actions)) return false;
+        for (Object entry : actions) {
+            if (entry instanceof java.util.Map<?, ?> action
+                    && PreActionConstants.TYPE_RUN_RULE.equals(action.get("type"))
+                    && action.get("contextLookup") instanceof java.util.List<?> lookups
+                    && !lookups.isEmpty()) return true;
+        }
+        return false;
     }
 
     private static final java.util.Set<String> CREATING_SIDE_EFFECTS =
@@ -189,14 +203,22 @@ public class CommandExecutionTransaction {
         // it did not shape) nor stay silent (the coherent-read gate rejects a non-snapshot
         // transaction). Checked after the domain default so a secondary cannot relax it.
         var secondaries = extensions.getSecondaryCommandHandlers(handlerCode);
-        boolean canRetry = retry && handler != null && commandCode.equals(handlerCode) && secondaries.isEmpty()
-                && handler.supportsSerializationRetry(commandCode);
+        // A retry repeats the complete transaction, including every chained writer.
+        // The default for an extension without an explicit declaration is false.
+        boolean canRetry = retry && handler != null && commandCode.equals(handlerCode)
+                && handler.supportsSerializationRetry(commandCode)
+                && secondaries.stream().allMatch(secondary -> secondary.supportsSerializationRetry(commandCode));
         for (var secondary : secondaries) {
             var required = secondary.commandReadIsolation();
             if (required == null) continue;
             if (isolation != null && isolation != required)
                 throw new AccessDeniedException("Conflicting command owner transaction requirements");
             isolation = required;
+        }
+        if (readsRuleContext(config)) {
+            if (isolation == null) isolation = coherentMinimum(config);
+            if (isolation == BusinessResourceAuthorization.ReadIsolation.READ_COMMITTED)
+                throw new AccessDeniedException("Rule lookup requires a coherent command snapshot");
         }
         // A declared record-creating effect is an ordinary write outside the command's permit
         // scope: the native field authorization decides it on the locked row and admits it only
@@ -241,6 +263,7 @@ public class CommandExecutionTransaction {
             // and template-begun transactions do not populate it by themselves.
             TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(isolation.jdbcLevel());
         }
+        Boolean previousCommand = IN_COMMAND_TRANSACTION.get();
         IN_COMMAND_TRANSACTION.set(Boolean.TRUE);
         try {
             return template.execute(status -> {
@@ -249,7 +272,12 @@ public class CommandExecutionTransaction {
                 // Handler-local projection caches must start after those boundaries, not around them.
                 return operation.get();
             });
-        } catch (CannotAcquireLockException | CannotSerializeTransactionException failure) {
+        } catch (CannotAcquireLockException | CannotSerializeTransactionException | UncategorizedSQLException failure) {
+            // A best-effort audit write may encounter 40001 first. PostgreSQL then
+            // reports 25P02 on the next statement and retains the original cause.
+            // An aborted transaction alone is insufficient evidence for a retry.
+            if (failure instanceof UncategorizedSQLException aborted
+                    && !"25P02".equals(aborted.getSQLException().getSQLState())) throw failure;
             // Spring JDBC can classify SQLSTATE 40001 from Connection.commit as lock acquisition.
             if (failure.getRootCause() instanceof SQLException sql && "40001".equals(sql.getSQLState())) {
                 if (failure instanceof com.auraboot.framework.meta.exception.CurrentStateTargetLockConflictException lock) {
@@ -261,7 +289,8 @@ public class CommandExecutionTransaction {
             }
             throw failure;
         } finally {
-            IN_COMMAND_TRANSACTION.remove();
+            if (previousCommand == null) IN_COMMAND_TRANSACTION.remove();
+            else IN_COMMAND_TRANSACTION.set(previousCommand);
             TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(previousIsolation);
         }
     }

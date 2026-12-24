@@ -287,6 +287,33 @@ public final class ReportCompiler {
             b.path("series").forEach(s -> deps.add("measure/" + str(s, "measure")));
             add(Op.BLOCK, str(b, "id"), deps, "/layout/blocks/" + i++, b);
         }
+        if (d.has("analysisOrder")) {
+            var order = d.path("analysisOrder");
+            var axes = new ArrayList<String>();
+            order.path("axes").forEach(field -> axes.add(field.asText()));
+            var actual = new ArrayList<String>();
+            if (mode.equals("block")) {
+                var block = l.at("/blocks/0");
+                require(l.path("blocks").size() == 1 && "groupedTable".equals(str(block, "kind")),
+                        "ANALYSIS_LAYOUT", "/analysisOrder");
+                for (var group : block.path("groups")) {
+                    require(!group.path("subtotal").asBoolean(), "ANALYSIS_SUBTOTAL", "/analysisOrder");
+                    actual.add(str(group, "field"));
+                }
+            } else {
+                for (var cell : l.path("cells")) {
+                    var content = cell.path("content");
+                    if ("dimension".equals(str(content, "kind"))) {
+                        require("down".equals(str(content, "expand")) && "source".equals(content.path("order").asText("source")),
+                                "ANALYSIS_AXIS", "/analysisOrder");
+                        actual.add(str(content, "field"));
+                    }
+                }
+            }
+            require(fields.size() == 1 && axes.equals(actual)
+                            && graph.containsKey("measure/" + str(order, "measure")),
+                    "ANALYSIS_BINDING", "/analysisOrder");
+        }
         ObjectNode meta = d.deepCopy();
         meta.remove(List.of("datasets", "measures", "$schema", "version"));
         ((ObjectNode) meta.get("layout")).remove(List.of("analytics", "cells", "blocks"));

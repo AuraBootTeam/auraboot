@@ -5445,15 +5445,18 @@ async function verifyRelease(
   await pub.locator(':scope > summary').click({ timeout: 30000 });
   await pub.getByLabel(/可读角色编码|Reader role code/).fill('*');
   await pub.getByRole('button', { name: /发布当前版本|Publish revision/ }).click();
-  await pub.getByRole('link', { name: /打开阅读器|Open reader/ }).click({ timeout: 20000 });
-  await page.waitForURL('**/reports/view/' + pid);
-  const runtime = page.getByTestId('report-runtime');
-  await runtime.locator(':scope > summary').click({ timeout: 30000 });
+  // Observe the reader's first query before navigation. A manual rerun would
+  // create a second snapshot and invalidate the page and download assertions.
   const pending = page.waitForResponse(
-    (r) => r.request().method() === 'POST' && r.url().endsWith('/api/report-runs'),
+    (r) =>
+      r.request().method() === 'POST' &&
+      r.url().endsWith('/api/report-runs') &&
+      r.request().postDataJSON().pid === pid,
     { timeout: 30000 },
   );
-  await runtime.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+  await pub.getByRole('link', { name: /打开阅读器|Open reader/ }).click({ timeout: 20000 });
+  await page.waitForURL('**/reports/view/' + pid);
+  const runtime = page.getByTestId('reader-query');
   const sealedResponse = await pending;
   const run = await sealedRun(page.request, sealedResponse);
   const command = sealedResponse.request().postDataJSON();
@@ -5500,7 +5503,7 @@ async function verifyRelease(
       { timeout: 30000 },
     );
     await view
-      .getByRole('button', { name: new RegExp('(后台导出 |Queue )' + format.toUpperCase()) })
+      .getByRole('button', { name: new RegExp('(导出 |Export )' + format.toUpperCase()) })
       .click();
     const job = (await (await queued).json()).data.jobId;
     const anchor = runtime.locator('a[href="/api/report-artifacts/' + job + '/content"]');

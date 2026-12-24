@@ -33,6 +33,7 @@ public interface CommandHandlerExtension extends ExtensionPoint {
     /**
      * Opt in only for commands whose writes and outbox are fully transactional.
      * The host may repeat one versioned, identified command after SQLSTATE 40001.
+     * The primary and every chained handler must opt in for the same command code.
      * Never opt in when a handler performs external or separately committed effects.
      */
     default boolean supportsSerializationRetry(String commandCode) { return false; }

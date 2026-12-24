@@ -51,7 +51,7 @@ public class ChatBiSkill implements AuraBotSkill {
       ],
       "description": "Discover accessible governed metrics first; query only known codes. Default query."
     },
-    "sharedPlan": {"type":"object","description":"Reviewed grouped report with a single pinned published shared dataset. Designer only."},
+    "sharedPlan": {"type":"object","description":"Reviewed grouped report with a single pinned published shared dataset. Requires exploration or design access."},
     "readerRun": {"type":"string","description":"Current reader's published exploration run. Cannot be combined with a draft."},
     "question": {"type":"string","maxLength":500},
     "choices": {"type":"array","maxItems":128,"items":{"type":"string","maxLength":128}},
@@ -339,8 +339,9 @@ public class ChatBiSkill implements AuraBotSkill {
                 return success(mapper.valueToTree(view));
             }
             Long user = MetaContext.getCurrentUserId();
-            if (user == null || !permissions.hasPermission(user, MetaPermission.REPORT_DEFINITION_MANAGE))
-                throw new AccessDeniedException("Design access required");
+            if (user == null || !(permissions.hasPermission(user, MetaPermission.REPORT_DEFINITION_MANAGE)
+                    || permissions.hasPermission(user, MetaPermission.REPORT_ANALYSIS_EXPLORE)))
+                throw new AccessDeniedException("Analysis access required");
             var doc = params.path("sharedPlan");
             var source = doc.at("/datasets/0/source");
             var block = doc.at("/layout/blocks/0");
@@ -349,6 +350,7 @@ public class ChatBiSkill implements AuraBotSkill {
                     || !"block".equals(doc.at("/layout/kind").asText())
                     || !Set.of("groupedTable", "crossTab").contains(block.path("kind").asText())
                     || doc.has("fill") || !doc.path("parameters").isEmpty()) throw invalid("SHARED_PLAN");
+            BlockFacts.requireExploration(doc);
             var facts = reports.blocks(new DatasetEngine.Trial("Explore", doc, Map.of(), null, null));
             var axes = BlockFacts.previewAxes(block);
             var groups = facts.groups(block.path("dataset").asText(), axes).entrySet().stream()

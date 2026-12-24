@@ -11,6 +11,9 @@ import type { EntryTable } from '../report';
 import {
   type Form,
   entryLabel,
+  fieldLabel,
+  alternateHeaders,
+  templateParts,
   moveEntry,
   approvalCount,
   readEntryLink,
@@ -80,7 +83,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
       (cell?.matches(':disabled') ? cell.parentElement : cell) ??
       document.getElementById('entry-row-' + (ti + 1) + '-' + (i + 1)) ??
       document.getElementById('entry-area-' + ti);
-    node?.scrollIntoView({ block: 'center' });
+    node?.scrollIntoView({ block: 'center', inline: 'center' });
     node?.focus();
     point(undefined);
   }, [location, busy]);
@@ -258,7 +261,8 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
           [
             table.title,
             t('第 ', 'Row ') + loc[3] + t(' 行', ''),
-            column && view.form.fields[table.dataset][column.field].label,
+            column && t('第 ', 'Column ') + (j + 1) + t(' 列', ''),
+            column && fieldLabel(view.form.fields[table.dataset][column.field], t),
             reason[loc[1]] ?? t('请检查输入', 'Check value'),
           ]
             .filter(Boolean)
@@ -549,7 +553,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
           fields = visible.form.fields[ds],
           list = rows[ds];
         const space = importSpace(table, rows, !!item);
-        const headers = table.columns.map((c) => fields[c.field].label);
+        const headers = templateParts(visible.form, t)[ti].headers;
         const sheets = visible.form.sheets ?? [];
         const bound = table.columns.some(
           (c) => c.cell && sheets.some((sh) => sh.slots.some((slot) => slot.anchor === c.cell)),
@@ -591,7 +595,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
           const common = {
             className: input + ' w-full min-w-32',
             id: 'entry-' + [ti + 1, i + 1, j + 1].join('-'),
-            'aria-label': f.label + ' ' + (i + 1),
+            'aria-label': fieldLabel(f, t) + ' ' + (i + 1),
             value,
             disabled: !editable || (locked && (!!c.choices || f.type === 'boolean')),
             readOnly: locked,
@@ -610,7 +614,10 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
               key={c.field}
               onPaste={(e) => {
                 const data = e.clipboardData.getData('text/plain');
-                if (!locked && (/[\t\n]/.test(data) || (f.type === 'boolean' && data))) {
+                if (
+                  !locked &&
+                  (/[\t\n]/.test(data) || ((f.type === 'boolean' || !!f.options) && data))
+                ) {
                   e.preventDefault();
                   insert(
                     table,
@@ -629,13 +636,13 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
                 htmlFor={common.id}
                 className={canvas ? 'mb-1 block' : 'mb-1 block text-slate-600 md:hidden'}
               >
-                {f.label}
+                {fieldLabel(f, t)}
                 {c.required && <span className="text-red-700"> *</span>}
               </label>
               {c.choices || f.type === 'boolean' ? (
                 <select {...common}>
                   <option value="" />
-                  {f.type === 'boolean' && value && !['true', 'false'].includes(value) && (
+                  {value && !(c.choices ?? ['true', 'false']).includes(value) && (
                     <option disabled value={value}>
                       {t('值无效，请重选', 'Invalid value, choose again')}
                     </option>
@@ -665,6 +672,14 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
                   }}
                   step={f.type === 'integer' ? 1 : 'any'}
                 />
+              )}
+              {['integer', 'decimal'].includes(f.type) && value.length > 10 && (
+                <span
+                  data-testid="entry-exact"
+                  className="block max-w-full text-sm font-medium break-all whitespace-normal tabular-nums"
+                >
+                  {value}
+                </span>
               )}
             </div>
           );
@@ -802,7 +817,12 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
                       wait(true);
                       try {
                         const { start, capacity } = space;
-                        const data = await readEntries(file, headers, capacity);
+                        const data = await readEntries(
+                          file,
+                          headers,
+                          capacity,
+                          alternateHeaders(visible.form, ti),
+                        );
                         insert(table, data, start, 0);
                       } catch (error) {
                         if (error instanceof EntryImportError) {

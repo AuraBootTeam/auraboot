@@ -556,6 +556,9 @@ describe('canonicalizePageSchemaDto', () => {
 
     const listSchema = canonicalizePageSchemaDto(listPage!);
     const tableBlock = listSchema.blocks.find((block: any) => block.blockType === 'table') as any;
+    const columns = tableBlock.table.columns.map((column: { field: string }) => column.field);
+    expect(columns.slice(0, 2)).toEqual(['decisionName', 'enabled']);
+    expect(columns).toContain('decisionCode');
     const rowActions = tableBlock.table.rowActions;
 
     expect(rowActions.map((action: any) => action.code)).toEqual(['detail', 'rollout']);

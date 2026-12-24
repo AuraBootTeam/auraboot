@@ -318,6 +318,7 @@ export function renderSubTableView({
     (typeof firstColumn.width === 'number' && firstColumn.width <= 192);
   const pinByDefault = !config.treeConfig && effectiveColumns.length >= 4 && firstColumnFits &&
     ['text', 'string', 'varchar', 'reference'].includes(firstColumnType);
+  const mobileCards = config.mobileLayout === 'cards' && !isEditable && !isSortable;
   const pinnedColumn = !isEditable && (config.pinFirstColumn ?? pinByDefault) ? firstColumn?.field : undefined;
   const summaryRows = editingRowId
     ? rows.map((r) => (r.pid || String(r.id)) === editingRowId ? { ...r, ...editingValues } : r)
@@ -339,7 +340,7 @@ export function renderSubTableView({
   const zh = locale.startsWith('zh');
   const formatTotal = new Intl.NumberFormat(locale,{maximumFractionDigits: 10});
   const tableHeader = (
-    <thead className="bg-subtle">
+    <thead className={mobileCards ? 'bg-subtle max-md:sr-only' : 'bg-subtle'}>
       <tr>
         {isSortable && <th className="text-text-3 w-10 px-1 py-2.5 text-xs font-medium"></th>}
         {effectiveColumns.map((col: EnrichedColumnConfig) => (
@@ -440,9 +441,13 @@ export function renderSubTableView({
           </tbody>
         </table>
       ) : (
-        <table className="divide-border min-w-full divide-y" data-testid="subtable-table">
+        <table
+          className={`divide-border min-w-full divide-y ${mobileCards ? 'max-md:block' : ''}`}
+          data-testid="subtable-table"
+          data-mobile-layout={mobileCards ? 'cards' : undefined}
+        >
           {tableHeader}
-          <tbody className="bg-panel divide-border divide-y">
+          <tbody className={`bg-panel divide-border divide-y ${mobileCards ? 'max-md:block max-md:[&>tr]:block max-md:[&>tr]:py-2' : ''}`}>
             <DndSubTableWrapper
               items={dndItems}
               onDragEnd={handleDragEnd}
@@ -525,11 +530,16 @@ export function renderSubTableView({
                       return (
                         <td
                           key={col.field}
-                          className={`text-text-2 px-4 py-2 text-sm ${cellAlign}${
+                          className={`text-text-2 px-4 py-2 text-sm ${mobileCards ? 'max-md:static max-md:grid max-md:grid-cols-[6rem_minmax(0,1fr)] max-md:gap-3 max-md:py-1.5 max-md:text-left max-md:[overflow-wrap:anywhere]' : ''} ${cellAlign}${
                             canInlineEdit ? 'hover:bg-hover cursor-pointer' : ''
                           } ${col.field === pinnedColumn ? 'bg-panel sticky left-0 z-10 break-words' : ''}`}
                           onDoubleClick={canInlineEdit ? () => handleStartEdit(row) : undefined}
                         >
+                          {mobileCards && (
+                            <span aria-hidden="true" className="text-text-3 hidden text-xs leading-5 max-md:block">
+                              {col.label ? getLocalizedText(col.label, locale, t) : resolveColumnLabel(col.field)}
+                            </span>
+                          )}
                           {formatCellValue(
                             row[col.field],
                             col,
@@ -543,7 +553,7 @@ export function renderSubTableView({
                       );
                     })}
                     {hasActions && (
-                      <td className="px-4 py-2 text-center whitespace-nowrap">
+                      <td className={`px-4 py-2 text-center whitespace-nowrap ${mobileCards ? 'max-md:block max-md:whitespace-normal' : ''}`}>
                         {isEditingThis ? (
                           <>
                             <button
@@ -569,7 +579,7 @@ export function renderSubTableView({
                             </button>
                           </>
                         ) : (
-                          <div className="flex items-center justify-center gap-2">
+                          <div className={`flex items-center justify-center gap-2 ${mobileCards ? 'max-md:flex-wrap max-md:justify-end max-md:gap-x-4 max-md:[&>button]:min-h-11' : ''}`}>
                             {configuredRowActions
                               .filter((button): button is ButtonConfig => {
                                 if (!button) return false;

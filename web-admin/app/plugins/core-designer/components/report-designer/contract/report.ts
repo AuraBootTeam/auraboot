@@ -748,7 +748,15 @@ export type Policy = {
   formats: Array<OutputFormat>;
 };
 
+export type AnalysisOrder = {
+  axes: Array<SymbolId>;
+  measure: SymbolId;
+  direction: 'asc' | 'desc';
+  top: number;
+};
+
 export type BlockReport = {
+  analysisOrder?: AnalysisOrder;
   $schema: 'auraboot://schemas/report/v2.1';
   version: '2.1.0';
   title: string;
@@ -776,6 +784,7 @@ export type BlockReport = {
 };
 
 export type CellGridReport = {
+  analysisOrder?: AnalysisOrder;
   $schema: 'auraboot://schemas/report/v2.1';
   version: '2.1.0';
   title: string;
