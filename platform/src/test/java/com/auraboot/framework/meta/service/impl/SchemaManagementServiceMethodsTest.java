@@ -934,6 +934,21 @@ class SchemaManagementServiceMethodsTest {
 
 
     @Test
+    void repeatedImportSkipsGuardedIndexesBeforeTakingTableLocks() {
+        when(tableMetadataService.tableExists("tb_test")).thenReturn(true);
+        when(tableMetadataService.indexExists("tb_test", "idx_present")).thenReturn(true);
+        when(tableMetadataService.indexExists("tb_test", "unique_present")).thenReturn(true);
+        String missing = "CREATE INDEX IF NOT EXISTS idx_missing ON tb_test (tenant_id, code)";
+        String unknown = "CREATE INDEX CONCURRENTLY unknown ON tb_test (tenant_id)";
+        List<String> pending = ReflectionTestUtils.invokeMethod(schemaManagementService,
+                "filterExistingIndexes", "tb_test", List.of(
+                        "CREATE INDEX IF NOT EXISTS idx_present ON tb_test (tenant_id)",
+                        "create unique index if not exists unique_present on tb_test (tenant_id, code)",
+                        missing, unknown));
+        assertEquals(List.of(missing, unknown), pending);
+    }
+
+    @Test
     void uniqueBusinessKeyIsTenantScopedEvenWithoutOptionalIndexes() {
         testField.setUnique(true);
         when(metaModelService.getModelDefinitionFromDb("test_model")).thenReturn(Optional.of(testModel));
