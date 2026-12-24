@@ -334,7 +334,7 @@ export function readEntryLink(search: string, generation: number) {
     params.getAll('entryPeriod').length !== 1 ||
     !/^\d{4}(-(0[1-9]|1[0-2]))?$/.test(period) ||
     params.getAll('entryId').length > 1 ||
-    (id === null ? period.length !== 4 : !/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))
+    (id !== null && !/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))
   )
     return null;
   return { period, id: id ?? undefined };

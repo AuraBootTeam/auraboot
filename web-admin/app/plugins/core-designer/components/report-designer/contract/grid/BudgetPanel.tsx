@@ -38,7 +38,7 @@ export function BudgetPanel({
   const employees = codes.split(/[，,\s]+/).filter(Boolean);
   if (!budget && !review) return null;
   if (!budget && !form.config.review)
-    return <p>{t('年度下发需要启用复核。', 'Enable review for annual assignments.')}</p>;
+    return <p>{t('组织下发需要启用复核。', 'Enable review for organization assignments.')}</p>;
   const total = budget?.totals[0];
   return (
     <fieldset
@@ -46,7 +46,7 @@ export function BudgetPanel({
       disabled={disabled}
       className="space-y-2 rounded-lg border bg-slate-50 p-3 text-sm"
     >
-      <legend className="font-semibold">{t('年度预算', 'Annual budget')}</legend>
+      <legend className="font-semibold">{t('组织填报', 'Organization entry')}</legend>
       {!budget ? (
         <div className="flex flex-wrap items-end gap-2">
           <label>

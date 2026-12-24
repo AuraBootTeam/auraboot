@@ -1,6 +1,7 @@
 import { OutputCheck } from './OutputCheck';
 import { inspectOutput } from './outputPolicy';
 import { Dialogue } from './Dialogue';
+import { BatchBindings } from './BatchBindings';
 import { QualityPanel, useQuality } from './QualityPanel';
 import { RepairDesk } from './RepairDesk';
 import { compileRepair, importBinding } from './repairReview';
@@ -475,6 +476,20 @@ export function ContractPanel({
             toggle={() => full((v) => !v)}
             select={locate}
             restore={loadDraft}
+          />
+        )}
+        {manage && !recover.entry && doc && (
+          <BatchBindings
+            key={JSON.stringify([doc, code, trialParams])}
+            doc={doc}
+            code={code}
+            params={trialParams}
+            disabled={editing || busy || conflict || !!recover.newer || reading || !recover.online}
+            apply={(next) => {
+              journal.replace(record(journal.log, doc, next, 'repair'));
+              edit(next);
+              remount((g) => g + 1);
+            }}
           />
         )}
         {manage && !recover.entry && doc && (

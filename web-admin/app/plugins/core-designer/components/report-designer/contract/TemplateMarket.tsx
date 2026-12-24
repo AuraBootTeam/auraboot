@@ -1,3 +1,4 @@
+import { reconcile } from './trialComparison';
 import { Guide } from './Guide';
 import { useState } from 'react';
 import { userPreferenceService } from '~/shared/services/userPreferenceService';
@@ -24,6 +25,8 @@ export function TemplateMarket({
     [metric, measure] = useState(''),
     [message, warn] = useState(''),
     [busy, wait] = useState(false);
+  const [proof, record] = useState<{ key: string; rows: number; total: number; groups: number }>();
+  const binding = JSON.stringify([key, spec[0], dimension, metric]);
   const dimensions = source?.fields.filter((f) => source.grain.includes(f.id)) ?? [],
     metrics = source ? eligible(source) : [];
   async function check() {
@@ -114,6 +117,28 @@ export function TemplateMarket({
                 ))}
               </select>
             </label>
+            <button
+              type="button"
+              className={btn}
+              disabled={busy || !dimension || !metric}
+              onClick={() =>
+                run(async () => {
+                  record(undefined);
+                  const r = await check(),
+                    m = { dimension, metric };
+                  const make = (grid: boolean) => template(entry, r, spec, m, zh, grid);
+                  record({ key: binding, ...(await reconcile(make(false), make(true))) });
+                })
+              }
+            >
+              {t('核对模板', 'Verify template')}
+            </button>
+            {proof?.key === binding && (
+              <output data-testid="template-proof">
+                Block = CellGrid · {proof.rows} {t('条', 'rows')} · {proof.groups}{' '}
+                {t('组', 'groups')} · {spec[5].toUpperCase()} {proof.total}
+              </output>
+            )}
             <button
               type="button"
               className={btn}

@@ -1,7 +1,9 @@
 package com.auraboot.framework.bi.controller;
 
 import com.auraboot.framework.bi.report.runtime.EntryInbox;
+import com.auraboot.framework.bi.report.runtime.ReportActions;
 import com.auraboot.framework.bi.report.runtime.ReportPortal;
+import com.auraboot.framework.bi.report.runtime.RunProtocol;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.permission.annotation.RequirePermission;
 import com.auraboot.framework.permission.constants.MetaPermission;
@@ -17,8 +19,43 @@ import java.util.*;
 @RequiredArgsConstructor
 @RequestMapping("/api/report-portal")
 public class ReportPortalController {
-    private final ReportPortal portal;
     private final EntryInbox inbox;
+    private final ReportActions actions;
+    private final ReportPortal portal;
+
+    @ExceptionHandler(RunProtocol.Problem.class)
+    public ResponseEntity<ApiResponse<Void>> operationFailed(RunProtocol.Problem error) {
+        return ResponseEntity.status(error.status)
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.error(error.status, error.getMessage()));
+    }
+
+    @PostMapping("/follow-up")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> followUp(
+            @RequestBody ReportActions.FollowUp input) {
+        return result(actions.follow(input));
+    }
+
+    @PostMapping("/explore/follow-up")
+    @RequirePermission(MetaPermission.REPORT_ANALYSIS_EXPLORE)
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> exploreFollowUp(
+            @RequestBody ReportActions.FollowUp input) {
+        return result(actions.follow(input));
+    }
+
+    @GetMapping("/stewards")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> reportStewards() {
+        return result(actions.assets());
+    }
+
+    @PostMapping("/stewards")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<ApiResponse<Boolean>> transferReport(
+            @RequestBody ReportActions.Transfer input) {
+        return result(actions.transfer(input));
+    }
 
     private <T> ResponseEntity<ApiResponse<T>> result(T value) {
         return ResponseEntity.ok()

@@ -1,3 +1,4 @@
+import { RecordActions } from './AnalysisActions';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '~/contexts/AuthContext';
@@ -441,6 +442,9 @@ function Workspace({ quick, initial, close, save, exists }: Props) {
             </div>
           )}
           <AnswerEvidence p={p} result={result} />
+          {parent && (
+            <RecordActions key={JSON.stringify([manage, p.ds])} dataset={p.ds} manage={manage} />
+          )}
           <Results
             key={JSON.stringify([p.rank, p.sort, p.view, p.top])}
             data={result}
