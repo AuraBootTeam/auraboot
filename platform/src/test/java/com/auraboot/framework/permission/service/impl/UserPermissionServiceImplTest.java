@@ -89,6 +89,58 @@ class UserPermissionServiceImplTest {
     }
 
     @Test
+    void missingAliasesShareOneBootstrapCheckButOnlyWithinOneSnapshotDecision() {
+        var domains = org.mockito.Mockito.mock(com.auraboot.framework.permission.service.DomainCommandAuthorization.class);
+        when(domains.authorize(org.mockito.ArgumentMatchers.anyString())).thenReturn(null);
+        var aliases = List.of("stock:read", "stock.read", "model.stock.read");
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(
+                org.springframework.transaction.TransactionDefinition.ISOLATION_SERIALIZABLE);
+        when(permissionSnapshotCache.resolvePermissionId(org.mockito.ArgumentMatchers.eq(100L), org.mockito.ArgumentMatchers.anyString())).thenReturn(null);
+        when(adminRoleChecker.hasRole(100L, 1L, "tenant_admin")).thenReturn(false, true, false);
+        assertThat(service.firstGrantedAlias(1L, aliases, domains)).isNull();
+        assertThat(service.firstGrantedAlias(1L, aliases, domains)).isEqualTo("stock:read");
+        assertThat(service.firstGrantedAlias(1L, aliases, domains)).isNull();
+        verify(adminRoleChecker, times(3)).hasRole(100L, 1L, "tenant_admin");
+    }
+
+    @Test
+    void missingAliasesOutsideASnapshotStillCheckEachPermission() {
+        var domains = org.mockito.Mockito.mock(com.auraboot.framework.permission.service.DomainCommandAuthorization.class);
+        when(domains.authorize(org.mockito.ArgumentMatchers.anyString())).thenReturn(null);
+        when(permissionSnapshotCache.resolvePermissionId(org.mockito.ArgumentMatchers.eq(100L), org.mockito.ArgumentMatchers.anyString())).thenReturn(null);
+        when(adminRoleChecker.hasRole(100L, 1L, "tenant_admin")).thenReturn(false, true);
+        assertThat(service.firstGrantedAlias(1L, List.of("stock:read", "stock.read"), domains)).isEqualTo("stock.read");
+    }
+
+    @Test
+    void domainDenialAndRegisteredGrantRemainIndependentOfBootstrap() {
+        var domains = org.mockito.Mockito.mock(com.auraboot.framework.permission.service.DomainCommandAuthorization.class);
+        when(domains.authorize(org.mockito.ArgumentMatchers.anyString())).thenReturn(null);
+        when(domains.authorize("stock:read")).thenReturn(false);
+        when(permissionSnapshotCache.resolvePermissionId(100L, "model.stock.read")).thenReturn(501L);
+        when(permissionSnapshotCache.getEffectivePermissionIds(100L, 1L, 5L)).thenReturn(Set.of(501L));
+        assertThat(service.firstGrantedAlias(1L, List.of("stock:read", "model.stock.read"), domains))
+                .isEqualTo("model.stock.read");
+        verify(adminRoleChecker, never()).hasRole(100L, 1L, "tenant_admin");
+    }
+
+    @Test
+    void snapshotAliasCheckCannotFollowAnotherTenantOrMember() {
+        var domains = org.mockito.Mockito.mock(com.auraboot.framework.permission.service.DomainCommandAuthorization.class);
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(
+                org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        when(domains.authorize("stock:read")).thenAnswer(ignored -> {
+            MetaContext.setContext(200L, 1L, "u-pid", "tester");
+            MetaContext.setMemberId(6L);
+            return true;
+        });
+        assertThat(service.firstGrantedAlias(1L, List.of("stock:read"), domains)).isNull();
+        verify(adminRoleChecker, never()).hasRole(100L, 1L, "tenant_admin");
+    }
+
+    @Test
     void permissionResolutionFailsClosedWithoutTenantContext() {
         MetaContext.clear();
 
