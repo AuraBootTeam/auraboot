@@ -177,7 +177,11 @@ export function ready(recipe: Recipe) {
     })
   );
 }
-export function shared(v: Revision, result: Inspection, id = 'main'): Dataset {
+export function shared(
+  v: Pick<Revision, 'code' | 'revision'>,
+  result: Inspection,
+  id = 'main',
+): Dataset {
   return {
     id,
     source: { kind: 'shared', code: v.code, version: v.revision },

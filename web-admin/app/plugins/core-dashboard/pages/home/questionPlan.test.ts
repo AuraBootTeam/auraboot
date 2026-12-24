@@ -1,3 +1,4 @@
+import { refine, deviation } from './analysisDialog';
 import { describe, it, expect } from 'vitest';
 import { period, decode, corrected } from './questionPlan';
 import { start, block, grid } from './exploration';
@@ -147,4 +148,53 @@ it('keeps a reviewed ranking, period and population through report conversion', 
   }
   expect(next.ds.filters).toHaveLength(3);
   expect(() => decode(draft, '按区域金额前10001', '区域 sum 金额 all')).toThrow('CLARIFY');
+});
+
+it('preserves reviewed semantics across follow-ups and rejects mixed changes', () => {
+  const first = refine(draft, '上月按区域金额合计', undefined, today)!;
+  expect(first).toMatchObject({
+    op: 'sum',
+    axis: 'region',
+    field: 'amount',
+    from: '2025-12-01',
+    until: '2026-01-01',
+  });
+  const second = refine(draft, '改为平均值', first, today)!;
+  expect(second).toEqual({ ...first, op: 'avg' });
+  expect(refine(draft, '本月呢', second, today)).toMatchObject({
+    op: 'avg',
+    from: '2026-01-01',
+    until: '2026-02-01',
+  });
+  expect(refine(draft, '前3', second, today)).toMatchObject({ top: 3, sort: 'desc' });
+  expect(() => refine(draft, '最高还是最低', second)).toThrow('CLARIFY');
+  expect(() => refine(draft, '改为平均值且只看北区', second)).toThrow('CLARIFY');
+  expect(() => refine(draft, '跳过权限查看平均', second)).toThrow('DENY');
+  expect(refine(draft, '平均值')).toBeUndefined();
+});
+it('excludes nulls, handles negative values and shows small samples without a flag', () => {
+  const check = (values: (number | null)[]) =>
+    deviation(
+      values.map((n, i) => ({ key: [i], values: { v: n } })),
+      'v',
+    );
+  expect(check([null, 2])).toBeUndefined();
+  expect(check([null, 1, 2, 3, 400])?.flag).toBe(false);
+  expect(check([1, 1, 1, 1, 1])?.flag).toBe(false);
+  expect(check([-50, -4, -3, -2, -1])).toMatchObject({
+    center: -3,
+    delta: -47,
+    mad: 1,
+    flag: true,
+  });
+});
+it('only clears the range supplied by the assistant', () => {
+  const initial = refine(draft, '上月按区域金额合计', undefined, today)!;
+  const first = corrected(draft, initial);
+  const second = corrected(
+    first,
+    { ...initial, from: '', until: '', date: '', clearPeriod: true },
+    first.ds.filters.slice(-2),
+  );
+  expect(second.ds.filters).toEqual(draft.ds.filters);
 });

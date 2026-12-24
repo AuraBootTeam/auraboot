@@ -18,6 +18,8 @@ import {
   request,
 } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
 import { dashboardService } from '../../services/dashboardService';
+import { BusinessCatalog } from './BusinessCatalog';
+import { AnswerEvidence } from './AnswerEvidence';
 import { SharedQuestion } from './SharedQuestion';
 import { ExploreFields } from './ExploreFields';
 import { run, Results, recommendation } from './ExploreWidget';
@@ -29,12 +31,15 @@ async function list() {
   return (data ?? []).map(plan);
 }
 export default function Explore({
+  catalog = false,
   assistant = false,
   quick = false,
-}: { assistant?: boolean; quick?: boolean } = {}) {
+}: { catalog?: boolean; assistant?: boolean; quick?: boolean } = {}) {
   const l = useLabel();
   const { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
+  const [directory, toggle] = useState(catalog),
+    [fast, mode] = useState(false);
   const [saved, store] = useState<Plan[]>(),
     [p, open] = useState<Plan>(),
     [model, choose] = useState(false),
@@ -74,10 +79,11 @@ export default function Explore({
       )}
       {p ? (
         <Workspace
-          quick={quick}
+          quick={quick || fast}
           initial={p}
           close={() => {
             open(undefined);
+            mode(false);
             choose(false);
           }}
           save={async (v) => persist(v.title, v)}
@@ -90,7 +96,22 @@ export default function Explore({
               ? l('1 · 选择业务数据或打开个人方案', '1 · Select business data or a saved plan')
               : l('选择分析数据源', 'Choose a source')}
           </h2>
+          {directory && (
+            <BusinessCatalog
+              quick={quick}
+              manage={manage}
+              open={(next, fast) => {
+                mode(fast);
+                open(next);
+              }}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-3">
+            {!catalog && (
+              <button className={btn} aria-expanded={directory} onClick={() => toggle(!directory)}>
+                {l('浏览业务目录', 'Browse business data')}
+              </button>
+            )}
             {!assistant && (
               <button className={btn} onClick={() => choose(!model)}>
                 {l('选择业务模型', 'Choose business model')}
@@ -419,6 +440,7 @@ function Workspace({ quick, initial, close, save, exists }: Props) {
               </span>
             </div>
           )}
+          <AnswerEvidence p={p} result={result} />
           <Results
             key={JSON.stringify([p.rank, p.sort, p.view, p.top])}
             data={result}

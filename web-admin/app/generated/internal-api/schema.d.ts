@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 50e8539379d71be1b6948f184980998a362c236655298568d35c353e0df28c26
+ * Contract SHA-256: b84ca5db92647b258b5a82ff6eae8b9553a380c9af4a8f298a2a4a7b0dfe8265
  */
 export interface paths {
     "/api/activities": {
@@ -21138,6 +21138,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-datasets/{code}/{revision}/certification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["certifyDataset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-datasets/{code}/{revision}/check": {
         parameters: {
             query?: never;
@@ -21146,6 +21162,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["publishedCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-datasets/business": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["businessSources"];
         put?: never;
         post?: never;
         delete?: never;
@@ -33417,6 +33449,17 @@ export interface components {
             resourceCode?: string;
             scopeType?: string;
         };
+        DatasetCertification: {
+            certified?: boolean;
+            /** Format: date-time */
+            dataAsOf?: string;
+            /** Format: int32 */
+            expected?: number;
+            /** Format: int32 */
+            freshnessHours?: number;
+            grain?: string;
+            steward?: string;
+        };
         DatasetEngineChoice: {
             label?: string;
             parent?: string;
@@ -35498,9 +35541,27 @@ export interface components {
             issues?: string[];
         };
         ExplorationSource: {
+            certified?: boolean;
             code?: string;
+            /** Format: date-time */
+            dataAsOf?: string;
+            /** Format: int32 */
+            decision?: number;
+            freshness?: string;
+            /** Format: int32 */
+            freshnessHours?: number;
+            grain?: string;
+            /** Format: date-time */
+            published?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
             /** Format: int32 */
             revision?: number;
+            /** Format: int32 */
+            sources?: number;
+            /** Format: int32 */
+            steps?: number;
+            steward?: string;
             title?: string;
         };
         ExportTaskDTO: {
@@ -81200,6 +81261,33 @@ export interface operations {
             };
         };
     };
+    certifyDataset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatasetCertification"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseInteger"];
+                };
+            };
+        };
+    };
     publishedCheck: {
         parameters: {
             query?: never;
@@ -81219,6 +81307,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseCheck"];
+                };
+            };
+        };
+    };
+    businessSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListExplorationSource"];
                 };
             };
         };
