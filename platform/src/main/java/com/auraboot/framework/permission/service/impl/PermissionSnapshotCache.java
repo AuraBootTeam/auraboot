@@ -315,6 +315,23 @@ public class PermissionSnapshotCache {
                 () -> catalog(permissionMapper.findResolvableDefinitions(tenantId)));
     }
 
+    /** Prime just this decision. Never share a writable transaction's grants between decisions. */
+    public void primeOrdinaryAliases(Long tenantId, String model, String action, List<String> codes) {
+        if (tenantId == null || freshReadValues.get() == null || SnapshotTransactionMemo.isActive()
+                || codes.size() != 3 || !codes.equals(com.auraboot.framework.permission.engine.evaluator
+                        .PermissionCodeCandidates.forResourceAction(model, action))) return;
+        var aliases = codes.stream().map(this::normalizePermissionCode).toList();
+        var rows = permissionMapper.findDomainsAndAliases(tenantId, aliases);
+        var domains = catalog(rows.stream().filter(row -> row.getExtension() instanceof Map<?, ?> extension
+                && extension.containsKey("domainModels")).toList());
+        getOrLoad(PERMISSION_CATALOG_CACHE, new DomainCatalogKey(tenantId), () -> domains);
+        var definitions = catalog(rows).definitionsByNormalizedCode();
+        for (String code : aliases) {
+            getOrLoad(PERMISSION_CATALOG_CACHE, new PermissionDefinitionKey(tenantId, code),
+                    () -> definitions.get(code));
+        }
+    }
+
     private PermissionCatalog getDomainPermissionCatalog(Long tenantId) {
         if (freshReadValues.get() == null) return getPermissionCatalog(tenantId);
         return getOrLoad(PERMISSION_CATALOG_CACHE, new DomainCatalogKey(tenantId),

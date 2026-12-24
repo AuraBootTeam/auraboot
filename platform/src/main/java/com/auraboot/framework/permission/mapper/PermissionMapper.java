@@ -66,6 +66,37 @@ public interface PermissionMapper extends BaseMapper<Permission> {
     @ResultMap("mybatis-plus_Permission")
     List<Permission> findResolvableDomainDefinitions(@Param("tenantId") Long tenantId);
 
+    /** Fetch the current domain catalog and the three ordinary aliases in one snapshot. */
+    @Select("""
+        <script>
+        SELECT current_definitions.*
+        FROM (
+            SELECT LOWER(d.code) AS normalized_code
+            FROM ab_permission d
+            WHERE d.tenant_id = #{tenantId}
+              AND (d.deleted_flag = false OR d.deleted_flag IS NULL)
+              AND jsonb_exists(d.extension, 'domainModels')
+            <foreach collection="codes" item="code">
+              UNION SELECT LOWER(#{code})
+            </foreach>
+        ) domain_codes
+        CROSS JOIN LATERAL (
+            SELECT p.* FROM ab_permission p
+            WHERE p.tenant_id = #{tenantId}
+              AND (p.deleted_flag = false OR p.deleted_flag IS NULL)
+              AND LOWER(p.code) = domain_codes.normalized_code
+            ORDER BY p.created_at DESC
+            LIMIT 1
+        ) current_definitions
+        WHERE jsonb_exists(current_definitions.extension, 'domainModels')
+           OR LOWER(current_definitions.code) IN
+              <foreach collection="codes" item="code" open="(" separator="," close=")">LOWER(#{code})</foreach>
+        ORDER BY current_definitions.created_at DESC
+        </script>
+        """)
+    @ResultMap("mybatis-plus_Permission")
+    List<Permission> findDomainsAndAliases(@Param("tenantId") Long tenantId, @Param("codes") List<String> codes);
+
     /**
      * Find permission by code
      *
