@@ -45,14 +45,12 @@ public class RolePermissionEvaluator {
         Long userId = currentUserIdOr(memberId);
         var candidates = snapshots == null ? PermissionCodeCandidates.forResourceAction(resource, action)
                 : snapshots.resourcePermissionCodes(MetaContext.getCurrentTenantId(), resource, action);
-        for (String permissionCode : candidates) {
-            Boolean domain = domains == null ? null : domains.authorize(permissionCode);
-            boolean hasPermission = domain != null ? domain : userPermissionService.hasPermission(userId, permissionCode);
-            if (hasPermission) {
-                log.debug("RBAC ALLOW: memberId={}, userId={}, permissionCode={}", memberId, userId, permissionCode);
-                return new EvaluationStep(NAME, EvaluationVerdict.ALLOW,
-                        "User has permission: " + permissionCode);
-            }
+        String granted = domains == null
+                ? candidates.stream().filter(code -> userPermissionService.hasPermission(userId, code)).findFirst().orElse(null)
+                : userPermissionService.firstGrantedAlias(userId, candidates, domains);
+        if (granted != null) {
+            log.debug("RBAC ALLOW: memberId={}, userId={}, permissionCode={}", memberId, userId, granted);
+            return new EvaluationStep(NAME, EvaluationVerdict.ALLOW, "User has permission: " + granted);
         }
 
         String attempted = String.join(", ", candidates);

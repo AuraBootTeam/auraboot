@@ -30,6 +30,15 @@ import java.util.Set;
  */
 public interface UserPermissionService {
 
+    /** Resolve one resource/action in order. A domain denial is authoritative for that code. */
+    default String firstGrantedAlias(Long userId, List<String> candidates, DomainCommandAuthorization domains) {
+        for (String code : candidates) {
+            Boolean domain = domains.authorize(code);
+            if (domain != null ? domain : hasPermission(userId, code)) return code;
+        }
+        return null;
+    }
+
     /** Effective role codes for the trusted current subject, including the native member baseline.
      * Implementations without this capability fail closed; callers may not supply another subject. */
     default Set<String> getCurrentEffectiveRoleCodes() { return Set.of(); }
