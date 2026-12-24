@@ -588,7 +588,9 @@ class PermissionSnapshotCacheTest {
             assertThat(cache.resolvePermissionId(100L, codes.get(2))).isEqualTo(55L);
             return null;
         });
-        verify(permissionMapper, times(2)).findResolvableDomainDefinitions(100L);
+        // Only the ownership check needs the domain catalog. The nested lookup reads the code directly.
+        verify(permissionMapper).findResolvableDomainDefinitions(100L);
+        verify(permissionMapper).findByTenantIdAndCode(100L, codes.get(2));
     }
 
     @Test
@@ -700,6 +702,41 @@ class PermissionSnapshotCacheTest {
                 .findEffectiveByMemberIdAndTenantId(eq(5L), eq(100L), any(LocalDate.class));
         verify(rolePermissionMapper, times(2)).findPermissionIdsByRole(7L);
         verify(rolePermissionMapper, times(2)).findPermissionIdsByRole(8L);
+    }
+
+    @Test
+    void singleWritableDecisionReadsOnlyTheRequestedCodeAndReloadsAfterReplacement() {
+        var domain = permission(901L, "example.cap.write");
+        domain.setResourceType("operation");
+        domain.setResourceCode("example");
+        domain.setAction("write");
+        domain.setExtension(Map.of("domainModels", Map.of("example_record", List.of("update"))));
+        var replacement = permission(902L, "example.cap.write");
+        when(permissionMapper.findByTenantIdAndCode(100L, "example.cap.write")).thenReturn(domain, replacement);
+        beginTransaction(false, TransactionDefinition.ISOLATION_SERIALIZABLE);
+        try {
+            cache.withFreshReads(() -> {
+                assertThat(cache.resolvePermissionDefinition(100L, "EXAMPLE.CAP.WRITE")).isSameAs(domain);
+                assertThat(cache.resolvePermissionId(100L, "example.cap.write")).isEqualTo(901L);
+                return null;
+            });
+            assertThat(cache.withFreshReads(() -> cache.resolvePermissionDefinition(100L, "example.cap.write")))
+                    .isSameAs(replacement);
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+        verify(permissionMapper, times(2)).findByTenantIdAndCode(100L, "example.cap.write");
+        verify(permissionMapper, never()).findResolvableDomainDefinitions(any());
+        verify(permissionMapper, never()).findResolvableDefinitions(any());
+    }
+
+    @Test
+    void standaloneMalformedEffectsCannotDisappearFromOwnershipChecks() {
+        var invalid = permission(901L, "example.cap.write");
+        invalid.setExtension(Map.of("commandEffects", Map.of("derived", List.of("update"))));
+        when(permissionMapper.findResolvableDefinitions(100L)).thenReturn(List.of(invalid));
+        assertThatThrownBy(() -> cache.resourcePermissionCodes(100L, "unrelated", "read"))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
     @Test
