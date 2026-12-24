@@ -156,25 +156,84 @@ public class SharedDatasets {
         return list(null, true).stream().filter(e -> !"WITHDRAW".equals(e.action())).toList();
     }
 
-    public record ExplorationSource(String code, int revision, String title) {}
+    public record ExplorationSource(String code, int revision, String title, Instant published,
+            int sources, int steps, int decision, boolean certified, String steward, String grain,
+            Instant dataAsOf, int freshnessHours, Instant reviewedAt, String freshness) {}
+
+    public record DatasetCertification(int expected, boolean certified, String steward,
+            String grain, Instant dataAsOf, int freshnessHours) {}
+
+    static String freshness(Instant asOf, int hours, Instant now) {
+        if (asOf == null || hours <= 0) return "UNKNOWN";
+        return asOf.plusSeconds(hours * 3600L).isAfter(now) ? "CURRENT" : "STALE";
+    }
+
+    static void validateDecision(DatasetCertification c, Instant now) {
+        require(c.expected() >= 0 && c.expected() < Integer.MAX_VALUE, 422, "BAD_DECISION");
+        if (!c.certified()) return;
+        require(c.steward() != null && !c.steward().isBlank() && c.steward().length() <= 80
+                        && c.grain() != null && !c.grain().isBlank() && c.grain().length() <= 160
+                        && c.dataAsOf() != null && !c.dataAsOf().isAfter(now)
+                        && c.freshnessHours() >= 1 && c.freshnessHours() <= 8760
+                        && !c.dataAsOf().isBefore(Instant.EPOCH),
+                422, "CERTIFICATION_DETAILS");
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ, timeout = 30)
+    public int certify(String code, int revision, DatasetCertification c) {
+        validateDecision(c, Instant.now());
+        var a = actor();
+        var head = list(code).stream().filter(e -> !"DRAFT".equals(e.action())).findFirst();
+        require(head.isPresent() && head.get().revision() == revision
+                        && !"WITHDRAW".equals(head.get().action()), 409, "STALE_RELEASE");
+        if (c.certified()) {
+            require(publishedCheck(code, revision).issues().isEmpty(), 422, "QUALITY_FAILED");
+        }
+        int inserted = db.update("""
+                insert into ab_report_dataset_certification
+                (tenant_id,env_id,code,revision,decision,reviewer,certified,steward,grain,data_as_of,freshness_hours)
+                select ?,?,?,?,?,?,?,?,?,?,?
+                where (select coalesce(max(decision),0) from ab_report_dataset_certification
+                       where tenant_id=? and env_id=? and code=? and revision=?)=?
+                on conflict do nothing
+                """, a.tenantId(), env(a), code, revision, c.expected()+1, a.memberId(), c.certified(),
+                c.certified() ? c.steward().strip() : "", c.certified() ? c.grain().strip() : "",
+                c.certified() ? java.sql.Timestamp.from(c.dataAsOf()) : null,
+                c.certified() ? c.freshnessHours() : 0, a.tenantId(), env(a), code, revision, c.expected());
+        require(inserted == 1, 409, "STALE_DECISION");
+        return c.expected()+1;
+    }
 
     /** Project only source bindings for access checks. Never evaluate recipes to list the catalog. */
     public List<ExplorationSource> discover(java.util.function.Predicate<JsonNode> readable) {
         var actor = actor();
         var result = new ArrayList<ExplorationSource>();
         db.query("""
-                select code, revision, title,
-                       jsonb_path_query_array(definition, '$.document.datasets[*].source')
-                from (select distinct on (code) code, revision, action, title, definition
+                select r.code, r.revision, r.title,
+                       jsonb_path_query_array(definition, '$.document.datasets[*].source'),
+                       r.created_at, jsonb_array_length(definition->'steps'),
+                       c.decision, c.certified, c.steward, c.grain, c.data_as_of, c.freshness_hours, c.reviewed_at
+                from (select distinct on (code) tenant_id, env_id, code, revision, action, title, definition, created_at
                       from ab_report_dataset_revision
                       where tenant_id=? and env_id=? and action<>'DRAFT'
-                      order by code, revision desc) current_release
-                where action in ('PUBLISH', 'ROLLBACK') order by code
+                      order by code, revision desc) r
+                left join lateral (select * from ab_report_dataset_certification x
+                    where x.tenant_id=r.tenant_id and x.env_id=r.env_id and x.code=r.code
+                    and x.revision=r.revision order by decision desc limit 1) c on true
+                where action in ('PUBLISH', 'ROLLBACK') order by r.title,r.code
                 """, row -> {
             var sources = security.parse(row.getString(4), JsonNode.class);
             if (sources.isEmpty()) return;
             for (var source : sources) if (!readable.test(source)) return;
-            result.add(new ExplorationSource(row.getString(1), row.getInt(2), row.getString(3)));
+            var asOf = row.getTimestamp("data_as_of");
+            var reviewed = row.getTimestamp("reviewed_at");
+            Instant when = asOf == null ? null : asOf.toInstant();
+            int hours = row.getInt("freshness_hours");
+            result.add(new ExplorationSource(row.getString(1), row.getInt(2), row.getString(3),
+                    row.getTimestamp("created_at").toInstant(), sources.size(), row.getInt(6),
+                    row.getInt("decision"), row.getBoolean("certified"), row.getString("steward"),
+                    row.getString("grain"), when, hours, reviewed == null ? null : reviewed.toInstant(),
+                    freshness(when, hours, Instant.now())));
         }, actor.tenantId(), env(actor));
         return result;
     }

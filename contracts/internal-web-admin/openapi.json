@@ -24916,6 +24916,32 @@
         },
         "type": "object"
       },
+      "DatasetCertification": {
+        "properties": {
+          "certified": {
+            "type": "boolean"
+          },
+          "dataAsOf": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expected": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "freshnessHours": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "grain": {
+            "type": "string"
+          },
+          "steward": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "DatasetEngineChoice": {
         "properties": {
           "label": {
@@ -30842,12 +30868,52 @@
       },
       "ExplorationSource": {
         "properties": {
+          "certified": {
+            "type": "boolean"
+          },
           "code": {
+            "type": "string"
+          },
+          "dataAsOf": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "freshness": {
+            "type": "string"
+          },
+          "freshnessHours": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "grain": {
+            "type": "string"
+          },
+          "published": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reviewedAt": {
+            "format": "date-time",
             "type": "string"
           },
           "revision": {
             "format": "int32",
             "type": "integer"
+          },
+          "sources": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "steps": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "steward": {
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -112523,6 +112589,26 @@
         ]
       }
     },
+    "/api/report-datasets/business": {
+      "get": {
+        "operationId": "businessSources",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListExplorationSource"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "shared-dataset-controller"
+        ]
+      }
+    },
     "/api/report-datasets/explore": {
       "post": {
         "operationId": "explore",
@@ -112801,6 +112887,55 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseRecipe"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "shared-dataset-controller"
+        ]
+      }
+    },
+    "/api/report-datasets/{code}/{revision}/certification": {
+      "post": {
+        "operationId": "certifyDataset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatasetCertification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseInteger"
                 }
               }
             },

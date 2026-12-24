@@ -16641,6 +16641,26 @@ CREATE TABLE public.ab_report_attempt (
 
 
 --
+-- Name: ab_report_dataset_certification; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_dataset_certification (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    code character varying(64) NOT NULL,
+    revision integer NOT NULL,
+    decision integer NOT NULL,
+    reviewer bigint NOT NULL,
+    certified boolean NOT NULL,
+    steward character varying(80) NOT NULL,
+    grain character varying(160) NOT NULL,
+    data_as_of timestamp with time zone,
+    freshness_hours integer NOT NULL,
+    reviewed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: ab_report_dataset_revision; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -25149,6 +25169,14 @@ ALTER TABLE ONLY public.ab_record_share
 
 ALTER TABLE ONLY public.ab_report_attempt
     ADD CONSTRAINT ab_report_attempt_pkey PRIMARY KEY (tenant_id, job_id, fence);
+
+
+--
+-- Name: ab_report_dataset_certification ab_report_dataset_certification_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_dataset_certification
+    ADD CONSTRAINT ab_report_dataset_certification_pkey PRIMARY KEY (tenant_id, env_id, code, revision, decision);
 
 
 --

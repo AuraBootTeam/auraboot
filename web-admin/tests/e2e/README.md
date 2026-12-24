@@ -208,7 +208,7 @@ published query, action, resource and output-field checks.
 Count means rows **after** preparation. A grouped order dataset can have fewer
 rows than original orders. Use a published count measure to sum original orders.
 Only the displayed conditions apply. Arbitrary value predicates, relative fiscal
-periods and multi-turn conversational memory are outside this grammar. A changed
+periods and unrestricted dialogue are outside this grammar. D08 supports reviewed session-local follow-ups. A changed
 metric retains the selected interval. A subsequent interval replaces the previous
 assistant interval in the open session if its two predicates are unchanged.
 Saved filters stay pinned. Month text must be sortable YYYY-MM.
@@ -815,3 +815,26 @@ in each edition. Use isolated test tenants with order and organization models.
   no listing or embed access. The intended reader must reconcile the sealed
   totals and download a PDF. Withdrawal shields the open reader and prevents
   further retrieval of the existing artifact. No physical printing is involved.
+
+## D07 business catalog and D08 guided analysis
+
+Run the authenticated designer/report-dataset.spec.ts suite with
+`-g 'D07 D08|R5 shared|D05 D06'` in both editions. Repeat D07 D08 on
+Firefox and WebKit. Use an isolated environment with the order model.
+
+1. Publish scoped orders, search by business title and steward, and check
+   certified, overdue and current states. Validate permission filtering,
+   conflicting decisions, revocation, new revisions and withdrawal. The
+   watermark is a steward attestation, distinct from the release timestamp.
+2. Open Quick report from the catalog. Confirm a grouped sum of 573 and
+   verify Central 400, median 42, deviation +358 and the pinned source.
+   The comparison ignores missing values, respects ranking and makes no
+   causal claims. A sample below five or zero MAD is descriptive only.
+3. Follow up with mean 95.5. Resolve conflicting min/max manually, check
+   max 400 and run the original sum again. Reuse the answer for a Block
+   draft and reopen the same source in Explore. Each confirmed question
+   must reach chat-bi shared execution with the pinned dataset. History
+   is session-local, limited to eight settings and stores no result rows.
+4. The constrained local grammar exercises actual Agent skill execution
+   without relying on a model provider. Use the separate REPORT_SHARED_LIVE
+   suites for generative interpretation with a configured provider.

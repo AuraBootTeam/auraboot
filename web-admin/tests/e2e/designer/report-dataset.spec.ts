@@ -15203,3 +15203,169 @@ for (const mode of ['block', 'grid'] as const) {
     },
   );
 }
+test('D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release', async ({
+  request,
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(185000);
+  const code = await exploreOrders(request),
+    area = 'e2et_order_remark',
+    amount = 'e2et_order_amount';
+  for (const [region, n] of [
+    ['East', 41],
+    ['West', 42],
+    ['Central', 400],
+  ])
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_amount: n,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  const document = block({ kind: 'model', modelCode: 'e2et_order' }, area, amount);
+  document.title = '区域销售' + code;
+  const ds = document.datasets[0];
+  ds.fields[0].label = '区域';
+  ds.fields[1].label = '金额';
+  ds.fields.push({ id: 'e2et_order_title', type: 'string', nullable: false, label: '批次' });
+  ds.grain = [amount];
+  ds.filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+  ];
+  const publish = (expected: number) =>
+    post(request, catalogApi, {
+      code,
+      expected,
+      action: 'PUBLISH',
+      recipe: { document, joins: [] },
+    });
+  await publish(0);
+  const endpoint = catalogApi + '/' + code + '/1/certification';
+  const url = '/home?workspace=analysis#business';
+  const directory = page.getByTestId('business-catalog');
+  const card = directory.getByRole('article').filter({ hasText: code });
+  await page.goto(url);
+  await directory.getByRole('searchbox').fill(document.title, { timeout: 35000 });
+  await expect(card).toContainText(/未认证|Uncertified/);
+  const details = card.locator('summary');
+  await details.click();
+  await card.getByLabel(/业务负责人|Steward/).fill('华北财务' + code);
+  await card.getByLabel(/每行代表|One row represents/).fill('一条订单');
+  const stamp = new Date(Date.now() - 3 * 3600000);
+  await card
+    .locator('input[type=datetime-local]')
+    .fill(new Date(stamp.getTime() - stamp.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  await card.getByLabel(/有效小时数|Valid hours/).fill('1');
+  await card.getByRole('button', { name: /校验并认证|Validate and certify/ }).click();
+  await expect(card).toContainText(/已过期|Stale/, { timeout: 20000 });
+  expect((await request.post(endpoint, { data: { expected: 0, certified: false } })).status()).toBe(
+    409,
+  );
+  await details.click();
+  await card.getByLabel(/有效小时数|Valid hours/).fill('24');
+  await card.getByRole('button', { name: /校验并认证|Validate and certify/ }).click();
+  await expect(card).toContainText(/时效内|Current/);
+  await directory.getByRole('searchbox').fill('华北财务' + code);
+  await directory.getByRole('combobox').selectOption('certified');
+  await card.screenshot({ path: info.outputPath('catalog.png') });
+  const denied = await actor(page, browser, ['report.analysis.explore'], 'all', false, false);
+  try {
+    const list = await denied.page.request.get(catalogApi + '/explore/published', { timeout: 20000 });
+    expect(list.ok()).toBeTruthy();
+    expect(await list.text()).not.toContain(code);
+    expect(
+      (
+        await denied.page.request.post(endpoint, { data: { expected: 2, certified: false } })
+      ).status(),
+    ).toBe(403);
+  } finally {
+    await denied.context.close();
+  }
+  await card.getByRole('button', { name: /用此数据制表|Build report/ }).click();
+  const question = page.getByTestId('shared-input');
+  const ask = async (text: string) => {
+    await question.fill(text);
+    await question.press('Enter');
+  };
+  const run = async (op: string) => {
+    await expect(page.getByTestId('ask-op')).toHaveValue(op);
+    const executed = page.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+    await page.getByTestId('ask-confirm').click();
+    const response = await executed;
+    expect(response.ok(), (await response.text()).slice(0, 220)).toBeTruthy();
+    const answer = (await response.json()).data.payload;
+    expect(answer.source).toEqual({ kind: 'shared', code, version: 1 });
+    await expect(page.getByTestId('explore-result')).toBeVisible();
+    return answer;
+  };
+  await ask('按区域金额合计');
+  expect((await run('sum')).totals.answer).toBe(573);
+  const evidence = page.getByTestId('answer-evidence');
+  await evidence.locator('summary').click();
+  await expect(evidence).toContainText('Central = 400');
+  await expect(evidence).toContainText('+358');
+  await expect(evidence).toContainText(/异常候选|Potential outlier/);
+  await expect(evidence).toContainText(code + ' v1');
+  await evidence.getByRole('button', { name: /核对来源版本|Verify source revision/ }).click();
+  await expect(evidence.getByTestId('source-proof')).toContainText('华北财务' + code);
+  await evidence.screenshot({ path: info.outputPath('explain.png') });
+  await ask('改成平均值');
+  expect((await run('avg')).totals.answer).toBe(95.5);
+  await ask('改成最高还是最低');
+  await expect(page.getByTestId('ask-confirm')).toHaveCount(0);
+  await command(page, /手动指定口径|Specify manually/).click();
+  await page.getByTestId('ask-axis').selectOption(area);
+  await page.getByTestId('ask-field').selectOption(amount);
+  await page.getByTestId('ask-op').selectOption('max');
+  expect((await run('max')).totals.answer).toBe(400);
+  await page.getByTestId('shared-question').locator('summary').click();
+  await page
+    .getByTestId('shared-question')
+    .getByRole('button', { name: /按区域金额合计/ })
+    .click();
+  expect((await run('sum')).totals.answer).toBe(573);
+  await command(page, /生成区块报表|Create Block/).click();
+  await expect(page.getByRole('link', { name: /选择分享对象|Choose readers/ })).toBeVisible({
+    timeout: 20000,
+  });
+  await page.goto(exploreUrl);
+  await command(page, /浏览业务目录|Browse business data/).click();
+  await directory.getByRole('searchbox').fill(code);
+  await card.getByRole('button', { name: /分析与问数|Analyze and ask/ }).click();
+  await ask('按区域金额合计');
+  expect((await run('sum')).totals.answer).toBe(573);
+  await page.goto(url);
+  await directory.getByRole('searchbox').fill(code);
+  await details.click();
+  await card.getByRole('button', { name: /撤销认证|Revoke certification/ }).click();
+  await expect(card).toContainText(/未认证|Uncertified/);
+  await post(request, endpoint, {
+    expected: 3,
+    certified: true,
+    steward: 'Sales',
+    grain: 'Order',
+    dataAsOf: stamp.toISOString(),
+    freshnessHours: 24,
+  });
+  await publish(1);
+  expect((await request.post(endpoint, { data: { expected: 2, certified: false } })).status()).toBe(
+    409,
+  );
+  // Publishing in another session must invalidate an already visible card.
+  await card.getByRole('button', { name: /分析与问数|Analyze and ask/ }).click();
+  await expect(directory.getByRole('alert')).toBeVisible();
+  await expect(card).toContainText('v2');
+  await expect(page.getByTestId('shared-question')).toHaveCount(0);
+  await expect(card).toContainText(/未认证|Uncertified/);
+  await post(request, catalogApi, { code, action: 'WITHDRAW', expected: 2 });
+  await directory.getByRole('button', { name: /刷新目录|Refresh catalog/ }).click();
+  await expect(directory).toContainText(/没有匹配|No accessible/);
+});
