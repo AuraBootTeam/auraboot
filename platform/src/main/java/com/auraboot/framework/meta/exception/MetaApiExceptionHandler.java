@@ -3,6 +3,8 @@ package com.auraboot.framework.meta.exception;
 import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.application.web.handler.GlobalExceptionHandler;
 import com.auraboot.framework.exception.BusinessException;
+import com.auraboot.framework.i18n.service.I18nService;
+import com.auraboot.framework.i18n.util.I18nLocaleResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.auraboot.framework.common.dto.ApiResponse;
@@ -31,6 +33,26 @@ public class MetaApiExceptionHandler {
 
     @Autowired
     private GlobalExceptionHandler globalExceptionHandler;
+
+    @Autowired
+    private I18nService i18nService;
+    @Autowired
+    private I18nLocaleResolver localeResolver;
+
+    @ExceptionHandler(NamedQueryRateLimitException.class)
+    public ResponseEntity<ApiResponse<Void>> handleQueryRateLimit(
+            NamedQueryRateLimitException exception, HttpServletRequest request) {
+        log.warn("{}", exception.getMessage());
+        String locale = localeResolver.resolveLocale(request);
+        String fallback = locale.startsWith("zh")
+                ? "查询请求过于频繁，请等一分钟再刷新。"
+                : "Too many requests. Refresh in one minute.";
+        String message = i18nService.getValue(locale, "common.error.queryRateLimit", fallback);
+        // The limiter uses a rolling one-minute window shared by the tenant and query.
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", "60")
+                .body(ApiResponse.error(429, message));
+    }
 
     /** Preserve the host's business classification before matching lower-level causes. */
     @ExceptionHandler(BusinessException.class)
