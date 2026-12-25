@@ -121,8 +121,8 @@ export function createPromptSubmissionFeedback(
         publish({
           phase: 'accepted',
           message: fallback(
-            '已保存在本机，尚未入账。请勿重复提交，联网后用原账号查看 PDA 作业回执。',
-            'Saved on this device. Not posted yet. Do not submit again. Reconnect with the same account to check the PDA receipt.',
+            '已保存在本机，入账结果待确认。请勿重复提交，联网后用原账号查看 PDA 作业回执。',
+            'Saved on this device. Posting status is unconfirmed. Do not submit again. Reconnect with the same account to check the PDA receipt.',
           ),
         });
         return;

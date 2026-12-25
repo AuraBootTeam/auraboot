@@ -7,7 +7,7 @@
  * PDA offline shell (WMS D3, feat/pda-offline-shell):
  *  - PDA page shells (five routes) are network-first with cache fallback, so
  *    previously visited PDA pages stay reachable in weak-network zones.
- *  - Command POSTs that fail on the network (offline) while capturing an
+ *  - PDA commands with missing acknowledgements, including an explicit
  *    offline enqueue (`inv:pda_queue_offline`) are stashed in the
  *    `pda-offline-outbox` cache; the page-side replay executor drains it on
  *    reconnect (create_key idempotency + version CAS per plugins#779).
@@ -100,19 +100,7 @@ self.addEventListener('fetch', (event) => {
     const replay = request.headers?.has('X-Aura-PDA-Replay');
     if (PDA_COMMANDS.has(commandCode) && actor && /^\d+:[A-Za-z0-9_-]{1,64}$/.test(actor) && !replay) {
       const snapshot = request.clone();
-      event.respondWith(
-        fetch(request).catch(async (networkFailure) => {
-          if (!await stashOfflineCommand(snapshot, commandCode, actor)) throw networkFailure;
-          return new Response(
-            JSON.stringify({
-              code: 'OFFLINE_QUEUED',
-              message: 'Captured for offline replay',
-              data: { offlineQueued: true },
-            }),
-            { status: 503, headers: { 'Content-Type': 'application/json' } },
-          );
-        }),
-      );
+      event.respondWith(deliverPdaCommand(request, snapshot, commandCode, actor));
     }
     return;
   }
@@ -148,9 +136,42 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+// A proxy can lose the acknowledgement after the transaction commits. Never
+// mint a new request ID or report an unconfirmed physical movement as unposted.
+async function deliverPdaCommand(request, snapshot, commandCode, actor) {
+  let response;
+  let failure;
+  try {
+    response = await fetch(request);
+    if (response.status !== 502 && response.status !== 504) {
+      // A body stream may break after HTTP 200 headers have already arrived.
+      if (response.ok && response.headers.get('Content-Type')?.includes('application/json')) {
+        await response.clone().json();
+      }
+      return response;
+    }
+  } catch (error) {
+    failure = error;
+  }
+  if (!await stashOfflineCommand(snapshot, commandCode, actor)) {
+    if (response) return response;
+    throw failure;
+  }
+  return new Response(
+    JSON.stringify({
+      code: 'OFFLINE_QUEUED',
+      message: 'Saved on this device. Check the original receipt before submitting again.',
+      data: { offlineQueued: true },
+    }),
+    { status: 503, headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
 async function stashOfflineCommand(requestSnapshot, commandCode, actor) {
   try {
     const body = await requestSnapshot.text();
+    const original = JSON.parse(body);
+    if (typeof original?.clientRequestId !== 'string' || !original.clientRequestId.trim()) return false;
     const entry = {
       capturedAt: new Date().toISOString(),
       commandCode,
