@@ -34,6 +34,13 @@ public interface ReliableIntegrationAccessor {
 
     record ProductionReturnReceipt(String transportState, java.time.Instant appliedAt, String appliedLines) {}
 
+    /** Failed or replayed returns awaiting MES application. Callers must authorize each source record. */
+    default java.util.List<ReturnDelivery> pendingReturnDeliveries(long tenantId, String warehouseId, String returnId) {
+        throw new UnsupportedOperationException("Return delivery lookup is unavailable");
+    }
+
+    record ReturnDelivery(String returnId, String eventId, int version, String state, int replays) {}
+
     /** Read the authorized purchase receipt’s exact Procurement and Quality application evidence. */
     default java.util.List<PurchaseReceiptHandoff> readPurchaseReceiptHandoff(
             long tenantId, String receiptId, String warehouseId, int version, java.util.List<String> inspectionIds) {

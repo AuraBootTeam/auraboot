@@ -88,6 +88,15 @@ public class ReliableIntegrationAccessorImpl implements ReliableIntegrationAcces
     }
 
     @Override
+    public List<ReturnDelivery> pendingReturnDeliveries(long tenantId, String warehouseId, String returnId) {
+        requireReceiptReadTransaction(tenantId);
+        if (!publicReference(warehouseId) || (returnId != null && !publicReference(returnId))) {
+            throw new IllegalArgumentException("Invalid return delivery scope");
+        }
+        return outboxEventMapper.pendingReturnDeliveries(tenantId, warehouseId, returnId);
+    }
+
+    @Override
     public List<PurchaseReceiptHandoff> readPurchaseReceiptHandoff(
             long tenantId, String receiptId, String warehouseId, int version, List<String> inspectionIds) {
         requireReceiptReadTransaction(tenantId);
