@@ -87,12 +87,12 @@ class OutboxCommitPrimaryPostgresIT {
         String password = System.getenv("TEST_DATABASE_PASSWORD");
         assertNotNull(username); assertNotNull(password);
         publicJdbc = new JdbcTemplate(new DriverManagerDataSource(url, username, password));
-        for (String table : List.of("ab_outbox", "ab_integration_receipt", "ab_integration_dead_letter")) {
+        for (String table : List.of("ab_outbox", "ab_integration_receipt", "ab_integration_dead_letter", "ab_integration_dead_letter_replay")) {
             publicQueueHashes.put(table, publicQueueHash(table));
         }
         // Names come only from the guarded prefix and fixed table roster. Existing schemas are never reused or dropped.
         publicJdbc.execute("CREATE SCHEMA " + schema);
-        for (String table : List.of("ab_outbox", "ab_integration_receipt", "ab_integration_dead_letter")) {
+        for (String table : List.of("ab_outbox", "ab_integration_receipt", "ab_integration_dead_letter", "ab_integration_dead_letter_replay")) {
             publicJdbc.execute("CREATE TABLE " + schema + "." + table + " (LIKE public." + table + " INCLUDING ALL)");
             var id = publicJdbc.queryForMap("SELECT column_default,is_identity FROM information_schema.columns "
                     + "WHERE table_schema=? AND table_name=? AND column_name='id'", schema, table);
@@ -113,6 +113,7 @@ class OutboxCommitPrimaryPostgresIT {
         var configuration = new Configuration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.addMapper(OutboxEventMapper.class);
+        configuration.addMapper(com.auraboot.framework.integration.mapper.ReliableIntegrationOperatorMapper.class);
         var factory = new SqlSessionFactoryBean(); factory.setDataSource(source); factory.setConfiguration(configuration);
         sessions = new SqlSessionTemplate(factory.getObject());
         meters = new SimpleMeterRegistry();
@@ -138,7 +139,7 @@ class OutboxCommitPrimaryPostgresIT {
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper().findAndRegisterModules());
         context.registerBean(ReliableEventConsumerExtension.class, () -> new ReliableEventConsumerExtension() {
             public String consumerCode() { return "test.procurement.commit-primary.consumer.v1"; }
-            public Set<String> subscribedEventTypes() { return Set.of(TYPE); }
+            public Set<String> subscribedEventTypes() { return Set.of(TYPE, "manufacturing.work-order.reservation.released.v1"); }
             public void consume(IntegrationEventEnvelope event) {
                 assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
                 assertEquals(Long.valueOf(event.tenantId()), MetaContext.getCurrentTenantId());
@@ -389,5 +390,53 @@ class OutboxCommitPrimaryPostgresIT {
         executor.submit(worker::pollAndDispatch).get(10, TimeUnit.SECONDS);
         assertDelivered(event); assertEquals(1, metric("delivered"));
         assertEquals(0, metric("commit_dispatch_started"));
+    }
+
+    @Test void replayRequiresBoundOrderAndPreservesOriginalDelivery() throws Exception {
+        start(false);
+        String id = "release-" + UUID.randomUUID();
+        String order = "01MA2350000000000000000001";
+        String actor = "01MA2350000000000000000002";
+        String type = "manufacturing.work-order.reservation.released.v1";
+        String model = "mfg_work_order_pcba_execution";
+        var item = new IntegrationEventEnvelope("1.0", id, type, "pcba-manufacturing", model + "/" + order,
+                Instant.now(), TENANT, "request-" + id, null, order, 1,
+                Map.of("eventId", id, "eventType", type, "workOrderPid", order, "tenantId", TENANT), Map.of());
+        var tx = new TransactionTemplate(transactions);
+        tx.executeWithoutResult(status -> accessor.enqueue(item));
+        assertEquals(1, jdbc.update("UPDATE ab_outbox SET retry_count=max_retries-1 WHERE event_id=?", id));
+        failNextEffect.set(true);
+        executor.submit(worker::pollAndDispatch).get(10, TimeUnit.SECONDS);
+        var mapper = sessions.getMapper(com.auraboot.framework.integration.mapper.ReliableIntegrationOperatorMapper.class);
+        var service = new ManufacturingDeliveryRecoveryService(jdbc,
+                new ReliableIntegrationOperatorService(mapper, context.getBean(ReliableIntegrationMetrics.class)));
+        String receiver = "reservation_release";
+        try {
+            MetaContext.setContext(TENANT, 1L, actor, "supervisor");
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                    () -> service.replay(order, id, receiver, 0, "unbound"));
+            tx.executeWithoutResult(status -> MetaContext.runWithCommandPermitPlan("TARGET", null, model, order,
+                    () -> MetaContext.runWithAuthorizedCommandCode(model + ":replay_receipt", () -> {
+                        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                                () -> service.replay("other", id, receiver, 0, "wrong order"));
+                        assertThrows(IllegalStateException.class,
+                                () -> service.replay(order, id, "conversion_cost", 0, "wrong receiver"));
+                        assertThrows(IllegalStateException.class, () -> service.replay(order, id, receiver, 1, "stale"));
+                        assertEquals(1, service.replay(order, id, receiver, 0, "verified"));
+                        assertThrows(IllegalStateException.class, () -> service.replay(order, id, receiver, 0, "again"));
+                        return true;
+                    })));
+        } finally {
+            MetaContext.clear();
+        }
+        executor.submit(worker::pollAndDispatch).get(10, TimeUnit.SECONDS);
+        executor.submit(worker::pollAndDispatch).get(10, TimeUnit.SECONDS);
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM ab_integration_dead_letter_replay
+                WHERE event_id=? AND requested_by_pid=? AND reason='verified'
+                """, Integer.class, id, actor));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dispatch_effect WHERE event_id=?", Integer.class, id));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM ab_integration_receipt WHERE event_id=? AND status='applied'", Integer.class, id));
+        assertEquals("delivered", jdbc.queryForObject("SELECT status FROM ab_outbox WHERE event_id=?", String.class, id));
     }
 }

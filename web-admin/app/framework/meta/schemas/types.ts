@@ -282,7 +282,7 @@ export interface PaginationRequestConfig {
 export interface DataSourceConfig {
   /** Opt in only for side-effect-free command projections in the same synchronous batch. */
   shareReadBatch?: boolean;
-  /** For parameter-driven named queries only. Explicit reloads always request fresh rows. */
+  /** For named queries and opt-in shareReadBatch API projections. Explicit reloads always request fresh rows. */
   coalesceStateReads?: boolean;
   id?: string;
   type?: 'api' | 'static' | 'namedQuery'; // 'namedQuery' delegates to nq:{queryCode} format
