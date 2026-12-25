@@ -12,6 +12,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { subscribeNamedQueryChanges } from '~/shared/services/namedQueryChanges';
 import { DataSourceManager } from '~/framework/meta/runtime/data-pipeline/DataSourceManager';
 import type { DataSourceConfig, UnifiedSchema } from '~/framework/meta/schemas/types';
 import type { ExpressionContext } from '~/framework/meta/runtime/expression/context';
@@ -186,6 +187,17 @@ export function usePageDataSources(options: UsePageDataSourcesOptions): UsePageD
   }, [mergedDataSources, manager]);
 
   useEffect(() => {
+    const queries = Object.entries(mergedDataSources).filter(
+      ([, config]) => config.type === 'namedQuery' && config.queryCode,
+    );
+    if (!queries.length) return;
+    return subscribeNamedQueryChanges((codes) => {
+      const ids = queries.filter(([, config]) => codes.has(config.queryCode!)).map(([id]) => id);
+      if (ids.length) void manager.reload(ids).catch(() => undefined);
+    });
+  }, [manager, mergedDataSources]);
+
+  useEffect(() => {
     if (!manager || !mergedDataSources || Object.keys(mergedDataSources).length === 0) {
       contextSignatureRef.current = contextSignature;
       return;
@@ -222,7 +234,7 @@ export function usePageDataSources(options: UsePageDataSourcesOptions): UsePageD
       contextSignatureRef.current = null;
       manager.clear();
     };
-  }, []);
+  }, [manager]);
 
   const getData = useCallback(
     (id: string) => {

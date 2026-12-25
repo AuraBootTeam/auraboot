@@ -202,3 +202,18 @@ it('hydrates two opted-in projections once and reloads for a new target', async 
   expect(fetchResult).toHaveBeenCalledTimes(2);
   expect(result.current.manager.getData('overview')).toEqual([{ count: 1 }]);
 });
+
+it('reloads only matching mounted queries after a background write', async () => {
+  const { notifyNamedQueryChanges } = await import('~/shared/services/namedQueryChanges');
+  const config = (queryCode: string) => ({ type: 'namedQuery' as const, queryCode });
+  const dataSources = { inbox: config('receipts'), summary: config('summary') };
+  const context = createExpressionContext({});
+  fetchResult.mockReset().mockResolvedValue({ code: '0', data: { records: [] } });
+  const { result, unmount } = renderHook(() => usePageDataSources({ dataSources, context }));
+  const reload = vi.spyOn(result.current.manager, 'reload').mockResolvedValue(undefined);
+  notifyNamedQueryChanges(['receipts', 'receipts', 'missing']);
+  expect(reload).toHaveBeenCalledExactlyOnceWith(['inbox']);
+  unmount();
+  notifyNamedQueryChanges(['summary']);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
