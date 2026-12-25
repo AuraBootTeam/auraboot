@@ -14,7 +14,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /** Establish the physical command transaction before loading metadata or running any pipeline phase. */
@@ -33,6 +37,45 @@ public class CommandExecutionTransaction {
 
     private final PlatformTransactionManager transactions;
     private final ExtensionRegistry extensions;
+
+    // Cold tables can put unrelated tenants on a single predicate-locked index page.
+    // This local scheduling hint never replaces isolation, authorization or a business lock.
+    private Map<String, Semaphore> admission = Map.of();
+
+    @org.springframework.beans.factory.annotation.Value("${aura.commands.serializable-admission:}")
+    void configureAdmission(String commands) {
+        Map<String, Semaphore> configured = new HashMap<>();
+        // Commas separate independent groups. A plus joins commands that modify
+        // the same tables, for example receipt and rejection of one shipment.
+        if (!commands.isBlank()) {
+            for (String group : commands.split(",", -1)) {
+                var slot = new Semaphore(1, true);
+                for (String name : group.split("[+]", -1)) {
+                    if (name.isBlank() || configured.putIfAbsent(name.trim(), slot) != null) {
+                        throw new IllegalArgumentException("Empty or repeated command in serializable admission");
+                    }
+                }
+            }
+        }
+        admission = Map.copyOf(configured);
+    }
+
+    private Semaphore enterAdmission(String commandCode) {
+        var permit = admission.get(commandCode);
+        if (permit == null) return null;
+        try {
+            if (permit.tryAcquire(0, TimeUnit.MILLISECONDS)) return permit;
+            long start = System.nanoTime();
+            boolean acquired = permit.tryAcquire(250, TimeUnit.MILLISECONDS);
+            log.debug("Serializable admission {} acquired={} waitMicros={}", commandCode, acquired,
+                    TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - start));
+            // On saturation use ordinary concurrent execution and its existing retry policy.
+            return acquired ? permit : null;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new CannotAcquireLockException("Interrupted before command transaction", interrupted);
+        }
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.auraboot.framework.meta.service.ConcurrencyGuard concurrency;
@@ -265,7 +308,11 @@ public class CommandExecutionTransaction {
         }
         Boolean previousCommand = IN_COMMAND_TRANSACTION.get();
         IN_COMMAND_TRANSACTION.set(Boolean.TRUE);
+        Semaphore permit = null;
         try {
+            if (canRetry && isolation == BusinessResourceAuthorization.ReadIsolation.SERIALIZABLE) {
+                permit = enterAdmission(commandCode);
+            }
             return template.execute(status -> {
                 if (dryRun) status.setRollbackOnly();
                 // Boundary phases may suspend this transaction for their own isolated authorization.
@@ -289,6 +336,7 @@ public class CommandExecutionTransaction {
             }
             throw failure;
         } finally {
+            if (permit != null) permit.release();
             if (previousCommand == null) IN_COMMAND_TRANSACTION.remove();
             else IN_COMMAND_TRANSACTION.set(previousCommand);
             TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(previousIsolation);
