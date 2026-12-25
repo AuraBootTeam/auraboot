@@ -71,7 +71,7 @@ public final class RunProtocol {
             UUID subscriptionId,
             Instant scheduledAt,
             Instant deliveredAt,
-            boolean revoked) {}
+            boolean revoked, Long queueMs, Long processingMs) {}
 
     public record Subscription(
             UUID id,

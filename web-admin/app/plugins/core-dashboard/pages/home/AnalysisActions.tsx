@@ -279,6 +279,7 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
 }
 
 type Asset = {
+  next?: string;
   mine: boolean;
   pid: string;
   title: string;
@@ -345,38 +346,77 @@ export function AssetStewards() {
     [user, assign] = useState(''),
     [busy, wait] = useState(false),
     [error, fail] = useState(false);
-  const visible = assets.filter(
-    (a) =>
-      a.title.toLowerCase().includes(term.trim().toLowerCase()) &&
-      (!filter || (filter === 'mine' ? a.mine : filter === 'idle' ? a.idle : a.impact)),
-  );
-  const current = visible.find((a) => a.pid === pid);
-  async function load(transfer = false) {
-    const url = '/api/report-portal/stewards';
+  const [opened, expand] = useState(mine);
+  const [history, move] = useState<string[]>(['']);
+  const [reload, refresh] = useState(0);
+  const sequence = useRef(0);
+  const visible = assets;
+  const current = assets.find((a) => a.pid === pid);
+  const next = assets.at(-1)?.next;
+  useEffect(() => {
+    if (!opened) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const generation = ++sequence.current;
     wait(true);
     fail(false);
-    try {
-      if (transfer && current)
-        await request(url, {
+    set([]);
+    const params = new URLSearchParams({
+      query: term,
+      scope: filter,
+      cursor: history.at(-1) ?? '',
+    });
+    const timer = setTimeout(
+      () => {
+        request<Asset[]>('/api/report-portal/stewards?' + params, { signal, cache: 'no-store' })
+          .then((rows) => {
+            if (!signal.aborted && generation === sequence.current) set(rows);
+          })
+          .catch(() => {
+            if (!signal.aborted) fail(true);
+          })
+          .finally(() => {
+            if (!signal.aborted) wait(false);
+          });
+      },
+      term ? 200 : 0,
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [opened, term, filter, history, reload]);
+  function changePage(stack: string[]) {
+    move(stack);
+    set([]);
+    pick('');
+    assign('');
+  }
+  async function load(transfer = false) {
+    if (transfer && current) {
+      wait(true);
+      try {
+        await request('/api/report-portal/stewards', {
           method: 'POST',
           body: JSON.stringify({ report: pid, user, expected: current.decision }),
         });
-      set(await request<Asset[]>(url));
-      assign('');
-    } catch {
-      set([]);
-      fail(true);
-    } finally {
-      wait(false);
+      } catch {
+        set([]);
+        fail(true);
+        wait(false);
+        return;
+      }
     }
+    assign('');
+    refresh((n) => n + 1);
   }
   return (
     <details
       data-testid="asset-stewards"
-      open={mine || undefined}
+      open={opened}
       className="space-y-3 rounded border bg-white p-4"
       onToggle={(e) => {
-        if (e.currentTarget.open) void load();
+        expand(e.currentTarget.open);
       }}
     >
       <summary className="cursor-pointer font-semibold">
@@ -387,13 +427,19 @@ export function AssetStewards() {
           className={input}
           aria-label={t('搜索资产', 'Find asset')}
           value={term}
-          onChange={(e) => search(e.target.value)}
+          onChange={(e) => {
+            search(e.target.value);
+            changePage(['']);
+          }}
         />
         <select
           aria-label={t('治理范围', 'Asset scope')}
           className={input}
           value={filter}
-          onChange={(e) => select(e.target.value)}
+          onChange={(e) => {
+            select(e.target.value);
+            changePage(['']);
+          }}
         >
           <option value="">{t('全部', 'All')}</option>
           <option value="mine">{t('我负责的', 'My responsibility')}</option>
@@ -419,6 +465,23 @@ export function AssetStewards() {
             </option>
           ))}
         </select>
+        <button
+          className={btn}
+          disabled={busy || history.length === 1}
+          onClick={() => changePage(history.slice(0, -1))}
+        >
+          {t('上一页', 'Previous page')}
+        </button>
+        <span aria-live="polite">
+          {busy ? t('查询中…', 'Loading…') : t('第 ', 'Page ') + history.length}
+        </span>
+        <button
+          className={btn}
+          disabled={busy || !next}
+          onClick={() => next && changePage([...history, next])}
+        >
+          {t('下一页', 'Next page')}
+        </button>
         <button className={btn} disabled={busy} onClick={() => void load()}>
           {t('刷新资产', 'Reload assets')}
         </button>

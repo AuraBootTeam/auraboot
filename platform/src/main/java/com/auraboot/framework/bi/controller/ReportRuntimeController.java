@@ -310,7 +310,9 @@ public class ReportRuntimeController {
             @PathVariable UUID id,
             @RequestParam String format,
             @RequestHeader("Idempotency-Key") String key) {
-        return ResponseEntity.accepted().body(ApiResponse.success(ledger.export(id, format, key)));
+        var job = ledger.export(id, format, key);
+        worker.expedite(job);
+        return ResponseEntity.accepted().body(ApiResponse.success(job));
     }
 
     @PostMapping("/api/report-jobs/{id}/cancel")

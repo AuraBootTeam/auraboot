@@ -53,8 +53,11 @@ public class ReportPortalController {
 
     @GetMapping("/stewards")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
-    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> reportStewards() {
-        return result(actions.assets());
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> reportStewards(
+            @RequestParam(defaultValue = "") String cursor,
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "") String scope) {
+        return result(actions.assets(cursor, query, scope));
     }
 
     @PostMapping("/stewards")
