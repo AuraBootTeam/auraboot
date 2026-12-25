@@ -6179,6 +6179,13 @@
     "en-US": "Manage personal views and authorized public links"
   },
   {
+    "key": "common.error.queryRateLimit",
+    "zh-CN": "查询请求过于频繁，请等一分钟再刷新。",
+    "en-US": "Too many requests. Refresh in one minute.",
+    "ja-JP": "リクエストが多すぎます。1 分後に再読み込みしてください。",
+    "ko-KR": "요청이 너무 많습니다. 1분 후에 새로 고침하세요."
+  },
+  {
     "key": "common.error.badParam",
     "zh-CN": "参数错误",
     "en-US": "Bad parameter",

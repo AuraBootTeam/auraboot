@@ -115,14 +115,16 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
     own = item?.own ?? true,
     editable =
       !!view?.submit &&
-      (!annual || view.budget?.assigned) &&
+      ((!annual && !view.budget) || view.budget?.assigned) &&
       own &&
       !view?.locked &&
       (!item || ['DRAFT', 'REJECTED'].includes(item.state));
   const labels: Record<string, string> = {
-    DISPATCH: t('下发年度预算', 'Dispatch budget'),
+    DISPATCH: annual
+      ? t('下发年度预算', 'Dispatch budget')
+      : t('下发月度填报', 'Dispatch monthly entry'),
     REMIND: t('催报未完成任务', 'Remind outstanding owners'),
-    SEAL: t('封存预算', 'Seal budget'),
+    SEAL: annual ? t('封存预算', 'Seal budget') : t('封存月度填报', 'Seal monthly entry'),
     NEW: t('未填写', 'New'),
     DRAFT: t('草稿', 'Draft'),
     SAVE: t('暂存', 'Save draft'),
@@ -157,7 +159,8 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
         action,
         id,
         expected:
-          annual && ['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK'].includes(action)
+          (annual || view?.budget || action === 'DISPATCH') &&
+          ['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK'].includes(action)
             ? (view?.budget?.version ?? 0)
             : (item?.revision ?? 0),
         ...(decision ? { taskId, comment } : {}),
@@ -308,7 +311,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
     }
   }
   const approvals = view ? approvalCount(view.history) : undefined;
-  const visible = !annual || view?.budget?.assigned || item ? view : undefined;
+  const visible = (!annual && !view?.budget) || view?.budget?.assigned || item ? view : undefined;
   const action = (name: string) => (
     <button
       type="button"
@@ -415,7 +418,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
           </>
         )}
       </div>
-      {annual && view && (
+      {view && (annual || view.budget || (view.review && view.form.config.review)) && (
         <BudgetPanel
           form={view.form}
           budget={view.budget}
@@ -425,8 +428,7 @@ export function EntryPanel({ target, taskSearch }: { target: Target; taskSearch?
           labels={labels}
         />
       )}
-      {annual &&
-        view?.review &&
+      {view?.review &&
         view.archives.map((a) => (
           <details
             data-testid="budget-archive"

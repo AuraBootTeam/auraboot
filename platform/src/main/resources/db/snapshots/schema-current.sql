@@ -16626,6 +16626,26 @@ COMMENT ON TABLE public.ab_report IS 'First-class low-code report definition (Ph
 
 
 --
+-- Name: ab_report_analysis_draft; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_analysis_draft (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    id uuid NOT NULL,
+    owner_id bigint NOT NULL,
+    revision integer NOT NULL,
+    status character varying(16) NOT NULL,
+    payload text NOT NULL,
+    reviewer_id bigint,
+    report_pid character varying(26),
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ab_report_analysis_draft_revision_check CHECK ((revision > 0)),
+    CONSTRAINT ab_report_analysis_draft_status_check CHECK (((status)::text = ANY ((ARRAY['PRIVATE'::character varying, 'PENDING'::character varying, 'RETURNED'::character varying, 'ACCEPTED'::character varying])::text[])))
+);
+
+
+--
 -- Name: ab_report_attempt; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -16637,6 +16657,26 @@ CREATE TABLE public.ab_report_attempt (
     started_at timestamp with time zone DEFAULT now() NOT NULL,
     ended_at timestamp with time zone,
     outcome character varying(48)
+);
+
+
+--
+-- Name: ab_report_dataset_certification; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_dataset_certification (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    code character varying(64) NOT NULL,
+    revision integer NOT NULL,
+    decision integer NOT NULL,
+    reviewer bigint NOT NULL,
+    certified boolean NOT NULL,
+    steward character varying(80) NOT NULL,
+    grain character varying(160) NOT NULL,
+    data_as_of timestamp with time zone,
+    freshness_hours integer NOT NULL,
+    reviewed_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -16883,7 +16923,7 @@ CREATE TABLE public.ab_report_publication (
     restored_from integer,
     actor_id bigint NOT NULL,
     title text NOT NULL,
-    audience bigint,
+    audience text,
     dsl jsonb NOT NULL,
     digest character varying(64) NOT NULL,
     source_stamp character varying(64) NOT NULL,
@@ -16922,7 +16962,7 @@ CREATE TABLE public.ab_report_review (
     expected integer NOT NULL,
     revision integer NOT NULL,
     restore integer,
-    audience character varying(128) NOT NULL,
+    audience text NOT NULL,
     digest character varying(64) NOT NULL,
     source_stamp character varying(64) NOT NULL,
     proposer bigint NOT NULL,
@@ -25144,11 +25184,27 @@ ALTER TABLE ONLY public.ab_record_share
 
 
 --
+-- Name: ab_report_analysis_draft ab_report_analysis_draft_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_analysis_draft
+    ADD CONSTRAINT ab_report_analysis_draft_pkey PRIMARY KEY (tenant_id, env_id, id);
+
+
+--
 -- Name: ab_report_attempt ab_report_attempt_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ab_report_attempt
     ADD CONSTRAINT ab_report_attempt_pkey PRIMARY KEY (tenant_id, job_id, fence);
+
+
+--
+-- Name: ab_report_dataset_certification ab_report_dataset_certification_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_dataset_certification
+    ADD CONSTRAINT ab_report_dataset_certification_pkey PRIMARY KEY (tenant_id, env_id, code, revision, decision);
 
 
 --
@@ -27157,6 +27213,20 @@ CREATE INDEX ab_report_directory_audit ON public.ab_report_directory_event USING
 --
 
 CREATE INDEX ab_report_dispatch_ready ON public.ab_report_dispatch USING btree (next_at) WHERE ((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'SENDING'::character varying, 'RETRY'::character varying])::text[]));
+
+
+--
+-- Name: ab_report_draft_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_draft_owner ON public.ab_report_analysis_draft USING btree (tenant_id, env_id, owner_id, updated_at DESC);
+
+
+--
+-- Name: ab_report_draft_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_draft_queue ON public.ab_report_analysis_draft USING btree (tenant_id, env_id, updated_at DESC) WHERE ((status)::text = 'PENDING'::text);
 
 
 --
@@ -31385,6 +31455,13 @@ CREATE INDEX idx_outbox_ordering_fence ON public.ab_outbox USING btree (tenant_i
 --
 
 CREATE INDEX idx_outbox_poll ON public.ab_outbox USING btree (status, next_retry_at, lease_until, created_at) WHERE (status = ANY (ARRAY['pending'::text, 'processing'::text]));
+
+
+--
+-- Name: idx_outbox_return_delivery; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_outbox_return_delivery ON public.ab_outbox USING btree (tenant_id, ((payload ->> 'warehouseId'::text)), id) WHERE ((event_source = 'inventory'::text) AND (event_type = 'inventory.production_material.returned.v1'::text) AND ((status = 'failed'::text) OR (replay_count > 0)));
 
 
 --

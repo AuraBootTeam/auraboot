@@ -1,3 +1,4 @@
+import { propose, reopen, samePreview } from './ReportDrafts';
 import { describe, it, expect } from 'vitest';
 import {
   start,
@@ -129,4 +130,23 @@ it('ranks entire tuples by the selected measure without changing pivot axes or f
   expect(block(p, true).layout.blocks[0].kind).toBe('groupedTable');
   expect(block(p).layout.blocks[0].kind).toBe('crossTab');
   expect(grid(drill(p, groups[0])).analysisOrder).toBeUndefined();
+});
+
+it('restores the private plan and rejects stale rows despite equal totals', () => {
+  const p = plan(example());
+  for (const mode of ['grid', 'block'] as const) {
+    const proposal = propose(p, mode);
+    expect(propose(reopen(proposal), mode)).toEqual(proposal);
+  }
+  const result = { groups, totals: { sales: 45 } };
+  const before = {
+    rows: groups.map(({ key, values }) => ({
+      key,
+      values: { sales: values.sales === null ? null : String(values.sales) },
+    })),
+    totals: { sales: '45' },
+  };
+  expect(samePreview(p, result, before)).toBe(true);
+  before.rows[1].values.sales = '0';
+  expect(samePreview(p, result, before)).toBe(false);
 });

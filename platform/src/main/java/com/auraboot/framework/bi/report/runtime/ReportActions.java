@@ -1,0 +1,196 @@
+package com.auraboot.framework.bi.report.runtime;
+
+import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
+
+import com.auraboot.framework.bi.report.dataset.DatasetReader;
+import com.auraboot.framework.inbox.model.InboxItem;
+import com.auraboot.framework.inbox.service.InboxService;
+import com.fasterxml.jackson.databind.JsonNode;
+
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+public class ReportActions {
+    private final JdbcTemplate db;
+    private final DatasetReader reader;
+    private final InboxService inbox;
+    private final RunSecurity security;
+
+    public record FollowUp(JsonNode dataset, int page, String pid, String action) {}
+
+    public record Transfer(String report, String user, int expected) {}
+
+    static String taskKey(long tenant, long env, long member, String model, String pid) {
+        return "report-" + hash(List.of(tenant, env, member, model, pid).toString());
+    }
+
+    @Transactional
+    public List<Map<String, Object>> follow(FollowUp input) {
+        var a = actor();
+        var ds = input.dataset();
+        require(
+                ds != null
+                        && ds.path("fields").isArray()
+                        && ds.path("fields").size() <= 128
+                        && ds.path("filters").size() <= 64
+                        && input.page() > 0
+                        && input.page() <= 500
+                        && input.action() != null
+                        && Set.of("LIST", "CREATE", "DONE").contains(input.action()),
+                422,
+                "ACTION_INPUT");
+        require(ds.path("filters").isArray() && ds.path("source").isObject(), 422, "ACTION_INPUT");
+        var base = ds;
+        if ("shared".equals(ds.at("/source/kind").asText())) {
+            var recipe = SharedDatasets.resolve(db, security, ds.path("source")).recipe();
+            require(
+                    recipe.document().path("datasets").size() == 1
+                            && recipe.steps().isEmpty()
+                            && recipe.joins().isEmpty()
+                            && recipe.summaries().isEmpty()
+                            && recipe.distincts().isEmpty()
+                            && recipe.ratios().isEmpty(),
+                    422,
+                    "AMBIGUOUS_RECORD");
+            base = recipe.document().at("/datasets/0");
+        }
+        require("model".equals(base.at("/source/kind").asText()), 422, "NO_RECORD_SOURCE");
+        String model = base.at("/source/modelCode").asText();
+        var rows = reader.actionRows(ds, base, input.page());
+        boolean list = "LIST".equals(input.action());
+        require(
+                list || rows.stream().anyMatch(row -> row.get("pid").equals(input.pid())),
+                403,
+                "RECORD_UNAVAILABLE");
+        if (!list) {
+            String key = taskKey(a.tenantId(), env(a), a.memberId(), model, input.pid());
+            db.queryForList("select pg_advisory_xact_lock(hashtextextended(?,0))", key);
+            var ids =
+                    db.queryForList(
+                            "select id from ab_inbox_item where tenant_id=? and user_id=? and"
+                                + " client_item_id=?",
+                            Long.class,
+                            a.tenantId(),
+                            a.userId(),
+                            key);
+            if ("DONE".equals(input.action())) {
+                require(ids.size() == 1, 409, "MISSING_TASK");
+                inbox.markActed(ids.getFirst(), a.userId(), a.tenantId(), "RESOLVED");
+            } else if (ids.isEmpty()) {
+                var item = new InboxItem();
+                item.setTenantId(a.tenantId());
+                item.setUserId(a.userId());
+                item.setClientItemId(key);
+                item.setItemType("ASSIGNMENT");
+                item.setSourceType("report");
+                item.setSourceId(key);
+                item.setTitle("Report follow-up · " + key.substring(7, 15));
+                item.setDeepLink("/home?workspace=analysis#explore");
+                inbox.createItem(item);
+            }
+        }
+        var keys =
+                rows.stream()
+                        .map(
+                                row ->
+                                        taskKey(
+                                                a.tenantId(),
+                                                env(a),
+                                                a.memberId(),
+                                                model,
+                                                row.get("pid").toString()))
+                        .toList();
+        var statuses = new HashMap<String, String>();
+        db.queryForList(
+                        """
+                select client_item_id,status from ab_inbox_item where tenant_id=? and user_id=?
+                and client_item_id=any(string_to_array(?,','))
+                """,
+                        a.tenantId(),
+                        a.userId(),
+                        String.join(",", keys))
+                .forEach(
+                        r ->
+                                statuses.put(
+                                        r.get("client_item_id").toString(),
+                                        r.get("status").toString()));
+        for (int i = 0; i < rows.size(); i++) {
+            rows.get(i).put("_followUp", statuses.getOrDefault(keys.get(i), "none"));
+            rows.get(i).put("_reference", keys.get(i).substring(7, 15));
+        }
+        return rows;
+    }
+
+    @Transactional
+    public boolean transfer(Transfer input) {
+        var a = actor();
+        require(
+                input.user() != null && !input.user().isBlank() && !input.user().contains(","),
+                422,
+                "STEWARD");
+        ReportDirectory.validateSubjects(db, "user", input.user());
+        var ids =
+                db.queryForList(
+                        "select id from ab_report where tenant_id=? and pid=? and not deleted_flag"
+                            + " for update",
+                        Long.class,
+                        a.tenantId(),
+                        input.report());
+        require(ids.size() == 1, 404, "UNKNOWN_REPORT");
+        int updated =
+                db.update(
+                        """
+                insert into ab_report_directory_event(tenant_id,env_id,member_id,action,report_pid,detail)
+                select ?,?,?,'STEWARD',?,jsonb_build_object('user',?::text,'version',?::int)
+                where (select count(*) from ab_report_directory_event where tenant_id=? and env_id=?
+                    and report_pid=? and action='STEWARD')=?
+                """,
+                        a.tenantId(),
+                        env(a),
+                        a.memberId(),
+                        input.report(),
+                        input.user().strip(),
+                        input.expected() + 1,
+                        a.tenantId(),
+                        env(a),
+                        input.report(),
+                        input.expected());
+        require(updated == 1, 409, "STALE_STEWARD");
+        return true;
+    }
+
+    public List<Map<String, Object>> assets() {
+        var a = actor();
+        return db.queryForList(
+                """
+                select r.pid,r.title,r.version,coalesce(u.nick_name,u.user_name) as steward,
+                coalesce((s.detail->>'version')::int,0) as decision,
+                v.seen,coalesce(v.seen,r.created_at)<now()-interval '90 days' as idle,
+                (select string_agg(distinct src->>'code',', ') from
+                 jsonb_path_query(r.dsl,'$.**.source ? (@.kind == "shared")') src
+                 left join lateral (select action,revision from ab_report_dataset_revision d
+                  where d.tenant_id=r.tenant_id and d.env_id=? and d.code=src->>'code' and action<>'DRAFT'
+                  order by revision desc limit 1) live on true
+                 where live.revision is null or live.action='WITHDRAW' or live.revision::text<>src->>'version') as impact
+                from ab_report r
+                left join lateral (select detail from ab_report_directory_event e where e.tenant_id=r.tenant_id
+                 and e.env_id=? and e.report_pid=r.pid and e.action='STEWARD'
+                 order by (detail->>'version')::int desc limit 1) s on true
+                left join ab_user u on u.pid=s.detail->>'user' and not u.deleted_flag
+                left join lateral (select max(last_seen) seen from ab_report_personal p where p.tenant_id=r.tenant_id
+                  and p.env_id=? and p.report_pid=r.pid) v on true
+                where r.tenant_id=? and not r.deleted_flag order by idle desc,r.pid
+                """,
+                env(a),
+                env(a),
+                env(a),
+                a.tenantId());
+    }
+}

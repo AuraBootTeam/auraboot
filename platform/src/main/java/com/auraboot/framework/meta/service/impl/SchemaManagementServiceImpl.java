@@ -62,7 +62,7 @@ import java.util.regex.Pattern;
 public class SchemaManagementServiceImpl implements SchemaManagementService {
 
     private static final Pattern INDEX_NAME_PATTERN =
-            Pattern.compile("(?i)CREATE\\s+(UNIQUE\\s+)?INDEX\\s+([a-zA-Z0-9_]+)\\s+ON\\s+");
+            Pattern.compile("(?i)CREATE\\s+(UNIQUE\\s+)?INDEX\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-zA-Z0-9_]+)\\s+ON\\s+");
 
     private final MetaModelService metaModelService;
     private final DynamicDataMapper dynamicDataMapper;

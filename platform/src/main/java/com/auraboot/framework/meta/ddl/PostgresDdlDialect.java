@@ -258,7 +258,7 @@ public class PostgresDdlDialect implements DdlDialect {
 
     @Override
     public boolean indexExists(java.sql.Connection connection, String tableName, String indexName) throws java.sql.SQLException {
-        String sql = "SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = ? AND indexname = ?)";
+        String sql = "SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = ? AND indexname = CAST(? AS name))";
         try (java.sql.PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, tableName.toLowerCase());
             ps.setString(2, indexName.toLowerCase());

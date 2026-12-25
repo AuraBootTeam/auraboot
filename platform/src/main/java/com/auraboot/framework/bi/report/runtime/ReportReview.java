@@ -201,7 +201,7 @@ and not exists(select 1 from ab_report_publication n where n.tenant_id=p.tenant_
             require(
                     !note.isBlank()
                             && action.role() != null
-                            && action.role().length() <= 128
+                            && action.role().length() <= 2048
                             && !(action.restore() != null && action.id() != null),
                     422,
                     "REVIEW_FIELDS");

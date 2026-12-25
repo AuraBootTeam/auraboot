@@ -12,6 +12,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.util.*;
+import java.util.function.BooleanSupplier;
+import com.auraboot.framework.permission.service.DomainCommandAuthorization;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * User Permission Service Implementation
@@ -254,6 +258,48 @@ public class UserPermissionServiceImpl implements UserPermissionService {
             Long userId,
             Long memberId,
             String permissionCode) {
+        return checkPermission(tenantId, userId, memberId, permissionCode,
+                () -> adminRoleChecker.hasRole(tenantId, userId, RoleCodes.TENANT_ADMIN));
+    }
+
+    @Override
+    @Observed(name = "permission.check", contextualName = "permission-check")
+    public String firstGrantedAlias(Long userId, List<String> candidates, DomainCommandAuthorization domains) {
+        Integer isolation = TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
+        if (!TransactionSynchronizationManager.isActualTransactionActive() || isolation == null
+                || (isolation != TransactionDefinition.ISOLATION_REPEATABLE_READ
+                && isolation != TransactionDefinition.ISOLATION_SERIALIZABLE)) {
+            return UserPermissionService.super.firstGrantedAlias(userId, candidates, domains);
+        }
+        if (!MetaContext.exists()) return null;
+        Long tenant = MetaContext.getCurrentTenantId();
+        Long member = MetaContext.getCurrentMemberId();
+        if (tenant == null || userId == null || member == null || !userId.equals(MetaContext.getCurrentUserId())) {
+            return null;
+        }
+        // One synchronous alias decision has no intervening writes. A positive answer returns
+        // immediately. Only a negative bootstrap lookup can be reused by the next spelling.
+        BooleanSupplier bootstrap = new BooleanSupplier() {
+            private boolean denied;
+            @Override
+            public boolean getAsBoolean() {
+                if (denied) return false;
+                denied = !adminRoleChecker.hasRole(tenant, userId, RoleCodes.TENANT_ADMIN);
+                return !denied;
+            }
+        };
+        for (String code : candidates) {
+            Boolean domain = domains.authorize(code);
+            if (!MetaContext.exists() || !tenant.equals(MetaContext.getCurrentTenantId())
+                    || !member.equals(MetaContext.getCurrentMemberId())
+                    || !userId.equals(MetaContext.getCurrentUserId())) return null;
+            if (domain != null ? domain : checkPermission(tenant, userId, member, code, bootstrap)) return code;
+        }
+        return null;
+    }
+
+    private boolean checkPermission(Long tenantId, Long userId, Long memberId, String permissionCode,
+                                    BooleanSupplier bootstrap) {
         if (tenantId == null || userId == null || memberId == null
                 || permissionCode == null || permissionCode.isEmpty()) {
             log.warn("Invalid explicit permission context: tenantId={}, userId={}, memberId={}, permissionCode={}",
@@ -308,7 +354,7 @@ public class UserPermissionServiceImpl implements UserPermissionService {
             // table is empty (permissions arrive WITH the plugin import), so
             // tenant_admin + unregistered code = allow. Registered codes keep
             // the strict path; non-admin users keep failing closed.
-            if (adminRoleChecker.hasRole(tenantId, userId, RoleCodes.TENANT_ADMIN)) {
+            if (bootstrap.getAsBoolean()) {
                 log.debug("Permission check result: userId={}, permissionCode={}, tenant_admin bootstrap allowance",
                     userId, permissionCode);
                 return true;

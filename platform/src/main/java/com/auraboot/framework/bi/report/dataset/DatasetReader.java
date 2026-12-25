@@ -239,6 +239,38 @@ public class DatasetReader {
         return def;
     }
 
+    // Reuse the model service so record scopes and field masks are applied on every action.
+    @org.springframework.transaction.annotation.Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public List<Map<String,Object>> actionRows(JsonNode ds, JsonNode base, int page) {
+        String model = base.at("/source/modelCode").asText();
+        if (!permissions.canAction(MetaContext.getCurrentMemberId(), model, "read"))
+            throw new AccessDeniedException("Model read denied");
+        var metadata = models.findByCodeOrThrow(model);
+        check(metadata.getSourceType() == null || "physical".equalsIgnoreCase(metadata.getSourceType()),
+                "SNAPSHOT_DOMAIN");
+        var names = new LinkedHashSet<String>();
+        base.path("fields").forEach(f -> names.add(f.path("id").asText()));
+        var available = models.getModelFields(model).stream().map(f -> f.getCode()).toList();
+        check(!names.isEmpty() && available.containsAll(names), "MODEL_FIELD");
+        var where = new ArrayList<>(filters(ds, Map.of()));
+        if (base != ds) where.addAll(filters(base, Map.of()));
+        check(where.stream().allMatch(f -> names.contains(f.field())), "FILTER_BINDING");
+        var result = dynamic.list(model, DynamicQueryRequest.builder()
+                .pageNum(page).pageSize(20).conditions(modelConditions(where)).build());
+        var out = new ArrayList<Map<String,Object>>();
+        for (var row : result.getRecords()) {
+            if (!(row.get("pid") instanceof String pid) || pid.isBlank()) continue;
+            Map<String,Object> record = new LinkedHashMap<>();
+            record.put("pid", pid);
+            for (String name : names)
+                if (row.containsKey(name) && !name.equals("pid")) record.put(name, row.get(name));
+            out.add(record);
+        }
+        return out;
+    }
+
     private static List<QueryCondition> modelConditions(List<DatasetValues.Predicate> conditions) {
         return conditions.stream()
                 .map(

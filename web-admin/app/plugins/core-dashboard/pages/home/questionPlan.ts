@@ -103,6 +103,7 @@ export async function skill<T>(params: Record<string, unknown>, signal?: AbortSi
 }
 export type Op = 'sum' | 'count' | 'avg' | 'min' | 'max';
 export type Selection = {
+  clearPeriod?: boolean;
   sort?: Plan['sort'];
   top?: number;
   axis: string;
@@ -195,7 +196,7 @@ export function corrected(p: Plan, v: Selection, previous?: Plan['ds']['filters'
     throw Error('CLARIFY');
   // Replace only a previous assistant range that is still present unchanged.
   const replace =
-    v.from &&
+    (v.from || v.clearPeriod) &&
     previous?.length === 2 &&
     JSON.stringify(ds.filters.slice(-2)) === JSON.stringify(previous);
   const filters = replace ? ds.filters.slice(0, -2) : [...ds.filters];

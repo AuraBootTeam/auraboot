@@ -13,6 +13,7 @@ import {
   type Op,
   type Selection,
 } from './questionPlan';
+import { refine } from './analysisDialog';
 import type { Plan, Result } from './exploration';
 
 type Suggestion = { proposal: string; tokens?: number };
@@ -32,17 +33,24 @@ export function SharedQuestion({
     [issue, warn] = useState(''),
     [pending, review] = useState<Selection>(),
     [needsTime, clarify] = useState(false);
+  const [history, remember] = useState<{ question: string; selection: Selection }[]>([]);
+  const [follow, continueFrom] = useState(false);
   const previous = useRef<Plan['ds']['filters'] | undefined>(undefined);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), [p]);
   const fields = p.ds.fields;
   const names = fields.map((f) => f.label);
   const source = p.ds.source;
-  const revision = JSON.stringify([source, fields]);
+  const revision = JSON.stringify([
+    source.kind === 'shared' ? [source.code, source.version] : source.kind,
+    fields.map((f) => [f.id, f.label, f.type]),
+  ]);
   useEffect(() => {
     review(undefined);
     warn('');
     previous.current = undefined;
+    remember([]);
+    continueFrom(false);
   }, [revision]);
   if (source.kind !== 'shared') return null;
   function manual() {
@@ -89,13 +97,37 @@ export function SharedQuestion({
         const data = await askShared(next, controller.signal);
         if (!controller.signal.aborted) {
           if (pending.from) previous.current = next.ds.filters.slice(-2);
+          else if (pending.clearPeriod) previous.current = undefined;
           review(undefined);
+          remember((old) => [...old.slice(-7), { question, selection: pending }]);
+          continueFrom(true);
           apply(next, data);
         }
       } else {
         review(undefined);
+        const prior = follow ? history.at(-1)?.selection : undefined;
+        const edit = refine(p, question, prior);
+        if (edit) {
+          review(edit);
+          clarify(!!edit.from);
+          return;
+        }
         const r = await skill<Suggestion>(
-          { action: 'interpret', question, choices: names },
+          {
+            action: 'interpret',
+            question: prior
+              ? [
+                  question,
+                  t('上轮已确认分组与指标', 'Previous group and metric'),
+                  fields.find((f) => f.id === prior.axis)?.label,
+                  prior.op,
+                  fields.find((f) => f.id === prior.field)?.label ?? '*',
+                ]
+                  .join(' ')
+                  .slice(0, 500)
+              : question,
+            choices: names,
+          },
           controller.signal,
         );
         if (controller.signal.aborted) return;
@@ -121,6 +153,44 @@ export function SharedQuestion({
           {source.code} · v{source.version} · {t('按当前权限计算', 'Current access')}
         </span>
       </div>
+      {history.length > 0 && (
+        <div className="space-y-1">
+          <label>
+            <input
+              type="checkbox"
+              checked={follow}
+              onChange={(e) => {
+                continueFrom(e.target.checked);
+                review(undefined);
+                warn('');
+              }}
+            />{' '}
+            {t('追问上一轮，沿用已确认口径', 'Follow up with last confirmed settings')}
+          </label>
+          <details>
+            <summary className="cursor-pointer">
+              {t('最近问数 · 重新核对', 'Recent questions · review again')} ({history.length})
+            </summary>
+            {history.map(({ question: q, selection: s }, i) => (
+              <button
+                className={btn + ' block'}
+                type="button"
+                key={i}
+                onClick={() => {
+                  type(q);
+                  review(s);
+                  clarify(!!s.from);
+                  warn('');
+                  clear();
+                }}
+              >
+                {q} · {fields.find((f) => f.id === s.axis)?.label} · {s.op.toUpperCase()}{' '}
+                {fields.find((f) => f.id === s.field)?.label ?? '*'} {s.from} {s.until}
+              </button>
+            ))}
+          </details>
+        </div>
+      )}
       <div className="flex gap-2">
         <input
           data-testid="shared-input"
@@ -171,7 +241,7 @@ export function SharedQuestion({
                   )}
         </p>
       )}
-      {!pending && (issue === 'CLARIFY' || issue === 'PERIOD') && (
+      {!pending && issue && issue !== 'DENY' && (
         <button type="button" className={btn} onClick={manual}>
           {t('手动指定口径', 'Specify manually')}
         </button>
@@ -328,6 +398,26 @@ export function SharedQuestion({
               </label>
             ))}
           </div>
+          {previous.current && (
+            <button
+              type="button"
+              className={btn}
+              onClick={() => {
+                patch({ from: '', until: '', date: '', clearPeriod: true });
+                clarify(false);
+              }}
+            >
+              {t('移除上轮问数时间范围', 'Remove prior question range')}
+            </button>
+          )}
+          {pending.clearPeriod && !pending.from && (
+            <p>
+              {t(
+                '仅清除未更改的上轮时间范围，保留个人筛选。',
+                'Only the unchanged prior range will be removed. Personal filters remain.',
+              )}
+            </p>
+          )}
           {needsTime && (
             <p role="alert">
               {t(

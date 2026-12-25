@@ -108,7 +108,12 @@ Cross-tenant and missing event ids have the same not-found response.
 an `open` dead letter whose matching tenant/event outbox remains `failed` at that replay count.
 The same SQL statement inserts one immutable `ab_integration_dead_letter_quarantine` disposition
 with public record PID, tenant/event/correlation, actor PID, reason, replay version and timestamp.
-The detail response includes that disposition; the list supports `status=quarantined`.
+The detail response includes that disposition. The list supports `status=quarantined`.
+Inventory return lookup and the pending delivery queue report `quarantined` only for a failed outbox
+row with a matching tenant, outbox ID and event ID in quarantine. This is a read projection.
+The transport row stays failed and the warehouse issue remains open. Only an applied MES
+receipt with a timestamp removes it from the delivery queue. No administrative reason or
+operator identity is exposed by these projections.
 
 Quarantine preserves the outbox failure, payload, headers, errors and existing receipts. It does not
 send, requeue, delete or manufacture delivery success. Replay of a quarantined failure is rejected,

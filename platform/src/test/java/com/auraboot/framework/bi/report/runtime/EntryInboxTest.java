@@ -22,13 +22,14 @@ class EntryInboxTest {
     }
 
     @Test
-    void unsavedAnnualTasksRequireAnActiveAssignment() {
+    void unsavedPeriodTasksRequireAnActiveAssignment() {
         assertFalse(EntryInbox.eligible(false, "2027", null, null));
         var assigned =
                 new AnnualBudget.Panel(
                         null, "main", "amount", 2, true, false, 3, List.of(), List.of());
         assertTrue(EntryInbox.eligible(false, "2027", null, assigned));
         assertFalse(EntryInbox.eligible(true, "2027", null, assigned));
-        assertFalse(EntryInbox.eligible(false, "2027-01", null, assigned));
+        assertTrue(EntryInbox.eligible(false, "2027-01", null, assigned));
+        assertFalse(EntryInbox.eligible(false, "2027-01", null, null));
     }
 }

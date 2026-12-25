@@ -11,7 +11,27 @@ import {
   type Page,
 } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+
+// Derive edition from a live backend capability, independently of the requested profile.
+let receipt: string | undefined;
+test.beforeEach(async ({ request }, info) => {
+  const run = process.env.REPORT_JOURNEY_RUN;
+  if (!run) return;
+  if (!receipt) {
+    const res = await request.get('/api/report-definitions/quality/rules');
+    expect(res.ok()).toBe(true);
+    const flag = (await res.json()).data.editable;
+    expect(typeof flag).toBe('boolean');
+    const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const build = createHash('sha256')
+      .update(readFileSync(process.env.REPORT_JOURNEY_ARTIFACT!))
+      .digest('hex');
+    receipt = JSON.stringify({ edition: flag ? 'enterprise' : 'oss', commit, build, run });
+  }
+  info.annotations.push({ type: 'report-run', description: receipt });
+});
 const facts = JSON.parse(readFileSync('tests/e2e/designer/reconciliation-facts.json', 'utf8'));
 
 test.use({ locale: 'zh-CN' });
@@ -9607,277 +9627,295 @@ test('DS06 reconcile five physical models at unequal grains through Block and Ce
   expect(models.size).toBe(5);
 });
 
-test('FE07 dispatch an annual budget, remind, roll up departments and seal posted amounts', async ({
-  page,
-  request,
-  browser,
-}) => {
-  test.setTimeout(150000);
-  const { cmd, code: reportCode } = await publishEntry(request, true);
-  const year = { ...cmd, period: '2027' };
-  const grants = [
-    'model.e2et_order.read',
-    'e2et.order.read',
-    'e2et.order.manage',
-    'model.e2et_order.create',
-    'report.fill.submit',
-  ];
-  const east = await actor(page, browser, grants, 'all', false);
-  const west = await actor(page, browser, grants, 'all', false);
-  const limited = await actor(page, browser, [...grants, 'report.fill.review'], 'self', false);
-  const create = (model: string, data: Record<string, unknown>) =>
-    post(request, '/api/dynamic/' + model + '/create', data);
-  const code = id();
-  const send = (action: string, expected = 0, key?: string) => ({
-    ...year,
-    action,
-    expected,
-    id: key,
-    requestId: randomUUID(),
-  });
-  try {
-    const parent = await create('org_department', {
-      org_dept_code: code,
-      org_dept_name: '年度事业部',
-    });
-    const other = await create('org_department', {
-      org_dept_code: code + 'b',
-      org_dept_name: '年度事业部',
-    });
-    let eastDept = '';
-    const move = async (pid: string) => {
-      const result = await request.put('/api/dynamic/org_department/' + eastDept, {
-        data: { org_dept_parent_id: pid },
+for (const annual of [true, false])
+  test(
+    annual
+      ? 'FE07 dispatch an annual budget, remind, roll up departments and seal posted amounts'
+      : 'D10 monthly organization dispatch through archive',
+    async ({ page, request, browser }) => {
+      test.setTimeout(150000);
+      const { cmd, code: reportCode } = await publishEntry(request, true);
+      const year = { ...cmd, period: annual ? '2027' : '2027-09' };
+      const grants = [
+        'model.e2et_order.read',
+        'e2et.order.read',
+        'e2et.order.manage',
+        'model.e2et_order.create',
+        'report.fill.submit',
+      ];
+      const east = await actor(page, browser, grants, 'all', false);
+      const west = await actor(page, browser, grants, 'all', false);
+      const limited = await actor(page, browser, [...grants, 'report.fill.review'], 'self', false);
+      const create = (model: string, data: Record<string, unknown>) =>
+        post(request, '/api/dynamic/' + model + '/create', data);
+      const code = id();
+      const send = (action: string, expected = 0, key?: string) => ({
+        ...year,
+        action,
+        expected,
+        id: key,
+        requestId: randomUUID(),
       });
-      expect(String((await result.json()).code)).toMatch(/^(0|200)$/);
-    };
-    for (const [i, person] of [east, west].entries()) {
-      const key = code + i;
-      const dept = await create('org_department', {
-        org_dept_code: key,
-        org_dept_name: i ? '西区' : '东区',
-        org_dept_parent_id: parent.pid,
-      });
-      if (!i) eastDept = dept.pid;
-      const position = await create('org_position', {
-        org_pos_code: key,
-        org_pos_name: key,
-        org_pos_level: '1',
-        org_pos_dept_id: dept.pid,
-      });
-      await create('org_employee', {
-        org_emp_code: key,
-        org_emp_name: i ? '西区填报员' : '东区填报员',
-        org_emp_dept_id: dept.pid,
-        org_emp_position_id: position.pid,
-        org_emp_status: 'active',
-        org_emp_type: 'human',
-        org_emp_member_id: person.memberPid,
-        org_emp_user_id: person.userPid,
-      });
-    }
-    await page.goto('/reports/view/' + cmd.pid);
-    const entry = page.getByTestId('report-entry'),
-      budget = entry.getByTestId('annual-budget');
-    await entry.getByLabel(/按年填报|Annual entry/).check({ timeout: 25000 });
-    await entry.getByLabel(/填报期间|Entry period/).fill(year.period);
-    await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
-    await budget.getByLabel(/填报人工号|Employee codes/).fill(code + '0,' + code + '1');
-    await budget.getByLabel(/截止日期|Due date/).fill('2027-09-30');
-    const dispatch = page.waitForResponse(
-      (r) => r.url().endsWith(entryApi) && r.request().method() === 'POST',
-    );
-    await budget.getByRole('button', { name: /下发年度预算|Dispatch budget/ }).click();
-    const response = await dispatch;
-    expect(response.status(), await response.text()).toBe(200);
-    await expect(budget).toContainText('0 / 2');
-    await budget.getByRole('button', { name: /催报未完成任务|Remind outstanding/ }).click();
-    await expect(budget).toContainText(/催报次数 1|Reminders 1/);
-    const inbox = async (client: APIRequestContext) => {
-      const result = await client.get(portalApi + '/entries?kind=mine&query=' + reportCode);
-      expect(result.status(), await result.text()).toBe(200);
-      return (await result.json()).data.items;
-    };
-    expect(await inbox(east.page.request)).toMatchObject([
-      { state: 'NEW', period: year.period, due: '2027-09-30', reminders: 1 },
-    ]);
-    await east.page.goto('/report-designer');
-    const hub = east.page.getByTestId('report-task-center');
-    await hub.locator('summary').click({ timeout: 30000 });
-    await hub.getByRole('searchbox').fill(reportCode);
-    await hub.getByRole('combobox').selectOption('mine');
-    await expect(hub).toContainText('2027-09-30', { timeout: 15000 });
-    await hub.screenshot({ path: test.info().outputPath('assigned.png') });
-    await hub.getByRole('link', { name: reportCode }).click();
-    const assigned = east.page.getByTestId('report-entry');
-    await expect(assigned.getByLabel(/按年填报|Annual entry/)).toBeChecked({ timeout: 20000 });
-    await expect(assigned.getByLabel(/填报期间|Entry period/)).toHaveValue('2027');
-    await expect(assigned.getByRole('button', { name: /提交填报|Submit entry/ })).toBeVisible();
-    expect(await inbox(request)).toEqual([]);
-    expect((await request.post(entryApi, { data: send('SEAL', 2) })).status()).toBe(409);
-    expect((await request.post(entryApi, { data: send('REMIND', 1) })).status()).toBe(409);
-    expect((await request.post(entryApi, { data: send('SAVE') })).status()).toBe(403);
-    for (const [i, person] of [east, west].entries()) {
-      const client = person.page.request;
-      const mine = await post(client, entryApi, send('OPEN'));
-      expect(mine.budget).toMatchObject({
-        assigned: true,
-        reminders: i + 1,
-        tasks: [],
-        totals: [],
-      });
-      expect((await client.post(entryApi, { data: send('SEAL', 2) })).status()).toBe(403);
-      const rows = {
-        main: [
-          {
-            key: 'region',
-            values: { e2et_order_remark: code + i, e2et_order_amount: i ? 201.75 : 100.25 },
-          },
-        ],
-      };
-      const submit = await post(client, entryApi, { ...send('SUBMIT'), rows });
-      const key = submit.current.id;
-      if (i === 0) {
-        await move(other.pid);
-        expect(await inbox(east.page.request)).toEqual([]);
-        expect(await inbox(west.page.request)).toMatchObject([
-          { state: 'NEW', period: year.period },
-        ]);
-        expect((await client.post(entryApi, { data: send('OPEN') })).status()).toBe(403);
-        expect((await request.post(entryApi, { data: send('APPROVE', 1, key) })).status()).toBe(
-          403,
+      try {
+        const parent = await create('org_department', {
+          org_dept_code: code,
+          org_dept_name: '年度事业部',
+        });
+        const other = await create('org_department', {
+          org_dept_code: code + 'b',
+          org_dept_name: '年度事业部',
+        });
+        let eastDept = '';
+        const move = async (pid: string) => {
+          const result = await request.put('/api/dynamic/org_department/' + eastDept, {
+            data: { org_dept_parent_id: pid },
+          });
+          expect(String((await result.json()).code)).toMatch(/^(0|200)$/);
+        };
+        for (const [i, person] of [east, west].entries()) {
+          const key = code + i;
+          const dept = await create('org_department', {
+            org_dept_code: key,
+            org_dept_name: i ? '西区' : '东区',
+            org_dept_parent_id: parent.pid,
+          });
+          if (!i) eastDept = dept.pid;
+          const position = await create('org_position', {
+            org_pos_code: key,
+            org_pos_name: key,
+            org_pos_level: '1',
+            org_pos_dept_id: dept.pid,
+          });
+          await create('org_employee', {
+            org_emp_code: key,
+            org_emp_name: i ? '西区填报员' : '东区填报员',
+            org_emp_dept_id: dept.pid,
+            org_emp_position_id: position.pid,
+            org_emp_status: 'active',
+            org_emp_type: 'human',
+            org_emp_member_id: person.memberPid,
+            org_emp_user_id: person.userPid,
+          });
+        }
+        await page.goto('/reports/view/' + cmd.pid);
+        const entry = page.getByTestId('report-entry'),
+          budget = entry.getByTestId('annual-budget');
+        if (annual) await entry.getByLabel(/按年填报|Annual entry/).check({ timeout: 25000 });
+        await entry.getByLabel(/填报期间|Entry period/).fill(year.period);
+        await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+        await budget.getByLabel(/填报人工号|Employee codes/).fill(code + '0,' + code + '1');
+        await budget.getByLabel(/截止日期|Due date/).fill('2027-09-30');
+        const dispatch = page.waitForResponse(
+          (r) => r.url().endsWith(entryApi) && r.request().method() === 'POST',
         );
-        expect((await request.post(entryApi, { data: send('REMIND', 2) })).status()).toBe(403);
-        expect((await post(west.page.request, entryApi, send('OPEN'))).budget).toMatchObject({
-          version: 2,
-          reminders: 1,
-          assigned: true,
+        await budget
+          .getByRole('button', {
+            name: /下发年度预算|Dispatch budget|下发月度填报|Dispatch monthly entry/,
+          })
+          .click();
+        const response = await dispatch;
+        expect(response.status(), await response.text()).toBe(200);
+        await expect(budget).toContainText('0 / 2');
+        await budget.getByRole('button', { name: /催报未完成任务|Remind outstanding/ }).click();
+        await expect(budget).toContainText(/催报次数 1|Reminders 1/);
+        const inbox = async (client: APIRequestContext) => {
+          const result = await client.get(portalApi + '/entries?kind=mine&query=' + reportCode);
+          expect(result.status(), await result.text()).toBe(200);
+          return (await result.json()).data.items;
+        };
+        expect(await inbox(east.page.request)).toMatchObject([
+          { state: 'NEW', period: year.period, due: '2027-09-30', reminders: 1 },
+        ]);
+        await east.page.goto('/report-designer');
+        const hub = east.page.getByTestId('report-task-center');
+        await hub.locator('summary').click({ timeout: 30000 });
+        await hub.getByRole('searchbox').fill(reportCode);
+        await hub.getByRole('combobox').selectOption('mine');
+        await expect(hub).toContainText('2027-09-30', { timeout: 15000 });
+        await hub.screenshot({ path: test.info().outputPath('assigned.png') });
+        await hub.getByRole('link', { name: reportCode }).click();
+        const assigned = east.page.getByTestId('report-entry');
+        await expect(assigned.getByLabel(/按年填报|Annual entry/)).toBeChecked({
+          checked: annual,
+          timeout: 20000,
+        });
+        await expect(assigned.getByLabel(/填报期间|Entry period/)).toHaveValue(year.period);
+        await expect(assigned.getByRole('button', { name: /提交填报|Submit entry/ })).toBeVisible();
+        expect(await inbox(request)).toEqual([]);
+        expect((await request.post(entryApi, { data: send('SEAL', 2) })).status()).toBe(409);
+        expect((await request.post(entryApi, { data: send('REMIND', 1) })).status()).toBe(409);
+        expect((await request.post(entryApi, { data: send('SAVE') })).status()).toBe(403);
+        for (const [i, person] of [east, west].entries()) {
+          const client = person.page.request;
+          const mine = await post(client, entryApi, send('OPEN'));
+          expect(mine.budget).toMatchObject({
+            assigned: true,
+            reminders: i + 1,
+            tasks: [],
+            totals: [],
+          });
+          expect((await client.post(entryApi, { data: send('SEAL', 2) })).status()).toBe(403);
+          const rows = {
+            main: [
+              {
+                key: 'region',
+                values: { e2et_order_remark: code + i, e2et_order_amount: i ? 201.75 : 100.25 },
+              },
+            ],
+          };
+          const submit = await post(client, entryApi, { ...send('SUBMIT'), rows });
+          const key = submit.current.id;
+          if (i === 0) {
+            await move(other.pid);
+            expect(await inbox(east.page.request)).toEqual([]);
+            expect(await inbox(west.page.request)).toMatchObject([
+              { state: 'NEW', period: year.period },
+            ]);
+            expect((await client.post(entryApi, { data: send('OPEN') })).status()).toBe(403);
+            expect((await request.post(entryApi, { data: send('APPROVE', 1, key) })).status()).toBe(
+              403,
+            );
+            expect((await request.post(entryApi, { data: send('REMIND', 2) })).status()).toBe(403);
+            expect((await post(west.page.request, entryApi, send('OPEN'))).budget).toMatchObject({
+              version: 2,
+              reminders: 1,
+              assigned: true,
+            });
+            await move(parent.pid);
+          }
+          const result = await post(request, entryApi, send('APPROVE', 1, key));
+          expect(Number(result.budget.totals[0].amount)).toBe(i ? 100.25 : 0);
+          const posted = await post(client, entryApi, send('POST', 2, key));
+          expect(posted.current.state).toBe('POSTED');
+          if (i === 0) {
+            await post(request, entryApi, send('REMIND', 2));
+            expect((await post(client, entryApi, send('OPEN'))).budget.reminders).toBe(1);
+          }
+        }
+        await entry.getByRole('button', { name: /重新加载填报|Reload entry/ }).click();
+        const subtotal = budget.getByRole('row').filter({ hasText: '年度事业部' });
+        await expect(subtotal).toHaveCount(3);
+        await expect(subtotal.first()).toContainText('2 / 2');
+        await expect(subtotal.first()).toContainText('302');
+        await expect(subtotal.filter({ hasText: '东区' })).toContainText('100.25');
+        await expect(subtotal.filter({ hasText: '西区' })).toContainText('201.75');
+        await move(other.pid);
+        expect((await request.post(entryApi, { data: send('SEAL', 3) })).status()).toBe(403);
+        expect((await post(request, entryApi, send('OPEN'))).budget).toMatchObject({
+          version: 3,
+          sealed: false,
         });
         await move(parent.pid);
+        await budget
+          .getByRole('button', { name: /封存预算|Seal budget|封存月度填报|Seal monthly entry/ })
+          .click();
+        await expect(budget).toContainText(/已封存|Sealed/);
+        await budget.screenshot({ path: test.info().outputPath('sealed.png') });
+        expect((await east.page.request.post(entryApi, { data: send('REOPEN', 3) })).status()).toBe(
+          409,
+        );
+        await move(other.pid);
+        const frozen = await post(request, entryApi, send('OPEN'));
+        await move(parent.pid);
+        {
+          const denied = await limited.page.request.post(entryApi, { data: send('OPEN') });
+          expect(denied.status()).toBe(403);
+          expect(await denied.text()).toContain('ENTRY_ROWS');
+          expect((await denied.json()).data).toBeFalsy();
+        }
+        expect(frozen.budget).toMatchObject({ version: 4, sealed: true });
+        expect(Number(frozen.budget.totals[0].amount)).toBe(302);
+        await entry.getByRole('button', { name: /解锁期间|Unlock period/ }).click();
+        await expect(budget).toContainText('v5');
+        await post(east.page.request, entryApi, send('REOPEN', 3));
+        const revised = await post(request, entryApi, send('OPEN'));
+        expect(Number(revised.budget.totals[0].amount)).toBe(201.75);
+        expect(Number(revised.archives[0].totals[0].amount)).toBe(302);
+        expect((await post(west.page.request, entryApi, send('OPEN'))).archives).toEqual([]);
+        await entry.getByRole('button', { name: /重新加载填报|Reload entry/ }).click();
+        await expect(budget.getByRole('table')).toContainText('201.75');
+        const archive = entry.getByTestId('budget-archive');
+        await archive.locator('summary').click();
+        await expect(archive).toContainText('302');
+        await expect(archive).toContainText('100.25');
+        expect(revised.history.map((r: { action: string }) => r.action)).toEqual(
+          expect.arrayContaining(['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK']),
+        );
+        await expect(archive).toContainText('-100.25');
+        const publishRevision = async (expected: number, revision: number, currency?: string) => {
+          const changed = orderEntry(reportCode, true);
+          changed.title = 'Annual revision ' + revision;
+          if (currency) changed.policy.currency = currency;
+          const updated = await request.put('/api/report-definitions/' + cmd.pid, {
+            data: { revision: revision - 1, title: changed.title, dsl: changed },
+          });
+          expect(updated.ok(), (await updated.text()).slice(0, 250)).toBeTruthy();
+          await post(request, '/api/report-publications/' + cmd.pid, {
+            action: 'PUBLISH',
+            revision,
+            expected,
+            role: '*',
+          });
+          year.generation = expected + 1;
+          year.revision = revision;
+        };
+        await publishRevision(1, 2);
+        const distribute = () =>
+          post(request, entryApi, {
+            ...send('DISPATCH'),
+            dispatch: {
+              employees: [code + '0'],
+              due: '2027-09-30',
+              dataset: 'main',
+              field: 'e2et_order_amount',
+            },
+          });
+        const next = await distribute();
+        expect((await post(limited.page.request, entryApi, send('OPEN'))).archives).toEqual([]);
+        expect(next.archives[0]).toMatchObject({ generation: 1, version: 4 });
+        expect(Number(next.archives[0].differences[0].delta)).toBe(-302);
+        const client = east.page.request;
+        const newEntry = await post(client, entryApi, {
+          ...send('SUBMIT'),
+          rows: {
+            main: [
+              {
+                key: 'next',
+                values: { e2et_order_remark: code + 'next', e2et_order_amount: 350.25 },
+              },
+            ],
+          },
+        });
+        await post(request, entryApi, send('APPROVE', 1, newEntry.current.id));
+        const own = await post(client, entryApi, send('POST', 2, newEntry.current.id));
+        expect(own.archives).toEqual([]);
+        await page.reload();
+        if (annual) await entry.getByLabel(/按年填报|Annual entry/).check({ timeout: 25000 });
+        await entry.getByLabel(/填报期间|Entry period/).fill(year.period);
+        await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
+        await archive.locator('summary').click();
+        await expect(
+          archive.getByRole('row').filter({ hasText: /全部部门|All departments/ }),
+        ).toContainText('48.25');
+        await expect(archive.getByRole('row').filter({ hasText: '西区' })).toContainText('-201.75');
+        await archive.screenshot({ path: test.info().outputPath('generation.png') });
+        const otherCurrency =
+          orderEntry(reportCode, true).policy.currency === 'USD' ? 'CNY' : 'USD';
+        await publishRevision(2, 3, otherCurrency);
+        expect((await distribute()).archives).toEqual([]);
+        await post(request, '/api/report-publications/' + cmd.pid, {
+          action: 'WITHDRAW',
+          expected: 3,
+        });
+        await publishRevision(4, 4);
+        expect((await distribute()).archives).toEqual([]);
+      } finally {
+        await limited.context.close();
+        await east.context.close();
+        await west.context.close();
       }
-      const result = await post(request, entryApi, send('APPROVE', 1, key));
-      expect(Number(result.budget.totals[0].amount)).toBe(i ? 100.25 : 0);
-      const posted = await post(client, entryApi, send('POST', 2, key));
-      expect(posted.current.state).toBe('POSTED');
-      if (i === 0) {
-        await post(request, entryApi, send('REMIND', 2));
-        expect((await post(client, entryApi, send('OPEN'))).budget.reminders).toBe(1);
-      }
-    }
-    await entry.getByRole('button', { name: /重新加载填报|Reload entry/ }).click();
-    const subtotal = budget.getByRole('row').filter({ hasText: '年度事业部' });
-    await expect(subtotal).toHaveCount(3);
-    await expect(subtotal.first()).toContainText('2 / 2');
-    await expect(subtotal.first()).toContainText('302');
-    await expect(subtotal.filter({ hasText: '东区' })).toContainText('100.25');
-    await expect(subtotal.filter({ hasText: '西区' })).toContainText('201.75');
-    await move(other.pid);
-    expect((await request.post(entryApi, { data: send('SEAL', 3) })).status()).toBe(403);
-    expect((await post(request, entryApi, send('OPEN'))).budget).toMatchObject({
-      version: 3,
-      sealed: false,
-    });
-    await move(parent.pid);
-    await budget.getByRole('button', { name: /封存预算|Seal budget/ }).click();
-    await expect(budget).toContainText(/已封存|Sealed/);
-    await budget.screenshot({ path: test.info().outputPath('sealed.png') });
-    expect((await east.page.request.post(entryApi, { data: send('REOPEN', 3) })).status()).toBe(
-      409,
-    );
-    await move(other.pid);
-    const frozen = await post(request, entryApi, send('OPEN'));
-    await move(parent.pid);
-    {
-      const denied = await limited.page.request.post(entryApi, { data: send('OPEN') });
-      expect(denied.status()).toBe(403);
-      expect(await denied.text()).toContain('ENTRY_ROWS');
-      expect((await denied.json()).data).toBeFalsy();
-    }
-    expect(frozen.budget).toMatchObject({ version: 4, sealed: true });
-    expect(Number(frozen.budget.totals[0].amount)).toBe(302);
-    await entry.getByRole('button', { name: /解锁期间|Unlock period/ }).click();
-    await expect(budget).toContainText('v5');
-    await post(east.page.request, entryApi, send('REOPEN', 3));
-    const revised = await post(request, entryApi, send('OPEN'));
-    expect(Number(revised.budget.totals[0].amount)).toBe(201.75);
-    expect(Number(revised.archives[0].totals[0].amount)).toBe(302);
-    expect((await post(west.page.request, entryApi, send('OPEN'))).archives).toEqual([]);
-    await entry.getByRole('button', { name: /重新加载填报|Reload entry/ }).click();
-    await expect(budget.getByRole('table')).toContainText('201.75');
-    const archive = entry.getByTestId('budget-archive');
-    await archive.locator('summary').click();
-    await expect(archive).toContainText('302');
-    await expect(archive).toContainText('100.25');
-    expect(revised.history.map((r: { action: string }) => r.action)).toEqual(
-      expect.arrayContaining(['DISPATCH', 'REMIND', 'SEAL', 'UNLOCK']),
-    );
-    await expect(archive).toContainText('-100.25');
-    const publishRevision = async (expected: number, revision: number, currency?: string) => {
-      const changed = orderEntry(reportCode, true);
-      changed.title = 'Annual revision ' + revision;
-      if (currency) changed.policy.currency = currency;
-      const updated = await request.put('/api/report-definitions/' + cmd.pid, {
-        data: { revision: revision - 1, title: changed.title, dsl: changed },
-      });
-      expect(updated.ok(), (await updated.text()).slice(0, 250)).toBeTruthy();
-      await post(request, '/api/report-publications/' + cmd.pid, {
-        action: 'PUBLISH',
-        revision,
-        expected,
-        role: '*',
-      });
-      year.generation = expected + 1;
-      year.revision = revision;
-    };
-    await publishRevision(1, 2);
-    const distribute = () =>
-      post(request, entryApi, {
-        ...send('DISPATCH'),
-        dispatch: {
-          employees: [code + '0'],
-          due: '2027-09-30',
-          dataset: 'main',
-          field: 'e2et_order_amount',
-        },
-      });
-    const next = await distribute();
-    expect((await post(limited.page.request, entryApi, send('OPEN'))).archives).toEqual([]);
-    expect(next.archives[0]).toMatchObject({ generation: 1, version: 4 });
-    expect(Number(next.archives[0].differences[0].delta)).toBe(-302);
-    const client = east.page.request;
-    const newEntry = await post(client, entryApi, {
-      ...send('SUBMIT'),
-      rows: {
-        main: [
-          { key: 'next', values: { e2et_order_remark: code + 'next', e2et_order_amount: 350.25 } },
-        ],
-      },
-    });
-    await post(request, entryApi, send('APPROVE', 1, newEntry.current.id));
-    const own = await post(client, entryApi, send('POST', 2, newEntry.current.id));
-    expect(own.archives).toEqual([]);
-    await page.reload();
-    await entry.getByLabel(/按年填报|Annual entry/).check({ timeout: 25000 });
-    await entry.getByLabel(/填报期间|Entry period/).fill(year.period);
-    await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
-    await archive.locator('summary').click();
-    await expect(
-      archive.getByRole('row').filter({ hasText: /全部部门|All departments/ }),
-    ).toContainText('48.25');
-    await expect(archive.getByRole('row').filter({ hasText: '西区' })).toContainText('-201.75');
-    await archive.screenshot({ path: test.info().outputPath('generation.png') });
-    const otherCurrency = orderEntry(reportCode, true).policy.currency === 'USD' ? 'CNY' : 'USD';
-    await publishRevision(2, 3, otherCurrency);
-    expect((await distribute()).archives).toEqual([]);
-    await post(request, '/api/report-publications/' + cmd.pid, { action: 'WITHDRAW', expected: 3 });
-    await publishRevision(4, 4);
-    expect((await distribute()).archives).toEqual([]);
-  } finally {
-    await limited.context.close();
-    await east.context.close();
-    await west.context.close();
-  }
-});
+    },
+  );
 
 test('CL02 wait for both deliveries and compensate against today instead of the future cursor', async ({
   request,
@@ -11197,6 +11235,8 @@ test('R4 analysis center opens resources, favorites, operations and jobs from ho
   await asset.getByRole('button').click();
   await expect(asset.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
   await center.getByTestId('center-favorite').click();
+  // Navigation remounts the search input. Wait for the new section before typing.
+  await expect(center.getByTestId('center-favorite')).toHaveAttribute('aria-current', 'page');
   await center.getByRole('searchbox').fill(code);
   await expect(asset).toBeVisible();
   await page.screenshot({ path: info.outputPath('favorite.png') });
@@ -11417,6 +11457,7 @@ test('R5 model pivot reconciles D04 ranked tuples, drill, formulas, private plan
     [/生成自由表格|Create CellGrid/, 'cellGrid'],
   ] as const) {
     await command(page, label).click();
+    await page.getByTestId('confirm-conversion').click({ timeout: 15000 });
     await expect(link).toBeVisible({ timeout: 15000 });
     const pid = (await link.getAttribute('href'))!.split('/').pop();
     const dsl = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
@@ -11608,10 +11649,10 @@ test('R5 shared dataset pins the revision and refuses a reader deep link, D03 pr
   }
 });
 
-async function regionView(page: Page, code: string, title: string) {
+async function regionView(page: Page, code: string, title: string, quick = false) {
   await page.setViewportSize({ width: 1500, height: 1300 });
   await page.goto('/home?workspace=analysis');
-  await page.getByRole('link', { name: /自助分析|^Explore$/ }).click({ timeout: 45000 });
+  await page.getByRole('link', { name: quick ? /快速制表|Quick report/ : /自助分析|^Explore$/ }).click({ timeout: 45000 });
   await command(page, /选择业务模型|Choose business model/).click();
   await page.getByLabel(/报表标题|Report title/).fill(title);
   await page.getByLabel(/业务模型|Business model/).selectOption('e2et_order', { timeout: 20000 });
@@ -12841,12 +12882,16 @@ if (process.env.REPORT_SHARED_LIVE === '1')
         /生成区块报表|Create Block/,
         /生成自由表格|Create CellGrid/,
       ]) {
+        const readerOnly = label.source.includes('Publish read-only');
         const created = page.waitForResponse(
-          (r) => r.url().endsWith('/report-definitions') && r.request().method() === 'POST',
+          (r) => r.request().method() === 'POST' && (readerOnly
+            ? r.url().endsWith('/report-definitions')
+            : r.url().endsWith('/report-analysis/convert') && !!r.request().postDataJSON().token),
         );
         await chat.getByRole('button', { name: label }).click();
+        if (!readerOnly) await chat.getByTestId('confirm-conversion').click();
         const saved = await created;
-        const input = saved.request().postDataJSON().dsl;
+        const input = saved.request().postDataJSON()[readerOnly ? 'dsl' : 'target'];
         expect(input.datasets[0]).toEqual(params.sharedPlan.datasets[0]);
         expect(input.measures).toEqual(params.sharedPlan.measures);
         if (!input.readerView) {
@@ -14785,6 +14830,8 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
             doc = orderEntry(code);
           const inserted: string[] = [];
           try {
+            // Hold the session lock until fixture cleanup closes this connection.
+            await db.query("select pg_advisory_lock(hashtextextended('report-c08-dictionary', 0))");
             // Existing local fixtures may predate the bilingual plugin resources.
             for (const [key, value] of [
               ['e2et_order_type.normal', 'Normal'],
@@ -14823,6 +14870,7 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
               await entry.getByLabel(/填报期间|Entry period/).fill('2026-10', { timeout: 30000 });
               await entry.getByRole('button', { name: /打开填报|Open entry/ }).click();
             };
+            await page.setViewportSize({ width: 390, height: 844 });
             await open();
             const download = page.waitForEvent('download');
             await tools
@@ -14888,7 +14936,6 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
               ),
             ).toBe(true);
             await exact.locator('..').screenshot({ path: info.outputPath('mobile.png') });
-            await page.setViewportSize({ width: 1280, height: 800 });
             const sending = page.waitForResponse(
               (r) => r.url().endsWith(entryApi) && r.request().postDataJSON().action === 'SUBMIT',
             );
@@ -15050,3 +15097,800 @@ for (const mode of ['block', 'cellGrid'])
       await expect(center.getByLabel(/任务分类|Task category/)).toHaveValue('exports');
     },
   );
+for (const mode of ['block', 'grid'] as const) {
+  test(
+    'D05 D06 quick ' +
+      mode +
+      ' from orders to scoped publication, simulation, export and withdrawal',
+    async ({ page, request, browser }, info) => {
+      test.setTimeout(165000);
+      const reader = await actor(
+        page,
+        browser,
+        ['model.e2et_order.read', 'e2et.order.read', 'report.export.execute'],
+        'all',
+        false,
+      );
+      const tag = id(),
+        tab = reader.page,
+        client = tab.request;
+      try {
+        const other = await provisionOwnedTenantUser(page, tag, [reader.roleCode]);
+        const code = await exploreOrders(request);
+        await regionView(page, code, code, true);
+        const result = page.getByTestId('explore-result');
+        for (const amount of ['40', '50', '90']) await expect(result).toContainText(amount);
+        await result.screenshot({ path: info.outputPath('totals.png') });
+        await command(
+          page,
+          mode === 'grid' ? /生成自由表格|Create CellGrid/ : /生成区块报表|Create Block/,
+        ).click();
+        await page.getByTestId('confirm-conversion').click({ timeout: 15000 });
+        await page
+          .getByRole('link', { name: /选择分享对象|Choose readers/ })
+          .click({ timeout: 25000 });
+        await page.waitForURL('**/report-designer/*#publish');
+        const pid = new URL(page.url()).pathname.split('/').pop()!;
+        const api = '/api/report-publications/' + pid;
+        const panel = page.getByTestId('publication');
+        const kind = panel.getByLabel(/分享对象|Share with/);
+        const publish = panel.getByRole('button', { name: /发布当前版本|Publish revision/ });
+        await expect(kind).toBeVisible({ timeout: 30000 });
+        const simulate = panel.getByTestId('simulate-reader');
+        const pick = async (target: typeof panel, keyword: string) => {
+          await target.getByRole('searchbox').fill(keyword);
+          await target
+            .locator('label')
+            .filter({ hasText: keyword })
+            .getByRole('checkbox')
+            .check({ timeout: 15000 });
+        };
+        await kind.selectOption('user');
+        await expect(publish).toBeDisabled();
+        await pick(panel.getByTestId('share-target'), reader.roleCode);
+        await panel.getByRole('button', { name: /模拟读者|Simulate reader/ }).click();
+        const check = async (key: string, allow: boolean) => {
+          await pick(simulate, key);
+          await simulate.getByRole('button', { name: /检查权限|Check access/ }).click();
+          const state = simulate.getByRole('status');
+          await expect(state).toContainText(
+            allow ? /阅读 · 允许|View · Allowed/ : /阅读 · 拒绝|View · Denied/,
+          );
+          await expect(state).toContainText(
+            allow ? /导出 · 允许|Export · Allowed/ : /导出 · 拒绝|Export · Denied/,
+          );
+        };
+        await check(tag, false);
+        await check(reader.roleCode, true);
+        if (mode === 'grid') {
+          const create = (name: string, data: Record<string, unknown>) =>
+            post(request, '/api/dynamic/' + name + '/create', data);
+          const root = await create('org_department', { org_dept_code: tag, org_dept_name: tag });
+          const dept = await create('org_department', {
+            org_dept_code: tag + 's',
+            org_dept_name: 'Sub',
+            org_dept_parent_id: root.pid,
+          });
+          const pos = await create('org_position', {
+            org_pos_code: tag,
+            org_pos_name: tag,
+            org_pos_level: '1',
+            org_pos_dept_id: dept.pid,
+          });
+          await create('org_employee', {
+            org_emp_code: tag,
+            org_emp_name: 'Reader',
+            org_emp_dept_id: dept.pid,
+            org_emp_position_id: pos.pid,
+            org_emp_status: 'active',
+            org_emp_type: 'human',
+            org_emp_member_id: reader.memberPid,
+            org_emp_user_id: reader.userPid,
+          });
+          for (const k of ['department', 'department_tree']) {
+            await kind.selectOption(k);
+            await expect(simulate.getByRole('status')).toHaveCount(0);
+            await panel.getByTestId('share-target').getByRole('searchbox').fill(tag);
+            await panel
+              .getByTestId('share-target')
+              .locator('label')
+              .filter({ hasText: tag, hasNotText: 'Sub' })
+              .getByRole('checkbox')
+              .check();
+            await check(reader.roleCode, k === 'department_tree');
+          }
+        }
+        await simulate.screenshot({ path: info.outputPath('simulation.png') });
+        const data = { user: other.userPid, revision: 1, role: '@user:' + reader.userPid };
+        expect((await client.post(api + '/simulate', { data })).status()).toBe(403);
+        expect(
+          (await request.post(api + '/simulate', { data: { ...data, revision: 99 } })).status(),
+        ).toBe(412);
+        expect(
+          (await request.post(api + '/simulate', { data: { ...data, role: '@user:' } })).status(),
+        ).toBe(422);
+        await publish.click();
+        await expect(panel).toContainText('#1', { timeout: 15000 });
+        await page.reload();
+        await expect(page.getByTestId('publication').getByLabel(/分享对象|Share with/)).toHaveValue(
+          mode === 'grid' ? 'department_tree' : 'user',
+          { timeout: 30000 },
+        );
+        const peer = await openAsRole(browser, other.email, other.password, 'zh-CN');
+        try {
+          const library = await peer.page.request.get('/api/report-library?pid=' + pid);
+          expect((await library.json()).data).toEqual([]);
+          expect((await peer.page.request.get('/api/report-library/embed?pid=' + pid)).status()).toBe(403);
+          await peer.page.goto('/home?workspace=analysis#quick');
+          await expect(peer.page.getByRole('link', { name: /快速制表|Quick report/ })).toHaveCount(0);
+        } finally {
+          await peer.context.close();
+        }
+        await tab.goto('/reports/view/' + pid);
+        const run = await sealBlock(tab);
+        for (const amount of ['40', '50', '90'])
+          await expect(tab.getByTestId('sealed-preview')).toContainText(amount);
+        const file = await client.post('/api/report-runs/' + run.runId + '/exports?format=pdf', {
+          headers: { 'Idempotency-Key': id() },
+        });
+        const job = (await file.json()).data.jobId;
+        await expect
+          .poll(async () => (await jobStatus(client, '/api/report-jobs/' + job)).state, {
+            timeout: 20000,
+          })
+          .toBe('SUCCEEDED');
+        const url = '/api/report-artifacts/' + job + '/content';
+        expect((await client.get(url)).ok()).toBeTruthy();
+        await panel.getByRole('button', { name: /撤回发布|Withdraw release/ }).click();
+        await expect(panel).toContainText('#2');
+        await expect(tab.getByTestId('reader-shield')).toBeVisible({ timeout: 10000 });
+        expect((await client.get(url)).status()).toBe(403);
+      } finally {
+        await reader.context.close();
+      }
+    },
+  );
+}
+test('D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release', async ({
+  request,
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(185000);
+  const code = await exploreOrders(request),
+    area = 'e2et_order_remark',
+    amount = 'e2et_order_amount';
+  for (const [region, n] of [
+    ['East', 41],
+    ['West', 42],
+    ['Central', 400],
+  ])
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: region,
+      e2et_order_amount: n,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  const document = block({ kind: 'model', modelCode: 'e2et_order' }, area, amount);
+  document.title = '区域销售' + code;
+  const ds = document.datasets[0];
+  ds.fields[0].label = '区域';
+  ds.fields[1].label = '金额';
+  ds.fields.push({ id: 'e2et_order_title', type: 'string', nullable: false, label: '批次' });
+  ds.grain = [amount];
+  ds.filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+  ];
+  const publish = (expected: number) =>
+    post(request, catalogApi, {
+      code,
+      expected,
+      action: 'PUBLISH',
+      recipe: { document, joins: [] },
+    });
+  await publish(0);
+  const endpoint = catalogApi + '/' + code + '/1/certification';
+  const url = '/home?workspace=analysis#business';
+  const directory = page.getByTestId('business-catalog');
+  const card = directory.getByRole('article').filter({ hasText: code });
+  await page.goto(url);
+  await directory.getByRole('searchbox').fill(document.title, { timeout: 35000 });
+  await expect(card).toContainText(/未认证|Uncertified/);
+  const details = card.locator('summary');
+  await details.click();
+  await card.getByLabel(/业务负责人|Steward/).fill('华北财务' + code);
+  await card.getByLabel(/每行代表|One row represents/).fill('一条订单');
+  const stamp = new Date(Date.now() - 3 * 3600000);
+  await card
+    .locator('input[type=datetime-local]')
+    .fill(new Date(stamp.getTime() - stamp.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  await card.getByLabel(/有效小时数|Valid hours/).fill('1');
+  await card.getByRole('button', { name: /校验并认证|Validate and certify/ }).click();
+  await expect(card).toContainText(/已过期|Stale/, { timeout: 20000 });
+  expect((await request.post(endpoint, { data: { expected: 0, certified: false } })).status()).toBe(
+    409,
+  );
+  await details.click();
+  await card.getByLabel(/有效小时数|Valid hours/).fill('24');
+  await card.getByRole('button', { name: /校验并认证|Validate and certify/ }).click();
+  await expect(card).toContainText(/时效内|Current/);
+  await directory.getByRole('searchbox').fill('华北财务' + code);
+  await directory.getByRole('combobox').selectOption('certified');
+  await card.screenshot({ path: info.outputPath('catalog.png') });
+  const denied = await actor(page, browser, ['report.analysis.explore'], 'all', false, false);
+  try {
+    const list = await denied.page.request.get(catalogApi + '/explore/published', { timeout: 20000 });
+    expect(list.ok()).toBeTruthy();
+    expect(await list.text()).not.toContain(code);
+    expect(
+      (
+        await denied.page.request.post(endpoint, { data: { expected: 2, certified: false } })
+      ).status(),
+    ).toBe(403);
+  } finally {
+    await denied.context.close();
+  }
+  await card.getByRole('button', { name: /用此数据制表|Build report/ }).click();
+  const question = page.getByTestId('shared-input');
+  const ask = async (text: string) => {
+    await question.fill(text);
+    await question.press('Enter');
+  };
+  const run = async (op: string) => {
+    await expect(page.getByTestId('ask-op')).toHaveValue(op);
+    const executed = page.waitForResponse((r) => r.url().endsWith('/skill/execute'));
+    await page.getByTestId('ask-confirm').click();
+    const response = await executed;
+    expect(response.ok(), (await response.text()).slice(0, 220)).toBeTruthy();
+    const answer = (await response.json()).data.payload;
+    expect(answer.source).toEqual({ kind: 'shared', code, version: 1 });
+    await expect(page.getByTestId('explore-result')).toBeVisible();
+    return answer;
+  };
+  await ask('按区域金额合计');
+  expect((await run('sum')).totals.answer).toBe(573);
+  const evidence = page.getByTestId('answer-evidence');
+  await evidence.locator('summary').click();
+  await expect(evidence).toContainText('Central = 400');
+  await expect(evidence).toContainText('+358');
+  await expect(evidence).toContainText(/异常候选|Potential outlier/);
+  await expect(evidence).toContainText(code + ' v1');
+  await evidence.getByRole('button', { name: /核对来源版本|Verify source revision/ }).click();
+  await expect(evidence.getByTestId('source-proof')).toContainText('华北财务' + code);
+  await evidence.screenshot({ path: info.outputPath('explain.png') });
+  await ask('改成平均值');
+  expect((await run('avg')).totals.answer).toBe(95.5);
+  await ask('改成最高还是最低');
+  await expect(page.getByTestId('ask-confirm')).toHaveCount(0);
+  await command(page, /手动指定口径|Specify manually/).click();
+  await page.getByTestId('ask-axis').selectOption(area);
+  await page.getByTestId('ask-field').selectOption(amount);
+  await page.getByTestId('ask-op').selectOption('max');
+  expect((await run('max')).totals.answer).toBe(400);
+  await page.getByTestId('shared-question').locator('summary').click();
+  await page
+    .getByTestId('shared-question')
+    .getByRole('button', { name: /按区域金额合计/ })
+    .click();
+  expect((await run('sum')).totals.answer).toBe(573);
+  await command(page, /生成区块报表|Create Block/).click();
+  await page.getByTestId('confirm-conversion').click({ timeout: 15000 });
+  await expect(page.getByRole('link', { name: /选择分享对象|Choose readers/ })).toBeVisible({
+    timeout: 20000,
+  });
+  await page.goto(exploreUrl);
+  await command(page, /浏览业务目录|Browse business data/).click();
+  await directory.getByRole('searchbox').fill(code);
+  await card.getByRole('button', { name: /分析与问数|Analyze and ask/ }).click();
+  await ask('按区域金额合计');
+  expect((await run('sum')).totals.answer).toBe(573);
+  await page.goto(url);
+  await directory.getByRole('searchbox').fill(code);
+  await details.click();
+  await card.getByRole('button', { name: /撤销认证|Revoke certification/ }).click();
+  await expect(card).toContainText(/未认证|Uncertified/);
+  await post(request, endpoint, {
+    expected: 3,
+    certified: true,
+    steward: 'Sales',
+    grain: 'Order',
+    dataAsOf: stamp.toISOString(),
+    freshnessHours: 24,
+  });
+  await publish(1);
+  expect((await request.post(endpoint, { data: { expected: 2, certified: false } })).status()).toBe(
+    409,
+  );
+  // Publishing in another session must invalidate an already visible card.
+  await card.getByRole('button', { name: /分析与问数|Analyze and ask/ }).click();
+  await expect(directory.getByRole('alert')).toBeVisible();
+  await expect(card).toContainText('v2');
+  await expect(page.getByTestId('shared-question')).toHaveCount(0);
+  await expect(card).toContainText(/未认证|Uncertified/);
+  await post(request, catalogApi, { code, action: 'WITHDRAW', expected: 2 });
+  await directory.getByRole('button', { name: /刷新目录|Refresh catalog/ }).click();
+  await expect(directory).toContainText(/没有匹配|No accessible/);
+});
+
+test('D09 drill, confirm once, replay and resolve a personal task', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const code = await exploreOrders(request);
+  await regionView(page, code, code);
+  const rows = page.getByTestId('record-actions');
+  await page
+    .getByTestId('explore-result')
+    .getByRole('button', { name: /^40(\.00)?$/ })
+    .first()
+    .click();
+  await expect(rows.locator('tbody tr')).toHaveCount(2);
+  await expect(rows).not.toContainText('South');
+  const add = rows.getByRole('button', { name: /发起跟进|Follow up/i }).first();
+  page.once('dialog', (d) => d.dismiss());
+  await add.click();
+  await expect(rows.getByRole('button', { name: /发起跟进|Follow up/i })).toHaveCount(2);
+  page.on('dialog', (d) => d.accept());
+  const path = '/api/report-portal/follow-up';
+  const response = page.waitForResponse((r) => r.url().endsWith(path));
+  await add.click();
+  const data = (await response).request().postDataJSON();
+  const replay = await post(request, path, data);
+  expect(replay.filter((r: any) => r._followUp !== 'none')).toHaveLength(1);
+  expect((await request.post(path, { data: { ...data, pid: 'invalid' } })).status()).toBe(403);
+  await rows.getByRole('button', { name: /跟进中|Resolve/ }).click();
+  await expect(rows).toContainText(/已完成|Completed/);
+  await rows.getByRole('button', { name: /刷新跟进|Refresh follow/ }).click();
+  await expect(rows).toContainText(/已完成|Completed/);
+  const denied = await actor(page, browser, ['report.analysis.explore'], 'all', false, false);
+  try {
+    expect(
+      (await denied.page.request.post('/api/report-portal/explore/follow-up', { data })).status(),
+    ).toBe(403);
+  } finally {
+    await denied.context.close();
+  }
+});
+
+test('D12 transfer without grants and reject a stale decision', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const { cmd } = await publishEntry(request, true);
+  const reader = await actor(page, browser, [], 'all', false, false);
+  try {
+    await page.goto('/home?workspace=analysis#manage');
+    const box = page.getByTestId('asset-stewards');
+    await box.locator('summary').click({ timeout: 30000 });
+    await box.getByLabel(/选择资产|Select asset/).selectOption(cmd.pid);
+    const picker = box.getByTestId('grant-picker');
+    await picker.getByRole('searchbox').fill(reader.roleCode);
+    await picker
+      .locator('label')
+      .filter({ hasText: reader.roleCode })
+      .getByRole('checkbox')
+      .check();
+    page.once('dialog', (d) => d.accept());
+    const path = '/api/report-portal/stewards';
+    const sent = page.waitForResponse(
+      (r) => r.url().endsWith(path) && r.request().method() === 'POST',
+    );
+    await box.getByRole('button', { name: /转交负责人|Transfer responsibility/ }).click();
+    const response = await sent;
+    expect(response.status(), await response.text()).toBe(200);
+    await expect(box.locator('p').first()).toContainText(reader.roleCode);
+    expect((await request.post(path, { data: response.request().postDataJSON() })).status()).toBe(
+      409,
+    );
+    expect((await reader.page.request.get(path)).status()).toBe(403);
+  } finally {
+    await reader.context.close();
+  }
+});
+
+test('D14 D11 reconcile six templates after switching releases and undo a trial', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(160000);
+  for (const factor of [1, 2]) {
+    const { market } = await industryData(page, request, [
+      ['East', 10 * factor],
+      ['North', 30 * factor],
+    ]);
+    for (const [domain, value] of Object.entries({
+      sales: 40,
+      purchase: 20,
+      inventory: 40,
+      people: 30,
+      project: 10,
+      finance: 40,
+    })) {
+      await market.getByTestId('industry-' + domain).click();
+      await market.getByRole('button', { name: /核对模板|Verify template/ }).click();
+      await expect(market.getByTestId('template-proof')).toContainText(' ' + value * factor, {
+        timeout: 12000,
+      });
+    }
+    if (factor === 1) continue;
+    await market.getByRole('button', { name: /安装到个人模板|Install for me/ }).click();
+    await market
+      .getByTestId('installed-finance')
+      .getByRole('button', { name: /创建可编辑副本|Create editable copy/ })
+      .click();
+    const panel = page.getByTestId('batch-bindings');
+    await panel.locator('summary').click();
+    const op = panel.locator('select[name=opindicator]');
+    await op.selectOption('avg');
+    await panel.getByRole('button', { name: /对比两次|Compare live/ }).click();
+    const total = panel.locator('tr').filter({ hasText: 'Σ · indicator' });
+    await expect(total.locator('td').nth(1)).toHaveText('80');
+    await expect(total.locator('td').nth(2)).toHaveText('40');
+    await panel.getByRole('button', { name: /确认整批|Apply batch/ }).click();
+    await expect(op).toHaveValue('avg');
+    await command(page, /^撤销$|^Undo$/).click();
+    await expect(op).toHaveValue('sum');
+    await command(page, /^重做$|^Redo$/).click();
+    await expect(op).toHaveValue('avg');
+  }
+});
+
+if (process.env.REPORT_COST_GATE === '1')
+  test('D13 compare serial and concurrent model preview under current grants', async ({
+    request,
+    page,
+    browser,
+  }, info) => {
+    test.setTimeout(300000);
+    const { measureReportCost } = await import('./report-cost');
+    const reader = await actor(page, browser, [], 'all', false, false);
+    try {
+      const assets: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        const key = id();
+        for (let k = 1; k <= 24; k++)
+          await post(request, '/api/dynamic/e2et_order/create', {
+            e2et_order_title: key,
+            e2et_order_remark: 'Line ' + k,
+            e2et_order_amount: k,
+            e2et_order_urgent: false,
+            e2et_order_status: 'draft',
+            e2et_order_type: 'normal',
+          });
+        const doc = block(
+          { kind: 'model', modelCode: 'e2et_order' },
+          'e2et_order_remark',
+          'e2et_order_amount',
+        );
+        const ds = doc.datasets[0];
+        ds.fields.push({ id: 'e2et_order_title', label: 'Key', type: 'string', nullable: false });
+        ds.filters = [
+          {
+            field: 'e2et_order_title',
+            operator: 'eq',
+            value: { kind: 'literal', value: key },
+            missing: 'reject',
+          },
+        ];
+        assets.push((await save(request, id(), doc)).pid);
+      }
+      await measureReportCost(info, async (measure) => {
+        for (const concurrency of [1, 4]) {
+          let i = 0;
+          await measure(
+            'D13-' + concurrency,
+            () => request.post(preview(assets[i++ % assets.length]), { data: {} }),
+            (data) => {
+              expect(data.sources[0].rows).toBe(24);
+              expect(Object.values(data.totals)).toContain(300);
+            },
+            concurrency,
+          );
+          for (const pid of assets)
+            expect((await reader.page.request.post(preview(pid), { data: {} })).status()).toBe(403);
+        }
+      });
+    } finally {
+      await reader.context.close();
+    }
+  });
+
+test('D11 batch field and expanded formula edits share one reversible history entry', async ({
+  page,
+  request,
+}) => {
+  const { code } = await sequenceFixture(request, 3);
+  const { pid } = await save(request, id(), reductionFixture(code));
+  await page.goto('/report-designer/' + pid);
+  const panel = page.getByTestId('batch-bindings');
+  await panel.locator('summary').click({ timeout: 25000 });
+  const field = panel.locator('select[name=fieldamount]');
+  const expr = panel.locator('input[name=cellallRows]');
+  const original = await expr.inputValue();
+  await field.selectOption('seq');
+  await expr.fill('=SUM(');
+  const trial = panel.getByRole('button', { name: /对比两次|Compare live/ });
+  await trial.click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expr.fill(original + '+1');
+  await trial.click();
+  const cell = panel.locator('tr').filter({ hasText: 'allRows' });
+  await expect(cell.locator('td').nth(1)).toHaveText(/^3(\.0+)?$/);
+  await expect(cell.locator('td').nth(2)).toHaveText(/^7(\.0+)?$/);
+  await panel.getByRole('button', { name: /确认整批|Apply batch/ }).click();
+  await expect(field).toHaveValue('seq');
+  await command(page, /^撤销$|^Undo$/).click();
+  await expect(field).toHaveValue('amount');
+  await expect(expr).toHaveValue(original);
+});
+
+test('D12 detect idle reports and shared version drift without rebinding', async ({ request }) => {
+  const code = await exploreOrders(request);
+  const document = block(
+    { kind: 'model', modelCode: 'e2et_order' },
+    'e2et_order_remark',
+    'e2et_order_amount',
+  );
+  const ds = document.datasets[0];
+  ds.grain = ['e2et_order_amount'];
+  ds.fields.push({ id: 'e2et_order_title', type: 'string', nullable: false, label: 'Batch' });
+  ds.filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+  ];
+  const publish = (expected: number) =>
+    post(request, catalogApi, {
+      code,
+      expected,
+      action: 'PUBLISH',
+      recipe: { document, joins: [] },
+    });
+  await publish(0);
+  const checked = (await (await request.get(catalogApi + '/' + code + '/1/check')).json()).data;
+  const doc = structuredClone(document);
+  doc.datasets = [
+    {
+      id: 'orders',
+      fields: checked.fields,
+      grain: checked.grain,
+      orderBy: [],
+      filters: [],
+      source: { kind: 'shared', code, version: 1 },
+    },
+  ];
+  const { pid } = await save(request, id(), doc);
+  const asset = async () =>
+    (await (await request.get('/api/report-portal/stewards')).json()).data.find(
+      (a: { pid: string }) => a.pid === pid,
+    );
+  const path = '/api/report-portal/follow-up';
+  const data = { dataset: doc.datasets[0], page: 1, action: 'LIST' };
+  const records = await post(request, path, data);
+  expect(records).toHaveLength(3);
+  expect(
+    records.map((r: any) => Number(r.e2et_order_amount)).sort((a: number, b: number) => a - b),
+  ).toEqual([11, 29, 50]);
+  expect((await asset()).idle).toBe(false);
+  expect((await asset()).impact).toBeFalsy();
+  const db = await entryDatabase();
+  try {
+    await db.query("update ab_report set created_at=now()-interval '91 days' where pid=$1", [pid]);
+  } finally {
+    await db.end();
+  }
+  document.title = code + ' updated';
+  await publish(1);
+  expect(await asset()).toMatchObject({ idle: true, impact: code });
+  expect(
+    (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl.datasets[0].source
+      .version,
+  ).toBe(1);
+  await post(request, catalogApi, { code, expected: 2, action: 'WITHDRAW' });
+  expect(
+    (
+      await request.post(path, { data: { ...data, action: 'CREATE', pid: records[0].pid } })
+    ).status(),
+  ).toBe(410);
+});
+
+test('E02 scoped private report draft, review, return and release', async ({
+  page,
+  request,
+  browser,
+}, info) => {
+  test.setTimeout(165000);
+  const code = await exploreOrders(request);
+  const grants = [
+    'report.analysis.explore',
+    'report.analysis.draft',
+    'model.e2et_order.read',
+    'e2et.order.read',
+  ];
+  const user = await actor(page, browser, grants, 'all', false, false);
+  const other = await actor(page, browser, grants, 'all', false, false);
+  const url = '/api/report-analysis/drafts';
+  const queue = '/api/report-analysis/reviews';
+  const tab = user.page;
+  try {
+    await regionView(tab, code, code, true);
+    const panel = tab.getByTestId('personal-draft');
+    await expect(tab.getByTestId('explore-result')).toContainText('40');
+    await expect(command(tab, /生成区块报表|Create Block/)).toHaveCount(0);
+    await panel.getByRole('combobox').selectOption('grid');
+    const saveDraft = panel.getByRole('button', { name: /保存个人草稿|Save private/ });
+    const capture = tab.waitForResponse(
+      (r) => r.url().endsWith(url) && r.request().method() === 'POST',
+    );
+    await saveDraft.click();
+    const saved = await capture;
+    expect(saved.status(), await saved.text()).toBe(200);
+    const draft = (await saved.json()).data;
+    expect(draft).toMatchObject({ status: 'PRIVATE', revision: 1, mode: 'grid' });
+    await panel.screenshot({ path: info.outputPath('private.png') });
+    const path = url + '/' + draft.id + '?revision=1';
+    expect((await other.page.request.get(path)).status()).toBe(404);
+    expect((await request.get(queue + '/' + draft.id + '?revision=1')).status()).toBe(404);
+    expect((await tab.request.get(queue)).status()).toBe(403);
+    const source = saved.request().postDataJSON().proposal.source;
+    expect(
+      (
+        await tab.request.post('/api/report-definitions', {
+          data: { code, title: code, dsl: source },
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
+        await tab.request.post('/api/report-analysis/convert', { data: { source, target: source } })
+      ).status(),
+    ).toBe(403);
+    const back = command(tab, /返回方案|Back to plans/);
+    await back.click();
+    const shelf = tab.getByTestId('analysis-drafts');
+    const open = async () => {
+      await shelf.locator('summary').click();
+      await shelf
+        .locator('div')
+        .filter({ hasText: code })
+        .getByRole('button', { name: /打开草稿|Open draft/ })
+        .click();
+      await command(tab, /运行分析|Run analysis/).click();
+      await expect(panel.getByRole('combobox')).toHaveValue('grid');
+    };
+    await open();
+    tab.on('dialog', (d) => d.accept());
+    const submit = async () => {
+      await panel.getByRole('button', { name: /申请发布|Request publication/ }).click();
+      await expect(panel).toContainText(/申请已提交|Submitted for review/);
+    };
+    await submit();
+    await panel.screenshot({ path: info.outputPath('submitted.png') });
+    expect(
+      (
+        await tab.request.post(url, { data: { action: 'SUBMIT', id: draft.id, revision: 1 } })
+      ).status(),
+    ).toBe(409);
+    await page.goto('/home?workspace=analysis#quick');
+    const reviews = page.getByTestId('analysis-reviews');
+    await reviews.locator('summary').click({ timeout: 20000 });
+    const row = reviews.locator('div').filter({ hasText: code }).last();
+    page.once('dialog', (d) => d.accept());
+    await row.getByRole('button', { name: /退回修改|Return for changes/ }).click();
+    await expect(row).toHaveCount(0);
+    await back.click();
+    await open();
+    await saveDraft.click();
+    await expect(panel).toContainText('v4');
+    await submit();
+    await reviews.getByRole('button', { name: /刷新列表|Reload list/ }).click();
+    await row.getByRole('button', { name: /核对申请|Review request/ }).click();
+    await expect(reviews.getByTestId('confirm-conversion')).toBeEnabled({ timeout: 15000 });
+    await reviews.screenshot({ path: info.outputPath('review.png') });
+    await reviews.getByTestId('confirm-conversion').click();
+    await reviews.getByRole('link', { name: /选择读者并发布|Choose readers and publish/ }).click();
+    await page.waitForURL('**/report-designer/*#publish');
+    const pid = new URL(page.url()).pathname.split('/').pop()!;
+    const pub = '/api/report-publications/' + pid;
+    const data = { action: 'PUBLISH', expected: 0, revision: 1, role: user.roleCode };
+    expect((await tab.request.post(pub, { data })).status()).toBe(403);
+    const doc = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+    expect(doc.layout.kind).toBe('cellGrid');
+    await post(request, pub, data);
+    expect((await (await tab.request.get(url)).json()).data[0]).toMatchObject({
+      status: 'ACCEPTED',
+      reportPid: pid,
+    });
+    const actions = (
+      await (await request.get('/api/permissions/matrix')).json()
+    ).data.modules.flatMap((m: { resources: { actions: unknown[] }[] }) =>
+      m.resources.flatMap((r) => r.actions),
+    );
+    const permissionId = actions.find(
+      (a: { code: string }) => a.code === 'report.analysis.draft',
+    ).permissionId;
+    const removal = await request.put('/api/permissions/matrix/' + user.rolePid + '/batch', {
+      data: [{ permissionId, granted: false }],
+    });
+    expect(String((await removal.json()).code)).toBe('0');
+    expect((await tab.request.get(url)).status()).toBe(403);
+  } finally {
+    await other.context.close();
+    await user.context.close();
+  }
+});
+
+test('E03 conversion snapshot recheck, refusal and cancellation', async ({
+  page,
+  request,
+}, info) => {
+  const key = await exploreOrders(request);
+  await regionView(page, key, key, true);
+  const review = page.getByTestId('conversion-review');
+  const create = command(page, /生成区块报表|Create Block/);
+  const cancel = review.getByRole('button', { name: /取消核对|Cancel review/ });
+  const confirm = review.getByTestId('confirm-conversion');
+  const url = '/api/report-analysis/convert';
+  let writes = 0;
+  page.on('request', (r) => {
+    if (
+      r.method() === 'POST' &&
+      (r.url().endsWith('/api/report-definitions') ||
+        (r.url().endsWith(url) && r.postDataJSON().token))
+    )
+      writes++;
+  });
+  const preview = page.waitForResponse((r) => r.url().endsWith(url));
+  await create.click();
+  const res = await preview;
+  const data = res.request().postDataJSON();
+  const { before, after, token } = (await res.json()).data;
+  expect(before).toEqual(after);
+  expect(before.rows).toHaveLength(2);
+  await expect(review).toContainText('90');
+  await review.screenshot({ path: info.outputPath('reconcile.png') });
+  await cancel.click();
+  await expect(review).toHaveCount(0);
+  expect(writes).toBe(0);
+  const changed = structuredClone(data);
+  changed.target.datasets[0].filters = [];
+  expect((await request.post(url, { data: changed })).status()).toBe(422);
+  await create.click();
+  await expect(confirm).toBeEnabled();
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: key,
+    e2et_order_remark: 'South',
+    e2et_order_amount: 8,
+    e2et_order_status: 'draft',
+    e2et_order_type: 'normal',
+    e2et_order_urgent: false,
+  });
+  expect((await request.post(url, { data: { ...data, token } })).status()).toBe(409);
+  await confirm.click();
+  await expect(review.getByRole('alert')).toBeVisible();
+  await cancel.click();
+  await create.click();
+  await expect(confirm).toBeDisabled();
+  await expect(review).toContainText(/来源数据已变化|Source changed/);
+  await review.screenshot({ path: info.outputPath('stale.png') });
+  await cancel.click();
+  await command(page, /运行分析|Run analysis/).click();
+  await create.click();
+  await expect(review).toContainText('98');
+  const finalSave = page.waitForRequest((r) => r.url().endsWith(url) && !!r.postDataJSON().token);
+  await confirm.click();
+  await expect(page.getByRole('link', { name: /选择分享对象|Choose readers/ })).toBeVisible();
+  expect((await request.post(url, { data: (await finalSave).postDataJSON() })).status()).toBe(409);
+});

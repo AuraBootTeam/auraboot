@@ -160,6 +160,6 @@ order by updated_at desc,report_pid,period,id limit 21 offset ?
             boolean review, String period, ReportEntries.Item current, AnnualBudget.Panel budget) {
         if (review) return current != null && !current.own() && "PENDING".equals(current.state());
         if (period.length() == 4 && (budget == null || !budget.assigned())) return false;
-        return current == null ? period.length() == 4 : current.own();
+        return current == null ? budget != null && budget.assigned() : current.own();
     }
 }

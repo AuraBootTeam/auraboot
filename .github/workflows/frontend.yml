@@ -134,6 +134,9 @@ jobs:
         id: unit_tests
         working-directory: web-admin
         run: pnpm test:unit
+      - name: Validate report receipt rejection cases
+        working-directory: web-admin
+        run: node --test scripts/check-report-journeys.test.mjs
 
       - name: Retain unit test results
         if: always() && (steps.unit_tests.outcome == 'success' || steps.unit_tests.outcome == 'failure')

@@ -302,42 +302,7 @@ last_seen=coalesce(excluded.last_seen,ab_report_personal.last_seen),opens=exclud
                             && c.schedule() != null,
                     422,
                     "POLICY");
-            String sql =
-                    switch (c.kind()) {
-                        case "user" ->
-                                "select count(*) from ab_tenant_member m join ab_user u on"
-                                        + " u.id=m.user_id where m.tenant_id=? and u.pid=? and not"
-                                        + " u.deleted_flag and not m.deleted_flag and"
-                                        + " m.status='active'";
-                        case "role" ->
-                                "select count(*) from ab_role where tenant_id=? and code=? and not"
-                                        + " deleted_flag and status='active'";
-                        case "department", "department_tree" ->
-                                "select count(*) from mt_org_department where tenant_id=? and pid=?"
-                                    + " and not deleted_flag and"
-                                    + " coalesce(lower(org_dept_status),'active')='active'";
-                        default -> null;
-                    };
-            String[] subjects = c.subject().split(",", -1);
-            require(subjects.length <= 20, 422, "SUBJECT");
-            var unique = new LinkedHashSet<String>();
-            for (String raw : subjects) {
-                String value = raw.strip();
-                require(
-                        unique.add(value)
-                                && value.length() <= 100
-                                && (sql == null
-                                        ? "all".equals(c.kind()) && value.isEmpty()
-                                        : !value.isEmpty()
-                                                && db.queryForObject(
-                                                                sql,
-                                                                Integer.class,
-                                                                a.tenantId(),
-                                                                value)
-                                                        > 0),
-                        422,
-                        "SUBJECT");
-            }
+            var unique = ReportDirectory.validateSubjects(db, c.kind(), c.subject());
             String first = unique.iterator().next();
             String extra = String.join(",", unique.stream().skip(1).toList());
             updated =

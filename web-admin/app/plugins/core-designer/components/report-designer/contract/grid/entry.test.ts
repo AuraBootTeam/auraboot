@@ -160,6 +160,7 @@ it('routes saved entries and new annual assignments only to the requested genera
   expect(readEntryLink(search, 4)).toBeNull();
   expect(readEntryLink(search + '&entryId=' + entryId, 3)).toBeNull();
   expect(readEntryLink(search.replace('2026-10', '2026-13'), 3)).toBeNull();
+  expect(readEntryLink('?entryPeriod=2027-09&entryGeneration=3', 3)?.period).toBe('2027-09');
   expect(readEntryLink('?entryPeriod=2027&entryGeneration=3', 3)).toEqual({
     period: '2027',
     id: undefined,

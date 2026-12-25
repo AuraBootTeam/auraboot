@@ -132,8 +132,20 @@ public class PermissionSnapshotCache {
         }
         String normalized = normalizePermissionCode(permissionCode);
         if (freshReadValues.get() != null) {
-            Permission domain = getDomainPermissionCatalog(tenantId).definitionsByNormalizedCode().get(normalized);
-            if (domain != null) return domain;
+            var aliases = (AliasDefinitions) freshReadValues.get().get(
+                    new FreshLookupKey(PERMISSION_CATALOG_CACHE, new OrdinaryAliases(tenantId)));
+            if (aliases != null && aliases.codes().contains(normalized)) {
+                return aliases.definitions().get(normalized);
+            }
+            // A single-code lookup already returns the latest live definition (including domains).
+            // Reuse a loaded catalog, but avoid loading every domain for each writable decision.
+            var domainKey = new FreshLookupKey(PERMISSION_CATALOG_CACHE, new DomainCatalogKey(tenantId));
+            PermissionCatalog domains = SnapshotTransactionMemo.isActive()
+                    ? getDomainPermissionCatalog(tenantId) : (PermissionCatalog) freshReadValues.get().get(domainKey);
+            if (domains != null) {
+                Permission domain = domains.definitionsByNormalizedCode().get(normalized);
+                if (domain != null) return domain;
+            }
             return getOrLoad(PERMISSION_CATALOG_CACHE, new PermissionDefinitionKey(tenantId, normalized),
                     () -> permissionMapper.findByTenantIdAndCode(tenantId, normalized));
         }
@@ -315,6 +327,22 @@ public class PermissionSnapshotCache {
                 () -> catalog(permissionMapper.findResolvableDefinitions(tenantId)));
     }
 
+    /** Prime just this decision. Never share a writable transaction's grants between decisions. */
+    public void primeOrdinaryAliases(Long tenantId, String model, String action, List<String> codes) {
+        if (tenantId == null || freshReadValues.get() == null || SnapshotTransactionMemo.isActive()
+                || codes.size() != 3 || !codes.equals(com.auraboot.framework.permission.engine.evaluator
+                        .PermissionCodeCandidates.forResourceAction(model, action))) return;
+        var aliases = codes.stream().map(this::normalizePermissionCode).toList();
+        // Same newest-live-code rule as domain resolution, including ordinary replacements.
+        // Only this decision sees the aliases. Load the domain catalog lazily if policy asks.
+        var definitions = catalog(permissionMapper.findLatestByCodes(tenantId, aliases)).definitionsByNormalizedCode();
+        freshReadValues.get().put(new FreshLookupKey(PERMISSION_CATALOG_CACHE,
+                new OrdinaryAliases(tenantId)), new AliasDefinitions(aliases, definitions));
+    }
+
+    private record OrdinaryAliases(Long tenantId) {}
+    private record AliasDefinitions(List<String> codes, Map<String, Permission> definitions) {}
+
     private PermissionCatalog getDomainPermissionCatalog(Long tenantId) {
         if (freshReadValues.get() == null) return getPermissionCatalog(tenantId);
         return getOrLoad(PERMISSION_CATALOG_CACHE, new DomainCatalogKey(tenantId),
@@ -338,7 +366,7 @@ public class PermissionSnapshotCache {
         var required = resolvePermissionDefinition(tenantId, code);
         if (com.auraboot.framework.permission.service.DomainPermissionPolicy.models(required).isEmpty()) return List.of(code);
         var levels = List.of("read", "write", "manage");
-        return getDomainPermissionCatalog(tenantId).definitionsByNormalizedCode().values().stream()
+        return getDomainPermissionCatalog(tenantId).domainCandidates().stream()
                 .filter(permission -> !com.auraboot.framework.permission.service.DomainPermissionPolicy.models(permission).isEmpty()
                     && java.util.Objects.equals(required.getResourceCode(), permission.getResourceCode())
                     && levels.indexOf(permission.getAction()) >= levels.indexOf(required.getAction()))
@@ -346,13 +374,13 @@ public class PermissionSnapshotCache {
     }
 
     public boolean hasDomainModel(Long tenantId, String model) {
-        return getDomainPermissionCatalog(tenantId).definitionsByNormalizedCode().values().stream()
+        return getDomainPermissionCatalog(tenantId).domainCandidates().stream()
                 .anyMatch(permission -> com.auraboot.framework.permission.service.DomainPermissionPolicy.owns(permission, model));
     }
 
     /** Published domain policies replace model-operation grants only for explicitly owned resources. */
     public List<String> resourcePermissionCodes(Long tenantId, String model, String action) {
-        var policies = getDomainPermissionCatalog(tenantId).definitionsByNormalizedCode().values().stream()
+        var policies = getDomainPermissionCatalog(tenantId).domainCandidates().stream()
                 .filter(permission -> com.auraboot.framework.permission.service.DomainPermissionPolicy.owns(permission, model)).toList();
         if (policies.isEmpty() || "read".equals(action) && policies.stream().anyMatch(permission ->
                 permission.getExtension() instanceof Map<?,?> extension
@@ -439,7 +467,16 @@ public class PermissionSnapshotCache {
 
     private record PermissionCatalog(
             Map<String, Permission> definitionsByNormalizedCode,
-            Map<Long, String> codesById) {
+            Map<Long, String> codesById,
+            List<Permission> domainCandidates) {
+        private PermissionCatalog(Map<String, Permission> definitions, Map<Long, String> codes) {
+            // Keep malformed policies for fail-closed validation. Command authority, grants and
+            // record scopes still depend on the invocation and are never stored in this list.
+            this(definitions, codes, definitions.values().stream()
+                    .filter(p -> p.getExtension() instanceof Map<?, ?> extension
+                            && (extension.containsKey("domainModels") || extension.containsKey("commandEffects")))
+                    .toList());
+        }
     }
 
     private record UserRoleKey(Long tenantId, Long userId, LocalDate effectiveDate) {

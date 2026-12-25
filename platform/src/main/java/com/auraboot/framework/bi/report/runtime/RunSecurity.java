@@ -93,6 +93,11 @@ AND (g.effective_date IS NULL OR g.effective_date<=current_date) AND (g.expiry_d
 )::text FROM principal p
 """;
 
+    boolean readerPermission(long user, long member, boolean export) {
+        return permissions.hasPermission(actor().tenantId(), user, member,
+                export ? REPORT_EXPORT_EXECUTE : REPORT_DEFINITION_VIEW);
+    }
+
     String scope(Command cmd, boolean export, boolean subscription) {
         String pid = cmd.pid();
         var a = actor();

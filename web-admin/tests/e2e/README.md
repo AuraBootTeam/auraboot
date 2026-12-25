@@ -208,7 +208,7 @@ published query, action, resource and output-field checks.
 Count means rows **after** preparation. A grouped order dataset can have fewer
 rows than original orders. Use a published count measure to sum original orders.
 Only the displayed conditions apply. Arbitrary value predicates, relative fiscal
-periods and multi-turn conversational memory are outside this grammar. A changed
+periods and unrestricted dialogue are outside this grammar. D08 supports reviewed session-local follow-ups. A changed
 metric retains the selected interval. A subsequent interval replaces the previous
 assistant interval in the open session if its two predicates are unchanged.
 Saved filters stay pinned. Month text must be sortable YYYY-MM.
@@ -793,3 +793,48 @@ REPORT_SHARED_LIVE=1 REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1 \
   A zero limit retains all groups. Ties preserve input order and nulls come
   last. Ranked layouts repeat dimension labels so interleaved tuples retain
   their order. Totals aggregate the complete filtered population.
+
+## D05 publication audiences and D06 quick reports
+
+Run the authenticated designer/report-dataset.spec.ts suite with
+`-g 'D05 D06|PO02 inherited|PO06 choose|R5 model|R5 shared|A04 two|A05 open'`
+in each edition. Use isolated test tenants with order and organization models.
+
+* Start in Analysis Center → Quick report with report view and manage.
+  Filter to the seeded orders, drag the grouping and amount fields, verify
+  11 + 29 = 40 and 50, and reconcile the filtered total of 90. Save Block
+  and CellGrid separately. Open the saved revision at its publication panel.
+* Choose members or departments. Direct department excludes a member in a
+  child department. Including descendants admits that member. A selection
+  is one role, up to 20 members or departments of one kind, or all viewers.
+  Clearing selections must never broaden access.
+* Simulate on the server before publishing. Check the audience, folder,
+  view and export results. Simulation neither reads business rows nor grants
+  access. It does not predict data scope or guarantee a later export.
+* Reload the published design. Another user with the same role must have
+  no listing or embed access. The intended reader must reconcile the sealed
+  totals and download a PDF. Withdrawal shields the open reader and prevents
+  further retrieval of the existing artifact. No physical printing is involved.
+
+## D07 business catalog and D08 guided analysis
+
+Run the authenticated designer/report-dataset.spec.ts suite with
+`-g 'D07 D08|R5 shared|D05 D06'` in both editions. Repeat D07 D08 on
+Firefox and WebKit. Use an isolated environment with the order model.
+
+1. Publish scoped orders, search by business title and steward, and check
+   certified, overdue and current states. Validate permission filtering,
+   conflicting decisions, revocation, new revisions and withdrawal. The
+   watermark is a steward attestation, distinct from the release timestamp.
+2. Open Quick report from the catalog. Confirm a grouped sum of 573 and
+   verify Central 400, median 42, deviation +358 and the pinned source.
+   The comparison ignores missing values, respects ranking and makes no
+   causal claims. A sample below five or zero MAD is descriptive only.
+3. Follow up with mean 95.5. Resolve conflicting min/max manually, check
+   max 400 and run the original sum again. Reuse the answer for a Block
+   draft and reopen the same source in Explore. Each confirmed question
+   must reach chat-bi shared execution with the pinned dataset. History
+   is session-local, limited to eight settings and stores no result rows.
+4. The constrained local grammar exercises actual Agent skill execution
+   without relying on a model provider. Use the separate REPORT_SHARED_LIVE
+   suites for generative interpretation with a configured provider.

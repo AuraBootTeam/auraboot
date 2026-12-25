@@ -6,6 +6,12 @@ import java.util.*;
 
 /** Finite published model/action ownership for a domain level; never an expansion into child grants. */
 public final class DomainPermissionPolicy {
+    private static final java.util.regex.Pattern MODEL_NAME =
+            java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
+    private static final Set<String> ACTIONS = Set.of("read", "create", "update", "delete");
+    private static final Set<String> MUTATIONS = Set.of("create", "update", "delete");
+    private static final Set<String> WRITE_LEVELS = Set.of("write", "manage");
+
     private DomainPermissionPolicy() {}
 
     public static Map<?, ?> models(Permission permission) {
@@ -15,9 +21,9 @@ public final class DomainPermissionPolicy {
                 || !Set.of("read", "write", "manage").contains(permission.getAction())
                 || !"operation".equals(permission.getResourceType())) throw denied();
         for (var entry : models.entrySet()) {
-            if (!(entry.getKey() instanceof String model) || !model.matches("[A-Za-z_][A-Za-z0-9_]{0,127}")
+            if (!(entry.getKey() instanceof String model) || !MODEL_NAME.matcher(model).matches()
                     || !(entry.getValue() instanceof List<?> actions)
-                    || !Set.of("read", "create", "update", "delete").containsAll(actions)) throw denied();
+                    || !ACTIONS.containsAll(actions)) throw denied();
         }
         commandEffects(permission);
         return models;
@@ -42,7 +48,7 @@ public final class DomainPermissionPolicy {
      * Object/action scopes and field policies are still evaluated for the actual affected row.
      */
     public static boolean isCurrentCommandMutation(Permission permission, String model, String action) {
-        return Set.of("create", "update", "delete").contains(action == null ? "" : action)
+        return MUTATIONS.contains(action == null ? "" : action)
                 && currentCommandAuthority(permission)
                 && (models(permission).containsKey(model) || currentCommandEffect(permission, model, action));
     }
@@ -55,7 +61,7 @@ public final class DomainPermissionPolicy {
     }
 
     private static boolean currentCommandAuthority(Permission permission) {
-        return permission != null && Set.of("write", "manage").contains(permission.getAction())
+        return permission != null && WRITE_LEVELS.contains(permission.getAction())
                 && com.auraboot.framework.application.tenant.MetaContext.hasCommandPermitScope()
                 && com.auraboot.framework.application.tenant.MetaContext.getAuthorizedCommandCode() != null
                 && Objects.equals(permission.getCode(),
@@ -67,13 +73,13 @@ public final class DomainPermissionPolicy {
                 || !extension.containsKey("commandEffects")) return Map.of();
         if (!(extension.get("commandEffects") instanceof Map<?, ?> effects) || effects.isEmpty() || effects.size() > 64
                 || !(extension.get("domainModels") instanceof Map<?, ?> roots) || roots.isEmpty()
-                || !Set.of("write", "manage").contains(permission.getAction())
+                || !WRITE_LEVELS.contains(permission.getAction())
                 || !"operation".equals(permission.getResourceType())) throw denied();
         for (var entry : effects.entrySet()) {
-            if (!(entry.getKey() instanceof String model) || !model.matches("[A-Za-z_][A-Za-z0-9_]{0,127}")
+            if (!(entry.getKey() instanceof String model) || !MODEL_NAME.matcher(model).matches()
                     || !(entry.getValue() instanceof List<?> actions) || actions.isEmpty()
                     || new HashSet<>(actions).size() != actions.size()
-                    || !Set.of("read", "create", "update", "delete").containsAll(actions)) throw denied();
+                    || !ACTIONS.containsAll(actions)) throw denied();
         }
         return effects;
     }

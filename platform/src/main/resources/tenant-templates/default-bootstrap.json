@@ -1145,6 +1145,16 @@
       "resourceType": "function"
     },
     {
+      "code": "report.analysis.draft",
+      "name": "Report personal drafting",
+      "description": "Save private report drafts and request publication",
+      "type": "function",
+      "module": "report",
+      "resource": "report:analysis",
+      "action": "draft",
+      "resourceType": "function"
+    },
+    {
       "code": "report.definition.manage",
       "name": "Report definition manage",
       "description": "Report definition — manage (create / update / delete)",

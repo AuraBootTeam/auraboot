@@ -84,6 +84,23 @@ public class SharedDatasetController {
     @GetMapping("/explore/published")
     @RequirePermission(MetaPermission.REPORT_ANALYSIS_EXPLORE)
     public ApiResponse<List<ExplorationSource>> explorationSources() {
+        return readableCatalog();
+    }
+
+    @GetMapping("/business")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<List<ExplorationSource>> businessSources() {
+        return readableCatalog();
+    }
+
+    @PostMapping("/{code}/{revision}/certification")
+    @RequirePermission(REPORT_DEFINITION_MANAGE)
+    public ApiResponse<Integer> certifyDataset(@PathVariable String code, @PathVariable int revision,
+            @RequestBody DatasetCertification decision) {
+        return ApiResponse.success(catalog.certify(code, revision, decision));
+    }
+
+    private ApiResponse<List<ExplorationSource>> readableCatalog() {
         var member = MetaContext.getCurrentMemberId();
         var reads = new HashMap<String, Boolean>();
         var queries = readableQueries().stream().map(Source::code).collect(java.util.stream.Collectors.toSet());

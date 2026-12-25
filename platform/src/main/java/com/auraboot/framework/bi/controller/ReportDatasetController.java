@@ -67,6 +67,15 @@ public class ReportDatasetController {
         return ApiResponse.success(result);
     }
 
+    public record TrialPair(DatasetEngine.Trial before,DatasetEngine.Trial after) {}
+
+    @PostMapping("/api/report-definitions/paired-trial")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    @org.springframework.transaction.annotation.Transactional(isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,timeout=60)
+    public ApiResponse<java.util.List<DatasetEngine.Preview>> pairedReportTrial(@RequestBody TrialPair pair) {
+        return ApiResponse.success(java.util.List.of(previewTrial(pair.before()).getData(),previewTrial(pair.after()).getData()));
+    }
+
     @PostMapping("/api/report-definitions/calculate")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ApiResponse<DatasetEngine.Calculation> calculate(

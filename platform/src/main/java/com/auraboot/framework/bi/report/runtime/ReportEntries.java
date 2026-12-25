@@ -304,9 +304,9 @@ public class ReportEntries {
         boolean submit = permissions.hasPermission(a.userId(), REPORT_FILL_SUBMIT);
         boolean review = permissions.hasPermission(a.userId(), REPORT_FILL_REVIEW);
         String action = req.action;
-        boolean annual = req.period.length() == 4;
+
         boolean campaign = Set.of("DISPATCH", "REMIND", "SEAL").contains(action);
-        require(!campaign || annual, 422, "BUDGET_PERIOD");
+
         boolean read = action.equals("OPEN"),
                 moderate = Set.of("APPROVE", "REJECT").contains(action),
                 periodAction = campaign || Set.of("LOCK", "UNLOCK").contains(action);
@@ -334,12 +334,16 @@ public class ReportEntries {
                         period);
         boolean locked = !locks.isEmpty() && locks.getFirst();
         var access = new EntryAccess(records);
-        AnnualBudget budget =
-                annual
-                        ? new AnnualBudget(db, records, security, tenant, environment, req, access)
-                        : null;
-        if (annual && !review) budget.authorize(member);
-        if (annual && budget.sealed()) locked = true;
+        var budget = new AnnualBudget(db, records, security, tenant, environment, req, access);
+        boolean assignedPeriod = campaign || req.period.length() == 4 || budget.version() > 0;
+        if ("DISPATCH".equals(action) && !replay && budget.version() == 0) {
+            require(!Boolean.TRUE.equals(db.queryForObject(
+                    "select exists(select 1 from ab_report_entry where " + PERIOD + " and generation=?)",
+                    Boolean.class, tenant, environment, req.pid, req.period, req.generation)),
+                    409, "PERIOD_ALREADY_STARTED");
+        }
+        if (assignedPeriod && !review) budget.authorize(member);
+        if (assignedPeriod && budget.sealed()) locked = true;
         UUID selected = req.id;
         Object[] scoped = {
             tenant, environment, req.pid, req.generation, req.period, req.id, member, req.id
@@ -364,7 +368,7 @@ public class ReportEntries {
                     403,
                     "ENTRY_OWNER");
         String state = current == null ? "NEW" : (String) current.get("state");
-        if (annual && read && !own && "PENDING".equals(state))
+        if (assignedPeriod && read && !own && "PENDING".equals(state))
             budget.authorize(((Number) current.get("owner_id")).longValue());
         require(own || !"DRAFT".equals(state), 403, "ENTRY_PRIVATE");
         int rev = current == null ? 0 : ((Number) current.get("revision")).intValue();
@@ -397,7 +401,7 @@ public class ReportEntries {
             else {
                 String encrypted = null;
                 if (periodAction) {
-                    if (campaign || (annual && action.equals("UNLOCK") && budget.sealed())) {
+                    if (campaign || (assignedPeriod && action.equals("UNLOCK") && budget.sealed())) {
                         if (action.equals("DISPATCH"))
                             require(
                                     models.canAction(member, "org_employee", "read")
@@ -417,7 +421,7 @@ public class ReportEntries {
                             req.period);
                 } else {
                     require(!locked, 409, "ENTRY_LOCKED");
-                    if (annual) {
+                    if (assignedPeriod) {
                         budget.authorize(
                                 current == null
                                         ? member
@@ -585,7 +589,7 @@ public class ReportEntries {
                         req.generation,
                         req.period,
                         id);
-        var panel = annual ? budget.view(member, review) : null;
+        var panel = assignedPeriod ? budget.view(member, review) : null;
         return new View(
                 form,
                 submit,
@@ -605,6 +609,6 @@ public class ReportEntries {
                         : null,
                 body.workflow() == null ? null : body.workflow().comment(),
                 panel,
-                annual && review ? budget.history(panel) : List.of());
+                assignedPeriod && review ? budget.history(panel) : List.of());
     }
 }

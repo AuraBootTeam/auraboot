@@ -1,0 +1,507 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
+import {
+  buttonClass as btn,
+  inputClass as input,
+  useLabel,
+} from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
+import { block, grid, plan, ranked, type Result, type Plan } from './exploration';
+
+export type Mode = 'grid' | 'block';
+export type Item = {
+  id: string;
+  revision: number;
+  title: string;
+  status: 'PRIVATE' | 'RETURNED' | 'PENDING' | 'ACCEPTED';
+  mode: Mode;
+  reportPid?: string;
+  requester?: string;
+};
+type Proposal = Pick<Plan, 'sort' | 'rank' | 'top' | 'view' | 'rows' | 'columns'> & {
+  source: ReturnType<typeof block>;
+  mode: Mode;
+};
+type Values = Record<string, string | null>;
+type Ledger = { rows: { key: unknown[]; values: Values }[]; totals: Values };
+type Review = { before: Ledger; after: Ledger; token: string; verdict: string; pid?: string };
+const api = '/api/report-analysis/';
+function send<T>(path: string, data: unknown) {
+  return request<T>(api + path, { method: 'POST', body: JSON.stringify(data) });
+}
+export function propose(p: Plan, mode: Mode): Proposal {
+  const v = plan(p);
+  return {
+    source: block(v, true),
+    mode,
+    sort: v.sort,
+    rank: v.rank ?? v.measures[0].id,
+    view: v.view,
+    top: v.top,
+    rows: v.rows,
+    columns: v.columns,
+  };
+}
+export function reopen({ source, mode: _mode, ...display }: Proposal) {
+  return plan({
+    ...display,
+    title: source.title,
+    ds: source.datasets[0],
+    measures: source.measures,
+  });
+}
+export function samePreview(p: Plan, result: Result, before: Ledger) {
+  const rows = ranked(p, result.groups);
+  const equal = (a: Result['totals'], b: Values) =>
+    p.measures.every(
+      ({ id }) => id in a && id in b && (b[id] === null ? a[id] === null : a[id] === Number(b[id])),
+    );
+  return (
+    rows.length === before.rows.length &&
+    equal(result.totals, before.totals) &&
+    rows.every(
+      (r, i) =>
+        JSON.stringify(r.key) === JSON.stringify(before.rows[i].key) &&
+        equal(r.values, before.rows[i].values),
+    )
+  );
+}
+export function Reconcile({
+  p,
+  mode,
+  item,
+  result,
+  cancel,
+  saved,
+}: {
+  p: Plan;
+  mode: Mode;
+  item?: Item;
+  result?: Result;
+  cancel: () => void;
+  saved: (pid: string) => void;
+}) {
+  const t = useLabel();
+  const [payload] = useState(() => ({
+    attempt: crypto.randomUUID(),
+    source: block(p, true),
+    target: mode === 'grid' ? grid(p) : block(p, true),
+    draftId: item?.id,
+    revision: item?.revision ?? 0,
+  }));
+  const [review, set] = useState<Review>(),
+    [busy, wait] = useState(true),
+    [error, fail] = useState(false);
+  useEffect(() => {
+    let active = true;
+    async function compare() {
+      try {
+        const r = await send<Review>('convert', payload);
+        if (active) set(r);
+      } catch {
+        if (active) fail(true);
+      } finally {
+        if (active) wait(false);
+      }
+    }
+    void compare();
+    return () => {
+      active = false;
+    };
+  }, [payload]);
+  async function apply() {
+    if (!review || busy) return;
+    wait(true);
+    try {
+      await request('/api/report-definitions/paper', {
+        method: 'POST',
+        body: JSON.stringify({
+          trial: { code: 'Explore', dsl: payload.target, parameters: {} },
+          options: { version: 1, sliceMm: 0, repeatColumns: 0, contribution: null },
+        }),
+      });
+      const r = await send<Review>('convert', { ...payload, token: review.token });
+      if (!r.pid) throw Error();
+      saved(r.pid);
+    } catch {
+      fail(true);
+      set(undefined);
+    } finally {
+      wait(false);
+    }
+  }
+  const field = (id: string) => p.ds.fields.find((f) => f.id === id)?.label ?? '—';
+  const stale = review && result && !samePreview(p, result, review.before);
+  const match = review?.verdict === 'MATCH';
+  const allowed = !stale && (match || review?.verdict === 'ORDER');
+  const describe = (key: unknown[], v: Values) =>
+    [...key.map((x) => x ?? '∅'), ...p.measures.map((m) => v[m.id] ?? '∅')].join(' · ');
+  return (
+    <section
+      data-testid="conversion-review"
+      className="w-full space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm"
+    >
+      <h3 className="font-semibold">
+        {t('转换核对', 'Conversion review')} · {p.title} → {mode === 'grid' ? 'CellGrid' : 'Block'}
+      </h3>
+      {item && (
+        <p>
+          {t('申请人', 'Requested by')} · {item.requester || '—'} · v{item.revision}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 rounded bg-white p-2">
+        <span>
+          {t('分组', 'Groups')} · {[...p.rows, ...p.columns].map(field).join(' / ')}
+        </span>
+        {p.measures.map((m) => (
+          <span key={m.id}>
+            {m.label} ·{' '}
+            {m.kind === 'aggregate'
+              ? m.op.toUpperCase()
+              : m.kind === 'countRows'
+                ? t('行数', 'Row count')
+                : t('计算指标', 'Calculated')}
+          </span>
+        ))}
+        {p.top > 0 && <span>Top {p.top}</span>}
+        {p.ds.filters.map((f, i) => (
+          <span key={i} className="mr-3">
+            {field(f.field)}{' '}
+            {({ eq: '=', gt: '>', ge: '≥', lt: '<', le: '≤', ne: '≠' } as Record<string, string>)[
+              f.operator
+            ] ?? f.operator}{' '}
+            {'value' in f.value ? String(f.value.value) : '—'}
+          </span>
+        ))}
+      </div>
+      {item && (
+        <p>
+          {t(
+            '按审核人当前权限重新计算。通过后仍需选择读者并发布。',
+            'Recomputed with your current access. Choose readers before publishing.',
+          )}
+        </p>
+      )}
+      {busy && <p role="status">{t('正在核对…', 'Checking…')}</p>}
+      {error && (
+        <p role="alert">
+          {t(
+            '数据、权限或版本可能已变化，或排版无效。请取消并重新运行。',
+            'Check access, version and layout. Cancel and run again.',
+          )}
+        </p>
+      )}
+      {review && (
+        <>
+          <p>
+            {p.measures.map((m) => m.label).join(' · ')} · {review.before.rows.length} →{' '}
+            {review.after.rows.length} {t('组', 'groups')}
+          </p>
+          <p role={allowed ? 'status' : 'alert'}>
+            {stale
+              ? t('来源数据已变化，请取消并重新运行分析。', 'Source changed. Cancel and rerun.')
+              : match
+                ? t('分组、顺序、金额与总计一致', 'Groups, order, amounts and totals match')
+                : allowed
+                  ? t('行顺序变化，请确认新顺序', 'Row order changed. Confirm the new order.')
+                  : t('明细或总计不一致，已阻止保存', 'Details or totals differ. Save blocked.')}
+          </p>
+          <div className="max-h-64 overflow-auto">
+            <table className="w-full text-left tabular-nums">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>{t('分析结果', 'Analysis')}</th>
+                  <th>{t('转换结果', 'Converted')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from(
+                  { length: Math.max(review.before.rows.length, review.after.rows.length) },
+                  (_, i) => {
+                    const a = review.before.rows[i],
+                      b = review.after.rows[i],
+                      left = a ? describe(a.key, a.values) : '—',
+                      right = b ? describe(b.key, b.values) : '—';
+                    return (
+                      <tr className={left !== right ? 'bg-amber-100' : 'border-t'} key={i}>
+                        <td>{i + 1}</td>
+                        <td>{left}</td>
+                        <td>{right}</td>
+                      </tr>
+                    );
+                  },
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="font-medium">
+                  <td>Σ</td>
+                  <td>{describe([], review.before.totals)}</td>
+                  <td>{describe([], review.after.totals)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <button
+            className={btn}
+            disabled={busy || !allowed}
+            data-testid="confirm-conversion"
+            onClick={() => void apply()}
+          >
+            {item
+              ? t('通过并生成待发布草稿', 'Approve and prepare draft')
+              : t('确认并保存草稿', 'Confirm and save draft')}
+          </button>
+        </>
+      )}
+      <button className={btn} disabled={busy && !!review} onClick={cancel}>
+        {t('取消核对', 'Cancel review')}
+      </button>
+    </section>
+  );
+}
+
+export function PersonalDraft({ p, initial, ready }: { ready: boolean; p: Plan; initial?: Item }) {
+  const t = useLabel();
+  const [mode, choose] = useState<Mode>(initial?.mode ?? 'block'),
+    [current, set] = useState(initial),
+    [busy, wait] = useState(false),
+    [failed, fail] = useState(false);
+  const [last, mark] = useState(initial ? JSON.stringify(p) : '');
+  async function act(action: string) {
+    wait(true);
+    fail(false);
+    try {
+      const row = await send<Item>('drafts', {
+        action,
+        id: current?.id,
+        revision: current?.revision ?? 0,
+        proposal: action === 'SAVE' ? propose(p, mode) : undefined,
+      });
+      set(row);
+      mark(JSON.stringify(p));
+    } catch {
+      fail(true);
+    } finally {
+      wait(false);
+    }
+  }
+  if (!ready) return null;
+  return (
+    <fieldset
+      className="flex w-full flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3"
+      disabled={busy}
+      data-testid="personal-draft"
+    >
+      {current?.status === 'PENDING' ? (
+        <span role="status">{t('申请已提交，请等待审核。', 'Submitted for review.')}</span>
+      ) : (
+        <>
+          <label>
+            {t('个人草稿', 'Private draft')}{' '}
+            <select className={input} value={mode} onChange={(e) => choose(e.target.value as Mode)}>
+              <option value="block">Block</option>
+              <option value="grid">CellGrid</option>
+            </select>
+          </label>
+          <button className={btn} onClick={() => void act('SAVE')}>
+            {t('保存个人草稿', 'Save private draft')}
+          </button>
+          {current && (
+            <>
+              <span>v{current.revision}</span>
+              <button
+                className={btn}
+                disabled={
+                  mode !== current.mode ||
+                  last !== JSON.stringify(p) ||
+                  current.status !== 'PRIVATE'
+                }
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      t(
+                        '将报表配置和筛选条件提交给报表管理员审核？',
+                        'Submit the definition and filters for review?',
+                      ),
+                    )
+                  )
+                    void act('SUBMIT');
+                }}
+              >
+                {t('申请发布', 'Request publication')}
+              </button>
+            </>
+          )}
+        </>
+      )}
+      {failed && (
+        <span role="alert">
+          {t(
+            '操作未完成，请检查权限并重新打开最新版本。',
+            'Check permissions and reopen the latest revision.',
+          )}
+        </span>
+      )}
+    </fieldset>
+  );
+}
+
+export function DraftShelf({
+  reviewing,
+  open,
+}: {
+  reviewing: boolean;
+  open: (p: Plan, item: Item) => void;
+}) {
+  const t = useLabel();
+  const path = reviewing ? 'reviews' : 'drafts';
+  const [items, set] = useState<Item[]>([]),
+    [offset, page] = useState(0),
+    [busy, wait] = useState(false),
+    [failed, fail] = useState(false),
+    [review, inspect] = useState<{ item: Item; p: Plan }>(),
+    [pid, link] = useState('');
+  const labels = {
+    PRIVATE: t('仅自己可见', 'Private'),
+    PENDING: t('待审核', 'Pending'),
+    RETURNED: t('已退回', 'Returned'),
+    ACCEPTED: t('已通过 · 已生成正式草稿', 'Approved · Draft created'),
+  };
+  async function act(fn: () => Promise<void>) {
+    wait(true);
+    fail(false);
+    try {
+      await fn();
+    } catch {
+      fail(true);
+      inspect(undefined);
+    } finally {
+      wait(false);
+    }
+  }
+  async function load(start: number) {
+    inspect(undefined);
+    set(await request<Item[]>(api + path + '?offset=' + start));
+    page(start);
+  }
+  return (
+    <details
+      className="rounded border p-3"
+      data-testid={'analysis-' + path}
+      onToggle={(e) => {
+        if (e.currentTarget.open) void act(() => load(0));
+        else inspect(undefined);
+      }}
+    >
+      <summary className="cursor-pointer font-medium">
+        {reviewing
+          ? t('审核发布申请', 'Review publication requests')
+          : t('我的报表草稿', 'My report drafts')}
+      </summary>
+      <fieldset disabled={busy} className="mt-3 space-y-3">
+        {failed && (
+          <p role="alert">
+            {t('无法继续，请检查权限并刷新列表。', 'Check access and refresh the list.')}
+          </p>
+        )}
+        {pid && (
+          <Link className="text-blue-700 underline" to={'/report-designer/' + pid + '#publish'}>
+            {t('选择读者并发布', 'Choose readers and publish')}
+          </Link>
+        )}
+        {review ? (
+          <Reconcile
+            p={review.p}
+            item={review.item}
+            mode={review.item.mode}
+            cancel={() => inspect(undefined)}
+            saved={(id) => {
+              link(id);
+              void act(() => load(offset));
+            }}
+          />
+        ) : (
+          <>
+            {!items.length && !busy && <p>{t('暂无记录', 'No reports here')}</p>}
+            {items.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center gap-3 border-b pb-2 text-sm"
+              >
+                <span className="font-medium">
+                  {item.title}
+                  {reviewing && item.requester && ' · ' + item.requester}
+                </span>
+                <span>
+                  {item.mode === 'grid' ? 'CellGrid' : 'Block'} · v{item.revision} ·{' '}
+                  {labels[item.status]}
+                </span>
+                {(reviewing || ['PRIVATE', 'RETURNED'].includes(item.status)) && (
+                  <button
+                    className={btn}
+                    onClick={() =>
+                      void act(async () => {
+                        const { proposal } = await request<{ proposal: Proposal }>(
+                          api + path + '/' + item.id + '?revision=' + item.revision,
+                        );
+                        const p = reopen(proposal);
+                        if (reviewing) inspect({ item, p });
+                        else open(p, item);
+                      })
+                    }
+                  >
+                    {reviewing ? t('核对申请', 'Review request') : t('打开草稿', 'Open draft')}
+                  </button>
+                )}
+                {item.status === 'PENDING' && (
+                  <button
+                    className={btn}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          reviewing
+                            ? t('退回申请？', 'Return this request?')
+                            : t('撤回申请？', 'Withdraw this request?'),
+                        )
+                      )
+                        void act(async () => {
+                          await send(path, {
+                            id: item.id,
+                            revision: item.revision,
+                            action: reviewing ? 'RETURN' : 'WITHDRAW',
+                          });
+                          await load(offset);
+                        });
+                    }}
+                  >
+                    {reviewing
+                      ? t('退回修改', 'Return for changes')
+                      : t('撤回申请', 'Withdraw request')}
+                  </button>
+                )}
+              </div>
+            ))}
+            <button
+              className={btn}
+              disabled={!offset}
+              onClick={() => void act(() => load(offset - 20))}
+            >
+              ←
+            </button>
+            <button className={btn} onClick={() => void act(() => load(offset))}>
+              {t('刷新列表', 'Reload list')}
+            </button>
+            <button
+              className={btn}
+              disabled={items.length < 20}
+              onClick={() => void act(() => load(offset + 20))}
+            >
+              →
+            </button>
+          </>
+        )}
+      </fieldset>
+    </details>
+  );
+}
