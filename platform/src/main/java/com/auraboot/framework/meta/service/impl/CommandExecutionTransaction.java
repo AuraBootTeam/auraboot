@@ -41,6 +41,16 @@ public class CommandExecutionTransaction {
     // Cold tables can put unrelated tenants on a single predicate-locked index page.
     // This local scheduling hint never replaces isolation, authorization or a business lock.
     private Map<String, Semaphore> admission = Map.of();
+    private int admissionWaitMillis = 250;
+
+    // Bound servlet-thread occupancy even if a deployment misconfigures the queue.
+    @org.springframework.beans.factory.annotation.Value("${aura.commands.serializable-admission-wait-ms:250}")
+    void configureAdmissionWait(int millis) {
+        if (millis < 1 || millis > 2000) {
+            throw new IllegalArgumentException("Serializable admission wait must be 1 to 2000 ms");
+        }
+        admissionWaitMillis = millis;
+    }
 
     @org.springframework.beans.factory.annotation.Value("${aura.commands.serializable-admission:}")
     void configureAdmission(String commands) {
@@ -66,7 +76,7 @@ public class CommandExecutionTransaction {
         try {
             if (permit.tryAcquire(0, TimeUnit.MILLISECONDS)) return permit;
             long start = System.nanoTime();
-            boolean acquired = permit.tryAcquire(250, TimeUnit.MILLISECONDS);
+            boolean acquired = permit.tryAcquire(admissionWaitMillis, TimeUnit.MILLISECONDS);
             log.debug("Serializable admission {} acquired={} waitMicros={}", commandCode, acquired,
                     TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - start));
             // On saturation use ordinary concurrent execution and its existing retry policy.

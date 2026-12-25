@@ -893,6 +893,34 @@ class CommandExecutionTransactionTest {
         assertThat(slot.availablePermits()).isOne();
     }
 
+    @Test void admissionWaitRejectsInvalidBounds() {
+        assertThatThrownBy(() -> transaction.configureAdmissionWait(0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> transaction.configureAdmissionWait(2001)).isInstanceOf(IllegalArgumentException.class);
+        transaction.configureAdmissionWait(1);
+        transaction.configureAdmissionWait(2000);
+    }
+
+    @Test void busyCommandsUseDefaultOrConfiguredWaitBeforeOpeningTheTransaction() throws InterruptedException {
+        serializableSlot();
+        var slot = mock(java.util.concurrent.Semaphore.class);
+        var unit = java.util.concurrent.TimeUnit.MILLISECONDS;
+        org.springframework.test.util.ReflectionTestUtils.setField(transaction, "admission",
+                java.util.Map.of("example:append", slot));
+        when(slot.tryAcquire(1000, unit)).thenReturn(true);
+        transaction.execute("example:append", false, true, () -> "fallback");
+        transaction.configureAdmissionWait(1000);
+        transaction.execute("example:append", false, true, () -> "admitted");
+        var order = inOrder(slot, manager);
+        order.verify(slot).tryAcquire(250, unit);
+        order.verify(manager).getTransaction(any());
+        order.verify(manager).commit(status);
+        order.verify(slot).tryAcquire(1000, unit);
+        order.verify(manager).getTransaction(any());
+        order.verify(manager).commit(status);
+        order.verify(slot).release();
+        verify(slot, times(1)).release();
+    }
+
     @Test void admissionTimeoutContinuesWithoutStealingOrReleasingAnotherPermit() {
         var slot = serializableSlot();
         assertThat(slot.tryAcquire()).isTrue();
