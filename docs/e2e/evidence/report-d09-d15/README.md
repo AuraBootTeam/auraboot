@@ -1,6 +1,6 @@
 # D09–D15 报表验收手册
 
-最新结果见 [E08 双版复审、负载与下一轮计划](E08.md) 和 [脱敏实测数据](e08-results.json)。
+最新结果见 [E08 双版复审、负载与下一轮计划](../../../coverage/evidence/report-e08/E08.md) 和 [脱敏实测数据](../../../coverage/evidence/report-e08/e08-results.json)。
 
 ## 从分析到行动
 
