@@ -838,6 +838,107 @@ class CommandExecutionTransactionTest {
         when(manager.getTransaction(any())).thenReturn(status);
     }
 
+    @SuppressWarnings("unchecked")
+    private java.util.concurrent.Semaphore serializableSlot() {
+        enableRetry();
+        var handler = extensions.getCommandHandler("example:append").orElseThrow();
+        when(handler.commandReadIsolation()).thenReturn(BusinessResourceAuthorization.ReadIsolation.SERIALIZABLE);
+        transaction.configureAdmission(" example:append + example:reject, example:other ");
+        var slots = (java.util.Map<String, java.util.concurrent.Semaphore>)
+                org.springframework.test.util.ReflectionTestUtils.getField(transaction, "admission");
+        assertThat(slots).containsOnlyKeys("example:append", "example:reject", "example:other");
+        assertThat(slots.get("example:reject")).isSameAs(slots.get("example:append"));
+        assertThat(slots.get("example:other")).isNotSameAs(slots.get("example:append"));
+        return slots.get("example:append");
+    }
+
+    @Test void admissionRejectsAmbiguousConfiguration() {
+        for (var invalid : java.util.List.of("a+b,b", "a,,b", "a + ", ",a", "a+a")) {
+            assertThatThrownBy(() -> transaction.configureAdmission(invalid))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test void admissionReleasesBeforeASerializationRetry() {
+        var slot = serializableSlot();
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        int available = transaction.execute("example:append", false, true, () -> {
+            if (attempts.incrementAndGet() == 1) {
+                assertThat(slot.availablePermits()).isZero();
+                throw new CannotSerializeTransactionException("conflict", new SQLException("rollback", "40001"));
+            }
+            return slot.availablePermits();
+        });
+        assertThat(available).isOne();
+        assertThat(attempts.get()).isEqualTo(2);
+        verify(manager).rollback(status);
+        verify(manager).commit(status);
+    }
+
+    @Test void admissionSpansTransactionStartAndCommitAndReleasesOnFailure() {
+        var slot = serializableSlot();
+        when(manager.getTransaction(any())).thenAnswer(call -> {
+            assertThat(slot.availablePermits()).isZero();
+            return status;
+        });
+        doAnswer(call -> {
+            assertThat(slot.availablePermits()).isZero();
+            return null;
+        }).when(manager).commit(status);
+        assertThat(transaction.execute("example:append", false, true, () -> "ok")).isEqualTo("ok");
+        assertThat(slot.availablePermits()).isOne();
+        assertThatThrownBy(() -> transaction.execute("example:append", false, true,
+                () -> { throw new AccessDeniedException("denied"); })).isInstanceOf(AccessDeniedException.class);
+        verify(manager).rollback(status);
+        assertThat(slot.availablePermits()).isOne();
+    }
+
+    @Test void admissionTimeoutContinuesWithoutStealingOrReleasingAnotherPermit() {
+        var slot = serializableSlot();
+        assertThat(slot.tryAcquire()).isTrue();
+        try {
+            assertThat(transaction.execute("example:append", false, true, () -> "ok")).isEqualTo("ok");
+            verify(manager).commit(status);
+            assertThat(slot.availablePermits()).isZero();
+        } finally {
+            slot.release();
+        }
+    }
+
+    @Test void disabledDryRunUnidentifiedOuterAndNonSerializableInvocationsBypassAdmission() {
+        var slot = serializableSlot();
+        java.util.function.Supplier<Integer> available = slot::availablePermits;
+        assertThat(transaction.execute("example:append", true, true, available)).isOne();
+        assertThat(transaction.execute("example:append", false, false, available)).isOne();
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_SERIALIZABLE);
+        try {
+            assertThat(transaction.execute("example:append", false, true, available)).isOne();
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+        var handler = extensions.getCommandHandler("example:append").orElseThrow();
+        when(handler.commandReadIsolation()).thenReturn(BusinessResourceAuthorization.ReadIsolation.REPEATABLE_READ);
+        assertThat(transaction.execute("example:append", false, true, available)).isOne();
+        transaction.configureAdmission("");
+        assertThat(org.springframework.test.util.ReflectionTestUtils.getField(transaction,"admission")).isEqualTo(java.util.Map.of());
+    }
+
+    @Test void interruptedAdmissionNeverBeginsATransaction() {
+        var slot = serializableSlot();
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> transaction.execute("example:append", false, true, () -> "unexpected"))
+                    .isInstanceOf(CannotAcquireLockException.class);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        verify(manager, never()).getTransaction(any());
+        assertThat(slot.availablePermits()).isOne();
+        assertThat(CommandExecutionTransaction.insideCommandTransaction()).isFalse();
+    }
+
     @Test void optedInRollbackReentersOnceAfterTransactionEnds() {
         enableRetry();
         var attempts = new java.util.concurrent.atomic.AtomicInteger();
