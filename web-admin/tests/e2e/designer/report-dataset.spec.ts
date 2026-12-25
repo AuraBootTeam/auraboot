@@ -683,6 +683,19 @@ if (process.env.REPORT_MULTITENANT_TEST === '1')
       await other.post('/_action/switch-space', { form: { tenantId: String(space.tenantId) } });
       const second = await save(other, code, doc);
       expect(second.pid).not.toBe(first.pid);
+      const scope = '/api/report-portal/stewards?query=';
+      for (const [client, own, external] of [
+        [request, first.pid, second.pid],
+        [other, second.pid, first.pid],
+      ] as const) {
+        const list = async (query: string) => {
+          const response = await client.get(scope + encodeURIComponent(query));
+          expect(response.status()).toBe(200);
+          return (await response.json()).data.map((row: { pid: string }) => row.pid);
+        };
+        expect(await list(code)).toEqual([own]);
+        expect(await list(external)).toEqual([]);
+      }
       for (const [client, pid] of [
         [other, first.pid],
         [request, second.pid],
@@ -14436,6 +14449,10 @@ if (process.env.REPORT_C05 === '1' && process.env.REPORT_SNAPSHOT_TEST === '1') 
         if (revision === 2) await revise(request, pid, generate(limit));
         await release(request, pid, revision);
         await page.goto('/reports/view/' + pid);
+        // The default rendering inserts a full chart above the history disclosure.
+        await expect(page.getByTestId('reader-query').getByTestId('sealed-preview')).toBeVisible({
+          timeout: 30000,
+        });
         const run = await sealBlock(page);
         const check = page.getByTestId('sealed-preview').getByTestId('output-check');
         await expect(check).toContainText(
@@ -15586,6 +15603,46 @@ test('D09 drill, confirm once, replay and resolve a personal task', async ({
     await denied.context.close();
   }
 });
+test('F03 concurrent export replay returns one job and one verified file', async ({ request }) => {
+  const { doc } = await seed(request, request, true);
+  const { pid, version } = await save(request, id(), doc);
+  const run = await request.post('/api/report-runs', {
+    headers: { 'Idempotency-Key': id() },
+    data: { pid, revision: version, parameters: {} },
+  });
+  const sealed = (await run.json()).data;
+  expect(sealed.state).toBe('SUCCEEDED');
+  const url = '/api/report-runs/' + sealed.runId + '/exports?format=';
+  const headers = { 'Idempotency-Key': id() };
+  const submit = async () => {
+    const response = await request.post(url + 'xlsx', { headers });
+    expect(response.status()).toBe(202);
+    return (await response.json()).data.jobId;
+  };
+  const jobs = await Promise.all([submit(), submit(), submit()]);
+  expect(new Set(jobs).size).toBe(1);
+  expect((await request.post(url + 'pdf', { headers })).status()).toBe(409);
+  const { read, download, checksum } = await import('./report-output-c05');
+  const job = () => read(request, '/api/report-jobs/' + jobs[0]);
+  await expect.poll(async () => (await job()).state, { timeout: 30000 }).toBe('SUCCEEDED');
+  expect(await submit()).toBe(jobs[0]);
+  const status = await job();
+  expect(status.attempts).toBe(1);
+  const bytes = await download(request, jobs[0]);
+  expect(checksum(bytes)).toBe(status.checksum);
+  const xlsx = await import('xlsx');
+  const book = xlsx.read(bytes, { type: 'buffer' });
+  expect(book.SheetNames).toHaveLength(2);
+  const balances = book.SheetNames.flatMap((name) =>
+    xlsx.utils
+      .sheet_to_json<unknown[]>(book.Sheets[name], { header: 1 })
+      .map((row) => row[14])
+      .filter((value): value is number => typeof value === 'number'),
+  );
+  expect(balances).toEqual([75, 40, 198, 15]);
+  expect(balances.reduce((sum, value) => sum + value, 0)).toBe(328);
+});
+
 test('D12 transfer without grants and reject a stale decision', async ({
   page,
   request,

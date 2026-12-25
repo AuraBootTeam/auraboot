@@ -9,7 +9,7 @@ it('isolates a missing and an added key even when totals balance', () => {
     b = row('B', '55');
   expect(reconcile(ledger(a, b), ledger(b, row('C', '45'))).map((r) => r.reason)).toEqual([
     'removed',
-    'order',
+    'match',
     'added',
   ]);
   expect(reconcile(ledger(a, b), ledger(b, a)).map((r) => r.reason)).toEqual(['order', 'order']);

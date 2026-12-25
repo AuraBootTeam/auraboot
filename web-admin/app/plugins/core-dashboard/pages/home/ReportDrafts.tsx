@@ -38,6 +38,15 @@ export function reconcile(before: Ledger, after: Ledger) {
   };
   const left = index(before),
     right = index(after);
+  // Insertions and removals shift physical offsets without reordering surviving groups.
+  const rank = (keys: Map<string, number[]>) =>
+    new Map(
+      [...keys.keys()]
+        .filter((k) => left.get(k)?.length === 1 && right.get(k)?.length === 1)
+        .map((k, i) => [k, i]),
+    );
+  const oldRank = rank(left),
+    newRank = rank(right);
   const rows = [];
   for (const id of new Set([...left.keys(), ...right.keys()])) {
     const l = left.get(id) ?? [],
@@ -60,7 +69,7 @@ export function reconcile(before: Ledger, after: Ledger) {
             ? 'removed'
             : fields.length
               ? 'value'
-              : i !== j
+              : oldRank.get(id) !== newRank.get(id)
                 ? 'order'
                 : 'match';
       rows.push({ i, j, a, b, fields, reason });
