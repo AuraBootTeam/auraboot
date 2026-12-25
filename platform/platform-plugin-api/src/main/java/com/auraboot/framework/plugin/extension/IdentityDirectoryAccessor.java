@@ -36,6 +36,9 @@ public interface IdentityDirectoryAccessor {
     /** Enabled membership incarnation, used by sealed approval assignments. */
     default TenantUserIdentity findEnabledTenantMembership(Long tenantId, String userPid) { return null; }
 
+    /** Check an enabled tenant member's effective permission. Older hosts deny by default. */
+    default boolean hasTenantPermission(Long tenantId, String userPid, String permissionCode) { return false; }
+
     record TenantUserIdentity(UserIdentity user, String memberPid, Long memberId) {
         public TenantUserIdentity(UserIdentity user,String memberPid) {this(user,memberPid,null);}
     }

@@ -124,9 +124,26 @@ public class CommandExecutorImpl implements CommandExecutor {
         return result;
     }
 
+    private RequestAdmission requestAdmission = new RequestAdmission("", 250);
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureRequestAdmission(
+            @org.springframework.beans.factory.annotation.Value("${aura.commands.request-admission:}") String spec,
+            @org.springframework.beans.factory.annotation.Value("${aura.commands.serializable-admission-wait-ms:250}") int wait) {
+        requestAdmission = new RequestAdmission(spec, wait);
+    }
+
     @Override
     @Observed(name = "command.execute", contextualName = "command-pipeline")
     public CommandExecuteResult execute(String commandCode, CommandExecuteRequest request) {
+        if (requestAdmission.enabled(commandCode) && !request.isDryRun()) {
+            return requestAdmission.call(commandCode, MetaContext.getCurrentTenantId(), request.getPayload(),
+                    () -> executeRequest(commandCode, request));
+        }
+        return executeRequest(commandCode, request);
+    }
+
+    private CommandExecuteResult executeRequest(String commandCode, CommandExecuteRequest request) {
         if (request.getExpectedVersion() != null && request.getClientRequestId() != null
                 && !request.getClientRequestId().isBlank() && request.getTargetRecordPid() != null
                 && !request.getTargetRecordPid().isBlank()) {
