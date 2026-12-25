@@ -191,6 +191,22 @@
     "zh-CN": "条件 / 映射 / 测试",
     "en": "Conditions / mappings / tests"
   },
+  "factSearch": {
+    "zh-CN": "搜索字段名称或编码",
+    "en": "Search by field name or code"
+  },
+  "factExpand": {
+    "zh-CN": "展开全部字段",
+    "en": "Show all fields"
+  },
+  "factCollapse": {
+    "zh-CN": "收起字段",
+    "en": "Show fewer fields"
+  },
+  "factEmpty": {
+    "zh-CN": "未找到匹配字段",
+    "en": "No matching fields"
+  },
   "panelFactsLabel": {
     "zh-CN": "事实目录",
     "en": "Fact catalog"
