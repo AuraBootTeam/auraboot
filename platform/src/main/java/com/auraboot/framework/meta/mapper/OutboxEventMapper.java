@@ -31,7 +31,12 @@ public interface OutboxEventMapper {
 
     @Select("""
             <script>
-            SELECT o.payload->>'materialReturnId' AS return_id, o.event_id, o.event_sequence, o.status, o.replay_count
+            SELECT o.payload->>'materialReturnId' AS return_id, o.event_id, o.event_sequence,
+                   CASE WHEN o.status = 'failed' AND EXISTS (
+                       SELECT 1 FROM ab_integration_dead_letter d
+                       WHERE d.outbox_id = o.id AND d.tenant_id = o.tenant_id
+                         AND d.event_id = o.event_id AND d.status = 'quarantined'
+                   ) THEN 'quarantined' ELSE o.status END AS status, o.replay_count
             FROM ab_outbox o
             WHERE o.tenant_id = #{tenantId} AND o.event_source = 'inventory'
               AND o.event_type = 'inventory.production_material.returned.v1'
@@ -59,7 +64,11 @@ public interface OutboxEventMapper {
             @Param("warehouseId") String warehouseId, @Param("returnId") String returnId);
 
     @Select("""
-            SELECT o.status AS transport_state, r.applied_at,
+            SELECT CASE WHEN o.status = 'failed' AND EXISTS (
+                       SELECT 1 FROM ab_integration_dead_letter d
+                       WHERE d.outbox_id = o.id AND d.tenant_id = o.tenant_id
+                         AND d.event_id = o.event_id AND d.status = 'quarantined'
+                   ) THEN 'quarantined' ELSE o.status END AS transport_state, r.applied_at,
                    CASE WHEN r.applied_at IS NOT NULL THEN (o.payload->'lines')::text END AS applied_lines
             FROM ab_outbox o
             LEFT JOIN ab_integration_receipt r
