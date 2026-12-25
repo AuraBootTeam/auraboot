@@ -433,7 +433,7 @@ class OutboxCommitPrimaryPostgresIT {
         executor.submit(worker::pollAndDispatch).get(10, TimeUnit.SECONDS);
         assertEquals(1, jdbc.queryForObject("""
                 SELECT count(*) FROM ab_integration_dead_letter_replay
-                WHERE event_id=? AND requested_by=? AND reason='verified'
+                WHERE event_id=? AND requested_by_pid=? AND reason='verified'
                 """, Integer.class, id, actor));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dispatch_effect WHERE event_id=?", Integer.class, id));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM ab_integration_receipt WHERE event_id=? AND status='applied'", Integer.class, id));
