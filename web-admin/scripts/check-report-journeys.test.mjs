@@ -1,4 +1,4 @@
-import { inventory, verify } from './check-report-journeys.mjs';
+import { inventory, e08Inventory, verify } from './check-report-journeys.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const expected = {
@@ -7,8 +7,8 @@ const expected = {
   build: 'b'.repeat(64),
   run: 'campaign123',
 };
-const sample = () =>
-  inventory.map((titles) => ({
+const sample = (required = inventory) =>
+  required.map((titles) => ({
     stats: { expected: titles.length, skipped: 0, unexpected: 0, flaky: 0 },
     errors: [],
     suites: [
@@ -58,4 +58,68 @@ for (const [name, mutate] of Object.entries({
     const r = sample();
     mutate(r[0].suites[0].specs, r[0]);
     assert.throws(() => verify(r, expected));
+  });
+
+function extended() {
+  const reports = sample(e08Inventory);
+  for (const [name, prefix] of Object.entries({
+    trace: 'D07 D08',
+    upgrade: 'D12 detect',
+    retry: 'P1 C05 natural',
+    remap: 'D14',
+    draft: 'E02',
+    conversion: 'E03',
+    find: 'E05',
+    query: 'E05',
+    download: 'E05',
+  })) {
+    reports[0].suites[0].specs
+      .find((s) => s.title.startsWith(prefix))
+      .tests[0].annotations.push({
+        type: 'report-ux',
+        description: JSON.stringify({ name, ms: 100, pointer: 1, edit: 0 }),
+      });
+  }
+  const tiers = reports[1].suites[0].specs[0].tests[0].annotations;
+  for (const name of ['preview', 'catalog', 'stewards', 'xlsx'])
+    for (const concurrency of [1, 2, 4]) {
+      tiers.push({
+        type: 'report-cost',
+        description: JSON.stringify({
+          name,
+          concurrency,
+          samples: concurrency * (name === 'xlsx' ? 10 : 30),
+          p50: 23,
+          p95: 43,
+          reads: 20,
+          writes: 0,
+          auth: 4,
+        }),
+      });
+    }
+  return { reports, tiers };
+}
+test('E08 requires the complete workload and browser evidence', () => {
+  const result = verify(extended().reports, expected, true);
+  assert.equal(result.load.length, 12);
+  assert.equal(result.ux.length, 9);
+  assert.equal(result.passed, 35);
+  assert.throws(() => verify(sample(), expected, true));
+});
+for (const [key, change] of Object.entries({
+  supplement: (_, r) => r.pop(),
+  missingCounter: (_, r) => r[0].suites[0].specs.at(-1).tests[0].annotations.pop(),
+  missing: (a) => a.pop(),
+  duplicate: (a) => a.push(a[1]),
+  short: (a) => (a[1].description = a[1].description.replace('"samples":30', '"samples":1')),
+  budget: (a) => (a[1].description = a[1].description.replace('"p95":43', '"p95":3000')),
+  misattributed: (a, r) =>
+    r[0].suites[0].specs[0].tests[0].annotations.push(
+      r[0].suites[0].specs.at(-1).tests[0].annotations.pop(),
+    ),
+}))
+  test('E08 rejects ' + key, () => {
+    const { reports, tiers } = extended();
+    change(tiers, reports);
+    assert.throws(() => verify(reports, expected, true));
   });
