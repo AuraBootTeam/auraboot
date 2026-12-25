@@ -11,6 +11,7 @@ export async function measureReportCost(
       send: () => Promise<APIResponse>,
       check: (data: any) => void,
       concurrency?: number,
+      rounds?: number,
     ) => Promise<void>,
   ) => Promise<void>,
 ) {
@@ -32,10 +33,12 @@ export async function measureReportCost(
     return new Map(result.rows.map((r) => [r.id, r]));
   }
   try {
-    await run(async (name, send, check, concurrency = 1) => {
+    await run(async (name, send, check, concurrency = 1, rounds = 30) => {
       const latency: number[] = [],
+        writes: number[] = [],
+        authReads: number[] = [],
         reads: number[] = [];
-      for (let i = -3; i < 30; i++) {
+      for (let i = -3; i < rounds; i++) {
         const before = await snapshot();
         const batch = await Promise.all(
           Array.from({ length: concurrency }, async () => {
@@ -68,8 +71,27 @@ export async function measureReportCost(
         }
         expect(read).toBeGreaterThan(0);
         reads.push(read / concurrency);
+        writes.push(write / concurrency);
+        authReads.push(auth / concurrency);
         samples.push({ name, ms: batch[0], batch, concurrency, read, write, auth, repeat, sql });
         writeFileSync(info.outputPath('cost.json'), JSON.stringify(samples));
+      }
+      if (process.env.REPORT_E08 === '1') {
+        const percentile = (a: number[], q: number) =>
+          [...a].sort((x, y) => x - y)[Math.ceil(q * a.length) - 1];
+        info.annotations.push({
+          type: 'report-cost',
+          description: JSON.stringify({
+            name: name.startsWith('D13-') ? 'preview' : name,
+            concurrency,
+            samples: latency.length,
+            p50: percentile(latency, 0.5),
+            p95: percentile(latency, 0.95),
+            reads: percentile(reads, 0.95),
+            writes: percentile(writes, 0.95),
+            auth: percentile(authReads, 0.95),
+          }),
+        });
       }
       if (name.startsWith('D13-')) {
         const p95 = (a: number[]) => a.sort((a, b) => a - b)[Math.ceil(0.95 * a.length) - 1];
