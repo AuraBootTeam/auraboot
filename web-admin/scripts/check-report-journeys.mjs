@@ -87,7 +87,32 @@ export const inventory = [
   ],
   ['D13 compare serial and concurrent model preview under current grants'],
 ];
-export function verify(reports, expected) {
+export const e08Inventory = [
+  ...inventory,
+  [
+    'R06 manager reconciles authorized records and self scope excludes another owner',
+    'R06 identical report codes in distinct tenants do not share definitions or data',
+    'IA02 reader scope applies to choices, totals, detail, ownership and revoked runs',
+    'PO02 inherited audience and operation limits revoke old files and hide history across readers',
+    'P1 C05 generated chart capacities and published detail fallbacks',
+    'P1 C05 cross expansion, nested orders, consecutive releases and historical print',
+  ],
+];
+const segments = new Map([
+  ['trace', 'D07 D08'],
+  ['upgrade', 'D12 detect'],
+  ['retry', 'P1 C05 natural'],
+  ['remap', 'D14 D11'],
+  ['draft', 'E02 scoped'],
+  ['conversion', 'E03 conversion'],
+  ['find', 'E05 calendar'],
+  ['query', 'E05 calendar'],
+  ['download', 'E05 calendar'],
+]);
+const tiers = ['preview', 'catalog', 'stewards', 'xlsx'];
+export function verify(reports, expected, extended = false) {
+  const ux = [],
+    load = [];
   const { edition, commit, build, run } = expected;
   assert(
     ['oss', 'enterprise'].includes(edition) &&
@@ -96,7 +121,8 @@ export function verify(reports, expected) {
       /^[a-zA-Z0-9_-]{8,96}$/.test(run ?? ''),
     'Missing expected identity',
   );
-  assert.equal(reports.length, 2);
+  const required = extended ? e08Inventory : inventory;
+  assert.equal(reports.length, required.length);
   const titles = [];
   const seen = new Set();
   function visit(suite) {
@@ -117,6 +143,49 @@ export function verify(reports, expected) {
       assert.equal(ids.length, 1);
       assert.deepEqual(JSON.parse(ids[0].description), expected);
       assert(spec.id && !seen.has(spec.id), 'Missing or repeated case id');
+      if (extended)
+        for (const a of test.annotations) {
+          if (a.type === 'report-ux') {
+            const x = JSON.parse(a.description);
+            assert(
+              segments.has(x.name) &&
+                spec.title.startsWith(segments.get(x.name)) &&
+                !ux.some((u) => u.name === x.name),
+              'Unexpected UX segment',
+            );
+            assert(
+              Number.isFinite(x.ms) &&
+                x.ms > 0 &&
+                [x.pointer, x.edit].every((n) => Number.isInteger(n) && n >= 0) &&
+                x.pointer + x.edit > 0,
+              'Invalid browser counters',
+            );
+            ux.push({ name: x.name, ms: x.ms, pointer: x.pointer, edit: x.edit });
+          }
+          if (a.type === 'report-cost') {
+            const { name, concurrency, samples, p50, p95, reads, writes, auth } = JSON.parse(
+              a.description,
+            );
+            assert(
+              spec.title === inventory[1][0] &&
+                tiers.includes(name) &&
+                [1, 2, 4].includes(concurrency) &&
+                !load.some((x) => x.name === name && x.concurrency === concurrency),
+              'Unexpected tier',
+            );
+            assert.equal(samples, concurrency * (name === 'xlsx' ? 10 : 30));
+            assert(
+              [p50, p95, reads, writes, auth].every((n) => Number.isFinite(n) && n >= 0) &&
+                reads > 0 &&
+                auth <= reads &&
+                p50 > 0 &&
+                p95 >= p50,
+              'Invalid load metrics',
+            );
+            if (name === 'preview') assert(p95 < 3000 && reads < 150, 'Preview over budget');
+            load.push({ name, concurrency, samples, p50, p95, reads, writes, auth });
+          }
+        }
       seen.add(spec.id);
       titles.push(spec.title);
     }
@@ -129,14 +198,14 @@ export function verify(reports, expected) {
         stats.skipped === 0 &&
         stats.flaky === 0 &&
         stats.unexpected === 0 &&
-        stats.expected === inventory[i].length,
+        stats.expected === required[i].length,
       'Unexpected execution counts',
     );
     const start = titles.length;
     visit(report);
     assert.deepEqual(
       titles.slice(start).sort(),
-      [...inventory[i]].sort(),
+      [...required[i]].sort(),
       'Incomplete or substituted journey set',
     );
   });
@@ -153,10 +222,22 @@ export function verify(reports, expected) {
     };
   });
 
+  if (extended) {
+    assert.equal(ux.length, segments.size, 'Missing browser segments');
+    assert.equal(load.length, tiers.length * 3, 'Missing load tiers');
+    return { ...expected, passed: titles.length, matrix, ux, load };
+  }
   return { ...expected, passed: titles.length, matrix };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [edition, journeys, capacity] = process.argv.slice(2);
+  const [edition, ...files] = process.argv.slice(2);
+  const extended = files[0] === '--e08';
+  if (extended) files.shift();
+  assert.equal(
+    files.length,
+    extended ? 3 : 2,
+    'Expected functional and capacity reports, plus supplemental for --e08',
+  );
   const commit = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
     encoding: 'utf8',
@@ -167,8 +248,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log(
     JSON.stringify(
       verify(
-        [journeys, capacity].map((p) => JSON.parse(readFileSync(p, 'utf8'))),
+        files.map((p) => JSON.parse(readFileSync(p, 'utf8'))),
         { edition, commit, build, run: process.env.REPORT_JOURNEY_RUN },
+        extended,
       ),
       null,
       2,
