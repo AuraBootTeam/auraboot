@@ -4,8 +4,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const tasks = [
-  ['找到当月报表', 30, ['D01 D02 block', 'D01 D02 cellGrid']],
-  ['查询上月明细并下载', 60, ['D01 D02 block', 'D01 D02 cellGrid', 'D05 D06 quick block']],
+  ['找到当月报表', 30, ['E05 calendar', 'D01 D02 block', 'D01 D02 cellGrid']],
+  [
+    '查询上月明细并下载',
+    60,
+    ['E05 calendar', 'D01 D02 block', 'D01 D02 cellGrid', 'D05 D06 quick block'],
+  ],
   ['问数并独立核对', 120, ['D07 D08', 'D14 D11']],
   ['从零制作部门汇总', 300, ['R5 model pivot', 'D05 D06 quick grid']],
   ['从 Excel 制作复杂样例', 1200, ['AI03 map', 'D11 batch']],
@@ -79,6 +83,7 @@ export const inventory = [
     'D12 detect idle reports and shared version drift without rebinding',
     'E02 scoped private report draft, review, return and release',
     'E03 conversion snapshot recheck, refusal and cancellation',
+    'E05 calendar lookup, mobile amounts and scoped file',
   ],
   ['D13 compare serial and concurrent model preview under current grants'],
 ];

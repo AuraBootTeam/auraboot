@@ -15078,6 +15078,12 @@ for (const mode of ['block', 'cellGrid'])
       if (automatic) expect(cells).toContain('285');
       await page.setViewportSize({ width: 390, height: 844 });
       await expect.poll(() => reader.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+      const detail = reader.getByTestId('readable-detail');
+      await expect(detail).toContainText('North');
+      await expect(detail).not.toContainText('West');
+      await expect.poll(() => detail.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+      await detail.screenshot({ path: info.outputPath('detail.png') });
+      await reader.getByRole('button', { name: /纸面排版|Paper layout/ }).click();
       const viewport = reader.getByTestId('paper-viewport');
       const fits = () => viewport.evaluate((n) => n.scrollWidth <= n.clientWidth + 1);
       await expect.poll(fits).toBe(true);
@@ -15326,7 +15332,9 @@ test('D07 D08 certified business data, follow-ups and outlier evidence stay scop
   await card.screenshot({ path: info.outputPath('catalog.png') });
   const denied = await actor(page, browser, ['report.analysis.explore'], 'all', false, false);
   try {
-    const list = await denied.page.request.get(catalogApi + '/explore/published', { timeout: 20000 });
+    const list = await denied.page.request.get(catalogApi + '/explore/published', {
+      timeout: 20000,
+    });
     expect(list.ok()).toBeTruthy();
     expect(await list.text()).not.toContain(code);
     expect(
@@ -15365,6 +15373,49 @@ test('D07 D08 certified business data, follow-ups and outlier evidence stay scop
   await evidence.getByRole('button', { name: /核对来源版本|Verify source revision/ }).click();
   await expect(evidence.getByTestId('source-proof')).toContainText('华北财务' + code);
   await evidence.screenshot({ path: info.outputPath('explain.png') });
+  const followPath = '/api/report-portal/follow-up';
+  const list = page.waitForResponse((r) => r.url().endsWith(followPath));
+  await evidence
+    .getByRole('button', { name: /核查原始记录|Inspect source records/ })
+    .first()
+    .click();
+  const records = evidence.getByTestId('record-actions');
+  await expect(records.locator('tbody tr')).toHaveCount(1);
+  await expect(records).toContainText('Central');
+  await expect(records).not.toContainText('West');
+  const listed = await list;
+  const sourceRow = (await listed.json()).data[0];
+  const payload = { ...listed.request().postDataJSON(), action: 'CREATE', pid: sourceRow.pid };
+  const created = await Promise.all([
+    post(request, followPath, payload),
+    post(request, followPath, payload),
+  ]);
+  const ref = created[0][0]._task;
+  expect(ref).toMatch(/^report-[a-f0-9]{64}$/);
+  expect(created[1][0]._task).toBe(ref);
+  const inbox = await page.context().newPage();
+  await inbox.goto('/inbox');
+  const item = inbox.locator('[data-testid^="inbox-row-"]').filter({ hasText: ref.slice(7, 15) });
+  await expect(item).toHaveCount(1, { timeout: 20000 });
+  await item.locator('[data-testid^="inbox-item-"]').click();
+  const follow = inbox.getByTestId('follow-record');
+  await expect(follow).toContainText('Central', { timeout: 15000 });
+  expect(inbox.url()).toContain('follow=' + ref);
+  expect(inbox.url()).not.toContain(sourceRow.pid);
+  await follow.screenshot({ path: info.outputPath('follow.png') });
+  inbox.once('dialog', (d) => d.accept());
+  await follow.getByRole('button', { name: /标记完成|Mark complete/ }).click();
+  await expect(follow).toContainText(/已完成|Completed/);
+  await inbox.reload();
+  await expect(follow).toContainText(/已完成|Completed/);
+  await inbox.close();
+  const taskData = { pid: ref, action: 'OPEN' };
+  expect((await post(request, followPath, taskData))[0].pid).toBe(sourceRow.pid);
+  expect(
+    (
+      await request.post(followPath, { data: { ...taskData, pid: 'report-' + '0'.repeat(64) } })
+    ).status(),
+  ).toBe(404);
   await ask('改成平均值');
   expect((await run('avg')).totals.answer).toBe(95.5);
   await ask('改成最高还是最低');
@@ -15381,7 +15432,21 @@ test('D07 D08 certified business data, follow-ups and outlier evidence stay scop
     .click();
   expect((await run('sum')).totals.answer).toBe(573);
   await command(page, /生成区块报表|Create Block/).click();
+  const conversion = page.waitForResponse(
+    (r) => r.url().endsWith('/api/report-analysis/convert') && !!r.request().postDataJSON().token,
+  );
   await page.getByTestId('confirm-conversion').click({ timeout: 15000 });
+  const outputPid = (await (await conversion).json()).data.pid;
+  await post(request, '/api/report-publications/' + outputPid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const trust = async () =>
+    (await (await request.get('/api/report-library?pid=' + outputPid)).json()).data[0];
+  expect(await trust()).toMatchObject({ sourceTrust: 'CURRENT' });
+  expect((await trust()).dataAsOf).toBeTruthy();
   await expect(page.getByRole('link', { name: /选择分享对象|Choose readers/ })).toBeVisible({
     timeout: 20000,
   });
@@ -15405,6 +15470,8 @@ test('D07 D08 certified business data, follow-ups and outlier evidence stay scop
     freshnessHours: 24,
   });
   await publish(1);
+  expect((await trust()).sourceTrust).toBe('UNVERIFIED');
+  expect((await trust()).dataAsOf).toBeFalsy();
   expect((await request.post(endpoint, { data: { expected: 2, certified: false } })).status()).toBe(
     409,
   );
@@ -15415,10 +15482,12 @@ test('D07 D08 certified business data, follow-ups and outlier evidence stay scop
   await expect(page.getByTestId('shared-question')).toHaveCount(0);
   await expect(card).toContainText(/未认证|Uncertified/);
   await post(request, catalogApi, { code, action: 'WITHDRAW', expected: 2 });
+  const removed = await request.post(followPath, { data: taskData });
+  expect(removed.status()).toBe(410);
+  expect(await removed.text()).not.toContain('Central');
   await directory.getByRole('button', { name: /刷新目录|Refresh catalog/ }).click();
   await expect(directory).toContainText(/没有匹配|No accessible/);
 });
-
 test('D09 drill, confirm once, replay and resolve a personal task', async ({
   page,
   request,
@@ -15445,6 +15514,8 @@ test('D09 drill, confirm once, replay and resolve a personal task', async ({
   const data = (await response).request().postDataJSON();
   const replay = await post(request, path, data);
   expect(replay.filter((r: any) => r._followUp !== 'none')).toHaveLength(1);
+  const taskRef = replay.find((r: { _task?: string }) => r._task)._task;
+  expect(taskRef).toMatch(/^report-[a-f0-9]{64}$/);
   expect((await request.post(path, { data: { ...data, pid: 'invalid' } })).status()).toBe(403);
   await rows.getByRole('button', { name: /跟进中|Resolve/ }).click();
   await expect(rows).toContainText(/已完成|Completed/);
@@ -15452,6 +15523,11 @@ test('D09 drill, confirm once, replay and resolve a personal task', async ({
   await expect(rows).toContainText(/已完成|Completed/);
   const denied = await actor(page, browser, ['report.analysis.explore'], 'all', false, false);
   try {
+    const foreign = await denied.page.request.post('/api/report-portal/explore/follow-up', {
+      data: { action: 'OPEN', pid: taskRef },
+    });
+    expect(foreign.status()).toBe(404);
+    expect(await foreign.text()).not.toContain('North');
     expect(
       (await denied.page.request.post('/api/report-portal/explore/follow-up', { data })).status(),
     ).toBe(403);
@@ -15459,7 +15535,6 @@ test('D09 drill, confirm once, replay and resolve a personal task', async ({
     await denied.context.close();
   }
 });
-
 test('D12 transfer without grants and reject a stale decision', async ({
   page,
   request,
@@ -15893,4 +15968,115 @@ test('E03 conversion snapshot recheck, refusal and cancellation', async ({
   await confirm.click();
   await expect(page.getByRole('link', { name: /选择分享对象|Choose readers/ })).toBeVisible();
   expect((await request.post(url, { data: (await finalSave).postDataJSON() })).status()).toBe(409);
+});
+
+test('E05 calendar lookup, mobile amounts and scoped file', async ({ page, request }, info) => {
+  test.setTimeout(135000);
+  const code = id();
+  const { current, last, end } = await page.evaluate(() => {
+    const day = new Date();
+    const month = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    return {
+      current: month(day),
+      last: month(new Date(day.getFullYear(), day.getMonth() - 1, 1)),
+      end: new Date(day.getFullYear(), day.getMonth(), 0).getDate(),
+    };
+  });
+  for (const [month, name, amount] of [
+    [current, 'Current', 24],
+    [last, 'Previous', 1234567890.12],
+  ] as const) {
+    await post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_date: month + '-01',
+      e2et_order_remark: name,
+      e2et_order_amount: amount,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  }
+  const doc = block(
+    { kind: 'model', modelCode: 'e2et_order' },
+    'e2et_order_remark',
+    'e2et_order_amount',
+  );
+  doc.title = code;
+  doc.layout.blocks[0].columns[1].format = doc.measures[0].format = {
+    kind: 'number',
+    scale: 2,
+    grouping: true,
+  };
+  doc.parameters = [
+    { id: 'period', kind: 'dateRange', input: 'user', label: '订单期间', required: true },
+  ];
+  const ds = doc.datasets[0];
+  ds.fields.push(
+    { id: 'e2et_order_date', label: '订单日期', type: 'date', nullable: true },
+    { id: 'e2et_order_title', label: '批次', type: 'string', nullable: false },
+  );
+  ds.filters = [
+    {
+      field: 'e2et_order_title',
+      operator: 'eq',
+      value: { kind: 'literal', value: code },
+      missing: 'reject',
+    },
+    {
+      field: 'e2et_order_date',
+      operator: 'between',
+      value: { kind: 'param', param: 'period' },
+      missing: 'reject',
+    },
+  ];
+  const { pid } = await save(request, code, doc);
+  const publication = '/api/report-publications/' + pid;
+  await post(request, publication, { action: 'PUBLISH', revision: 1, expected: 0, role: '*' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/home?workspace=analysis#all');
+  const center = page.getByTestId('analysis-center');
+  await center.getByRole('searchbox').fill(code, { timeout: 25000 });
+  const asset = center.getByTestId('asset-report-' + pid);
+  await expect(asset).toContainText(/未认证|Unverified/);
+  await center.getByLabel(/业务月份|Business month/).fill(current);
+  const trusted = center.getByRole('checkbox', { name: /仅已认证|Certified and current/ });
+  await trusted.check();
+  await expect(asset).toHaveCount(0);
+  await trusted.uncheck();
+  await asset.getByRole('link').click();
+  const reader = page.getByTestId('reader-query'),
+    detail = page.getByTestId('readable-detail');
+  await expect(detail).toContainText('Current', { timeout: 30000 });
+  await expect(detail).not.toContainText('Previous');
+  await command(page, /^上月$|^Last month$/).click();
+  await expect(page.getByLabel('订单期间开始')).toHaveValue(last + '-01');
+  await expect(page.getByLabel('订单期间结束')).toHaveValue(last + '-' + end);
+  await expect(detail).toHaveCount(0);
+  await reader.getByRole('button', { name: /^查询$|^Run query$/ }).click();
+  await expect(detail).toContainText('Previous', { timeout: 25000 });
+  await expect(detail).not.toContainText('Current');
+  expect((await detail.innerText()).replaceAll(',', '')).toContain('1234567890.12');
+  expect(
+    await detail.evaluate((n) =>
+      [n, ...n.querySelectorAll('span')].every((el) => el.scrollWidth <= el.clientWidth + 1),
+    ),
+  ).toBeTruthy();
+  await page.screenshot({ path: info.outputPath('calendar.png') });
+  await reader.getByRole('button', { name: /XLSX/ }).click();
+  const ready = reader.getByTestId('reader-download');
+  await expect(ready).toBeVisible({ timeout: 30000 });
+  const download = page.waitForEvent('download');
+  await ready.click();
+  const xlsx = await import('xlsx');
+  const book = xlsx.read(readFileSync(await (await download).path()), { type: 'buffer' });
+  const cells = book.SheetNames.map((n) => xlsx.utils.sheet_to_csv(book.Sheets[n])).join(' ');
+  expect(cells).toContain('Previous');
+  expect(cells.replaceAll(',', '')).toContain('1234567890.12');
+  expect(cells).not.toContain('Current');
+  await page.getByRole('link', { name: /返回分析中心|Back to analysis center/ }).click();
+  await expect(center.getByLabel(/业务月份|Business month/)).toHaveValue(current);
+  await expect(center.getByRole('searchbox')).toHaveValue(code);
+  await expect(asset.getByRole('link')).toBeFocused();
+  await post(request, publication, { action: 'WITHDRAW', expected: 1, revision: 1, role: '*' });
+  await expect(asset).toHaveCount(0, { timeout: 20000 });
 });

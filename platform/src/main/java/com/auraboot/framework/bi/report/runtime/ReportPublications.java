@@ -50,7 +50,11 @@ public class ReportPublications {
             JsonNode panel,
             boolean fill,
             boolean analysis,
-            ReportDirectory.Place place) {}
+            ReportDirectory.Place place,
+            String sourceTrust,
+            Instant dataAsOf,
+            Instant publishedAt,
+            boolean monthQuery) {}
 
     private static final String HISTORY =
             """
@@ -121,10 +125,32 @@ public class ReportPublications {
                 .query(
                         """
 select p.report_pid,p.generation,p.revision,p.title,case when ?::text is null then '[]'::jsonb else
- coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel, jsonb_exists(p.dsl,'fill'), jsonb_exists(p.dsl,'readerView'),p.audience::text
+ coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel, jsonb_exists(p.dsl,'fill'), jsonb_exists(p.dsl,'readerView'),p.audience::text,
+case when trust.total=0 then 'DIRECT'
+     when trust.marked<trust.total then 'UNVERIFIED'
+     when trust.valid_until<=current_timestamp then 'STALE' else 'CURRENT' end,
+case when trust.total=trust.marked then trust.watermark end,p.created_at,
+not jsonb_exists(p.dsl,'panel') and not jsonb_exists(p.dsl,'readerView')
+and not jsonb_exists(p.dsl,'fill') and
+(select count(*)=1 from jsonb_array_elements(p.dsl->'parameters') param
+ where param->>'input'='user' and param->>'kind'='dateRange' and not jsonb_exists(param,'period'))
 from ab_report h join lateral (
 select * from ab_report_publication where tenant_id=h.tenant_id and report_pid=h.pid and env_id=?
 order by generation desc limit 1) p on true
+left join lateral (
+ select count(*) total,count(c.data_as_of) marked,min(c.data_as_of) watermark,
+ min(c.data_as_of+c.freshness_hours*interval '1 hour') valid_until
+ from jsonb_path_query(p.dsl,'$.**.datasets[*].source') src
+ left join lateral (
+   select revision,action from ab_report_dataset_revision d where d.tenant_id=p.tenant_id
+   and d.env_id=p.env_id and d.code=src->>'code' and d.action<>'DRAFT' order by revision desc limit 1
+ ) live on src->>'kind'='shared' and live.action<>'WITHDRAW' and live.revision::text=src->>'version'
+ left join lateral (
+   select certified,data_as_of,freshness_hours from ab_report_dataset_certification x
+   where x.tenant_id=p.tenant_id and x.env_id=p.env_id and x.code=src->>'code'
+   and x.revision=live.revision order by decision desc limit 1
+ ) c on c.certified
+) trust on true
 where h.tenant_id=? and not h.deleted_flag and h.status in ('draft','active','published')
 and (?::text is null or h.pid=?) and p.action<>'WITHDRAW' and
 """
@@ -145,7 +171,11 @@ and (?::text is null or h.pid=?) and p.action<>'WITHDRAW' and
                                         r.getBoolean(7),
                                         r.getBoolean(8),
                                         places.getOrDefault(r.getString(1), ReportDirectory.ROOT)
-                                                .place()),
+                                                .place(),
+                                        r.getString(10),
+                                        r.getTimestamp(11) == null ? null : r.getTimestamp(11).toInstant(),
+                                        r.getTimestamp(12).toInstant(),
+                                        r.getBoolean(13)),
                         pid,
                         pid,
                         env(a),

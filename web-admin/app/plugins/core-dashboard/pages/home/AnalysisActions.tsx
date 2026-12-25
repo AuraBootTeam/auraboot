@@ -8,14 +8,134 @@ import {
 } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
 import type { Plan } from './exploration';
 
-type Row = Record<string, unknown> & { pid: string; _reference: string; _followUp: string };
+type Row = Record<string, unknown> & {
+  pid: string;
+  _reference: string;
+  _followUp: string;
+  _task?: string;
+  _fields?: Plan['ds']['fields'];
+};
+function endpoint(manage: boolean) {
+  return '/api/report-portal/' + (manage ? '' : 'explore/') + 'follow-up';
+}
+export function FollowUpRecord({ reference, manage }: { reference: string; manage: boolean }) {
+  const t = useLabel();
+  const [row, set] = useState<Row>(),
+    [failed, fail] = useState(false),
+    [busy, wait] = useState(false);
+  const latest = useRef(0);
+  const load = useCallback(
+    async (action = 'OPEN') => {
+      const version = ++latest.current;
+      wait(true);
+      fail(false);
+      set(undefined);
+      try {
+        const [record] = await request<Row[]>(endpoint(manage), {
+          method: 'POST',
+          cache: 'no-store',
+          body: JSON.stringify({ action, pid: reference }),
+        });
+        if (version !== latest.current) return;
+        if (!record?._fields || record._task !== reference) throw Error('UNAVAILABLE');
+        set(record);
+      } catch {
+        if (version === latest.current) fail(true);
+      } finally {
+        if (version === latest.current) wait(false);
+      }
+    },
+    [reference, manage],
+  );
+  useEffect(() => {
+    const refresh = () => {
+      if (document.hidden || !navigator.onLine) {
+        latest.current++;
+        set(undefined);
+        wait(false);
+        fail(true);
+      } else void load();
+    };
+    refresh();
+    const tick = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 30000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('offline', refresh);
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(tick);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('offline', refresh);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [load]);
+  return (
+    <section
+      className="mx-auto max-w-2xl space-y-4 rounded-lg border bg-white p-4"
+      data-testid="follow-record"
+    >
+      <h2 className="text-lg font-semibold">
+        {t('原始记录与个人跟进', 'Source record and follow-up')}
+      </h2>
+      {failed && (
+        <p role="alert">
+          {t(
+            '记录不可用，请核对访问权限和来源版本。',
+            'Record unavailable. Check access and source revision.',
+          )}
+        </p>
+      )}
+      {row && (
+        <>
+          <p>
+            {row._reference} ·{' '}
+            {row._followUp === 'acted' ? t('已完成', 'Completed') : t('跟进中', 'In progress')}
+          </p>
+          <dl className="divide-y">
+            {row._fields?.map((f) => (
+              <div key={f.id} className="flex flex-wrap justify-between gap-2 py-2">
+                <dt className="text-slate-600">{f.label}</dt>
+                <dd className="font-medium break-all">{String(row[f.id] ?? '—')}</dd>
+              </div>
+            ))}
+          </dl>
+          {row._followUp !== 'acted' && (
+            <button
+              className={btn}
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(t('确认完成？', 'Mark complete?'))) void load('RESOLVE');
+              }}
+            >
+              {t('标记完成', 'Mark complete')}
+            </button>
+          )}
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-4">
+        <button className={btn} disabled={busy} onClick={() => void load()}>
+          {t('刷新跟进', 'Refresh follow-up')}
+        </button>
+        <a href="/inbox" className="text-blue-700">
+          {t('返回收件箱', 'Back to inbox')}
+        </a>
+        <a href="/home?workspace=analysis#explore" className="text-blue-700">
+          {t('返回自助分析', 'Return to Explore')}
+        </a>
+      </div>
+    </section>
+  );
+}
 export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage: boolean }) {
   const t = useLabel();
   const [rows, set] = useState<Row[]>([]),
     [page, jump] = useState(1),
     [busy, wait] = useState(false),
     [error, fail] = useState(false);
-  const path = '/api/report-portal/' + (manage ? '' : 'explore/') + 'follow-up';
+  const path = endpoint(manage);
   const latest = useRef(0);
   const load = useCallback(
     async (next: number, action = 'LIST', pid?: string) => {
@@ -43,6 +163,28 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
   useEffect(() => {
     void load(1);
   }, [load]);
+  useEffect(() => {
+    const recheck = () => {
+      if (document.hidden || !navigator.onLine) {
+        latest.current++;
+        set([]);
+        fail(true);
+        wait(false);
+      } else void load(page);
+    };
+    const timer = window.setInterval(() => {
+      if (!document.hidden && !busy) void load(page);
+    }, 10000);
+    document.addEventListener('visibilitychange', recheck);
+    window.addEventListener('focus', recheck);
+    window.addEventListener('offline', recheck);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', recheck);
+      window.removeEventListener('focus', recheck);
+      window.removeEventListener('offline', recheck);
+    };
+  }, [load, page, busy]);
   return (
     <section data-testid="record-actions" className="space-y-2 overflow-auto rounded border p-3">
       <h3 className="font-semibold">
@@ -75,7 +217,16 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
                     <td key={f.id}>{String(r[f.id] ?? '—')}</td>
                   ))}
                   <td>
-                    {r._reference}{' '}
+                    {r._task ? (
+                      <a
+                        className="text-blue-700 underline"
+                        href={'/home?workspace=analysis&follow=' + r._task + '#explore'}
+                      >
+                        {t('查看跟进', 'View follow-up')} · {r._reference}
+                      </a>
+                    ) : (
+                      r._reference
+                    )}{' '}
                     {done ? (
                       t('已完成', 'Completed')
                     ) : (

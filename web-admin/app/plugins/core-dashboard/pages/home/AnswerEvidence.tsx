@@ -5,48 +5,95 @@ import { request } from '~/plugins/core-designer/components/report-designer/serv
 import type { SourceCard } from './BusinessCatalog';
 import { useLabel } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
 import { deviation } from './analysisDialog';
-import { dimensions, ranked, type Plan, type Result } from './exploration';
-export function AnswerEvidence({ p, result }: { p: Plan; result: Result }) {
+import { dimensions, ranked, drill, type Group, type Plan, type Result } from './exploration';
+import { RecordActions } from './AnalysisActions';
+export function AnswerEvidence({
+  p,
+  result,
+  detail,
+}: {
+  p: Plan;
+  result: Result;
+  detail?: boolean;
+}) {
+  const [traceable, allow] = useState<boolean>();
+  const [selected, select] = useState<Group>();
   const { hasPermission } = useAuth();
   const [release, show] = useState<SourceCard | null>();
   const [busy, lock] = useState(false);
   const t = useLabel(),
     source = p.ds.source;
-  if (source.kind !== 'shared') return null;
+  if (source.kind !== 'shared' && source.kind !== 'model') return null;
+  const ambiguous =
+    traceable === false ||
+    release === null ||
+    (!!release && (release.sources !== 1 || release.steps > 0));
+  const manage = hasPermission('report.definition.manage');
   const field = (id: string) => p.ds.fields.find((f) => f.id === id)?.label ?? '—';
   const groups = ranked(p, result.groups);
   return (
-    <details className="rounded-lg border bg-white p-3 text-sm" data-testid="answer-evidence">
+    <details
+      onToggle={(e) => {
+        if (!e.currentTarget.open) {
+          select(undefined);
+          allow(undefined);
+          return;
+        }
+        if (!detail)
+          void request('/api/report-portal/' + (manage ? '' : 'explore/') + 'follow-up', {
+            method: 'POST',
+            body: JSON.stringify({ dataset: p.ds, action: 'TRACEABLE', page: 1 }),
+          }).then(
+            () => allow(true),
+            () => {
+              select(undefined);
+              allow(false);
+            },
+          );
+      }}
+      className="rounded-lg border bg-white p-3 text-sm"
+      data-testid="answer-evidence"
+    >
       <summary className="cursor-pointer font-medium">
         {t('异常解释与数据来源', 'Explain deviations and sources')}
       </summary>
       <p className="my-2">
-        {p.title} · {source.code} v{source.version} → {t('数据粒度', 'Grain')}{' '}
-        {p.ds.grain.map(field).join(' / ')} → {t('分组', 'Groups')}{' '}
+        {p.title} ·{' '}
+        {source.kind === 'shared'
+          ? source.code + ' v' + source.version
+          : t('业务模型', 'Business model')}{' '}
+        → {t('数据粒度', 'Grain')} {p.ds.grain.map(field).join(' / ')} → {t('分组', 'Groups')}{' '}
         {dimensions(p).map(field).join(' / ')}
       </p>
-      <button
-        type="button"
-        disabled={busy}
-        className="my-2 block text-blue-700 underline"
-        onClick={async () => {
-          lock(true);
-          show(undefined);
-          try {
-            const list = await request<SourceCard[]>(
-              api +
-                (hasPermission('report.definition.manage') ? '/business' : '/explore/published'),
-            );
-            show(list.find((r) => r.code === source.code && r.revision === source.version) ?? null);
-          } catch {
-            show(null);
-          } finally {
-            lock(false);
-          }
-        }}
-      >
-        {t('核对来源版本', 'Verify source revision')}
-      </button>
+      {source.kind === 'shared' && (
+        <button
+          type="button"
+          disabled={busy}
+          className="my-2 block text-blue-700 underline"
+          onClick={async () => {
+            lock(true);
+            show(undefined);
+            try {
+              const list = await request<SourceCard[]>(
+                api +
+                  (hasPermission('report.definition.manage') ? '/business' : '/explore/published'),
+              );
+              const live = list.find(
+                (r) => r.code === source.code && r.revision === source.version,
+              );
+              show(live ?? null);
+              if (!live || live.sources !== 1 || live.steps > 0) select(undefined);
+            } catch {
+              show(null);
+              select(undefined);
+            } finally {
+              lock(false);
+            }
+          }}
+        >
+          {t('核对来源版本', 'Verify source revision')}
+        </button>
+      )}
       {release === null && (
         <p role="alert">
           {t(
@@ -55,16 +102,19 @@ export function AnswerEvidence({ p, result }: { p: Plan; result: Result }) {
           )}
         </p>
       )}
-      {release && release.code === source.code && release.revision === source.version && (
-        <p data-testid="source-proof" className="rounded bg-slate-50 p-2">
-          {release.title} · v{release.revision} · {release.sources} {t('个来源', 'sources')} ·{' '}
-          {release.steps} {t('步加工', 'steps')} ·{' '}
-          {release.certified ? t('已认证', 'Certified') : t('未认证', 'Uncertified')}{' '}
-          {release.steward} {release.grain}{' '}
-          {release.dataAsOf && new Date(release.dataAsOf).toLocaleString()}{' '}
-          {release.freshness === 'STALE' && t('已过期', 'Stale')}
-        </p>
-      )}
+      {source.kind === 'shared' &&
+        release &&
+        release.code === source.code &&
+        release.revision === source.version && (
+          <p data-testid="source-proof" className="rounded bg-slate-50 p-2">
+            {release.title} · v{release.revision} · {release.sources} {t('个来源', 'sources')} ·{' '}
+            {release.steps} {t('步加工', 'steps')} ·{' '}
+            {release.certified ? t('已认证', 'Certified') : t('未认证', 'Uncertified')}{' '}
+            {release.steward} {release.grain}{' '}
+            {release.dataAsOf && new Date(release.dataAsOf).toLocaleString()}{' '}
+            {release.freshness === 'STALE' && t('已过期', 'Stale')}
+          </p>
+        )}
       {p.ds.filters.map((f, i) => (
         <span key={i} className="mr-3">
           {field(f.field)}{' '}
@@ -94,6 +144,28 @@ export function AnswerEvidence({ p, result }: { p: Plan; result: Result }) {
                   ? t('样本或离散度不足，仅比较', 'Limited sample or spread, comparison only')
                   : t('未超过阈值', 'Within threshold')
               : t('可比组不足', 'Insufficient groups')}
+            {item && !detail && (
+              <div className="my-2">
+                <button
+                  type="button"
+                  className="rounded border px-3 py-2 text-blue-800 disabled:text-slate-500"
+                  disabled={!traceable || ambiguous || item.group.key.includes(null)}
+                  onClick={() => select(selected === item.group ? undefined : item.group)}
+                >
+                  {selected === item.group
+                    ? t('收起记录', 'Hide records')
+                    : t('核查原始记录', 'Inspect source records')}
+                </button>
+                {(ambiguous || item.group.key.includes(null)) && (
+                  <span className="ml-2">
+                    {t(
+                      '来源版本、加工步骤或空分组无法唯一定位记录。',
+                      'Source, transformations or missing group keys prevent unique tracing.',
+                    )}
+                  </span>
+                )}
+              </div>
+            )}
             {item && (
               <p>
                 {item.group.key.join(' / ')} = {item.value} · {t('中位数', 'Median')} {item.center}{' '}
@@ -105,6 +177,13 @@ export function AnswerEvidence({ p, result }: { p: Plan; result: Result }) {
           </div>
         );
       })}
+      {!detail && selected && !ambiguous && (
+        <RecordActions
+          key={JSON.stringify(selected.key)}
+          dataset={drill(p, selected).ds}
+          manage={manage}
+        />
+      )}
     </details>
   );
 }

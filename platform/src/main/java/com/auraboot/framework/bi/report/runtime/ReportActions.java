@@ -31,9 +31,50 @@ public class ReportActions {
         return "report-" + hash(List.of(tenant, env, member, model, pid).toString());
     }
 
+    private static UUID bindingId(String key) {
+        return UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static String bindingScope(String key) {
+        return "follow/" + env(actor()) + "/" + actor().memberId() + "/" + key;
+    }
+
     @Transactional
     public List<Map<String, Object>> follow(FollowUp input) {
         var a = actor();
+        boolean resume = "OPEN".equals(input.action()) || "RESOLVE".equals(input.action());
+        String reference = input.pid();
+        if (resume) {
+            require(
+                    reference != null && reference.matches("report-[0-9a-f]{64}"),
+                    404,
+                    "UNKNOWN_TASK");
+            var sealed =
+                    db.queryForList(
+                            "select card_payload->>'binding' from ab_inbox_item where tenant_id=?"
+                                + " and user_id=? and source_type='report' and client_item_id=? and"
+                                + " source_id=?",
+                            String.class,
+                            a.tenantId(),
+                            a.userId(),
+                            reference,
+                            reference);
+            require(sealed.size() == 1 && sealed.getFirst() != null, 404, "UNKNOWN_TASK");
+            var saved =
+                    security.parse(
+                            security.open(
+                                    a.tenantId(),
+                                    bindingId(reference),
+                                    bindingScope(reference),
+                                    sealed.getFirst()),
+                            FollowUp.class);
+            input =
+                    new FollowUp(
+                            saved.dataset(),
+                            1,
+                            saved.pid(),
+                            "OPEN".equals(input.action()) ? "LIST" : "DONE");
+        }
         var ds = input.dataset();
         require(
                 ds != null
@@ -43,7 +84,7 @@ public class ReportActions {
                         && input.page() > 0
                         && input.page() <= 500
                         && input.action() != null
-                        && Set.of("LIST", "CREATE", "DONE").contains(input.action()),
+                        && Set.of("LIST", "CREATE", "DONE", "TRACEABLE").contains(input.action()),
                 422,
                 "ACTION_INPUT");
         require(ds.path("filters").isArray() && ds.path("source").isObject(), 422, "ACTION_INPUT");
@@ -62,11 +103,23 @@ public class ReportActions {
             base = recipe.document().at("/datasets/0");
         }
         require("model".equals(base.at("/source/kind").asText()), 422, "NO_RECORD_SOURCE");
+        if ("TRACEABLE".equals(input.action())) return List.of();
         String model = base.at("/source/modelCode").asText();
-        var rows = reader.actionRows(ds, base, input.page());
+        String pid = input.pid();
+        if (resume)
+            require(
+                    taskKey(a.tenantId(), env(a), a.memberId(), model, pid).equals(reference),
+                    403,
+                    "TASK_SCOPE");
+        var rows = reader.actionRows(ds, base, input.page(), resume ? pid : null);
+        if (resume)
+            require(
+                    rows.size() == 1 && pid.equals(rows.getFirst().get("pid")),
+                    403,
+                    "RECORD_UNAVAILABLE");
         boolean list = "LIST".equals(input.action());
         require(
-                list || rows.stream().anyMatch(row -> row.get("pid").equals(input.pid())),
+                list || rows.stream().anyMatch(row -> row.get("pid").equals(pid)),
                 403,
                 "RECORD_UNAVAILABLE");
         if (!list) {
@@ -75,7 +128,7 @@ public class ReportActions {
             var ids =
                     db.queryForList(
                             "select id from ab_inbox_item where tenant_id=? and user_id=? and"
-                                + " client_item_id=?",
+                                    + " client_item_id=?",
                             Long.class,
                             a.tenantId(),
                             a.userId(),
@@ -92,7 +145,18 @@ public class ReportActions {
                 item.setSourceType("report");
                 item.setSourceId(key);
                 item.setTitle("Report follow-up · " + key.substring(7, 15));
-                item.setDeepLink("/home?workspace=analysis#explore");
+                var binding = security.encode(input);
+                require(binding.length() <= 131072, 413, "TASK_LIMIT");
+                item.setCardPayload(
+                        security.encode(
+                                Map.of(
+                                        "binding",
+                                        security.protect(
+                                                a.tenantId(),
+                                                bindingId(key),
+                                                bindingScope(key),
+                                                binding))));
+                item.setDeepLink("/home?workspace=analysis&follow=" + key + "#explore");
                 inbox.createItem(item);
             }
         }
@@ -124,6 +188,8 @@ public class ReportActions {
         for (int i = 0; i < rows.size(); i++) {
             rows.get(i).put("_followUp", statuses.getOrDefault(keys.get(i), "none"));
             rows.get(i).put("_reference", keys.get(i).substring(7, 15));
+            if (statuses.containsKey(keys.get(i))) rows.get(i).put("_task", keys.get(i));
+            if (resume) rows.get(i).put("_fields", ds.path("fields"));
         }
         return rows;
     }
@@ -139,7 +205,7 @@ public class ReportActions {
         var ids =
                 db.queryForList(
                         "select id from ab_report where tenant_id=? and pid=? and not deleted_flag"
-                            + " for update",
+                                + " for update",
                         Long.class,
                         a.tenantId(),
                         input.report());
