@@ -2,13 +2,18 @@ import type { ReportDocument } from './report';
 import { request } from '../services/reportDesignerService';
 import { type Evidence, gridEvidence } from './guidance';
 
-export function trial(dsl: ReportDocument, code: string, params?: string) {
-  return request<Evidence>('/api/report-definitions/trial', {
+export function pairedTrial(
+  before: ReportDocument,
+  after: ReportDocument,
+  code: string,
+  params?: string,
+) {
+  const trial = (dsl: ReportDocument) => ({ dsl, code, parameters: JSON.parse(params || '{}') });
+  return request<[Evidence, Evidence]>('/api/report-definitions/paired-trial', {
     method: 'POST',
-    body: JSON.stringify({ dsl, code, parameters: JSON.parse(params || '{}') }),
+    body: JSON.stringify({ before: trial(before), after: trial(after) }),
   });
 }
-
 export function compareResults(a: Evidence, b: Evidence, instances = true) {
   function values(e: Evidence) {
     const out = new Map<string, string>();
@@ -33,7 +38,7 @@ export function compareResults(a: Evidence, b: Evidence, instances = true) {
 }
 export async function reconcile(block: ReportDocument, grid: ReportDocument) {
   const code = 'trial_' + crypto.randomUUID().replaceAll('-', '');
-  const [a, b] = await Promise.all([trial(block, code), trial(grid, code)]);
+  const [a, b] = await pairedTrial(block, grid, code);
   if (!a.groups.length || !a.totals.entries || a.totals.indicator == null) throw Error('NO_DATA');
   for (const measure of ['indicator', 'entries']) {
     const g = gridEvidence(b, { doc: grid, measure });

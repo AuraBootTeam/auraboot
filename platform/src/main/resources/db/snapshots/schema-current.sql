@@ -16626,6 +16626,26 @@ COMMENT ON TABLE public.ab_report IS 'First-class low-code report definition (Ph
 
 
 --
+-- Name: ab_report_analysis_draft; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_analysis_draft (
+    tenant_id bigint NOT NULL,
+    env_id bigint NOT NULL,
+    id uuid NOT NULL,
+    owner_id bigint NOT NULL,
+    revision integer NOT NULL,
+    status character varying(16) NOT NULL,
+    payload text NOT NULL,
+    reviewer_id bigint,
+    report_pid character varying(26),
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ab_report_analysis_draft_revision_check CHECK ((revision > 0)),
+    CONSTRAINT ab_report_analysis_draft_status_check CHECK (((status)::text = ANY ((ARRAY['PRIVATE'::character varying, 'PENDING'::character varying, 'RETURNED'::character varying, 'ACCEPTED'::character varying])::text[])))
+);
+
+
+--
 -- Name: ab_report_attempt; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -25164,6 +25184,14 @@ ALTER TABLE ONLY public.ab_record_share
 
 
 --
+-- Name: ab_report_analysis_draft ab_report_analysis_draft_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_analysis_draft
+    ADD CONSTRAINT ab_report_analysis_draft_pkey PRIMARY KEY (tenant_id, env_id, id);
+
+
+--
 -- Name: ab_report_attempt ab_report_attempt_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -27185,6 +27213,20 @@ CREATE INDEX ab_report_directory_audit ON public.ab_report_directory_event USING
 --
 
 CREATE INDEX ab_report_dispatch_ready ON public.ab_report_dispatch USING btree (next_at) WHERE ((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'SENDING'::character varying, 'RETRY'::character varying])::text[]));
+
+
+--
+-- Name: ab_report_draft_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_draft_owner ON public.ab_report_analysis_draft USING btree (tenant_id, env_id, owner_id, updated_at DESC);
+
+
+--
+-- Name: ab_report_draft_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_draft_queue ON public.ab_report_analysis_draft USING btree (tenant_id, env_id, updated_at DESC) WHERE ((status)::text = 'PENDING'::text);
 
 
 --

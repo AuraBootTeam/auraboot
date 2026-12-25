@@ -11,7 +11,27 @@ import {
   type Page,
 } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+
+// Derive edition from a live backend capability, independently of the requested profile.
+let receipt: string | undefined;
+test.beforeEach(async ({ request }, info) => {
+  const run = process.env.REPORT_JOURNEY_RUN;
+  if (!run) return;
+  if (!receipt) {
+    const res = await request.get('/api/report-definitions/quality/rules');
+    expect(res.ok()).toBe(true);
+    const flag = (await res.json()).data.editable;
+    expect(typeof flag).toBe('boolean');
+    const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const build = createHash('sha256')
+      .update(readFileSync(process.env.REPORT_JOURNEY_ARTIFACT!))
+      .digest('hex');
+    receipt = JSON.stringify({ edition: flag ? 'enterprise' : 'oss', commit, build, run });
+  }
+  info.annotations.push({ type: 'report-run', description: receipt });
+});
 const facts = JSON.parse(readFileSync('tests/e2e/designer/reconciliation-facts.json', 'utf8'));
 
 test.use({ locale: 'zh-CN' });
@@ -11215,6 +11235,8 @@ test('R4 analysis center opens resources, favorites, operations and jobs from ho
   await asset.getByRole('button').click();
   await expect(asset.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
   await center.getByTestId('center-favorite').click();
+  // Navigation remounts the search input. Wait for the new section before typing.
+  await expect(center.getByTestId('center-favorite')).toHaveAttribute('aria-current', 'page');
   await center.getByRole('searchbox').fill(code);
   await expect(asset).toBeVisible();
   await page.screenshot({ path: info.outputPath('favorite.png') });
@@ -11435,6 +11457,7 @@ test('R5 model pivot reconciles D04 ranked tuples, drill, formulas, private plan
     [/生成自由表格|Create CellGrid/, 'cellGrid'],
   ] as const) {
     await command(page, label).click();
+    await page.getByTestId('confirm-conversion').click({ timeout: 15000 });
     await expect(link).toBeVisible({ timeout: 15000 });
     const pid = (await link.getAttribute('href'))!.split('/').pop();
     const dsl = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
@@ -12859,12 +12882,16 @@ if (process.env.REPORT_SHARED_LIVE === '1')
         /生成区块报表|Create Block/,
         /生成自由表格|Create CellGrid/,
       ]) {
+        const readerOnly = label.source.includes('Publish read-only');
         const created = page.waitForResponse(
-          (r) => r.url().endsWith('/report-definitions') && r.request().method() === 'POST',
+          (r) => r.request().method() === 'POST' && (readerOnly
+            ? r.url().endsWith('/report-definitions')
+            : r.url().endsWith('/report-analysis/convert') && !!r.request().postDataJSON().token),
         );
         await chat.getByRole('button', { name: label }).click();
+        if (!readerOnly) await chat.getByTestId('confirm-conversion').click();
         const saved = await created;
-        const input = saved.request().postDataJSON().dsl;
+        const input = saved.request().postDataJSON()[readerOnly ? 'dsl' : 'target'];
         expect(input.datasets[0]).toEqual(params.sharedPlan.datasets[0]);
         expect(input.measures).toEqual(params.sharedPlan.measures);
         if (!input.readerView) {
@@ -15098,6 +15125,7 @@ for (const mode of ['block', 'grid'] as const) {
           page,
           mode === 'grid' ? /生成自由表格|Create CellGrid/ : /生成区块报表|Create Block/,
         ).click();
+        await page.getByTestId('confirm-conversion').click({ timeout: 15000 });
         await page
           .getByRole('link', { name: /选择分享对象|Choose readers/ })
           .click({ timeout: 25000 });
@@ -15353,6 +15381,7 @@ test('D07 D08 certified business data, follow-ups and outlier evidence stay scop
     .click();
   expect((await run('sum')).totals.answer).toBe(573);
   await command(page, /生成区块报表|Create Block/).click();
+  await page.getByTestId('confirm-conversion').click({ timeout: 15000 });
   await expect(page.getByRole('link', { name: /选择分享对象|Choose readers/ })).toBeVisible({
     timeout: 20000,
   });
@@ -15675,4 +15704,193 @@ test('D12 detect idle reports and shared version drift without rebinding', async
       await request.post(path, { data: { ...data, action: 'CREATE', pid: records[0].pid } })
     ).status(),
   ).toBe(410);
+});
+
+test('E02 scoped private report draft, review, return and release', async ({
+  page,
+  request,
+  browser,
+}, info) => {
+  test.setTimeout(165000);
+  const code = await exploreOrders(request);
+  const grants = [
+    'report.analysis.explore',
+    'report.analysis.draft',
+    'model.e2et_order.read',
+    'e2et.order.read',
+  ];
+  const user = await actor(page, browser, grants, 'all', false, false);
+  const other = await actor(page, browser, grants, 'all', false, false);
+  const url = '/api/report-analysis/drafts';
+  const queue = '/api/report-analysis/reviews';
+  const tab = user.page;
+  try {
+    await regionView(tab, code, code, true);
+    const panel = tab.getByTestId('personal-draft');
+    await expect(tab.getByTestId('explore-result')).toContainText('40');
+    await expect(command(tab, /生成区块报表|Create Block/)).toHaveCount(0);
+    await panel.getByRole('combobox').selectOption('grid');
+    const saveDraft = panel.getByRole('button', { name: /保存个人草稿|Save private/ });
+    const capture = tab.waitForResponse(
+      (r) => r.url().endsWith(url) && r.request().method() === 'POST',
+    );
+    await saveDraft.click();
+    const saved = await capture;
+    expect(saved.status(), await saved.text()).toBe(200);
+    const draft = (await saved.json()).data;
+    expect(draft).toMatchObject({ status: 'PRIVATE', revision: 1, mode: 'grid' });
+    await panel.screenshot({ path: info.outputPath('private.png') });
+    const path = url + '/' + draft.id + '?revision=1';
+    expect((await other.page.request.get(path)).status()).toBe(404);
+    expect((await request.get(queue + '/' + draft.id + '?revision=1')).status()).toBe(404);
+    expect((await tab.request.get(queue)).status()).toBe(403);
+    const source = saved.request().postDataJSON().proposal.source;
+    expect(
+      (
+        await tab.request.post('/api/report-definitions', {
+          data: { code, title: code, dsl: source },
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
+        await tab.request.post('/api/report-analysis/convert', { data: { source, target: source } })
+      ).status(),
+    ).toBe(403);
+    const back = command(tab, /返回方案|Back to plans/);
+    await back.click();
+    const shelf = tab.getByTestId('analysis-drafts');
+    const open = async () => {
+      await shelf.locator('summary').click();
+      await shelf
+        .locator('div')
+        .filter({ hasText: code })
+        .getByRole('button', { name: /打开草稿|Open draft/ })
+        .click();
+      await command(tab, /运行分析|Run analysis/).click();
+      await expect(panel.getByRole('combobox')).toHaveValue('grid');
+    };
+    await open();
+    tab.on('dialog', (d) => d.accept());
+    const submit = async () => {
+      await panel.getByRole('button', { name: /申请发布|Request publication/ }).click();
+      await expect(panel).toContainText(/申请已提交|Submitted for review/);
+    };
+    await submit();
+    await panel.screenshot({ path: info.outputPath('submitted.png') });
+    expect(
+      (
+        await tab.request.post(url, { data: { action: 'SUBMIT', id: draft.id, revision: 1 } })
+      ).status(),
+    ).toBe(409);
+    await page.goto('/home?workspace=analysis#quick');
+    const reviews = page.getByTestId('analysis-reviews');
+    await reviews.locator('summary').click({ timeout: 20000 });
+    const row = reviews.locator('div').filter({ hasText: code }).last();
+    page.once('dialog', (d) => d.accept());
+    await row.getByRole('button', { name: /退回修改|Return for changes/ }).click();
+    await expect(row).toHaveCount(0);
+    await back.click();
+    await open();
+    await saveDraft.click();
+    await expect(panel).toContainText('v4');
+    await submit();
+    await reviews.getByRole('button', { name: /刷新列表|Reload list/ }).click();
+    await row.getByRole('button', { name: /核对申请|Review request/ }).click();
+    await expect(reviews.getByTestId('confirm-conversion')).toBeEnabled({ timeout: 15000 });
+    await reviews.screenshot({ path: info.outputPath('review.png') });
+    await reviews.getByTestId('confirm-conversion').click();
+    await reviews.getByRole('link', { name: /选择读者并发布|Choose readers and publish/ }).click();
+    await page.waitForURL('**/report-designer/*#publish');
+    const pid = new URL(page.url()).pathname.split('/').pop()!;
+    const pub = '/api/report-publications/' + pid;
+    const data = { action: 'PUBLISH', expected: 0, revision: 1, role: user.roleCode };
+    expect((await tab.request.post(pub, { data })).status()).toBe(403);
+    const doc = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+    expect(doc.layout.kind).toBe('cellGrid');
+    await post(request, pub, data);
+    expect((await (await tab.request.get(url)).json()).data[0]).toMatchObject({
+      status: 'ACCEPTED',
+      reportPid: pid,
+    });
+    const actions = (
+      await (await request.get('/api/permissions/matrix')).json()
+    ).data.modules.flatMap((m: { resources: { actions: unknown[] }[] }) =>
+      m.resources.flatMap((r) => r.actions),
+    );
+    const permissionId = actions.find(
+      (a: { code: string }) => a.code === 'report.analysis.draft',
+    ).permissionId;
+    const removal = await request.put('/api/permissions/matrix/' + user.rolePid + '/batch', {
+      data: [{ permissionId, granted: false }],
+    });
+    expect(String((await removal.json()).code)).toBe('0');
+    expect((await tab.request.get(url)).status()).toBe(403);
+  } finally {
+    await other.context.close();
+    await user.context.close();
+  }
+});
+
+test('E03 conversion snapshot recheck, refusal and cancellation', async ({
+  page,
+  request,
+}, info) => {
+  const key = await exploreOrders(request);
+  await regionView(page, key, key, true);
+  const review = page.getByTestId('conversion-review');
+  const create = command(page, /生成区块报表|Create Block/);
+  const cancel = review.getByRole('button', { name: /取消核对|Cancel review/ });
+  const confirm = review.getByTestId('confirm-conversion');
+  const url = '/api/report-analysis/convert';
+  let writes = 0;
+  page.on('request', (r) => {
+    if (
+      r.method() === 'POST' &&
+      (r.url().endsWith('/api/report-definitions') ||
+        (r.url().endsWith(url) && r.postDataJSON().token))
+    )
+      writes++;
+  });
+  const preview = page.waitForResponse((r) => r.url().endsWith(url));
+  await create.click();
+  const res = await preview;
+  const data = res.request().postDataJSON();
+  const { before, after, token } = (await res.json()).data;
+  expect(before).toEqual(after);
+  expect(before.rows).toHaveLength(2);
+  await expect(review).toContainText('90');
+  await review.screenshot({ path: info.outputPath('reconcile.png') });
+  await cancel.click();
+  await expect(review).toHaveCount(0);
+  expect(writes).toBe(0);
+  const changed = structuredClone(data);
+  changed.target.datasets[0].filters = [];
+  expect((await request.post(url, { data: changed })).status()).toBe(422);
+  await create.click();
+  await expect(confirm).toBeEnabled();
+  await post(request, '/api/dynamic/e2et_order/create', {
+    e2et_order_title: key,
+    e2et_order_remark: 'South',
+    e2et_order_amount: 8,
+    e2et_order_status: 'draft',
+    e2et_order_type: 'normal',
+    e2et_order_urgent: false,
+  });
+  expect((await request.post(url, { data: { ...data, token } })).status()).toBe(409);
+  await confirm.click();
+  await expect(review.getByRole('alert')).toBeVisible();
+  await cancel.click();
+  await create.click();
+  await expect(confirm).toBeDisabled();
+  await expect(review).toContainText(/来源数据已变化|Source changed/);
+  await review.screenshot({ path: info.outputPath('stale.png') });
+  await cancel.click();
+  await command(page, /运行分析|Run analysis/).click();
+  await create.click();
+  await expect(review).toContainText('98');
+  const finalSave = page.waitForRequest((r) => r.url().endsWith(url) && !!r.postDataJSON().token);
+  await confirm.click();
+  await expect(page.getByRole('link', { name: /选择分享对象|Choose readers/ })).toBeVisible();
+  expect((await request.post(url, { data: (await finalSave).postDataJSON() })).status()).toBe(409);
 });

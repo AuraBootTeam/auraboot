@@ -4140,6 +4140,32 @@
         },
         "type": "object"
       },
+      "ApiResponseComparison": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Comparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseCompileResult": {
         "properties": {
           "code": {
@@ -7306,6 +7332,32 @@
         },
         "type": "object"
       },
+      "ApiResponseItem": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Item"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseJdbcConnector": {
         "properties": {
           "code": {
@@ -8563,6 +8615,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListDatasetEnginePreview": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetEnginePreview"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListDecisionAlarm": {
         "properties": {
           "code": {
@@ -9747,6 +9824,31 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/InvariantEvaluationLog"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseListItem": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
             },
             "type": [
               "array",
@@ -13510,6 +13612,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/OnlineEvalSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseOpen": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Open"
               },
               {
                 "type": "null"
@@ -21563,6 +21691,25 @@
         },
         "type": "object"
       },
+      "Change": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/Proposal"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ChangeItemView": {
         "properties": {
           "actorUserId": {
@@ -22737,6 +22884,26 @@
           }
         ]
       },
+      "Comparison": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/Ledger"
+          },
+          "before": {
+            "$ref": "#/components/schemas/Ledger"
+          },
+          "pid": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ComparisonSummary": {
         "properties": {
           "addedFields": {
@@ -23519,6 +23686,32 @@
       "ConversationUpdateRequest": {
         "properties": {
           "name": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Conversion": {
+        "properties": {
+          "attempt": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "draftId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "target": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "token": {
             "type": "string"
           }
         },
@@ -35327,25 +35520,27 @@
       },
       "Item": {
         "properties": {
-          "candidateCount": {
-            "format": "int64",
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "reportPid": {
+            "type": "string"
+          },
+          "requester": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
             "type": "integer"
           },
-          "lastMessageAt": {
-            "format": "date-time",
+          "status": {
             "type": "string"
           },
-          "messageCount": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
-          "pid": {
-            "type": "string"
-          },
-          "type": {
+          "title": {
             "type": "string"
           }
         },
@@ -35937,6 +36132,23 @@
           },
           "value": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Ledger": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Tuple"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "type": "object"
@@ -41067,6 +41279,17 @@
               "$ref": "#/components/schemas/TurnVerdict"
             },
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Open": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/Proposal"
           }
         },
         "type": "object"
@@ -47744,6 +47967,42 @@
               "HANDOFF_STUDIO",
               "DENY"
             ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Proposal": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "rank": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sort": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "top": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "view": {
             "type": "string"
           }
         },
@@ -58445,6 +58704,17 @@
         },
         "type": "object"
       },
+      "TrialPair": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/Trial"
+          },
+          "before": {
+            "$ref": "#/components/schemas/Trial"
+          }
+        },
+        "type": "object"
+      },
       "TriggerConfig": {
         "properties": {
           "cron": {
@@ -58538,6 +58808,21 @@
               "type": "string"
             },
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Tuple": {
+        "properties": {
+          "key": {
+            "items": {},
+            "type": "array"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "type": "object"
@@ -112532,6 +112817,236 @@
         ]
       }
     },
+    "/api/report-analysis/convert": {
+      "post": {
+        "operationId": "reconcileAnalysis",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Conversion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseComparison"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-draft-controller"
+        ]
+      }
+    },
+    "/api/report-analysis/drafts": {
+      "get": {
+        "operationId": "personalReportDrafts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListItem"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-draft-controller"
+        ]
+      },
+      "post": {
+        "operationId": "changePersonalDraft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseItem"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-draft-controller"
+        ]
+      }
+    },
+    "/api/report-analysis/drafts/{id}": {
+      "get": {
+        "operationId": "openPersonalDraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOpen"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-draft-controller"
+        ]
+      }
+    },
+    "/api/report-analysis/reviews": {
+      "get": {
+        "operationId": "pendingAnalysisReviews",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListItem"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-draft-controller"
+        ]
+      },
+      "post": {
+        "operationId": "returnAnalysisReview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseItem"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-draft-controller"
+        ]
+      }
+    },
+    "/api/report-analysis/reviews/{id}": {
+      "get": {
+        "operationId": "readAnalysisReview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOpen"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-draft-controller"
+        ]
+      }
+    },
     "/api/report-artifacts/{id}/content": {
       "get": {
         "operationId": "download_1",
@@ -113251,6 +113766,36 @@
         },
         "tags": [
           "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-definitions/paired-trial": {
+      "post": {
+        "operationId": "pairedReportTrial",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrialPair"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListDatasetEnginePreview"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-dataset-controller"
         ]
       }
     },

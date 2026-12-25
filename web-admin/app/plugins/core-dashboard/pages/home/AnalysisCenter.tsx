@@ -74,7 +74,8 @@ export default function AnalysisCenter() {
     if (manage) tabs.manage = label('管理', 'Administration');
   }
   if (explore) tabs.business = label('业务数据目录', 'Business data');
-  if (manage) tabs.quick = label('快速制表', 'Quick report');
+  if (manage || (explore && hasPermission('report.analysis.draft')))
+    tabs.quick = label('快速制表', 'Quick report');
   if (explore) tabs.explore = label('自助分析', 'Explore');
   const section = (hash.slice(1) || (reports || boards ? 'all' : 'explore')) as Section;
   const allowed = Object.hasOwn(tabs, section);

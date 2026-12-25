@@ -46,56 +46,127 @@ const tasks = [
     ['D01 D02 block', 'D01 D02 cellGrid', 'R4 analysis center isolates'],
   ],
 ];
-const [edition, journeys, capacity] = process.argv.slice(2);
-assert(
-  ['oss', 'enterprise'].includes(edition) && journeys && capacity,
-  'Expected edition, journeys.json and capacity.json',
-);
-const titles = [];
-function visit(suite) {
-  for (const spec of suite.specs ?? []) {
-    assert(
-      spec.file.endsWith('designer/report-dataset.spec.ts') && spec.ok && spec.tests.length === 1,
-      spec.title,
-    );
-    const [test] = spec.tests;
-    assert(
-      test.projectName === 'chromium' &&
-        test.status === 'expected' &&
-        test.results.length === 1 &&
-        test.results[0].status === 'passed',
-      spec.title,
-    );
-    titles.push(spec.title);
-  }
-  for (const child of suite.suites ?? []) visit(child);
-}
-for (const file of [journeys, capacity]) {
-  const run = JSON.parse(readFileSync(file, 'utf8'));
+import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+export const inventory = [
+  [
+    'FE07 dispatch an annual budget, remind, roll up departments and seal posted amounts',
+    'D10 monthly organization dispatch through archive',
+    'AI03 map a merged header and compare real budgets in both editors',
+    'R4 analysis center opens resources, favorites, operations and jobs from home',
+    'R4 analysis center isolates readers and drops a revoked favorite and direct link',
+    'R5 model pivot reconciles D04 ranked tuples, drill, formulas, private plans, live dashboard and both report layouts',
+    'R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal',
+    'P1 B03 block compare, recheck and undo measure repairs',
+    'P1 B03 cellGrid compare, recheck and undo measure repairs',
+    'P1 B03 only repairs the zero instance in an expanded formula',
+    'P1 C05 natural inbox delivery and retry from the same sealed snapshot',
+    'P1 C08 cellGrid Chinese dictionary import, correct, post and reload',
+    'P1 C08 cellGrid English dictionary import, correct, post and reload',
+    'P1 C08 block Chinese dictionary import, correct, post and reload',
+    'P1 C08 block English dictionary import, correct, post and reload',
+    'D01 D02 block from catalog to results, export and return',
+    'D01 D02 cellGrid from catalog to results, export and return',
+    'D05 D06 quick block from orders to scoped publication, simulation, export and withdrawal',
+    'D05 D06 quick grid from orders to scoped publication, simulation, export and withdrawal',
+    'D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release',
+    'D09 drill, confirm once, replay and resolve a personal task',
+    'D12 transfer without grants and reject a stale decision',
+    'D14 D11 reconcile six templates after switching releases and undo a trial',
+    'D11 batch field and expanded formula edits share one reversible history entry',
+    'D12 detect idle reports and shared version drift without rebinding',
+    'E02 scoped private report draft, review, return and release',
+    'E03 conversion snapshot recheck, refusal and cancellation',
+  ],
+  ['D13 compare serial and concurrent model preview under current grants'],
+];
+export function verify(reports, expected) {
+  const { edition, commit, build, run } = expected;
   assert(
-    !run.errors.length &&
-      !run.stats.unexpected &&
-      !run.stats.flaky &&
-      !run.stats.skipped &&
-      run.stats.expected > 0,
-    file,
+    ['oss', 'enterprise'].includes(edition) &&
+      /^[a-f0-9]{40}$/.test(commit) &&
+      /^[a-f0-9]{64}$/.test(build) &&
+      /^[a-zA-Z0-9_-]{8,96}$/.test(run ?? ''),
+    'Missing expected identity',
   );
-  const count = titles.length;
-  visit(run);
-  assert.equal(titles.length - count, run.stats.expected);
-  if (file === capacity)
-    assert(run.stats.expected === 1 && titles.at(-1).startsWith('D13 compare'));
+  assert.equal(reports.length, 2);
+  const titles = [];
+  const seen = new Set();
+  function visit(suite) {
+    for (const spec of suite.specs ?? []) {
+      assert.equal(spec.file, 'e2e/designer/report-dataset.spec.ts');
+      assert(spec.ok && spec.tests.length === 1, spec.title);
+      const [test] = spec.tests;
+      assert(
+        test.projectName === 'chromium' &&
+          test.status === 'expected' &&
+          test.expectedStatus === 'passed' &&
+          test.results.length === 1,
+        spec.title,
+      );
+      const [r] = test.results;
+      assert(r.status === 'passed' && r.retry === 0 && r.errors.length === 0, spec.title);
+      const ids = test.annotations.filter((a) => a.type === 'report-run');
+      assert.equal(ids.length, 1);
+      assert.deepEqual(JSON.parse(ids[0].description), expected);
+      assert(spec.id && !seen.has(spec.id), 'Missing or repeated case id');
+      seen.add(spec.id);
+      titles.push(spec.title);
+    }
+    for (const c of suite.suites ?? []) visit(c);
+  }
+  reports.forEach((report, i) => {
+    const { stats } = report;
+    assert(
+      report.errors.length === 0 &&
+        stats.skipped === 0 &&
+        stats.flaky === 0 &&
+        stats.unexpected === 0 &&
+        stats.expected === inventory[i].length,
+      'Unexpected execution counts',
+    );
+    const start = titles.length;
+    visit(report);
+    assert.deepEqual(
+      titles.slice(start).sort(),
+      [...inventory[i]].sort(),
+      'Incomplete or substituted journey set',
+    );
+  });
+  const matrix = tasks.map(([task, seconds, tests], i) => {
+    for (const prefix of tests)
+      assert.equal(titles.filter((t) => t.startsWith(prefix)).length, 1, prefix);
+    return {
+      id: 'UX' + String(i + 1).padStart(2, '0'),
+      task,
+      seconds,
+      actions: i === 8 ? 3 : null,
+      tests,
+      human: null,
+    };
+  });
+
+  return { ...expected, passed: titles.length, matrix };
 }
-const matrix = tasks.map(([task, seconds, tests], i) => {
-  for (const prefix of tests)
-    assert.equal(titles.filter((t) => t.startsWith(prefix)).length, 1, prefix);
-  return {
-    id: 'UX' + String(i + 1).padStart(2, '0'),
-    task,
-    seconds,
-    actions: i === 8 ? 3 : null,
-    tests,
-    human: null,
-  };
-});
-console.log(JSON.stringify({ edition, passed: titles.length, matrix }, null, 2));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [edition, journeys, capacity] = process.argv.slice(2);
+  const commit = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    encoding: 'utf8',
+  }).trim();
+  const build = createHash('sha256')
+    .update(readFileSync(process.env.REPORT_JOURNEY_ARTIFACT))
+    .digest('hex');
+  console.log(
+    JSON.stringify(
+      verify(
+        [journeys, capacity].map((p) => JSON.parse(readFileSync(p, 'utf8'))),
+        { edition, commit, build, run: process.env.REPORT_JOURNEY_RUN },
+      ),
+      null,
+      2,
+    ),
+  );
+}
