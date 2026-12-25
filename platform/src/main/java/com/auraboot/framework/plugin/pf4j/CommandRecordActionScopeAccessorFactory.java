@@ -111,9 +111,18 @@ public class CommandRecordActionScopeAccessorFactory {
                 var read = snapshot();
                 return read.execute(status -> DynamicDataQueryScope.inFreshSnapshot(() -> {
                     var allowed = new LinkedHashSet<String>();
+                    java.util.Optional<Map<String, Map<String, Object>>> records;
+                    try {
+                        records = MetaContext.runWithoutCommandPermit(() -> beans.getBean(DynamicDataService.class)
+                                .getByPidsForProcessing(model, List.copyOf(keys)));
+                    } catch (AccessDeniedException denied) {
+                        return Set.of();
+                    }
                     for (String key : keys) {
                         try {
-                            if (CommandRecordActionScopeAccessorFactory.this.permits(actor, model, key, "read")) {
+                            if (records.isPresent()
+                                    ? permitsRecord(actor, model, key, "read", records.get().get(key))
+                                    : CommandRecordActionScopeAccessorFactory.this.permits(actor, model, key, "read")) {
                                 allowed.add(key);
                             }
                         } catch (AccessDeniedException denied) {
@@ -158,6 +167,10 @@ public class CommandRecordActionScopeAccessorFactory {
             record = MetaContext.runWithoutCommandPermit(() ->
                     beans.getBean(DynamicDataService.class).getByIdForProcessing(model, pid));
         } catch (MetaRecordNotFoundException missing) { return false; }
+        return permitsRecord(actor, model, pid, action, record);
+    }
+
+    private boolean permitsRecord(Actor actor, String model, String pid, String action, Map<String,Object> record) {
         if (record == null || !pid.equals(record.get("pid")) || Boolean.TRUE.equals(record.get("deleted_flag"))) return false;
         Object tenant = record.get("tenant_id");
         if (!(tenant instanceof Number id) || !Objects.equals(id.longValue(), actor.tenant())) return false;

@@ -587,6 +587,51 @@ class DynamicDataServiceImplGetByIdFailSecureTest {
     // =====================================================================
 
     @Test
+    void batchUsesOnePhysicalQueryAndAppliesEveryRecordGateBeforeReturningMaskedRows() {
+        wireHappyPathDbStubs();
+        when(applicationContext.getBean(NativeRecordFieldAuthorization.class)
+                .withConfigurationSnapshot(eq(MODEL_CODE), any()))
+                .thenAnswer(call -> ((java.util.function.Supplier<?>) call.getArgument(1)).get());
+        wireRuleCenterPermissionAllows();
+        var ids = List.of("hidden", "visible", "absent", "foreign", "deleted");
+        when(dynamicDataMapper.selectByQuery(anyString(), anyMap())).thenReturn(List.of(
+                Map.of("pid", "deleted", "tenant_id", TENANT_ID, "deleted_flag", true),
+                Map.of("pid", "foreign", "tenant_id", TENANT_ID + 1),
+                Map.of("pid", "extra", "tenant_id", TENANT_ID),
+                Map.of("pid", "visible", "tenant_id", TENANT_ID, "name", "secret"),
+                Map.of("pid", "hidden", "tenant_id", TENANT_ID)));
+        when(dataPermissionEngine.canAccessRecord(eq(TENANT_ID), eq(MODEL_CODE), eq(USER_ID), anyMap()))
+                .thenAnswer(call -> "visible".equals(((Map<?,?>) call.getArgument(3)).get("pid")));
+        when(fieldMaskService.applyMaskingForDetails(eq(MODEL_CODE), anyList(), eq(USER_ID)))
+                .thenReturn(List.of(Map.of("pid", "visible", "tenant_id", TENANT_ID, "name", "***")));
+        when(fieldPermissionService.getFieldPermissions(any(), eq(MODEL_CODE)))
+                .thenReturn(new com.auraboot.framework.permission.engine.model.FieldPermissionSet(
+                        java.util.Set.of(), java.util.Set.of(), java.util.Set.of()));
+        var rows = service.getByPidsForProcessing(MODEL_CODE, ids).orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(rows).containsOnlyKeys("visible");
+        org.assertj.core.api.Assertions.assertThat(rows.get("visible")).containsEntry("name", "***");
+        verify(dynamicDataMapper).selectByQuery(anyString(), anyMap());
+        verify(permissionFacade, times(2)).canOperate(eq(USER_ID), eq(MODEL_CODE), eq("read"), anyMap());
+        verify(nativeReadFields).project(any(), anyList());
+    }
+
+    @Test
+    void batchMaskFailureAbortsTheEntireResult() {
+        wireHappyPathDbStubs();
+        when(applicationContext.getBean(NativeRecordFieldAuthorization.class)
+                .withConfigurationSnapshot(eq(MODEL_CODE), any()))
+                .thenAnswer(call -> ((java.util.function.Supplier<?>) call.getArgument(1)).get());
+        wireRuleCenterPermissionAllows();
+        when(dynamicDataMapper.selectByQuery(anyString(), anyMap())).thenReturn(List.of(
+                Map.of("pid", "a", "tenant_id", TENANT_ID), Map.of("pid", "b", "tenant_id", TENANT_ID)));
+        when(dataPermissionEngine.canAccessRecord(eq(TENANT_ID), eq(MODEL_CODE), eq(USER_ID), anyMap())).thenReturn(true);
+        when(fieldMaskService.applyMaskingForDetails(eq(MODEL_CODE), anyList(), eq(USER_ID)))
+                .thenThrow(new IllegalStateException("mask failure"));
+        assertThatThrownBy(() -> service.getByPidsForProcessing(MODEL_CODE, List.of("a", "b")))
+                .isInstanceOf(MetaServiceException.class).hasMessageContaining("Detail-view field masking");
+    }
+
+    @Test
     @DisplayName("all security gates pass → getById returns the record (no false denial)")
     void getById_allGatesPass_returnsRecord() {
         wireHappyPathDbStubs();
