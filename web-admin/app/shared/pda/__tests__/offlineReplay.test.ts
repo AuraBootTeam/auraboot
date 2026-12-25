@@ -328,8 +328,8 @@ describe('PDA replay scheduling boundary', () => {
       unsubscribe();
       expect(changes).toHaveBeenCalledTimes(marker ? 1 : 0);
       if (marker) {
-        const codes = ['inv_pda_queue_view'];
-        if (marker === 'inv:pda_mark_replayed') codes.push('inv_pda_task_home', 'inv_pda_home_summary');
+        const codes = ['inv_pda_queue_view', 'inv_pda_home_summary'];
+        if (marker === 'inv:pda_mark_replayed') codes.push('inv_pda_task_home');
         expect(changes).toHaveBeenCalledWith(new Set(codes));
       }
     } finally {

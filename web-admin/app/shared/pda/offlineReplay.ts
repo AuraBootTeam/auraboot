@@ -198,8 +198,8 @@ export async function replayNow(trigger: string): Promise<PdaOfflineShellStatus>
     }
     const replayed = await sweepQueue(actor);
     if (currentPdaActor() === actor && (replayed.replayed || replayed.rejected)) {
-      const codes = ['inv_pda_queue_view'];
-      if (replayed.replayed) codes.push('inv_pda_task_home', 'inv_pda_home_summary');
+      const codes = ['inv_pda_queue_view', 'inv_pda_home_summary'];
+      if (replayed.replayed) codes.push('inv_pda_task_home');
       notifyNamedQueryChanges(codes);
     }
     if (replayed.total > 0) {
