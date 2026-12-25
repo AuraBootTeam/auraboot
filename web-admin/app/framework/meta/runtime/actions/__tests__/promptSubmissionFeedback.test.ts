@@ -101,3 +101,15 @@ describe('single-attempt command prompt feedback', () => {
     expect(feedback.getState()).toEqual({ phase: 'idle' });
   });
 });
+
+it.each([['zh-CN', '入账结果待确认'], ['en', 'Posting status is unconfirmed']])(
+  'keeps an unconfirmed PDA submission single-use in %s',
+  (locale, message) => {
+    const feedback = createPromptSubmissionFeedback({ locale });
+    feedback.attach(17, [], vi.fn());
+    expect(feedback.submit()).toBe(true);
+    feedback.completeResult({ code: 'OFFLINE_QUEUED' });
+    expect(feedback.getState()).toMatchObject({ phase: 'accepted', message: expect.stringContaining(message) });
+    expect(feedback.submit()).toBe(false);
+  },
+);
