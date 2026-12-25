@@ -11235,6 +11235,8 @@ test('R4 analysis center opens resources, favorites, operations and jobs from ho
   await asset.getByRole('button').click();
   await expect(asset.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
   await center.getByTestId('center-favorite').click();
+  // Navigation remounts the search input. Wait for the new section before typing.
+  await expect(center.getByTestId('center-favorite')).toHaveAttribute('aria-current', 'page');
   await center.getByRole('searchbox').fill(code);
   await expect(asset).toBeVisible();
   await page.screenshot({ path: info.outputPath('favorite.png') });
