@@ -1,5 +1,6 @@
 import { gridEvidence, explain, propose, matchFields } from './guidance';
-import { industries, template } from './industry';
+import { upgradeCandidate } from './UpgradeBinding';
+import { controlTotal, missingBindings, industries, template } from './industry';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv/dist/2020';
 import { it, expect, describe } from 'vitest';
@@ -284,4 +285,45 @@ describe('paired comparison', () => {
     e.instances.push(e.instances[0]);
     expect(gap).toThrow('DUPLICATE_GROUP');
   });
+});
+
+describe('Industry verification and upgrade', () => {
+  const mapping = { dimension: 'code', metric: 'sales' };
+  const check = {
+    ...output,
+    count: 4,
+    sample: [
+      { code: 'A', sales: 12.25 },
+      { code: 'A', sales: -3.25 },
+      { code: 'B', sales: 21 },
+      { code: 'B', sales: null },
+    ],
+  };
+  it.each(industries.map((x) => [x[0], x[5]] as const))('recomputes %s from detail', (_, op) => {
+    expect(controlTotal(check, mapping, op)).toEqual({
+      negative: 1,
+      missing: 1,
+      groups: 2,
+      expected: { sum: '30.00', avg: '10.00', min: '-3.25', max: '21.00' }[op],
+    });
+  });
+  it('never validates a partial sample or an empty metric as a full result', () => {
+    expect(controlTotal({ ...check, count: 40 }, mapping, 'avg')).toBeUndefined();
+    expect(() =>
+      controlTotal({ ...output, sample: [{ code: 'A', sales: null }] }, mapping, 'avg'),
+    ).toThrow();
+  });
+  it('locates stale keys and values', () => {
+    expect(missingBindings(output, { dimension: 'x', metric: 'code' })).toEqual(['x', 'code']);
+  });
+  for (const grid of [true, false])
+    it('preserves the original until confirmation ' + grid, () => {
+      const doc = reportFrom(release, output, grid);
+      const target = upgradeCandidate(doc, release.code, 5, output);
+      expect(target.issues).toEqual([]);
+      expect(target.after.datasets[0].source).toMatchObject({ version: 5 });
+      const broken = upgradeCandidate(doc, release.code, 5, { ...output, fields: master.fields });
+      expect(broken.issues.join()).toContain('sales');
+      expect(doc.datasets[0].source).toMatchObject({ version: 4 });
+    });
 });

@@ -41,6 +41,7 @@ public class RuntimeWorker {
     private final ReportStorageService storage;
     private final DatasetEngine engine;
     private final com.auraboot.framework.behavior.service.AnalyticsReportUsageService usage;
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private QualityPolicy qualityPolicy;
 
@@ -181,9 +182,9 @@ delete from ab_report_run where (tenant_id,id) in
                     var leases =
                             db.query(
                                     """
-update ab_report_job set state='RUNNING',stage='AUTH',fence=fence+1,lease_until=now()+interval '30 seconds',failure=null
+update ab_report_job set state='RUNNING',stage=case when stage='MANUAL_RETRY' and state='QUEUED' then 'RECOVERING' else 'AUTH' end,fence=fence+1,lease_until=now()+interval '30 seconds',failure=null
 where tenant_id=? and id=? and ((state in ('QUEUED','WAIT_RETRY') and ready_at<=now()) or (state='RUNNING' and lease_until<=now()))
-returning run_id,format,fence,subscription_id is not null
+returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
 """,
                                     (r, i) ->
                                             new Lease(
@@ -191,7 +192,8 @@ returning run_id,format,fence,subscription_id is not null
                                                     r.getObject(1, UUID.class),
                                                     r.getString(2),
                                                     r.getInt(3),
-                                                    r.getBoolean(4)),
+                                                    r.getBoolean(4),
+                                                    r.getBoolean(5)),
                                     t,
                                     id);
                     if (leases.isEmpty()) return null;
@@ -235,7 +237,8 @@ returning run_id,format,fence,subscription_id is not null
                     || failure instanceof java.sql.SQLTransientException) return true;
             if (!(failure instanceof CompletionException
                     || failure instanceof ExecutionException
-                    || failure instanceof org.springframework.transaction.TransactionSystemException))
+                    || failure
+                            instanceof org.springframework.transaction.TransactionSystemException))
                 return false;
             failure = failure.getCause();
         }
@@ -262,7 +265,10 @@ returning run_id,format,fence,subscription_id is not null
                         8,
                         TimeUnit.SECONDS);
         try {
-            require(l.fence() <= 3, 409, "ATTEMPT_LIMIT");
+            require(
+                    l.fence() <= 3 || (l.fence() == 4 && l.subscription() && l.manual()),
+                    409,
+                    "ATTEMPT_LIMIT");
             var row =
                     db.queryForMap(
                             "select * from ab_report_run where tenant_id=? and id=?",
@@ -331,7 +337,8 @@ returning run_id,format,fence,subscription_id is not null
                 l.fence());
     }
 
-    private static void checkQuality(String mode, List<QualityPolicy.Rule> rules, ReportAudit audit) {
+    private static void checkQuality(
+            String mode, List<QualityPolicy.Rule> rules, ReportAudit audit) {
         if (audit != null)
             require(!ReportAudit.assess(mode, audit.reads(), rules).blocked(), 422, "DATA_QUALITY");
     }
@@ -360,17 +367,23 @@ returning run_id,format,fence,subscription_id is not null
                             JsonNode.class);
             var trial = new DatasetEngine.Trial(entity.getCode(), doc, c.parameters(), null, null);
             String mode = doc.at("/layout/kind").asText();
-            var rules = qualityPolicy == null ? List.<QualityPolicy.Rule>of()
-                    : qualityPolicy.load(t, env(actor())).rules();
-            var audit = rules.stream().anyMatch(QualityPolicy.Rule::blocking)
-                    ? new ReportAudit(false) : null;
+            var rules =
+                    qualityPolicy == null
+                            ? List.<QualityPolicy.Rule>of()
+                            : qualityPolicy.load(t, env(actor())).rules();
+            var audit =
+                    rules.stream().anyMatch(QualityPolicy.Rule::blocking)
+                            ? new ReportAudit(false)
+                            : null;
             PaperLayout.Plan plan;
             InstanceLineage.InstanceSnapshot instances = null;
             ReaderProjection exploration = null;
             if ("block".equals(doc.at("/layout/kind").asText())) {
                 var lineage = new InstanceLineage();
-                var facts = audit == null ? engine.blocks(trial)
-                        : audit.collect(() -> engine.blocks(trial));
+                var facts =
+                        audit == null
+                                ? engine.blocks(trial)
+                                : audit.collect(() -> engine.blocks(trial));
                 if (c.publication() != null) exploration = ReaderProjection.project(doc, facts);
                 checkQuality(mode, rules, audit);
                 stage(l, "LAYOUT");
@@ -383,12 +396,17 @@ returning run_id,format,fence,subscription_id is not null
                                                 List.of(
                                                         facts.preview().digest(),
                                                         facts.preview().sources(),
-                                                        c))), c.options(), lineage);
+                                                        c))),
+                                c.options(),
+                                lineage);
                 instances = lineage.freezeGroups(plan);
             } else {
                 var lineage = new InstanceLineage();
-                var calc = (audit == null ? engine.calculate(trial, lineage)
-                        : audit.collect(() -> engine.calculate(trial, lineage))).preview();
+                var calc =
+                        (audit == null
+                                        ? engine.calculate(trial, lineage)
+                                        : audit.collect(() -> engine.calculate(trial, lineage)))
+                                .preview();
                 checkQuality(mode, rules, audit);
                 stage(l, "LAYOUT");
                 var opts =
@@ -412,9 +430,12 @@ returning run_id,format,fence,subscription_id is not null
             var allowed = new ArrayList<String>();
             doc.at("/policy/formats").forEach(f -> allowed.add(f.asText()));
             var source = doc.at("/datasets/0/source");
-            String hash = "analysis".equals(source.path("kind").asText()) && doc.path("datasets").size() == 1
-                    ? com.auraboot.framework.behavior.service.AnalyticsQueryFingerprint.of(source.path("query"))
-                    : null;
+            String hash =
+                    "analysis".equals(source.path("kind").asText())
+                                    && doc.path("datasets").size() == 1
+                            ? com.auraboot.framework.behavior.service.AnalyticsQueryFingerprint.of(
+                                    source.path("query"))
+                            : null;
             var data = security.encode(new Seal(plan, allowed, hash, exploration, instances));
             String checkpoint = security.protect(t, l.run(), "plan", data);
             ledger.access(ledger.status(id), file);
@@ -468,11 +489,14 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
                                 : null;
                 byte[] bytes =
                         switch (l.format()) {
-                            case "pdf" -> GridPdf.renderBatch(java.util.List.of(freeze.plan()), mark);
+                            case "pdf" ->
+                                    GridPdf.renderBatch(java.util.List.of(freeze.plan()), mark);
                             case "xlsx" -> GridWorkbook.render(freeze.plan(), mark);
-                            case "json" -> security.encode(GridText.project(freeze.plan(), mark))
-                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                            default -> throw new IllegalArgumentException("Unsupported report output");
+                            case "json" ->
+                                    security.encode(GridText.project(freeze.plan(), mark))
+                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                            default ->
+                                    throw new IllegalArgumentException("Unsupported report output");
                         };
                 count = (long) bytes.length;
                 checksum = hash(bytes);
@@ -485,16 +509,22 @@ where tenant_id=? and id=? and not revoked and expires_at>now() and checkpoint i
         }
         ledger.access(ledger.status(id), file);
         String executed = analysisHash;
-        publish(l, artifact, checksum, count, () -> {
-            if (executed != null) usage.exportedHash(c.pid(), executed, id, l.format());
-        });
+        publish(
+                l,
+                artifact,
+                checksum,
+                count,
+                () -> {
+                    if (executed != null) usage.exportedHash(c.pid(), executed, id, l.format());
+                });
     }
 
     void publish(Lease l, String artifact, String checksum, Long count) {
         publish(l, artifact, checksum, count, () -> {});
     }
 
-    private void publish(Lease l, String artifact, String checksum, Long count, Runnable onSuccess) {
+    private void publish(
+            Lease l, String artifact, String checksum, Long count, Runnable onSuccess) {
         tx.executeWithoutResult(
                 s -> {
                     var live =

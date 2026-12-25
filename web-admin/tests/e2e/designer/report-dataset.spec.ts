@@ -9449,6 +9449,7 @@ async function physicalSource(
   title: string,
   columns: Record<string, string>,
   rows: Record<string, string | number>[],
+  optional: string[] = [],
 ) {
   const code = id();
   const model = await post(request, '/api/meta/models', {
@@ -9472,7 +9473,7 @@ async function physicalSource(
       columnName: code + '_' + field,
       displayName: field,
       dataType,
-      required: true,
+      required: !optional.includes(field),
       editable: true,
       filterable: true,
       sortable: true,
@@ -11207,6 +11208,17 @@ test('AI03 map a merged header and compare real budgets in both editors', async 
   await page.reload();
   await sealBlock(page);
   await expect(page.getByTestId('sealed-preview')).toContainText('105');
+  const pid = page.url().split('/').pop()!;
+  const { release, outputs } = await import('./report-output-c05');
+  await release(request, pid, 1);
+  await page.goto('/reports/view/' + pid);
+  const run = await sealBlock(page);
+  const { result } = await outputs(page, run, 'industry-budget');
+  for (const pages of Object.values(result)) {
+    const text = pages.join(' ');
+    for (const expected of ['East', 'West', '105', '75']) expect(text).toContain(expected);
+    expect(text).not.toContain('999999');
+  }
 });
 
 test('R4 analysis center opens resources, favorites, operations and jobs from home', async ({
@@ -14556,7 +14568,7 @@ if (process.env.REPORT_C05 === '1' && process.env.REPORT_SNAPSHOT_TEST === '1') 
     request,
     page,
   }, info) => {
-    test.setTimeout(180000);
+    test.setTimeout(230000);
     const { release, token, read, download, workbook, checksum } =
       await import('./report-output-c05');
     const { doc, key } = await seed(request, request, true);
@@ -14674,6 +14686,40 @@ if (process.env.REPORT_C05 === '1' && process.env.REPORT_SNAPSHOT_TEST === '1') 
       await page.goto('/reports/view/' + pid + '?jobs=1');
       await expect(page.getByTestId('run-history').locator('a')).toHaveCount(2, { timeout: 30000 });
       await page.getByTestId('run-history').screenshot({ path: info.outputPath('inbox.png') });
+      const manual = await registration({ firstAt: new Date(Date.now() + 8000).toISOString() });
+      await db.query(`drop trigger ${name} on ab_report_job;
+      create trigger ${name} before update of artifact on ab_report_job for each row
+      when(new.subscription_id='${manual}'::uuid and new.fence<=3 and new.state='SUCCEEDED')
+      execute function ${name}()`);
+      await expect
+        .poll(async () => (await jobs(manual))[0]?.state, { timeout: 48000 })
+        .toBe('FAILED');
+      const original = (await jobs(manual))[0];
+      expect(original.digest).toBeTruthy();
+      await page.goto('/home?workspace=analysis&task=failures#tasks');
+      const hub = page.getByTestId('report-task-center');
+      const delivery = hub.locator('[data-job="' + original.jobId + '"]');
+      await expect(delivery).toContainText(/临时故障|Transient error/, { timeout: 20000 });
+      await delivery.screenshot({ path: info.outputPath('failed.png') });
+      const endpoint = '/api/report-portal/tasks/' + original.jobId + '/retry';
+      const response = page.waitForResponse((r) => r.url().endsWith(endpoint));
+      await delivery.getByRole('button', { name: /重试本次交付|Retry delivery/ }).click();
+      expect((await response).status()).toBe(200);
+      expect((await request.post(endpoint)).status()).toBe(409);
+      await expect
+        .poll(async () => (await jobs(manual))[0]?.state, { timeout: 30000 })
+        .toBe('SUCCEEDED');
+      const recovered = await jobs(manual);
+      expect(recovered).toHaveLength(1);
+      expect(recovered[0]).toMatchObject({
+        jobId: original.jobId,
+        digest: original.digest,
+        attempts: 4,
+      });
+      expect(checksum(await download(request, original.jobId))).toBe(recovered[0].checksum);
+      await hub.getByRole('button', { name: /刷新任务|Refresh tasks/ }).click();
+      await expect(delivery.getByTestId('delivery-receipt')).toHaveText(new RegExp(original.jobId));
+      await delivery.screenshot({ path: info.outputPath('receipt.png') });
     } finally {
       try {
         await db.query(
@@ -15567,6 +15613,26 @@ test('D12 transfer without grants and reject a stale decision', async ({
       409,
     );
     expect((await reader.page.request.get(path)).status()).toBe(403);
+    expect((await reader.page.request.get(path + '/mine')).status()).toBe(403);
+    const owner = await actor(page, browser, [], 'all', false, true);
+    try {
+      await post(request, path, { report: cmd.pid, user: owner.userPid, expected: 1 });
+      await owner.page.goto('/inbox');
+      const notice = owner.page
+        .locator('[data-testid^="inbox-row-"]')
+        .filter({ hasText: 'Report handover' });
+      await expect(notice).toHaveCount(1, { timeout: 20000 });
+      await expect(notice).not.toContainText(cmd.pid);
+      await notice.locator('[data-testid^="inbox-item-"]').click();
+      const list = owner.page.getByTestId('my-responsibilities');
+      await expect(list.getByRole('link')).toHaveAttribute('href', '/reports/view/' + cmd.pid);
+      await list.screenshot({ path: test.info().outputPath('assigned.png') });
+      expect((await owner.page.request.get(path)).status()).toBe(403);
+      await post(request, path, { ...response.request().postDataJSON(), expected: 2 });
+      expect((await (await owner.page.request.get(path + '/mine')).json()).data).toEqual([]);
+    } finally {
+      await owner.context.close();
+    }
   } finally {
     await reader.context.close();
   }
@@ -15576,7 +15642,65 @@ test('D14 D11 reconcile six templates after switching releases and undo a trial'
   page,
   request,
 }) => {
-  test.setTimeout(160000);
+  test.setTimeout(210000);
+  const code = id();
+  const modelCode = await physicalSource(
+    request,
+    'Industry',
+    { area: 'string', line: 'string', amount: 'decimal', replacement: 'decimal' },
+    [
+      { area: 'North', line: 'a', amount: 12.25, replacement: 2 },
+      { area: 'North', line: 'b', amount: -3.25, replacement: 3 },
+      { area: 'East', line: 'c', amount: 21, replacement: 5 },
+      { area: 'East', line: 'd', replacement: 6 },
+    ],
+    ['amount'],
+  );
+  const doc = block({ kind: 'model', modelCode }, modelCode + '_area', modelCode + '_amount');
+  const ds = doc.datasets[0];
+  ds.fields[1].nullable = true;
+  ds.fields.push({ id: modelCode + '_line', label: 'Line', type: 'string', nullable: false });
+  ds.grain.push(modelCode + '_line');
+  const { market: edge, open } = await publishIndustry(page, request, code, doc);
+  for (const [domain, total] of Object.entries({
+    sales: '30.00',
+    purchase: '10.00',
+    inventory: '30.00',
+    people: '21.00',
+    project: '-3.25',
+    finance: '30.00',
+  })) {
+    await edge.getByTestId('industry-' + domain).click();
+    await edge.getByRole('button', { name: /核对模板|Verify template/ }).click();
+    const proof = edge.getByTestId('template-proof');
+    await expect(proof).toContainText(total, { timeout: 12000 });
+    await expect(proof).toContainText(/(?:空值|Missing) 1 · (?:负数|Negative) 1/);
+  }
+  await edge.screenshot({ path: test.info().outputPath('controls.png') });
+  await edge.getByRole('button', { name: /安装到个人模板|Install for me/ }).click();
+  await expect(edge.getByTestId('installed-finance')).toBeVisible();
+  const replacement = modelCode + '_replacement';
+  ds.fields[1].id = replacement;
+  ds.fields[1].nullable = false;
+  doc.measures[0].field = replacement;
+  doc.layout.blocks[0].columns[1].field = replacement;
+  await post(request, catalogApi, {
+    code,
+    expected: 1,
+    action: 'PUBLISH',
+    recipe: { document: doc, joins: [] },
+  });
+  await open();
+  await edge.getByRole('button', { name: /从上一版迁入模板|Import previous templates/ }).click();
+  const stale = edge.getByTestId('installed-finance');
+  await expect(stale.getByRole('alert')).toContainText(modelCode + '_amount');
+  await expect(
+    stale.getByRole('button', { name: /创建可编辑副本|Create editable copy/ }),
+  ).toBeDisabled();
+  await stale.getByRole('button', { name: /重新映射|Remap fields/ }).click();
+  await edge.getByLabel(/数值字段|Numeric field/).selectOption(replacement);
+  await edge.getByRole('button', { name: /核对模板|Verify template/ }).click();
+  await expect(edge.getByTestId('template-proof')).toContainText('16.00');
   for (const factor of [1, 2]) {
     const { market } = await industryData(page, request, [
       ['East', 10 * factor],
@@ -15708,7 +15832,10 @@ test('D11 batch field and expanded formula edits share one reversible history en
   await expect(expr).toHaveValue(original);
 });
 
-test('D12 detect idle reports and shared version drift without rebinding', async ({ request }) => {
+test('D12 detect idle reports and shared version drift without rebinding', async ({
+  request,
+  page,
+}, info) => {
   const code = await exploreOrders(request);
   const document = block(
     { kind: 'model', modelCode: 'e2et_order' },
@@ -15773,7 +15900,26 @@ test('D12 detect idle reports and shared version drift without rebinding', async
     (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl.datasets[0].source
       .version,
   ).toBe(1);
+  await page.goto('/home?workspace=analysis#manage');
+  const assets = page.getByTestId('asset-stewards');
+  await assets.locator('summary').click({ timeout: 30000 });
+  await assets.getByLabel(/选择资产|Select asset/).selectOption(pid);
+  const upgrade = assets.getByTestId('upgrade-binding');
+  await upgrade.getByRole('button', { name: /核对升级|Review upgrade/ }).click();
+  await expect(upgrade).toContainText('v1 → v2');
+  await upgrade.screenshot({ path: info.outputPath('review.png') });
+  const binding = async () =>
+    (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl.datasets[0].source
+      .version;
+  expect(await binding()).toBe(1);
+  await upgrade.getByRole('button', { name: /确认升级草稿|Upgrade draft only/ }).click();
+  await expect.poll(binding).toBe(2);
+  await expect(upgrade).toHaveCount(0);
   await post(request, catalogApi, { code, expected: 2, action: 'WITHDRAW' });
+  await assets.getByRole('button', { name: /刷新资产|Reload assets/ }).click();
+  await upgrade.getByRole('button', { name: /核对升级|Review upgrade/ }).click();
+  await expect(upgrade.getByRole('alert')).toBeVisible();
+  expect(await binding()).toBe(2);
   expect(
     (
       await request.post(path, { data: { ...data, action: 'CREATE', pid: records[0].pid } })

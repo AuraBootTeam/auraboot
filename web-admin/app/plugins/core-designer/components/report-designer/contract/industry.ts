@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { shared, type Revision, type Inspection } from './catalog';
 import { blank, write } from './grid/commands';
 import { newBlockReport, makeBlock, series } from './blockCommands';
@@ -109,4 +110,39 @@ export function aggregateReport(
     total.style = 'total';
   }
   return doc;
+}
+
+export function missingBindings(r: Inspection, m: Mapping) {
+  return [
+    !r.grain.includes(m.dimension) && m.dimension,
+    !eligible(r).some((f) => f.id === m.metric) && m.metric,
+  ].filter(Boolean);
+}
+
+// Never extrapolate the authorized preview. Recompute non-additive measures from
+// individual observations (including duplicates), not from displayed subtotals.
+export function controlTotal(r: Inspection, m: Mapping, op: Industry[5]) {
+  if (r.count !== r.sample.length) return;
+  const values: Decimal[] = [],
+    keys = new Set<unknown>();
+  for (const row of r.sample) {
+    keys.add(row[m.dimension]);
+    const v = row[m.metric];
+    if (v != null) values.push(new Decimal(String(v)));
+  }
+  if (!values.length || !values.every((n) => n.isFinite())) throw Error('NO_VALUES');
+  const total =
+    op === 'min'
+      ? Decimal.min(...values)
+      : op === 'max'
+        ? Decimal.max(...values)
+        : op === 'avg'
+          ? Decimal.sum(...values).div(values.length)
+          : Decimal.sum(...values);
+  return {
+    groups: keys.size,
+    missing: r.count - values.length,
+    negative: values.filter((v) => v.lt(0)).length,
+    expected: total.toFixed(2),
+  };
 }

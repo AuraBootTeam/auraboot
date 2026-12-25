@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 4472927867fe07832c4afa8570f42698afe6b540367704df3ef20c2514218a45
+ * Contract SHA-256: 50195246f6cd2daac3aba3dfcc26c06db9c1cac5277b6df97712894950f4d117
  */
 export interface paths {
     "/api/activities": {
@@ -22136,6 +22136,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-portal/stewards/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reportResponsibilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-portal/tasks": {
         parameters: {
             query?: never;
@@ -22146,6 +22162,22 @@ export interface paths {
         get: operations["tasks"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-portal/tasks/{job}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["retryDelivery"];
         delete?: never;
         options?: never;
         head?: never;
@@ -29132,6 +29164,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseListResponsibility: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Responsibility"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseListReviewResponse: {
             code?: string;
             context?: unknown;
@@ -34290,6 +34330,17 @@ export interface components {
         DeleteCheckResponse: {
             blockers?: components["schemas"]["DeleteBlocker"][];
             canDelete?: boolean;
+        };
+        Delivery: {
+            /** Format: int32 */
+            attempts?: number;
+            channel?: string;
+            /** Format: uuid */
+            job?: string;
+            reason?: string;
+            /** Format: date-time */
+            receipt?: string;
+            retryable?: boolean;
         };
         DemandEntry: {
             /** Format: int64 */
@@ -42664,6 +42715,7 @@ export interface components {
         ReportPortalTask: {
             /** Format: date-time */
             createdAt?: string;
+            delivery?: components["schemas"]["Delivery"];
             format?: string;
             /** Format: date-time */
             nextAt?: string;
@@ -43025,6 +43077,13 @@ export interface components {
             suggestedDecision?: "DELETE" | "KEEP_AND_DETACH" | "SKIP";
             /** @enum {string} */
             type?: "MODEL" | "FIELD" | "MODEL_FIELD_BINDING" | "COMMAND" | "BINDING_RULE" | "PERMISSION" | "ROLE" | "ROLE_PERMISSION" | "MENU" | "PAGE" | "DASHBOARD" | "DICT" | "NAMED_QUERY" | "AGENT_DEFINITION" | "DICT_ITEM" | "SAVED_VIEW" | "NOTIFICATION_TEMPLATE" | "I18N" | "PUBLIC_RESOURCE" | "PUBLIC_QUERY";
+        };
+        Responsibility: {
+            changed?: boolean;
+            pid?: string;
+            /** Format: int32 */
+            revision?: number;
+            title?: string;
         };
         Result: {
             eventId?: string;
@@ -83171,6 +83230,26 @@ export interface operations {
             };
         };
     };
+    reportResponsibilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListResponsibility"];
+                };
+            };
+        };
+    };
     tasks: {
         parameters: {
             query: {
@@ -83191,6 +83270,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseTasks"];
+                };
+            };
+        };
+    };
+    retryDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseUUID"];
                 };
             };
         };
