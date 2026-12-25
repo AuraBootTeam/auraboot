@@ -474,7 +474,12 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
               }}
             />
           )}
-          <AnswerEvidence p={p} result={result} />
+          <AnswerEvidence
+            key={JSON.stringify([p, result])}
+            detail={!!parent}
+            p={p}
+            result={result}
+          />
           {parent && (
             <RecordActions key={JSON.stringify([manage, p.ds])} dataset={p.ds} manage={manage} />
           )}

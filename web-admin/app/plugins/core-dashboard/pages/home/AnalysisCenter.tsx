@@ -1,4 +1,5 @@
-import { AssetStewards } from './AnalysisActions';
+import { SourceStatus } from '~/plugins/core-designer/components/report-designer/contract/ReaderTools';
+import { AssetStewards, FollowUpRecord } from './AnalysisActions';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
@@ -44,6 +45,7 @@ export default function AnalysisCenter() {
   const { locale, t } = useI18n();
   const label = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en);
   const { hash, search } = useLocation();
+  const follow = new URLSearchParams(search).get('follow');
   const task = new URLSearchParams(search).get('task');
   const active = !!user && !impersonation;
   const reports = active && hasPermission('report.definition.view');
@@ -154,6 +156,8 @@ export default function AnalysisCenter() {
               'Section unavailable. Check your permissions.',
             )}
           </p>
+        ) : section === 'explore' && follow ? (
+          <FollowUpRecord key={scope + follow} reference={follow} manage={manage} />
         ) : section === 'business' || section === 'explore' || section === 'quick' ? (
           <Suspense fallback={<p>{label('加载中…', 'Loading…')}</p>}>
             <Explore
@@ -186,7 +190,17 @@ export default function AnalysisCenter() {
 }
 
 // Only navigation state, never asset metadata or permission decisions.
-const positions = new Map<string, { query: string; kind: string; limit: number; target: string }>();
+const positions = new Map<
+  string,
+  {
+    month: string;
+    currentOnly: boolean;
+    query: string;
+    kind: string;
+    limit: number;
+    target: string;
+  }
+>();
 function Catalog({
   scope,
   access,
@@ -205,7 +219,16 @@ function Catalog({
   const { state, key } = useLocation();
   const restore = useRef(positions.get(scope + '|' + (state?.centerKey || key))).current;
   const [query, search] = useState(restore?.query ?? '');
-  const [kind, filter] = useState(restore?.kind ?? '');
+  const [month, chooseMonth] = useState(restore?.month ?? ''),
+    [currentOnly, trust] = useState(restore?.currentOnly ?? false);
+  const [kind, setKind] = useState(restore?.kind ?? '');
+  function filter(next: string) {
+    if (next && next !== 'report') {
+      chooseMonth('');
+      trust(false);
+    }
+    setKind(next);
+  }
   const [limit, more] = useState(restore?.limit ?? 24);
   const [saving, save] = useState(false);
   const [failed, warn] = useState(false);
@@ -319,7 +342,9 @@ function Catalog({
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: 'center' });
   }, [restore, data]);
-  const visible = selectAssets(rows, section, kind, query);
+  const visible = selectAssets(rows, section, kind, query).filter(
+    (row) => (!month || row.monthQuery) && (!currentOnly || row.sourceTrust === 'CURRENT'),
+  );
   const types = (Object.keys(names) as Asset['kind'][]).filter(
     (k) =>
       k !== 'dataset' &&
@@ -381,10 +406,41 @@ function Catalog({
             }}
           />
         </label>
-        {(query || kind) && (
+        {reports && !resources && (!kind || kind === 'report') && (
+          <>
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              {l('业务月份', 'Business month')}
+              <input
+                className={button}
+                type="month"
+                min="0001-01"
+                max="9999-12"
+                value={month}
+                onChange={(e) => {
+                  chooseMonth(e.target.value);
+                  more(24);
+                }}
+              />
+            </label>
+            <label className="flex items-center gap-1 text-sm">
+              <input
+                type="checkbox"
+                checked={currentOnly}
+                onChange={(e) => {
+                  trust(e.target.checked);
+                  more(24);
+                }}
+              />
+              {l('仅已认证且在时效内', 'Certified and current only')}
+            </label>
+          </>
+        )}
+        {(query || kind || month || currentOnly) && (
           <button
             className={button}
             onClick={() => {
+              chooseMonth('');
+              trust(false);
               search('');
               filter('');
               more(24);
@@ -443,11 +499,25 @@ function Catalog({
                 ? l('共 ' + visible.length + ' 项', visible.length + ' items')
                 : l('没有匹配的资产', 'No matching assets')}
       </p>
-      {data && section === 'all' && !query && !kind && rows.some((r) => r.favorite || r.seen) && (
+      {month && (
         <p className="text-sm text-slate-600">
-          {l('收藏与最近查看的报表优先显示', 'Favorites and recent reports shown first')}
+          {l(
+            '仅显示可按月查询的报表。打开后按所选自然月查询，数据覆盖范围以查询结果为准。',
+            'Showing reports with one calendar range. The selected month is applied when opened. Check results for coverage.',
+          )}
         </p>
       )}
+      {data &&
+        section === 'all' &&
+        !month &&
+        !currentOnly &&
+        !query &&
+        !kind &&
+        rows.some((r) => r.favorite || r.seen) && (
+          <p className="text-sm text-slate-600">
+            {l('收藏与最近查看的报表优先显示', 'Favorites and recent reports shown first')}
+          </p>
+        )}
       {data && !visible.length && !query && !kind && ['favorite', 'recent'].includes(section) && (
         <Link className="text-sm text-blue-700 underline" to={home + '#all'}>
           {l('去全部资产浏览', 'Browse all assets')}
@@ -467,10 +537,17 @@ function Catalog({
                 className="min-w-0 flex-1 space-y-2"
                 to={row.href}
                 id={target}
-                state={{ fromCenter: section, centerKey: key }}
+                state={{ fromCenter: section, centerKey: key, businessMonth: month }}
                 onClick={() => {
                   if (positions.size >= 32) positions.delete(positions.keys().next().value!);
-                  positions.set(scope + '|' + key, { query, kind, limit, target });
+                  positions.set(scope + '|' + key, {
+                    month,
+                    currentOnly,
+                    query,
+                    kind,
+                    limit,
+                    target,
+                  });
                 }}
               >
                 <div className="flex items-center gap-2 text-xs text-slate-600">
@@ -495,6 +572,7 @@ function Catalog({
                   )}
                 </div>
                 <h2 className="line-clamp-2 font-semibold break-words">{row.title}</h2>
+                {row.kind === 'report' && <SourceStatus value={row} />}
                 <div className="truncate text-xs text-slate-500">
                   {[
                     row.folder,

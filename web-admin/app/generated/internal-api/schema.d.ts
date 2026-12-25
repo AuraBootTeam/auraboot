@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: b5ee869ba10e19e13974c49021f9cd203b4538ddc2a83e4b9ef3d9620c128616
+ * Contract SHA-256: 4472927867fe07832c4afa8570f42698afe6b540367704df3ef20c2514218a45
  */
 export interface paths {
     "/api/activities": {
@@ -41948,15 +41948,21 @@ export interface components {
         };
         Reader: {
             analysis?: boolean;
+            /** Format: date-time */
+            dataAsOf?: string;
             fill?: boolean;
             /** Format: int32 */
             generation?: number;
+            monthQuery?: boolean;
             panel?: components["schemas"]["JsonNode"];
             parameters?: components["schemas"]["JsonNode"];
             pid?: string;
             place?: components["schemas"]["Place"];
+            /** Format: date-time */
+            publishedAt?: string;
             /** Format: int32 */
             revision?: number;
+            sourceTrust?: string;
             title?: string;
         };
         ReaderCheck: {

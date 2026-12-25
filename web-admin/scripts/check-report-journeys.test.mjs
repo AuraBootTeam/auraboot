@@ -31,7 +31,7 @@ const sample = () =>
       },
     ],
   }));
-test('requires both exact suites', () => assert.equal(verify(sample(), expected).passed, 28));
+test('requires both exact suites', () => assert.equal(verify(sample(), expected).passed, 29));
 for (const key of Object.keys(expected))
   test('rejects mismatched ' + key, () => {
     const reports = sample();

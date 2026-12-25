@@ -2,7 +2,7 @@
 
 ## 从分析到行动
 
-- 在分析中心进入自助分析，选订单模型，按区域汇总金额。北区两笔 11 和 29，南区一笔 50。点北区 40 后应只出现两条授权记录。取消不会建任务。确认后在个人收件箱按短编号核对，完成后刷新。去重范围为租户、环境、成员、模型和记录。任务不复制字段值，收件箱链接返回分析入口。仅支持可定位到单一物理模型的直接来源和未加工共享版本。撤回、缺少权限或记录离开当前页时需重新查询。多人分派另走组织填报。
+- 在分析中心进入自助分析，选订单模型，按区域汇总金额。北区两笔 11 和 29，南区一笔 50。点北区 40 后应只出现两条授权记录。取消不会建任务。确认后在个人收件箱按短编号核对，完成后刷新。去重范围为租户、环境、成员、模型和记录。任务密封保存查询定义和记录定位信息，链接只带不透明引用。打开或完成时按当前权限和原筛选重新查询。仅支持可定位到单一物理模型的直接来源和未加工共享版本。撤回、缺少权限或记录不再符合原筛选时拒绝访问。多人分派另走组织填报。
 - 用可复核的已发布表选择年月，打开组织填报，选定员工和截止日。检查提醒、审核、部门汇总、退回修订、封存、解封和跨版本历史。已有自由填报记录的期间不允许再启动首次派发。复用年度机制，每期显式派发。
 - 设计器打开“批量重绑与公式试算”。在原数据集内修改聚合指标字段、算子、派生指标或主表单元格公式。按组、行列坐标、合计检查前后值，再确认整批应用。更改输入后须重新试算。前后试算共用一次 PostgreSQL 可重复读事务。外部数据源仍需单独固定版本。正式核数可用原有独立验算。回归样例将三行金额 1 改绑序号 1、2、3，同时把求和公式加 1，应从 3 变为 7，一次撤销恢复两项。
 - 在分析中心管理页按名称、闲置或依赖变更筛选，检查负责人，转交后复查。闲置按最近阅读时间算 90 日，无阅读记录按创建日。转交只记录责任和决策版本，不改变授权。并发旧版本返回 409。共享数据集升级或撤回时显示影响，报表保持原绑定。
@@ -21,6 +21,18 @@
 |E02 退回并复审|review，检查申请人、口径、筛选和授权提示|申请人直接管理和发布 403|
 |E03 核对与并发变更|reconcile、stale，检查两侧金额、总计及重新运行提示|取消零写入，篡改绑定 422，并发变化和重放 409|
 
+## E04 异常跟进和 E05 阅读找数
+
+|动线|验收步骤|自动化证据|
+|---|---|---|
+|异常到记录|在异常解释中核查 Central 400，单源显示对应记录，多源或加工后无法唯一追溯时禁用。并发确认只有一条个人待办，收件箱打开同一记录，标记完成，重新加载仍为已完成。|D07 D08、D09、AnalysisActions.test，截图 follow|
+|撤权|他人引用和随机引用返回 404，撤回共享版本后原引用返回 410，响应不包含旧值。切换窗口和刷新重新核验。|D07 D08、D09、AnalysisActions.test|
+|来源可信度|仅所有来源均为已认证的当前共享版本时显示认证，取最早数据水位和最早过期时间。发布新数据版本后旧绑定不再标记为当前。|D07 D08、ReaderTools.test|
+|自然月找数|从分析中心选择本月，打开报告后改为上月，核对起止日、页面金额与下载文件，返回保留业务月份、搜索词和焦点。下架后从结果中消失。|E05 calendar，截图 calendar|
+|窄屏|390 像素下 Block 和 CellGrid 默认易读，切换纸面、原始大小和适应宽度。易读明细使用封存页面的格式化文字，完整图形与交互保留在纸面。|D01 D02、E05 calendar，截图 detail、paper-fit|
+
+分析中心的月份筛选只匹配单一普通用户日期范围参数的发布报表，不推断是否有数据。自定义参数面板通过原有事件引擎选择日期，多期间和财务日历以设计器配置为准。业务月按浏览器本地自然月计算。认证时效使用负责人确认的水位，不用发布时间替代。
+
 ## 自动化回放
 
 在隔离的本地 rpt_* 测试库准备订单模型、组织数据、管理员登录态、运行时工作线程、pg_stat_statements 和 Chromium。两版分别执行，测试配置指向各自的数据库、Web 和 API。仅在专用测试库运行，订阅测试注入一次受控失败，容量测试会写合成订单。不要与其他负载混跑。工作目录为 web-admin。
@@ -30,7 +42,7 @@ export REPORT_SNAPSHOT_TEST=1 REPORT_EXPORT_TEST=1 REPORT_AGENT_STUB=1
 export REPORT_JOURNEY_RUN="report-$(date +%s)"
 export REPORT_JOURNEY_ARTIFACT=/absolute/path/to/running-backend.jar
 spec=tests/e2e/designer/report-dataset.spec.ts
-suite='D14 |D09 |D12 |D10 |D11 |D01 D02 |D05 D06 |D07 D08 |R5 shared dataset|R5 model pivot|P1 C05 natural|P1 B03 |P1 C08 |AI03 map|R4 analysis center|FE07 dispatch|E02 scoped|E03 conversion'
+suite='D14 |D09 |D12 |D10 |D11 |D01 D02 |D05 D06 |D07 D08 |R5 shared dataset|R5 model pivot|P1 C05 natural|P1 B03 |P1 C08 |AI03 map|R4 analysis center|FE07 dispatch|E02 scoped|E03 conversion|E05 calendar'
 export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/capacity.json"
 REPORT_COST_GATE=1 pnpm exec playwright test "$spec" --project=chromium --no-deps --workers=1 --retries=0 --reporter=json --output=capacity-results -g 'D13 '
 export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/journeys.json"
@@ -38,7 +50,7 @@ REPORT_C05=1 pnpm exec playwright test "$spec" --project=chromium --no-deps --wo
 node scripts/check-report-journeys.mjs oss journeys.json capacity.json
 ```
 
-企业版使用 enterprise 参数。将示例路径替换为实际启动的后端制品。使用干净的提交和同一运行编号执行两条命令，门禁核对当前提交、制品摘要、在线版本能力与固定的 27 条功能和 1 条容量用例。制品路径由启动方提供，不能代替远端制品签名。执行 `node --test scripts/check-report-journeys.test.mjs` 检查门禁反例。容量回放为四份独立报表各 24 行，逐次校验行数、合计 300 和无权访问。每档预热 3 批再测 30 批。耗时统计单请求 p95。读次数取每批数据库 SELECT 与 WITH 计数增量除以并发度，再取 p95，可能包含后台活动。单次回放预算为 3000 ms、150 次读。此处仅测本地预览，不外推生产容量。不得用自动化耗时代替真人体验计时。
+企业版使用 enterprise 参数。将示例路径替换为实际启动的后端制品。使用干净的提交和同一运行编号执行两条命令，门禁核对当前提交、制品摘要、在线版本能力与固定的 28 条功能和 1 条容量用例。制品路径由启动方提供，不能代替远端制品签名。执行 `node --test scripts/check-report-journeys.test.mjs` 检查门禁反例。容量回放为四份独立报表各 24 行，逐次校验行数、合计 300 和无权访问。每档预热 3 批再测 30 批。耗时统计单请求 p95。读次数取每批数据库 SELECT 与 WITH 计数增量除以并发度，再取 p95，可能包含后台活动。单次回放预算为 3000 ms、150 次读。此处仅测本地预览，不外推生产容量。不得用自动化耗时代替真人体验计时。
 
 ## 无指导体验记录
 

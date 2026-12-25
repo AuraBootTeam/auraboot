@@ -1,3 +1,4 @@
+import { QuickDates } from '../ReaderTools';
 import { StudioPreview, useTrialParameters } from '../StudioPreview';
 import { ReadTimings, type Timing } from './ReadTimings';
 import { PanelContext, PanelFields } from '../panel/Panel';
@@ -327,8 +328,15 @@ export function ParameterFields({
         if (param.kind === 'dateRange') {
           const pair = typeof v === 'object' ? v : { start: '', end: '' };
           return (
-            <div className="flex items-center gap-2" key={param.id}>
+            <div className="flex flex-wrap items-center gap-2" key={param.id}>
               {param.label}
+              {!param.period && (
+                <QuickDates
+                  label={param.label}
+                  value={pair}
+                  change={(range) => setParams({ ...params, [param.id]: range })}
+                />
+              )}
               {(['start', 'end'] as const).map((key) => (
                 <input
                   className={inputClass}

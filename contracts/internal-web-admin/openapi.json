@@ -48507,12 +48507,19 @@
           "analysis": {
             "type": "boolean"
           },
+          "dataAsOf": {
+            "format": "date-time",
+            "type": "string"
+          },
           "fill": {
             "type": "boolean"
           },
           "generation": {
             "format": "int32",
             "type": "integer"
+          },
+          "monthQuery": {
+            "type": "boolean"
           },
           "panel": {
             "$ref": "#/components/schemas/JsonNode"
@@ -48526,9 +48533,16 @@
           "place": {
             "$ref": "#/components/schemas/Place"
           },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
           "revision": {
             "format": "int32",
             "type": "integer"
+          },
+          "sourceTrust": {
+            "type": "string"
           },
           "title": {
             "type": "string"
