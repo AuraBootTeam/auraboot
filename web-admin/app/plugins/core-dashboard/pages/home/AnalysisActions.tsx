@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
+import { UpgradeBinding } from '~/plugins/core-designer/components/report-designer/contract/UpgradeBinding';
 import { GrantPicker } from '~/plugins/core-designer/components/report-designer/contract/GrantPicker';
 import {
   useLabel,
@@ -278,6 +279,7 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
 }
 
 type Asset = {
+  mine: boolean;
   pid: string;
   title: string;
   version: number;
@@ -287,11 +289,58 @@ type Asset = {
   impact?: string;
   seen?: string;
 };
+export function MyResponsibilities() {
+  const t = useLabel();
+  type Item = { pid: string; title: string; revision: number; changed: boolean };
+  const [items, set] = useState<Item[]>(),
+    [error, fail] = useState(false);
+  useEffect(() => {
+    const c = new AbortController();
+    request<Item[]>('/api/report-portal/stewards/mine', { signal: c.signal }).then(
+      (r) => {
+        if (!c.signal.aborted) set(r);
+      },
+      () => {
+        if (!c.signal.aborted) fail(true);
+      },
+    );
+    return () => c.abort();
+  }, []);
+  return (
+    <section className="space-y-3 rounded border bg-white p-4" data-testid="my-responsibilities">
+      <h2 className="font-semibold">{t('我负责的报表', 'My reports')}</h2>
+      {error ? (
+        <p role="alert">{t('请刷新并检查访问权限', 'Refresh and check access')}</p>
+      ) : !items ? (
+        <p>{t('加载中…', 'Loading…')}</p>
+      ) : !items.length ? (
+        <p>{t('暂无可访问的已发布报表', 'No accessible publications')}</p>
+      ) : (
+        items.map((r) => (
+          <p key={r.pid}>
+            <a
+              className="text-blue-700 underline"
+              href={'/reports/view/' + encodeURIComponent(r.pid)}
+            >
+              {r.title} · v{r.revision}
+            </a>{' '}
+            ·{' '}
+            {r.changed
+              ? t('依赖已变化，请联系设计者复核', 'Dependency changed. Contact the designer.')
+              : t('暂无依赖变更', 'No dependency changes')}
+          </p>
+        ))
+      )}
+    </section>
+  );
+}
+
 export function AssetStewards() {
   const t = useLabel();
+  const mine = new URLSearchParams(window.location.search).get('steward') === 'mine';
   const [assets, set] = useState<Asset[]>([]),
     [term, search] = useState(''),
-    [filter, select] = useState(''),
+    [filter, select] = useState(mine ? 'mine' : ''),
     [pid, pick] = useState(''),
     [user, assign] = useState(''),
     [busy, wait] = useState(false),
@@ -299,7 +348,7 @@ export function AssetStewards() {
   const visible = assets.filter(
     (a) =>
       a.title.toLowerCase().includes(term.trim().toLowerCase()) &&
-      (!filter || (filter === 'idle' ? a.idle : a.impact)),
+      (!filter || (filter === 'mine' ? a.mine : filter === 'idle' ? a.idle : a.impact)),
   );
   const current = visible.find((a) => a.pid === pid);
   async function load(transfer = false) {
@@ -324,6 +373,7 @@ export function AssetStewards() {
   return (
     <details
       data-testid="asset-stewards"
+      open={mine || undefined}
       className="space-y-3 rounded border bg-white p-4"
       onToggle={(e) => {
         if (e.currentTarget.open) void load();
@@ -346,6 +396,7 @@ export function AssetStewards() {
           onChange={(e) => select(e.target.value)}
         >
           <option value="">{t('全部', 'All')}</option>
+          <option value="mine">{t('我负责的', 'My responsibility')}</option>
           <option value="idle">{t('90 天闲置', '90 days idle')}</option>
           <option value="impact">{t('数据集变更', 'Dataset changes')}</option>
         </select>
@@ -363,6 +414,7 @@ export function AssetStewards() {
           </option>
           {visible.map((a) => (
             <option key={a.pid} value={a.pid}>
+              {a.impact ? '⚠ ' : ''}
               {a.title} · v{a.version} · {a.pid.slice(-6)}
             </option>
           ))}
@@ -371,6 +423,24 @@ export function AssetStewards() {
           {t('刷新资产', 'Reload assets')}
         </button>
       </div>
+      {filter === 'mine' && (
+        <ul className="max-h-60 divide-y overflow-auto">
+          {visible.map((r) => (
+            <li key={r.pid}>
+              <button
+                type="button"
+                className="w-full py-2 text-left hover:bg-slate-50"
+                onClick={() => {
+                  pick(r.pid);
+                  assign('');
+                }}
+              >
+                {r.title} · v{r.version} · {r.impact || t('暂无依赖变更', 'No dependency changes')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {error && (
         <p role="alert">
           {t('资产或权限已变化，请刷新。', 'Refresh assets and check permissions.')}
@@ -394,6 +464,15 @@ export function AssetStewards() {
               · {current.impact}
             </p>
           )}
+          {current.impact?.split(', ').map((code) => (
+            <UpgradeBinding
+              key={pid + ':' + current.version + ':' + code}
+              pid={pid}
+              version={current.version}
+              code={code}
+              refresh={() => void load()}
+            />
+          ))}
           <GrantPicker
             key={pid + current.decision}
             kind="user"
@@ -408,9 +487,15 @@ export function AssetStewards() {
               if (
                 window.confirm(
                   t(
-                    '仅转交责任，保留现有权限？',
+                    '将发送责任通知，保留现有权限。确认转交？',
                     'Transfer responsibility and keep permissions unchanged?',
-                  ),
+                  ) +
+                    ' ' +
+                    current.title +
+                    ' · v' +
+                    current.version +
+                    ' · ' +
+                    (current.impact || t('暂无依赖变更', 'No dependency changes')),
                 )
               )
                 void load(true);

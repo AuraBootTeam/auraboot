@@ -11295,6 +11295,31 @@
         },
         "type": "object"
       },
+      "ApiResponseListResponsibility": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Responsibility"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseListReviewResponse": {
         "properties": {
           "code": {
@@ -26849,6 +26874,32 @@
             "type": "array"
           },
           "canDelete": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "Delivery": {
+        "properties": {
+          "attempts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "job": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "receipt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "retryable": {
             "type": "boolean"
           }
         },
@@ -50478,6 +50529,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "delivery": {
+            "$ref": "#/components/schemas/Delivery"
+          },
           "format": {
             "type": "string"
           },
@@ -51509,6 +51563,24 @@
               "type": "object"
             },
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Responsibility": {
+        "properties": {
+          "changed": {
+            "type": "boolean"
+          },
+          "pid": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -115152,6 +115224,26 @@
         ]
       }
     },
+    "/api/report-portal/stewards/mine": {
+      "get": {
+        "operationId": "reportResponsibilities",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListResponsibility"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
     "/api/report-portal/tasks": {
       "get": {
         "operationId": "tasks",
@@ -115190,6 +115282,37 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTasks"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-portal-controller"
+        ]
+      }
+    },
+    "/api/report-portal/tasks/{job}/retry": {
+      "post": {
+        "operationId": "retryDelivery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUUID"
                 }
               }
             },

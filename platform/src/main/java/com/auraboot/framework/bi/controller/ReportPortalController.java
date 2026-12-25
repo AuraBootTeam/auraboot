@@ -44,6 +44,13 @@ public class ReportPortalController {
         return result(actions.follow(input));
     }
 
+    @GetMapping("/stewards/mine")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_VIEW)
+    public ResponseEntity<ApiResponse<List<ReportActions.Responsibility>>>
+            reportResponsibilities() {
+        return result(actions.responsibilities());
+    }
+
     @GetMapping("/stewards")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> reportStewards() {
@@ -76,6 +83,14 @@ public class ReportPortalController {
             @RequestParam(defaultValue = "") String query,
             @RequestParam(defaultValue = "0") int offset) {
         return result(inbox.list(kind, query, offset));
+    }
+
+    private final com.auraboot.framework.bi.report.runtime.RunLedger ledger;
+
+    @PostMapping("/tasks/{job}/retry")
+    @RequirePermission(MetaPermission.REPORT_SCHEDULE_MANAGE)
+    public ResponseEntity<ApiResponse<UUID>> retryDelivery(@PathVariable UUID job) {
+        return result(ledger.retryDelivery(job));
     }
 
     @GetMapping("/tasks")

@@ -229,14 +229,59 @@ public class ReportActions {
                         input.report(),
                         input.expected());
         require(updated == 1, 409, "STALE_STEWARD");
+        // Only a pointer. The impact list is rebuilt using the recipient's current access.
+        var key =
+                "steward-"
+                        + hash(
+                                List.of(a.tenantId(), env(a), input.report(), input.expected())
+                                        .toString());
+        var item = new InboxItem();
+        item.setTenantId(a.tenantId());
+        item.setUserId(
+                db.queryForObject(
+                        "select id from ab_user where pid=? and not deleted_flag",
+                        Long.class,
+                        input.user().strip()));
+        item.setClientItemId(key);
+        item.setItemType("ASSIGNMENT");
+        item.setSourceType("report");
+        item.setSourceId(key);
+        item.setTitle("报表责任转交 · Report handover · " + key.substring(8, 16));
+        item.setDeepLink("/home?workspace=analysis&steward=mine#manage");
+        inbox.createItem(item);
         return true;
     }
 
+    private final ReportPublications publications;
+
+    public record Responsibility(String pid, String title, int revision, boolean changed) {}
+
+    // Return only published titles visible to this reader. Never expose draft fields,
+    // stakeholder identities or dependencies through the assignment notice.
+    @Transactional(readOnly = true)
+    public List<Responsibility> responsibilities() {
+        Map<String, Boolean> assigned = new HashMap<>();
+        for (var asset : assets(true))
+            assigned.put((String) asset.get("pid"), asset.get("impact") != null);
+        if (assigned.isEmpty()) return List.of();
+        return publications.catalog(null).stream()
+                .filter(r -> assigned.containsKey(r.pid()))
+                .map(
+                        r ->
+                                new Responsibility(
+                                        r.pid(), r.title(), r.revision(), assigned.get(r.pid())))
+                .toList();
+    }
+
     public List<Map<String, Object>> assets() {
+        return assets(false);
+    }
+
+    private List<Map<String, Object>> assets(boolean mineOnly) {
         var a = actor();
         return db.queryForList(
                 """
-                select r.pid,r.title,r.version,coalesce(u.nick_name,u.user_name) as steward,
+                select r.pid,r.title,r.version,coalesce(u.id=?,false) as mine,coalesce(u.nick_name,u.user_name) as steward,
                 coalesce((s.detail->>'version')::int,0) as decision,
                 v.seen,coalesce(v.seen,r.created_at)<now()-interval '90 days' as idle,
                 (select string_agg(distinct src->>'code',', ') from
@@ -252,11 +297,14 @@ public class ReportActions {
                 left join ab_user u on u.pid=s.detail->>'user' and not u.deleted_flag
                 left join lateral (select max(last_seen) seen from ab_report_personal p where p.tenant_id=r.tenant_id
                   and p.env_id=? and p.report_pid=r.pid) v on true
-                where r.tenant_id=? and not r.deleted_flag order by idle desc,r.pid
+                where r.tenant_id=? and not r.deleted_flag and (not ? or u.id=?) order by idle desc,r.pid
                 """,
+                a.userId(),
                 env(a),
                 env(a),
                 env(a),
-                a.tenantId());
+                a.tenantId(),
+                mineOnly,
+                a.userId());
     }
 }

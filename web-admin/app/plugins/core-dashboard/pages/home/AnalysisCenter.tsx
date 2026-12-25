@@ -1,5 +1,5 @@
 import { SourceStatus } from '~/plugins/core-designer/components/report-designer/contract/ReaderTools';
-import { AssetStewards, FollowUpRecord } from './AnalysisActions';
+import { MyResponsibilities, AssetStewards, FollowUpRecord } from './AnalysisActions';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
@@ -56,7 +56,12 @@ export default function AnalysisCenter() {
           ? [['review', label('待我复核', 'My reviews')]]
           : []),
         ...(hasPermission('report.export.execute')
-          ? [['exports', label('导出文件', 'Exports')]]
+          ? [
+              ['exports', label('导出文件', 'Exports')],
+              ...(hasPermission('report.schedule.manage')
+                ? [['failures', label('订阅失败', 'Failed deliveries')]]
+                : []),
+            ]
           : []),
       ]
     : [];
@@ -149,7 +154,9 @@ export default function AnalysisCenter() {
             ))}
           </div>
         )}
-        {!allowed ? (
+        {reports && !manage && new URLSearchParams(search).get('steward') === 'mine' ? (
+          <MyResponsibilities key={scope} />
+        ) : !allowed ? (
           <p role="alert">
             {label(
               '此栏目不可用，请核对访问权限。',

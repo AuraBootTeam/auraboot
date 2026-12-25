@@ -11,6 +11,7 @@ import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.meta.service.MetaModelService;
 import com.auraboot.framework.meta.service.NamedQueryService;
 import com.auraboot.framework.permission.engine.PermissionEvaluator;
+import com.auraboot.framework.permission.service.FieldPermissionService;
 import com.auraboot.framework.semantic.mapper.AbSemanticMetricMapper;
 import com.auraboot.framework.semantic.mapper.AbSemanticModelMapper;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -41,6 +42,7 @@ public class DatasetReader {
     private final MetaModelService models;
     private final DynamicDataService dynamic;
     private final PermissionEvaluator permissions;
+    private final FieldPermissionService fieldPermissions;
     private final ReportAggregateQueryService aggregates;
     private final AbSemanticModelMapper semanticModels;
     private final AbSemanticMetricMapper semanticMetrics;
@@ -148,8 +150,18 @@ public class DatasetReader {
                     metadata.getSourceType() == null
                             || "physical".equalsIgnoreCase(metadata.getSourceType()),
                     "SNAPSHOT_DOMAIN");
-            var available = models.getModelFields(model).stream().map(f -> f.getCode()).toList();
+            var definitions = models.getModelFields(model);
+            var available = definitions.stream().map(f -> f.getCode()).toList();
             check(available.containsAll(fields), "MODEL_FIELD");
+            var access = fieldPermissions.getFieldPermissions(MetaContext.getCurrentMemberId(), model);
+            if (access == null || access.hiddenFields() == null
+                    || !Collections.disjoint(fields, access.hiddenFields()))
+                throw new AccessDeniedException("Model field read denied");
+            // The physical mapper may omit SQL NULL keys. Only restore authorized optional
+            // model columns. The DSL nullability check still runs during projection.
+            var optional = definitions.stream()
+                    .filter(f -> fields.contains(f.getCode()) && !f.isRequired())
+                    .map(f -> f.getCode()).toList();
             var order = grain.stream().map(k -> SortField.builder().fieldName(k).build()).toList();
             var where = modelConditions(conditions);
             long count =
@@ -164,7 +176,16 @@ public class DatasetReader {
                                                     .conditions(where)
                                                     .build()),
                             budget,
-                            projected);
+                            raw -> {
+                                if (raw.keySet().containsAll(fields)
+                                        || com.auraboot.framework.application.security.MachineDataAccessContext.isActive()) {
+                                    projected.accept(raw);
+                                } else {
+                                    var row = new LinkedHashMap<>(raw);
+                                    optional.forEach(k -> row.putIfAbsent(k, null));
+                                    projected.accept(row);
+                                }
+                            });
             return new Read("MODEL_PAGE", count, String.valueOf(metadata.getVersion()));
         }
         check(
@@ -252,7 +273,8 @@ public class DatasetReader {
                 "SNAPSHOT_DOMAIN");
         var names = new LinkedHashSet<String>();
         base.path("fields").forEach(f -> names.add(f.path("id").asText()));
-        var available = models.getModelFields(model).stream().map(f -> f.getCode()).toList();
+        var definitions = models.getModelFields(model);
+            var available = definitions.stream().map(f -> f.getCode()).toList();
         check(!names.isEmpty() && available.containsAll(names), "MODEL_FIELD");
         var where = new ArrayList<>(filters(ds, Map.of()));
         if (base != ds) where.addAll(filters(base, Map.of()));
