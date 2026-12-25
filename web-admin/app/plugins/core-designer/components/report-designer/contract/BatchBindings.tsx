@@ -3,7 +3,7 @@ import { buttonClass as btn, inputClass as input, useLabel } from './grid/GridSe
 import { Coordinates } from './grid/coordinates';
 import { formulaText, parseFormula } from './grid/language';
 import type { ReportDocument, Measure } from './report';
-import { compareResults, trial } from './trialComparison';
+import { compareResults, pairedTrial } from './trialComparison';
 
 export function BatchBindings({
   doc,
@@ -71,7 +71,7 @@ export function BatchBindings({
               c.content.expr = parseFormula(text, idx).expr;
           }
       }
-      const [a, b] = await Promise.all([trial(doc, code, params), trial(next, code, params)]);
+      const [a, b] = await pairedTrial(doc, next, code, params);
       const rows = compareResults(a, b);
       if (!rows.length) throw Error();
       set({ next, rows });
@@ -147,7 +147,7 @@ export function BatchBindings({
             </label>
           ))}
           <button type="submit" className={btn}>
-            {t('对比两次实时试算', 'Compare live trials')}
+            {t('对比两次试算（同一快照）', 'Compare live trials (one snapshot)')}
           </button>
           {error && (
             <p role="alert">

@@ -1,3 +1,4 @@
+import { DraftShelf, Reconcile, PersonalDraft, type Item, type Mode } from './ReportDrafts';
 import { RecordActions } from './AnalysisActions';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -24,7 +25,7 @@ import { AnswerEvidence } from './AnswerEvidence';
 import { SharedQuestion } from './SharedQuestion';
 import { ExploreFields } from './ExploreFields';
 import { run, Results, recommendation } from './ExploreWidget';
-import { start, plan, dimensions, drill, block, grid, type Plan, type Result } from './exploration';
+import { start, plan, dimensions, drill, block, type Plan, type Result } from './exploration';
 
 const key = 'report_explorations';
 async function list() {
@@ -39,6 +40,8 @@ export default function Explore({
   const l = useLabel();
   const { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
+  const drafts = hasPermission('report.analysis.draft') && hasPermission('report.analysis.explore');
+  const [editing, edit] = useState<Item>();
   const [directory, toggle] = useState(catalog),
     [fast, mode] = useState(false);
   const [saved, store] = useState<Plan[]>(),
@@ -82,8 +85,11 @@ export default function Explore({
         <Workspace
           quick={quick || fast}
           initial={p}
+          editing={editing}
+          drafting={drafts}
           close={() => {
             open(undefined);
+            edit(undefined);
             mode(false);
             choose(false);
           }}
@@ -97,6 +103,16 @@ export default function Explore({
               ? l('1 · 选择业务数据或打开个人方案', '1 · Select business data or a saved plan')
               : l('选择分析数据源', 'Choose a source')}
           </h2>
+          {quick && drafts && (
+            <DraftShelf
+              reviewing={false}
+              open={(v, item) => {
+                edit(item);
+                open(v);
+              }}
+            />
+          )}
+          {quick && manage && <DraftShelf reviewing open={() => {}} />}
           {directory && (
             <BusinessCatalog
               quick={quick}
@@ -184,16 +200,19 @@ export default function Explore({
   );
 }
 type Props = {
+  drafting: boolean;
+  editing?: Item;
   quick: boolean;
   initial: Plan;
   close: () => void;
   save: (v: Plan) => Promise<void>;
   exists: (title: string) => boolean;
 };
-function Workspace({ quick, initial, close, save, exists }: Props) {
+function Workspace({ quick, drafting, editing, initial, close, save, exists }: Props) {
   const l = useLabel(),
     { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
+  const [mode, review] = useState<Mode>();
   const [p, update] = useState(initial),
     [draft, saveDraft] = useState<string>(),
     [result, show] = useState<Result>(),
@@ -204,6 +223,7 @@ function Workspace({ quick, initial, close, save, exists }: Props) {
     [link, to] = useState('');
   function set(next: Plan) {
     update(next);
+    review(undefined);
     saveDraft(undefined);
     to('');
   }
@@ -237,7 +257,8 @@ function Workspace({ quick, initial, close, save, exists }: Props) {
     set(v);
     return action(async () => show(await run(plan(v), undefined, !manage)));
   }
-  async function generate(kind: 'board' | 'grid' | 'block' | 'reader') {
+  async function generate(kind: 'board' | 'reader') {
+    review(undefined);
     const v = plan(p),
       title = v.title;
     if (kind === 'board') {
@@ -262,23 +283,18 @@ function Workspace({ quick, initial, close, save, exists }: Props) {
       if (!board.code) throw Error('MISSING_CODE');
       to('/dashboards/view/' + encodeURIComponent(board.code));
     } else {
-      const dsl =
-          kind === 'grid'
-            ? grid(v)
-            : kind === 'reader'
-              ? {
-                  ...block(v),
-                  readerView: {
-                    view: v.view,
-                    sort: v.sort,
-                    top: v.top,
-                    rank: Math.max(
-                      0,
-                      v.measures.findIndex((m) => m.id === v.rank),
-                    ),
-                  },
-                }
-              : block(v, true),
+      const dsl = {
+          ...block(v),
+          readerView: {
+            view: v.view,
+            sort: v.sort,
+            top: v.top,
+            rank: Math.max(
+              0,
+              v.measures.findIndex((m) => m.id === v.rank),
+            ),
+          },
+        },
         code = 'explore_' + crypto.randomUUID().replaceAll('-', '');
       await request('/api/report-definitions/paper', {
         method: 'POST',
@@ -431,6 +447,7 @@ function Workspace({ quick, initial, close, save, exists }: Props) {
           {error}
         </p>
       )}
+      {quick && drafting && <PersonalDraft initial={editing} ready={!!result} p={p} />}
       {result && (
         <>
           {quick && (
@@ -440,6 +457,22 @@ function Workspace({ quick, initial, close, save, exists }: Props) {
                 {l('筛选后分组', 'Filtered groups')} {result.groups.length}
               </span>
             </div>
+          )}
+
+          {manage && mode && (
+            <Reconcile
+              key={mode}
+              mode={mode}
+              p={p}
+              result={result}
+              cancel={() => review(undefined)}
+              saved={(pid) => {
+                const path = '/report-designer/' + encodeURIComponent(pid);
+                review(undefined);
+                if (quick) saveDraft(path);
+                to(path);
+              }}
+            />
           )}
           <AnswerEvidence p={p} result={result} />
           {parent && (
@@ -522,14 +555,20 @@ function Workspace({ quick, initial, close, save, exists }: Props) {
                 <button
                   disabled={quick && (!p.title.trim() || !!draft)}
                   className={btn}
-                  onClick={() => action(() => generate('block'))}
+                  onClick={() => {
+                    to('');
+                    review('block');
+                  }}
                 >
                   {l('生成区块报表', 'Create Block')}
                 </button>
                 <button
                   disabled={quick && (!p.title.trim() || !!draft)}
                   className={btn}
-                  onClick={() => action(() => generate('grid'))}
+                  onClick={() => {
+                    to('');
+                    review('grid');
+                  }}
                 >
                   {l('生成自由表格', 'Create CellGrid')}
                 </button>
