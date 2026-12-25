@@ -281,6 +281,20 @@ class CommandRecordActionScopeAccessorFactoryTest {
         verifyNoInteractions(data);
     }
 
+    @Test void batchNeverFallsBackForFilteredRowsAndRechecksProjectedIdentity() {
+        var scope = factory.forInvocation(context);
+        var batch = (com.auraboot.framework.plugin.extension.RecordActionScopeAccessor.BatchRead) scope.accessor();
+        var keys = List.of("parent-1", "missing", "mismatch");
+        when(data.getByPidsForProcessing("parent", keys)).thenReturn(
+                java.util.Optional.of(Map.of("parent-1", row, "mismatch", row)),
+                java.util.Optional.of(Map.of()));
+        assertEquals(java.util.Set.of("parent-1"), batch.readablePids("parent", keys));
+        assertTrue(batch.readablePids("parent", keys).isEmpty());
+        verify(data, never()).getByIdForProcessing(anyString(), anyString());
+        verify(rowPermissions).canAccessRecord(7L, "parent", 20L, row);
+        scope.close();
+    }
+
     @Test void batchIsBoundedScopedAndRechecksEveryNewSnapshot() {
         var scope = factory.forInvocation(context);
         var batch = (com.auraboot.framework.plugin.extension.RecordActionScopeAccessor.BatchRead) scope.accessor();

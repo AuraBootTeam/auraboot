@@ -48,6 +48,14 @@ public interface DynamicDataService {
     }
 
 
+    /**
+     * Ordinary detail reads in one bounded snapshot. Empty optional means unsupported and
+     * requires scalar reads. A present map omits missing or denied PIDs without retry.
+     */
+    default Optional<Map<String, Map<String, Object>>> getByPidsForProcessing(String modelCode, List<String> pids) {
+        return Optional.empty();
+    }
+
     /** Read through every normal authorization and masking gate, without display-only reference expansion. */
     Map<String, Object> getByIdForAuthorization(String modelCode, String recordId);
 

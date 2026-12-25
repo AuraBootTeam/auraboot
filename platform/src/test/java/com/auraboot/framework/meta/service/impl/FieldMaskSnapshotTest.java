@@ -11,8 +11,36 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
+import java.util.Map;
 
 class FieldMaskSnapshotTest {
+    @Test
+    void batchUsesDetailConfigurationOnceAndRereadsItOnTheNextCall() {
+        var cache = mock(FieldMaskConfigCacheService.class);
+        var mapper = mock(FieldMaskConfigMapper.class);
+        var service = new FieldMaskServiceImpl(mapper, null, null, cache);
+        var rule = new FieldMaskConfig();
+        rule.setApplyToDetail(true);
+        rule.setApplyToList(false);
+        rule.setFieldCode("name");
+        rule.setMaskType("full");
+        when(mapper.findByModelCode(11L, "orders")).thenReturn(List.of(rule), List.of());
+        MetaContext.setContext(11L, 1L, "test", "test");
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            var rows = List.<Map<String,Object>>of(Map.of("pid", "a", "name", "ABC"), Map.of("pid", "b", "name", "XYZ"));
+            var masked = service.applyMaskingForDetails("orders", rows, 1L);
+            assertEquals(List.of(Map.of("pid", "a", "name", "***"), Map.of("pid", "b", "name", "***")), masked);
+            verify(mapper).findByModelCode(11L, "orders");
+            assertEquals(rows, service.applyMaskingForDetails("orders", rows, 1L));
+            verify(mapper, times(2)).findByModelCode(11L, "orders");
+            verifyNoInteractions(cache);
+        } finally {
+            MetaContext.clear();
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+        }
+    }
+
     @Test
     void oldSnapshotNeverPopulatesSharedCacheAndWritesEvictOnlyOnCommit() {
         var cache = mock(FieldMaskConfigCacheService.class);

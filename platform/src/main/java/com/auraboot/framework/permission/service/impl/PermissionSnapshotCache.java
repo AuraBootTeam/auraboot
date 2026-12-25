@@ -1,5 +1,6 @@
 package com.auraboot.framework.permission.service.impl;
 
+import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.permission.entity.Permission;
 import com.auraboot.framework.permission.mapper.PermissionMapper;
 import com.auraboot.framework.permission.service.SnapshotTransactionMemo;
@@ -362,7 +363,26 @@ public class PermissionSnapshotCache {
         return new PermissionCatalog(Collections.unmodifiableMap(definitionsByCode), Collections.unmodifiableMap(codesById));
     }
 
+    // Only memoize published definitions. Membership, field grants, conditions and record
+    // decisions remain per evaluation. A command can add effects even for the same model.
+    private record ReadCodes(Long tenant, String model) {}
+    private record ReadOwnership(Long tenant, String model) {}
+    private record DomainLevels(Long tenant, String code) {}
+
+    private boolean ordinarySnapshot(Long tenant) {
+        return tenant != null && freshReadValues.get() != null && SnapshotTransactionMemo.isActive()
+                && !MetaContext.hasCommandPermitScope();
+    }
+
     public List<String> domainPermissionAlternatives(Long tenantId, String code) {
+        if (ordinarySnapshot(tenantId)) {
+            return SnapshotTransactionMemo.get(new DomainLevels(tenantId, code),
+                    () -> resolveDomainPermissionAlternatives(tenantId, code));
+        }
+        return resolveDomainPermissionAlternatives(tenantId, code);
+    }
+
+    private List<String> resolveDomainPermissionAlternatives(Long tenantId, String code) {
         var required = resolvePermissionDefinition(tenantId, code);
         if (com.auraboot.framework.permission.service.DomainPermissionPolicy.models(required).isEmpty()) return List.of(code);
         var levels = List.of("read", "write", "manage");
@@ -374,12 +394,28 @@ public class PermissionSnapshotCache {
     }
 
     public boolean hasDomainModel(Long tenantId, String model) {
+        if (ordinarySnapshot(tenantId)) {
+            return SnapshotTransactionMemo.get(new ReadOwnership(tenantId, model),
+                    () -> resolveHasDomainModel(tenantId, model));
+        }
+        return resolveHasDomainModel(tenantId, model);
+    }
+
+    private boolean resolveHasDomainModel(Long tenantId, String model) {
         return getDomainPermissionCatalog(tenantId).domainCandidates().stream()
                 .anyMatch(permission -> com.auraboot.framework.permission.service.DomainPermissionPolicy.owns(permission, model));
     }
 
     /** Published domain policies replace model-operation grants only for explicitly owned resources. */
     public List<String> resourcePermissionCodes(Long tenantId, String model, String action) {
+        if ("read".equals(action) && ordinarySnapshot(tenantId)) {
+            return SnapshotTransactionMemo.get(new ReadCodes(tenantId, model),
+                    () -> resolveResourcePermissionCodes(tenantId, model, action));
+        }
+        return resolveResourcePermissionCodes(tenantId, model, action);
+    }
+
+    private List<String> resolveResourcePermissionCodes(Long tenantId, String model, String action) {
         var policies = getDomainPermissionCatalog(tenantId).domainCandidates().stream()
                 .filter(permission -> com.auraboot.framework.permission.service.DomainPermissionPolicy.owns(permission, model)).toList();
         if (policies.isEmpty() || "read".equals(action) && policies.stream().anyMatch(permission ->
