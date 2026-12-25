@@ -32,7 +32,47 @@ public class ReportPortal {
             String state,
             String format,
             Instant createdAt,
-            Instant nextAt) {}
+            Instant nextAt,
+            Delivery delivery) {}
+
+    public record Delivery(
+            UUID job,
+            String channel,
+            int attempts,
+            String reason,
+            Instant receipt,
+            boolean retryable) {}
+
+    static Delivery delivery(
+            UUID job,
+            String channel,
+            int attempts,
+            String state,
+            String failure,
+            Instant receipt,
+            boolean active,
+            boolean external) {
+        boolean failed = "FAILED".equals(state);
+        String reason =
+                "DENIED".equals(state)
+                        ? "DENIED"
+                        : !failed
+                                ? null
+                                : external
+                                        ? "CHANNEL"
+                                        : "TRANSIENT".equals(failure)
+                                                ? "TRANSIENT"
+                                                : "DEADLINE".equals(failure)
+                                                        ? "DEADLINE"
+                                                        : "EXECUTION";
+        return new Delivery(
+                job,
+                channel,
+                attempts,
+                reason,
+                receipt,
+                active && failed && attempts == 3 && (external || "TRANSIENT".equals(reason)));
+    }
 
     public record Tasks(List<Task> items, boolean more) {}
 
@@ -41,14 +81,15 @@ public class ReportPortal {
     public Tasks tasks(String kind, String query, int offset) {
         var a = actor();
         require(
-                Set.of("runs", "exports", "subscriptions").contains(kind)
+                Set.of("runs", "exports", "subscriptions", "deliveries", "failures").contains(kind)
                         && offset >= 0
                         && offset <= 100000
                         && query.length() <= 120,
                 422,
                 "TASK_FILTER");
         boolean runs = "runs".equals(kind);
-        boolean schedules = "subscriptions".equals(kind);
+        boolean deliveries = kind.equals("deliveries") || kind.equals("failures");
+        boolean schedules = deliveries || "subscriptions".equals(kind);
         require(
                 runs
                         || (permissions.hasPermission(a.userId(), REPORT_EXPORT_EXECUTE)
@@ -67,24 +108,40 @@ public class ReportPortal {
         }
         if (titles.isEmpty()) return new Tasks(List.of(), false);
         String sql =
-                schedules
+                deliveries
                         ? """
+select r.report_pid,r.revision,coalesce(d.state,j.state),j.format,j.created_at,j.scheduled_at,
+ j.id,s.channel,coalesce(d.attempts,j.fence),j.failure,
+ case when s.channel='INBOX' then j.delivered_at else d.accepted_at end,
+ not s.paused and not r.revoked and r.expires_at>now(), d.job_id is not null
+from ab_report_run r join ab_report_job j on j.tenant_id=r.tenant_id and j.run_id=r.id
+join ab_report_subscription s on s.tenant_id=j.tenant_id and s.id=j.subscription_id
+left join ab_report_dispatch d on d.tenant_id=j.tenant_id and d.job_id=j.id
+where true
+"""
+                                + (kind.equals("failures")
+                                        ? " and coalesce(d.state,j.state) in ('FAILED','DENIED') "
+                                        : "")
+                        : schedules
+                                ? """
 select r.report_pid,r.revision,case when r.paused then 'PAUSED' else 'SCHEDULED' end,r.format,r.created_at,r.next_at
 from ab_report_subscription r where r.next_at is not null
 """
-                        : """
+                                : """
 select r.report_pid,r.revision,case when r.revoked or r.expires_at<=now() then 'EXPIRED' else j.state end,
 j.format,j.created_at,null::timestamptz
 from ab_report_run r join ab_report_job j on j.tenant_id=r.tenant_id and j.run_id=r.id
 """
-                                + (runs ? " where j.format='view' " : " where j.format<>'view' ");
+                                        + (runs
+                                                ? " where j.format='view' "
+                                                : " where j.format<>'view' ");
         sql +=
                 """
 and r.tenant_id=? and r.env_id=? and r.user_id=? and r.member_id=?
 and r.report_pid=any(string_to_array(?,','))
 order by 5 desc,
 """
-                        + (schedules ? "r.id" : "j.id")
+                        + (schedules && !deliveries ? "r.id" : "j.id")
                         + " desc limit 21 offset ?";
         var items =
                 db.query(
@@ -97,7 +154,18 @@ order by 5 desc,
                                         r.getString(3),
                                         r.getString(4),
                                         r.getTimestamp(5).toInstant(),
-                                        RunLedger.time(r.getTimestamp(6))),
+                                        RunLedger.time(r.getTimestamp(6)),
+                                        deliveries
+                                                ? delivery(
+                                                        r.getObject(7, UUID.class),
+                                                        r.getString(8),
+                                                        r.getInt(9),
+                                                        r.getString(3),
+                                                        r.getString(10),
+                                                        RunLedger.time(r.getTimestamp(11)),
+                                                        r.getBoolean(12),
+                                                        r.getBoolean(13))
+                                                : null),
                         a.tenantId(),
                         env(a),
                         a.userId(),
@@ -123,11 +191,17 @@ order by 5 desc,
             Boolean share) {}
 
     public record Personal(
-            String pid, boolean favorite, Instant seen, String title, int revision, String folder) {}
+            String pid,
+            boolean favorite,
+            Instant seen,
+            String title,
+            int revision,
+            String folder) {}
 
     record Visit(String pid, boolean favorite, Instant seen) {}
 
-    static List<Personal> visibleVisits(List<Visit> visits, List<ReportPublications.Reader> catalog) {
+    static List<Personal> visibleVisits(
+            List<Visit> visits, List<ReportPublications.Reader> catalog) {
         var allowed = new HashMap<String, ReportPublications.Reader>();
         for (var report : catalog) allowed.put(report.pid(), report);
         var result = new ArrayList<Personal>();

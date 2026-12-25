@@ -1,3 +1,4 @@
+import { notifyNamedQueryChanges } from '~/shared/services/namedQueryChanges';
 import type { Result } from '~/shared/services/http-client/types';
 import { ResultHelper } from '~/utils/type';
 import { currentPdaActor, PDA_ACTOR_HEADER, PDA_REPLAY_HEADER, pdaCommandKind, setPdaActor } from './pdaOperationScope';
@@ -196,6 +197,11 @@ export async function replayNow(trigger: string): Promise<PdaOfflineShellStatus>
       cooldown = undefined;
     }
     const replayed = await sweepQueue(actor);
+    if (currentPdaActor() === actor && (replayed.replayed || replayed.rejected)) {
+      const codes = ['inv_pda_queue_view', 'inv_pda_home_summary'];
+      if (replayed.replayed) codes.push('inv_pda_task_home');
+      notifyNamedQueryChanges(codes);
+    }
     if (replayed.total > 0) {
       console.info(
         `[pda-offline] sweep (trigger=${trigger}): ${replayed.replayed} replayed, ${replayed.rejected} rejected`,

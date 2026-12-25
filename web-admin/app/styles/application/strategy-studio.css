@@ -545,3 +545,24 @@
   }
 }
 
+
+.strategy-fact-search {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--color-text);
+  background: var(--color-subtle);
+}
+.strategy-fact-toggle {
+  color: var(--color-primary);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+.strategy-fact-list {
+  max-height: 52vh;
+  overflow-y: auto;
+}

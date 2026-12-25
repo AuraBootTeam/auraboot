@@ -1,3 +1,5 @@
+import { periodRange } from './contract/panel/period';
+import { SourceStatus, type Trust } from './contract/ReaderTools';
 import { readerQuery } from './contract/readerQuery';
 import { TaskCenter } from './contract/TaskCenter';
 import { ReportApp } from './contract/ReportApp';
@@ -21,7 +23,8 @@ import { ParameterFields, type Params } from './contract/grid/TrialPanel';
 import { type Place, useVisit, usePortal, PortalAdmin } from './contract/Portal';
 import { ReaderAccess, publicationProbe } from './contract/ReaderAccess';
 import { PublishedPage } from '~/plugins/core-dashboard/screen/ReportTile';
-type Reader = {
+type Reader = Trust & {
+  monthQuery?: boolean;
   analysis?: boolean;
   place: Place;
   fill?: boolean;
@@ -45,9 +48,17 @@ const base = '/report-designer';
 const wrap = 'flex-1 overflow-auto bg-slate-50 px-6 py-8 text-slate-800';
 function ReaderView(props: { report: Reader; route?: Values }) {
   const r = props.report;
+  const [observed, setObserved] = useState<Reader>();
+  const current = observed?.pid === r.pid && observed.generation === r.generation ? observed : r;
   return (
-    <ReaderAccess key={r.pid + '.' + r.generation} probe={publicationProbe(r)}>
-      <ReaderContent {...props} />
+    <ReaderAccess
+      key={r.pid + '.' + r.generation}
+      probe={publicationProbe(r, (next) => {
+        if (current.sourceTrust !== next.sourceTrust || current.dataAsOf !== next.dataAsOf)
+          setObserved(next);
+      })}
+    >
+      <ReaderContent {...props} report={current} />
     </ReaderAccess>
   );
 }
@@ -86,7 +97,23 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
     revision: r.revision,
     publication: r.generation,
   });
-  const [plain, setParams] = useState<Params>({});
+  const { state } = useLocation();
+  const [plain, setParams] = useState<Params>(() => {
+    const month = state?.businessMonth;
+    const target = r.parameters.find(
+      (p) => p.kind === 'dateRange' && p.input === 'user' && !p.period,
+    );
+    if (
+      !route &&
+      r.monthQuery &&
+      target &&
+      typeof month === 'string' &&
+      /^\d{4}-(0[1-9]|1[0-2])$/.test(month) &&
+      month.slice(0, 4) !== '0000'
+    )
+      return { [target.id]: periodRange(month + '-01', 'month') };
+    return {};
+  });
   const params = r.panel ? ctx.state.values : plain;
   return (
     <PanelContext.Provider value={r.panel ? ctx : null}>
@@ -102,6 +129,7 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
           <h1 className="text-2xl font-semibold">
             {r.title} · v{r.revision}
           </h1>
+          <SourceStatus value={r} />
           {r.panel ? (
             <PanelFields ctx={ctx} scope={r.pid + '.' + r.revision} />
           ) : (

@@ -1,3 +1,4 @@
+import { type Trust } from '~/plugins/core-designer/components/report-designer/contract/ReaderTools';
 import type { components } from '~/generated/internal-api/schema';
 import { userPreferenceService } from '~/shared/services/userPreferenceService';
 import { dashboardService } from '../../services/dashboardService';
@@ -6,7 +7,8 @@ import type { Revision } from '~/plugins/core-designer/components/report-designe
 
 type Schema = components['schemas'];
 export type Access = { reports: boolean; boards: boolean; manage: boolean };
-export type Asset = {
+export type Asset = Trust & {
+  monthQuery?: boolean;
   title: string;
   href: string;
   folder?: string;
@@ -59,23 +61,29 @@ async function reports(signal: AbortSignal, personalFailure: () => void): Promis
     }),
   ]);
   const history = new Map(personal.map((row) => [row.pid, row]));
-  return library.flatMap(({ pid, title, place, revision, analysis }) => {
-    if (!pid || !title) return [];
-    const entry = history.get(pid);
-    return [
-      {
-        kind: 'report' as const,
-        pid,
-        title,
-        version: revision,
-        exploration: analysis,
-        folder: place?.folder,
-        favorite: !!entry?.favorite,
-        seen: entry?.seen,
-        href: '/reports/view/' + encodeURIComponent(pid),
-      },
-    ];
-  });
+  return library.flatMap(
+    ({ pid, title, place, revision, analysis, sourceTrust, dataAsOf, publishedAt, monthQuery }) => {
+      if (!pid || !title) return [];
+      const entry = history.get(pid);
+      return [
+        {
+          kind: 'report' as const,
+          pid,
+          title,
+          version: revision,
+          monthQuery,
+          sourceTrust,
+          dataAsOf,
+          publishedAt,
+          exploration: analysis,
+          folder: place?.folder,
+          favorite: !!entry?.favorite,
+          seen: entry?.seen,
+          href: '/reports/view/' + encodeURIComponent(pid),
+        },
+      ];
+    },
+  );
 }
 
 export async function loadCatalog(access: Access, signal: AbortSignal, resources = false) {

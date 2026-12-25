@@ -78,6 +78,36 @@ class PermissionSnapshotCacheTest {
     }
 
     @Test
+    void ordinaryReadCodesAreScopedToModelTenantAndPhysicalSnapshot() {
+        var read = permission(901L, "example.cap.read");
+        read.setResourceType("operation"); read.setResourceCode("example"); read.setAction("read");
+        read.setExtension(Map.of("domainModels", Map.of("example_record", List.of("read"))));
+        when(permissionMapper.findResolvableDomainDefinitions(100L)).thenReturn(List.of(read), List.of());
+        when(permissionMapper.findResolvableDomainDefinitions(200L)).thenReturn(List.of());
+        beginTransaction(true, TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        try {
+            var codes = cache.withFreshReads(() -> cache.resourcePermissionCodes(100L, "example_record", "read"));
+            assertThat(codes).containsExactly("example.cap.read");
+            assertThat(cache.withFreshReads(() -> cache.resourcePermissionCodes(100L, "example_record", "read")))
+                    .isSameAs(codes);
+            assertThat(cache.withFreshReads(() -> cache.resourcePermissionCodes(100L, "example_record", "delete"))).isEmpty();
+            assertThat(cache.withFreshReads(() -> cache.hasDomainModel(100L, "example_record"))).isTrue();
+            assertThat(cache.withFreshReads(() -> cache.hasDomainModel(100L, "other"))).isFalse();
+            assertThat(cache.withFreshReads(() -> cache.hasDomainModel(200L, "example_record"))).isFalse();
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+        beginTransaction(true, TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        try {
+            assertThat(cache.withFreshReads(() -> cache.hasDomainModel(100L, "example_record"))).isFalse();
+            assertThat(cache.withFreshReads(() -> cache.resourcePermissionCodes(100L, "example_record", "read")))
+                    .doesNotContain("example.cap.read");
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+    }
+
+    @Test
     void domainOwnershipReplacesModelGrantsWithoutChangingOtherProducts() {
         var read = permission(901L, "example.cap.read");
         read.setResourceType("operation"); read.setResourceCode("example"); read.setAction("read");

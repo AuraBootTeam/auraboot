@@ -1,3 +1,4 @@
+import { ReadingMode } from '../ReaderTools';
 import { awaitSeal } from '../awaitSeal';
 import { AccessFallback, useSealedAccess } from '../ReaderAccess';
 import { OutputCheck } from '../OutputCheck';
@@ -324,6 +325,30 @@ function RuntimeContent({
     }, 0);
     return () => window.clearTimeout(timer);
   });
+  const paperView = shown && (
+    <ResultLineage
+      key={'lineage:' + shown.job.runId}
+      pid={input.pid}
+      runId={shown.job.runId}
+      page={shown.plan.pages[0]}
+    >
+      <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
+      <ChartArea
+        scope={input.pid + '.' + shown.job.revision}
+        rotation={rotation}
+        key={shown.job.runId}
+        id={shown.job.runId}
+      >
+        <LiveAnalysis
+          widthMm={primary ? (shown.plan.pages[0].frame?.paper ?? shown.plan).width : undefined}
+          key={shown.job.runId}
+          id={shown.job.runId}
+          plan={shown.plan}
+          render={render}
+        />
+      </ChartArea>
+    </ResultLineage>
+  );
   const previewPanel = (
     <>
       {primary && busy && (
@@ -412,30 +437,7 @@ function RuntimeContent({
                 </a>
               ))}
           </div>
-          <ResultLineage
-            key={'lineage:' + shown.job.runId}
-            pid={input.pid}
-            runId={shown.job.runId}
-            page={shown.plan.pages[0]}
-          >
-            <RunExplorers key={'explorers:' + shown.job.runId} runId={shown.job.runId} />
-            <ChartArea
-              scope={input.pid + '.' + shown.job.revision}
-              rotation={rotation}
-              key={shown.job.runId}
-              id={shown.job.runId}
-            >
-              <LiveAnalysis
-                widthMm={
-                  primary ? (shown.plan.pages[0].frame?.paper ?? shown.plan).width : undefined
-                }
-                key={shown.job.runId}
-                id={shown.job.runId}
-                plan={shown.plan}
-                render={render}
-              />
-            </ChartArea>
-          </ResultLineage>
+          {primary ? <ReadingMode plan={shown.plan}>{paperView}</ReadingMode> : paperView}
         </section>
       )}
     </>

@@ -1,3 +1,4 @@
+import { QuickDates } from '../ReaderTools';
 import { EventDebug } from './EventFlow';
 import {
   locked,
@@ -137,6 +138,12 @@ function Control({ p, c, ctx }: { p: Parameter; c: PanelControl; ctx: Context })
       );
     return (
       <div className="flex flex-wrap items-center gap-1">
+        <QuickDates
+          showMonth={c.widget !== 'monthRange'}
+          label={p.label}
+          value={pair}
+          change={update}
+        />
         {(['start', 'end'] as const).map((k) => (
           <input
             className={input}

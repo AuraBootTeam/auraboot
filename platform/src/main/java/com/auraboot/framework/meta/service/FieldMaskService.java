@@ -61,6 +61,11 @@ public interface FieldMaskService {
                                                Map<String, Object> record,
                                                Long userId);
 
+    /** Same per-record detail policy, retaining order within one authorization snapshot. */
+    default List<Map<String,Object>> applyMaskingForDetails(String modelCode, List<Map<String,Object>> rows, Long userId) {
+        return rows.stream().map(row -> applyMaskingForDetail(modelCode, row, userId)).toList();
+    }
+
     /**
      * Apply masking to a list of records for export.
      */

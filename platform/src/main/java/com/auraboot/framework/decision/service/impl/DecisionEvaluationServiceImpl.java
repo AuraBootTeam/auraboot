@@ -55,6 +55,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
@@ -674,7 +675,16 @@ public class DecisionEvaluationServiceImpl implements DecisionEvaluationService 
             logEntry.setErrorMessage(String.join("; ", result.errors()));
         }
 
-        logMapper.insert(logEntry);
+        // Preserve atomicity for writable commands. A read-only permission lookup
+        // cannot persist its trace on the caller's connection. Suspend only for
+        // the insert, after capturing tenant, actor and the decision snapshot.
+        if (TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            TransactionTemplate audit = new TransactionTemplate(transactionManager);
+            audit.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            audit.executeWithoutResult(status -> logMapper.insert(logEntry));
+        } else {
+            logMapper.insert(logEntry);
+        }
     }
 
     // ─── helpers ─────────────────────────────────────────────────────────────

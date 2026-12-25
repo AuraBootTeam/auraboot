@@ -20,7 +20,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import com.auraboot.framework.meta.service.impl.DynamicDataQueryScope;
+import org.springframework.security.access.AccessDeniedException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -90,23 +94,68 @@ public class CommandRecordActionScopeAccessorFactory {
     }
 
     private RecordActionScopeAccessor accessor(Actor actor, BooleanSupplier lifetime) {
-        return (model, pid, action) -> {
-            exact(model, 128); exact(pid, 64);
-            if (action == null || !Set.of("read", "update", "delete").contains(action))
-                throw new IllegalArgumentException("An explicit read/update/delete action is required");
-            if (!lifetime.getAsBoolean() || !MetaContext.exists() || !actor.equals(current())) return false;
-            var read = new TransactionTemplate(transactions);
-            read.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-            read.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-            read.setReadOnly(true);
-            boolean trace = log.isTraceEnabled();
-            long started = trace ? System.nanoTime() : 0;
-            try {
-                return Boolean.TRUE.equals(read.execute(status -> permits(actor, model, pid, action)));
-            } finally {
-                if (trace) log.trace("Command record scope action={} elapsedNs={}", action, System.nanoTime() - started);
+        return new RecordActionScopeAccessor.BatchRead() {
+            @Override public boolean permits(String model, String pid, String action) {
+                return permitsSingle(actor, lifetime, model, pid, action);
+            }
+
+            @Override public Set<String> readablePids(String model, List<String> pids) {
+                exact(model, 128);
+                if (pids == null || pids.size() > 100) throw new IllegalArgumentException("Expected at most 100 PIDs");
+                var keys = new LinkedHashSet<>(pids);
+                if (keys.size() > 100) throw new IllegalArgumentException("Expected at most 100 PIDs");
+                keys.forEach(key -> exact(key, 64));
+                if (keys.isEmpty() || !lifetime.getAsBoolean() || !MetaContext.exists() || !actor.equals(current())) {
+                    return Set.of();
+                }
+                var read = snapshot();
+                return read.execute(status -> DynamicDataQueryScope.inFreshSnapshot(() -> {
+                    var allowed = new LinkedHashSet<String>();
+                    java.util.Optional<Map<String, Map<String, Object>>> records;
+                    try {
+                        records = MetaContext.runWithoutCommandPermit(() -> beans.getBean(DynamicDataService.class)
+                                .getByPidsForProcessing(model, List.copyOf(keys)));
+                    } catch (AccessDeniedException denied) {
+                        return Set.of();
+                    }
+                    for (String key : keys) {
+                        try {
+                            if (records.isPresent()
+                                    ? permitsRecord(actor, model, key, "read", records.get().get(key))
+                                    : CommandRecordActionScopeAccessorFactory.this.permits(actor, model, key, "read")) {
+                                allowed.add(key);
+                            }
+                        } catch (AccessDeniedException denied) {
+                            // A denied row is omitted. Other failures abort the entire lookup.
+                        }
+                    }
+                    return Set.copyOf(allowed);
+                }));
             }
         };
+    }
+
+    private TransactionTemplate snapshot() {
+        var read = new TransactionTemplate(transactions);
+        read.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        read.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        read.setReadOnly(true);
+        return read;
+    }
+
+    private boolean permitsSingle(Actor actor, BooleanSupplier lifetime, String model, String pid, String action) {
+        exact(model, 128); exact(pid, 64);
+        if (action == null || !Set.of("read", "update", "delete").contains(action))
+            throw new IllegalArgumentException("An explicit read/update/delete action is required");
+        if (!lifetime.getAsBoolean() || !MetaContext.exists() || !actor.equals(current())) return false;
+        var read = snapshot();
+        boolean trace = log.isTraceEnabled();
+        long started = trace ? System.nanoTime() : 0;
+        try {
+            return Boolean.TRUE.equals(read.execute(status -> permits(actor, model, pid, action)));
+        } finally {
+            if (trace) log.trace("Command record scope action={} elapsedNs={}", action, System.nanoTime() - started);
+        }
     }
 
     private boolean permits(Actor actor, String model, String pid, String action) {
@@ -118,6 +167,10 @@ public class CommandRecordActionScopeAccessorFactory {
             record = MetaContext.runWithoutCommandPermit(() ->
                     beans.getBean(DynamicDataService.class).getByIdForProcessing(model, pid));
         } catch (MetaRecordNotFoundException missing) { return false; }
+        return permitsRecord(actor, model, pid, action, record);
+    }
+
+    private boolean permitsRecord(Actor actor, String model, String pid, String action, Map<String,Object> record) {
         if (record == null || !pid.equals(record.get("pid")) || Boolean.TRUE.equals(record.get("deleted_flag"))) return false;
         Object tenant = record.get("tenant_id");
         if (!(tenant instanceof Number id) || !Objects.equals(id.longValue(), actor.tenant())) return false;

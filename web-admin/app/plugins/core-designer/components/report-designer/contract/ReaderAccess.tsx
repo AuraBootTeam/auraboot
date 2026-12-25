@@ -28,23 +28,26 @@ export function useSealedAccess(run?: string) {
   }, [runs, run]);
 }
 
-export function publicationProbe(r: {
-  pid: string;
-  generation: number;
-  revision: number;
-  place: unknown;
-}): Probe {
+export function publicationProbe<
+  T extends {
+    pid: string;
+    generation: number;
+    revision: number;
+    place: unknown;
+  },
+>(r: T, observed?: (report: T) => void): Probe {
   return async (signal) => {
     const [current] = await request<(typeof r)[]>(
       '/api/report-library?pid=' + encodeURIComponent(r.pid),
       { signal, cache: 'no-store' },
     );
-    return (
+    const permitted =
       current?.pid === r.pid &&
       current.generation === r.generation &&
       current.revision === r.revision &&
-      JSON.stringify(current.place) === JSON.stringify(r.place)
-    );
+      JSON.stringify(current.place) === JSON.stringify(r.place);
+    if (permitted && !signal.aborted) observed?.(current);
+    return permitted;
   };
 }
 

@@ -845,121 +845,202 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
 
             Map<String, Object> record = records.get(0);
 
-            // Read-shape contract: json/jsonb fields leave as JSON strings, never PGobject.
-            JsonbFieldHelper.normalizeJsonReadValues(model, record);
-
-            boolean commandPermitInForce = MetaContext.hasCommandPermitScopeFor(modelCode) || MachineDataAccessContext.isActive();
-            if (commandPermitInForce
-                    && !CommandPermitDataAccess.permitsRecord(modelCode, record, getCurrentUserId())) {
-                throw new AccessDeniedException("Access denied: command permit scope does not include this record");
-            }
-            if (commandPermitInForce) dataPermissionEngine.requireRecordReads(modelCode, record);
-
-            if (!commandPermitInForce) {
-                // Apply the Rule Center-backed permission pipeline before the
-                // legacy row-level gate. A Rule Center DENY is responsible for
-                // producing the permission audit/trace row; if the legacy row ACL
-                // runs first, the request can fail with no explainability trail.
-                // Field-level masking still happens afterwards so the evaluator
-                // sees the original record shape.
-                try {
-                    enforceRuleCenterRecordPermission(modelCode, recordId, record);
-                } catch (AccessDeniedException denied) {
-                    throw denied;
-                } catch (MetaServiceException e) {
-                    throw e;
-                } catch (Exception e) {
-                    log.error("Failed to evaluate Rule Center permission for model {} record {} — failing closed for security",
-                            logSafe(modelCode), logSafe(recordId), e);
-                    throw new MetaServiceException(
-                            "Rule Center permission evaluation failed for model: " + modelCode, e);
-                }
-            }
-
-            if (!commandPermitInForce) {
-                // Apply row-level access check for single record — fail-secure: any
-                // non-MetaServiceException must surface as a 5xx, not be swallowed.
-                // Mirrors the list() pattern at lines 173 and 185. This remains an
-                // additional legacy guard after the Rule Center permission pipeline
-                // has either allowed the record or produced a DENY trace.
-                try {
-                    Long userId = getCurrentUserId();
-                    if (!dataPermissionEngine.canAccessRecord(tenantId, modelCode, userId, record)) {
-                        throw new AccessDeniedException("Access denied: you do not have permission to view this record");
-                    }
-                } catch (AccessDeniedException denied) {
-                    throw denied;
-                } catch (MetaServiceException e) {
-                    throw e;
-                } catch (Exception e) {
-                    log.error("Failed to evaluate row-level access for model {} record {} — failing closed for security",
-                            logSafe(modelCode), logSafe(recordId), e);
-                    throw new MetaServiceException(
-                            "Data permission evaluation failed for model: " + modelCode, e);
-                }
-            }
-
-            if (!commandPermitInForce && !com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()) {
-                record = nativeReadFields.project(model, List.of(record)).get(0);
-            }
-
-            if (!commandPermitInForce) {
-                // Apply column-level field masking (policy-based) — fail-secure.
-                // Returning the unmasked record on internal error would leak the
-                // very fields the policy is configured to hide.
-                try {
-                    Long userId = getCurrentUserId();
-                    List<FieldMaskRule> maskRules = dataPermissionEngine.getFieldMaskRules(tenantId, modelCode, userId);
-                    if (maskRules != null && !maskRules.isEmpty()) {
-                        List<Map<String, Object>> masked = dataPermissionEngine.applyFieldMasking(List.of(record), maskRules);
-                        if (masked != null && !masked.isEmpty()) {
-                            record = masked.get(0);
-                        }
-                    }
-                } catch (Exception e) {
-                    log.error("Failed to apply field masking for model {} record {} — failing closed for security",
-                            logSafe(modelCode), logSafe(recordId), e);
-                    throw new MetaServiceException(
-                            "Field masking evaluation failed for model: " + modelCode, e);
-                }
-            }
-
-            if (!commandPermitInForce) {
-                // Apply configurable field masking for detail view (A9) — fail-secure.
-                try {
-                    Long userId = getCurrentUserId();
-                    record = fieldMaskService.applyMaskingForDetail(modelCode, record, userId);
-                } catch (Exception e) {
-                    log.error("Failed to apply configurable field masking for model {} record {} — failing closed for security",
-                            logSafe(modelCode), logSafe(recordId), e);
-                    throw new MetaServiceException(
-                            "Detail-view field masking failed for model: " + modelCode, e);
-                }
-            }
-
-            if (!commandPermitInForce || MachineDataAccessContext.isActive()) {
-                // Human and machine field policies are independent of command permit grades.
-                record = applyFieldPermissionFilterSingle(modelCode, record);
-            }
-
-            if (!enrichDisplay && !commandPermitInForce && !MachineDataAccessContext.isActive()
-                    && (model.getSourceType()==null || "physical".equals(model.getSourceType()))
-                    && !"view".equals(model.getModelType())) {
-                RequiredRecordReadGuard.completePhysicalCanonicalRead(modelCode,recordId);
-            }
-
-            if (enrichDisplay && !commandPermitInForce && !RequiredRecordReadGuard.isResolvingReference()) {
-                // Authorization dependencies retain every gate above, without presentation-only back-links.
-                // Resolve reference display names (same as list) so the detail page shows names, not pids.
-                // Internal command reads intentionally retain the canonical stored shape.
-                List<Map<String, Object>> single = new java.util.ArrayList<>(1);
-                single.add(record);
-                enrichReferenceDisplayFields(modelCode, single);
-                record = single.get(0);
-            }
-
-            return record;
+            boolean permitted = MetaContext.hasCommandPermitScopeFor(modelCode) || MachineDataAccessContext.isActive();
+            record = projectPhysicalRead(model, modelCode, recordId, tenantId, record, permitted);
+            return finishPhysicalRead(model, modelCode, recordId, record, enrichDisplay, permitted);
         }
+    }
+
+    @Override
+    public Optional<Map<String, Map<String, Object>>> getByPidsForProcessing(String modelCode, List<String> pids) {
+        if (pids == null || pids.size() > 100) throw new IllegalArgumentException("Expected at most 100 PIDs");
+        var keys = new LinkedHashSet<>(pids);
+        if (keys.size() < 2 || MachineDataAccessContext.isActive() || MetaContext.hasCommandPermitScopeFor(modelCode)
+                || com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()) return Optional.empty();
+        BusinessResourceDataScope.unsupported();
+        RequiredRecordReadGuard.beforeIndependentRecordLoad();
+        requireDomainAction(modelCode, "read");
+        return nativeReadFields.readWithinSnapshot(modelCode, () -> {
+            try (var ignored = DynamicDataQueryScope.open()) {
+                validateModelCode(modelCode);
+                var model = getModelDefinition(modelCode);
+                if ((model.getSourceType() != null && !"physical".equals(model.getSourceType()))
+                        || "view".equals(model.getModelType()) || executorRegistry.resolve(model.getSourceType()).isPresent()
+                        || !"pid".equals(metadataService.getPrimaryKeyField(modelCode).getCode())) return Optional.empty();
+                Long tenant = getCurrentTenantId();
+                var conditions = List.of(
+                        QueryCondition.builder().fieldName("pid").operator(QueryCondition.Operator.IN)
+                                .values(new ArrayList<>(keys)).build(),
+                        QueryCondition.builder().fieldName("tenant_id").operator(QueryCondition.Operator.EQ).value(tenant).build());
+                var query = queryBuilderService.buildConditionQuery(model, conditions);
+                MachineDataAccessGuards.constrain(modelCode, query);
+                NativeReadFieldProjection.prepareQuery(model, query);
+                var raw = new HashMap<String, Map<String, Object>>();
+                for (var row : dynamicDataMapper.selectByQuery(query.getSql(), query.getParameterMap())) {
+                    if (!(row.get("pid") instanceof String pid) || !keys.contains(pid)
+                            || !(row.get("tenant_id") instanceof Number id) || !Objects.equals(tenant, id.longValue())
+                            || Boolean.TRUE.equals(row.get("deleted_flag"))) continue;
+                    if (raw.put(pid, row) != null) throw new MetaServiceException("Ambiguous physical PID");
+                }
+                return applicationContext.getBean(NativeRecordFieldAuthorization.class)
+                        .withConfigurationSnapshot(modelCode, () -> Optional.of(projectPhysicalBatch(model, tenant, keys, raw)));
+            }
+        });
+    }
+
+    private Map<String, Map<String, Object>> projectPhysicalBatch(ModelDefinition model, Long tenant,
+            Set<String> keys, Map<String, Map<String, Object>> raw) {
+        String code = model.getCode();
+        var visible = new LinkedHashMap<String, Map<String, Object>>();
+        for (var pid : keys) {
+            var row = raw.get(pid);
+            if (row == null) continue;
+            try {
+                var projected = projectPhysicalRead(model, code, pid, tenant, row, false);
+                if (projected != null && pid.equals(projected.get("pid"))) visible.put(pid, projected);
+            } catch (AccessDeniedException | com.auraboot.framework.meta.exception.MetaRecordNotFoundException denied) {
+                // A denial belongs only to this record. Infrastructure errors fail the entire batch.
+            }
+        }
+        if (visible.isEmpty()) return Map.of();
+        List<Map<String,Object>> masked;
+        try {
+            masked = fieldMaskService.applyMaskingForDetails(code, List.copyOf(visible.values()), getCurrentUserId());
+        } catch (Exception error) {
+            throw new MetaServiceException("Detail-view field masking failed for model: " + code, error);
+        }
+        if (masked == null || masked.size() != visible.size()) throw new MetaServiceException("Invalid masked batch size");
+        int index = 0;
+        var result = new LinkedHashMap<String, Map<String, Object>>();
+        for (var pid : visible.keySet()) {
+            var row = masked.get(index++);
+            if (row == null || !pid.equals(row.get("pid"))) throw new MetaServiceException("Masked PID changed");
+            var filtered = applyFieldPermissionFilterSingle(code, row);
+            if (filtered != null && pid.equals(filtered.get("pid"))) result.put(pid, filtered);
+        }
+        return result;
+    }
+
+    private Map<String, Object> projectPhysicalRead(ModelDefinition model, String modelCode, String recordId,
+            Long tenantId, Map<String, Object> record, boolean commandPermitInForce) {
+        // Read-shape contract: json/jsonb fields leave as JSON strings, never PGobject.
+        JsonbFieldHelper.normalizeJsonReadValues(model, record);
+
+        if (commandPermitInForce
+                && !CommandPermitDataAccess.permitsRecord(modelCode, record, getCurrentUserId())) {
+            throw new AccessDeniedException("Access denied: command permit scope does not include this record");
+        }
+        if (commandPermitInForce) dataPermissionEngine.requireRecordReads(modelCode, record);
+
+        if (!commandPermitInForce) {
+            // Apply the Rule Center-backed permission pipeline before the
+            // legacy row-level gate. A Rule Center DENY is responsible for
+            // producing the permission audit/trace row; if the legacy row ACL
+            // runs first, the request can fail with no explainability trail.
+            // Field-level masking still happens afterwards so the evaluator
+            // sees the original record shape.
+            try {
+                enforceRuleCenterRecordPermission(modelCode, recordId, record);
+            } catch (AccessDeniedException denied) {
+                throw denied;
+            } catch (MetaServiceException e) {
+                throw e;
+            } catch (Exception e) {
+                log.error("Failed to evaluate Rule Center permission for model {} record {} — failing closed for security",
+                        logSafe(modelCode), logSafe(recordId), e);
+                throw new MetaServiceException(
+                        "Rule Center permission evaluation failed for model: " + modelCode, e);
+            }
+        }
+
+        if (!commandPermitInForce) {
+            // Apply row-level access check for single record — fail-secure: any
+            // non-MetaServiceException must surface as a 5xx, not be swallowed.
+            // Mirrors the list() pattern at lines 173 and 185. This remains an
+            // additional legacy guard after the Rule Center permission pipeline
+            // has either allowed the record or produced a DENY trace.
+            try {
+                Long userId = getCurrentUserId();
+                if (!dataPermissionEngine.canAccessRecord(tenantId, modelCode, userId, record)) {
+                    throw new AccessDeniedException("Access denied: you do not have permission to view this record");
+                }
+            } catch (AccessDeniedException denied) {
+                throw denied;
+            } catch (MetaServiceException e) {
+                throw e;
+            } catch (Exception e) {
+                log.error("Failed to evaluate row-level access for model {} record {} — failing closed for security",
+                        logSafe(modelCode), logSafe(recordId), e);
+                throw new MetaServiceException(
+                        "Data permission evaluation failed for model: " + modelCode, e);
+            }
+        }
+
+        if (!commandPermitInForce && !com.auraboot.framework.openplatform.service.InstalledIntegrationExecution.active()) {
+            record = nativeReadFields.project(model, List.of(record)).get(0);
+        }
+
+        if (!commandPermitInForce) {
+            // Apply column-level field masking (policy-based) — fail-secure.
+            // Returning the unmasked record on internal error would leak the
+            // very fields the policy is configured to hide.
+            try {
+                Long userId = getCurrentUserId();
+                List<FieldMaskRule> maskRules = dataPermissionEngine.getFieldMaskRules(tenantId, modelCode, userId);
+                if (maskRules != null && !maskRules.isEmpty()) {
+                    List<Map<String, Object>> masked = dataPermissionEngine.applyFieldMasking(List.of(record), maskRules);
+                    if (masked != null && !masked.isEmpty()) {
+                        record = masked.get(0);
+                    }
+                }
+            } catch (Exception e) {
+                log.error("Failed to apply field masking for model {} record {} — failing closed for security",
+                        logSafe(modelCode), logSafe(recordId), e);
+                throw new MetaServiceException(
+                        "Field masking evaluation failed for model: " + modelCode, e);
+            }
+        }
+
+        return record;
+    }
+
+    private Map<String, Object> finishPhysicalRead(ModelDefinition model, String modelCode, String recordId,
+            Map<String, Object> record, boolean enrichDisplay, boolean commandPermitInForce) {
+        if (!commandPermitInForce) {
+            // Apply configurable field masking for detail view (A9) — fail-secure.
+            try {
+                Long userId = getCurrentUserId();
+                record = fieldMaskService.applyMaskingForDetail(modelCode, record, userId);
+            } catch (Exception e) {
+                log.error("Failed to apply configurable field masking for model {} record {} — failing closed for security",
+                        logSafe(modelCode), logSafe(recordId), e);
+                throw new MetaServiceException(
+                        "Detail-view field masking failed for model: " + modelCode, e);
+            }
+        }
+
+        if (!commandPermitInForce || MachineDataAccessContext.isActive()) {
+            // Human and machine field policies are independent of command permit grades.
+            record = applyFieldPermissionFilterSingle(modelCode, record);
+        }
+
+        if (!enrichDisplay && !commandPermitInForce && !MachineDataAccessContext.isActive()
+                && (model.getSourceType()==null || "physical".equals(model.getSourceType()))
+                && !"view".equals(model.getModelType())) {
+            RequiredRecordReadGuard.completePhysicalCanonicalRead(modelCode,recordId);
+        }
+
+        if (enrichDisplay && !commandPermitInForce && !RequiredRecordReadGuard.isResolvingReference()) {
+            // Authorization dependencies retain every gate above, without presentation-only back-links.
+            // Resolve reference display names (same as list) so the detail page shows names, not pids.
+            // Internal command reads intentionally retain the canonical stored shape.
+            List<Map<String, Object>> single = new java.util.ArrayList<>(1);
+            single.add(record);
+            enrichReferenceDisplayFields(modelCode, single);
+            record = single.get(0);
+        }
+
+        return record;
     }
 
     private void enforceRuleCenterRecordPermission(String modelCode, String recordId, Map<String, Object> record) {

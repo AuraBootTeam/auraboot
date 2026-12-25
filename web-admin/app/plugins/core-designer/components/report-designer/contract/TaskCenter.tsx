@@ -12,6 +12,14 @@ type Activity = {
   state: string;
   createdAt: string;
   nextAt?: string;
+  delivery?: {
+    job: string;
+    channel: string;
+    attempts: number;
+    reason?: string;
+    receipt?: string;
+    retryable: boolean;
+  };
 };
 type EntryActivity = EntryLink & {
   pid: string;
@@ -38,7 +46,8 @@ export function TaskCenter({
     schedules = usePermission('report.schedule.manage');
   const [open, setOpen] = useState(initiallyOpen),
     [kind, choose] = useState(
-      (initialKind === 'mine' && submit) ||
+      (files && schedules && (initialKind === 'failures' || initialKind === 'deliveries')) ||
+        (initialKind === 'mine' && submit) ||
         (initialKind === 'review' && review) ||
         (initialKind === 'exports' && files)
         ? initialKind
@@ -54,7 +63,9 @@ export function TaskCenter({
     kind === 'runs' ||
     (kind === 'mine' && submit) ||
     (kind === 'review' && review) ||
-    (files && (kind === 'exports' || (kind === 'subscriptions' && schedules)));
+    (files &&
+      (kind === 'exports' ||
+        (schedules && ['subscriptions', 'deliveries', 'failures'].includes(kind))));
   useEffect(() => {
     show(undefined);
     fail(false);
@@ -76,7 +87,37 @@ export function TaskCenter({
       window.clearTimeout(timer);
     };
   }, [open, allowed, entries, kind, query, offset, nonce]);
+  const [busy, wait] = useState(false),
+    [message, notify] = useState('');
+  async function retry(job: string) {
+    wait(true);
+    notify('');
+    try {
+      await request('/api/report-portal/tasks/' + job + '/retry', { method: 'POST' });
+      notify(t('已提交重试，刷新可查看交付回执。', 'Retry queued. Refresh for the receipt.'));
+      choose('deliveries');
+      jump(0);
+      reload((n) => n + 1);
+    } catch {
+      notify(
+        t(
+          '重试未确认，请刷新并检查任务状态与权限。',
+          'Retry unconfirmed. Refresh and check access.',
+        ),
+      );
+    } finally {
+      wait(false);
+    }
+  }
   const labels: Record<string, string> = {
+    DENIED: t('权限或渠道受限', 'Access denied'),
+    SENDING: t('发送中', 'Sending'),
+    RETRY: t('等待重发', 'Retry pending'),
+    ACCEPTED: t('渠道已接收', 'Accepted'),
+    TRANSIENT: t('临时故障，自动重试已用尽', 'Transient error, automatic attempts exhausted'),
+    CHANNEL: t('渠道投递失败', 'Channel delivery failed'),
+    DEADLINE: t('处理超时', 'Deadline exceeded'),
+    EXECUTION: t('执行失败，请检查数据源和权限', 'Execution failed. Check data and access.'),
     NEW: t('待填报', 'Not started'),
     DRAFT: t('草稿', 'Draft'),
     PENDING: t('待复核', 'Pending review'),
@@ -120,7 +161,11 @@ export function TaskCenter({
               {review && <option value="review">{t('待复核填报', 'Pending reviews')}</option>}
               {files && <option value="exports">{t('导出文件', 'Exports')}</option>}
               {files && schedules && (
-                <option value="subscriptions">{t('定时订阅', 'Schedules')}</option>
+                <>
+                  <option value="failures">{t('订阅失败', 'Failed deliveries')}</option>
+                  <option value="deliveries">{t('订阅交付记录', 'Delivery history')}</option>
+                  <option value="subscriptions">{t('定时订阅', 'Schedules')}</option>
+                </>
               )}
             </select>
             <input
@@ -139,6 +184,7 @@ export function TaskCenter({
               {t('刷新任务', 'Refresh tasks')}
             </button>
           </div>
+          {message && <p role="status">{message}</p>}
           {failed || !allowed ? (
             <p role="alert">
               {t('无法读取任务，请刷新或检查访问权限。', 'Check permissions or refresh tasks.')}
@@ -203,9 +249,42 @@ export function TaskCenter({
                       </time>
                     ) : (
                       <time className="text-slate-600" dateTime={r.nextAt ?? r.createdAt}>
-                        {r.nextAt ? t('下次运行 ', 'Next ') : t('创建于 ', 'Created ')}
+                        {r.delivery
+                          ? t('计划时间 ', 'Scheduled ')
+                          : r.nextAt
+                            ? t('下次运行 ', 'Next ')
+                            : t('创建于 ', 'Created ')}
                         {new Date(r.nextAt ?? r.createdAt).toLocaleString()}
                       </time>
+                    )}
+                    {'delivery' in r && r.delivery && (
+                      <div
+                        className="flex w-full flex-wrap items-center gap-2 text-xs text-slate-700"
+                        data-job={r.delivery.job}
+                      >
+                        <span>
+                          {r.delivery.channel === 'INBOX' ? t('站内', 'Inbox') : r.delivery.channel}{' '}
+                          · {t('尝试次数', 'Attempts')} {r.delivery.attempts}
+                        </span>
+                        {r.delivery.reason && (
+                          <span className="text-amber-800">{labels[r.delivery.reason]}</span>
+                        )}
+                        {r.delivery.receipt && (
+                          <span className="break-all" data-testid="delivery-receipt">
+                            {t('交付回执', 'Delivery receipt')} ·{' '}
+                            {new Date(r.delivery.receipt).toLocaleString()} · {r.delivery.job}
+                          </span>
+                        )}
+                        {r.delivery.retryable && (
+                          <button
+                            disabled={busy}
+                            className={buttonClass}
+                            onClick={() => void retry(r.delivery!.job)}
+                          >
+                            {t('重试本次交付', 'Retry delivery')}
+                          </button>
+                        )}
+                      </div>
                     )}
                   </li>
                 ))}

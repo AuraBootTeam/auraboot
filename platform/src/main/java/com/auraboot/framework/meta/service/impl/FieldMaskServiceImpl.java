@@ -115,6 +115,11 @@ public class FieldMaskServiceImpl implements FieldMaskService {
     }
 
     @Override
+    public List<Map<String,Object>> applyMaskingForDetails(String modelCode, List<Map<String,Object>> rows, Long userId) {
+        return applyMasking(modelCode, rows, userId, "detail");
+    }
+
+    @Override
     public List<Map<String, Object>> applyMaskingForExport(String modelCode,
                                                             List<Map<String, Object>> records,
                                                             Long userId) {

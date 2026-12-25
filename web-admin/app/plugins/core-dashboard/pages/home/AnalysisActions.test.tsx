@@ -1,0 +1,89 @@
+import { fireEvent, render, screen, cleanup, act } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
+import { AnswerEvidence } from './AnswerEvidence';
+import type { Plan } from './exploration';
+import { FollowUpRecord } from './AnalysisActions';
+vi.mock(
+  '~/plugins/core-designer/components/report-designer/services/reportDesignerService',
+  () => ({ request: vi.fn() }),
+);
+vi.mock('~/plugins/core-designer/components/report-designer/contract/GrantPicker', () => ({
+  GrantPicker: () => null,
+}));
+vi.mock('~/plugins/core-designer/components/report-designer/contract/grid/GridSetup', () => ({
+  useLabel: () => (_: string, en: string) => en,
+  buttonClass: '',
+  inputClass: '',
+}));
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+const record = {
+  _task: 'ref',
+  _reference: 'short',
+  _followUp: 'pending',
+  _fields: [{ label: 'Area', id: 'area' }],
+  area: 'Central',
+};
+it('rechecks the opaque task and masks the old record on permission loss', async () => {
+  vi.mocked(request).mockResolvedValueOnce([record]).mockRejectedValueOnce(Error('withdrawn'));
+  render(<FollowUpRecord reference="ref" manage={false} />);
+  await screen.findByText('Central');
+  expect(request).toHaveBeenCalledWith(
+    '/api/report-portal/explore/follow-up',
+    expect.objectContaining({ body: JSON.stringify({ action: 'OPEN', pid: 'ref' }) }),
+  );
+  fireEvent.click(screen.getByText('Refresh follow-up'));
+  await screen.findByRole('alert');
+  expect(screen.queryByText('Central')).toBeNull();
+});
+it('ignores a prior response after the tab loses access', async () => {
+  let accept!: (rows: unknown[]) => void;
+  vi.mocked(request)
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        accept = resolve;
+      }),
+    )
+    .mockRejectedValueOnce(Error('denied'));
+  render(<FollowUpRecord reference="ref" manage />);
+  fireEvent.focus(window);
+  await screen.findByRole('alert');
+  await act(async () => {
+    accept([record]);
+  });
+  expect(screen.queryByText('Central')).toBeNull();
+});
+
+vi.mock('~/contexts/AuthContext', () => ({ useAuth: () => ({ hasPermission: () => false }) }));
+it('explains an ambiguous trace and blocks the action before reading records', async () => {
+  vi.mocked(request).mockRejectedValueOnce(Error('AMBIGUOUS_RECORD'));
+  const p = {
+    sort: 'source',
+    top: 0,
+    rows: ['area'],
+    columns: [],
+    ds: {
+      source: { kind: 'shared', code: 'orders', version: 2 },
+      fields: [{ id: 'area', label: 'Area' }],
+      grain: ['area'],
+      filters: [],
+    },
+    measures: [{ id: 'sales', label: 'Sales' }],
+  } as unknown as Plan;
+  render(
+    <AnswerEvidence
+      p={p}
+      result={{
+        groups: [1, 2, 3, 4, 99].map((n) => ({ key: [String(n)], values: { sales: n } })),
+        totals: { sales: 109 },
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByText('Explain deviations and sources'));
+  await screen.findByText(/prevent unique tracing/);
+  expect((screen.getByText('Inspect source records') as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByTestId('record-actions')).toBeNull();
+});

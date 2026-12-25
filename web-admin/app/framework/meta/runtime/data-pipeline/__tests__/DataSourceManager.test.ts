@@ -1661,6 +1661,30 @@ describe('opt-in read projections', () => {
       expect(mockedFetchResult).toHaveBeenCalledTimes(2);
     },
   );
+  it('shares duplicate filter notifications, changes scope and keeps manual refresh fresh', async () => {
+    mockedFetchResult.mockReset().mockResolvedValue(reply as any);
+    const manager = new DataSourceManager(createExpressionContext({ state: { view: 'recent' } }));
+    manager.register('queue', {
+      type: 'api',
+      method: 'post',
+      endpoint: '/api/meta/commands/execute/example:view',
+      autoFetch: false,
+      adaptor: 'commandArray',
+      dataPath: 'items',
+      shareReadBatch: true,
+      coalesceStateReads: true,
+      dependOn: ['state.view'],
+      params: { operationType: 'EXECUTE', payload: { view: '${state.view}' } },
+    });
+    await manager.fetch('queue');
+    manager.updateContext(createExpressionContext({ state: { view: 'history' } }));
+    await Promise.all([manager.notifyStateChanged('view'), manager.notifyStateChanged('view')]);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(2);
+    await manager.reload('queue');
+    expect(mockedFetchResult).toHaveBeenCalledTimes(3);
+    manager.clear();
+  });
+
   it('allows retry after a shared failure', async () => {
     const m = setup();
     mockedFetchResult.mockRejectedValueOnce(new Error('read failed'));

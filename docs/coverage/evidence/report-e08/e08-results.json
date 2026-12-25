@@ -1,0 +1,860 @@
+{
+  "oss": {
+    "load": [
+      {
+        "name": "preview",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 470.75,
+        "p95": 798.4,
+        "reads": 35,
+        "writes": 8,
+        "auth": 12
+      },
+      {
+        "name": "preview",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 410.12,
+        "p95": 629.61,
+        "reads": 25.5,
+        "writes": 3.5,
+        "auth": 10
+      },
+      {
+        "name": "preview",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 391.3,
+        "p95": 556.64,
+        "reads": 22.5,
+        "writes": 1.5,
+        "auth": 10
+      },
+      {
+        "name": "catalog",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 506.47,
+        "p95": 728.33,
+        "reads": 24,
+        "writes": 6,
+        "auth": 6
+      },
+      {
+        "name": "stewards",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 952.74,
+        "p95": 1692.47,
+        "reads": 30,
+        "writes": 13,
+        "auth": 4
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 1,
+        "samples": 10,
+        "p50": 2736.1,
+        "p95": 5532.14,
+        "reads": 187,
+        "writes": 42,
+        "auth": 42
+      },
+      {
+        "name": "catalog",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 420.92,
+        "p95": 512.13,
+        "reads": 13,
+        "writes": 3,
+        "auth": 4
+      },
+      {
+        "name": "stewards",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 1573.4,
+        "p95": 2128.84,
+        "reads": 24,
+        "writes": 8.5,
+        "auth": 3.5
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 2,
+        "samples": 20,
+        "p50": 1974.18,
+        "p95": 2760.46,
+        "reads": 101.5,
+        "writes": 18,
+        "auth": 17.5
+      },
+      {
+        "name": "catalog",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 542.23,
+        "p95": 1088.73,
+        "reads": 12.5,
+        "writes": 2.5,
+        "auth": 4.25
+      },
+      {
+        "name": "stewards",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 2991.39,
+        "p95": 3766.23,
+        "reads": 21.75,
+        "writes": 6.5,
+        "auth": 8.75
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 4,
+        "samples": 40,
+        "p50": 2838.89,
+        "p95": 4538.84,
+        "reads": 103,
+        "writes": 15,
+        "auth": 19.5
+      }
+    ],
+    "sql4": {
+      "stewards": {
+        "calls": 132,
+        "meanMs": 2534.0,
+        "meanRows": 2504.0
+      },
+      "catalog": {
+        "calls": 132,
+        "meanMs": 249.43,
+        "meanRows": 1139.0
+      }
+    },
+    "commit": "566738c7e96f73991bb1d6b94042990f64e0b35b",
+    "build": "b673081853c206bf9f202951786dda4986841b5e2c9d518c391ab6609dfae138",
+    "run": "review-e08-1798171892",
+    "passed": 35,
+    "tests": [
+      {
+        "title": "FE07 dispatch an annual budget, remind, roll up departments and seal posted amounts",
+        "id": "210b846e8fa4bd94bea9-f2ac5ce1163ba55ed62e",
+        "status": "passed",
+        "duration": 72045
+      },
+      {
+        "title": "D10 monthly organization dispatch through archive",
+        "id": "210b846e8fa4bd94bea9-b2fdca602d51a0b703b7",
+        "status": "passed",
+        "duration": 52844
+      },
+      {
+        "title": "AI03 map a merged header and compare real budgets in both editors",
+        "id": "210b846e8fa4bd94bea9-08eafe1d006fbee09111",
+        "status": "passed",
+        "duration": 11119
+      },
+      {
+        "title": "R4 analysis center opens resources, favorites, operations and jobs from home",
+        "id": "210b846e8fa4bd94bea9-3c4f10699a164e3b8088",
+        "status": "passed",
+        "duration": 5863
+      },
+      {
+        "title": "R4 analysis center isolates readers and drops a revoked favorite and direct link",
+        "id": "210b846e8fa4bd94bea9-9e74b731207f7c77dc67",
+        "status": "passed",
+        "duration": 25735
+      },
+      {
+        "title": "R5 model pivot reconciles D04 ranked tuples, drill, formulas, private plans, live dashboard and both report layouts",
+        "id": "210b846e8fa4bd94bea9-f6314dc226880307a830",
+        "status": "passed",
+        "duration": 8362
+      },
+      {
+        "title": "R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal",
+        "id": "210b846e8fa4bd94bea9-929f98d04801ea07a8d4",
+        "status": "passed",
+        "duration": 26879
+      },
+      {
+        "title": "P1 B03 block compare, recheck and undo measure repairs",
+        "id": "210b846e8fa4bd94bea9-1dbab810040df55b4f3a",
+        "status": "passed",
+        "duration": 6954
+      },
+      {
+        "title": "P1 B03 cellGrid compare, recheck and undo measure repairs",
+        "id": "210b846e8fa4bd94bea9-d3351facf2776da08a5d",
+        "status": "passed",
+        "duration": 3739
+      },
+      {
+        "title": "P1 B03 only repairs the zero instance in an expanded formula",
+        "id": "210b846e8fa4bd94bea9-ad745ac2f94cc30308de",
+        "status": "passed",
+        "duration": 2516
+      },
+      {
+        "title": "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+        "id": "210b846e8fa4bd94bea9-dd6002a3e5f95012f050",
+        "status": "passed",
+        "duration": 75833
+      },
+      {
+        "title": "P1 C08 cellGrid Chinese dictionary import, correct, post and reload",
+        "id": "210b846e8fa4bd94bea9-eea21969df9b9fbf3031",
+        "status": "passed",
+        "duration": 2626
+      },
+      {
+        "title": "P1 C08 cellGrid English dictionary import, correct, post and reload",
+        "id": "210b846e8fa4bd94bea9-8d6bad909af459dd8f2d",
+        "status": "passed",
+        "duration": 2699
+      },
+      {
+        "title": "P1 C08 block Chinese dictionary import, correct, post and reload",
+        "id": "210b846e8fa4bd94bea9-7ac2881de777b9bd5203",
+        "status": "passed",
+        "duration": 2827
+      },
+      {
+        "title": "P1 C08 block English dictionary import, correct, post and reload",
+        "id": "210b846e8fa4bd94bea9-8dfdcdb7938c16493517",
+        "status": "passed",
+        "duration": 2464
+      },
+      {
+        "title": "D01 D02 block from catalog to results, export and return",
+        "id": "210b846e8fa4bd94bea9-960ed1ac8ad8ffd7c48f",
+        "status": "passed",
+        "duration": 6516
+      },
+      {
+        "title": "D01 D02 cellGrid from catalog to results, export and return",
+        "id": "210b846e8fa4bd94bea9-c452846846a01ffe7dec",
+        "status": "passed",
+        "duration": 6195
+      },
+      {
+        "title": "D05 D06 quick block from orders to scoped publication, simulation, export and withdrawal",
+        "id": "210b846e8fa4bd94bea9-38b84ab0d92527abbf9f",
+        "status": "passed",
+        "duration": 22350
+      },
+      {
+        "title": "D05 D06 quick grid from orders to scoped publication, simulation, export and withdrawal",
+        "id": "210b846e8fa4bd94bea9-f48b31f0cb56a0ca4e30",
+        "status": "passed",
+        "duration": 21223
+      },
+      {
+        "title": "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+        "id": "210b846e8fa4bd94bea9-0592b292fc3bc2cb21da",
+        "status": "passed",
+        "duration": 17474
+      },
+      {
+        "title": "D09 drill, confirm once, replay and resolve a personal task",
+        "id": "210b846e8fa4bd94bea9-ed0602c99c93933a6632",
+        "status": "passed",
+        "duration": 8086
+      },
+      {
+        "title": "D12 transfer without grants and reject a stale decision",
+        "id": "210b846e8fa4bd94bea9-854197097bf793989276",
+        "status": "passed",
+        "duration": 14158
+      },
+      {
+        "title": "D14 D11 reconcile six templates after switching releases and undo a trial",
+        "id": "210b846e8fa4bd94bea9-7311fa3f5d1c8931116e",
+        "status": "passed",
+        "duration": 13526
+      },
+      {
+        "title": "D11 batch field and expanded formula edits share one reversible history entry",
+        "id": "210b846e8fa4bd94bea9-4bfe8f932eb32f234802",
+        "status": "passed",
+        "duration": 2512
+      },
+      {
+        "title": "D12 detect idle reports and shared version drift without rebinding",
+        "id": "210b846e8fa4bd94bea9-d72a7be9ae590f166353",
+        "status": "passed",
+        "duration": 10869
+      },
+      {
+        "title": "E02 scoped private report draft, review, return and release",
+        "id": "210b846e8fa4bd94bea9-b57e74d727f5756227bd",
+        "status": "passed",
+        "duration": 22395
+      },
+      {
+        "title": "E03 conversion snapshot recheck, refusal and cancellation",
+        "id": "210b846e8fa4bd94bea9-e67e5f25e3f5512e7dc9",
+        "status": "passed",
+        "duration": 6122
+      },
+      {
+        "title": "E05 calendar lookup, mobile amounts and scoped file",
+        "id": "210b846e8fa4bd94bea9-1e2df1ddc3dfae71654c",
+        "status": "passed",
+        "duration": 13233
+      },
+      {
+        "title": "D13 compare serial and concurrent model preview under current grants",
+        "id": "210b846e8fa4bd94bea9-7743570667923e117523",
+        "status": "passed",
+        "duration": 480468
+      },
+      {
+        "title": "R06 manager reconciles authorized records and self scope excludes another owner",
+        "id": "210b846e8fa4bd94bea9-aed13a404199707c72a6",
+        "status": "passed",
+        "duration": 25903
+      },
+      {
+        "title": "R06 identical report codes in distinct tenants do not share definitions or data",
+        "id": "210b846e8fa4bd94bea9-89a2930bb04ca6ca6702",
+        "status": "passed",
+        "duration": 27783
+      },
+      {
+        "title": "IA02 reader scope applies to choices, totals, detail, ownership and revoked runs",
+        "id": "210b846e8fa4bd94bea9-22a3addd639f14508a99",
+        "status": "passed",
+        "duration": 13320
+      },
+      {
+        "title": "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+        "id": "210b846e8fa4bd94bea9-50742d1c98da34144c33",
+        "status": "passed",
+        "duration": 32840
+      },
+      {
+        "title": "P1 C05 generated chart capacities and published detail fallbacks",
+        "id": "210b846e8fa4bd94bea9-292e0c2c0a4b5409a2ec",
+        "status": "passed",
+        "duration": 32129
+      },
+      {
+        "title": "P1 C05 cross expansion, nested orders, consecutive releases and historical print",
+        "id": "210b846e8fa4bd94bea9-3ab1f0aa280826171ce8",
+        "status": "passed",
+        "duration": 24055
+      }
+    ],
+    "ux": [
+      {
+        "name": "retry",
+        "ms": 2158.2,
+        "pointer": 2,
+        "edit": 0
+      },
+      {
+        "name": "trace",
+        "ms": 432.7,
+        "pointer": 3,
+        "edit": 0
+      },
+      {
+        "name": "remap",
+        "ms": 132.8,
+        "pointer": 2,
+        "edit": 1
+      },
+      {
+        "name": "upgrade",
+        "ms": 202.9,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "draft",
+        "ms": 44.5,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "conversion",
+        "ms": 162.1,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "find",
+        "ms": 2653.7,
+        "pointer": 3,
+        "edit": 2
+      },
+      {
+        "name": "query",
+        "ms": 254.0,
+        "pointer": 2,
+        "edit": 0
+      },
+      {
+        "name": "download",
+        "ms": 1903.5,
+        "pointer": 2,
+        "edit": 0
+      }
+    ],
+    "reports": {
+      "final": "55a0dec6ee808ba2a6728933afb950c42484a283973a4358b683087844fd04a8",
+      "capacity": "130810dc2fde3173e4cb117e8de802f50f6ff6486e61bb5b42105ecb7e4be7e1",
+      "extra": "057458e5de39b8e6f9b7c003d1f4dfde4ee546dabc9cec9c6f69d3e88eab9b66"
+    },
+    "source": "566738c7e96f73991bb1d6b94042990f64e0b35b",
+    "initialSupplement": {
+      "sha256": "b2ef98131887c5c0b0d0ee63770818513d9381761e3c719f4de61536bcd9784f",
+      "stats": {
+        "startTime": "2026-12-25T04:27:29.938Z",
+        "duration": 147956.701,
+        "expected": 5,
+        "skipped": 0,
+        "unexpected": 2,
+        "flaky": 0
+      },
+      "failures": {
+        "R06": "tenant self-provisioning disabled; retested on private multi-tenant clone",
+        "B01": "live inference prerequisite missing; failed with stub; unresolved"
+      }
+    }
+  },
+  "enterprise": {
+    "load": [
+      {
+        "name": "preview",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 444.21,
+        "p95": 858.19,
+        "reads": 38,
+        "writes": 8,
+        "auth": 15
+      },
+      {
+        "name": "preview",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 390.1,
+        "p95": 705.3,
+        "reads": 30,
+        "writes": 3.5,
+        "auth": 12
+      },
+      {
+        "name": "preview",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 374.49,
+        "p95": 502.22,
+        "reads": 24,
+        "writes": 1.25,
+        "auth": 12
+      },
+      {
+        "name": "catalog",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 500.14,
+        "p95": 634.95,
+        "reads": 26,
+        "writes": 7,
+        "auth": 9
+      },
+      {
+        "name": "stewards",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 929.31,
+        "p95": 1796.57,
+        "reads": 30,
+        "writes": 12,
+        "auth": 7
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 1,
+        "samples": 10,
+        "p50": 2095.41,
+        "p95": 4988.58,
+        "reads": 171,
+        "writes": 39,
+        "auth": 56
+      },
+      {
+        "name": "catalog",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 405.95,
+        "p95": 542.47,
+        "reads": 15.5,
+        "writes": 3,
+        "auth": 6
+      },
+      {
+        "name": "stewards",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 1535.41,
+        "p95": 1852.02,
+        "reads": 28.5,
+        "writes": 8.5,
+        "auth": 5.5
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 2,
+        "samples": 20,
+        "p50": 1935.53,
+        "p95": 2867.77,
+        "reads": 123.5,
+        "writes": 17,
+        "auth": 40.5
+      },
+      {
+        "name": "catalog",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 507.05,
+        "p95": 919.78,
+        "reads": 16.25,
+        "writes": 2.25,
+        "auth": 7.5
+      },
+      {
+        "name": "stewards",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 2644.89,
+        "p95": 3283.61,
+        "reads": 20.5,
+        "writes": 6,
+        "auth": 4.75
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 4,
+        "samples": 40,
+        "p50": 2880.5,
+        "p95": 4625.68,
+        "reads": 129.25,
+        "writes": 15.25,
+        "auth": 43.75
+      }
+    ],
+    "sql4": {
+      "catalog": {
+        "calls": 132,
+        "meanMs": 212.29,
+        "meanRows": 1050.0
+      },
+      "stewards": {
+        "calls": 132,
+        "meanMs": 2278.85,
+        "meanRows": 2337.0
+      }
+    },
+    "commit": "566738c7e96f73991bb1d6b94042990f64e0b35b",
+    "build": "98411aaee4077d1e12874126f483fc41cb9564f83c4fb0a31ba0c4b3427fc0be",
+    "run": "review-e08-1798171892",
+    "passed": 35,
+    "tests": [
+      {
+        "title": "FE07 dispatch an annual budget, remind, roll up departments and seal posted amounts",
+        "id": "210b846e8fa4bd94bea9-f2ac5ce1163ba55ed62e",
+        "status": "passed",
+        "duration": 74896
+      },
+      {
+        "title": "D10 monthly organization dispatch through archive",
+        "id": "210b846e8fa4bd94bea9-b2fdca602d51a0b703b7",
+        "status": "passed",
+        "duration": 54309
+      },
+      {
+        "title": "AI03 map a merged header and compare real budgets in both editors",
+        "id": "210b846e8fa4bd94bea9-08eafe1d006fbee09111",
+        "status": "passed",
+        "duration": 9008
+      },
+      {
+        "title": "R4 analysis center opens resources, favorites, operations and jobs from home",
+        "id": "210b846e8fa4bd94bea9-3c4f10699a164e3b8088",
+        "status": "passed",
+        "duration": 7328
+      },
+      {
+        "title": "R4 analysis center isolates readers and drops a revoked favorite and direct link",
+        "id": "210b846e8fa4bd94bea9-9e74b731207f7c77dc67",
+        "status": "passed",
+        "duration": 25556
+      },
+      {
+        "title": "R5 model pivot reconciles D04 ranked tuples, drill, formulas, private plans, live dashboard and both report layouts",
+        "id": "210b846e8fa4bd94bea9-f6314dc226880307a830",
+        "status": "passed",
+        "duration": 8349
+      },
+      {
+        "title": "R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal",
+        "id": "210b846e8fa4bd94bea9-929f98d04801ea07a8d4",
+        "status": "passed",
+        "duration": 27510
+      },
+      {
+        "title": "P1 B03 block compare, recheck and undo measure repairs",
+        "id": "210b846e8fa4bd94bea9-1dbab810040df55b4f3a",
+        "status": "passed",
+        "duration": 7190
+      },
+      {
+        "title": "P1 B03 cellGrid compare, recheck and undo measure repairs",
+        "id": "210b846e8fa4bd94bea9-d3351facf2776da08a5d",
+        "status": "passed",
+        "duration": 3759
+      },
+      {
+        "title": "P1 B03 only repairs the zero instance in an expanded formula",
+        "id": "210b846e8fa4bd94bea9-ad745ac2f94cc30308de",
+        "status": "passed",
+        "duration": 2486
+      },
+      {
+        "title": "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+        "id": "210b846e8fa4bd94bea9-dd6002a3e5f95012f050",
+        "status": "passed",
+        "duration": 82717
+      },
+      {
+        "title": "P1 C08 cellGrid Chinese dictionary import, correct, post and reload",
+        "id": "210b846e8fa4bd94bea9-eea21969df9b9fbf3031",
+        "status": "passed",
+        "duration": 2459
+      },
+      {
+        "title": "P1 C08 cellGrid English dictionary import, correct, post and reload",
+        "id": "210b846e8fa4bd94bea9-8d6bad909af459dd8f2d",
+        "status": "passed",
+        "duration": 2710
+      },
+      {
+        "title": "P1 C08 block Chinese dictionary import, correct, post and reload",
+        "id": "210b846e8fa4bd94bea9-7ac2881de777b9bd5203",
+        "status": "passed",
+        "duration": 2722
+      },
+      {
+        "title": "P1 C08 block English dictionary import, correct, post and reload",
+        "id": "210b846e8fa4bd94bea9-8dfdcdb7938c16493517",
+        "status": "passed",
+        "duration": 2774
+      },
+      {
+        "title": "D01 D02 block from catalog to results, export and return",
+        "id": "210b846e8fa4bd94bea9-960ed1ac8ad8ffd7c48f",
+        "status": "passed",
+        "duration": 6716
+      },
+      {
+        "title": "D01 D02 cellGrid from catalog to results, export and return",
+        "id": "210b846e8fa4bd94bea9-c452846846a01ffe7dec",
+        "status": "passed",
+        "duration": 6111
+      },
+      {
+        "title": "D05 D06 quick block from orders to scoped publication, simulation, export and withdrawal",
+        "id": "210b846e8fa4bd94bea9-38b84ab0d92527abbf9f",
+        "status": "passed",
+        "duration": 19378
+      },
+      {
+        "title": "D05 D06 quick grid from orders to scoped publication, simulation, export and withdrawal",
+        "id": "210b846e8fa4bd94bea9-f48b31f0cb56a0ca4e30",
+        "status": "passed",
+        "duration": 21583
+      },
+      {
+        "title": "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+        "id": "210b846e8fa4bd94bea9-0592b292fc3bc2cb21da",
+        "status": "passed",
+        "duration": 17093
+      },
+      {
+        "title": "D09 drill, confirm once, replay and resolve a personal task",
+        "id": "210b846e8fa4bd94bea9-ed0602c99c93933a6632",
+        "status": "passed",
+        "duration": 7925
+      },
+      {
+        "title": "D12 transfer without grants and reject a stale decision",
+        "id": "210b846e8fa4bd94bea9-854197097bf793989276",
+        "status": "passed",
+        "duration": 13751
+      },
+      {
+        "title": "D14 D11 reconcile six templates after switching releases and undo a trial",
+        "id": "210b846e8fa4bd94bea9-7311fa3f5d1c8931116e",
+        "status": "passed",
+        "duration": 13845
+      },
+      {
+        "title": "D11 batch field and expanded formula edits share one reversible history entry",
+        "id": "210b846e8fa4bd94bea9-4bfe8f932eb32f234802",
+        "status": "passed",
+        "duration": 2568
+      },
+      {
+        "title": "D12 detect idle reports and shared version drift without rebinding",
+        "id": "210b846e8fa4bd94bea9-d72a7be9ae590f166353",
+        "status": "passed",
+        "duration": 10403
+      },
+      {
+        "title": "E02 scoped private report draft, review, return and release",
+        "id": "210b846e8fa4bd94bea9-b57e74d727f5756227bd",
+        "status": "passed",
+        "duration": 21574
+      },
+      {
+        "title": "E03 conversion snapshot recheck, refusal and cancellation",
+        "id": "210b846e8fa4bd94bea9-e67e5f25e3f5512e7dc9",
+        "status": "passed",
+        "duration": 6104
+      },
+      {
+        "title": "E05 calendar lookup, mobile amounts and scoped file",
+        "id": "210b846e8fa4bd94bea9-1e2df1ddc3dfae71654c",
+        "status": "passed",
+        "duration": 12602
+      },
+      {
+        "title": "D13 compare serial and concurrent model preview under current grants",
+        "id": "210b846e8fa4bd94bea9-7743570667923e117523",
+        "status": "passed",
+        "duration": 468350
+      },
+      {
+        "title": "R06 manager reconciles authorized records and self scope excludes another owner",
+        "id": "210b846e8fa4bd94bea9-aed13a404199707c72a6",
+        "status": "passed",
+        "duration": 26103
+      },
+      {
+        "title": "R06 identical report codes in distinct tenants do not share definitions or data",
+        "id": "210b846e8fa4bd94bea9-89a2930bb04ca6ca6702",
+        "status": "passed",
+        "duration": 26992
+      },
+      {
+        "title": "IA02 reader scope applies to choices, totals, detail, ownership and revoked runs",
+        "id": "210b846e8fa4bd94bea9-22a3addd639f14508a99",
+        "status": "passed",
+        "duration": 13347
+      },
+      {
+        "title": "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+        "id": "210b846e8fa4bd94bea9-50742d1c98da34144c33",
+        "status": "passed",
+        "duration": 36957
+      },
+      {
+        "title": "P1 C05 generated chart capacities and published detail fallbacks",
+        "id": "210b846e8fa4bd94bea9-292e0c2c0a4b5409a2ec",
+        "status": "passed",
+        "duration": 24598
+      },
+      {
+        "title": "P1 C05 cross expansion, nested orders, consecutive releases and historical print",
+        "id": "210b846e8fa4bd94bea9-3ab1f0aa280826171ce8",
+        "status": "passed",
+        "duration": 24561
+      }
+    ],
+    "ux": [
+      {
+        "name": "retry",
+        "ms": 2652.4,
+        "pointer": 2,
+        "edit": 0
+      },
+      {
+        "name": "trace",
+        "ms": 292.5,
+        "pointer": 3,
+        "edit": 0
+      },
+      {
+        "name": "remap",
+        "ms": 135.5,
+        "pointer": 2,
+        "edit": 1
+      },
+      {
+        "name": "upgrade",
+        "ms": 110.7,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "draft",
+        "ms": 46.5,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "conversion",
+        "ms": 146.6,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "find",
+        "ms": 2548.7,
+        "pointer": 3,
+        "edit": 2
+      },
+      {
+        "name": "query",
+        "ms": 243.8,
+        "pointer": 2,
+        "edit": 0
+      },
+      {
+        "name": "download",
+        "ms": 2068.7,
+        "pointer": 2,
+        "edit": 0
+      }
+    ],
+    "reports": {
+      "final": "01c58c0b898a5c1b10a191b682566c08e4ee9e8469fd333ded6d55e10fbffc91",
+      "capacity": "076e56d9a020745ad73178b29a64107c43c11646c1dd40f2d73c7d28f4601510",
+      "extra": "fb84d901706c4346460effd2d0dd0c20e9123453d066b12fd55394d1b3991bab"
+    },
+    "source": "15ba6fdad38b56ee1e6a399c88f9fff65cdefbed",
+    "initialSupplement": {
+      "sha256": "6a1c1cac30b25cf546b97263655b1a48a0467a3b186605cc8a2ebb75758b2108",
+      "stats": {
+        "startTime": "2026-12-25T04:27:29.938Z",
+        "duration": 152285.871,
+        "expected": 5,
+        "skipped": 0,
+        "unexpected": 2,
+        "flaky": 0
+      },
+      "failures": {
+        "R06": "tenant self-provisioning disabled; retested on private multi-tenant clone",
+        "B01": "live inference prerequisite missing; failed with stub; unresolved"
+      }
+    }
+  }
+}

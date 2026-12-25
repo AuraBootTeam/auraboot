@@ -1125,7 +1125,10 @@ export class DataSourceManager {
 
   private async refreshStateRead(id: string, force = false): Promise<void> {
     const config = this.dataSources.get(id);
-    if (config?.type === 'namedQuery' && config.coalesceStateReads) {
+    if (
+      config?.coalesceStateReads &&
+      (config.type === 'namedQuery' || (config.type === 'api' && config.shareReadBatch === true))
+    ) {
       // A single filter action writes several state fields and notifies multiple observers.
       await Promise.resolve();
       if (this.dataSources.get(id) === config) {

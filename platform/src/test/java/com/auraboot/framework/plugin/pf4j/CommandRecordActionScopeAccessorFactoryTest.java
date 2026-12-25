@@ -280,4 +280,45 @@ class CommandRecordActionScopeAccessorFactoryTest {
         }
         verifyNoInteractions(data);
     }
+
+    @Test void batchNeverFallsBackForFilteredRowsAndRechecksProjectedIdentity() {
+        var scope = factory.forInvocation(context);
+        var batch = (com.auraboot.framework.plugin.extension.RecordActionScopeAccessor.BatchRead) scope.accessor();
+        var keys = List.of("parent-1", "missing", "mismatch");
+        when(data.getByPidsForProcessing("parent", keys)).thenReturn(
+                java.util.Optional.of(Map.of("parent-1", row, "mismatch", row)),
+                java.util.Optional.of(Map.of()));
+        assertEquals(java.util.Set.of("parent-1"), batch.readablePids("parent", keys));
+        assertTrue(batch.readablePids("parent", keys).isEmpty());
+        verify(data, never()).getByIdForProcessing(anyString(), anyString());
+        verify(rowPermissions).canAccessRecord(7L, "parent", 20L, row);
+        scope.close();
+    }
+
+    @Test void batchIsBoundedScopedAndRechecksEveryNewSnapshot() {
+        var scope = factory.forInvocation(context);
+        var batch = (com.auraboot.framework.plugin.extension.RecordActionScopeAccessor.BatchRead) scope.accessor();
+        var denied = new HashMap<>(row);
+        denied.put("pid", "denied");
+        when(data.getByIdForProcessing("parent", "denied")).thenReturn(denied);
+        when(permissions.canOperate(30L, "parent", "read", denied)).thenReturn(PermissionResult.allow(List.of()));
+        when(rowPermissions.canAccessRecord(7L, "parent", 20L, denied)).thenReturn(false);
+        when(data.getByIdForProcessing("parent", "blocked")).thenThrow(
+                new org.springframework.security.access.AccessDeniedException("denied"));
+        var keys = List.of("denied", "blocked", "parent-1", "missing", "parent-1");
+        assertEquals(java.util.Set.of("parent-1"), batch.readablePids("parent", keys));
+        verify(transactions, times(1)).getTransaction(any());
+        verify(data, times(1)).getByIdForProcessing("parent", "parent-1");
+        assertThrows(IllegalArgumentException.class, () -> batch.readablePids("parent",
+                java.util.Collections.nCopies(101, "parent-1")));
+        assertThrows(IllegalArgumentException.class, () -> batch.readablePids("parent", List.of(" bad")));
+        when(rowPermissions.canAccessRecord(7L, "parent", 20L, row)).thenReturn(false);
+        assertTrue(batch.readablePids("parent", keys).isEmpty());
+        MetaContext.setContext(8L, 20L, "actor", "Actor");
+        assertTrue(batch.readablePids("parent", keys).isEmpty());
+        identity();
+        scope.close();
+        assertTrue(batch.readablePids("parent", keys).isEmpty());
+        verify(transactions, times(2)).getTransaction(any());
+    }
 }

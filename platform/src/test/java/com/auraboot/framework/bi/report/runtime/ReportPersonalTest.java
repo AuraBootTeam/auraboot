@@ -19,8 +19,34 @@ class ReportPersonalTest {
         var place = new ReportDirectory.Place("East", 5, true, false, false, false, false);
         var catalog =
                 List.of(
-                        new ReportPublications.Reader("a", 9, 4, "Revenue", null, null, false, true, place),
-                        new ReportPublications.Reader("b", 7, 3, "Costs", null, null, false, false, place));
+                        new ReportPublications.Reader(
+                                "a",
+                                9,
+                                4,
+                                "Revenue",
+                                null,
+                                null,
+                                false,
+                                true,
+                                place,
+                                "UNVERIFIED",
+                                null,
+                                null,
+                                false),
+                        new ReportPublications.Reader(
+                                "b",
+                                7,
+                                3,
+                                "Costs",
+                                null,
+                                null,
+                                false,
+                                false,
+                                place,
+                                "UNVERIFIED",
+                                null,
+                                null,
+                                false));
         assertEquals(
                 List.of(
                         new ReportPortal.Personal("b", false, date, "Costs", 3, "East"),

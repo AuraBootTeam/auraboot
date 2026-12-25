@@ -136,3 +136,58 @@ describe('service worker document navigation boundary', () => {
     },
   );
 });
+
+describe('PDA acknowledgements lost after submission', () => {
+  const body = JSON.stringify({
+    clientRequestId: 'unchanged', targetRecordPid: 'line-one', expectedVersion: 0,
+    operationType: 'update', payload: { quantity: 2 },
+  });
+
+  function dispatch(response: Response, content = body, replay = false) {
+    const { listeners, fetch, cache } = worker();
+    fetch.mockResolvedValueOnce(response);
+    const request = new Request('https://example.test/api/meta/commands/execute/inv%3Arecord_replenishment_progress', {
+      method: 'POST', body: content, headers: {
+        'X-Aura-PDA-Actor': '12:worker', Authorization: 'Bearer private',
+        ...(replay ? { 'X-Aura-PDA-Replay': '1' } : {}),
+      },
+    });
+    const respondWith = vi.fn();
+    listeners.get('fetch')!({ request, respondWith });
+    return { result: respondWith.mock.calls[0]?.[0] as Promise<Response> | undefined, cache, fetch };
+  }
+
+  it.each([502, 504, 200])('saves the original command once on a missing receipt (%s)', async status => {
+    const { result, cache, fetch } = dispatch(new Response('{"code":', {
+      status, headers: { 'Content-Type': 'application/json' },
+    }));
+    expect(await (await result)!.json()).toMatchObject({ code: 'OFFLINE_QUEUED' });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(cache.put).toHaveBeenCalledOnce();
+    const stored = await (cache.put.mock.calls[0][1] as Response).json();
+    expect(stored).toEqual({
+      actor: '12:worker', commandCode: 'inv:record_replenishment_progress', body, capturedAt: expect.any(String),
+    });
+  });
+
+  it.each([200, 401, 403, 409, 429, 500, 503])('preserves a definite response (%s)', async status => {
+    const response = Response.json({ code: status === 200 ? '0' : '41001' }, { status });
+    const { result, cache } = dispatch(response);
+    expect(await result).toBe(response);
+    expect(response.bodyUsed).toBe(false);
+    expect(cache.put).not.toHaveBeenCalled();
+  });
+
+  it('cannot capture a replay, an unkeyed command, or claim success if storage fails', async () => {
+    const response = new Response('gateway', { status: 502 });
+    const replay = dispatch(response, body, true);
+    expect(replay.result).toBeUndefined();
+    expect(replay.fetch).not.toHaveBeenCalled();
+    const unkeyed = dispatch(response, '{}');
+    expect(await unkeyed.result).toBe(response);
+    expect(unkeyed.cache.put).not.toHaveBeenCalled();
+    const full = dispatch(response);
+    full.cache.put.mockRejectedValueOnce(new Error('full'));
+    expect(await full.result).toBe(response);
+  });
+});

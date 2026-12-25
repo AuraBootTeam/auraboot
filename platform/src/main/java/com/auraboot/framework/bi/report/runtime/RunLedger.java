@@ -73,6 +73,54 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
         return matches.getFirst();
     }
 
+    // Recover the same occurrence once after automatic retries. Keep its seal, fence and delivery
+    // key.
+    @Transactional
+    public UUID retryDelivery(UUID id) {
+        var a = actor();
+        var tenant = a.tenantId();
+        var job = status(id);
+        require(job.subscriptionId() != null, 409, "NOT_SUBSCRIBED");
+        access(job, true);
+        require(
+                !db.queryForList(
+                                """
+select id from ab_report_subscription where tenant_id=? and env_id=? and member_id=? and user_id=? and id=? and not paused for update
+""",
+                                tenant,
+                                env(a),
+                                a.memberId(),
+                                a.userId(),
+                                job.subscriptionId())
+                        .isEmpty(),
+                409,
+                "INACTIVE");
+        lock(tenant);
+        int changed;
+        if ("SUCCEEDED".equals(job.state())) {
+            changed =
+                    db.update(
+                            """
+update ab_report_dispatch set state='QUEUED',next_at=now()
+where tenant_id=? and job_id=? and state='FAILED' and attempts=3 and accepted_at is null
+""",
+                            tenant,
+                            id);
+        } else {
+            quota(tenant);
+            changed =
+                    db.update(
+                            """
+update ab_report_job set state='QUEUED',stage='MANUAL_RETRY',ready_at=now(),finished_at=null
+where tenant_id=? and id=? and state='FAILED' and failure='TRANSIENT' and fence=3 and delivered_at is null
+""",
+                            tenant,
+                            id);
+        }
+        require(changed == 1, 409, "NOT_RETRYABLE");
+        return id;
+    }
+
     private void quota(long tenant) {
         require(
                 db.queryForObject(
@@ -332,7 +380,8 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 v.digest(),
                 List.of(plan.pages().get(page - 1)),
                 plan.imprint(),
-                null, plan.outputCharts());
+                null,
+                plan.outputCharts());
     }
 
     @Transactional
@@ -349,7 +398,10 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
             require(found.getFirst().format().equals(output), 409, "IDEMPOTENCY_CONFLICT");
             return found.getFirst();
         }
-        require(read(t, run).formats().contains("json".equals(output) ? output : format(output)), 403, "FORMAT_DISABLED");
+        require(
+                read(t, run).formats().contains("json".equals(output) ? output : format(output)),
+                403,
+                "FORMAT_DISABLED");
         quota(t);
         UUID id = UUID.randomUUID();
         db.update(

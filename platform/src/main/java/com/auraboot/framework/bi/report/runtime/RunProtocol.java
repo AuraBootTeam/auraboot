@@ -45,7 +45,7 @@ public final class RunProtocol {
 
     public record Ticket(long tenant, UUID id) {}
 
-    public record Lease(Ticket job, UUID run, String format, int fence, boolean subscription) {}
+    public record Lease(Ticket job, UUID run, String format, int fence, boolean subscription, boolean manual) {}
 
     public record Seal(PaperLayout.Plan plan, List<String> formats, String analysisHash, ReaderProjection exploration,
                        com.auraboot.framework.bi.report.dataset.InstanceLineage.InstanceSnapshot instances) {}

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
+import { UpgradeBinding } from '~/plugins/core-designer/components/report-designer/contract/UpgradeBinding';
 import { GrantPicker } from '~/plugins/core-designer/components/report-designer/contract/GrantPicker';
 import {
   useLabel,
@@ -8,14 +9,134 @@ import {
 } from '~/plugins/core-designer/components/report-designer/contract/grid/GridSetup';
 import type { Plan } from './exploration';
 
-type Row = Record<string, unknown> & { pid: string; _reference: string; _followUp: string };
+type Row = Record<string, unknown> & {
+  pid: string;
+  _reference: string;
+  _followUp: string;
+  _task?: string;
+  _fields?: Plan['ds']['fields'];
+};
+function endpoint(manage: boolean) {
+  return '/api/report-portal/' + (manage ? '' : 'explore/') + 'follow-up';
+}
+export function FollowUpRecord({ reference, manage }: { reference: string; manage: boolean }) {
+  const t = useLabel();
+  const [row, set] = useState<Row>(),
+    [failed, fail] = useState(false),
+    [busy, wait] = useState(false);
+  const latest = useRef(0);
+  const load = useCallback(
+    async (action = 'OPEN') => {
+      const version = ++latest.current;
+      wait(true);
+      fail(false);
+      set(undefined);
+      try {
+        const [record] = await request<Row[]>(endpoint(manage), {
+          method: 'POST',
+          cache: 'no-store',
+          body: JSON.stringify({ action, pid: reference }),
+        });
+        if (version !== latest.current) return;
+        if (!record?._fields || record._task !== reference) throw Error('UNAVAILABLE');
+        set(record);
+      } catch {
+        if (version === latest.current) fail(true);
+      } finally {
+        if (version === latest.current) wait(false);
+      }
+    },
+    [reference, manage],
+  );
+  useEffect(() => {
+    const refresh = () => {
+      if (document.hidden || !navigator.onLine) {
+        latest.current++;
+        set(undefined);
+        wait(false);
+        fail(true);
+      } else void load();
+    };
+    refresh();
+    const tick = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 30000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('offline', refresh);
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(tick);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('offline', refresh);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [load]);
+  return (
+    <section
+      className="mx-auto max-w-2xl space-y-4 rounded-lg border bg-white p-4"
+      data-testid="follow-record"
+    >
+      <h2 className="text-lg font-semibold">
+        {t('原始记录与个人跟进', 'Source record and follow-up')}
+      </h2>
+      {failed && (
+        <p role="alert">
+          {t(
+            '记录不可用，请核对访问权限和来源版本。',
+            'Record unavailable. Check access and source revision.',
+          )}
+        </p>
+      )}
+      {row && (
+        <>
+          <p>
+            {row._reference} ·{' '}
+            {row._followUp === 'acted' ? t('已完成', 'Completed') : t('跟进中', 'In progress')}
+          </p>
+          <dl className="divide-y">
+            {row._fields?.map((f) => (
+              <div key={f.id} className="flex flex-wrap justify-between gap-2 py-2">
+                <dt className="text-slate-600">{f.label}</dt>
+                <dd className="font-medium break-all">{String(row[f.id] ?? '—')}</dd>
+              </div>
+            ))}
+          </dl>
+          {row._followUp !== 'acted' && (
+            <button
+              className={btn}
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(t('确认完成？', 'Mark complete?'))) void load('RESOLVE');
+              }}
+            >
+              {t('标记完成', 'Mark complete')}
+            </button>
+          )}
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-4">
+        <button className={btn} disabled={busy} onClick={() => void load()}>
+          {t('刷新跟进', 'Refresh follow-up')}
+        </button>
+        <a href="/inbox" className="text-blue-700">
+          {t('返回收件箱', 'Back to inbox')}
+        </a>
+        <a href="/home?workspace=analysis#explore" className="text-blue-700">
+          {t('返回自助分析', 'Return to Explore')}
+        </a>
+      </div>
+    </section>
+  );
+}
 export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage: boolean }) {
   const t = useLabel();
   const [rows, set] = useState<Row[]>([]),
     [page, jump] = useState(1),
     [busy, wait] = useState(false),
     [error, fail] = useState(false);
-  const path = '/api/report-portal/' + (manage ? '' : 'explore/') + 'follow-up';
+  const path = endpoint(manage);
   const latest = useRef(0);
   const load = useCallback(
     async (next: number, action = 'LIST', pid?: string) => {
@@ -43,6 +164,28 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
   useEffect(() => {
     void load(1);
   }, [load]);
+  useEffect(() => {
+    const recheck = () => {
+      if (document.hidden || !navigator.onLine) {
+        latest.current++;
+        set([]);
+        fail(true);
+        wait(false);
+      } else void load(page);
+    };
+    const timer = window.setInterval(() => {
+      if (!document.hidden && !busy) void load(page);
+    }, 10000);
+    document.addEventListener('visibilitychange', recheck);
+    window.addEventListener('focus', recheck);
+    window.addEventListener('offline', recheck);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', recheck);
+      window.removeEventListener('focus', recheck);
+      window.removeEventListener('offline', recheck);
+    };
+  }, [load, page, busy]);
   return (
     <section data-testid="record-actions" className="space-y-2 overflow-auto rounded border p-3">
       <h3 className="font-semibold">
@@ -75,7 +218,16 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
                     <td key={f.id}>{String(r[f.id] ?? '—')}</td>
                   ))}
                   <td>
-                    {r._reference}{' '}
+                    {r._task ? (
+                      <a
+                        className="text-blue-700 underline"
+                        href={'/home?workspace=analysis&follow=' + r._task + '#explore'}
+                      >
+                        {t('查看跟进', 'View follow-up')} · {r._reference}
+                      </a>
+                    ) : (
+                      r._reference
+                    )}{' '}
                     {done ? (
                       t('已完成', 'Completed')
                     ) : (
@@ -127,6 +279,7 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
 }
 
 type Asset = {
+  mine: boolean;
   pid: string;
   title: string;
   version: number;
@@ -136,11 +289,58 @@ type Asset = {
   impact?: string;
   seen?: string;
 };
+export function MyResponsibilities() {
+  const t = useLabel();
+  type Item = { pid: string; title: string; revision: number; changed: boolean };
+  const [items, set] = useState<Item[]>(),
+    [error, fail] = useState(false);
+  useEffect(() => {
+    const c = new AbortController();
+    request<Item[]>('/api/report-portal/stewards/mine', { signal: c.signal }).then(
+      (r) => {
+        if (!c.signal.aborted) set(r);
+      },
+      () => {
+        if (!c.signal.aborted) fail(true);
+      },
+    );
+    return () => c.abort();
+  }, []);
+  return (
+    <section className="space-y-3 rounded border bg-white p-4" data-testid="my-responsibilities">
+      <h2 className="font-semibold">{t('我负责的报表', 'My reports')}</h2>
+      {error ? (
+        <p role="alert">{t('请刷新并检查访问权限', 'Refresh and check access')}</p>
+      ) : !items ? (
+        <p>{t('加载中…', 'Loading…')}</p>
+      ) : !items.length ? (
+        <p>{t('暂无可访问的已发布报表', 'No accessible publications')}</p>
+      ) : (
+        items.map((r) => (
+          <p key={r.pid}>
+            <a
+              className="text-blue-700 underline"
+              href={'/reports/view/' + encodeURIComponent(r.pid)}
+            >
+              {r.title} · v{r.revision}
+            </a>{' '}
+            ·{' '}
+            {r.changed
+              ? t('依赖已变化，请联系设计者复核', 'Dependency changed. Contact the designer.')
+              : t('暂无依赖变更', 'No dependency changes')}
+          </p>
+        ))
+      )}
+    </section>
+  );
+}
+
 export function AssetStewards() {
   const t = useLabel();
+  const mine = new URLSearchParams(window.location.search).get('steward') === 'mine';
   const [assets, set] = useState<Asset[]>([]),
     [term, search] = useState(''),
-    [filter, select] = useState(''),
+    [filter, select] = useState(mine ? 'mine' : ''),
     [pid, pick] = useState(''),
     [user, assign] = useState(''),
     [busy, wait] = useState(false),
@@ -148,7 +348,7 @@ export function AssetStewards() {
   const visible = assets.filter(
     (a) =>
       a.title.toLowerCase().includes(term.trim().toLowerCase()) &&
-      (!filter || (filter === 'idle' ? a.idle : a.impact)),
+      (!filter || (filter === 'mine' ? a.mine : filter === 'idle' ? a.idle : a.impact)),
   );
   const current = visible.find((a) => a.pid === pid);
   async function load(transfer = false) {
@@ -173,6 +373,7 @@ export function AssetStewards() {
   return (
     <details
       data-testid="asset-stewards"
+      open={mine || undefined}
       className="space-y-3 rounded border bg-white p-4"
       onToggle={(e) => {
         if (e.currentTarget.open) void load();
@@ -195,6 +396,7 @@ export function AssetStewards() {
           onChange={(e) => select(e.target.value)}
         >
           <option value="">{t('全部', 'All')}</option>
+          <option value="mine">{t('我负责的', 'My responsibility')}</option>
           <option value="idle">{t('90 天闲置', '90 days idle')}</option>
           <option value="impact">{t('数据集变更', 'Dataset changes')}</option>
         </select>
@@ -212,6 +414,7 @@ export function AssetStewards() {
           </option>
           {visible.map((a) => (
             <option key={a.pid} value={a.pid}>
+              {a.impact ? '⚠ ' : ''}
               {a.title} · v{a.version} · {a.pid.slice(-6)}
             </option>
           ))}
@@ -220,6 +423,24 @@ export function AssetStewards() {
           {t('刷新资产', 'Reload assets')}
         </button>
       </div>
+      {filter === 'mine' && (
+        <ul className="max-h-60 divide-y overflow-auto">
+          {visible.map((r) => (
+            <li key={r.pid}>
+              <button
+                type="button"
+                className="w-full py-2 text-left hover:bg-slate-50"
+                onClick={() => {
+                  pick(r.pid);
+                  assign('');
+                }}
+              >
+                {r.title} · v{r.version} · {r.impact || t('暂无依赖变更', 'No dependency changes')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {error && (
         <p role="alert">
           {t('资产或权限已变化，请刷新。', 'Refresh assets and check permissions.')}
@@ -243,6 +464,15 @@ export function AssetStewards() {
               · {current.impact}
             </p>
           )}
+          {current.impact?.split(', ').map((code) => (
+            <UpgradeBinding
+              key={pid + ':' + current.version + ':' + code}
+              pid={pid}
+              version={current.version}
+              code={code}
+              refresh={() => void load()}
+            />
+          ))}
           <GrantPicker
             key={pid + current.decision}
             kind="user"
@@ -257,9 +487,15 @@ export function AssetStewards() {
               if (
                 window.confirm(
                   t(
-                    '仅转交责任，保留现有权限？',
+                    '将发送责任通知，保留现有权限。确认转交？',
                     'Transfer responsibility and keep permissions unchanged?',
-                  ),
+                  ) +
+                    ' ' +
+                    current.title +
+                    ' · v' +
+                    current.version +
+                    ' · ' +
+                    (current.impact || t('暂无依赖变更', 'No dependency changes')),
                 )
               )
                 void load(true);
