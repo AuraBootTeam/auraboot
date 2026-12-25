@@ -31458,6 +31458,13 @@ CREATE INDEX idx_outbox_poll ON public.ab_outbox USING btree (status, next_retry
 
 
 --
+-- Name: idx_outbox_return_delivery; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_outbox_return_delivery ON public.ab_outbox USING btree (tenant_id, ((payload ->> 'warehouseId'::text)), id) WHERE ((event_source = 'inventory'::text) AND (event_type = 'inventory.production_material.returned.v1'::text) AND ((status = 'failed'::text) OR (replay_count > 0)));
+
+
+--
 -- Name: idx_pack_binding_pack; Type: INDEX; Schema: public; Owner: -
 --
 
