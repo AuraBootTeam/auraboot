@@ -319,9 +319,19 @@ describe('PDA replay scheduling boundary', () => {
           : { code: '0', data: null },
     );
     try {
+      const changes = vi.fn();
+      const { subscribeNamedQueryChanges } = await import('~/shared/services/namedQueryChanges');
+      const unsubscribe = subscribeNamedQueryChanges(changes);
       const replay = await import('../offlineReplay');
       replay.startPdaOfflineShell(operator);
       await replay.replayNow('route-entry');
+      unsubscribe();
+      expect(changes).toHaveBeenCalledTimes(marker ? 1 : 0);
+      if (marker) {
+        const codes = ['inv_pda_queue_view'];
+        if (marker === 'inv:pda_mark_replayed') codes.push('inv_pda_task_home', 'inv_pda_home_summary');
+        expect(changes).toHaveBeenCalledWith(new Set(codes));
+      }
     } finally {
       document.documentElement.lang = previousLanguage;
     }
