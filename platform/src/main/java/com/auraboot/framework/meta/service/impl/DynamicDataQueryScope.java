@@ -37,6 +37,18 @@ public final class DynamicDataQueryScope implements AutoCloseable {
         return new DynamicDataQueryScope(state);
     }
 
+    /** A separately acquired transaction must not inherit or publish the caller's policy metadata. */
+    public static <T> T inFreshSnapshot(Supplier<T> work) {
+        State previous = CURRENT.get();
+        CURRENT.remove();
+        try (var ignored = open()) {
+            return work.get();
+        } finally {
+            if (previous == null) CURRENT.remove();
+            else CURRENT.set(previous);
+        }
+    }
+
     public static boolean isActive() {
         return CURRENT.get() != null;
     }

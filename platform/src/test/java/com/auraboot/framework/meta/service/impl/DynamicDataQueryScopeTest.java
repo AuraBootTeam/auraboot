@@ -11,6 +11,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DynamicDataQueryScopeTest {
 
     @Test
+    void freshSnapshotDoesNotInheritOrReplaceOuterPoliciesEvenAfterFailure() {
+        try (var ignored = DynamicDataQueryScope.open()) {
+            assertThat(DynamicDataQueryScope.rowFilter(1L, "order", 2L, () -> "outer")).isEqualTo("outer");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> DynamicDataQueryScope.inFreshSnapshot(() -> {
+                assertThat(DynamicDataQueryScope.rowFilter(1L, "order", 2L, () -> "inner")).isEqualTo("inner");
+                throw new IllegalStateException("unavailable");
+            })).isInstanceOf(IllegalStateException.class);
+            assertThat(DynamicDataQueryScope.rowFilter(1L, "order", 2L, () -> "other")).isEqualTo("outer");
+        }
+        assertThat(DynamicDataQueryScope.isActive()).isFalse();
+    }
+
+    @Test
     void permissionMetadataIsReusedOnlyInsideTheCurrentScope() {
         AtomicInteger loads = new AtomicInteger();
 
