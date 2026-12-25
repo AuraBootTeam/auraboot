@@ -49,6 +49,9 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Map;
@@ -212,6 +215,30 @@ class DecisionEvaluationServiceImplTest {
             when(versionMapper.findAllByCode(42L, "sla_auto_approve"))
                     .thenReturn(List.of(version(1, VersionStatus.DRAFT.name()),
                             version(2, VersionStatus.PUBLISHED.name())));
+        }
+
+        @Test
+        void readOnlyLookupCommitsCorrelatedTraceInWritableTransaction() {
+            SimpleTransactionStatus status = new SimpleTransactionStatus();
+            when(transactionManager.getTransaction(any())).thenReturn(status);
+            TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+            try {
+                evaluateWritesCorrelatedLog();
+                ArgumentCaptor<TransactionDefinition> definition = ArgumentCaptor.forClass(TransactionDefinition.class);
+                verify(transactionManager).getTransaction(definition.capture());
+                assertThat(definition.getValue().getPropagationBehavior())
+                        .isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                assertThat(definition.getValue().isReadOnly()).isFalse();
+                verify(transactionManager).commit(status);
+            } finally {
+                TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
+            }
+        }
+
+        @Test
+        void writableCommandKeepsItsOwnTransaction() {
+            evaluateWritesCorrelatedLog();
+            org.mockito.Mockito.verifyNoInteractions(transactionManager);
         }
 
         @Test

@@ -1119,6 +1119,18 @@ export function StrategyStudioWorkbench({
     const catalogBackedFields = fields
     return mergeFields(catalogBackedFields, fragmentFields)
   }, [activeScenario, fields, selectedFragment, selectedDecisionCode])
+  const [factQuery, setFactQuery] = useState('')
+  const [factsExpanded, setFactsExpanded] = useState(false)
+  useEffect(() => {
+    setFactQuery('')
+    setFactsExpanded(false)
+  }, [scenarioKey, selectedDecisionCode])
+  const query = factQuery.trim().toLowerCase()
+  const matchingFacts = query ? scenarioFields.filter(field =>
+    [fieldDisplayLabel(field, text), field.path, fieldContextLabel(field)]
+      .some(value => value?.toLowerCase().includes(query))
+  ) : scenarioFields
+  const visibleFacts = query || factsExpanded ? matchingFacts : matchingFacts.slice(0, 8)
   const scenarioTable = tableDrafts[studioTableKey(activeScenario)] ?? buildScenarioTable(activeScenario)
   const activeDecisionOptions = useMemo(
     () => scenarioDecisionOptions(decisionOptions, activeScenario, scenarioTable),
@@ -1744,8 +1756,18 @@ export function StrategyStudioWorkbench({
             <strong>{text('panelFactsLabel')}</strong>
             <span>{scenarioFields.length}</span>
           </div>
+          <input type="search" className="strategy-fact-search" data-testid="strategy-fact-search"
+            value={factQuery} placeholder={text('factSearch')} aria-label={text('factSearch')}
+            onChange={event => setFactQuery(event.target.value)} />
+          {!query && scenarioFields.length > 8 && (
+            <button type="button" className="strategy-fact-toggle" data-testid="strategy-fact-toggle"
+              aria-expanded={factsExpanded} onClick={() => setFactsExpanded(value => !value)}>
+              {factsExpanded ? text('factCollapse') : text('factExpand')}
+            </button>
+          )}
+          {!matchingFacts.length && <p role="status">{text('factEmpty')}</p>}
           <ul className="strategy-fact-list">
-            {scenarioFields.slice(0, 8).map((field) => (
+            {visibleFacts.map((field) => (
               <li
                 key={fieldKey(field)}
                 title={formatFieldPath(field)}
