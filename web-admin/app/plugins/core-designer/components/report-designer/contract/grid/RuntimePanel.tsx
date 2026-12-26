@@ -1,3 +1,4 @@
+import { Expiry, remaining } from '../Expiry';
 import { ReadingMode } from '../ReaderTools';
 import { awaitSeal } from '../awaitSeal';
 import { AccessFallback, useSealedAccess } from '../ReaderAccess';
@@ -220,6 +221,22 @@ function RuntimeContent({
   }>();
   const shown = !primary || result?.criteria === signature ? result : undefined;
   const [queued, setQueued] = useState<Task>();
+  useEffect(() => {
+    if (!result) return;
+    let timer: number;
+    const check = () => {
+      const ms = remaining(result.job.expiresAt);
+      if (ms > 0) {
+        timer = window.setTimeout(check, Math.min(ms, 2147483647));
+        return;
+      }
+      show(undefined);
+      setQueued(undefined);
+      setError(t('结果已过期，请重新查询。', 'Results expired. Run the query again.'));
+    };
+    check();
+    return () => window.clearTimeout(timer);
+  }, [result, t]);
   useEffect(() => {
     if (
       open ||
@@ -525,6 +542,7 @@ function RuntimeContent({
                 {stamp(shown.job.sealedAt || shown.job.createdAt)}
               </span>
             )}
+            <Expiry value={shown.job.expiresAt} />
             <OutputCheck charts={shown.plan.outputCharts} />
             {outputs(shown.job)}
             {fileAccess &&
@@ -585,7 +603,9 @@ function RuntimeContent({
                 ? t('请从关联业务记录打开此报表。', 'Open this report from its linked record.')
                 : blocked
                   ? t('请补全或修正查询条件。', 'Complete or correct the filters.')
-                  : t('查询结果保留 24 小时。', 'Results are kept for 24 hours.')}
+                  : shown
+                    ? null
+                    : t('查询后可查看结果到期时间。', 'Expiry is shown after running the query.')}
             </span>
           </div>
           {!open && (
@@ -631,8 +651,8 @@ function RuntimeContent({
               {!primary && (
                 <span className="text-slate-600">
                   {t(
-                    '使用已保存的版本、当前试算参数和分页设置。结果保留 24 小时。',
-                    'Uses the saved revision, trial parameters and paper settings. Results expire in 24 hours.',
+                    '使用已保存的版本、当前试算参数和分页设置。到期时间以本次结果为准。',
+                    'Uses the saved revision, trial parameters and paper settings. Each result shows its expiry.',
                   )}
                 </span>
               )}
@@ -946,7 +966,7 @@ function RuntimeContent({
                     <time className="ml-3 text-slate-600">{stamp(j.createdAt)}</time>
                     <div className="mt-1 text-xs text-slate-600">
                       {!available(j)
-                        ? j.revoked
+                        ? j.revoked && remaining(j.expiresAt) > 0
                           ? t('已撤销', 'Revoked')
                           : t('已过期', 'Expired')
                         : j.deliveredAt
@@ -973,7 +993,7 @@ function RuntimeContent({
                         data-testid="attempts"
                       >
                         <div>
-                          {t('有效期至', 'Expires')} {stamp(j.expiresAt)}
+                          <Expiry value={j.expiresAt} />
                         </div>
                         {j.digest && (
                           <div>

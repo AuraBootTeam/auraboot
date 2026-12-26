@@ -208,16 +208,52 @@ public class SharedDatasets {
     /**
      * Project only source bindings for access checks. Never evaluate recipes to list the catalog.
      */
-    public List<ExplorationSource> discover(
+    public record SourcePage(List<ExplorationSource> items, String next) {}
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public SourcePage discover(
             java.util.function.Function<Set<String>, java.util.function.Predicate<JsonNode>>
-                    authorize) {
-        long started = System.nanoTime();
-        var queries = new HashSet<String>();
-        var sourcesByCode = new HashMap<String, JsonNode>();
+                    authorize,
+            String query,
+            String filter,
+            String code,
+            String cursor,
+            int size) {
+        CatalogCursor.validate(size, query, cursor);
+        require(
+                code.length() <= 256
+                        && Set.of("all", "certified", "CURRENT", "STALE", "UNKNOWN")
+                                .contains(filter),
+                422,
+                "CATALOG");
         var actor = actor();
-        var result = new ArrayList<ExplorationSource>();
-        db.query(
-                """
+        var now = Instant.now();
+        var version =
+                db.queryForObject(
+                        """
+            select concat_ws('/',count(*),max(created_at),
+              (select concat_ws('/',count(*),max(reviewed_at),count(*) filter(where data_as_of+freshness_hours*interval '1 hour'>now()))
+               from ab_report_dataset_certification where tenant_id=? and env_id=?))
+            from ab_report_dataset_revision where tenant_id=? and env_id=? and action<>'DRAFT'
+            """,
+                        String.class,
+                        actor.tenantId(),
+                        env(actor),
+                        actor.tenantId(),
+                        env(actor));
+        String stamp = CatalogCursor.stamp("datasets", version, query, filter, code);
+        var after = CatalogCursor.read(security, cursor, stamp);
+        var items = new ArrayList<ExplorationSource>();
+        int bytes = 128;
+        String next = null;
+        int batch = Math.max(32, size + 1);
+        // Advance over denied candidates, never expose their IDs or count.
+        while (true) {
+            var result = new ArrayList<ExplorationSource>();
+            var queries = new HashSet<String>();
+            var sourcesByCode = new HashMap<String, JsonNode>();
+            db.query(
+                    """
                 select r.code, r.revision, r.title,
                        jsonb_path_query_array(definition, '$.document.datasets[*].source'),
                        r.created_at, jsonb_array_length(definition->'steps'),
@@ -229,56 +265,81 @@ public class SharedDatasets {
                 left join lateral (select * from ab_report_dataset_certification x
                     where x.tenant_id=r.tenant_id and x.env_id=r.env_id and x.code=r.code
                     and x.revision=r.revision order by decision desc limit 1) c on true
-                where action in ('PUBLISH', 'ROLLBACK') order by r.title,r.code
+                where action in ('PUBLISH','ROLLBACK') and (r.title,r.code)>(?,?)
+                and (?='' or r.code=?)
+                and (?='' or exists(select 1 from unnest(array[r.title,r.code,c.grain,c.steward]) field
+                    where strpos(lower(normalize(field,NFKC)),lower(normalize(?,NFKC)))>0))
+                and case ? when 'all' then true when 'certified' then c.certified
+                    when 'UNKNOWN' then c.data_as_of is null or c.freshness_hours<=0
+                    when 'CURRENT' then c.freshness_hours>0 and c.data_as_of+c.freshness_hours*interval '1 hour'>?
+                    else c.freshness_hours>0 and c.data_as_of+c.freshness_hours*interval '1 hour'<=? end
+                and jsonb_array_length(jsonb_path_query_array(definition,'$.document.datasets[*].source'))>0
+                order by r.title,r.code limit ?
                 """,
-                row -> {
-                    var sources = security.parse(row.getString(4), JsonNode.class);
-                    if (sources.isEmpty()) return;
-                    for (var source : sources) {
-                        if ("namedQuery".equals(source.path("kind").asText())) {
-                            queries.add(source.path("queryCode").asText());
+                    row -> {
+                        var sources = security.parse(row.getString(4), JsonNode.class);
+                        if (sources.isEmpty()) return;
+                        for (var source : sources) {
+                            if ("namedQuery".equals(source.path("kind").asText())) {
+                                queries.add(source.path("queryCode").asText());
+                            }
                         }
+                        sourcesByCode.put(row.getString(1), sources);
+                        var asOf = row.getTimestamp("data_as_of");
+                        var reviewed = row.getTimestamp("reviewed_at");
+                        Instant when = asOf == null ? null : asOf.toInstant();
+                        int hours = row.getInt("freshness_hours");
+                        result.add(
+                                new ExplorationSource(
+                                        row.getString(1),
+                                        row.getInt(2),
+                                        row.getString(3),
+                                        row.getTimestamp("created_at").toInstant(),
+                                        sources.size(),
+                                        row.getInt(6),
+                                        row.getInt("decision"),
+                                        row.getBoolean("certified"),
+                                        row.getString("steward"),
+                                        row.getString("grain"),
+                                        when,
+                                        hours,
+                                        reviewed == null ? null : reviewed.toInstant(),
+                                        freshness(when, hours, now)));
+                    },
+                    actor.tenantId(),
+                    env(actor),
+                    after.title(),
+                    after.key(),
+                    code,
+                    code,
+                    query.strip(),
+                    query.strip(),
+                    filter,
+                    java.sql.Timestamp.from(now),
+                    java.sql.Timestamp.from(now),
+                    batch);
+            var readable = authorize.apply(queries);
+            for (var card : result) {
+                after = new CatalogCursor(stamp, card.title(), card.code());
+                boolean allowed = true;
+                for (var source : sourcesByCode.get(card.code()))
+                    if (!readable.test(source)) {
+                        allowed = false;
+                        break;
                     }
-                    sourcesByCode.put(row.getString(1), sources);
-                    var asOf = row.getTimestamp("data_as_of");
-                    var reviewed = row.getTimestamp("reviewed_at");
-                    Instant when = asOf == null ? null : asOf.toInstant();
-                    int hours = row.getInt("freshness_hours");
-                    result.add(
-                            new ExplorationSource(
-                                    row.getString(1),
-                                    row.getInt(2),
-                                    row.getString(3),
-                                    row.getTimestamp("created_at").toInstant(),
-                                    sources.size(),
-                                    row.getInt(6),
-                                    row.getInt("decision"),
-                                    row.getBoolean("certified"),
-                                    row.getString("steward"),
-                                    row.getString("grain"),
-                                    when,
-                                    hours,
-                                    reviewed == null ? null : reviewed.toInstant(),
-                                    freshness(when, hours, Instant.now())));
-                },
-                actor.tenantId(),
-                env(actor));
-        long loaded = System.nanoTime();
-        var readable = authorize.apply(queries);
-        result.removeIf(
-                card -> {
-                    for (var source : sourcesByCode.get(card.code()))
-                        if (!readable.test(source)) return true;
-                    return false;
-                });
-        org.slf4j.LoggerFactory.getLogger(SharedDatasets.class)
-                .debug(
-                        "report.catalog bindings={} queries={} loadUs={} authorizeUs={}",
-                        sourcesByCode.size(),
-                        queries.size(),
-                        (loaded - started) / 1000,
-                        (System.nanoTime() - loaded) / 1000);
-        return result;
+                if (!allowed) continue;
+                int length = CatalogCursor.bytes(security, card);
+                if (items.size() == size
+                        || bytes + length + (next == null ? 0 : next.length()) > 60000) {
+                    require(!items.isEmpty(), 422, "CATALOG_ITEM_SIZE");
+                    return new SourcePage(items, next);
+                }
+                bytes += length;
+                items.add(card);
+                next = after.token(security);
+            }
+            if (result.size() < batch) return new SourcePage(items, null);
+        }
     }
 
     private List<Entry> list(String code, boolean published) {

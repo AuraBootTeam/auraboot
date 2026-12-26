@@ -11626,9 +11626,10 @@ test('R5 shared dataset pins the revision and refuses a reader deep link, D03 pr
   try {
     const tab = analyst.page;
     await tab.goto(exploreUrl);
-    await command(tab, /引用共享数据集|Use shared dataset/).click({ timeout: 30000 });
-    await tab.getByLabel(/共享数据集|Shared dataset/).selectOption(code);
-    await command(tab, /开始分析|Start analysis/).click();
+    await command(tab, /浏览业务目录|Browse business data/).click({ timeout: 30000 });
+    const directory = tab.getByTestId('business-catalog');
+    await directory.getByRole('searchbox').fill(code);
+    await directory.getByRole('button', { name: /分析与问数|Analyze and ask/ }).click();
     await tab.getByTestId('field-e2et_order_remark').getByRole('button').first().click();
     await tab.getByTestId('field-e2et_order_amount').getByRole('button').last().click();
     await command(tab, /运行分析|Run analysis/).click();
@@ -15882,7 +15883,7 @@ test('D12 transfer without grants and reject a stale decision', async ({
       await list.screenshot({ path: test.info().outputPath('assigned.png') });
       expect((await owner.page.request.get(path)).status()).toBe(403);
       await post(request, path, { ...response.request().postDataJSON(), expected: 2 });
-      expect((await (await owner.page.request.get(path + '/mine')).json()).data).toEqual([]);
+      expect((await (await owner.page.request.get(path + '/mine')).json()).data.items).toEqual([]);
     } finally {
       await owner.context.close();
     }
@@ -16666,10 +16667,18 @@ for (const layout of ['block', 'cellGrid']) {
     await center.getByLabel(/业务时区|Business time zone/).selectOption('America/New_York');
     await expect(date).toHaveValue('2024-02-29');
     await expect(center).toContainText('2024-01-01 – 2024-03-31');
+    const issued = page.waitForResponse(
+      (r) => r.url().endsWith('/api/report-runs') && r.request().method() === 'POST',
+    );
     await asset.getByRole('link').click();
     const reader = page.getByTestId('reader-query'),
       detail = page.getByTestId('readable-detail');
     await expect(detail).toContainText('Previous', { timeout: 25000 });
+    const deadline = (await (await issued).json()).data.expiresAt;
+    const time = reader.getByTestId('sealed-preview').getByTestId('result-expiry');
+    await expect(time).toHaveAttribute('datetime', deadline);
+    await expect(time).toContainText(/GMT/);
+    await expect(reader).not.toContainText(/保留 24 小时|kept for 24 hours/);
     await expect(detail).not.toContainText('Current');
     expect((await detail.innerText()).replaceAll(',', '')).toContain('1234567890.12');
     expect(
@@ -17779,4 +17788,332 @@ sys.stdout.buffer.write(out.getvalue())`,
   }
   expect(pdf(await (await request.get(root + '/print')).body())).toEqual(result.print);
   writeFileSync(info.outputPath('workbook.json'), JSON.stringify({ expected, pages: run.pages }));
+});
+
+test('H01 business and exploration pages reauthorize tied titles, filters and stale cursors', async ({
+  request,
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(150000);
+  const { document } = await driftFixture(request);
+  const title = id();
+  const codes = Array.from({ length: 10 }, () => id()).sort();
+  for (const code of codes)
+    await post(request, catalogApi, {
+      action: 'PUBLISH',
+      code,
+      expected: 0,
+      recipe: { document: { ...document, title }, joins: [] },
+    });
+  const path = catalogApi + '/business?query=' + title;
+  const first = await request.get(path);
+  expect((await first.body()).length).toBeLessThanOrEqual(65536);
+  const page1 = (await first.json()).data;
+  expect(page1.items.map((x: { code: string }) => x.code)).toEqual(codes.slice(0, 8));
+  expect(page1.next).toBeTruthy();
+  const last = path + '&cursor=' + encodeURIComponent(page1.next);
+  const page2 = (await (await request.get(last)).json()).data;
+  expect(page2.items.map((x: { code: string }) => x.code)).toEqual(codes.slice(8));
+  expect(page2.next).toBeFalsy();
+  expect((await request.get(path + '&size=51')).status()).toBe(422);
+  const explorer = await actor(
+    page,
+    browser,
+    ['report.analysis.explore', 'model.e2et_order.read', 'e2et.order.read'],
+    'all',
+    false,
+    false,
+  );
+  const denied = await actor(page, browser, ['report.analysis.explore'], 'all', false, false);
+  try {
+    const explore = catalogApi + '/explore/published?query=' + title;
+    expect((await (await explorer.page.request.get(explore)).json()).data.items).toHaveLength(8);
+    const empty = (await (await denied.page.request.get(explore)).json()).data;
+    expect(empty.items).toEqual([]);
+    expect(empty.next).toBeFalsy();
+    expect(
+      (
+        await denied.page.request.get(explore + '&cursor=' + encodeURIComponent(page1.next))
+      ).status(),
+    ).toBe(409);
+    expect((await denied.page.request.get(path)).status()).toBe(403);
+    const user = explorer.page;
+    const explorerCursor = (await (await user.request.get(explore)).json()).data.next;
+    await user.goto(exploreUrl);
+    await command(user, /浏览业务目录|Browse business data/).click({ timeout: 30000 });
+    const directory = user.getByTestId('business-catalog');
+    await directory.getByRole('searchbox').fill(title);
+    await expect(directory.getByRole('article').first()).toContainText(title);
+    const actions = (
+      await (await request.get('/api/permissions/matrix')).json()
+    ).data.modules.flatMap((m: { resources: { actions: unknown[] }[] }) =>
+      m.resources.flatMap((r) => r.actions),
+    );
+    const permissionId = actions.find(
+      (a: { code: string }) => a.code === 'report.analysis.explore',
+    ).permissionId;
+    async function grant(granted: boolean) {
+      const change = await request.put('/api/permissions/matrix/' + explorer.rolePid + '/batch', {
+        data: [{ permissionId, granted }],
+      });
+      expect(String((await change.json()).code)).toBe('0');
+    }
+    await grant(false);
+    expect(
+      (await user.request.get(explore + '&cursor=' + encodeURIComponent(explorerCursor))).status(),
+    ).toBe(403);
+    expect(
+      (await user.request.get(catalogApi + '/explore/' + codes[0] + '/1/check')).status(),
+    ).toBe(403);
+    await expect(directory.getByRole('article')).toHaveCount(0, { timeout: 12000 });
+    await grant(true);
+    await expect.poll(async () => (await user.request.get(explore)).status()).toBe(200);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/home?workspace=analysis#business');
+    const catalog = page.getByTestId('business-catalog');
+    await catalog.getByRole('searchbox').fill(title, { timeout: 30000 });
+    await expect(catalog.getByRole('article').first()).toContainText(title);
+    await catalog.getByRole('button', { name: /下一页|Next/ }).click();
+    await expect(catalog.getByRole('article')).toHaveCount(2);
+    await expect(catalog.getByText(/搜索全部可用数据|Search all available data/)).toBeVisible();
+    await expect(catalog.getByRole('article').last()).toContainText(codes[9]);
+    await expect(catalog.getByRole('searchbox')).toHaveValue(title);
+    expect(await catalog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await catalog.screenshot({ path: info.outputPath('last.png') });
+    await post(request, catalogApi, { action: 'WITHDRAW', expected: 1, code: codes[9] });
+    expect((await request.get(last)).status()).toBe(409);
+    await catalog.getByRole('button', { name: /刷新目录|Refresh catalog/ }).click();
+    await expect(catalog.getByText(/目录已变化|Catalog changed/)).toBeVisible();
+    await catalog.getByRole('searchbox').fill(codes[9]);
+    await expect(catalog.getByText(/没有匹配|No accessible/)).toBeVisible();
+    expect(
+      (await (await explorer.page.request.get(explore + '&code=' + codes[9])).json()).data.items,
+    ).toEqual([]);
+  } finally {
+    await explorer.context.close();
+    await denied.context.close();
+  }
+});
+
+test('H02 owner handover changes a bounded responsibility window and invalidates the old cursor', async ({
+  page,
+  request,
+  browser,
+}, info) => {
+  test.setTimeout(220000);
+  const owner = await actor(page, browser, [], 'all', false, true),
+    other = await actor(page, browser, [], 'all', false, true);
+  const title = id(),
+    path = '/api/report-portal/stewards',
+    pids: string[] = [];
+  try {
+    for (let i = 0; i < 25; i++) {
+      const code = id(),
+        doc = orderEntry(code);
+      delete doc.fill;
+      doc.title = title + ' ' + i;
+      const { pid } = await save(request, code, doc);
+      await post(request, '/api/report-publications/' + pid, {
+        action: 'PUBLISH',
+        revision: 1,
+        expected: 0,
+        role: '*',
+      });
+      await post(request, path, { report: pid, user: owner.userPid, expected: 0 });
+      pids.push(pid);
+    }
+    pids.sort();
+    const api = owner.page.request;
+    const first = await api.get(path + '/mine');
+    expect((await first.body()).length).toBeLessThanOrEqual(65536);
+    const data = (await first.json()).data;
+    expect(data.items.map((x: { pid: string }) => x.pid)).toEqual(pids.slice(0, 24));
+    const next = path + '/mine?cursor=' + encodeURIComponent(data.next);
+    expect(
+      (await (await api.get(next)).json()).data.items.map((x: { pid: string }) => x.pid),
+    ).toEqual(pids.slice(24));
+    expect((await (await other.page.request.get(path + '/mine')).json()).data.items).toEqual([]);
+    expect((await other.page.request.get(next)).status()).toBe(409);
+    await owner.page.goto('/home?workspace=analysis&steward=mine#manage');
+    const panel = owner.page.getByTestId('my-responsibilities');
+    await panel.getByRole('button', { name: /下一页|Next/ }).click({ timeout: 30000 });
+    await expect(panel.getByRole('link')).toHaveAttribute('href', '/reports/view/' + pids[24]);
+    await panel.screenshot({ path: info.outputPath('handover.png') });
+    await post(request, path, { report: pids[24], user: other.userPid, expected: 1 });
+    expect((await api.get(next)).status()).toBe(409);
+    await panel.getByRole('button', { name: /刷新|Refresh/ }).click();
+    await expect(panel.getByRole('link')).toHaveCount(24);
+    await expect(panel.locator('a[href$="' + pids[24] + '"]')).toHaveCount(0);
+    await post(request, '/api/report-publications/' + pids[24], {
+      action: 'WITHDRAW',
+      expected: 1,
+    });
+    const revoked = (await (await other.page.request.get(path + '/mine')).json()).data;
+    expect(revoked.items).toEqual([]);
+    expect(revoked.assigned).toBe(true);
+  } finally {
+    await owner.context.close();
+    await other.context.close();
+  }
+});
+
+if (process.env.REPORT_H02 === '1')
+  test('H02 deep catalog returns to page twenty without replaying previous pages', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    let reads = 0;
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/api/report-library/page') reads++;
+    });
+    await page.goto('/home?workspace=analysis');
+    const center = page.getByTestId('analysis-center');
+    await center
+      .getByTestId('center-shortcuts')
+      .getByRole('button', { name: /查看报表|Reports/ })
+      .click();
+    const pager = center.getByRole('navigation', { name: /目录分页|Catalog pages/ });
+    for (let i = 2; i <= 20; i++) {
+      await pager.getByRole('button', { name: /下一页|Next/ }).click({ timeout: 15000 });
+      await expect(pager).toContainText(new RegExp('第 ' + i + ' 页|Page ' + i));
+    }
+    const link = center.locator('[data-testid^="asset-report-"]').first().getByRole('link');
+    const href = await link.getAttribute('href');
+    await link.click();
+    await page.waitForURL('**/reports/view/**');
+    const start = reads;
+    await page.goBack();
+    await expect(pager).toContainText(/第 20 页|Page 20/, { timeout: 15000 });
+    await expect(link).toHaveAttribute('href', href!);
+    expect(reads - start).toBeGreaterThan(0);
+    expect(reads - start).toBeLessThanOrEqual(3);
+  });
+
+for (const mode of ['block', 'cellGrid'])
+  for (const lang of ['zh-CN', 'en-US']) {
+    test(
+      'H00 deadline matches the sealed result in designer and reader ' + mode + ' ' + lang,
+      async ({ page, request, baseURL }) => {
+        test.setTimeout(120000);
+        const code = id();
+        await page.context().addCookies([{ name: 'locale', value: lang, url: baseURL! }]);
+        await post(request, '/api/dynamic/e2et_order/create', {
+          e2et_order_title: code,
+          e2et_order_remark: code,
+          e2et_order_amount: 73,
+          e2et_order_urgent: false,
+          e2et_order_status: 'draft',
+          e2et_order_type: 'normal',
+        });
+        const doc = orderEntry(code);
+        delete doc.fill;
+        if (mode === 'block') {
+          const table = block(
+            { kind: 'model', modelCode: 'e2et_order' },
+            'e2et_order_remark',
+            'e2et_order_amount',
+          );
+          table.datasets[0].fields.push({
+            id: 'e2et_order_title',
+            type: 'string',
+            nullable: false,
+            label: 'Title',
+          });
+          table.datasets[0].filters = doc.datasets[0].filters;
+          Object.assign(doc, table, { title: code });
+        }
+        const { pid } = await save(request, code, doc);
+        await post(request, '/api/report-publications/' + pid, {
+          action: 'PUBLISH',
+          revision: 1,
+          expected: 0,
+          role: '*',
+        });
+        for (const design of [true, false]) {
+          await page.setViewportSize({ width: 1366, height: 850 });
+          const issue = page.waitForResponse(
+            (r) => r.url().endsWith('/api/report-runs') && r.request().method() === 'POST',
+            { timeout: 60000 },
+          );
+          await page.goto((design ? '/report-designer/' : '/reports/view/') + pid);
+          const root = page.getByTestId(design ? 'report-runtime' : 'reader-query');
+          if (design) {
+            await root.locator('summary').first().click({ timeout: 30000 });
+            await root.getByRole('button', { name: /运行并封存|Run and seal/ }).click();
+          }
+          const job = (await (await issue).json()).data;
+          const time = root.getByTestId('sealed-preview').getByTestId('result-expiry');
+          await expect(time).toHaveAttribute('datetime', job.expiresAt, { timeout: 25000 });
+          const expected = await page.evaluate(
+            ({ lang, deadline }) =>
+              new Intl.DateTimeFormat(lang, {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                timeZoneName: 'longOffset',
+              }).format(new Date(deadline)),
+            { lang, deadline: job.expiresAt },
+          );
+          for (const width of [1366, 390]) {
+            await page.setViewportSize({ width, height: 844 });
+            await expect(time).toBeVisible();
+            await expect(time).toHaveText((lang === 'zh-CN' ? '有效期至 ' : 'Expires ') + expected);
+            await expect(root).not.toContainText(/保留 24 小时|kept for 24 hours/);
+          }
+        }
+      },
+    );
+  }
+
+test('H02 dynamic library rejects a shifted favorite, title or publication boundary', async ({
+  request,
+}) => {
+  const prefix = id();
+  const ids = [];
+  for (const suffix of ['a', 'b', 'c']) {
+    const code = prefix + suffix,
+      doc = orderEntry(code);
+    delete doc.fill;
+    const { pid } = await save(request, code, doc);
+    ids.push(pid);
+    await post(request, '/api/report-publications/' + pid, {
+      action: 'PUBLISH',
+      revision: 1,
+      expected: 0,
+      role: '*',
+    });
+  }
+  const first = '/api/report-library/page?size=2&section=all&query=' + prefix;
+  async function boundary() {
+    const { items, next } = (await (await request.get(first)).json()).data;
+    expect(items).toHaveLength(2);
+    expect(next).toBeTruthy();
+    return first + '&cursor=' + encodeURIComponent(next);
+  }
+  const pid = ids[2],
+    url = '/api/report-publications/' + pid;
+  let old = await boundary();
+  await post(request, portalApi, { action: 'FAVORITE', pid, favorite: true });
+  expect((await request.get(old)).status()).toBe(409);
+  await post(request, portalApi, { action: 'FAVORITE', pid, favorite: false });
+  old = await boundary();
+  const doc = orderEntry(prefix + '0');
+  delete doc.fill;
+  const edit = await request.put('/api/report-definitions/' + pid, {
+    data: { revision: 1, title: doc.title, dsl: doc },
+  });
+  expect((await edit.json()).data.version).toBe(2);
+  await post(request, url, { action: 'PUBLISH', revision: 2, expected: 1, role: '*' });
+  expect((await request.get(old)).status()).toBe(409);
+  old = await boundary();
+  await post(request, url, { action: 'WITHDRAW', expected: 2 });
+  expect((await request.get(old)).status()).toBe(409);
+  expect((await (await request.get(first)).json()).data.next).toBeFalsy();
+  await post(request, url, { action: 'PUBLISH', revision: 2, expected: 3, role: '*' });
+  const last = await boundary();
+  expect((await (await request.get(last)).json()).data.items).toHaveLength(1);
 });

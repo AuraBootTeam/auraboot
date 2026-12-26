@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { CatalogPager, useCatalogPage, type Navigation } from './CatalogPager';
+import { useState } from 'react';
 import {
   api,
   shared,
@@ -31,14 +32,6 @@ export type SourceCard = {
 function local(value: string) {
   const d = new Date(value);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
-export function matchesCard(row: SourceCard, keyword: string, filter: string) {
-  return (
-    (filter === 'all' || (filter === 'certified' ? row.certified : row.freshness === filter)) &&
-    [row.title, row.grain, row.steward, row.code].some((x) =>
-      x?.normalize('NFKC').toLowerCase().includes(keyword.trim().normalize('NFKC').toLowerCase()),
-    )
-  );
 }
 function Review({ row, decide }: { row: SourceCard; decide: (body: object) => void }) {
   const t = useLabel();
@@ -132,40 +125,32 @@ export function BusinessCatalog({
   manage,
   open,
   quick,
+  remember,
 }: {
+  remember?: { current?: Navigation };
   manage: boolean;
   open: (plan: Plan, quick: boolean) => void;
   quick: boolean;
 }) {
   const t = useLabel(),
-    [rows, set] = useState<SourceCard[]>(),
-    [term, search] = useState(''),
-    [filter, pick] = useState('all'),
     [busy, lock] = useState(false),
-    [failed, fail] = useState(false),
-    [page, jump] = useState(0);
+    [actionFailed, fail] = useState(false);
   const url = api + (manage ? '/business' : '/explore/published');
-  const [nonce, reload] = useState(0);
+  const {
+    nav: { query: term, filter },
+    data,
+    refresh: reload,
+    failed: loadFailed,
+    search,
+    filter: pick,
+    pager,
+  } = useCatalogPage<SourceCard>(url, 8, remember);
+  const failed = loadFailed || actionFailed;
+  const list = data?.items;
   function refresh() {
-    set(undefined);
     fail(false);
-    jump(0);
-    reload((v) => v + 1);
+    reload();
   }
-  useEffect(() => {
-    const controller = new AbortController();
-    request<SourceCard[]>(url, { signal: controller.signal })
-      .then((v) => {
-        if (!controller.signal.aborted) set(v);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          set(undefined);
-          fail(true);
-        }
-      });
-    return () => controller.abort();
-  }, [url, nonce]);
   async function run(action: () => Promise<void>) {
     lock(true);
     fail(false);
@@ -177,30 +162,6 @@ export function BusinessCatalog({
       lock(false);
     }
   }
-  // Recheck decisions on return and when an attested window expires.
-  useEffect(() => {
-    if (!rows) return;
-    const expiry = Math.min(
-      ...rows
-        .filter((r) => r.freshness === 'CURRENT' && r.dataAsOf)
-        .map((r) => Date.parse(r.dataAsOf!) + r.freshnessHours * 3600000),
-    );
-    const timer = Number.isFinite(expiry)
-      ? window.setTimeout(
-          () => reload((v) => v + 1),
-          Math.min(2147483647, Math.max(60000, expiry - Date.now() + 1000)),
-        )
-      : undefined;
-    const resume = () => {
-      if (!document.hidden) reload((v) => v + 1);
-    };
-    document.addEventListener('visibilitychange', resume);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', resume);
-    };
-  }, [rows]);
-  const list = rows?.filter((r) => matchesCard(r, term, filter));
   const states = {
     CURRENT: t('时效内', 'Current'),
     STALE: t('已过期', 'Stale'),
@@ -208,16 +169,22 @@ export function BusinessCatalog({
   };
   return (
     <fieldset data-testid="business-catalog" className="min-w-0 space-y-3 text-sm" disabled={busy}>
+      <p className="text-xs text-slate-600">
+        {t(
+          '可按数据名称、编号、负责人或粒度搜索全部可用数据。',
+          'Search all available data by name, ID, steward or grain.',
+        )}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="search"
-          className={input + ' min-w-0 flex-1'}
+          maxLength={512}
+          className={input + ' w-full min-w-0 sm:flex-1'}
           aria-label={t('搜索业务数据', 'Search business data')}
           placeholder={t('搜索业务名称、负责人或粒度', 'Search name, steward or grain')}
           value={term}
           onChange={(e) => {
             search(e.target.value);
-            jump(0);
           }}
         />
         <select
@@ -226,7 +193,6 @@ export function BusinessCatalog({
           value={filter}
           onChange={(e) => {
             pick(e.target.value);
-            jump(0);
           }}
         >
           <option value="all">{t('全部数据', 'All sources')}</option>
@@ -249,14 +215,16 @@ export function BusinessCatalog({
           )}
         </p>
       )}
-      {(busy || (!rows && !failed)) && <p role="status">{t('正在校验…', 'Checking…')}</p>}
+      {(busy || (!list && !failed)) && <p role="status">{t('正在校验…', 'Checking…')}</p>}
       {list?.length === 0 && <p>{t('没有匹配的可用数据', 'No accessible matches')}</p>}
       <div className="grid gap-3 xl:grid-cols-2">
-        {list?.slice(page, page + 8).map((row) => {
+        {list?.map((row) => {
           const path = '/' + row.code + '/' + row.revision;
           function openSource(fast: boolean) {
             void run(async () => {
-              const releases = await request<SourceCard[]>(url);
+              const { items: releases } = await request<{ items: SourceCard[] }>(
+                url + '?code=' + encodeURIComponent(row.code),
+              );
               const current = releases.find((r) => r.code === row.code);
               if (
                 !current ||
@@ -264,8 +232,8 @@ export function BusinessCatalog({
                 current.decision !== row.decision ||
                 current.freshness !== row.freshness
               ) {
-                set(releases);
-                jump(0);
+                reload();
+
                 throw Error('STALE_CARD');
               }
               const check = await request<Inspection>(
@@ -283,6 +251,9 @@ export function BusinessCatalog({
               <h3 className="text-base font-semibold">
                 {row.title} · v{row.revision}
               </h3>
+              <p className="text-xs break-all text-slate-600">
+                {t('数据集编号', 'Dataset ID')} · {row.code}
+              </p>
               <div className="flex flex-wrap gap-2">
                 <span className={row.certified ? 'text-emerald-800' : 'text-slate-600'}>
                   {row.certified ? t('已认证', 'Certified') : t('未认证', 'Uncertified')}
@@ -333,17 +304,7 @@ export function BusinessCatalog({
           );
         })}
       </div>
-      {list && list.length > 8 && (
-        <div>
-          <button className={btn} disabled={!page} onClick={() => jump(page - 8)}>
-            {t('上一页', 'Previous')}
-          </button>{' '}
-          {page / 8 + 1} / {Math.ceil(list.length / 8)}{' '}
-          <button className={btn} disabled={page + 8 >= list.length} onClick={() => jump(page + 8)}>
-            {t('下一页', 'Next')}
-          </button>
-        </div>
-      )}
+      <CatalogPager {...pager} />
     </fieldset>
   );
 }

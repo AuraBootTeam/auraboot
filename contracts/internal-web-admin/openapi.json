@@ -9416,31 +9416,6 @@
         },
         "type": "object"
       },
-      "ApiResponseListExplorationSource": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "context": {},
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/ExplorationSource"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "timestamp": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
       "ApiResponseListFieldAuditConfig": {
         "properties": {
           "code": {
@@ -11305,31 +11280,6 @@
           "data": {
             "items": {
               "$ref": "#/components/schemas/ResourceReference"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "timestamp": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "ApiResponseListResponsibility": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "context": {},
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/Responsibility"
             },
             "type": [
               "array",
@@ -16305,6 +16255,32 @@
         },
         "type": "object"
       },
+      "ApiResponseResponsibilityPage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponsibilityPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseResult": {
         "properties": {
           "code": {
@@ -17303,6 +17279,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/SolutionInstallResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseSourcePage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourcePage"
               },
               {
                 "type": "null"
@@ -50653,6 +50655,10 @@
           "delivery": {
             "$ref": "#/components/schemas/Delivery"
           },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
           "format": {
             "type": "string"
           },
@@ -51701,6 +51707,23 @@
             "type": "integer"
           },
           "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ResponsibilityPage": {
+        "properties": {
+          "assigned": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Responsibility"
+            },
+            "type": "array"
+          },
+          "next": {
             "type": "string"
           }
         },
@@ -56970,6 +56993,20 @@
               "$ref": "#/components/schemas/SourceResource"
             },
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "SourcePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExplorationSource"
+            },
+            "type": "array"
+          },
+          "next": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -113448,12 +113485,60 @@
     "/api/report-datasets/business": {
       "get": {
         "operationId": "businessSources",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListExplorationSource"
+                  "$ref": "#/components/schemas/ApiResponseSourcePage"
                 }
               }
             },
@@ -113498,12 +113583,60 @@
     "/api/report-datasets/explore/published": {
       "get": {
         "operationId": "explorationSources",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListExplorationSource"
+                  "$ref": "#/components/schemas/ApiResponseSourcePage"
                 }
               }
             },
@@ -115624,12 +115757,42 @@
     "/api/report-portal/stewards/mine": {
       "get": {
         "operationId": "reportResponsibilities",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListResponsibility"
+                  "$ref": "#/components/schemas/ApiResponseResponsibilityPage"
                 }
               }
             },

@@ -121,16 +121,46 @@ public class ReportPublications {
         return catalog(pid, ReportDirectory.load(db, pid), null);
     }
 
+    // Reuse the exact publication audience, directory and source checks for a bounded PID batch.
+    Map<String, Reader> visibleBatch(List<String> ids, Map<String, ReportDirectory.Access> places) {
+        var visible = new HashMap<String, Reader>();
+        if (!ids.isEmpty())
+            catalog(null, places, String.join(",", ids)).forEach(r -> visible.put(r.pid(), r));
+        return visible;
+    }
+
+    String catalogVersion(boolean personal) {
+        var a = actor();
+        return db.queryForObject(
+                """
+            select concat_ws('/',
+              (select count(*) from ab_report_publication where tenant_id=? and env_id=?),
+              (select count(*) from ab_report_directory_event where tenant_id=? and env_id=? and action in ('MOVE','POLICY','STEWARD')),
+              (select coalesce(sum(hashtext(report_pid||favorite::text||case when ? then coalesce(last_seen::text,'') else '' end)),0)
+               from ab_report_personal where tenant_id=? and env_id=? and member_id=? and (favorite or ?)))
+            """,
+                String.class,
+                a.tenantId(),
+                env(a),
+                a.tenantId(),
+                env(a),
+                personal,
+                a.tenantId(),
+                env(a),
+                a.memberId(),
+                personal);
+    }
+
     public record LibraryItem(Reader report, boolean favorite, Instant seen) {}
 
     public record LibraryPage(List<LibraryItem> items, String next) {}
 
-    private record Position(int rank, long activity, String title, String pid) {}
+    private record Position(int rank, long activity, String title, String pid, String stamp) {}
 
     private record LibraryCandidate(Position position, boolean favorite, Instant seen) {}
 
-    private Position position(String cursor) {
-        if (cursor.isEmpty()) return new Position(-1, 0, "", "");
+    private Position position(String cursor, String stamp) {
+        if (cursor.isEmpty()) return new Position(-1, 0, "", "", stamp);
         try {
             var key =
                     security.parse(
@@ -138,7 +168,12 @@ public class ReportPublications {
                                     Base64.getUrlDecoder().decode(cursor),
                                     java.nio.charset.StandardCharsets.UTF_8),
                             Position.class);
-            if (key.pid() != null && key.title() != null) return key;
+            if (key.pid() != null && key.title() != null) {
+                if (!stamp.equals(key.stamp())) throw new Problem(409, "CATALOG_CHANGED");
+                return key;
+            }
+        } catch (Problem e) {
+            if (e.status == 409) throw e;
         } catch (RuntimeException invalid) {
             // Invalid cursors never disable the audience or directory checks.
         }
@@ -181,7 +216,16 @@ public class ReportPublications {
                                                         .contains(needle))
                         .map(Map.Entry::getKey)
                         .toList();
-        var after = position(cursor);
+        String stamp =
+                CatalogCursor.stamp(
+                        "library",
+                        section,
+                        needle,
+                        folder,
+                        period,
+                        currentOnly,
+                        catalogVersion(section.equals("recent")));
+        var after = position(cursor, stamp);
         int batchSize = Math.max(32, size + 1);
         var items = new ArrayList<LibraryItem>();
         String next = null;
@@ -240,7 +284,8 @@ public class ReportPublications {
                                                     r.getInt(5),
                                                     r.getLong(6),
                                                     r.getString(2),
-                                                    r.getString(1)),
+                                                    r.getString(1),
+                                                    stamp),
                                             r.getBoolean(3),
                                             r.getTimestamp(4) == null
                                                     ? null
@@ -250,8 +295,8 @@ public class ReportPublications {
                             a.tenantId(),
                             env(a),
                             prioritize,
-                            prioritize,
-                            prioritize || section.equals("recent"),
+                            false, // Keep opening a report from moving the default page boundary.
+                            section.equals("recent"),
                             env(a),
                             a.memberId(),
                             a.tenantId(),
@@ -269,9 +314,7 @@ public class ReportPublications {
                             after.pid(),
                             batchSize);
             if (batch.isEmpty()) break;
-            var byId = new HashMap<String, Reader>();
-            String ids = String.join(",", batch.stream().map(c -> c.position.pid).toList());
-            catalog(null, places, ids).forEach(r -> byId.put(r.pid(), r));
+            var byId = visibleBatch(batch.stream().map(c -> c.position.pid).toList(), places);
             for (var c : batch) {
                 after = c.position;
                 var row = byId.get(after.pid);
