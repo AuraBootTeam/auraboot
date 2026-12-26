@@ -39,7 +39,7 @@ created: 2026-12-26
 
 ## 复验入口与边界
 
-- Java 运行时、数据集和来源授权测试使用独立 PostgreSQL 的 REPORT_RUNTIME_TEST_URL，Enterprise 策略测试另设 REPORT_POLICY_TEST_URL。包含实际定时触发与 24 个积压导出、租约丢失后旧写入被拒、按键唯一交付。重启场景通过重建工作器及租约失效验证。
-- Web 使用 Vitest 覆盖分析首页和报表设计器。Playwright 在 report-dataset.spec.ts 使用单 worker、零重试，执行 RT05、RT06、PO08、P1 C05 natural、E02、F02、E03、F03、F05、F06 external、G06。开启 REPORT_SNAPSHOT_TEST、REPORT_C05，REPORT_RECEIVER_PORT 只绑定本机接收器。覆盖取消、撤权、超时、429、错误回执、重复确认、并发补发和封存复用。未向外部渠道发送消息。
-- 在隔离的 rpt_ 测试库执行 D13 compare，开启 REPORT_COST_GATE、REPORT_E08、REPORT_F123、REPORT_F08、REPORT_G05。仅本次 G05 专项跳过目录和预览计时，沿用既有文件校验及无权限用户断言。双租户场景另用允许创建租户的本地多租户测试库，开启 REPORT_G05_PAIR 运行 G05 tenant。
+- Java 运行时、数据集和来源授权测试使用独立 PostgreSQL 的 `REPORT_RUNTIME_TEST_URL`，Enterprise 策略测试另设 `REPORT_POLICY_TEST_URL`。包含实际定时触发与 24 个积压导出、租约丢失后旧写入被拒、按键唯一交付。重启场景通过重建工作器及租约失效验证。
+- Web 使用 Vitest 覆盖分析首页和报表设计器。Playwright 在 `report-dataset.spec.ts` 使用单 worker、零重试，执行 RT05、RT06、PO08、P1 C05 natural、E02、F02、E03、F03、F05、F06 external、G06。开启 `REPORT_SNAPSHOT_TEST`、`REPORT_C05`，`REPORT_RECEIVER_PORT` 只绑定本机接收器。覆盖取消、撤权、超时、429、错误回执、重复确认、并发补发和封存复用。未向外部渠道发送消息。
+- 在隔离的 `rpt_` 测试库执行 D13 compare，开启 `REPORT_COST_GATE`、`REPORT_E08`、`REPORT_F123`、`REPORT_F08`、`REPORT_G05`。仅本次 G05 专项跳过目录和预览计时，沿用既有文件校验及无权限用户断言。双租户场景另用允许创建租户的本地多租户测试库，开启 `REPORT_G05_PAIR` 运行 G05 tenant。
 - 首轮并发写入订单引发序列化冲突，改为顺序创建。脱敏与转换用例同时操作同一模型造成分组被遮蔽，已分开时段复验。单租户部署禁止自建租户，双租户测试使用独立副本，未调整日常环境。
