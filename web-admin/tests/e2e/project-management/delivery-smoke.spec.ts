@@ -38,6 +38,8 @@ test('customer delivery from menu through milestone completion @smoke', async ({
     await expect(page.getByTestId('dashboard-block-project-budget')).toContainText('594,000');
     await expect(page.getByTestId('dashboard-block-delivery-projects')).toContainText('华辰制造');
     await expect(page.getByTestId('dashboard-block-delivery-stages').locator('canvas').first()).toBeVisible();
+    await expect(page.getByTestId('dashboard-block-team-work')).toContainText('华辰制造');
+    await expect(page.getByTestId('dashboard-block-team-load').locator('canvas').first()).toBeVisible();
     await page.screenshot({ path: path.join(evidence!, 'delivery-home.png'), fullPage: true });
     const desktop = page.viewportSize();
     if (!desktop) throw new Error('The delivery test requires a fixed viewport');
@@ -405,7 +407,7 @@ test('first login exposes the quotation, eight personal views and linked dashboa
   // The detail table and each chart complete separate requests. Wait for all four
   // plots to paint and finish animating before retaining a browser receipt.
   const chartsReady = async () => {
-    for (const id of ['category-share', 'item-budget', 'effort-price', 'effort-category']) {
+    for (const id of ['category-share', 'item-budget', 'effort-price', 'effort-category', 'work-mix', 'value-share']) {
       const chart = page.getByTestId('dashboard-block-' + id).locator('canvas').first();
       await expect(chart).toBeVisible();
       await expect.poll(() => chart.evaluate(async (node: HTMLCanvasElement) => {

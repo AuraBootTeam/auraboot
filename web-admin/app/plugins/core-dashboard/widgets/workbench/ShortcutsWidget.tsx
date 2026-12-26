@@ -279,7 +279,7 @@ export function ShortcutsWidget({
       </div>
 
       {/* Fill the available width and preserve touch targets as the grid wraps. */}
-      <ul ref={listRef} data-testid="shortcuts-list" className="grid min-h-0 flex-1 content-start gap-x-2 overflow-y-auto px-2 pb-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))]">
+      <ul ref={listRef} data-testid="shortcuts-list" className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto px-4 pb-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))]">
         {visibleItems.map((item, index) => {
           const isDragging = dragIndex === index;
           const isDropTarget =
@@ -295,7 +295,7 @@ export function ShortcutsWidget({
                 onDragLeave={editing ? handleDragLeave : undefined}
                 onDrop={editing ? (e) => handleDrop(index, e) : undefined}
                 onDragEnd={editing ? handleDragEnd : undefined}
-                className={`group flex items-center gap-2 rounded-md px-2 py-2 transition-colors hover:bg-[#f6f8fb] dark:hover:bg-gray-800 ${
+                className={`group flex items-center gap-3 rounded-lg border border-border bg-subtle px-3 py-2.5 transition-colors hover:border-accent hover:bg-accent-weak ${
                   editing ? (dragIndex !== null ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'
                 } ${isDragging ? 'opacity-50' : ''} ${
                   isDropTarget ? 'ring-1 ring-[#635bff]' : ''
@@ -307,7 +307,7 @@ export function ShortcutsWidget({
                 >
                   {renderShortcutIcon(item)}
                 </span>
-                <span className="flex-1 truncate text-[13px] font-medium text-gray-700 dark:text-gray-200">
+                <span className="flex-1 truncate text-sm font-medium text-text-1">
                   {item.label}
                 </span>
                 {editing && item.engagementId != null ? (

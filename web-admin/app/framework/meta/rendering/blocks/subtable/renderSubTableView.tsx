@@ -380,7 +380,7 @@ export function renderSubTableView({
       className="rounded-card border-border overflow-x-auto border"
       data-testid="subtable-viewer"
     >
-      {used && Number.isFinite(remaining) && <dl data-testid="subtable-capacity" className="sticky start-0 grid grid-cols-2 gap-3 border-b border-border bg-subtle px-4 py-3 sm:flex sm:flex-wrap sm:gap-x-10">
+      {used && Number.isFinite(remaining) && <dl data-testid="subtable-capacity" className="sticky start-0 grid grid-cols-2 gap-4 border-b border-border bg-panel p-4 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] [&_dd]:text-lg [&_dd]:tracking-tight">
         {totals.map(item => <div key={item.field}>
           <dt className="text-xs text-text-2">{item.label ? getLocalizedText(item.label,locale,t) : resolveColumnLabel(item.field)}</dt>
           <dd className="mt-1 font-semibold tabular-nums text-text">{formatTotal.format(item.value)}</dd>
@@ -388,6 +388,14 @@ export function renderSubTableView({
         <div><dt className="text-xs text-text-2">{zh?'上限':'Limit'}</dt><dd className="mt-1 font-semibold tabular-nums text-text">{formatTotal.format(limit)}</dd></div>
         <div><dt className="text-xs text-text-2">{remaining<0?(zh?'超出额度':'Over limit'):(zh?'剩余额度':'Remaining')}</dt><dd className={`mt-1 font-semibold tabular-nums ${remaining<0?'text-status-red':'text-accent'}`}>{formatTotal.format(Math.abs(remaining))}</dd></div>
       </dl>}
+      {used && limit > 0 && Number.isFinite(remaining) && (
+        <div className="sticky start-0 h-1 bg-subtle" aria-hidden="true">
+          <div
+            className={remaining < 0 ? 'h-full bg-red-500' : 'h-full bg-accent'}
+            style={{ width: Math.min(100, Math.max(0, (used.value / limit) * 100)) + '%' }}
+          />
+        </div>
+      )}
       {toolbarBlock && runtime ? (
         <div
           className="border-border bg-subtle flex justify-end border-b px-4 py-3"

@@ -7,6 +7,11 @@ status: active
 
 Customer delivery planning and milestone tracking, built with shared DSL pages and commands.
 
+The fresh local delivery demo adds seven customer-specific tasks per project to the
+24 baseline tasks. Open the workbench to see the active queue ordered by due date
+and the team workload across all 80 tasks. The six billable quotation lines are
+a separate dataset. The approval exercise requires the independent BPM runtime.
+
 ## What's Included
 
 | Model | Description |

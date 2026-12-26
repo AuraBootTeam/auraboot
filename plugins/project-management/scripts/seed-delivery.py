@@ -154,13 +154,15 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
  shortcuts = [
   {'label': label, 'path': path, 'icon': icon} for label, path, icon in [
    ('项目总览', '/p/tpm_project', 'Folder'), ('交付报价', '/p/atq_quote', 'FileText'),
-   ('事项与排期', '/p/atq_line', 'Calendar'), ('里程碑', '/p/tpm_milestone', 'Flag')]]
+   ('事项与排期', '/p/atq_line', 'Calendar'), ('团队任务', '/p/tpm_task', 'ListChecks'), ('里程碑', '/p/tpm_milestone', 'Flag')]]
  if approval_plan:
   shortcuts.append(dict(label='交付验收', path='/p/tpm_acceptance', icon='ClipboardCheck'))
  template['widgets'].insert(0, dict(id='delivery-actions', type='smart-shortcuts',
   componentType='smart-shortcuts', props={}, x=0, y=0, w=12, h=2,
   config=dict(title={'zh-CN':'客户交付', 'en-US':'Project delivery'},
               dataSource={'type':'static'}, shortcuts=shortcuts)))
+ queue = json.loads((resources/'examples/team-queue.json').read_text())
+ template['widgets'].extend(queue)
  applied=req('/api/dashboards/'+home['pid'],'PUT',{
   'widgets':template['widgets'],'layoutConfig':template['layoutConfig']},h)
  assert str(applied['code'])=='0',applied
@@ -182,6 +184,10 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
         result = cmd(code, payload, target)
         return target or pid(result)
 
+    import delivery_queue
+    packages = delivery_queue.install(references, projects, owner_names, shift, execute, call)
+    (out/'work-packages.json').write_text(json.dumps(packages, ensure_ascii=False, indent=2))
+    print(f'Added {len(packages)} delivery tasks for the team queue')
     atlas = quotation.install(
         core/'plugins/component-atlas', as_of, customers['华辰制造'], projects[0]['pid'], participants[0]['userPid'], call,
         execute,
