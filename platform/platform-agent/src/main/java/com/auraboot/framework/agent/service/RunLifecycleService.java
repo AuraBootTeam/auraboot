@@ -65,11 +65,11 @@ public class RunLifecycleService {
 
     void createRunRecord(Long tenantId, String runPid, String taskPid, String agentCode,
                          String model, LocalDateTime startedAt, boolean initialAnalytics) {
-        createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt, initialAnalytics, null);
+        createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt, initialAnalytics, null, null);
     }
 
     void createRunRecord(Long tenantId, String runPid, String taskPid, String agentCode,
-                         String model, LocalDateTime startedAt, boolean initialAnalytics, String source) {
+                         String model, LocalDateTime startedAt, boolean initialAnalytics, String source, Integer claimedLimit) {
         Map<String, Object> run = new HashMap<>();
         if (source != null) run.put("resumed_from", source);
         run.put("pid", runPid);
@@ -99,7 +99,9 @@ public class RunLifecycleService {
         run.put("updated_at", startedAt);
 
         Map<String, Object> taskUpdate = Map.of("task_status", "in_progress", "started_at", startedAt, "updated_at", LocalDateTime.now());
-        if (initialAnalytics) {
+        if (claimedLimit != null) {
+            terminalStore.createClaimed(tenantId, runPid, taskPid, run, taskUpdate, claimedLimit);
+        } else if (initialAnalytics) {
             terminalStore.createInitialAnalyticsRun(tenantId, runPid, taskPid, run, taskUpdate);
         } else {
             terminalStore.create(tenantId, runPid, taskPid, run, taskUpdate);
@@ -554,6 +556,21 @@ public class RunLifecycleService {
      */
     @Scheduled(fixedRate = 300000) // every 5 minutes
     public void detectStaleRuns() {
+        try {
+            int recovered = 0;
+            var queued = dynamicDataMapper.selectByQueryWithoutTenant("""
+                    SELECT tenant_id, pid FROM ab_agent_run
+                    WHERE run_status = 'pending' AND error_message = 'RESUME_DISPATCHED'
+                      AND updated_at < #{params.threshold} AND metadata::jsonb->>'resumeClaim' IS NOT NULL
+                    """, Map.of("threshold", LocalDateTime.now().minusMinutes(STALE_RUN_THRESHOLD_MINUTES)));
+            for (var row : queued) {
+                recovered += terminalStore.recoverAbandonedResume(((Number) row.get("tenant_id")).longValue(),
+                        (String) row.get("pid"));
+            }
+            if (recovered > 0) log.info("Released {} abandoned agent resume requests", recovered);
+        } catch (RuntimeException e) {
+            log.error("Unable to recover abandoned agent resume requests", e);
+        }
         try {
             String sql = "SELECT pid, tenant_id, task_id, started_at FROM ab_agent_run " +
                     "WHERE run_status = 'running' " +

@@ -28,18 +28,40 @@ public class AgentRunTerminalStore {
     private final DynamicDataMapper data;
     private final BehaviorOutcomePublisher outcomes;
 
+    /** Recover only abandoned dispatches. The parent row lock serializes this update with admission. */
+    public int recoverAbandonedResume(long tenantId, String source) {
+        return jdbc.update("""
+                UPDATE ab_agent_run r SET error_message = 'WAITING_USER', updated_at = CURRENT_TIMESTAMP,
+                    metadata = (r.metadata::jsonb - 'resumeClaim')::text
+                WHERE r.tenant_id = ? AND r.pid = ? AND r.run_status = 'pending' AND r.error_message = 'RESUME_DISPATCHED'
+                  AND r.updated_at < CURRENT_TIMESTAMP - (? * INTERVAL '1 minute')
+                  AND r.metadata::jsonb->>'resumeClaim' IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM ab_agent_task t WHERE t.tenant_id = r.tenant_id AND t.pid = r.task_id
+                      AND NOT t.deleted_flag AND t.task_status = 'in_progress')
+                  AND NOT EXISTS (SELECT 1 FROM ab_agent_run c WHERE c.tenant_id = r.tenant_id
+                      AND c.task_id = r.task_id AND c.resumed_from = r.pid)
+                """, tenantId, source, RunLifecycleService.STALE_RUN_THRESHOLD_MINUTES);
+    }
+
     /** Creates a run and updates its owning task atomically; admission is not an execution-start fact. */
     @Transactional
     public void create(Long tenantId, String runPid, String taskPid,
                        Map<String, Object> run, Map<String, Object> taskUpdate) {
-        createScoped(tenantId, runPid, taskPid, run, taskUpdate, false);
+        createScoped(tenantId, runPid, taskPid, run, taskUpdate, false, null);
+    }
+
+    @Transactional
+    public void createClaimed(Long tenantId, String runPid, String taskPid, Map<String, Object> run,
+                              Map<String, Object> taskUpdate, int limit) {
+        if (!(run.get("resumed_from") instanceof String)) throw new IllegalArgumentException("Missing pause source");
+        createScoped(tenantId, runPid, taskPid, run, taskUpdate, false, limit);
     }
 
     /** Admits only the first run, including recovery after task creation without dispatch. */
     @Transactional
     public void createInitialAnalyticsRun(Long tenantId, String runPid, String taskPid,
                                           Map<String, Object> run, Map<String, Object> taskUpdate) {
-        createScoped(tenantId, runPid, taskPid, run, taskUpdate, true);
+        createScoped(tenantId, runPid, taskPid, run, taskUpdate, true, null);
     }
 
     public static final class AnalyticsRunAlreadyAdmitted extends RuntimeException {
@@ -49,7 +71,7 @@ public class AgentRunTerminalStore {
     }
 
     private void createScoped(Long tenantId, String runPid, String taskPid,
-                              Map<String, Object> run, Map<String, Object> taskUpdate, boolean initialAnalytics) {
+                              Map<String, Object> run, Map<String, Object> taskUpdate, boolean initialAnalytics, Integer claimedLimit) {
         if (!java.util.Objects.equals(tenantId, run.get("tenant_id"))
                 || !java.util.Objects.equals(runPid, run.get("pid"))
                 || !java.util.Objects.equals(taskPid, run.get("task_id"))) {
@@ -69,7 +91,8 @@ public class AgentRunTerminalStore {
                 throw new IllegalStateException("Cannot resume a cancelled task");
             }
             var parents = jdbc.queryForList("""
-                    SELECT run_status, error_message, initiator_user_id, actor_user_id FROM ab_agent_run
+                    SELECT run_status, error_message, initiator_user_id, actor_user_id,
+                           metadata::jsonb->>'resumeClaim' AS claim FROM ab_agent_run
                     WHERE tenant_id = ? AND task_id = ? AND pid = ? AND agent_id = ? FOR UPDATE
                     """, tenantId, taskPid, source, run.get("agent_id"));
             if (parents.size() != 1 || "cancelled".equals(parents.getFirst().get("run_status"))) {
@@ -77,15 +100,24 @@ public class AgentRunTerminalStore {
             }
             var parent = parents.getFirst();
             String marker = String.valueOf(parent.get("error_message"));
-            if ("pending".equals(parent.get("run_status")) && Set.of("WAITING_USER", "RESUME_DISPATCHED", "RESUMED").contains(marker)) {
-                if (!"RESUME_DISPATCHED".equals(marker) || parent.get("initiator_user_id") == null
+            if (claimedLimit != null || Set.of("WAITING_USER", "RESUME_DISPATCHED", "RESUMED").contains(marker) || parent.get("claim") != null) {
+                if (claimedLimit == null || !"pending".equals(parent.get("run_status")) || !"in_progress".equals(tasks.getFirst().get("task_status"))
+                        || !"RESUME_DISPATCHED".equals(marker) || !runPid.equals(parent.get("claim"))
+                        || parent.get("initiator_user_id") == null
                         || !java.util.Objects.equals(parent.get("initiator_user_id"), run.get("initiator_user_id"))
                         || !java.util.Objects.equals(parent.get("actor_user_id"), run.get("actor_user_id"))) {
                     throw new IllegalStateException("Resume claim or identity mismatch");
                 }
+                // Competing paused tasks share the same tenant/agent slot pool.
+                jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?::text, 0))",
+                        "resume:" + tenantId + ":" + run.get("agent_id"));
+                int active = jdbc.queryForObject("""
+                        SELECT count(*) FROM ab_agent_run WHERE tenant_id = ? AND agent_id = ? AND run_status = 'running'
+                        """, Integer.class, tenantId, run.get("agent_id"));
+                if (active >= claimedLimit) throw new IllegalStateException("No capacity to resume");
                 jdbc.update("""
                         UPDATE ab_agent_run SET error_message = 'RESUMED', updated_at = CURRENT_TIMESTAMP,
-                            metadata = jsonb_set(coalesce(metadata::jsonb, '{}'::jsonb), '{resumedTo}', to_jsonb(?::text))::text
+                            metadata = jsonb_set(metadata::jsonb - 'resumeClaim', '{resumedTo}', to_jsonb(?::text))::text
                         WHERE tenant_id = ? AND pid = ?
                         """, runPid, tenantId, source);
             }

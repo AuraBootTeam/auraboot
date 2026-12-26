@@ -43,12 +43,14 @@ public class AgentRuntimeDataService {
         return java.util.Optional.empty();
     }
 
-    public void releasePausedRun(long tenantId, long userId, String pid) {
+    public void releasePausedRun(long tenantId, long userId, String pid, String claim) {
         dynamicDataMapper.updateByQuery("""
-                UPDATE ab_agent_run SET error_message = 'WAITING_USER', updated_at = CURRENT_TIMESTAMP
+                UPDATE ab_agent_run SET error_message = 'WAITING_USER', updated_at = CURRENT_TIMESTAMP,
+                    metadata = (metadata::jsonb - 'resumeClaim')::text
                 WHERE tenant_id = #{params.tenant} AND pid = #{params.pid} AND initiator_user_id = #{params.actor}
                 AND run_status = 'pending' AND error_message = 'RESUME_DISPATCHED'
-                """, Map.of("tenant", tenantId, "actor", userId, "pid", pid));
+                AND metadata::jsonb->>'resumeClaim' = #{params.claim}
+                """, Map.of("tenant", tenantId, "actor", userId, "pid", pid, "claim", claim));
     }
 
     /** Only the originating user may steer work under their saved execution identity. */
@@ -75,12 +77,13 @@ public class AgentRuntimeDataService {
                 """, Map.of("tenant", tenantId, "actor", userId, "pid", pid, "note", instruction)) == 1;
     }
 
-    public boolean claimPausedRun(long tenantId, long userId, String pid) {
+    public boolean claimPausedRun(long tenantId, long userId, String pid, String claim) {
         return dynamicDataMapper.updateByQuery("""
-                UPDATE ab_agent_run SET error_message = 'RESUME_DISPATCHED', updated_at = CURRENT_TIMESTAMP
+                UPDATE ab_agent_run SET error_message = 'RESUME_DISPATCHED', updated_at = CURRENT_TIMESTAMP,
+                    metadata = jsonb_set(coalesce(metadata::jsonb, '{}'::jsonb), '{resumeClaim}', to_jsonb(#{params.claim}::text))::text
                 WHERE tenant_id = #{params.tenant} AND pid = #{params.pid} AND initiator_user_id = #{params.actor}
                 AND run_status = 'pending' AND error_message = 'WAITING_USER'
-                """, Map.of("tenant", tenantId, "actor", userId, "pid", pid)) == 1;
+                """, Map.of("tenant", tenantId, "actor", userId, "pid", pid, "claim", claim)) == 1;
     }
 
     public List<Map<String, Object>> findRun(long tenantId, String runPid) {

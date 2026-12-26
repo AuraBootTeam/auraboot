@@ -328,19 +328,23 @@ public class AgentRuntimeController {
         String taskPid = (String) run.get("task_id");
         String agentCode = (String) run.get("agent_id");
 
-        if ("pending".equals(status) && ("RESUME_DISPATCHED".equals(run.get("error_message"))
-                || "RESUMED".equals(run.get("error_message"))
-                || ("WAITING_USER".equals(run.get("error_message"))
-                && !runtimeDataService.claimPausedRun(tenantId, MetaContext.getCurrentUserId(), runPid)))) {
-            return ApiResponse.error("Paused run unavailable for resume");
-        }
-        try {
-            dispatchHandler.dispatchWithResume(tenantId, taskPid, agentCode, runPid);
-        } catch (RuntimeException dispatchFailure) {
-            if ("WAITING_USER".equals(run.get("error_message"))) {
-                runtimeDataService.releasePausedRun(tenantId, MetaContext.getCurrentUserId(), runPid);
+        if ("pending".equals(status) && "WAITING_USER".equals(run.get("error_message"))) {
+            String claim = UniqueIdGenerator.generate();
+            long user = MetaContext.getCurrentUserId();
+            if (!runtimeDataService.claimPausedRun(tenantId, user, runPid, claim)) {
+                return ApiResponse.error("Paused run unavailable for resume");
             }
-            throw dispatchFailure;
+            try {
+                dispatchHandler.dispatchClaimedResume(tenantId, taskPid, agentCode, runPid, claim);
+            } catch (RuntimeException dispatchFailure) {
+                runtimeDataService.releasePausedRun(tenantId, user, runPid, claim);
+                throw dispatchFailure;
+            }
+        } else if ("pending".equals(status) && ("RESUME_DISPATCHED".equals(run.get("error_message"))
+                || "RESUMED".equals(run.get("error_message")))) {
+            return ApiResponse.error("Paused run unavailable for resume");
+        } else {
+            dispatchHandler.dispatchWithResume(tenantId, taskPid, agentCode, runPid);
         }
 
         return ApiResponse.success(Map.of(

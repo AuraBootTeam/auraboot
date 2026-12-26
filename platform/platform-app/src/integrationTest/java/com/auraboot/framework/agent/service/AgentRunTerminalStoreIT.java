@@ -108,9 +108,9 @@ class AgentRunTerminalStoreIT {
         assertThat(controls.amendPausedStep(tenant, 92, runPid, "only overdue accounts")).isTrue();
         var plan = new PlanService(data, json, null).loadPlanFromRun(runPid);
         assertThat(plan.get(0).getDescription()).endsWith("only overdue accounts");
-        assertThat(controls.claimPausedRun(tenant, 91, runPid)).isFalse();
-        assertThat(controls.claimPausedRun(tenant, 92, runPid)).isTrue();
-        assertThat(controls.claimPausedRun(tenant, 92, runPid)).isFalse();
+        assertThat(controls.claimPausedRun(tenant, 91, runPid, "other")).isFalse();
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, "first")).isTrue();
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, "first")).isFalse();
         assertThat(controls.amendPausedStep(tenant, 92, runPid, "too late")).isFalse();
         assertThat(jdbc.queryForObject("select count(*) from ab_agent_run_checkpoint where run_pid=? "
                 + "and tenant_id=? and reason='user_pause'", Integer.class, runPid, tenant)).isEqualTo(1);
@@ -119,27 +119,80 @@ class AgentRunTerminalStoreIT {
     @Test void pausedAdmissionLinksOneSuccessorOrRollsBackTheClaim() {
         var controls = new AgentRuntimeDataService(data);
         jdbc.update("update ab_agent_run set initiator_user_id=92, run_status='pending', error_message='WAITING_USER' where tenant_id=? and pid=?", tenant, runPid);
-        assertThat(controls.claimPausedRun(tenant, 92, runPid)).isTrue();
-        controls.releasePausedRun(tenant, 92, runPid);
-        assertThat(controls.claimPausedRun(tenant, 92, runPid)).isTrue();
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, "first")).isTrue();
+        controls.releasePausedRun(tenant, 92, runPid, "first");
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, runPid)).isTrue();
         var child = new java.util.HashMap<String, Object>(Map.of("tenant_id", tenant, "pid", runPid,
                 "task_id", taskPid, "agent_id", "terminal-fixture", "run_status", "running",
                 "actor_user_id", 91L, "initiator_user_id", 93L, "resumed_from", runPid));
         var update = Map.<String, Object>of("task_status", "in_progress");
-        assertThatThrownBy(() -> store.create(tenant, runPid, taskPid, child, update)).hasMessageContaining("identity mismatch");
+        assertThatThrownBy(() -> store.createClaimed(tenant, runPid, taskPid, child, update, 1)).hasMessageContaining("identity mismatch");
         child.put("initiator_user_id", 92L);
-        assertThatThrownBy(() -> store.create(tenant, runPid, taskPid, child, update)).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> store.createClaimed(tenant, runPid, taskPid, child, update, 1)).isInstanceOf(RuntimeException.class);
         assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.QUEUED);
         var next = UUID.randomUUID().toString().replace("-", "").substring(0, 26);
+        jdbc.update("update ab_agent_run set updated_at=now()-interval '6 minutes' where tenant_id=? and pid=?", tenant, runPid);
+        store.recoverAbandonedResume(tenant, runPid);
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.WAITING_USER);
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, next)).isTrue();
+        controls.releasePausedRun(tenant, 92, runPid, runPid);
+        store.recoverAbandonedResume(tenant, runPid);
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.QUEUED);
+        assertThatThrownBy(() -> store.createClaimed(tenant, runPid, taskPid, child, update, 1)).hasMessageContaining("claim");
         child.put("pid", next);
-        store.create(tenant, next, taskPid, child, update);
-        controls.releasePausedRun(tenant, 92, runPid);
-        assertThat(controls.claimPausedRun(tenant, 92, runPid)).isFalse();
+        String busy = UUID.randomUUID().toString().replace("-", "").substring(0, 26);
+        assertThat(data.insert("ab_agent_run", Map.of("tenant_id", tenant, "pid", busy, "task_id", taskPid,
+                "agent_id", "terminal-fixture", "run_status", "running"))).isOne();
+        assertThatThrownBy(() -> store.createClaimed(tenant, next, taskPid, child, update, 1)).hasMessageContaining("capacity");
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.QUEUED);
+        jdbc.update("update ab_agent_run set run_status='success' where tenant_id=? and pid=?", tenant, busy);
+        store.createClaimed(tenant, next, taskPid, child, update, 1);
+        controls.releasePausedRun(tenant, 92, runPid, next);
+        jdbc.update("update ab_agent_run set updated_at=now()-interval '6 minutes' where tenant_id=? and pid=?", tenant, runPid);
+        store.recoverAbandonedResume(tenant, runPid);
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, "first")).isFalse();
         assertThat(controls.progress(tenant, 93, runPid)).isEmpty();
         var progress = controls.progress(tenant, 92, runPid).orElseThrow();
         assertThat(progress.runPid()).isEqualTo(next);
         assertThat(progress.state()).isEqualTo(RunProgress.State.RUNNING);
-        assertThatThrownBy(() -> store.create(tenant, next, taskPid, child, update)).hasMessageContaining("claim");
+        assertThatThrownBy(() -> store.createClaimed(tenant, next, taskPid, child, update, 1)).hasMessageContaining("claim");
+    }
+
+    @Test void workerAdmissionRacingAbandonedClaimRecoveryHasOneWinner() throws Exception {
+        var controls = new AgentRuntimeDataService(data);
+        jdbc.update("update ab_agent_run set initiator_user_id=92, run_status='pending', error_message='WAITING_USER' where tenant_id=? and pid=?", tenant, runPid);
+        String next = UUID.randomUUID().toString().replace("-", "").substring(0, 26);
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, next)).isTrue();
+        jdbc.update("update ab_agent_run set updated_at=now()-interval '6 minutes' where tenant_id=? and pid=?", tenant, runPid);
+        assertThat(store.recoverAbandonedResume(tenant + 1, runPid)).isZero();
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        var workers = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var recovery = workers.submit(() -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return store.recoverAbandonedResume(tenant, runPid);
+            });
+            var admission = workers.submit(() -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                try {
+                    store.createClaimed(tenant, next, taskPid, Map.of("tenant_id", tenant, "pid", next, "task_id", taskPid,
+                            "agent_id", "terminal-fixture", "run_status", "running", "actor_user_id", 91L,
+                            "initiator_user_id", 92L, "resumed_from", runPid), Map.of("task_status", "in_progress"), 1);
+                    return 1;
+                } catch (IllegalStateException denied) {
+                    assertThat(denied.getMessage()).contains("claim");
+                    return 0;
+                }
+            });
+            int inserted = admission.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(inserted + recovery.get(15, java.util.concurrent.TimeUnit.SECONDS)).isOne();
+            assertThat(jdbc.queryForObject("select count(*) from ab_agent_run where tenant_id=? and resumed_from=?",
+                    Integer.class, tenant, runPid)).isEqualTo(inserted);
+            assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state())
+                    .isEqualTo(inserted == 1 ? RunProgress.State.RUNNING : RunProgress.State.WAITING_USER);
+        } finally {
+            workers.shutdownNow();
+        }
     }
 
     @Test void admittedExecutionRecordsOneStartAndItsOwnTerminalFact() {

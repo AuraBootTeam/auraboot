@@ -289,6 +289,21 @@ class AgentRunServiceSyncTest {
     }
 
     @Test
+    void rejectedClaimReleasesOnlyItsOwnDispatchAndNeverBlocksANewerAttempt() {
+        MetaContext.clear();
+        when(dynamicDataMapper.selectByQuery(argThat(sql -> sql != null && sql.contains("context_envelope")),
+                anyMap())).thenReturn(List.of());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                service.executeClaimedResume(TENANT_ID, TASK_PID, AGENT_CODE, "paused", "first"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("source run not found");
+        verify(dynamicDataMapper).updateByQuery(argThat(sql -> sql.contains("resumeClaim") && sql.contains("RESUME_DISPATCHED")),
+                eq(Map.of("tenant", TENANT_ID, "task", TASK_PID, "source", "paused", "agent", AGENT_CODE, "claim", "first")));
+        verifyNoInteractions(runLifecycleService);
+        assertThat(MetaContext.exists()).isFalse();
+        assertThat(ExecutionPrincipalContext.current()).isEmpty();
+    }
+
+    @Test
     @DisplayName("synchronous approval resume binds and clears the original immutable identity")
     void syncResumeRestoresPersistedExecutionContext() throws Exception {
         ExecutionPrincipal principal = new ExecutionPrincipal(

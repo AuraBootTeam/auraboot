@@ -298,18 +298,31 @@ public class AgentRunService {
                         persistenceFailure);
             }
         } finally {
+            if (installedSystemTenant) MetaContext.clear();
+        }
+    }
+
+    /** The reserved successor PID fences delayed workers from a later resume request. */
+    @Async
+    public void executeClaimedResume(Long tenantId, String taskPid, String agentCode, String source, String claim) {
+        boolean installTenant = MetaContext.snapshot() == null;
+        if (installTenant) MetaContext.setSystemTenantContext(tenantId);
+        try {
+            var envelope = restoreResumeEnvelope(tenantId, taskPid, agentCode, source);
+            ExecutionPrincipalContext.callAs(envelope.principal(), () -> ContextEnvelopeContext.callWith(envelope,
+                    () -> executeTaskSync(tenantId, taskPid, agentCode, source, null, false, claim)));
+        } finally {
             try {
-                if (resumeFromRunPid != null) {
-                    // Admission changes this marker atomically with child insertion. Never reopen an admitted write.
-                    dynamicDataMapper.updateByQuery("""
-                            UPDATE ab_agent_run SET error_message = 'WAITING_USER', updated_at = CURRENT_TIMESTAMP
-                            WHERE tenant_id = #{params.tenant} AND task_id = #{params.task}
-                              AND pid = #{params.source} AND agent_id = #{params.agent}
-                              AND run_status = 'pending' AND error_message = 'RESUME_DISPATCHED'
-                            """, Map.of("tenant", tenantId, "task", taskPid, "source", resumeFromRunPid, "agent", agentCode));
-                }
+                dynamicDataMapper.updateByQuery("""
+                        UPDATE ab_agent_run SET error_message = 'WAITING_USER', updated_at = CURRENT_TIMESTAMP,
+                            metadata = (metadata::jsonb - 'resumeClaim')::text
+                        WHERE tenant_id = #{params.tenant} AND task_id = #{params.task}
+                          AND pid = #{params.source} AND agent_id = #{params.agent}
+                          AND run_status = 'pending' AND error_message = 'RESUME_DISPATCHED'
+                          AND metadata::jsonb->>'resumeClaim' = #{params.claim}
+                        """, Map.of("tenant", tenantId, "task", taskPid, "source", source, "agent", agentCode, "claim", claim));
             } finally {
-                if (installedSystemTenant) MetaContext.clear();
+                if (installTenant) MetaContext.clear();
             }
         }
     }
@@ -419,7 +432,7 @@ public class AgentRunService {
      */
     public RunOutcome executeTaskSync(Long tenantId, String taskPid, String agentCode,
                                       String resumeFromRunPid, String existingRunPid) {
-        return executeTaskSync(tenantId, taskPid, agentCode, resumeFromRunPid, existingRunPid, false);
+        return executeTaskSync(tenantId, taskPid, agentCode, resumeFromRunPid, existingRunPid, false, null);
     }
 
     /** Resume under the original immutable execution identity, not the approving actor. */
@@ -432,17 +445,18 @@ public class AgentRunService {
 
     /** Retries unadmitted analytics tasks without creating another execution attempt. */
     public RunOutcome executeInitialAnalyticsTaskSync(Long tenantId, String taskPid, String agentCode) {
-        return executeTaskSync(tenantId, taskPid, agentCode, null, null, true);
+        return executeTaskSync(tenantId, taskPid, agentCode, null, null, true, null);
     }
 
     private RunOutcome executeTaskSync(Long tenantId, String taskPid, String agentCode,
-                                       String resumeFromRunPid, String existingRunPid, boolean initialAnalytics) {
+                                       String resumeFromRunPid, String existingRunPid, boolean initialAnalytics, String claim) {
         if (!agentProperties.isEnabled()) {
             log.warn("Agent runtime is disabled, skipping task: {}", taskPid);
             return new RunOutcome.Skipped("Agent runtime disabled");
         }
 
-        String runPid = existingRunPid != null ? existingRunPid : UniqueIdGenerator.generate();
+        String runPid = claim != null ? claim : existingRunPid != null ? existingRunPid : UniqueIdGenerator.generate();
+        boolean runCreated = false;
         LocalDateTime startedAt = LocalDateTime.now();
 
         // Create trace for observability (non-blocking — failures logged and ignored)
@@ -460,16 +474,18 @@ public class AgentRunService {
         try {
             Map<String, Object> agentDef = loadAgentDefinition(tenantId, agentCode);
             if (agentDef == null) {
+                if (claim != null) return new RunOutcome.Skipped("Paused agent unavailable");
                 String agentMissingMsg = "Agent not found: " + agentCode;
                 if (existingRunPid == null) {
                     if (resumeFromRunPid != null) {
-                        runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, null, startedAt, false, resumeFromRunPid);
+                        runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, null, startedAt, false, resumeFromRunPid, null);
                     } else if (initialAnalytics) {
                         runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, null, startedAt, true);
                     } else {
                         runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, null, startedAt);
                     }
                 }
+                runCreated = true;
                 runLifecycleService.failRun(tenantId, runPid, taskPid, startedAt, agentMissingMsg);
                 return runLifecycleService.readTerminalOutcome(tenantId, runPid, taskPid);
             }
@@ -488,6 +504,10 @@ public class AgentRunService {
             String preferredProviderCode = providerCode;
             String model = LlmRuntimeResolver.resolveAgentModel(providerFactory, agentDef, providerCode);
 
+            int maxConcurrent = agentDef.get("max_concurrent_runs") != null
+                    ? ((Number) agentDef.get("max_concurrent_runs")).intValue()
+                    : RunLifecycleService.DEFAULT_MAX_CONCURRENT_RUNS;
+
             // Create run record first (even if API key missing, we want the record).
             // When the caller pre-seeded the row (existingRunPid != null, e.g.
             // SubAgentRunner.spawn), skip the INSERT and mutate the existing row
@@ -495,7 +515,8 @@ public class AgentRunService {
             // same logical execution.
             if (existingRunPid == null) {
                 if (resumeFromRunPid != null) {
-                    runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt, false, resumeFromRunPid);
+                    runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt, false,
+                            resumeFromRunPid, claim == null ? null : maxConcurrent);
                 } else if (initialAnalytics) {
                     runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt, true);
                 } else {
@@ -512,6 +533,7 @@ public class AgentRunService {
                 dynamicDataMapper.update("ab_agent_run", runUpdate, Map.of("pid", runPid));
             }
 
+            runCreated = true;
             if (providerCode == null || providerCode.isBlank()) {
                 String noProviderMsg = "No LLM provider configured for agent: " + agentCode +
                         ". Define guardrails.provider, guardrails.preferredProvider, or a known model.";
@@ -520,11 +542,9 @@ public class AgentRunService {
             }
 
             // Concurrency control: check active runs for this agent
-            int maxConcurrent = agentDef != null && agentDef.get("max_concurrent_runs") != null
-                    ? ((Number) agentDef.get("max_concurrent_runs")).intValue()
-                    : RunLifecycleService.DEFAULT_MAX_CONCURRENT_RUNS;
-            int activeRuns = runLifecycleService.countActiveRuns(tenantId, agentCode, runPid);
-            if (activeRuns >= maxConcurrent) {
+            // Claimed resumes reserve capacity in the same transaction as successor creation.
+            int activeRuns = claim == null ? runLifecycleService.countActiveRuns(tenantId, agentCode, runPid) : 0;
+            if (claim == null && activeRuns >= maxConcurrent) {
                 String concurrencyMsg = "Concurrency limit: " + activeRuns + "/" + maxConcurrent + " runs active";
                 log.info("Agent '{}' concurrency limit reached ({}/{}), queuing run {}",
                         agentCode, activeRuns, maxConcurrent, runPid);
@@ -765,6 +785,13 @@ public class AgentRunService {
             tools = agentToolScopePolicy.filterAgentTools(
                     agentToolScopePolicy.scopeOf(agentDef), tools, agentCode);
 
+            var readCeiling = ContextEnvelopeContext.current()
+                    .map(e -> e.allowedReadOnlyTools()).orElse(Set.of());
+            if (!readCeiling.isEmpty()) {
+                tools = tools.stream().filter(t -> "dsl_query".equals(t.getToolType())
+                        && readCeiling.contains(t.getName())).toList();
+            }
+
             if (resumeFromRunPid == null && qualityIssue == null && bif != null
                     && "read_only".equals(bif.getActionability())
                     && ("query".equals(bif.getIntent()) || "analyze".equals(bif.getIntent()))
@@ -905,6 +932,11 @@ public class AgentRunService {
             return new RunOutcome.PendingApproval(runPid, e.getApprovalPid(), e.getMessage(), e.getReview(),
                     traceCtx != null ? traceCtx.getTraceId() : null);
         } catch (Exception e) {
+            if (claim != null && !runCreated) {
+                // A duplicate delivery may share the PID of a running winner. Never fail its row.
+                log.warn("Resume was not admitted for task {} from {}", taskPid, resumeFromRunPid, e);
+                return new RunOutcome.Skipped("Resume not admitted");
+            }
             log.error("Agent execution failed: task={}, agent={}, error={}", taskPid, agentCode, e.getMessage(), e);
             runLifecycleService.failRun(tenantId, runPid, taskPid, startedAt, e.getMessage());
             RunOutcome terminalOutcome = runLifecycleService.readTerminalOutcome(tenantId, runPid, taskPid);
