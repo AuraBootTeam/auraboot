@@ -106,13 +106,15 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 ## Quick Start
 
-### RC2 source evaluation
+This branch targets **v1.0.0**. It is not published yet. The earlier 1.1 preview has a higher numeric version. Use a fresh installation for 1.0 and keep the preview database separate.
 
-Use the matching **auraboot-1.1.0-rc.2-source.tar.gz** and **source.sha256**
-from the same candidate batch. The packaged source includes a public resource
+### AuraBoot 1.0 installation from source
+
+Use the matching **auraboot-1.0.0-source.tar.gz** and **source.sha256**
+from the same v1.0.0 build. The packaged source includes a public resource
 manifest. GitHub's automatic source downloads do not contain this manifest.
-If you do not have the RC2 files, use the [published RC1 instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr)
-separately. RC1 images and setup helpers do not reproduce this RC2 example.
+If you do not have the v1.0.0 files, use the [published RC1 instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr)
+separately. RC1 images and setup helpers do not reproduce this 1.0 example.
 
 Start with a fresh directory, empty volumes and unused ports. Install curl,
 Python 3.8+ and Docker Compose v2. On Linux use `sha256sum -c source.sha256`
@@ -127,8 +129,8 @@ Run preparation and initialization only once per new installation.
 
 ```bash
 shasum -a 256 -c source.sha256
-tar xzf auraboot-1.1.0-rc.2-source.tar.gz
-cd auraboot-1.1.0-rc.2
+tar xzf auraboot-1.0.0-source.tar.gz
+cd auraboot-1.0.0
 python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation
 docker compose --profile full up --build -d
 docker compose ps
@@ -380,7 +382,7 @@ To report a security vulnerability, please email [security@auraboot.com](mailto:
 
 ## License
 
-**AuraBoot 1.1** is available under the custom,
+**AuraBoot 1.0** is available under the custom,
 source-available [Community License 3.0](LICENSE.txt). It is not an OSI
 open-source license. A review branch is not a published stable release.
 The published [RC11](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0-rc.11)
