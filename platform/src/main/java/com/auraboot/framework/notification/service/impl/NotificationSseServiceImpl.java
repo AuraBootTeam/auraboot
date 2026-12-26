@@ -27,6 +27,13 @@ public class NotificationSseServiceImpl implements NotificationSseService {
     record Audience(Long tenant, Long user) {}
     private static final class Connection extends SseEmitter {
         final Audience audience;
+        private Integer lastCount;
+
+        synchronized void sendCount(int count, boolean initial) throws IOException {
+            if (lastCount != null && (initial || lastCount == count)) return;
+            send(SseEmitter.event().name("unread-count").data(Map.of("count", count)));
+            lastCount = count;
+        }
         Connection(Audience audience) {
             super(SSE_TIMEOUT);
             this.audience = audience;
@@ -40,7 +47,7 @@ public class NotificationSseServiceImpl implements NotificationSseService {
      * Map of tenant and user ID to list of active SSE emitters.
      * Supports multiple connections per user (e.g., multiple browser tabs).
      */
-    private final Map<Audience, CopyOnWriteArrayList<SseEmitter>> userEmitters = new ConcurrentHashMap<>();
+    private final Map<Audience, CopyOnWriteArrayList<Connection>> userEmitters = new ConcurrentHashMap<>();
 
     /**
      * SSE connection timeout: 5 minutes. Aligned with BFF connectionTimeout.
@@ -73,7 +80,7 @@ public class NotificationSseServiceImpl implements NotificationSseService {
         var emitter = new Connection(audience);
         var evicted = new java.util.ArrayList<SseEmitter>();
         userEmitters.compute(audience, (key, current) -> {
-            var list = current == null ? new CopyOnWriteArrayList<SseEmitter>() : current;
+            var list = current == null ? new CopyOnWriteArrayList<Connection>() : current;
             while (list.size() >= MAX_CONNECTIONS_PER_USER) evicted.add(list.remove(0));
             list.add(emitter);
             return list;
@@ -129,21 +136,27 @@ public class NotificationSseServiceImpl implements NotificationSseService {
         }
     }
 
+    @Override
+    public void sendInitialCount(SseEmitter emitter, int count) throws IOException {
+        if (emitter instanceof Connection connection) connection.sendCount(count, true);
+        else NotificationSseService.super.sendInitialCount(emitter, count);
+    }
+
+    java.util.Iterator<Audience> audiences() { return userEmitters.keySet().iterator(); }
+
     boolean subscribed(Audience audience) { return userEmitters.containsKey(audience); }
 
     void sendLocal(Audience audience, int count) {
         Long userId = audience.user();
-        CopyOnWriteArrayList<SseEmitter> emitters = userEmitters.get(audience);
+        CopyOnWriteArrayList<Connection> emitters = userEmitters.get(audience);
         if (emitters == null || emitters.isEmpty()) {
             log.debug("No active SSE connections for user {}, skipping push", userId);
             return;
         }
 
-        for (SseEmitter emitter : emitters) {
+        for (Connection emitter : emitters) {
             try {
-                emitter.send(SseEmitter.event()
-                        .name("unread-count")
-                        .data(Map.of("count", count)));
+                emitter.sendCount(count, false);
                 log.debug("Pushed unread count {} to user {}", count, userId);
             } catch (IOException | IllegalStateException e) {
                 log.debug("Failed to push to user {}, removing connection: {}", userId, e.getMessage());
@@ -154,7 +167,7 @@ public class NotificationSseServiceImpl implements NotificationSseService {
 
     @Override
     public int getActiveConnectionCount(Long userId) {
-        CopyOnWriteArrayList<SseEmitter> emitters = userEmitters.get(new Audience(MetaContext.getCurrentTenantId(), userId));
+        CopyOnWriteArrayList<Connection> emitters = userEmitters.get(new Audience(MetaContext.getCurrentTenantId(), userId));
         return emitters != null ? emitters.size() : 0;
     }
 
@@ -176,7 +189,7 @@ public class NotificationSseServiceImpl implements NotificationSseService {
         }
 
         log.debug("Sending heartbeat to {} users", userEmitters.size());
-        for (Map.Entry<Audience, CopyOnWriteArrayList<SseEmitter>> entry : userEmitters.entrySet()) {
+        for (Map.Entry<Audience, CopyOnWriteArrayList<Connection>> entry : userEmitters.entrySet()) {
             Long userId = entry.getKey().user();
             for (SseEmitter emitter : entry.getValue()) {
                 try {

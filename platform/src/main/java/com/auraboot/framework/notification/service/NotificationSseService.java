@@ -18,6 +18,10 @@ public interface NotificationSseService {
      */
     SseEmitter subscribe(Long userId);
 
+    default void sendInitialCount(SseEmitter emitter, int count) throws java.io.IOException {
+        emitter.send(SseEmitter.event().name("unread-count").data(java.util.Map.of("count", count)));
+    }
+
     /**
      * Push the current unread count to all active connections for a user.
      *
