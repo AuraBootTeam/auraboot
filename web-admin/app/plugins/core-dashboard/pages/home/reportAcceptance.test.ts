@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { reconcile } from './ReportDrafts';
+import { amountDelta, reconcile } from './ReportDrafts';
 import { verifyExport } from '~/plugins/core-designer/components/report-designer/contract/grid/RuntimePanel';
 
 const row = (id: string, n: string | null) => ({ key: [id], values: { amount: n } });
@@ -28,4 +28,22 @@ it('checks the delivered bytes before saving', async () => {
   const sha = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
   expect(await verifyExport(new TextEncoder().encode('abc').buffer, sha)).toBe(true);
   expect(await verifyExport(new TextEncoder().encode('abd').buffer, sha)).toBe(false);
+});
+
+it('reports opposite group deltas even when totals agree', () => {
+  const changed = reconcile(
+    ledger(row('A', '45'), row('B', '55')),
+    ledger(row('A', '55'), row('B', '45')),
+  );
+  expect(
+    changed.map((c) => [c.reason, amountDelta(c.a?.values.amount, c.b?.values.amount)]),
+  ).toEqual([
+    ['value', '+10'],
+    ['value', '-10'],
+  ]);
+  expect(amountDelta(null, '0')).toBeUndefined();
+  expect(amountDelta('0', '123456789012345678901234.000000001')).toBe(
+    '+123456789012345678901234.000000001',
+  );
+  expect(amountDelta('9007199254740993.00001', '9007199254740993')).toBe('-0.00001');
 });

@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
@@ -24,6 +25,13 @@ type Proposal = Pick<Plan, 'sort' | 'rank' | 'top' | 'view' | 'rows' | 'columns'
 };
 type Values = Record<string, string | null>;
 type Ledger = { rows: { key: unknown[]; values: Values }[]; totals: Values };
+// The server emits canonical plain decimal strings. Keep the global Decimal configuration intact.
+export function amountDelta(a?: string | null, b?: string | null) {
+  if (a == null || b == null || ![a, b].every((v) => /^-?\d+(?:\.\d+)?$/.test(v))) return;
+  const Exact = Decimal.clone({ precision: a.length + b.length + 1 });
+  const delta = new Exact(b).minus(a);
+  return (delta.gt(0) ? '+' : '') + delta.toFixed();
+}
 // A position is evidence of ordering, never a substitute for group identity.
 export function reconcile(before: Ledger, after: Ledger) {
   const index = (ledger: Ledger) => {
@@ -199,6 +207,19 @@ export function Reconcile({
   };
   const allowed =
     !changes.some((x) => x.reason !== 'order') && !stale && (match || review?.verdict === 'ORDER');
+  const difference = (k: string, a: Values, b: Values) => {
+    const delta = amountDelta(a[k], b[k]);
+    return (
+      (p.measures.find((m) => m.id === k)?.label ?? k) +
+      ' · ' +
+      (delta === undefined ? t('缺值，无法计算差额', 'Missing value, no delta') : 'Δ ' + delta)
+    );
+  };
+  const totalChanges = review
+    ? [
+        ...new Set([...Object.keys(review.before.totals), ...Object.keys(review.after.totals)]),
+      ].filter((k) => review.before.totals[k] !== review.after.totals[k])
+    : [];
   const describe = (key: unknown[], v: Values) =>
     [...key.map((x) => x ?? '∅'), ...p.measures.map((m) => v[m.id] ?? '∅')].join(' · ');
   return (
@@ -278,7 +299,18 @@ export function Reconcile({
               {changes.length} {t('行受影响', 'affected rows')}
             </p>
           )}
-          {review.verdict === 'TOTAL' && (
+          {!totalChanges.length &&
+            changes.some(
+              (c) => c.reason === 'value' || c.reason === 'added' || c.reason === 'removed',
+            ) && (
+              <p role="alert">
+                {t(
+                  '总计相同，但分组或组内金额变化。请核查分组字段与筛选范围。',
+                  'Totals match but groups or values changed. Check grouping and filters.',
+                )}
+              </p>
+            )}
+          {totalChanges.length > 0 && (
             <p role="alert">
               {t('总计变化，请核查统计口径', 'Totals changed. Check aggregation.')}
             </p>
@@ -298,7 +330,7 @@ export function Reconcile({
                     <td>
                       {i === undefined ? '—' : i + 1} → {j === undefined ? '—' : j + 1} ·{' '}
                       {reasons[reason]}{' '}
-                      {fields.map((k) => p.measures.find((m) => m.id === k)?.label ?? k).join(', ')}
+                      {a && b && fields.map((k) => difference(k, a.values, b.values)).join(', ')}
                     </td>
                     <td>{a ? describe(a.key, a.values) : '—'}</td>
                     <td>{b ? describe(b.key, b.values) : '—'}</td>
@@ -307,7 +339,12 @@ export function Reconcile({
               </tbody>
               <tfoot>
                 <tr className="font-medium">
-                  <td>Σ</td>
+                  <td>
+                    Σ{' '}
+                    {totalChanges
+                      .map((k) => difference(k, review.before.totals, review.after.totals))
+                      .join(', ')}
+                  </td>
                   <td>{describe([], review.before.totals)}</td>
                   <td>{describe([], review.after.totals)}</td>
                 </tr>

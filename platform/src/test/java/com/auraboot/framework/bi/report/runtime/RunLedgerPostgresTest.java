@@ -96,6 +96,88 @@ class RunLedgerPostgresTest {
     }
 
     @Test
+    void dueSchedulesCompeteWithAnExportBurstAndRecoverAfterWorkerLoss() {
+        var crypto = new com.auraboot.framework.common.crypto.FieldEncryptionService();
+        byte[] k = new byte[32];
+        new java.security.SecureRandom().nextBytes(k);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                crypto, "base64Key", Base64.getEncoder().encodeToString(k));
+        crypto.init();
+        var sec =
+                new RunSecurity(
+                        db, null, crypto, new com.fasterxml.jackson.databind.ObjectMapper());
+        var ledger = new RunLedger(db, sec);
+
+        db.update(
+                "insert into ab_report_job(tenant_id,id,run_id,format,request_key) select"
+                    + " 1,gen_random_uuid(),?,'xlsx','burst'||i from generate_series(1,24)i",
+                id);
+        for (long tenant : List.of(1L, 1L, 2L)) {
+            UUID sub = UUID.randomUUID();
+            var actor =
+                    new MetaContext.Snapshot(
+                            tenant, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+            var envelope =
+                    new Envelope(
+                            actor,
+                            new Command("test", 1, Map.of(), null, null),
+                            "pdf",
+                            Map.of(),
+                            "stamp");
+            db.update(
+                    """
+                insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,channel)
+                values(?,1,1,0,?,'test',?,'f',1,'s',?,'pdf','UTC','0 0 8 * * *',now()-interval '1 day','EMAIL')
+                """,
+                    tenant,
+                    sub,
+                    sub.toString(),
+                    sec.protect(tenant, sub, "schedule", sec.encode(envelope)));
+        }
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        tx.executeWithoutResult(
+                s -> {
+                    assertTrue(ledger.tick());
+                    assertTrue(ledger.tick());
+                });
+        assertEquals(
+                List.of(1L, 2L),
+                db.queryForList(
+                        "select tenant_id from ab_report_job where subscription_id is not null"
+                            + " order by tenant_id",
+                        Long.class));
+        var due = first.candidates(1);
+        assertEquals(List.of(2L, 1L, 1L), due.stream().map(Ticket::tenant).toList());
+        var export = first.claim(due.get(1));
+        var sameTenant = second.claim(due.get(2));
+        assertFalse(export.subscription());
+        assertTrue(sameTenant.subscription());
+        assertEquals(List.of(due.get(0)), second.candidates(0));
+        var remote = second.claim(due.get(0));
+        assertTrue(remote.subscription());
+        second.publish(remote, "pdf", "ok", 1L);
+        assertTrue(first.candidates(0).isEmpty());
+        first.publish(export, "xlsx", "ok", 1L);
+        assertEquals(1, second.candidates(0).size());
+        db.update(
+                "update ab_report_job set lease_until=now()-interval '1 second' where"
+                    + " state='RUNNING'");
+        var resumed = first.claim(due.get(2));
+        assertThrows(Problem.class, () -> second.publish(sameTenant, "late", "bad", 1L));
+        first.publish(resumed, "pdf", "ok", 1L);
+        assertEquals(
+                2,
+                db.queryForObject(
+                        "select count(distinct job_id) from ab_report_dispatch", Integer.class));
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "select count(*) from ab_report_dispatch d join ab_report_job j on"
+                            + " j.id=d.job_id where d.tenant_id<>j.tenant_id",
+                        Integer.class));
+    }
+
+    @Test
     void restartWorkerBetweenClaimAndSeal() {
         var lease = first.claim(key);
         assertNotNull(lease);

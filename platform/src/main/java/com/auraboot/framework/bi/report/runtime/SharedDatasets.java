@@ -1098,9 +1098,33 @@ public class SharedDatasets {
         var models = new HashMap<String, String>();
         for (var source : recipe.document.path("datasets")) {
             var id = source.path("id").asText();
-            inputs.put(id, reader.traceInput(source, identities));
+            require("model".equals(source.at("/source/kind").asText()), 422, "NO_RECORD_SOURCE");
+            // Only commute filters across a pure ordering. Never change join or group semantics.
+            if (recipe.document.path("datasets").size() == 1
+                    && recipe.joins.isEmpty()
+                    && recipe.ratios.isEmpty()
+                    && recipe.distincts.isEmpty()
+                    && recipe.summaries.isEmpty()
+                    && recipe.steps.stream()
+                            .allMatch(step -> "sort".equals(step.path("kind").asText()))) {
+                var narrowed = (com.fasterxml.jackson.databind.node.ObjectNode) source.deepCopy();
+                ds.path("filters").forEach(filter -> narrowed.withArray("filters").add(filter));
+                source = narrowed;
+            }
+            try {
+                var rows = reader.traceInput(source, identities);
+                require(
+                        rows.stream().map(identities::get).distinct().count() == rows.size(),
+                        422,
+                        "TRACE_IDENTITY");
+                inputs.put(id, rows);
+            } catch (com.auraboot.framework.exception.BusinessException e) {
+                if ("RESULT_LIMIT".equals(e.getMessage()))
+                    throw new RunProtocol.Problem(413, "TRACE_INPUT_LIMIT");
+                throw e;
+            }
             models.put(id, source.at("/source/modelCode").asText());
-            require(identities.size() <= 128, 413, "TRACE_LIMIT");
+            TraceEvidence.inputs(identities.size());
         }
         var baseline = transform(recipe, false, null, inputs::get);
         require(baseline.check.issues.isEmpty(), 422, "QUALITY_FAILED");
@@ -1111,13 +1135,14 @@ public class SharedDatasets {
                 "OUTPUT_SHAPE");
         String field = ds.at("/_trace/field").asText();
         String op = ds.at("/_trace/op").asText();
-        require("countRows".equals(op)
+        require(
+                "countRows".equals(op)
                         || baseline.check.fields.stream().anyMatch(f -> traceMetric(f, field, op)),
                 422,
                 "TRACE_METRIC");
         var match = DatasetReader.traceFilter(ds);
         var selected = baseline.rows.stream().filter(match).toList();
-        require(selected.size() <= 512, 413, "TRACE_LIMIT");
+        TraceEvidence.results(selected.size());
         var total = measure(selected, field, op);
         var out = new ArrayList<Map<String, Object>>();
         String model = null;
@@ -1127,7 +1152,7 @@ public class SharedDatasets {
             ordinal++;
             var source = input.getValue();
             for (int i = 0; i < source.size(); i++) {
-                require(System.nanoTime() - started < 10_000_000_000L, 413, "TRACE_LIMIT");
+                require(System.nanoTime() - started < 10_000_000_000L, 413, "TRACE_TIME_LIMIT");
                 var reduced = new ArrayList<>(source);
                 var excluded = reduced.remove(i);
                 var replay =
@@ -1137,6 +1162,7 @@ public class SharedDatasets {
                                 null,
                                 id -> id.equals(input.getKey()) ? reduced : inputs.get(id));
                 var remaining = replay.rows.stream().filter(match).toList();
+                TraceEvidence.results(remaining.size());
                 var without = measure(remaining, field, op);
                 if (selected.equals(remaining) && Objects.equals(total, without)) continue;
                 var row = new LinkedHashMap<String, Object>();
@@ -1151,8 +1177,10 @@ public class SharedDatasets {
                     var key = f.path("id").asText();
                     var value = excluded.get(key);
                     if (keys.contains(key) && value != null) {
-                        String text = value instanceof BigDecimal n
-                                ? AnalysisConversion.decimal(n) : value.toString();
+                        String text =
+                                value instanceof BigDecimal n
+                                        ? AnalysisConversion.decimal(n)
+                                        : value.toString();
                         labels.add(f.path("label").asText() + " · " + text);
                     }
                 }
@@ -1169,8 +1197,22 @@ public class SharedDatasets {
                 out.add(row);
             }
         }
+        boolean independent =
+                inputs.size() == 1
+                        && recipe.joins.isEmpty()
+                        && recipe.ratios.isEmpty()
+                        && recipe.distincts.isEmpty()
+                        && recipe.summaries.isEmpty()
+                        && recipe.steps.stream()
+                                .allMatch(
+                                        step ->
+                                                Set.of("clean", "filter", "calculate", "sort")
+                                                        .contains(step.path("kind").asText()));
+        var evidence = TraceEvidence.classify(independent, op, total, out);
+        out.forEach(row -> row.put("_evidence", evidence.name()));
         boolean unique =
-                out.size() == 1
+                evidence != TraceEvidence.INSUFFICIENT
+                        && out.size() == 1
                         && selected.size() == 1
                         && recipe.joins.isEmpty()
                         && recipe.ratios.isEmpty()

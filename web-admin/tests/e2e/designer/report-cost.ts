@@ -81,6 +81,10 @@ export async function measureReportCost(
       if (process.env.REPORT_E08 === '1') {
         const percentile = (a: number[], q: number) =>
           [...a].sort((x, y) => x - y)[Math.ceil(q * a.length) - 1];
+        if (name === 'xlsx' && process.env.REPORT_G05 === '1') {
+          expect(latency).toHaveLength(30 * concurrency);
+          expect(percentile(latency, 0.95)).toBeLessThanOrEqual(5000);
+        }
         info.annotations.push({
           type: 'report-cost',
           description: JSON.stringify({

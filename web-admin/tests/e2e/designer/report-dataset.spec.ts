@@ -12871,7 +12871,12 @@ test('F05 replays joined, cleaned and grouped orders in the selected month and r
   });
   expect(sources).toHaveLength(2);
   for (const row of sources) {
-    expect(row).toMatchObject({ _readOnly: true, _total: '183', _impact: '183' });
+    expect(row).toMatchObject({
+      _readOnly: true,
+      _total: '183',
+      _impact: '183',
+      _evidence: 'MARGINAL',
+    });
     expect(row).not.toHaveProperty('pid');
   }
 });
@@ -16033,7 +16038,7 @@ if (process.env.REPORT_COST_GATE === '1')
         ];
         assets.push((await save(request, id(), doc)).pid);
       }
-      if (extended && process.env.REPORT_F123 === '1') {
+      if (extended && process.env.REPORT_F123 === '1' && process.env.REPORT_G05 !== '1') {
         const { verifyPages } = await import('./report-cost');
         await verifyPages(request, assets[0], async () => {
           await save(
@@ -16046,6 +16051,25 @@ if (process.env.REPORT_COST_GATE === '1')
             ),
           );
         });
+      }
+      if (extended && process.env.REPORT_G05 === '1') {
+        expect(process.env.REPORT_F123).toBe('1');
+        const db = await entryDatabase();
+        try {
+          const depth = async () =>
+            Number(
+              (await db.query('select count(*) n from ab_report_job where finished_at is null'))
+                .rows[0].n,
+            );
+          const baseline = await depth();
+          await measureReportCost(info, async (measure) =>
+            ladder(measure, request, reader.page.request, assets[0]),
+          );
+          await expect.poll(depth, { timeout: 120000 }).toBeLessThanOrEqual(baseline);
+        } finally {
+          await db.end();
+        }
+        return;
       }
       await measureReportCost(info, async (measure) => {
         for (const concurrency of extended ? [1, 2, 4] : [1, 4]) {
@@ -16526,6 +16550,7 @@ test('F05 processed anomaly, personal follow-up and withdrawal', async ({
     .click();
   const records = evidence.getByTestId('record-actions');
   await expect(records.locator('tbody tr')).toHaveCount(1);
+  await expect(records.getByTestId('trace-evidence')).toContainText(/可加贡献|Additive/);
   await expect(records.getByTestId('contribution')).toContainText('400 → 0');
   await expect(records.getByTestId('contribution')).toContainText('金额 · 400');
   await expect(records).not.toContainText('West');
@@ -16802,7 +16827,7 @@ if (process.env.REPORT_RECEIVER_PORT)
         res.writeHead(409, { 'Idempotency-Key': 'other', 'Delivery-Receipt': 'accepted' }).end();
         return;
       }
-      if (scenario === 2 && n <= 3) {
+      if ((scenario === 2 || scenario === 3) && n <= 3) {
         res.writeHead(n === 1 ? 429 : 503).end();
         return;
       }
@@ -16825,7 +16850,7 @@ if (process.env.REPORT_RECEIVER_PORT)
       const path = '/api/report-schedules/runtime';
       const entries = async () =>
         (await (await request.get(path + '/delivery?pid=' + pid)).json()).data.entries;
-      for (const [index, state] of ['ACCEPTED', 'FAILED', 'FAILED'].entries()) {
+      for (const [index, state] of ['ACCEPTED', 'FAILED', 'FAILED', 'FAILED'].entries()) {
         const res = await request.post(path, {
           headers: { 'Idempotency-Key': id() },
           data: {
@@ -16847,7 +16872,7 @@ if (process.env.REPORT_RECEIVER_PORT)
           )
           .toBe(state);
         const row = (await entries())[0];
-        expect(attempts.get(row.job_id)).toBe([2, 1, 3][index]);
+        expect(attempts.get(row.job_id)).toBe([2, 1, 3, 3][index]);
         expect(Boolean(row.accepted_at)).toBe(index === 0);
         const retry = '/api/report-portal/tasks/' + row.job_id + '/retry';
         if (index === 2) {
@@ -16858,11 +16883,30 @@ if (process.env.REPORT_RECEIVER_PORT)
             .toBe('ACCEPTED');
           expect(attempts.get(row.job_id)).toBe(4);
         }
+        if (index === 3) {
+          await page.goto('/reports/view/' + pid + '?jobs=1');
+          const notice = page.getByTestId('dispatch-status').filter({ hasText: row.job_id });
+          await expect(notice).toHaveAttribute('role', 'alert', { timeout: 20000 });
+          page.once('dialog', (d) => d.accept());
+          await notice
+            .getByRole('button', { name: /按原交付键补发|Retry with the same key/ })
+            .click();
+          await expect(notice).toContainText(/未确认阅读|reading unconfirmed/, { timeout: 15000 });
+          expect(attempts.get(row.job_id)).toBe(4);
+          const time = page.getByLabel(/订阅时间|Schedule time/);
+          await time.fill('08:55');
+          await page.getByRole('button', { name: /错峰|Stagger/ }).click();
+          await expect(time).toHaveValue('08:02');
+        }
         expect((await request.post(retry)).status()).toBe(409);
       }
-      expect(credited.size).toBe(2);
-      expect(attempts.size).toBe(3);
+      expect(credited.size).toBe(3);
+      expect(attempts.size).toBe(4);
       await page.goto('/reports/view/' + pid + '?jobs=1');
+      await expect(page.getByTestId('dispatch-status').first()).toContainText(
+        (await entries())[0].job_id,
+        { timeout: 20000 },
+      );
       await expect(page.getByTestId('dispatch-status').first()).toContainText(
         /未确认阅读|reading unconfirmed/,
         { timeout: 20000 },
@@ -16960,3 +17004,318 @@ sys.stdout.buffer.write(data.getvalue())`,
   await workbook.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
   await expect(page.getByTestId('workbook').getByRole('tab', { name: '华东 明细' })).toBeVisible();
 });
+
+test('G06 trace limit is explicit and source-safe filtering restores evidence', async ({
+  request,
+}) => {
+  test.setTimeout(180000);
+  const code = id(),
+    area = 'e2et_order_remark',
+    amount = 'e2et_order_amount';
+  const create = (n: number) =>
+    post(request, '/api/dynamic/e2et_order/create', {
+      e2et_order_title: code,
+      e2et_order_remark: n === 129 ? 'Other' : 'North',
+      e2et_order_amount: n,
+      e2et_order_urgent: false,
+      e2et_order_status: 'draft',
+      e2et_order_type: 'normal',
+    });
+  for (let i = 1; i <= 128; i++) await create(i);
+  const document = block({ kind: 'model', modelCode: 'e2et_order' }, area, amount);
+  const ds = document.datasets[0];
+  ds.grain = [amount];
+  ds.fields.push({ id: 'e2et_order_title', label: 'Batch', type: 'string', nullable: false });
+  const eq = (field: string, value: string) => ({
+    field,
+    operator: 'eq',
+    value: { kind: 'literal', value },
+    missing: 'reject',
+  });
+  ds.filters = [eq('e2et_order_title', code)];
+  const recipe = {
+    document,
+    joins: [],
+    steps: [{ kind: 'sort', field: amount, direction: 'asc' }],
+  };
+  const shape = await post(request, catalogApi + '/preflight', recipe);
+  await post(request, catalogApi, { code, action: 'PUBLISH', expected: 0, recipe });
+  const url = '/api/report-portal/follow-up';
+  const input = (filters: unknown[]) => ({
+    action: 'LIST',
+    page: 1,
+    dataset: {
+      source: { kind: 'shared', code, version: 1 },
+      fields: shape.fields,
+      grain: shape.grain,
+      filters,
+      _trace: { field: amount, op: 'sum' },
+    },
+  });
+  const check = async (filters: unknown[]) => {
+    const rows = await post(request, url, input(filters));
+    expect(rows).toHaveLength(20);
+    expect(rows[0]).toMatchObject({ _total: '8256', _readOnly: true, _evidence: 'ADDITIVE' });
+    expect(rows[0]).not.toHaveProperty('pid');
+  };
+  await check([]);
+  const ambiguous = await request.post(url, {
+    data: { ...input([]), action: 'CREATE', pid: id() },
+  });
+  expect(ambiguous.status()).toBe(422);
+  expect(await ambiguous.text()).toContain('AMBIGUOUS_RECORD');
+  await create(129);
+  const limited = await request.post(url, { data: input([]) });
+  expect(limited.status()).toBe(413);
+  expect(await limited.text()).toContain('TRACE_INPUT_LIMIT');
+  await check([eq(area, 'North')]);
+  // Unpivot 64×8 and 57×9. Both stay within the input cap.
+  const expanded = async (count: number, width: number) => {
+    const copy = structuredClone(document);
+    copy.datasets[0].filters.push({
+      field: amount,
+      operator: 'le',
+      value: { kind: 'literal', value: count },
+      missing: 'reject',
+    });
+    const columns = Array.from({ length: width }, (_, n) => 'copy' + n);
+    const work = {
+      document: copy,
+      joins: [],
+      steps: [
+        ...columns.map((id) => ({
+          kind: 'calculate',
+          id,
+          label: id,
+          expr: { kind: 'measure', measure: amount },
+        })),
+        { kind: 'unpivot', columns, id: 'expanded', label: 'Expanded', axis: 'series' },
+      ],
+    };
+    const key = id();
+    const shape = await post(request, catalogApi + '/preflight', work);
+    await post(request, catalogApi, { code: key, action: 'PUBLISH', expected: 0, recipe: work });
+    const query = (filters: unknown[]) =>
+      request.post(url, {
+        data: {
+          action: 'LIST',
+          page: 1,
+          dataset: {
+            source: { kind: 'shared', code: key, version: 1 },
+            fields: shape.fields,
+            grain: shape.grain,
+            filters,
+            _trace: { op: 'countRows', field: '' },
+          },
+        },
+      });
+    const response = await query([]);
+    if (count === 64) {
+      expect(response.status(), (await response.text()).slice(0, 120)).toBe(200);
+      expect((await response.json()).data[0]).toMatchObject({
+        _total: '512',
+        _impact: '8',
+        _evidence: 'MARGINAL',
+      });
+    } else {
+      expect(response.status(), (await response.text()).slice(0, 120)).toBe(413);
+      expect(await response.text()).toContain('TRACE_OUTPUT_LIMIT');
+      const narrowed = await query([eq('series', columns[0])]);
+      expect(narrowed.status()).toBe(200);
+      expect((await narrowed.json()).data[0]._total).toBe('57');
+    }
+  };
+  await expanded(64, 8);
+  await expanded(57, 9);
+});
+if (process.env.REPORT_G05_PAIR === '1')
+  test('G05 tenant subscription delivers while another tenant exports', async ({
+    request,
+    browser,
+  }) => {
+    const { release, token, read, download, workbook, checksum } =
+      await import('./report-output-c05');
+    const { resolve } = await import('node:path');
+    const { request: factory } = await import('@playwright/test');
+    const { requireRuntimeUrl } = await import('../../helpers/environments');
+    const baseURL = requireRuntimeUrl('backend');
+    const web = requireRuntimeUrl('base');
+    for (const url of [baseURL, web])
+      expect(new URL(url).hostname).toMatch(/^(127\.0\.0\.1|localhost)$/);
+    const db = await entryDatabase();
+    let foreign: APIRequestContext | undefined;
+    try {
+      const original = (await read(request, '/api/auth/me')).user;
+      const context = await browser.newContext({
+        storageState: await request.storageState(),
+        baseURL: web,
+      });
+      const tenant = await (async () => {
+        try {
+          const join = await context.request.post('/api/tenant-selection/process', {
+            timeout: 60000,
+            data: { action: 'create', tenantName: 'report_' + id(), displayName: 'Report testing' },
+          });
+          expect(join.status()).toBe(200);
+          return (await join.json()).data;
+        } finally {
+          await context.close();
+        }
+      })();
+      expect(String(tenant.tenantId)).not.toEqual(String(original.tenantId));
+      expect(Boolean(tenant.jwt)).toBeTruthy();
+      const subscriber = await factory.newContext({
+        baseURL,
+        extraHTTPHeaders: { Authorization: 'Bearer ' + tenant.jwt },
+      });
+      foreign = subscriber;
+      const me = await read(subscriber, '/api/auth/me');
+      expect(String(me.user.tenantId)).toBe(String(tenant.tenantId));
+      for (const plugin of ['core-dashboard', 'test-fixtures']) {
+        const response = await subscriber.post('/api/plugins/import/import-directory-sync', {
+          timeout: 90000,
+          data: {
+            path: resolve('../plugins', plugin),
+            conflictStrategy: 'OVERWRITE',
+            validateReferences: true,
+            autoPublishModels: true,
+            autoPublishFields: true,
+            autoPublishCommands: true,
+            autoPublishPages: true,
+            createResourcePermissions: true,
+          },
+        });
+        expect(response.status(), plugin).toBe(200);
+        expect((await response.json()).success, plugin).toBe(true);
+      }
+      const prepare = async (client: APIRequestContext, label: string) => {
+        const marker = id();
+        await post(client, '/api/dynamic/e2et_order/create', {
+          e2et_order_title: marker,
+          e2et_order_remark: label,
+          e2et_order_amount: 81,
+          e2et_order_urgent: false,
+          e2et_order_status: 'draft',
+          e2et_order_type: 'normal',
+        });
+        const doc = block(
+          { kind: 'model', modelCode: 'e2et_order' },
+          'e2et_order_remark',
+          'e2et_order_amount',
+        );
+        const ds = doc.datasets[0];
+        ds.fields.push({ id: 'e2et_order_title', type: 'string', label: 'Batch', nullable: false });
+        ds.filters = [
+          {
+            field: 'e2et_order_title',
+            operator: 'eq',
+            value: { kind: 'literal', value: marker },
+            missing: 'reject',
+          },
+        ];
+        const { pid } = await save(client, id(), doc);
+        await release(client, pid, 1);
+        return { pid, revision: 1, publication: 1, parameters: {} };
+      };
+      const input = await prepare(subscriber, 'Subscribed');
+      const burst = await prepare(request, 'Exported');
+      const run = await request.post('/api/report-runs', { headers: token(), data: burst });
+      expect(run.status()).toBe(200);
+      const { runId } = (await run.json()).data;
+      // Local rpt_* only. Hold publication of this run, but allow FK checks and
+      // both claims. This removes the polling gap between successive bursts.
+      const jobs: string[] = [];
+      let delivery: string;
+      await db.query('begin');
+      try {
+        await db.query("set local idle_in_transaction_session_timeout='45s'");
+        expect(
+          (await db.query('select id from ab_report_run where id=$1 for no key update', [runId]))
+            .rowCount,
+        ).toBe(1);
+        await Promise.all(
+          Array.from({ length: 4 }, async () => {
+            const created = await request.post(
+              '/api/report-runs/' + runId + '/exports?format=xlsx',
+              { headers: token() },
+            );
+            expect(created.status()).toBe(202);
+            jobs.push((await created.json()).data.jobId);
+          }),
+        );
+        await expect
+          .poll(
+            async () =>
+              (
+                await db.query(
+                  "select id from ab_report_job where id=any($1::uuid[]) and state='RUNNING'",
+                  [jobs],
+                )
+              ).rowCount,
+            { timeout: 10000 },
+          )
+          .toBe(2);
+        const registration = await subscriber.post('/api/report-schedules/runtime', {
+          headers: token(),
+          data: {
+            input,
+            zone: 'UTC',
+            format: 'xlsx',
+            firstAt: new Date(Date.now() + 900).toISOString(),
+          },
+        });
+        expect(registration.status(), (await registration.text()).slice(0, 120)).toBe(200);
+        const subscription = (await registration.json()).data;
+        const occurrence = async () =>
+          (
+            await db.query('select id,state from ab_report_job where subscription_id=$1', [
+              subscription,
+            ])
+          ).rows[0];
+        await expect
+          .poll(async () => (await occurrence())?.state, { timeout: 20000 })
+          .toBe('SUCCEEDED');
+        delivery = (await occurrence()).id;
+        // Observe committed states before unlocking. Postgres now() records
+        // transaction start, which can predate the actual commit by seconds.
+        const overlap = await db.query(
+          `select a.state from ab_report_job a join ab_report_job b on a.tenant_id<>b.tenant_id
+           where a.id=any($1::uuid[]) and a.finished_at is null and b.id=$2 and b.state='SUCCEEDED'`,
+          [jobs, delivery],
+        );
+        expect(overlap.rows.map((r) => r.state).sort()).toEqual([
+          'QUEUED',
+          'QUEUED',
+          'RUNNING',
+          'RUNNING',
+        ]);
+      } finally {
+        await db.query('rollback');
+      }
+      await Promise.all(
+        jobs.map((job) =>
+          expect
+            .poll(async () => (await read(request, '/api/report-jobs/' + job)).state, {
+              timeout: 30000,
+            })
+            .toBe('SUCCEEDED'),
+        ),
+      );
+      const file = await download(subscriber, delivery);
+      expect(checksum(file)).toBe(
+        (await read(subscriber, '/api/report-jobs/' + delivery)).checksum,
+      );
+      expect(workbook(file).join(' ')).toContain('Subscribed');
+      expect(workbook(await download(request, jobs[0])).join(' ')).toContain('Exported');
+      for (const [client, key] of [
+        [request, delivery],
+        [subscriber, jobs[0]],
+      ] as const) {
+        const forbidden = await client.get('/api/report-artifacts/' + key + '/content');
+        expect([403, 404]).toContain(forbidden.status());
+      }
+    } finally {
+      await foreign?.dispose();
+      await db.end();
+    }
+  });

@@ -137,7 +137,7 @@ function ReaderFile({ job }: { job: Task }) {
 type Delivery = {
   available: boolean;
   departments: string[];
-  entries: { channel: string; job_id: string; state: string; attempts: number }[];
+  entries: { channel: string; job_id: string; next_at?: string; state: string; attempts: number }[];
 };
 type Schedule = {
   channel: string;
@@ -707,6 +707,17 @@ function RuntimeContent({
                         value={time}
                         onChange={(e) => setTime(e.target.value)}
                       />
+                      {time && (
+                        <button
+                          type="button"
+                          className="text-sm text-blue-700 underline"
+                          onClick={() =>
+                            setTime(time.slice(0, 3) + String((minute + 7) % 60).padStart(2, '0'))
+                          }
+                        >
+                          {t('错峰到本小时其他分钟', 'Stagger within this hour')}
+                        </button>
+                      )}
                       <input
                         className={inputClass}
                         aria-label={t('时区', 'Time zone')}
@@ -810,9 +821,14 @@ function RuntimeContent({
                   </button>
                 </div>
                 {delivery?.entries.slice(0, 10).map((d) => (
-                  <p key={d.job_id} data-testid="dispatch-status" className="py-1 text-sm">
+                  <p
+                    key={d.job_id}
+                    data-testid="dispatch-status"
+                    role={['FAILED', 'DENIED'].includes(d.state) ? 'alert' : undefined}
+                    className="py-1 text-sm break-all [&[role=alert]]:text-red-700"
+                  >
                     {d.channel === 'EMAIL' ? t('邮件', 'Email') : t('企业微信', 'WeCom')} ·{' '}
-                    {d.job_id.slice(0, 8)} ·{' '}
+                    {t('交付键', 'Delivery key')} {d.job_id} ·{' '}
                     {d.state === 'ACCEPTED'
                       ? t('网关已接收，未确认阅读', 'Gateway accepted, reading unconfirmed')
                       : d.state === 'FAILED'
@@ -821,6 +837,40 @@ function RuntimeContent({
                           ? t('授权失效', 'Denied')
                           : t('待投递', 'Pending')}{' '}
                     · {t('尝试', 'Attempts')} {d.attempts}
+                    {d.state === 'RETRY' && d.next_at && (
+                      <>
+                        {' '}
+                        · {t('预计重试', 'Next retry')} {new Date(d.next_at).toLocaleString()}
+                      </>
+                    )}
+                    {d.state === 'FAILED' &&
+                      (d.attempts === 3 ? (
+                        <button
+                          type="button"
+                          className="ml-2 underline"
+                          disabled={busy}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                t(
+                                  '确认按原交付键补发一次？',
+                                  'Retry once with the same delivery key?',
+                                ),
+                              )
+                            )
+                              void act(
+                                () => post('/api/report-portal/tasks/' + d.job_id + '/retry'),
+                                true,
+                              );
+                          }}
+                        >
+                          {t('按原交付键补发', 'Retry with the same key')}
+                        </button>
+                      ) : (
+                        t(' · 请核查接收端', ' · Check receiver')
+                      ))}
+                    {d.state === 'DENIED' &&
+                      t(' · 请核查订阅和权限', ' · Check subscription and access')}
                   </p>
                 ))}
                 {plans
