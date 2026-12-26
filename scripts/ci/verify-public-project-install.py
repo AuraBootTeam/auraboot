@@ -124,7 +124,7 @@ def main():
     require(os.uname().sysname == 'Linux', 'Linux CI only; no local container fallback')
     job = os.environ['AURA_CI_JOB_ID']
     slot = int(os.environ['AURA_REGRESSION_SLOT'])
-    root = Path(__file__).resolve().parents[2]
+    checkout = root = Path(__file__).resolve().parents[2]
     output = Path(os.environ['AURA_REGRESSION_ARTIFACTS']).resolve() / 'public-install'
     output.mkdir(mode=0o700)
     private = output / 'private'
@@ -228,6 +228,21 @@ def main():
         module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
         reused_build = module.load(root, reuse_file, os.environ.get('AURA_PUBLIC_REUSE_BUILD_SHA256'), os.environ.get('AURA_CI_NETWORK_SUBNET'))
 
+    prefix = os.environ.get('AURA_CI_SOURCE_ARCHIVE_PREFIX')
+    if prefix:
+        require(not reuse_file, 'Archive verification requires a fresh source build')
+        spec = importlib.util.spec_from_file_location('quickstart_source', Path(__file__).with_name('quickstart_source.py'))
+        exporter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(exporter)
+        source = private / 'archive'
+        root = exporter.unpack_for_ci(checkout, source, prefix)
+        shutil.copyfile(source / 'source.json', output / 'source.json')
+        if env.get('COMPOSE_FILE'):
+            files = env['COMPOSE_FILE'].split(os.pathsep)
+            require(Path(files[0]).resolve() == checkout / 'docker-compose.yml', 'Unexpected Compose source')
+            files[0] = str(root / 'docker-compose.yml')
+            env['COMPOSE_FILE'] = os.pathsep.join(files)
+
     # The original generic wrapper caps BuildKit at 2GiB. Source-building the
     # documented full application needs its own bounded builder, not the shared default.
     image = os.environ['AURA_PUBLIC_BUILDKIT_IMAGE']
@@ -327,7 +342,7 @@ def main():
             require(rows == [{'HostIp':'127.0.0.1', 'HostPort':str(port)}], 'Actual published interface must be loopback')
             published[service] = rows
         (output / 'published-ports.json').write_text(json.dumps(published, indent=2))
-        check('compose-public-entry', source=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(), project=project, sourceBuildExecutedThisRound=reused_build is None, producerSource=reused_build['producerSource'] if reused_build else None)
+        check('compose-public-entry', source=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=checkout, text=True).strip(), project=project, sourceBuildExecutedThisRound=reused_build is None, producerSource=reused_build['producerSource'] if reused_build else None)
         deny = private / 'no-host-node'
         deny.mkdir(mode=0o700)
         for tool in ['node', 'npm', 'pnpm']:

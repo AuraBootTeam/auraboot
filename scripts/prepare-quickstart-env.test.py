@@ -1,4 +1,6 @@
 """Hermetic signing-material preparation checks; container startup is qualified separately."""
+import hashlib
+import json
 import importlib.util
 import os
 from pathlib import Path
@@ -155,6 +157,70 @@ class NewLocalEvaluationTests(unittest.TestCase):
         return subprocess.CompletedProcess(args, 0, self.docker_results.get(tuple(args), ''))
 
     def prepare(self): return module.prepare_new_local_evaluation(self.path, run=self.command)
+
+    def archive_fixture(self):
+        (self.root / '.git').rename(self.root / 'saved-index')
+        files = {p.relative_to(self.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                 for p in (self.schema, self.plugin, self.bootstrap, self.health)}
+        self.manifest = self.root / '.auraboot-source.json'
+        self.manifest.write_text(json.dumps(dict(files=files)))
+        return files
+
+    def test_exported_archive_cold_start_matches_native_without_untracked_inputs(self):
+        exporter = importlib.util.spec_from_file_location(
+            'exporter', Path(__file__).parent / 'ci/quickstart_source.py')
+        source = importlib.util.module_from_spec(exporter)
+        exporter.loader.exec_module(source)
+        def git(*args):
+            subprocess.run(['git', '-C', str(self.root), *args], check=True, capture_output=True)
+        git('add', '-f', '.env.example', 'docker-compose.yml')
+        git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+            '-c', 'commit.gpgsign=false', 'commit', '-m', 'Test fixture')
+        git('remote', 'add', 'origin', 'https://example.invalid/fixture.git')
+        with tempfile.TemporaryDirectory() as tmp:
+            public = Path(tmp) / 'public'
+            native = Path(tmp) / 'native'
+            tree = source.unpack_for_ci(self.root, public, 'fixture')
+            self.assertFalse((tree / '.git').exists())
+            self.assertFalse((tree / self.private.relative_to(self.root)).exists())
+            module.prepare_new_local_evaluation(tree / '.env', run=self.command)
+            self.assertEqual((tree / '.env').stat().st_mode & 0o777, 0o600)
+            source.unpack_for_ci(self.root, native, 'fixture', native=True)
+            self.assertEqual((public / 'fixture-source.tar.gz').read_bytes(),
+                             (native / 'fixture-source.tar.gz').read_bytes())
+
+    def test_archive_ignores_unlisted_files_and_parent_index(self):
+        self.archive_fixture()
+        self.prepare()
+        self.assertEqual(self.plugin.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(self.private.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_archive_refuses_missing_manifest_and_modified_input_before_chmod(self):
+        self.archive_fixture()
+        self.health.write_text('changed')
+        with self.assertRaisesRegex(ValueError, 'integrity'):
+            self.prepare()
+        self.manifest.unlink()
+        with self.assertRaisesRegex(ValueError, 'manifest'):
+            self.prepare()
+        self.assertFalse(self.path.exists())
+        self.assertEqual(self.plugin.stat().st_mode & 0o777, 0o600)
+
+    def test_archive_refuses_paths_outside_public_scope(self):
+        files = self.archive_fixture()
+        for bad in ('plugins/../private', 'private', '/tmp/fixture', 'plugins/./x'):
+            self.manifest.write_text(json.dumps(dict(files={**files, bad: 'x'})))
+            with self.assertRaisesRegex(ValueError, 'resource path'):
+                self.prepare()
+        self.assertFalse(self.path.exists())
+
+    def test_archive_refuses_hardlinked_input(self):
+        self.archive_fixture()
+        os.link(self.plugin, self.root / 'alias')
+        with self.assertRaisesRegex(ValueError, 'integrity'):
+            self.prepare()
+        self.assertFalse(self.path.exists())
 
     def test_new_config_has_independent_secrets_local_bindings_and_public_readability(self):
         before = {p:p.read_bytes() for p in [self.schema, self.plugin, self.private]}
