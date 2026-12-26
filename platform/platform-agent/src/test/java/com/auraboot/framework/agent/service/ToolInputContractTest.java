@@ -8,6 +8,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ToolInputContractTest {
     @Test
+    void dictionaryLabelCannotReplaceTheStoredCode() {
+        var mapper = new ObjectMapper();
+        Map<String, Object> schema = Map.of("type", "object", "properties",
+                Map.of("activity", Map.of("type", "string", "enum", List.of("call", "meeting"))));
+        assertThat(ToolInputContract.validate(schema, Map.of("activity", "电话跟进"), mapper)).isNotNull();
+        assertThat(ToolInputContract.validate(schema, Map.of("activity", "call"), mapper)).isNull();
+    }
+
+    @Test
     void validatesRequiredTypesAndRejectsRemoteReferences() {
         var mapper = new ObjectMapper();
         Map<String, Object> schema = Map.of("type", "object", "required", List.of("pid"),

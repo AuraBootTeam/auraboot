@@ -132,6 +132,7 @@ public class DslToolProvider implements ToolProvider {
             if (modelScopedHint) sqlParams.put("modelCode", modelHint);
             if (prioritizeOperation) sqlParams.put("preferredType", preferredType);
             List<Map<String, Object>> rows = dynamicDataMapper.selectByQuery(sql, sqlParams);
+            Map<String, Map<String, FieldSchemaInfo>> modelFields = new LinkedHashMap<>();
             for (Map<String, Object> row : rows) {
                 String code = (String) row.get("code");
                 String displayName = (String) row.get("display_name");
@@ -148,7 +149,7 @@ public class DslToolProvider implements ToolProvider {
                 boolean readQuery = isReadQueryCommand(code, executionConfig, row.get("cmd_risk_level"));
                 String riskLevel = readQuery ? "L0" : normalizeRiskLevel(row.get("cmd_risk_level"), "L1");
                 Map<String, Object> parameterSchema = buildCommandParameterSchema(
-                        ctx.getTenantId(), (String) row.getOrDefault("model_code", modelHint), row.get("input_schema"), executionConfig);
+                        ctx.getTenantId(), (String) row.getOrDefault("model_code", modelHint), row.get("input_schema"), executionConfig, modelFields);
                 String configType = String.valueOf(executionConfig.getOrDefault("type", "")).trim();
                 tools.add(ToolDefinition.builder()
                         .toolCode(PREFIX_CMD + code)
@@ -269,14 +270,19 @@ public class DslToolProvider implements ToolProvider {
         }
     }
 
-    Map<String, Object> buildCommandParameterSchema(Long tenantId, String modelCode, Object rawInputSchema,
+    public Map<String, Object> buildCommandParameterSchema(Long tenantId, String modelCode, Object rawInputSchema,
                                                      Map<String, Object> executionConfig) {
-        Map<String, Object> schema = commandFields(tenantId, modelCode, rawInputSchema, executionConfig);
+        return buildCommandParameterSchema(tenantId, modelCode, rawInputSchema, executionConfig, new LinkedHashMap<>());
+    }
+
+    private Map<String, Object> buildCommandParameterSchema(Long tenantId, String modelCode, Object rawInputSchema,
+            Map<String, Object> executionConfig, Map<String, Map<String, FieldSchemaInfo>> modelFields) {
+        Map<String, Object> schema = commandFields(tenantId, modelCode, rawInputSchema, executionConfig, modelFields);
         return CommandTargetSchema.merge(schema, modelCode, executionConfig);
     }
 
     private Map<String, Object> commandFields(Long tenantId, String modelCode, Object rawInputSchema,
-                                               Map<String, Object> executionConfig) {
+            Map<String, Object> executionConfig, Map<String, Map<String, FieldSchemaInfo>> modelFields) {
         Map<String, Object> explicitSchema = parseMap(rawInputSchema);
         if (isUsableSchema(explicitSchema)) {
             return explicitSchema;
@@ -294,12 +300,23 @@ public class DslToolProvider implements ToolProvider {
             }
         }
 
-        Map<String, FieldSchemaInfo> fieldInfo = loadModelFieldInfo(tenantId, modelCode);
+        Map<String, FieldSchemaInfo> fieldInfo = modelCode == null ? Map.of()
+                : modelFields.computeIfAbsent(modelCode, code -> loadModelFieldInfo(tenantId, code));
         Map<String, Object> properties = new LinkedHashMap<>();
         List<String> required = new ArrayList<>();
         for (String fieldCode : fieldCodes) {
             FieldSchemaInfo info = fieldInfo.get(fieldCode);
             Map<String, Object> propertySchema = jsonTypeFor(info != null ? info.dataType() : "text", fieldCode);
+            if (info != null && "string".equals(propertySchema.get("type"))) {
+                if (!info.choices().isEmpty()) {
+                    propertySchema.put("enum", List.copyOf(info.choices().keySet()));
+                    propertySchema.put("description", "Use one of the following dictionary codes. Code to label mapping " + info.choices());
+                } else if (info.target() != null && info.target().matches("[a-zA-Z0-9_]+")) {
+                    propertySchema.put("description", "PID of " + info.target() + ". Only supply a verified reference to this model.");
+                } else if (fieldCode.endsWith("_related_model")) {
+                    propertySchema.put("description", "Full model code of the related record, including any suffix. Match its reference target exactly.");
+                }
+            }
             boolean generated = executionConfig.get("autoSetFields") instanceof Map<?, ?> defaults
                     && defaults.get(fieldCode) instanceof Map<?, ?> rule
                     && rule.get("strategy") instanceof String strategy
@@ -436,18 +453,33 @@ public class DslToolProvider implements ToolProvider {
 
     private Map<String, FieldSchemaInfo> loadModelFieldInfo(Long tenantId, String modelCode) {
         try {
-            String sql = "SELECT f.code, f.data_type, b.required, b.editable " +
-                    "FROM ab_meta_field f " +
-                    "JOIN ab_meta_model_field_binding b ON b.field_id = f.id " +
-                    "JOIN ab_meta_model m ON m.id = b.model_id " +
-                    "WHERE m.tenant_id = #{params.tenantId} " +
-                    "AND m.code = #{params.modelCode} " +
-                    "AND (m.deleted_flag = FALSE OR m.deleted_flag IS NULL) " +
-                    "AND (f.deleted_flag = FALSE OR f.deleted_flag IS NULL) " +
-                    "AND (b.deleted_flag = FALSE OR b.deleted_flag IS NULL) " +
-                    "AND (m.is_current = TRUE OR m.is_current IS NULL) " +
-                    "AND (f.is_current = TRUE OR f.is_current IS NULL) " +
-                    "ORDER BY b.field_order";
+            // Only complete, bounded single-select dictionaries can constrain an input.
+            // Never publish a subset as the set of valid choices.
+            String sql = """
+                    SELECT f.code, f.data_type, b.required, b.editable, f.ref_target::text AS target_ref,
+                      (SELECT CASE WHEN count(*) BETWEEN 1 AND 32
+                                   THEN jsonb_object_agg(options.value, options.label)::text END
+                       FROM (
+                          SELECT i.value, i.label
+                          FROM ab_dict d JOIN ab_dict_item i ON i.dict_id=d.id AND i.tenant_id=d.tenant_id
+                          WHERE NOT coalesce(fd.allow_multiple,false) AND d.tenant_id=m.tenant_id AND d.status='published' AND d.is_current AND NOT d.deleted_flag
+                            AND d.code=coalesce(nullif(b.dict_override_code,''), fd.dict_code)
+                            AND i.status='enabled' AND i.value IS NOT NULL
+                          LIMIT 33
+                       ) options) AS choices
+                    FROM ab_meta_field f
+                    JOIN ab_meta_model_field_binding b ON b.field_id=f.id
+                    JOIN ab_meta_model m ON m.id=b.model_id
+                    LEFT JOIN ab_meta_field_dict_binding fd ON fd.field_id=f.id AND fd.tenant_id=m.tenant_id
+                        AND NOT fd.deleted_flag
+                    WHERE m.tenant_id = #{params.tenantId} AND m.code = #{params.modelCode}
+                      AND (m.deleted_flag = FALSE OR m.deleted_flag IS NULL)
+                      AND (f.deleted_flag = FALSE OR f.deleted_flag IS NULL)
+                      AND (b.deleted_flag = FALSE OR b.deleted_flag IS NULL)
+                      AND (m.is_current = TRUE OR m.is_current IS NULL)
+                      AND (f.is_current = TRUE OR f.is_current IS NULL)
+                    ORDER BY b.field_order
+                    """;
             List<Map<String, Object>> rows = dynamicDataMapper.selectByQuery(sql,
                     Map.of("tenantId", tenantId, "modelCode", modelCode));
             Map<String, FieldSchemaInfo> result = new LinkedHashMap<>();
@@ -456,12 +488,13 @@ public class DslToolProvider implements ToolProvider {
                 result.put(code, new FieldSchemaInfo(
                         String.valueOf(row.getOrDefault("data_type", "text")),
                         Boolean.TRUE.equals(row.get("required")),
-                        !Boolean.FALSE.equals(row.get("editable"))));
+                        !Boolean.FALSE.equals(row.get("editable")),
+                        parseMap(row.get("choices")),
+                        parseMap(row.get("target_ref")).get("targetEntity") instanceof String target ? target : null));
             }
             return result;
         } catch (Exception e) {
-            log.debug("Failed to load field metadata for DSL tool schema {}: {}", modelCode, e.getMessage());
-            return Map.of();
+            throw new IllegalStateException("Cannot infer command fields for " + modelCode, e);
         }
     }
 
@@ -501,7 +534,8 @@ public class DslToolProvider implements ToolProvider {
         return schema;
     }
 
-    private record FieldSchemaInfo(String dataType, boolean required, boolean editable) {}
+    private record FieldSchemaInfo(String dataType, boolean required, boolean editable,
+                                   Map<String, Object> choices, String target) {}
 
     @Override
     public ProviderExecutionResult execute(Long tenantId, String toolCode, Map<String, Object> params) {

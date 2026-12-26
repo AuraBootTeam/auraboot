@@ -45,6 +45,34 @@ class DslListFilterContractTest {
     }
 
     @Test
+    void metadataFailureCannotYieldAnUnconstrainedWrite() {
+        var mapper = Mockito.mock(DynamicDataMapper.class);
+        var provider = new DslToolProvider(null, null, null, mapper, new ObjectMapper(), null);
+        Mockito.when(mapper.selectByQuery(anyString(), anyMap())).thenThrow(new IllegalStateException("unavailable"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> provider.buildCommandParameterSchema(1L, "activity",
+                Map.of(), Map.of("type", "create", "inputFields", List.of("type"))))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Cannot infer command fields");
+    }
+
+    @Test
+    void inferredCommandsUseCodesAndReferenceTargetsWithoutInferringPartialDictionaries() {
+        var mapper = Mockito.mock(DynamicDataMapper.class);
+        var json = new ObjectMapper();
+        var provider = new DslToolProvider(null, null, null, mapper, json, null);
+        Mockito.when(mapper.selectByQuery(anyString(), anyMap())).thenReturn(List.of(
+                Map.of("code", "type", "data_type", "enum", "choices", Map.of("call", "电话")),
+                Map.of("code", "large", "data_type", "enum"),
+                Map.of("code", "contact", "data_type", "reference", "target_ref", Map.of("targetEntity", "contact_common"))));
+        var inferred = provider.buildCommandParameterSchema(1L, "activity", Map.of(),
+                Map.of("type", "create", "inputFields", List.of("type", "large", "contact")));
+        var fields = json.valueToTree(inferred).path("properties");
+        assertThat(fields.path("type").path("enum")).isEqualTo(json.valueToTree(List.of("call")));
+        assertThat(fields.path("type").path("description").asText()).contains("电话");
+        assertThat(fields.path("large").has("enum")).isFalse();
+        assertThat(fields.path("contact").path("description").asText()).contains("contact_common");
+    }
+
+    @Test
     void discoveredAndDeclaredListsExplainTheActualQueryConditionFields() {
         ObjectMapper json = new ObjectMapper();
         for (Class<?> type : new Class<?>[]{DslToolProvider.class, DeclaredAgentToolResolver.class}) {

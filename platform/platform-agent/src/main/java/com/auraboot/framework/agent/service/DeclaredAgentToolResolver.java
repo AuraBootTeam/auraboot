@@ -1,6 +1,6 @@
 package com.auraboot.framework.agent.service;
 
-import com.auraboot.framework.agent.provider.CommandTargetSchema;
+import com.auraboot.framework.agent.provider.DslToolProvider;
 import com.auraboot.framework.agent.provider.ToolDefinition;
 import com.auraboot.framework.agent.provider.ToolDiscoveryContext;
 import com.auraboot.framework.agent.provider.ToolProviderRegistry;
@@ -51,6 +51,7 @@ public class DeclaredAgentToolResolver {
     private final DynamicDataMapper dynamicDataMapper;
     private final ObjectMapper objectMapper;
     private final UserPermissionService userPermissionService;
+    private final DslToolProvider dslTools;
 
     public List<ToolDefinition> resolveDeclaredTools(Long tenantId, Long userId, String agentCode,
                                                      List<String> declaredCodes) {
@@ -234,9 +235,8 @@ public class DeclaredAgentToolResolver {
                     .confirmationPolicy(confirmationPolicy(riskLevel))
                     .requiresApproval(isApprovalRisk(riskLevel))
                     .requiresConfirmation(isConfirmationRisk(riskLevel))
-                    .parameterSchema(CommandTargetSchema.merge(
-                            buildCommandParameterSchema(row.get("input_schema"), executionConfig),
-                            stringValue(row.get("model_code")), executionConfig))
+                    .parameterSchema(dslTools.buildCommandParameterSchema(tenantId, stringValue(row.get("model_code")),
+                            row.get("input_schema"), executionConfig))
                     .build();
         } catch (Exception e) {
             log.warn("Failed to load declared command tool {}: {}", commandCode, e.getMessage());
@@ -368,32 +368,6 @@ public class DeclaredAgentToolResolver {
             return "aurabot";
         }
         return null;
-    }
-
-    private Map<String, Object> buildCommandParameterSchema(Object rawInputSchema,
-                                                            Map<String, Object> executionConfig) {
-        Map<String, Object> explicitSchema = parseMap(rawInputSchema);
-        if (isUsableObjectSchema(explicitSchema)) {
-            return explicitSchema;
-        }
-
-        Object inputFieldsObj = executionConfig != null ? executionConfig.get("inputFields") : null;
-        if (!(inputFieldsObj instanceof List<?> inputFields) || inputFields.isEmpty()) {
-            Object type = executionConfig != null ? executionConfig.get("type") : null;
-            if (type != null && "state_transition".equalsIgnoreCase(String.valueOf(type))) {
-                return objectSchema(recordPidProperties("Record pid to transition"), List.of("recordPid"));
-            }
-            return objectSchema(Map.of(), List.of());
-        }
-
-        Map<String, Object> properties = new LinkedHashMap<>();
-        for (Object field : inputFields) {
-            if (field != null && !String.valueOf(field).isBlank()) {
-                String fieldCode = String.valueOf(field);
-                properties.put(fieldCode, Map.of("description", "DSL field " + fieldCode));
-            }
-        }
-        return objectSchema(properties, List.of());
     }
 
     private Map<String, Object> buildNamedQueryParameterSchema(Object rawParameterSchema, Object fromSql) {

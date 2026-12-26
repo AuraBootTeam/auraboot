@@ -1,6 +1,7 @@
 package com.auraboot.framework.agent.service;
 
 import com.auraboot.framework.agent.provider.ToolDefinition;
+import com.auraboot.framework.agent.provider.DslToolProvider;
 import com.auraboot.framework.agent.provider.ToolProviderRegistry;
 import com.auraboot.framework.meta.mapper.DynamicDataMapper;
 import com.auraboot.framework.permission.constants.MetaPermission;
@@ -26,7 +27,8 @@ class DeclaredAgentToolResolverTest {
     private final DynamicDataMapper mapper = mock(DynamicDataMapper.class);
     private final UserPermissionService permissionService = mock(UserPermissionService.class);
     private final DeclaredAgentToolResolver resolver =
-            new DeclaredAgentToolResolver(registry, mapper, new ObjectMapper(), permissionService);
+            new DeclaredAgentToolResolver(registry, mapper, new ObjectMapper(), permissionService,
+                    new DslToolProvider(null, null, null, mapper, new ObjectMapper(), permissionService));
 
     @Test
     void resolvesDeclaredCrossModelCommandViaItsOwnModelHint() {
