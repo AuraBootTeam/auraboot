@@ -115,7 +115,7 @@ class AgentResumeLiveIT {
         var env = builder.environment();
         env.clear();
         for (String key : List.of("PATH", "HOME", "AURA_ASYNC_TEST_PASSWORD", "AURA_RESUME_WEB_PORT",
-                "AURA_RESUME_EVIDENCE", "PLAYWRIGHT_BROWSERS_PATH")) {
+                "AURA_RESUME_ELECTRON", "AURA_RESUME_DESKTOP", "AURA_RESUME_EVIDENCE", "PLAYWRIGHT_BROWSERS_PATH")) {
             if (System.getenv(key) != null) env.put(key, System.getenv(key));
         }
         env.put("AURA_TEST_EMAIL", email);

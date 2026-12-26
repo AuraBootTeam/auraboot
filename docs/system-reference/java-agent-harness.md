@@ -63,6 +63,12 @@ Web、移动、IM、桌面共用会话和任务。Java 连接模型网关、上�
 
 该用例用 BFF 登录并选租户，浏览器打开真实路由，展开预建的查询任务，暂停，在 390 × 844 视口补充中文指令并保存，回到桌面宽度恢复。DeepSeek Flash 分别查询合成线索、客户、联系人和商机。断言 UI 切换到后继、显示四次调用和指定答复标记。Spring 再检查重复恢复被拒，后继只有一个，执行人、发起人、上下文哈希、四条业务记录编号、联系人和商机编号一致。最终浏览器复测的后继耗时 3.139 秒，输入 5044、输出 296 token，估算 0.001687 美元，不含页面等待和用户输入。页面由测试直接访问。此项不覆盖自然语言创建首步、移动原生应用或任意工具自主发现。
 
+### 桌面端复用运行页面
+
+现有 AuraBoot Desktop 通过 Electron 的 BrowserWindow 加载 OSS 管理端，无需在设备端再运行一套模型循环。沿用上文浏览器用例，在执行前同时设置 `AURA_RESUME_DESKTOP`（含原版 main.js 和 package.json 的应用目录）与 `AURA_RESUME_ELECTRON`（Electron 可执行文件绝对路径）。测试会使用独立用户数据目录，以 `AURABOOT_URL` 指向本地 Web，核对应用名，在真实主窗口中登录后操作。桌面证据使用 edit 代替 narrow。两项环境变量均不设置时仍走 Chromium。
+
+macOS arm64、Electron 33.4.11、中文、1400 × 900 开发版验证通过。暂停后输入补充指令，先保存再恢复，后继执行 2.961 秒，5076 / 344 输入输出 token，估算 0.001749 美元。核对四个对象、原执行身份和重复恢复拒绝。只覆盖此桌面应用连接本地 OSS 的交互，未测签名安装包、Windows、Linux、离线运行和设备工具执行。测试不需要把企业端源码或 Electron 依赖引入 OSS。
+
 ### 本地命令行与服务端任务
 
 使用发起人登录会话，执行 `aura ops runs progress <runPid>`。需要改向时先执行 `aura ops runs pause <runPid>`，轮询至 WAITING_USER，再执行 `aura ops runs instruction <runPid> < instruction.txt` 和 `aura ops runs resume <runPid>`。指令从标准输入读取，避免进入命令行参数。加全局选项 `--agent-mode` 输出 JSON。accepted 仅表示受理。读取旧编号可获取后继状态，修改操作需显式使用当前编号。CLI 没有独立的模型循环。
@@ -96,7 +102,7 @@ PostgreSQL 测试用真实过期时间戳模拟执行器丢失，分别覆盖旧
 | 真实写入与关联读取 | `CrmHarnessLiveIT`，真实 DeepSeek Flash、Spring、PostgreSQL、销售成员、真实工具执行器 | 受限于合成记录和指定工具。直接运行 Java 循环，另有 HTTP、CLI 与浏览器登录后的异步恢复验证。浏览器场景只读 |
 | 预算、截断、契约、搜索及摘要 | `StepLoopServiceLlmResponseGuardTest`、`ToolInputContractTest`、`HarnessPolicyTest`、`DslListFilterContractTest` | 包含错误路径和边界输入。真实销售及无权成员验证技能加载，切换用户或租户后原目录拒绝继续查询 |
 | 暂停与恢复、审批回滚 | `AgentRunTerminalStoreIT`、`AgentApprovalRollbackIT` | 真实数据库、事务与检查点，覆盖身份不符、后继插入失败回滚、重复领取与原 PID 追踪。拒绝与过期夹具在隔离库直接建立，未走审批页面 |
-| 成果交付 | CRM 写入后读取动作引用，四对象联查 | 已复核客户跟进、报价草稿编辑、采购和排程草稿、库存下载。浏览器已验证四对象查询及最终答复，原生手机、IM 和桌面客户端未验收 |
+| 成果交付 | CRM 写入后读取动作引用，四对象联查 | 已复核客户跟进、报价草稿编辑、采购和排程草稿、库存下载。浏览器已验证四对象查询及最终答复，macOS Electron 开发版已验收查询任务，原生手机和 IM 未验收 |
 
 复测使用独立 CRM 测试数据库，预先通过销售账号创建两条合成线索，企业名以 ABX- 开头。一条保持 new，另一条通过联系、合格、转化生成客户、联系人和商机。设置 `TEST_DATABASE_URL`、`TEST_DATABASE_USERNAME`、`AURA_CRM_TEST_MEMBER`、`AURA_CRM_DENIED_MEMBER`（无权成员）、`AURA_CRM_TEST_PID`（已转化）、`AURA_CRM_UPDATE_PID`（新线索）。沿用 `LiveLlmSeeder` 的 `AURA_LIVE_LLM_PROVIDER`、`AURA_LIVE_LLM_MODEL`、`AURA_LIVE_LLM_BASE_URL`、`AURA_LIVE_LLM_API_KEY_ENV` 配置。凭据只从进程环境读取。更新用例会实际修改合成线索评分。
 
