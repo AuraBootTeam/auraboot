@@ -343,7 +343,13 @@ test('first login exposes the quotation, eight personal views and linked dashboa
   await menu('交付报价单');
   await expect(main).toContainText('华辰制造 · 供应链协同平台交付报价');
   await capture('quotes');
+  const accessible = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/views/accessible' && url.searchParams.get('modelCode') === 'atq_line'
+      && response.ok();
+  });
   await menu('交付事项 · 多视图');
+  const savedViews: Array<{ pid: string; name: string }> = (await (await accessible).json()).data;
   await expect(page).toHaveURL(url => url.pathname === '/p/atq_line');
   await expect(page.getByTestId('view-selector-trigger')).toContainText('交付清单');
   const views = [
@@ -356,6 +362,9 @@ test('first login exposes the quotation, eight personal views and linked dashboa
     const selector = page.getByTestId('view-selector-trigger');
     await selector.click();
     await page.getByRole('option').filter({ hasText: name }).first().click();
+    const selected = savedViews.find(view => view.name === name);
+    if (!selected?.pid) throw new Error('Missing saved view: ' + name);
+    await expect(page).toHaveURL(url => url.searchParams.get('view') === selected.pid);
     await expect(selector).toContainText(name);
     await expect(main).toContainText(content);
     if (kind === 'gallery') {
