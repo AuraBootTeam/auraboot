@@ -1,103 +1,23 @@
 package com.auraboot.framework.agent.service;
 
-import com.auraboot.framework.agent.authorization.DefaultRuntimeAuthorizationService;
 import com.auraboot.framework.agent.dto.AgentToolDefinition;
 import com.auraboot.framework.agent.runtime.policy.ExecutionEnvelope;
 import com.auraboot.framework.agent.identity.*;
 import com.auraboot.framework.agent.provider.*;
-import com.auraboot.framework.agent.runtime.JdbcDurableToolExecutionLedger;
-import com.auraboot.framework.agent.trace.AiTraceService;
 import com.auraboot.framework.application.tenant.MetaContext;
-import com.auraboot.framework.behavior.mapper.BehaviorOutcomeOutboxMapper;
-import com.auraboot.framework.behavior.outcome.BehaviorOutcomePublisher;
-import com.auraboot.framework.common.util.UniqueIdGenerator;
-import com.auraboot.framework.event.AuraEventBus;
-import com.auraboot.framework.meta.mapper.DynamicDataMapper;
-import com.baomidou.mybatisplus.core.MybatisConfiguration;
-import com.baomidou.mybatisplus.core.MybatisSqlSessionFactoryBuilder;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
-import org.apache.ibatis.mapping.Environment;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.junit.jupiter.api.io.TempDir;
-import org.mybatis.spring.SqlSessionTemplate;
-import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.mock;
 
-/** Owned PostgreSQL and a local Ollama endpoint. No model or tool response fixtures. */
+/** Owned PostgreSQL and an explicitly selected provider. No model or tool response fixtures. */
 @EnabledIfEnvironmentVariable(named = "AURA_DSH_WORKER", matches = ".+")
-class DshGovernanceIT {
-    private final long tenant = UUID.randomUUID().getMostSignificantBits() & Long.MAX_VALUE;
-    private final String task = UniqueIdGenerator.generate();
-    private final String run = UniqueIdGenerator.generate();
-    private final String reference = "ORDER" + new Random().nextInt(100000, 999999);
-    private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
-    private final List<DshRunAdapter.Event> events = new ArrayList<>();
-    @TempDir Path home;
-    private JdbcTemplate db;
-    private TransactionTemplate tx;
-    private RunLifecycleService lifecycle;
-    private AgentRunTerminalStore store;
-    private GovernedAgentTools tools;
-    private AgentApprovalGateService approvals;
-    private int executions;
-
-    @BeforeEach void setup() {
-        var ds = new UnpooledDataSource("org.postgresql.Driver", Objects.requireNonNull(System.getenv("TEST_DATABASE_URL")),
-                Objects.requireNonNull(System.getenv("TEST_DATABASE_USERNAME")), System.getenv("TEST_DATABASE_PASSWORD"));
-        var config = new MybatisConfiguration();
-        config.setEnvironment(new Environment("dsh", new SpringManagedTransactionFactory(), ds));
-        config.addMapper(DynamicDataMapper.class);
-        config.addMapper(BehaviorOutcomeOutboxMapper.class);
-        var session = new SqlSessionTemplate(new MybatisSqlSessionFactoryBuilder().build(config));
-        var data = session.getMapper(DynamicDataMapper.class);
-        db = new JdbcTemplate(ds);
-        tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
-        store = new AgentRunTerminalStore(db, data, new BehaviorOutcomePublisher(session.getMapper(BehaviorOutcomeOutboxMapper.class), json));
-        lifecycle = new RunLifecycleService(data, json, null, null, null, db, event -> {}, store);
-        db.update("INSERT INTO ab_agent_task (tenant_id,pid,title,task_status) VALUES (?,?,?,'in_progress')", tenant, task, reference);
-        db.update("""
-                INSERT INTO ab_agent_run (tenant_id,pid,task_id,agent_id,actor_user_id,actor_member_id,run_status)
-                VALUES (?,?,?,'orders',91,92,'running')
-                """, tenant, run, task);
-        db.update("INSERT INTO ab_agent_tool_acl (tenant_id,pid,tool_ref_pattern,effect) VALUES (?,?,'*','allow')",
-                tenant, UniqueIdGenerator.generate());
-        db.update("""
-                INSERT INTO ab_approval_policy (tenant_id,pid,policy_name,trigger_rules,approver_rules,policy_status)
-                VALUES (?,?,'Approve updates','[{"type":"tool_call","pattern":"cmd_update_task"}]','[{"type":"user","userId":101}]','active')
-                """, tenant, UniqueIdGenerator.generate());
-        var actor = new ExecutionPrincipal(tenant, 91L, 92L, "actor", "agent", 93L, "employee",
-                Initiator.human(11L, 12L, "web"), DelegationGrant.employeeAutonomous(), "orders", "release",
-                "deployment", "release-hash", "web", ExecutionPrincipal.Type.DIGITAL_EMPLOYEE, Set.of(7L));
-        ExecutionPrincipalContext.restore(actor);
-        MetaContext.setContext(tenant, 91L, "actor", "agent", Set.of(7L));
-        MetaContext.setMemberId(92L);
-        approvals = new AgentApprovalGateService(data, json, mock(AuraEventBus.class), null);
-        var loop = new ToolLoopService(new ActionRecorder(data, json, new FidelityGrader(json)), approvals,
-                new ToolAclChecker(db), new AiTraceService(null, null, json), data, null, null, json,
-                new ToolProviderRegistry(List.of(new TaskProvider())), new ResultContractEmitter(json),
-                new DefaultRuntimeAuthorizationService(db, json));
-        ReflectionTestUtils.setField(loop, "durableToolExecutionLedger", new JdbcDurableToolExecutionLedger(db, json));
-        tools = new GovernedAgentTools(loop, approvals, json);
-        tx.executeWithoutResult(s -> store.started(tenant, run, task));
-    }
-
-    @AfterEach void clear() {
-        ExecutionPrincipalContext.clear();
-        MetaContext.clear();
-        StepContext.clear();
-    }
+class DshGovernanceIT extends GovernanceFixture {
+    @Override ToolProvider provider() { return new TaskProvider(); }
 
     /** Test plugin exercises the real task row via the production provider registry. */
     private class TaskProvider implements ToolProvider {
@@ -127,7 +47,8 @@ class DshGovernanceIT {
     private DshRunAdapter adapter() {
         return new DshRunAdapter(tools, json, db, new DshRunAdapter.Launch(Path.of(System.getenv("AURA_DSH_NODE")),
                 Path.of(System.getenv("AURA_DSH_WORKER")), home, System.getenv("AURA_DSH_ENDPOINT"),
-                System.getenv("AURA_DSH_MODEL"), "ollama"));
+                System.getenv("AURA_DSH_MODEL"), System.getenv("AURA_LIVE_LLM_API_KEY_ENV") == null
+                        ? "ollama" : System.getenv(System.getenv("AURA_LIVE_LLM_API_KEY_ENV"))));
     }
 
     private DshRunAdapter.Output ask(boolean write, String prompt, String id) throws Exception {

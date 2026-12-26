@@ -40,7 +40,7 @@ final class DshRunAdapter {
             }
         }
     }
-    record Event(String sessionId, String method, String event, String status) {}
+    record Event(String sessionId, String method, String event, String status, int inputTokens, int outputTokens) {}
     record Output(String sessionId, String text, int inputTokens, int outputTokens) {
         /** Only the host that verified the business result can publish the terminal record. */
         AgentRunService.AgentLoopResult verifiedResult(double cost) {
@@ -173,7 +173,8 @@ final class DshRunAdapter {
                     }
                     switch (frame.path("type").asText()) {
                         case "event" -> events.accept(new Event(bound, frame.path("method").asText(),
-                                frame.path("event").asText(), frame.path("status").asText()));
+                                frame.path("event").asText(), frame.path("status").asText(),
+                                frame.path("inputTokens").asInt(), frame.path("outputTokens").asInt()));
                         case "call" -> {
                             if (frame.path("id").asInt() != ++calls || calls > StepLoopService.MAX_TOOL_LOOPS
                                     || !frame.path("input").isObject()) throw new IOException("Invalid tool request");

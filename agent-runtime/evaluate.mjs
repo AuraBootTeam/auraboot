@@ -10,6 +10,9 @@ import assert from 'node:assert/strict'
 const endpoint = process.env.AURA_DSH_ENDPOINT
 const model = process.env.AURA_DSH_MODEL
 assert.ok(endpoint && model)
+const apiKey = process.env.AURA_LIVE_LLM_API_KEY_ENV
+  ? process.env[process.env.AURA_LIVE_LLM_API_KEY_ENV] : 'ollama'
+assert.ok(apiKey)
 const root = await mkdtemp(join(tmpdir(), 'aura-eval-'))
 const begin = performance.now()
 let peak = 0
@@ -36,7 +39,7 @@ async function probe(profile, value) {
   })
   const events = new Set()
   try {
-    const result = await run({ home, model, endpoint, apiKey: 'ollama', mcp: server.url,
+    const result = await run({ home, model, endpoint, apiKey, mcp: server.url,
       prompt: 'Call mcp__aura__' + name + ' with {} once. Reply with the exact reference returned.',
       onEvent: n => events.add(n.method) })
     const ok = result.finishReason === 'completed' && calls === 1 && result.finalResponse.includes(value) && events.has('session.event') && events.has('session.status')
@@ -54,7 +57,7 @@ try {
     elapsedMs: Math.round(performance.now() - begin) }))
   assert.equal(passed.length, results.length)
   assert.notEqual(passed[0].value, passed[1].value)
-  await assert.rejects(run({ home: join(root, 'device'), model, endpoint, apiKey: 'ollama',
+  await assert.rejects(run({ home: join(root, 'device'), model, endpoint, apiKey,
     sessionId: passed[1].value, prompt: 'Read previous messages' }), /session/i)
 } finally {
   clearInterval(sample)

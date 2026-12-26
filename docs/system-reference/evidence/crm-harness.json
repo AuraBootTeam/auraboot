@@ -1,0 +1,750 @@
+{
+  "date": "2026-12-26",
+  "crmPlugin": "com.auraboot.crm@1.2.0",
+  "crmJarSha256": "07b41e907be6c4831d5c1131d909cccd61262d72a094eafface827c865e7b497",
+  "node": "24.22.3",
+  "dsh": "0.3.0-rc.4",
+  "provider": "deepseek",
+  "device": {
+    "model": "deepseek-flash",
+    "source": "CRM detail API",
+    "rows": 5,
+    "selected": 2,
+    "calls": [
+      "read_leads_csv"
+    ],
+    "sha256": "646392aba4a1a2eaf4027f93fc2075091a8135fbe88f8bf895382ec43ec7c1ae",
+    "verified": true
+  },
+  "priorProRegression": {
+    "name": "com.auraboot.framework.agent.service.DshGovernanceIT",
+    "tests": "7",
+    "skipped": "0",
+    "failures": "1",
+    "errors": "0",
+    "time": "5.371",
+    "failed": [
+      "liveReadAndRestart()"
+    ],
+    "failure": "Schema rejected the first lookup before resume"
+  },
+  "local": {
+    "deepseek-flash": {
+      "summary": {
+        "control": {
+          "passed": 5,
+          "count": 5,
+          "medianMs": 163,
+          "inputTokens": 0,
+          "outputTokens": 0
+        },
+        "dsh": {
+          "passed": 5,
+          "count": 5,
+          "medianMs": 2257,
+          "inputTokens": 5729,
+          "outputTokens": 716
+        },
+        "java": {
+          "passed": 5,
+          "count": 5,
+          "medianMs": 1527,
+          "inputTokens": 4365,
+          "outputTokens": 545
+        }
+      },
+      "junit": [
+        {
+          "name": "com.auraboot.framework.agent.integration.runtime.DurableToolExecutionRecoveryIT",
+          "tests": "10",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "0.917",
+          "failed": []
+        },
+        {
+          "name": "com.auraboot.framework.agent.service.CrmHarnessIT",
+          "tests": "15",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "22.684",
+          "failed": []
+        },
+        {
+          "name": "com.auraboot.framework.agent.service.DshGovernanceIT",
+          "tests": "7",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "6.533",
+          "failed": []
+        }
+      ],
+      "probes": [
+        {
+          "profile": "headless",
+          "calls": 1,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": true
+        },
+        {
+          "profile": "device",
+          "calls": 1,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": true
+        },
+        {
+          "model": "deepseek-flash",
+          "concurrent": 2,
+          "passed": 2,
+          "peakRssKiB": 473312,
+          "elapsedMs": 1720
+        }
+      ],
+      "cases": [
+        {
+          "provider": "deepseek",
+          "engine": "java",
+          "outputTokens": 58,
+          "lead": "01MARXFK5XCFFETQ3QZRFK6YBT",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 2312,
+          "scenario": "READ",
+          "passed": true,
+          "model": "deepseek-flash",
+          "inputTokens": 863
+        },
+        {
+          "provider": "deepseek",
+          "engine": "java",
+          "outputTokens": 207,
+          "lead": "01MARXFNRCHF9VT6V0JQGA6GK9",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 1676,
+          "scenario": "SCORE",
+          "passed": true,
+          "model": "deepseek-flash",
+          "inputTokens": 861
+        },
+        {
+          "provider": "deepseek",
+          "engine": "java",
+          "outputTokens": 63,
+          "lead": "01MARXFQFNZ4TDE6DY1ABTE8YG",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 1132,
+          "scenario": "CONVERT",
+          "passed": true,
+          "model": "deepseek-flash",
+          "inputTokens": 863
+        },
+        {
+          "provider": "deepseek",
+          "engine": "java",
+          "outputTokens": 136,
+          "lead": "01MARXFRTEN0B5TRPR9TXMHN37",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 1527,
+          "scenario": "CONDITIONAL",
+          "passed": true,
+          "model": "deepseek-flash",
+          "inputTokens": 883
+        },
+        {
+          "provider": "deepseek",
+          "engine": "java",
+          "outputTokens": 81,
+          "lead": "01MARXFTE3H2D6GG99421H2P4C",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 1447,
+          "scenario": "HOLD",
+          "passed": true,
+          "model": "deepseek-flash",
+          "inputTokens": 895
+        },
+        {
+          "provider": "deepseek",
+          "engine": "dsh",
+          "outputTokens": 92,
+          "lead": "01MARXFVYP0ERC4HNJYXVWCZ7K",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 1969,
+          "scenario": "READ",
+          "passed": true,
+          "model": "deepseek-flash",
+          "inputTokens": 1127
+        },
+        {
+          "provider": "deepseek",
+          "engine": "dsh",
+          "outputTokens": 220,
+          "lead": "01MARXFXZBTFY1KMKR5CA2TF7B",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 3029,
+          "scenario": "SCORE",
+          "passed": true,
+          "model": "deepseek-flash",
+          "inputTokens": 1202
+        },
+        {
+          "provider": "deepseek",
+          "engine": "dsh",
+          "outputTokens": 118,
+          "lead": "01MARXG11E910C03BE5W4VCR41",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 2257,
+          "scenario": "CONVERT",
+          "passed": true,
+          "model": "deepseek-flash",
+          "inputTokens": 1123
+        },
+        {
+          "provider": "deepseek",
+          "engine": "dsh",
+          "outputTokens": 159,
+          "lead": "01MARXG3BDY7XW8SXGS0VJRGYG",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 2594,
+          "scenario": "CONDITIONAL",
+          "passed": true,
+          "model": "deepseek-flash",
+          "inputTokens": 1149
+        },
+        {
+          "provider": "deepseek",
+          "engine": "dsh",
+          "outputTokens": 127,
+          "lead": "01MARXG5YYZVACMVQTPKZV8H66",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 2225,
+          "scenario": "HOLD",
+          "passed": true,
+          "model": "deepseek-flash",
+          "inputTokens": 1128
+        },
+        {
+          "provider": "none",
+          "engine": "control",
+          "outputTokens": 0,
+          "lead": "01MARXG86SFCB38SR0MQ2G5BX6",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 57,
+          "scenario": "READ",
+          "passed": true,
+          "model": "none",
+          "inputTokens": 0
+        },
+        {
+          "provider": "none",
+          "engine": "control",
+          "outputTokens": 0,
+          "lead": "01MARXG8AWV7GSJ1MBHK3EPHCB",
+          "calls": [
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 163,
+          "scenario": "SCORE",
+          "passed": true,
+          "model": "none",
+          "inputTokens": 0
+        },
+        {
+          "provider": "none",
+          "engine": "control",
+          "outputTokens": 0,
+          "lead": "01MARXG8JA5PBSCPGWGM8GX078",
+          "calls": [
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 221,
+          "scenario": "CONVERT",
+          "passed": true,
+          "model": "none",
+          "inputTokens": 0
+        },
+        {
+          "provider": "none",
+          "engine": "control",
+          "outputTokens": 0,
+          "lead": "01MARXG8W9AF4MYY0K0SZD8Y9R",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 197,
+          "scenario": "CONDITIONAL",
+          "passed": true,
+          "model": "none",
+          "inputTokens": 0
+        },
+        {
+          "provider": "none",
+          "engine": "control",
+          "outputTokens": 0,
+          "lead": "01MARXG95E6FNZBYVHMDJEERRP",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 59,
+          "scenario": "HOLD",
+          "passed": true,
+          "model": "none",
+          "inputTokens": 0
+        }
+      ]
+    },
+    "deepseek-v4-pro": {
+      "summary": {
+        "control": {
+          "passed": 5,
+          "count": 5,
+          "medianMs": 157,
+          "inputTokens": 0,
+          "outputTokens": 0
+        },
+        "dsh": {
+          "passed": 5,
+          "count": 5,
+          "medianMs": 4747,
+          "inputTokens": 5733,
+          "outputTokens": 828
+        },
+        "java": {
+          "passed": 5,
+          "count": 5,
+          "medianMs": 4282,
+          "inputTokens": 4293,
+          "outputTokens": 998
+        }
+      },
+      "junit": [
+        {
+          "name": "com.auraboot.framework.agent.integration.runtime.DurableToolExecutionRecoveryIT",
+          "tests": "10",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "1.693",
+          "failed": []
+        },
+        {
+          "name": "com.auraboot.framework.agent.service.CrmHarnessIT",
+          "tests": "15",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "48.527",
+          "failed": []
+        },
+        {
+          "name": "com.auraboot.framework.agent.service.DshGovernanceIT",
+          "tests": "7",
+          "skipped": "0",
+          "failures": "0",
+          "errors": "0",
+          "time": "8.335",
+          "failed": []
+        }
+      ],
+      "probes": [
+        {
+          "profile": "device",
+          "calls": 1,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": true
+        },
+        {
+          "profile": "headless",
+          "calls": 1,
+          "events": [
+            "session.event",
+            "session.status"
+          ],
+          "reason": "completed",
+          "ok": true
+        },
+        {
+          "model": "deepseek-v4-pro",
+          "concurrent": 2,
+          "passed": 2,
+          "peakRssKiB": 482560,
+          "elapsedMs": 5619
+        }
+      ],
+      "cases": [
+        {
+          "lead": "01MARXGPKEZ100E26T4CXJ5JRX",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 4282,
+          "scenario": "READ",
+          "passed": true,
+          "model": "deepseek-v4-pro",
+          "inputTokens": 941,
+          "provider": "deepseek",
+          "engine": "java",
+          "outputTokens": 105
+        },
+        {
+          "lead": "01MARXGTZZ9BRF5CQT8PT313PV",
+          "calls": [
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 3359,
+          "scenario": "SCORE",
+          "passed": true,
+          "model": "deepseek-v4-pro",
+          "inputTokens": 477,
+          "provider": "deepseek",
+          "engine": "java",
+          "outputTokens": 208
+        },
+        {
+          "lead": "01MARXGYC57GMJ1BR5XDPX6MSD",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 5042,
+          "scenario": "CONVERT",
+          "passed": true,
+          "model": "deepseek-v4-pro",
+          "inputTokens": 941,
+          "provider": "deepseek",
+          "engine": "java",
+          "outputTokens": 271
+        },
+        {
+          "lead": "01MARXH3EMHH1MCFHYP8BY8Q6F",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 4046,
+          "scenario": "CONDITIONAL",
+          "passed": true,
+          "model": "deepseek-v4-pro",
+          "inputTokens": 961,
+          "provider": "deepseek",
+          "engine": "java",
+          "outputTokens": 169
+        },
+        {
+          "lead": "01MARXH7G0ZTG7B51CYVJ52P5K",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 5190,
+          "scenario": "HOLD",
+          "passed": true,
+          "model": "deepseek-v4-pro",
+          "inputTokens": 973,
+          "provider": "deepseek",
+          "engine": "java",
+          "outputTokens": 245
+        },
+        {
+          "lead": "01MARXHCMTQMB9D6D04DB74PT9",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 4892,
+          "scenario": "READ",
+          "passed": true,
+          "model": "deepseek-v4-pro",
+          "inputTokens": 1264,
+          "provider": "deepseek",
+          "engine": "dsh",
+          "outputTokens": 152
+        },
+        {
+          "lead": "01MARXHHGEA73029N5DQ17Q5A0",
+          "calls": [
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 3756,
+          "scenario": "SCORE",
+          "passed": true,
+          "model": "deepseek-v4-pro",
+          "inputTokens": 580,
+          "provider": "deepseek",
+          "engine": "dsh",
+          "outputTokens": 123
+        },
+        {
+          "lead": "01MARXHN9M3S32490N6VT8TB0X",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 5791,
+          "scenario": "CONVERT",
+          "passed": true,
+          "model": "deepseek-v4-pro",
+          "inputTokens": 1315,
+          "provider": "deepseek",
+          "engine": "dsh",
+          "outputTokens": 231
+        },
+        {
+          "lead": "01MARXHV4N1R5Q7AEE4YJ29VYK",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 4747,
+          "scenario": "CONDITIONAL",
+          "passed": true,
+          "model": "deepseek-v4-pro",
+          "inputTokens": 1257,
+          "provider": "deepseek",
+          "engine": "dsh",
+          "outputTokens": 157
+        },
+        {
+          "lead": "01MARXHZVFV7T15T28B11JFRFK",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 4632,
+          "scenario": "HOLD",
+          "passed": true,
+          "model": "deepseek-v4-pro",
+          "inputTokens": 1317,
+          "provider": "deepseek",
+          "engine": "dsh",
+          "outputTokens": 165
+        },
+        {
+          "lead": "01MARXJ4ETP4Q70DNAFFC3RG85",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 52,
+          "scenario": "READ",
+          "passed": true,
+          "model": "none",
+          "inputTokens": 0,
+          "provider": "none",
+          "engine": "control",
+          "outputTokens": 0
+        },
+        {
+          "lead": "01MARXJ4JRPZ7ZGHXHWXQZ233Z",
+          "calls": [
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 157,
+          "scenario": "SCORE",
+          "passed": true,
+          "model": "none",
+          "inputTokens": 0,
+          "provider": "none",
+          "engine": "control",
+          "outputTokens": 0
+        },
+        {
+          "lead": "01MARXJ4T759XTSC0NKQ0XP69M",
+          "calls": [
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 227,
+          "scenario": "CONVERT",
+          "passed": true,
+          "model": "none",
+          "inputTokens": 0,
+          "provider": "none",
+          "engine": "control",
+          "outputTokens": 0
+        },
+        {
+          "lead": "01MARXJ54FEAVWYW8566JTMRBH",
+          "calls": [
+            "lookup_lead",
+            "cmd_change_lead"
+          ],
+          "elapsedMs": 281,
+          "scenario": "CONDITIONAL",
+          "passed": true,
+          "model": "none",
+          "inputTokens": 0,
+          "provider": "none",
+          "engine": "control",
+          "outputTokens": 0
+        },
+        {
+          "lead": "01MARXJ5G095TT637YPW2E0FJK",
+          "calls": [
+            "lookup_lead"
+          ],
+          "elapsedMs": 81,
+          "scenario": "HOLD",
+          "passed": true,
+          "model": "none",
+          "inputTokens": 0,
+          "provider": "none",
+          "engine": "control",
+          "outputTokens": 0
+        }
+      ]
+    }
+  },
+  "linuxWorker": {
+    "summary": {
+      "dsh": {
+        "passed": 5,
+        "count": 5,
+        "medianMs": 3420,
+        "inputTokens": 5050,
+        "outputTokens": 915
+      }
+    },
+    "junit": [
+      {
+        "name": "com.auraboot.framework.agent.integration.runtime.DurableToolExecutionRecoveryIT",
+        "tests": "10",
+        "skipped": "0",
+        "failures": "0",
+        "errors": "0",
+        "time": "1.925",
+        "failed": []
+      },
+      {
+        "name": "com.auraboot.framework.agent.service.CrmHarnessIT",
+        "tests": "5",
+        "skipped": "0",
+        "failures": "0",
+        "errors": "0",
+        "time": "65.77",
+        "failed": []
+      },
+      {
+        "name": "com.auraboot.framework.agent.service.DshGovernanceIT",
+        "tests": "7",
+        "skipped": "0",
+        "failures": "0",
+        "errors": "0",
+        "time": "34.852",
+        "failed": []
+      }
+    ],
+    "probes": [],
+    "cases": [
+      {
+        "model": "deepseek-flash",
+        "inputTokens": 1128,
+        "provider": "deepseek",
+        "engine": "dsh",
+        "outputTokens": 168,
+        "lead": "01MARXJNJM5Z2Q7FGP5572NYD7",
+        "calls": [
+          "lookup_lead"
+        ],
+        "elapsedMs": 3420,
+        "scenario": "READ",
+        "passed": true
+      },
+      {
+        "model": "deepseek-flash",
+        "inputTokens": 503,
+        "provider": "deepseek",
+        "engine": "dsh",
+        "outputTokens": 245,
+        "lead": "01MARXJS2JA608FEG9YN0TJR2R",
+        "calls": [
+          "cmd_change_lead"
+        ],
+        "elapsedMs": 3019,
+        "scenario": "SCORE",
+        "passed": true
+      },
+      {
+        "model": "deepseek-flash",
+        "inputTokens": 1137,
+        "provider": "deepseek",
+        "engine": "dsh",
+        "outputTokens": 180,
+        "lead": "01MARXJW3HY31GY8EVD9GXAH3F",
+        "calls": [
+          "lookup_lead",
+          "cmd_change_lead"
+        ],
+        "elapsedMs": 3340,
+        "scenario": "CONVERT",
+        "passed": true
+      },
+      {
+        "model": "deepseek-flash",
+        "inputTokens": 1133,
+        "provider": "deepseek",
+        "engine": "dsh",
+        "outputTokens": 163,
+        "lead": "01MARXJZF9B3H1KG695CQ27DPM",
+        "calls": [
+          "lookup_lead",
+          "cmd_change_lead"
+        ],
+        "elapsedMs": 18371,
+        "scenario": "CONDITIONAL",
+        "passed": true
+      },
+      {
+        "model": "deepseek-flash",
+        "inputTokens": 1149,
+        "provider": "deepseek",
+        "engine": "dsh",
+        "outputTokens": 159,
+        "lead": "01MARXKHFX0EMCZTVH0GKSCC26",
+        "calls": [
+          "lookup_lead"
+        ],
+        "elapsedMs": 36872,
+        "scenario": "HOLD",
+        "passed": true
+      }
+    ]
+  }
+}

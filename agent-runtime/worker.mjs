@@ -30,10 +30,14 @@ try {
   const result = await run({ home, sessionId, model, endpoint, apiKey, prompt, mcp: server.url,
     onEvent({ method, params }) {
       if (params.event?.type === 'assistant/message') {
-        inputTokens += params.event.data.usage?.inputTokens ?? 0
-        outputTokens += params.event.data.usage?.outputTokens ?? 0
+        // pi-ai separates cache hits from input. Match the Java prompt_tokens total.
+        const usage = params.event.data.usage
+        if (usage) {
+          inputTokens += (usage.inputTokens ?? 0) + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+          outputTokens += usage.outputTokens ?? 0
+        }
       }
-      send({ type: 'event', method, sessionId: params.sessionId, event: params.event?.type, status: params.status })
+      send({ type: 'event', method, inputTokens, outputTokens, sessionId: params.sessionId, event: params.event?.type, status: params.status })
     },
   })
   send({ type: 'done', inputTokens, outputTokens, sessionId: result.sessionId, reason: result.finishReason, text: result.finalResponse })

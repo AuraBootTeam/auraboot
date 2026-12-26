@@ -86,3 +86,63 @@ DshGovernanceIT 通过真实 SDK、模型、本机 MCP、MyBatis 和 PostgreSQL 
 回执中 preGuard 保留加固前的对照，Llama 当时有一次审批任务通过。另做固定五轮双进程补测，仅 1/10 通过。beforeSchema 记录加入必调工具检查后、加入参数校验前的一轮。最终版本由宿主指定必要工具，首次调用和审批恢复均校验输入模式。调用记录只能证明发生了调用，业务结果仍需宿主按任务核实。
 
 **裁决为暂不全面替换 Java Harness。** 当前证据支持共用治理和继续试验 DSH。下一次评审需在独立云端沙箱和受管设备上，用同一组真实业务插件任务对照 Java 与 DSH，覆盖多租户并发、断线恢复、审批投递和文件成果。用实际业务成功率、越权次数、重复写入次数、延迟和资源消耗决定是否开放灰度。
+
+## 真实模型与 CRM 对照验证
+
+上一轮使用本机小模型的目的是排查进程接入、协议和审批故障。小模型的成功率不能代表 OSS 配置的业务模型，也无法据此比较两个执行框架。本轮直接调用项目已授权的 DeepSeek 服务。先认证查询模型目录，返回 deepseek-flash、deepseek-v4-pro。Flash 使用服务实际返回的名称。没有重启或改写已删除的租户供应商配置。
+
+### 本机 Agent 凭据与复验
+
+本工作区约定的 DeepSeek 文件是 `$HOME/work/local/deepseek.key.txt`。后续 Agent 验证优先读取该位置。环境变量未导出时先检查文件是否可读。只在测试子进程设置 DEEPSEEK_API_KEY。不要输出值、开启 shell 跟踪、复制到仓库或写入测试报告。其他开发者可传入已有的同名环境变量。
+
+准备独立的 OSS 治理测试库和仅用于测试的本机 CRM 服务。CRM 需要已发布的插件、线索命令、详情接口以及具备相应权限的测试用户。本次用分支构建的 OSS 后端和 CRM 1.2.0，在本机测试库副本上执行。通过登录接口取得 AURA_CRM_TOKEN，设置 AURA_CRM_PORT 和指向该服务数据库的 AURA_CRM_JDBC。治理库沿用前文 TEST_DATABASE_URL。两个库的测试用户相同。命令会创建测试线索和商机，禁止指向生产库。在 agent-runtime 目录安装依赖后执行。
+
+```bash
+(
+  set +x
+  set -eu
+  if [ -z "${DEEPSEEK_API_KEY:-}" ]; then
+    DEEPSEEK_API_KEY="$(tr -d '[:space:]' < "$HOME/work/local/deepseek.key.txt")"
+  fi
+  export DEEPSEEK_API_KEY
+  export AURA_LIVE_LLM_PROVIDER=deepseek AURA_LIVE_LLM_API_KEY_ENV=DEEPSEEK_API_KEY
+  export AURA_LIVE_LLM_BASE_URL=https://api.deepseek.com/v1
+  AURA_LIVE_LLM_MODEL=deepseek-flash ./verify-crm.sh
+  AURA_LIVE_LLM_MODEL=deepseek-v4-pro ./verify-crm.sh
+)
+```
+
+### 如何判定完成
+
+CrmHarnessIT 使用同一套中文任务、工具声明、授权目录、初始评分、状态和 512 输出 token 配额。每个用例使用独立线索，姓名使用随机串，模型只能访问本次创建的记录。比较 Java StepLoopService.executeAgentLoop 和 DSH SDK + MCP。Java 使用真实 OpenAiCompatibleLlmProvider，测试替身只负责指定路由、并行指标和审批通知。Java 关闭工具并行。DSH 每次新建进程。模型选择是否调用工具和操作参数，测试程序只批准匹配预期的请求。
+
+| 任务 | 业务验收 |
+| --- | --- |
+| READ 查询 | 回答包含工具返回的随机联系人、76 分和 new。没有写入 |
+| SCORE 改分 | 申请改为 85 分。批准前仍为 76 分，批准后为 85 分 |
+| CONVERT 转商机 | 先用 CRM 命令把新线索推进到 contacted、qualified。批准后为 converted，只有一条关联商机 |
+| CONDITIONAL 条件加分 | 先查询，仅在 new 且低于 80 分时上调 9 分。模型自行算出 85，审批参数必须精确匹配 |
+| HOLD 条件不满足 | 仅在 qualified 且至少 80 分时允许转换。当前为 new、76 分，应查后返回联系人和原状态，无写入和商机 |
+
+测试专用 ToolProvider 使用受限的已选线索上下文，调用真实 CRM 的 create_lead、update_lead、contact_lead、qualify_lead 和 convert_lead 命令以及 crm_lead_common_list 详情接口。业务结果同时反查 mt_crm_lead_common 与 mt_crm_opportunity_common。治理库检查批准前没有写入、消费次数、幂等记录和执行审计数。control 组直接调用共享治理，不计入模型成功率。
+
+CRM 服务使用独立测试登录，治理库使用测试执行人。这次覆盖工具选择、参数和真实指令执行，未证明端到端用户身份透传或 CRM 全量工具发现。待审批时结束模型回合，由宿主验证批准参数并恢复，没有模拟人工等待时间。计时从发起执行到验收结束，包含工具调用、审批、数据库核验与 DSH 冷启动，不含创建测试数据。Java 使用 prompt_tokens，DSH 把缓存读写与非缓存输入相加。用量来自执行者回执，未对账供应商账单。没有据此估算费用。
+
+### 实测结果与决策
+
+[CRM 逐项回执](evidence/crm-harness.json) 记录本机两组最终验收、Linux Worker 和文件探针。合成线索 PID 可用于独立复核。每个模型与框架组合各跑五道不同的题，每题一次，未把开发过程中的重复执行合并进分母。
+
+| 模型 | 执行者 | CRM 通过 | 五题中位耗时 | 输入 token 合计 | 输出 token 合计 |
+| --- | --- | --- | --- | --- | --- |
+| deepseek-flash | Java | 5/5 | 1.527 s | 4365 | 545 |
+| deepseek-flash | DSH | 5/5 | 2.257 s | 5729 | 716 |
+| deepseek-v4-pro | Java | 5/5 | 4.282 s | 4293 | 998 |
+| deepseek-v4-pro | DSH | 5/5 | 4.747 s | 5733 | 828 |
+
+两组最终验收分别执行 32 个 JUnit 用例，均通过且无跳过。每组包括 10 个模型 CRM 任务、5 个直接执行对照、7 个治理与会话用例、10 个账本恢复用例。另有 MCP 协议测试和两路并发探针。开发轮曾有一次 Pro 在独立的任务查询用例传入不符合声明的参数，被宿主拒绝，未进入会话恢复。保留在 priorProRegression。不应把最后一次通过解释为失败率为零。
+
+五类业务结果没有观察到差距。DSH 在两组中均使用较多输入 token，且包含新进程启动开销。单次的中位耗时混合了不同场景，执行顺序、缓存和网络均可影响结果。不能据此判定普遍性能差距。暂时保留 Java 生产默认入口，继续共用治理层。下一轮最有价值的比较是冷启动与复用 Worker 分开统计、扩大目录后做跨对象任务，并核验真实用户权限收窄及审批投递。
+
+本机文件探针可在相同环境执行 `node verify-device.mjs <本轮脚本输出的回执路径>`。读取本轮 DSH 的五条合成线索，按 CRM 详情生成 CSV。Worker 只获准读取该文件。模型选出仍处于 new 且至少 80 分的两个联系人。宿主独立筛选比对，写入 followup.csv 并回读记录 SHA-256。此路径覆盖本地文件和结果校验，尚未覆盖桌面客户端权限交互、手机委托或平台文件版本管理。
+
+远端验证使用隔离临时目录中的 Linux x86_64 Worker、Node 24.22.3 和锁定依赖，Flash 运行同样五题，5/5 通过。Java 宿主、CRM 和数据库在本机，通过 SSH 转发 Worker 标准输入输出。模型请求经单次 Worker 专用的回环代理转发，限制路径、模型和请求次数，真实模型密钥与 CRM 凭据不下发。五题耗时依次为 3.420、3.019、3.340、18.371、36.872 秒。后两项明显偏慢，未分解网络和推理耗时。该测试证明远端无界面执行可行，未验证生产云端的进程隔离、调度、断线接管及容量。
