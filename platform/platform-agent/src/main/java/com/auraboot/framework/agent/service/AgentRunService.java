@@ -709,6 +709,7 @@ public class AgentRunService {
                 tools = merged;
             }
 
+            RunToolWindow.Catalog catalog = runCatalog(discoveryCtx, agentDef, bif, declaredCodes, toolLimit);
             // Resume the saved skill, independent of the model-facing discovery budget.
             // Resolve its current definition under the current actor's permissions, then
             // apply the same scope filter below; a checkpoint never grants visibility.
@@ -719,6 +720,16 @@ public class AgentRunService {
                 if (pendingIndex < resumedPlan.size()) {
                     AgentPlanStep pending = resumedPlan.get(pendingIndex);
                     Map<String, Object> saved = pending.getOutput();
+                    if (catalog != null && pending.getStatus() == AgentPlanStep.StepStatus.AWAITING_APPROVAL
+                            && saved != null && saved.get("approvalToolName") instanceof String name
+                            && tools.stream().noneMatch(tool -> name.equals(tool.getName()))) {
+                        var refreshed = new ArrayList<>(tools);
+                        java.util.stream.Stream.concat(catalog.search().apply(name).stream(),
+                                catalog.skills().stream().flatMap(code -> catalog.load().apply(code).stream()))
+                                .filter(tool -> name.equals(tool.getName()))
+                                .findFirst().ifPresent(refreshed::add);
+                        tools = refreshed;
+                    }
                     if (pending.getStatus() == AgentPlanStep.StepStatus.AWAITING_APPROVAL && saved != null
                             && saved.get("approvalPreviewToken") instanceof String token && !token.isBlank()
                             && saved.get("approvalToolName") instanceof String exactTool
@@ -821,7 +832,7 @@ public class AgentRunService {
                 Map<String, Map<String, Object>> skillByCode = loadSkillsForPlan(tenantId, plan);
                 result = stepLoopService.executePlanSteps(plan, startStep, tenantId, runPid, taskPid, agentCode,
                         systemPrompt, userMessage, tools, agentDef, skillByCode, provider, config, traceCtx,
-                        skipApprovalForResumedStep);
+                        skipApprovalForResumedStep, catalog);
 
                 // Persist final plan state
                 planService.persistPlan(runPid, plan, plan.size());
@@ -1560,10 +1571,61 @@ public class AgentRunService {
     // Tool conversion
     // =========================================================================
 
+    RunToolWindow.Catalog runCatalog(ToolDiscoveryContext initial, Map<String, Object> agentDef,
+                                     com.auraboot.framework.agent.dto.BusinessIntentFrame frame,
+                                     List<String> declared, int budget) {
+        Long tenant = initial.getTenantId();
+        Long actor = initial.getUserId();
+        if (actor == null || actor <= 0 || tenant == null || tenant <= 0) return null;
+        var envelope = ContextEnvelopeContext.current().orElse(null);
+        if (envelope != null && (tenant != envelope.tenantId()
+                || !Objects.equals(actor, envelope.principal().actorUserId())
+                || !Objects.equals(initial.getAgentCode(), envelope.agentCode()))) return null;
+        String profile = envelope == null ? (frame == null ? null : frame.getProfileId()) : envelope.profileId();
+        String channel = envelope == null ? (frame == null ? null : frame.getChannel()) : envelope.channel();
+        Set<String> readCeiling = envelope == null || envelope.allowedReadOnlyTools() == null
+                ? Set.of() : envelope.allowedReadOnlyTools();
+        boolean readOnly = !readCeiling.isEmpty() || (frame != null && ("read_only".equals(frame.getActionability())
+                || "query".equals(frame.getIntent()) || "analyze".equals(frame.getIntent())));
+        boolean bounded = frame != null && ("fixed".equals(frame.getCandidateSkillsMode())
+                || "bounded".equals(frame.getCandidateSkillsMode()));
+        List<String> skills = skillService.parseToolCodes(agentDef.get("skills")).stream()
+                .filter(code -> !bounded || frame.getCandidateSkills() != null && frame.getCandidateSkills().contains(code))
+                .distinct().toList();
+        if (bounded && skills.isEmpty()) return null;
+        var scope = agentToolScopePolicy.scopeOf(agentDef);
+        var context = ToolDiscoveryContext.builder().tenantId(tenant).userId(actor)
+                .agentCode(initial.getAgentCode()).channel(channel).intentHint(initial.getIntentHint())
+                .maxResults(Integer.MAX_VALUE).build();
+        java.util.function.Function<List<AgentToolDefinition>, List<AgentToolDefinition>> authorize = candidates -> {
+            if (candidates.isEmpty()) return List.of();
+            var acl = toolLoopService.discoveryFilter(tenant, profile, channel);
+            return agentToolScopePolicy.filterAgentTools(scope, candidates, initial.getAgentCode()).stream()
+                        .filter(t -> !readOnly || "dsl_query".equals(t.getToolType()))
+                        .filter(t -> readCeiling.isEmpty() || readCeiling.contains(t.getName()))
+                        .filter(t -> scope == null || scope.allowedModels() == null || !"dsl_query".equals(t.getToolType())
+                                || t.getModelCode() != null && scope.allowedModels().contains(t.getModelCode()))
+                        .filter(t -> acl.test(t.getName())).toList();
+        };
+        return new RunToolWindow.Catalog(term -> {
+            if (bounded || !MetaContext.exists() || !actor.equals(MetaContext.getCurrentUserId())
+                    || !tenant.equals(MetaContext.getCurrentTenantId())) return List.of();
+            var matches = toolProviderRegistry.search(context, term).stream()
+                    .filter(t -> declared.isEmpty() || declared.contains(t.getToolCode())).toList();
+            return authorize.apply(toAgentToolDefinitions(matches));
+        }, skills, code -> {
+            if (!skills.contains(code) || !MetaContext.exists()
+                    || !actor.equals(MetaContext.getCurrentUserId()) || !tenant.equals(MetaContext.getCurrentTenantId())) {
+                return List.of();
+            }
+            return authorize.apply(skillService.resolveSkillTools(tenant, code));
+        }, budget);
+    }
+
     /**
      * Convert ToolDefinition (from ToolProviderRegistry) to AgentToolDefinition (used downstream).
      */
-    private List<AgentToolDefinition> toAgentToolDefinitions(List<ToolDefinition> toolDefs) {
+    static List<AgentToolDefinition> toAgentToolDefinitions(List<ToolDefinition> toolDefs) {
         return toolDefs.stream()
                 .map(td -> AgentToolDefinition.builder()
                         .name(td.getToolCode())
@@ -1573,6 +1635,7 @@ public class AgentRunService {
                         .sourceCode(td.getSourceCode())
                         .modelCode(td.getModelCode())
                         .operationKind(td.getOperationKind())
+                        .requiredPermissions(td.getRequiredPermissions())
                         .requiresApproval(td.isRequiresApproval())
                         .requiresConfirmation(td.isRequiresConfirmation())
                         .riskLevel(td.getRiskLevel())

@@ -121,6 +121,17 @@ public class StepLoopService {
                                                       Map<String, Object> skillDef,
                                                       LlmProvider provider, LlmProviderFactory.ProviderConfig config,
                                                       TraceContext traceCtx, int maxLoops) throws Exception {
+        return executeAgentLoop(tenantId, runPid, taskPid, agentCode, systemPrompt, userMessage, tools, agentDef,
+                skillDef, provider, config, traceCtx, maxLoops, new RunToolWindow(tools));
+    }
+
+    @SuppressWarnings("unchecked")
+    AgentRunService.AgentLoopResult executeAgentLoop(Long tenantId, String runPid, String taskPid,
+                                                      String agentCode, String systemPrompt, String userMessage,
+                                                      List<AgentToolDefinition> tools, Map<String, Object> agentDef,
+                                                      Map<String, Object> skillDef,
+                                                      LlmProvider provider, LlmProviderFactory.ProviderConfig config,
+                                                      TraceContext traceCtx, int maxLoops, RunToolWindow window) throws Exception {
         List<LlmChatRequest.Message> messages = new ArrayList<>();
         messages.add(LlmChatRequest.Message.builder().role("user").content(userMessage).build());
 
@@ -156,7 +167,7 @@ public class StepLoopService {
         double totalCost = 0;
         String lastTextResponse = "";
         List<Map<String, Object>> toolCallLog = new ArrayList<>();
-        RunToolWindow window = new RunToolWindow(tools);
+
 
         String failure = "PARTIAL: tool loop exhausted";
         // Classic agent loop = single logical step (index 0).
@@ -377,6 +388,19 @@ public class StepLoopService {
                                                       LlmProvider provider, LlmProviderFactory.ProviderConfig config,
                                                       TraceContext traceCtx,
                                                       boolean skipApprovalForResumedStep) throws Exception {
+        return executePlanSteps(plan, startStep, tenantId, runPid, taskPid, agentCode, systemPrompt, userMessage,
+                tools, agentDef, skillByCode, provider, config, traceCtx, skipApprovalForResumedStep, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    public AgentRunService.AgentLoopResult executePlanSteps(List<AgentPlanStep> plan, int startStep,
+                                                      Long tenantId, String runPid, String taskPid, String agentCode,
+                                                      String systemPrompt, String userMessage,
+                                                      List<AgentToolDefinition> tools, Map<String, Object> agentDef,
+                                                      Map<String, Map<String, Object>> skillByCode,
+                                                      LlmProvider provider, LlmProviderFactory.ProviderConfig config,
+                                                      TraceContext traceCtx,
+                                                      boolean skipApprovalForResumedStep, RunToolWindow.Catalog catalog) throws Exception {
         String model = LlmRuntimeResolver.resolveAgentModelForProvider(
                 providerFactory, agentDef, config.getProviderCode());
         int maxTokens = config.getMaxTokens() > 0 ? config.getMaxTokens() : 4096;
@@ -404,7 +428,7 @@ public class StepLoopService {
         int totalCacheCreationTokens = 0, totalCacheReadTokens = 0;
         String lastTextResponse = "";
         List<Map<String, Object>> toolCallLog = new ArrayList<>();
-        RunToolWindow window = new RunToolWindow(tools);
+        RunToolWindow window = new RunToolWindow(tools, catalog);
 
         // If plan is a single "Execute directly" step, use the classic agent
         // loop. Forward the matching skill row when available so the H.3 wiring
@@ -423,7 +447,7 @@ public class StepLoopService {
             try {
                 result = executeAgentLoop(tenantId, runPid, taskPid, agentCode,
                         systemPrompt, userMessage, tools, agentDef, singleStepSkill,
-                        provider, config, traceCtx, MAX_TOOL_LOOPS);
+                        provider, config, traceCtx, MAX_TOOL_LOOPS, window);
             } catch (AgentApprovalPendingException pending) {
                 checkpointApproval(plan.get(0), plan, 0, tenantId, runPid, directStarted, pending);
                 throw pending;

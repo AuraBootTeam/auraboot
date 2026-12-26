@@ -74,6 +74,16 @@ public class DslToolProvider implements ToolProvider {
 
     @Override
     public List<ToolDefinition> discover(ToolDiscoveryContext ctx) {
+        return discover(ctx, null);
+    }
+
+    @Override
+    public List<ToolDefinition> search(ToolDiscoveryContext ctx, String term) {
+        if (ctx.getUserId() == null || ctx.getUserId() <= 0 || term == null || term.isBlank()) return List.of();
+        return discover(ctx, term);
+    }
+
+    private List<ToolDefinition> discover(ToolDiscoveryContext ctx, String term) {
         // F10 (execution-architecture review, 2026-07-20): this used to return
         // NOTHING when grounding could not infer an object ("too many tools to
         // enumerate"), which meant a turn with no model hint got ZERO DSL tools —
@@ -128,6 +138,8 @@ public class DslToolProvider implements ToolProvider {
                 String description = row.get("agent_hint") != null
                         ? (String) row.get("agent_hint")
                         : (String) row.get("description");
+                if (term != null && !ToolDefinition.builder().toolCode(PREFIX_CMD + code).toolName(displayName)
+                        .description(description).modelCode((String) row.get("model_code")).build().matches(term)) continue;
                 Map<String, Object> executionConfig = parseExecutionConfig(row.get("execution_config"));
                 List<String> requiredPermissions = extractPermissions(executionConfig.get("permissions"));
                 if (!hasAnyDeclaredPermission(ctx.getUserId(), executionConfig.get("permissions"))) {
@@ -160,19 +172,25 @@ public class DslToolProvider implements ToolProvider {
             log.warn("Failed to discover DSL commands for model {}: {}", modelHint, e.getMessage());
         }
 
+        // Enumerate published model identifiers once per explicit search, never one provider scan per model.
+        List<String> catalogModels = term == null || modelScopedHint ? List.of() :
+                dynamicDataMapper.selectByQuery("""
+                        SELECT code FROM ab_meta_model WHERE tenant_id = #{params.tenantId}
+                        AND status = 'published' AND is_current = TRUE AND deleted_flag = FALSE
+                        ORDER BY length(code) DESC, code
+                        """, Map.of("tenantId", ctx.getTenantId())).stream()
+                        .map(row -> (String) row.get("code")).toList();
+
         // 2. Discover named queries matching this model
         try {
             String sql = "SELECT code, title, description, purpose, from_sql, parameter_schema " +
                     "FROM ab_named_query " +
                     "WHERE tenant_id = #{params.tenantId} " +
-                    "AND code LIKE #{params.codePattern} " +
+                    (modelScopedHint ? "AND code LIKE #{params.codePattern} " : "") +
                     "AND status = 'published' " +
                     "LIMIT #{params.limit}";
             int remaining = maxResults - tools.size();
-            // F10: the named-query scan is prefix-based on the model code, so it
-            // only makes sense when we HAVE a model hint (a bare "%" would sweep
-            // every published query in the tenant).
-            if (modelScopedHint && remaining > 0 && canDiscoverNamedQueries(ctx.getUserId())) {
+            if ((modelScopedHint || term != null) && remaining > 0 && canDiscoverNamedQueries(ctx.getUserId())) {
                 List<Map<String, Object>> rows = dynamicDataMapper.selectByQuery(sql,
                         Map.of("tenantId", ctx.getTenantId(), "codePattern", modelHint + "%", "limit", remaining));
                 for (Map<String, Object> row : rows) {
@@ -181,6 +199,10 @@ public class DslToolProvider implements ToolProvider {
                     String description = row.get("purpose") != null
                             ? (String) row.get("purpose")
                             : (String) row.get("description");
+                    if (term != null && !ToolDefinition.builder().toolCode(PREFIX_NQ + code)
+                            .toolName(title).description(description).build().matches(term)) continue;
+                    String owner = modelScopedHint ? modelHint : catalogModels.stream()
+                            .filter(m -> code.equals(m) || code.startsWith(m + "_")).findFirst().orElse(null);
                     tools.add(ToolDefinition.builder()
                             .toolCode(PREFIX_NQ + code)
                             .toolName(title != null ? title : code)
@@ -188,7 +210,7 @@ public class DslToolProvider implements ToolProvider {
                             .providerCode("dsl")
                             .toolType("dsl_query")
                             .sourceCode(code)
-                            .modelCode(modelHint)
+                            .modelCode(owner)
                             .operationKind("query")
                             .riskLevel("L0")
                             .confirmationPolicy("none")
@@ -201,11 +223,21 @@ public class DslToolProvider implements ToolProvider {
             log.warn("Failed to discover named queries for model {}: {}", modelHint, e.getMessage());
         }
 
-        // 3. Always add generic list + get tools for the model — only meaningful
-        // when a concrete model was inferred (F10: no hint => no per-model tools,
-        // but the command scan above still gives the agent capability).
-        boolean canReadModel = modelScopedHint && canReadModel(ctx.getUserId(), modelHint);
-        if (canReadModel && tools.size() < maxResults) {
+        if (modelScopedHint) addModelReads(ctx, modelHint, tools, null);
+        for (String model : catalogModels) {
+            if (tools.size() >= maxResults) break;
+            if ((PREFIX_GET + model).toLowerCase(Locale.ROOT).contains(term)
+                    || (PREFIX_LIST + model).toLowerCase(Locale.ROOT).contains(term)) {
+                addModelReads(ctx, model, tools, term);
+            }
+        }
+        return term == null ? tools : tools.stream().filter(t -> t.matches(term)).toList();
+    }
+
+    private void addModelReads(ToolDiscoveryContext ctx, String modelHint, List<ToolDefinition> tools, String term) {
+        if (!canReadModel(ctx.getUserId(), modelHint)) return;
+        int maxResults = ctx.getMaxResults() > 0 ? ctx.getMaxResults() : 20;
+        if (tools.size() < maxResults && (term == null || (PREFIX_LIST + modelHint).toLowerCase(Locale.ROOT).contains(term))) {
             tools.add(ToolDefinition.builder()
                     .toolCode(PREFIX_LIST + modelHint)
                     .toolName("List " + modelHint)
@@ -220,7 +252,7 @@ public class DslToolProvider implements ToolProvider {
                     .parameterSchema(listParameterSchema(ctx.getTenantId(), modelHint))
                     .build());
         }
-        if (canReadModel && tools.size() < maxResults) {
+        if (tools.size() < maxResults && (term == null || (PREFIX_GET + modelHint).toLowerCase(Locale.ROOT).contains(term))) {
             tools.add(ToolDefinition.builder()
                     .toolCode(PREFIX_GET + modelHint)
                     .toolName("Get " + modelHint)
@@ -235,8 +267,6 @@ public class DslToolProvider implements ToolProvider {
                     .parameterSchema(getParameterSchema())
                     .build());
         }
-
-        return tools;
     }
 
     Map<String, Object> buildCommandParameterSchema(Long tenantId, String modelCode, Object rawInputSchema,

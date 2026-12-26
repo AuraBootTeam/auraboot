@@ -29,6 +29,11 @@ public class ToolDefinition {
     private Map<String, Object> parameterSchema; // JSON Schema for parameters
     private Object preconditions;
 
+    boolean matches(String term) {
+        return java.util.stream.Stream.of(toolCode, toolName, description, modelCode, sourceCode)
+                .anyMatch(value -> value != null && value.toLowerCase(java.util.Locale.ROOT).contains(term));
+    }
+
     public Map<String, Object> getOutputSchema() {
         if ("create".equals(operationKind)) {
             return Map.of("type", "object", "properties", Map.of("recordPid", Map.of("type", "string"),

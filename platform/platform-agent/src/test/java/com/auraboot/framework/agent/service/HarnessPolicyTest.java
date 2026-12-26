@@ -41,9 +41,32 @@ class HarnessPolicyTest {
         var search = LlmChatResponse.ContentBlock.builder().id("a").type("tool_use").name("search_tools")
                 .input(Map.of("query", "tool17")).build();
         assertThat(window.search(List.of(search)).getFirst().result()).contains("tool17");
-        assertThat(window.visible(null)).containsExactly(tools.get(17));
+        assertThat(window.visible(null)).hasSize(8).startsWith(tools.get(17));
+        var next = LlmChatResponse.ContentBlock.builder().id("b").type("tool_use").name("search_tools")
+                .input(Map.of("query", "tool18")).build();
+        window.search(List.of(next));
+        assertThat(window.visible(null)).hasSize(8).startsWith(tools.get(18), tools.get(17));
         assertThat(new RunToolWindow(tools).visible(null)).doesNotContain(tools.get(17));
         assertThat(window.search(List.of(search, search))).allMatch(r -> r.result().startsWith("Error"));
+    }
+
+    @Test void lazySkillLoadIsExplicitPagedAndCannotInvokeBusinessToolsInSameTurn() {
+        var tools = IntStream.range(0, 9).mapToObj(i -> AgentToolDefinition.builder().name("read" + i).build()).toList();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var catalog = new RunToolWindow.Catalog(q -> tools, List.of("account"), code -> {
+            calls.incrementAndGet();
+            return tools;
+        }, 3);
+        var window = new RunToolWindow(List.of(), catalog);
+        assertThat(window.expose(List.of())).extracting(t -> t.getName()).containsExactly("search_tools", "load_skill");
+        var load = LlmChatResponse.ContentBlock.builder().id("a").type("tool_use").name("load_skill")
+                .input(Map.of("skill", "account", "offset", 3)).build();
+        var other = LlmChatResponse.ContentBlock.builder().id("b").type("tool_use").name("read4").input(Map.of()).build();
+        assertThat(window.search(List.of(load, other))).allMatch(r -> r.result().startsWith("Error"));
+        assertThat(calls).hasValue(0);
+        assertThat(window.search(List.of(load)).getFirst().result()).contains("Next offset: 6");
+        assertThat(calls).hasValue(1);
+        assertThat(window.visible(null)).containsExactlyElementsOf(tools.subList(3, 6));
     }
 
     @Test void commandReceiptNeedsStablePidAndPersistedValues() {

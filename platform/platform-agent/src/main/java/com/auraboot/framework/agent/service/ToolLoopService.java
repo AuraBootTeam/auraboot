@@ -209,6 +209,10 @@ public class ToolLoopService {
         }
     }
 
+    java.util.function.Predicate<String> discoveryFilter(long tenantId, String profile, String channel) {
+        return toolAclChecker.discoveryFilter(tenantId, profile, channel);
+    }
+
     private String executeToolCallInternal(Long tenantId, String runPid, String taskPid, String agentCode,
                                             String toolName, Map<String, Object> input,
                                             List<AgentToolDefinition> tools, TraceContext traceCtx,

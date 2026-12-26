@@ -161,7 +161,7 @@ class AgentRunServiceSyncTest {
         ok.success = true;
         ok.lastResponse = "Late success must not escape";
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(ok);
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(ok);
         when(runLifecycleService.readTerminalOutcome(eq(TENANT_ID), anyString(), eq(TASK_PID)))
                 .thenAnswer(inv -> new RunOutcome.Cancelled(inv.getArgument(1), "cancelled by user interrupt"));
         assertThat(service.executeTaskSync(TENANT_ID, TASK_PID, AGENT_CODE, null))
@@ -175,7 +175,7 @@ class AgentRunServiceSyncTest {
     void cancelledRunDoesNotReturnLateExceptionAsFailure() throws Exception {
         primeHappyPath();
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenThrow(new IllegalStateException("teardown after cancellation"));
         org.mockito.Mockito.doNothing().when(runLifecycleService).failRun(any(), anyString(), anyString(), any(), any());
         when(runLifecycleService.readTerminalOutcome(eq(TENANT_ID), anyString(), eq(TASK_PID)))
@@ -573,7 +573,7 @@ class AgentRunServiceSyncTest {
         ok.totalOutputTokens = 45;
         ok.totalCost = 0.0123d;
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(ok);
         // completeRunRecord — caller of completeRun expects this to return true on success
         when(runLifecycleService.completeRunRecord(any(), anyString(), anyString(), any(), any(), anyString()))
@@ -607,7 +607,7 @@ class AgentRunServiceSyncTest {
         ok.success = true;
         ok.lastResponse = "Completed with provider-managed model.";
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(ok);
         when(runLifecycleService.completeRunRecord(any(), anyString(), anyString(), any(), any(),
                 org.mockito.ArgumentMatchers.isNull())).thenAnswer(this::persistLoopResult);
@@ -630,7 +630,7 @@ class AgentRunServiceSyncTest {
         ok.success = true;
         ok.lastResponse = "All steps completed.";
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(ok);
         when(runLifecycleService.completeRunRecord(any(), anyString(), anyString(), any(), any(), anyString()))
                 .thenAnswer(this::persistLoopResult);
@@ -705,7 +705,7 @@ class AgentRunServiceSyncTest {
         ok.success = true;
         ok.lastResponse = "done";
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(ok);
         when(runLifecycleService.completeRunRecord(any(), anyString(), anyString(), any(), any(), anyString()))
                 .thenAnswer(this::persistLoopResult);
@@ -758,7 +758,7 @@ class AgentRunServiceSyncTest {
         ok.success = true;
         ok.lastResponse = "done";
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(ok);
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(ok);
         when(runLifecycleService.completeRunRecord(any(), anyString(), anyString(), any(), any(), anyString()))
                 .thenAnswer(this::persistLoopResult);
 
@@ -766,7 +766,7 @@ class AgentRunServiceSyncTest {
 
         ArgumentCaptor<List<AgentToolDefinition>> captured = ArgumentCaptor.forClass(List.class);
         verify(stepLoopService).executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), captured.capture(), any(), any(), any(), any(), any(), eq(true));
+                anyString(), anyString(), captured.capture(), any(), any(), any(), any(), any(), eq(true), any());
         if (visible && !restricted) {
             assertThat(captured.getValue()).extracting(AgentToolDefinition::getName).containsExactly(exact);
         } else {
@@ -792,7 +792,7 @@ class AgentRunServiceSyncTest {
         ok.success = true;
         ok.lastResponse = "[stub response]";
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(ok);
         when(runLifecycleService.completeRunRecord(any(), anyString(), anyString(), any(), any(), anyString()))
                 .thenAnswer(this::persistLoopResult);
@@ -802,6 +802,64 @@ class AgentRunServiceSyncTest {
         assertThat(outcome).isInstanceOf(RunOutcome.Success.class);
         verify(providerFactory, times(1)).getProvider("stub");
         verify(providerFactory, never()).getProvider("provider-under-test");
+    }
+
+    @Test
+    void catalogAppliesActorChannelAgentScopeAndAclBeforeReturningSchemas() {
+        MetaContext.setContext(TENANT_ID, 55L, "actor", "actor");
+        var ctx = com.auraboot.framework.agent.provider.ToolDiscoveryContext.builder()
+                .tenantId(TENANT_ID).userId(55L).agentCode(AGENT_CODE).maxResults(1).build();
+        var frame = com.auraboot.framework.agent.dto.BusinessIntentFrame.builder()
+                .intent("query").actionability("read_only").channel("im").profileId("sales").build();
+        var allowed = ToolDefinition.builder().toolCode("get:lead").toolType("dsl_query").modelCode("lead")
+                .requiredPermissions(Set.of("model.lead.read")).build();
+        var denied = ToolDefinition.builder().toolCode("list:lead").toolType("dsl_query").modelCode("lead").build();
+        var other = ToolDefinition.builder().toolCode("get:private").toolType("dsl_query").modelCode("private").build();
+        var write = ToolDefinition.builder().toolCode("cmd:update").toolType("dsl_command").modelCode("lead").build();
+        when(toolProviderRegistry.search(argThat(c -> c.getUserId().equals(55L) && c.getTenantId().equals(TENANT_ID)
+                && c.getModelHint() == null && "im".equals(c.getChannel()) && c.getMaxResults() > 1), eq("lead")))
+                .thenReturn(List.of(other, denied, write, allowed));
+        var checked = new ArrayList<String>();
+        when(toolLoopService.discoveryFilter(TENANT_ID, "sales", "im")).thenReturn(name -> {
+            checked.add(name);
+            return "get:lead".equals(name);
+        });
+        var catalog = service.runCatalog(ctx, Map.of("allowed_models", List.of("lead")), frame, List.of(), 1);
+        var results = catalog.search().apply("lead");
+        assertThat(results).extracting(AgentToolDefinition::getName).containsExactly("get:lead");
+        assertThat(results.getFirst().getRequiredPermissions()).containsExactly("model.lead.read");
+        assertThat(checked).containsExactly("list:lead", "get:lead");
+        verify(toolLoopService, times(1)).discoveryFilter(TENANT_ID, "sales", "im");
+        MetaContext.setContext(TENANT_ID, 56L, "actor", "actor");
+        assertThat(catalog.search().apply("lead")).isEmpty();
+        MetaContext.setContext(TENANT_ID + 1, 55L, "actor", "actor");
+        assertThat(catalog.search().apply("lead")).isEmpty();
+        ctx.setUserId(null);
+        assertThat(service.runCatalog(ctx, Map.of(), frame, List.of(), 1)).isNull();
+    }
+
+    @Test
+    void fixedSkillScopeCannotLoadOtherSkillsOrSearchGlobally() {
+        MetaContext.setContext(TENANT_ID, 55L, "actor", "actor");
+        var ctx = com.auraboot.framework.agent.provider.ToolDiscoveryContext.builder()
+                .tenantId(TENANT_ID).userId(55L).agentCode(AGENT_CODE).build();
+        var frame = com.auraboot.framework.agent.dto.BusinessIntentFrame.builder()
+                .candidateSkillsMode("fixed").candidateSkills(List.of("assigned")).build();
+        var configured = List.of("assigned", "other");
+        when(skillService.parseToolCodes(configured)).thenReturn(configured);
+        var catalog = service.runCatalog(ctx, Map.of("skills", configured), frame, List.of(), 3);
+        assertThat(catalog.skills()).containsExactly("assigned");
+        assertThat(catalog.search().apply("lead")).isEmpty();
+        verifyNoInteractions(toolProviderRegistry);
+        assertThat(catalog.load().apply("other")).isEmpty();
+        verify(skillService, never()).resolveSkillTools(any(), anyString());
+        var read = AgentToolDefinition.builder().name("get:lead").toolType("dsl_query").modelCode("lead").build();
+        when(skillService.resolveSkillTools(TENANT_ID, "assigned")).thenReturn(List.of(read));
+        when(toolLoopService.discoveryFilter(TENANT_ID, null, null)).thenReturn("get:lead"::equals);
+        assertThat(catalog.load().apply("assigned")).containsExactly(read);
+        MetaContext.setContext(TENANT_ID + 1, 55L, "actor", "actor");
+        assertThat(catalog.load().apply("assigned")).isEmpty();
+        verify(skillService, times(1)).resolveSkillTools(TENANT_ID, "assigned");
     }
 
     private void allowPendingTransition() {
@@ -814,7 +872,7 @@ class AgentRunServiceSyncTest {
     void cancellationWinningApprovalRaceRemainsTerminal() throws Exception {
         primeHappyPath();
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenThrow(new AgentApprovalPendingException("approval", "pending"));
         var cancelled = new RunOutcome.Cancelled("run", "cancelled");
         when(runLifecycleService.readTerminalOutcome(eq(TENANT_ID), anyString(), eq(TASK_PID))).thenReturn(cancelled);
@@ -830,7 +888,7 @@ class AgentRunServiceSyncTest {
         // chokepoint can use it as the resumption token on the
         // confirm_required SSE event.
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenThrow(new AgentApprovalPendingException(
                         "APPROVAL_PID_42", "Step 2 awaits approval"));
 
@@ -855,7 +913,7 @@ class AgentRunServiceSyncTest {
         primeHappyPath();
         allowPendingTransition();
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenThrow(new AgentApprovalPendingException("legacy message"));
 
         RunOutcome outcome = service.executeTaskSync(TENANT_ID, TASK_PID, AGENT_CODE, null);
@@ -871,7 +929,7 @@ class AgentRunServiceSyncTest {
     void planLoopThrows_returnsFailed() throws Exception {
         primeHappyPath();
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenThrow(new RuntimeException("LLM provider exploded"));
 
         RunOutcome outcome = service.executeTaskSync(TENANT_ID, TASK_PID, AGENT_CODE, null);
@@ -902,7 +960,7 @@ class AgentRunServiceSyncTest {
         // mirrors that so the in-memory plan handed to completeRun carries final
         // statuses (COMPLETED) for the evaluator to read.
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenAnswer(inv -> {
                     List<AgentPlanStep> plan = inv.getArgument(0);
                     plan.forEach(s -> s.setStatus(AgentPlanStep.StepStatus.COMPLETED));
@@ -931,7 +989,7 @@ class AgentRunServiceSyncTest {
         failed.success = false;
         failed.lastResponse = "gave up";
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenAnswer(inv -> {
                     List<AgentPlanStep> plan = inv.getArgument(0);
                     plan.forEach(s -> s.setStatus(AgentPlanStep.StepStatus.FAILED));

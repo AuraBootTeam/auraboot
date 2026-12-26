@@ -15,6 +15,11 @@ public interface ToolProvider {
     /** Discover available tools in this provider, filtered by context. */
     List<ToolDefinition> discover(ToolDiscoveryContext ctx);
 
+    /** Called only for a user-scoped, explicit catalog search, before the model window is applied. */
+    default List<ToolDefinition> search(ToolDiscoveryContext ctx, String term) {
+        return discover(ctx).stream().filter(t -> t.matches(term)).toList();
+    }
+
     /**
      * Tools this provider requires to be offered to the model on <em>every</em> turn of a matching
      * channel, whatever the user said.
