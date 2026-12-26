@@ -46,12 +46,14 @@ public class StrictInAppDeliveryWriter {
             throw new IllegalStateException("NOTIFICATION_PERSISTENCE_FAILED");
         MetaContext.Snapshot snapshot = MetaContext.snapshot();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() {
+            @Override public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) return;
                 // Best-effort after-commit transport cannot alter the persistence result or receipt.
                 try {
                     MetaContext.runWithSnapshot(snapshot, () -> {
                         if (sse.getActiveConnectionCount(userId) > 0)
                             sse.pushUnreadCount(userId, mapper.countUnread(plan.tenantId(), userId));
+                        else sse.notifyPeers(plan.tenantId(), userId);
                     });
                 } catch (RuntimeException e) {
                     log.warn("Notification unread-count push failed after committed persistence", e);
