@@ -97,10 +97,11 @@ public class ActionRecorder {
             CommandMeta meta = resolveCommandMeta(tenantId, commandCode);
 
             // 2. Compute field changes
-            List<FieldChange> fieldChanges = computeFieldChanges(beforeData, afterData);
+            boolean replay = cmdResult != null && cmdResult.isIdempotentReplay();
+            List<FieldChange> fieldChanges = replay ? List.of() : computeFieldChanges(beforeData, afterData);
 
             // 3. Derive action metadata from authoritative command meta
-            String actionType = deriveActionType(meta.executionType);
+            String actionType = replay ? "read" : deriveActionType(meta.executionType);
             String transactionScope = deriveTransactionScope(actionType);
             String sideEffectType = deriveSideEffectType(actionType);
             String reversalMode = deriveReversalMode(actionType);
@@ -134,14 +135,15 @@ public class ActionRecorder {
             row.put("action_type", actionType);
             row.put("transaction_scope", transactionScope);
             row.put("side_effect_type", sideEffectType);
-            row.put("intent_summary", buildIntentSummary(meta, input, beforeData, afterData));
+            row.put("intent_summary", replay ? "Reused the original command receipt"
+                    : buildIntentSummary(meta, input, beforeData, afterData));
             row.put("business_domain", businessDomain);
             row.put("business_operation", meta.modelCode + "_" + meta.executionType);
             row.put("target_model", meta.modelCode);
             row.put("target_record_pid", recordPid);
-            row.put("affected_count", 1);
+            row.put("affected_count", replay ? 0 : 1);
             row.put("command_code", commandCode);
-            row.put("command_result", isSuccess ? "success" : "failed");
+            row.put("command_result", !isSuccess ? "failed" : replay ? "replayed" : "success");
             row.put("risk_level", toolDef != null ? toolDef.getRiskLevel() : "L1");
             row.put("estimated_risk", toolDef != null ? toolDef.getRiskLevel() : "L1");
             row.put("risk_deviation", false);
@@ -182,10 +184,10 @@ public class ActionRecorder {
             }
 
             // JSONB fields
-            if (beforeData != null) {
+            if (!replay && beforeData != null) {
                 row.put("before_snapshot", objectMapper.writeValueAsString(filterSnapshotFields(beforeData)));
             }
-            if (afterData != null) {
+            if (!replay && afterData != null) {
                 row.put("after_snapshot", objectMapper.writeValueAsString(filterSnapshotFields(afterData)));
             }
             if (fieldChanges != null && !fieldChanges.isEmpty()) {
@@ -195,7 +197,10 @@ public class ActionRecorder {
             // 6. INSERT with JSONB awareness
             Set<String> jsonbColumns = Set.of("before_snapshot", "after_snapshot", "field_changes",
                     "target_record_pids", "affected_entities", "artifact_refs");
-            dynamicDataMapper.insertWithJsonb("ab_agent_action", row, jsonbColumns);
+            if (dynamicDataMapper.insertWithJsonb("ab_agent_action", row, jsonbColumns) != 1) {
+                log.error("Action receipt was not inserted for run {}", runPid);
+                return null;
+            }
 
             log.info("Action recorded: pid={}, code={}.{}, model={}, status={}",
                     actionPid, meta.modelCode, meta.executionType, meta.modelCode, isSuccess ? "success" : "failed");

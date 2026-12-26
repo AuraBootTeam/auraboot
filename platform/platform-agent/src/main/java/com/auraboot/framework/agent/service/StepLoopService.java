@@ -327,6 +327,11 @@ public class StepLoopService {
         throw new java.util.concurrent.CancellationException("Run changed during pause");
     }
 
+    private static boolean approvalFirst(AgentToolDefinition tool) {
+        return tool != null && (tool.isRequiresApproval() || tool.isRequiresConfirmation()
+                || "AURABOT_SKILL".equals(tool.getToolType()));
+    }
+
     private boolean unverifiedCommand(ToolResult result) {
         String raw = result.result();
         if (raw == null || !raw.contains("unverified_command")) return false;
@@ -1120,14 +1125,26 @@ public class StepLoopService {
             return Arrays.asList(results);
         }
 
-        // Single block, or parallel disabled → straight serial path. No group id.
-        if (!parallelEnabled || toolBlocks.size() == 1) {
-            for (int i = 0; i < toolBlocks.size(); i++) {
+        // DSL commands need the original step index for request deduplication. Keep a mixed
+        // batch on the owner thread so no later write can race an inconclusive receipt.
+        boolean hasCommand = toolBlocks.stream().map(b -> findToolDef(tools, b.getName()))
+                .anyMatch(t -> t != null && "dsl_command".equals(t.getToolType()));
+        if (!parallelEnabled || toolBlocks.size() == 1 || hasCommand) {
+            List<Integer> order = new ArrayList<>();
+            for (int i = 0; i < toolBlocks.size(); i++) order.add(i);
+            order.sort(java.util.Comparator.comparing(i -> !approvalFirst(findToolDef(tools, toolBlocks.get(i).getName()))));
+            boolean stop = false;
+            for (int i : order) {
                 LlmChatResponse.ContentBlock b = toolBlocks.get(i);
+                if (stop) {
+                    results[i] = new ToolResult(b.getId(), b.getName(), "Error: not executed after unverified command");
+                    continue;
+                }
                 String r = toolLoopService.executeToolCall(tenantId, runPid, taskPid, agentCode,
                         b.getName(), b.getInput(), tools, traceCtx);
                 throwIfApprovalRequiredToolResult(r, b.getName(), b.getInput(), tenantId, runPid, taskPid, tools);
                 results[i] = new ToolResult(b.getId(), b.getName(), r);
+                stop = unverifiedCommand(results[i]);
             }
             return Arrays.asList(results);
         }
@@ -1139,7 +1156,7 @@ public class StepLoopService {
         for (int i = 0; i < toolBlocks.size(); i++) {
             LlmChatResponse.ContentBlock b = toolBlocks.get(i);
             AgentToolDefinition def = findToolDef(tools, b.getName());
-            if (def != null && (def.isRequiresApproval() || "AURABOT_SKILL".equals(def.getToolType()))) {
+            if (approvalFirst(def)) {
                 approvalIdx.add(i);
             } else {
                 parallelIdx.add(i);

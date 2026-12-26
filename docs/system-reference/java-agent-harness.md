@@ -135,3 +135,16 @@ cd platform
 ./gradlew :platform-app:test --tests '*CrmHarnessLiveIT.create*Draft' -PincludeLiveEvals --rerun
 ./gradlew :platform-app:test --tests '*ExportTaskServiceIntegrationTest.inventoryWorkbook*' --rerun
 ```
+
+### 业务已提交、动作回执尚未写入时的故障演练
+
+隔离 CRM 副本使用销售会员和真实 DeepSeek Flash。测试固定任务编号、步骤 0、创建跟进命令和合成输入，在数据库阻塞动作表插入。独立连接核对跟进表已有一条记录，幂等记录为 completed，动作表仍为零。确认等待插入的连接来自本次专用测试进程后终止该 JVM（退出码 137），取消待执行的动作插入并释放锁。原运行来不及写终态，测试从新 JVM 用相同任务重放两次。
+
+| 检查项 | 结果 |
+|---|---|
+| 首次恢复及再次请求 | 2.945 秒及 1.622 秒，均返回原 PID 和 idempotentReplay=true |
+| 业务记录与命令回执 | 同一跟进一条，完成的幂等记录一条 |
+| 审计回归 | 初版两条回放动作仍标为新增。修正后复测两次，均为 read、replayed、affected_count=0、不可自动撤销，保留原成果引用 |
+| 批量执行 | 含 DSL 命令的批次留在原步骤线程，先检查审批，无法确认写入时停止后续派发。纯读取可并行 |
+
+复测使用一次性测试库及上述 CRM 环境变量，另设 `AURA_WRITE_RECOVERY_TASK` 为 ABX 加 23 个字母数字字符。执行 `./gradlew :platform-app:test --tests '*CrmHarnessLiveIT.recoverCommittedActivityOnce' -PincludeLiveEvals --rerun`。普通运行验证第一次写入及重复请求。中断演练单独进行，日常测试不会终止进程。仅对同一任务、步骤、命令和规范化输入且幂等回执仍有效的情况有此证明。实测有效期 24 小时。过期、重新规划或参数改变后必须先核对业务记录。本项直接驱动 Java 循环，未证明进程重启后无人值守自动重派。

@@ -145,7 +145,7 @@ class AgentRunQuerySupport {
 
     private String normalizeResultContractStatus(String actionStatus, String commandResult) {
         String raw = firstNonBlank(commandResult, actionStatus, "unknown").toLowerCase();
-        if (raw.equals("success") || raw.equals("succeeded")) {
+        if (raw.equals("success") || raw.equals("succeeded") || raw.equals("replayed")) {
             return "success";
         }
         if (raw.equals("failed") || raw.equals("error")) {

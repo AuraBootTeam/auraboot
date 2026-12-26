@@ -913,15 +913,19 @@ public class ToolLoopService {
             }
             error = CommandReceipt.failure(toolDef == null ? null : toolDef.getOperationKind(), cmdResult, input, afterData);
             if (tenantId != null) {
-                actionRecorder.recordAction(tenantId, runPid, commandCode,
+                String actionPid = actionRecorder.recordAction(tenantId, runPid, commandCode,
                         toolDef, input, cmdResult, beforeData, afterData, error);
+                if (error == null && request.getClientRequestId() != null && (actionPid == null || actionPid.isBlank())) {
+                    error = "Command committed without a durable action receipt";
+                }
             }
             Map<String, Object> data = cmdResult == null || cmdResult.getData() == null ? Map.of() : cmdResult.getData();
             if (error != null) {
                 return toJsonResult(Map.of("success", false, "errorCode", "unverified_command",
                         "error", error, "data", data, "retryable", false));
             }
-            return toJsonResult(Map.of("success", true, "data", data, "message", "OK"));
+            return toJsonResult(Map.of("success", true, "data", data, "message", "OK",
+                    "idempotentReplay", cmdResult.isIdempotentReplay()));
 
         } catch (Exception e) {
             error = safeExceptionMessage(e);
@@ -933,6 +937,10 @@ public class ToolLoopService {
                     || (e instanceof com.auraboot.framework.exception.RootUnCheckedException refusal
                         && refusal.getResponseCode() == com.auraboot.framework.common.constant.ResponseCode.FORBIDDEN))
                 return toolAccessDenied("cmd:" + commandCode, input);
+            if (cmdResult != null) {
+                return toJsonResult(Map.of("success", false, "errorCode", "unverified_command",
+                        "error", "Command returned but its receipt could not be verified", "retryable", false));
+            }
             return "Error executing command " + commandCode + ": " + error;
         }
     }

@@ -49,7 +49,7 @@ public class ActionRecord {
 
     // associated command
     private String commandCode;
-    private String commandResult;       // success | failed | skipped
+    private String commandResult;       // success | failed | skipped | replayed
 
     // risk and governance
     private String riskLevel;           // L0-L4 (actual risk at execution time)

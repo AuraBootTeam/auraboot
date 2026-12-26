@@ -268,6 +268,42 @@ class CrmHarnessLiveIT {
     }
 
     private String deliverCommand(long tenant, String model, String name, String operation, Map<String,Object> payload) throws Exception {
+        return deliverCommand(tenant, model, name, operation, payload, UniqueIdGenerator.generate(), false);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "AURA_WRITE_RECOVERY_TASK", matches = "ABX[A-Za-z0-9]{23}")
+    void recoverCommittedActivityOnce() throws Exception {
+        long tenant = bindMember(Long.parseLong(System.getenv("AURA_CRM_TEST_MEMBER")));
+        String task = System.getenv("AURA_WRITE_RECOVERY_TASK");
+        String subject = "ABX-recovery-" + task;
+        String account = db.queryForObject("select crm_lead_converted_account_id from mt_crm_lead_common "
+                + "where tenant_id=? and pid=? and crm_lead_company like 'ABX-%' and crm_lead_status='converted'",
+                String.class, tenant, System.getenv("AURA_CRM_TEST_PID"));
+        Map<String, Object> payload = Map.of("crm_act_type", "call", "crm_act_subject", subject,
+                "crm_act_related_model", "crm_account_common", "crm_act_related_id", account);
+        String command = "crm:create_activity";
+        String key = command + ":" + ToolLoopService.commandKey(json, tenant, task, 0, command, payload);
+        var previous = db.queryForList("select pid from mt_crm_activity_common where tenant_id=? and crm_act_subject=?",
+                String.class, tenant, subject);
+        assertThat(previous).hasSizeLessThanOrEqualTo(1);
+        if (!previous.isEmpty()) {
+            assertThat(db.queryForObject("select count(*) from ab_idempotency_record where tenant_id=? "
+                    + "and client_request_id=? and status='completed' and expires_at>now()+interval '5 minutes'",
+                    Integer.class, tenant, key)).isOne();
+        }
+        String first = deliverCommand(tenant, "crm_activity_common", "cmd:" + command, "create", payload, task, !previous.isEmpty());
+        if (!previous.isEmpty()) assertThat(previous).containsExactly(first);
+        String replay = deliverCommand(tenant, "crm_activity_common", "cmd:" + command, "create", payload, task, true);
+        assertThat(replay).isEqualTo(first);
+        assertThat(db.queryForList("select pid from mt_crm_activity_common where tenant_id=? and crm_act_subject=?",
+                String.class, tenant, subject)).containsExactly(first);
+        assertThat(db.queryForObject("select count(*) from ab_idempotency_record where tenant_id=? "
+                + "and client_request_id=? and status='completed'", Integer.class, tenant, key)).isOne();
+    }
+
+    private String deliverCommand(long tenant, String model, String name, String operation,
+                                  Map<String,Object> payload, String task, boolean replay) throws Exception {
         var ctx = ToolDiscoveryContext.builder().tenantId(tenant).userId(MetaContext.getCurrentUserId())
                 .modelHint(model).maxResults(Integer.MAX_VALUE).build();
         var tool = AgentRunService.toAgentToolDefinitions(registry.discoverAll(ctx)).stream()
@@ -283,10 +319,10 @@ class CrmHarnessLiveIT {
                 .apiKey(live.apiKey()).baseUrl(live.baseUrl()).defaultModel(live.model()).maxTokens(2048).build();
         String run = UniqueIdGenerator.generate();
         db.update("insert into ab_agent_run(pid,tenant_id,task_id,agent_id,run_status,started_at,created_at,updated_at) "
-                + "values(?,?,?,'crm-artifact-live','running',now(),now(),now())", run, tenant, run);
+                + "values(?,?,?,'crm-artifact-live','running',now(),now(),now())", run, tenant, task);
         long start = System.nanoTime();
         try {
-            var result = loop.executeAgentLoop(tenant, run, run, "crm-artifact-live",
+            var result = loop.executeAgentLoop(tenant, run, task, "crm-artifact-live",
                     "Call the specified command once with exactly the supplied fields, then summarize the receipt.",
                     name + " " + json.writeValueAsString(payload), List.of(tool), Map.of("model", live.model()), null,
                     new OpenAiCompatibleLlmProvider(WebClient.builder().build(), json), config, null, 4);
@@ -298,6 +334,17 @@ class CrmHarnessLiveIT {
                     + "where tenant_id=? and run_id=? and action_status='success' and artifact_refs->0->>'modelCode'=?",
                     String.class, tenant, run, model);
             assertThat(pid).isNotBlank();
+            if (replay) {
+                assertThat(db.queryForObject("select count(*) from ab_agent_action where tenant_id=? and run_id=? "
+                        + "and command_result='replayed' and affected_count=0 and action_type='read' "
+                        + "and reversal_mode='irreversible' and field_changes is null and target_record_pid=?",
+                        Integer.class, tenant, run, pid)).isOne();
+            }
+            String raw = db.queryForObject("select tool_calls::text from ab_agent_run where tenant_id=? and pid=?",
+                    String.class, tenant, run);
+            var calls = json.readTree(raw);
+            assertThat(calls.size()).isOne();
+            assertThat(json.readTree(calls.get(0).path("output").asText()).path("idempotentReplay").booleanValue()).isEqualTo(replay);
             db.update("update ab_agent_run set run_status='success',completed_at=now() where tenant_id=? and pid=?", tenant, run);
             return pid;
         } finally {
