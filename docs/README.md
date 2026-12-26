@@ -54,3 +54,7 @@ This directory holds engineering-facing material that ships with the repository.
 - Open Platform HTTP audit: [capture, redaction, navigation and authorization](system-reference/open-platform-http-audit.md).
 
 - [Platform console navigation ownership](system-reference/platform-console-navigation.md)
+
+## Agent runtime
+
+- [OSS Agent execution architecture and DSH evaluation](system-reference/agent-harness-evolution.md)
