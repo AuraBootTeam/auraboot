@@ -15,6 +15,20 @@ import java.util.List;
 public interface DataChangeLogMapper extends BaseMapper<DataChangeLog> {
 
     @Select("""
+        SELECT count(*) = 1 AND coalesce(bool_and(coalesce(changed_by > 0 AND changed_by != #{actor}, false)
+          AND coalesce(changes @> jsonb_build_array(jsonb_build_object(
+            'fieldCode', CAST(#{field} AS text), 'oldValue', CAST(#{from} AS text),
+            'newValue', CAST(#{to} AS text))), false)), false)
+        FROM ab_data_change_log
+        WHERE tenant_id = #{tenant} AND model_code = #{model} AND record_id = #{record}
+          AND command_code = #{command} AND operation = 'update'
+        """)
+    boolean independentTransition(@Param("tenant") Long tenant, @Param("model") String model,
+                                  @Param("record") String record, @Param("actor") Long actor,
+                                  @Param("command") String command, @Param("field") String field,
+                                  @Param("from") String from, @Param("to") String to);
+
+    @Select("""
         SELECT * FROM ab_data_change_log
         WHERE tenant_id = #{tenantId} AND model_code = #{modelCode} AND record_id = #{recordId}
         ORDER BY changed_at DESC
