@@ -6,6 +6,8 @@ import com.auraboot.framework.meta.service.DataPermissionEngine;
 import com.auraboot.framework.meta.service.DynamicDataService;
 import com.auraboot.framework.meta.service.impl.pipeline.CommandPipelineContext;
 import com.auraboot.framework.permission.service.PermissionFacade;
+import com.auraboot.framework.permission.service.HumanActorContext;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.auraboot.framework.plugin.extension.RecordActionScopeAccessor;
 import lombok.RequiredArgsConstructor;
 import org.apache.ibatis.session.SqlSessionFactory;
@@ -52,7 +54,7 @@ public class CommandRecordActionScopeAccessorFactory {
     public InvocationScope forInvocation(CommandPipelineContext context) {
         var scope = new InvocationScope();
         var actor = actor(context);
-        if (actor != null) scope.accessor = accessor(actor, () -> scope.active && Thread.currentThread() == scope.thread);
+        if (actor != null) scope.accessor = accessor(actor, false, () -> scope.active && Thread.currentThread() == scope.thread);
         return scope;
     }
 
@@ -70,7 +72,7 @@ public class CommandRecordActionScopeAccessorFactory {
         catch (SQLException failure) { throw new IllegalStateException("Cannot validate the Core scope transaction", failure); }
         var lifetime = new TransactionSynchronization() {};
         TransactionSynchronizationManager.registerSynchronization(lifetime);
-        return accessor(actor, () -> TransactionSynchronizationManager.isSynchronizationActive()
+        return accessor(actor, true, () -> TransactionSynchronizationManager.isSynchronizationActive()
                 && TransactionSynchronizationManager.getSynchronizations().contains(lifetime)
                 && TransactionSynchronizationManager.getResource(source) == holder
                 && holder.getConnection() == connection);
@@ -93,10 +95,30 @@ public class CommandRecordActionScopeAccessorFactory {
                 MetaContext.getCurrentMemberId(), MetaContext.getCurrentUserPid());
     }
 
-    private RecordActionScopeAccessor accessor(Actor actor, BooleanSupplier lifetime) {
+    private RecordActionScopeAccessor accessor(Actor actor, boolean command, BooleanSupplier lifetime) {
         return new RecordActionScopeAccessor.BatchRead() {
             @Override public boolean permits(String model, String pid, String action) {
                 return permitsSingle(actor, lifetime, model, pid, action);
+            }
+
+            @Override public boolean canAssignReader(String model, String pid, String userPid, Long memberId) {
+                if (!command || memberId == null || memberId <= 0 || userPid == null || userPid.isBlank()
+                        || !lifetime.getAsBoolean() || !MetaContext.exists() || !actor.equals(current())) return false;
+                exact(model, 128);
+                exact(pid, 64);
+                exact(userPid, 64);
+                try {
+                    return Boolean.TRUE.equals(snapshot().execute(status -> {
+                        if (!CommandRecordActionScopeAccessorFactory.this.permits(actor, model, pid, "read")) return false;
+                        var readable = new AtomicBoolean();
+                        // Only the host performs this read. No plugin callback or row escapes the snapshot.
+                        beans.getBean(HumanActorContext.class).run(actor.tenant(), null, userPid, memberId, () ->
+                                readable.set(CommandRecordActionScopeAccessorFactory.this.permits(current(), model, pid, "read")));
+                        return readable.get();
+                    }));
+                } catch (AccessDeniedException denied) {
+                    return false;
+                }
             }
 
             @Override public Set<String> readablePids(String model, List<String> pids) {
