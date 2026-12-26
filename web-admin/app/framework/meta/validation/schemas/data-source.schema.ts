@@ -23,6 +23,7 @@ export const dataSourceConfigSchema = z
     method: z.enum(['get', 'post', 'put', 'delete']).optional(),
     params: z.union([z.string(), z.record(z.string(), z.any())]).optional(),
     body: z.union([z.string(), z.record(z.string(), z.any())]).optional(),
+    anyPermissionCodes: z.array(z.string().trim().min(1)).min(1).optional(),
     autoFetch: z.boolean().optional(),
     pagination: z.boolean().optional(),
     paginationRequest: paginationRequestSchema.optional(),

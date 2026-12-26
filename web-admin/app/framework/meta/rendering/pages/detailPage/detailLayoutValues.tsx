@@ -212,8 +212,7 @@ export function resolvePermissionHiddenDataSourceIds(
   hasPermission?: (permissionCode: string) => boolean,
 ): Set<string> {
   const hidden = new Set<string>();
-  const allBlocks = schema?.blocks;
-  if (!allBlocks || allBlocks.length === 0) return hidden;
+  const allBlocks = schema?.blocks ?? [];
 
   const candidates = mergeDataSources(schema);
   const candidateIds = Object.keys(candidates);
@@ -249,6 +248,11 @@ export function resolvePermissionHiddenDataSourceIds(
   };
   walk(allBlocks, true);
   for (const id of candidateIds) {
+    // Source-level authorization also covers expression-only consumers and hidden panels.
+    const codes = candidates[id].anyPermissionCodes;
+    if (codes !== undefined && (!Array.isArray(codes) || !codes.some(
+      code => typeof code === 'string' && code.trim() && hasPermission?.(code),
+    ))) hidden.add(id);
     if (consumedByAny.has(id) && !consumedByVisible.has(id)) hidden.add(id);
   }
   return hidden;

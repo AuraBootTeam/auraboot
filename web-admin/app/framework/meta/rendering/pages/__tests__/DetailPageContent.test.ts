@@ -1027,6 +1027,22 @@ describe('resolvePermissionHiddenDataSourceIds', () => {
       dataSources,
     }) as any;
 
+  it('gates direct and expression-only reads before registration without suppressing shared reads', () => {
+    const restricted = { type: 'api', anyPermissionCodes: ['manage', 'review'] };
+    const schema = buildSchema([{ blockType: 'table', dataSource: 'direct' }], {
+      direct: restricted,
+      summary: restricted,
+      ordinary: { type: 'api' },
+      empty: { type: 'api', anyPermissionCodes: [] },
+    });
+    const denied = new Set(['direct', 'summary', 'empty']);
+    expect(resolvePermissionHiddenDataSourceIds(schema)).toEqual(denied);
+    expect(resolvePermissionHiddenDataSourceIds(schema, () => false)).toEqual(denied);
+    for (const permission of ['manage', 'review']) {
+      expect(resolvePermissionHiddenDataSourceIds(schema, code => code === permission)).toEqual(new Set(['empty']));
+    }
+  });
+
   it('excludes ids referenced only by permission-hidden tabs', () => {
     const schema = buildSchema(
       [

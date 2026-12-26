@@ -280,6 +280,8 @@ export interface PaginationRequestConfig {
 }
 
 export interface DataSourceConfig {
+  /** Detail pages skip this source unless the viewer has at least one listed permission. */
+  anyPermissionCodes?: string[];
   /** Opt in only for side-effect-free command projections in the same synchronous batch. */
   shareReadBatch?: boolean;
   /** For named queries and opt-in shareReadBatch API projections. Explicit reloads always request fresh rows. */
