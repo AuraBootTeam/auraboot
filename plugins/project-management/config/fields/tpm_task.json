@@ -107,6 +107,27 @@
     }
   },
   {
+    "code": "tpm_ts_cover",
+    "displayName:zh-CN": "项目封面",
+    "displayName:en": "Project cover",
+    "dataType": "file"
+  },
+  {
+    "code": "tpm_ts_start_date",
+    "displayName:zh-CN": "计划开始",
+    "displayName:en": "Planned start",
+    "dataType": "date",
+    "feature": { "sortable": true }
+  },
+  {
+    "code": "tpm_ts_parent",
+    "displayName:zh-CN": "上级任务",
+    "displayName:en": "Parent task",
+    "dataType": "reference",
+    "refTarget": { "targetModel": "tpm_task", "targetField": "tpm_ts_title", "displayField": "tpm_ts_title", "valueField": "pid" },
+    "extension": { "referenceModelCode": "tpm_task" }
+  },
+  {
     "code": "tpm_ts_due_date",
     "displayName:zh-CN": "截止日期",
     "displayName:en": "Due Date",

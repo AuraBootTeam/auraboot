@@ -584,7 +584,6 @@ export function renderListPageResults(
               .map((column: ColumnConfig) => [column.field, resolveColumnLabel(column)]))}
             onTreeNodeClick={navigateToRecordView}
             onDataRefresh={() => loadData({ page: 0, size: pagination.pageSize })}
-            linkageFilters={[]}
             pageKey={pageKey}
           />
         </div>

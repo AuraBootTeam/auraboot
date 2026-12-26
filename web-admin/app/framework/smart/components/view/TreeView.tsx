@@ -109,6 +109,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
 }) => {
   const { locale } = useI18n();
   const zh = locale.startsWith('zh');
+  const [available, setAvailable] = useState(0);
   const [records, setRecords] = useState<Record<string, any>[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -131,13 +132,17 @@ export const TreeView: React.FC<TreeViewProps> = ({
     setError(null);
 
     try {
-      const result = await dynamicService.findByPage(modelCode, {
-        page: 0,
-        size: 1000,
-      });
-
+      // Keep the existing 1,000 node ceiling while respecting the 500 row API limit.
+      const first = await dynamicService.findByPage(modelCode, { page: 0, size: 500 });
       if (controller.signal.aborted) return;
-      setRecords(result.records);
+      const rows = [...first.records];
+      if (rows.length === 500 && first.total > rows.length) {
+        const second = await dynamicService.findByPage(modelCode, { page: 1, size: 500 });
+        if (controller.signal.aborted) return;
+        rows.push(...second.records);
+      }
+      setAvailable(first.total);
+      setRecords(rows);
     } catch (err) {
       if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : 'Failed to fetch tree data');
@@ -346,7 +351,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       >
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-text" data-testid="tree-node-count">
-            {totalNodes} {zh ? '个节点' : 'nodes'}
+            {totalNodes}{available > totalNodes ? ' / ' + available : ''} {zh ? '个节点' : 'nodes'}
           </span>
           {loading && (
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />

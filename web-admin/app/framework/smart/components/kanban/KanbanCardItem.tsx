@@ -143,7 +143,7 @@ export function KanbanCardItem({
       {...attributes}
       {...listeners}
       className={cn(
-        'relative cursor-grab rounded-lg border border-l-4 bg-white p-3 shadow-sm',
+        'relative min-w-0 cursor-grab rounded-xl border border-border border-l-4 bg-panel p-4 shadow-sm',
         'transition-shadow hover:shadow-md',
         terminal === 'won' && 'border-l-green-500',
         terminal === 'lost' && 'border-l-gray-400',
@@ -178,18 +178,18 @@ export function KanbanCardItem({
       )}
 
       {/* Title */}
-      <div className="truncate text-sm font-medium" title={String(title ?? '')}>
+      <div className="line-clamp-2 break-words text-sm font-semibold text-text-1" title={String(title ?? '')}>
         {String(title ?? '')}
       </div>
 
       {/* Description */}
       {description !== undefined && description !== null && (
-        <div className="mt-1 line-clamp-2 text-xs text-gray-500">{String(description)}</div>
+        <div className="mt-1.5 line-clamp-2 text-xs text-text-2">{String(description)}</div>
       )}
 
       {/* Custom fields */}
       {cardFields && cardFields.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div className="mt-3 grid gap-2 border-t border-border pt-3">
           {cardFields.map((field) => {
             const value = resolveKanbanCardFieldValue(card, field);
             const label = field.label ? getLocalizedText(field.label as any, locale, t) : '';
@@ -204,9 +204,9 @@ export function KanbanCardItem({
             if (!isNewFieldType && (value === undefined || value === null)) return null;
 
             return (
-              <div key={field.field} className="flex items-center gap-1 text-xs text-gray-600">
-                {label && <span className="shrink-0 whitespace-nowrap text-gray-400">{label}:</span>}
-                <span>{renderFieldValue(field, value, locale)}</span>
+              <div key={field.field} className="flex min-w-0 items-center justify-between gap-2 text-xs text-text-1">
+                {label && <span className="shrink-0 whitespace-nowrap text-text-2">{label}:</span>}
+                <span className="min-w-0 break-words tabular-nums">{renderFieldValue(field, value, locale)}</span>
               </div>
             );
           })}

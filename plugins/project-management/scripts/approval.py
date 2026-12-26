@@ -28,7 +28,7 @@ def prepare(request, plugins, examples):
     if len(actions) != len(REVIEW) or {a['code'] for a in actions} != REVIEW:
         raise SystemExit('Missing or ambiguous BPM review permissions.')
     for name in ('page-manager', 'project-management', 'customer-delivery-extension',
-                 'component-atlas',):
+                 'showcase', 'component-atlas'):
         request('/api/plugins/import/import-directory-sync', dict(
             path=str(Path(plugins) / name), conflictStrategy='SKIP', autoPublishModels=True,
             autoPublishFields=True, autoPublishCommands=True, autoPublishPages=True,
@@ -63,7 +63,9 @@ def install(request, plan, reviewer, project, execute, upload):
     file = upload()
     record = execute('tpm:create_acceptance', dict(
         tpm_ac_name='华辰制造 · 联调交付验收', tpm_ac_project=project,
-        tpm_ac_amount=120000, tpm_ac_risk='high', tpm_ac_scope='核对交付范围、联调结果和实施材料。',
+        tpm_ac_amount=120000, tpm_ac_risk='high', tpm_ac_scope=(
+            '供应链协同平台一期 · 交付 6 项，共 62 人日。核对业务规则与接口联调、数据治理及操作培训记录。'
+            '本次涉及跨系统联调，请复核异常提醒与到货差异处理方式，再确认验收结论。'),
         tpm_ac_files=[file], tpm_ac_reviewer=reviewer['userPid'], tpm_ac_open_issues=0,
         tpm_ac_materials_complete=True))
     request('/api/file/relation', dict(entityType='tpm_acceptance', entityId=record,

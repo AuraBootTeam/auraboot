@@ -38,6 +38,8 @@ test('customer delivery from menu through milestone completion @smoke', async ({
     await expect(page.getByTestId('dashboard-block-project-budget')).toContainText('594,000');
     await expect(page.getByTestId('dashboard-block-delivery-projects')).toContainText('华辰制造');
     await expect(page.getByTestId('dashboard-block-delivery-stages').locator('canvas').first()).toBeVisible();
+    await expect(page.getByTestId('dashboard-block-team-work')).toContainText('华辰制造');
+    await expect(page.getByTestId('dashboard-block-team-load').locator('canvas').first()).toBeVisible();
     await page.screenshot({ path: path.join(evidence!, 'delivery-home.png'), fullPage: true });
     const desktop = page.viewportSize();
     if (!desktop) throw new Error('The delivery test requires a fixed viewport');
@@ -341,7 +343,13 @@ test('first login exposes the quotation, eight personal views and linked dashboa
   await menu('交付报价单');
   await expect(main).toContainText('华辰制造 · 供应链协同平台交付报价');
   await capture('quotes');
+  const accessible = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/views/accessible' && url.searchParams.get('modelCode') === 'atq_line'
+      && response.ok();
+  });
   await menu('交付事项 · 多视图');
+  const savedViews: Array<{ pid: string; name: string }> = (await (await accessible).json()).data;
   await expect(page).toHaveURL(url => url.pathname === '/p/atq_line');
   await expect(page.getByTestId('view-selector-trigger')).toContainText('交付清单');
   const views = [
@@ -354,6 +362,9 @@ test('first login exposes the quotation, eight personal views and linked dashboa
     const selector = page.getByTestId('view-selector-trigger');
     await selector.click();
     await page.getByRole('option').filter({ hasText: name }).first().click();
+    const selected = savedViews.find(view => view.name === name);
+    if (!selected?.pid) throw new Error('Missing saved view: ' + name);
+    await expect(page).toHaveURL(url => url.searchParams.get('view') === selected.pid);
     await expect(selector).toContainText(name);
     await expect(main).toContainText(content);
     if (kind === 'gallery') {
@@ -376,9 +387,13 @@ test('first login exposes the quotation, eight personal views and linked dashboa
     if (kind === 'kanban') {
       const source = page.getByTestId('kanban-card').filter({ hasText: '需求与流程梳理' });
       const target = page.getByTestId('kanban-column-body').filter({ hasText: '数据治理与质量核对' });
+      // Negative text checks alone also pass before the destination column mounts.
+      await expect(source).toBeVisible();
+      await expect(target).toBeVisible();
       await expect(target).not.toContainText('需求与流程梳理');
-      const card = (await source.boundingBox())!;
-      const column = (await target.boundingBox())!;
+      const card = await source.boundingBox();
+      const column = await target.boundingBox();
+      if (!card || !column) throw new Error('Kanban card and destination must both be laid out before dragging');
       const updated = page.waitForResponse(r => r.request().method() === 'PUT' &&
         r.url().endsWith('/api/dynamic/atq_line_list/' + atlas.linePids.discovery));
       await page.mouse.move(card.x + 80, card.y + 20);
@@ -405,7 +420,7 @@ test('first login exposes the quotation, eight personal views and linked dashboa
   // The detail table and each chart complete separate requests. Wait for all four
   // plots to paint and finish animating before retaining a browser receipt.
   const chartsReady = async () => {
-    for (const id of ['category-share', 'item-budget', 'effort-price', 'effort-category']) {
+    for (const id of ['category-share', 'item-budget', 'effort-price', 'effort-category', 'work-mix', 'value-share']) {
       const chart = page.getByTestId('dashboard-block-' + id).locator('canvas').first();
       await expect(chart).toBeVisible();
       await expect.poll(() => chart.evaluate(async (node: HTMLCanvasElement) => {
