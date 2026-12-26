@@ -31465,6 +31465,13 @@ CREATE INDEX idx_outbox_return_delivery ON public.ab_outbox USING btree (tenant_
 
 
 --
+-- Name: idx_outbox_tenant_event_type; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_outbox_tenant_event_type ON public.ab_outbox USING btree (tenant_id, event_type);
+
+
+--
 -- Name: idx_pack_binding_pack; Type: INDEX; Schema: public; Owner: -
 --
 
