@@ -19,6 +19,8 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class ReportDispatch {
+    private final java.util.concurrent.atomic.AtomicLong lastTenant =
+            new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE);
     private final JdbcTemplate db;
     private final RunSecurity security;
     private final RunLedger ledger;
@@ -54,7 +56,7 @@ public class ReportDispatch {
         var entries =
                 db.queryForList(
                         """
-select d.job_id,d.state,d.attempts,d.channel,d.accepted_at
+select d.job_id,d.state,d.attempts,d.channel,d.accepted_at,d.next_at
 from ab_report_dispatch d join ab_report_job j on d.job_id=j.id and d.tenant_id=j.tenant_id
 join ab_report_run r on r.id=j.run_id and r.tenant_id=j.tenant_id
 where r.tenant_id=? and r.env_id=? and r.member_id=? and r.user_id=? and r.report_pid=?
@@ -98,14 +100,16 @@ order by j.created_at desc limit 50
                 db.queryForList(
                         """
 with due as (select tenant_id,job_id from ab_report_dispatch where state in ('QUEUED','SENDING','RETRY') and next_at<=now()
-order by next_at limit 1 for update skip locked)
+order by tenant_id<=?,tenant_id,next_at,job_id limit 1 for update skip locked)
 update ab_report_dispatch d set attempts=attempts+1,state='SENDING',next_at=now()+interval '60 seconds'
 from due where d.tenant_id=due.tenant_id and d.job_id=due.job_id
 returning d.tenant_id,d.job_id,d.channel,d.attempts
-""");
+""",
+                        lastTenant.get());
         if (jobs.isEmpty()) return;
         var entry = jobs.getFirst();
         var tenant = (long) entry.get("tenant_id");
+        lastTenant.set(tenant);
         var job = (UUID) entry.get("job_id");
         var tries = (int) entry.get("attempts");
         String state = "FAILED";

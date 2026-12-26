@@ -17,6 +17,8 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class RunLedger {
+    private final java.util.concurrent.atomic.AtomicLong lastTenant =
+            new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE);
     private final JdbcTemplate db;
     private final RunSecurity security;
 
@@ -696,12 +698,14 @@ select * from ab_report_subscription s where not paused and next_at<=now() and
 
 and not exists(select 1 from ab_report_job j where j.tenant_id=s.tenant_id and j.subscription_id=s.id and j.finished_at is null)
 and (select count(*) from ab_report_job where tenant_id=s.tenant_id and finished_at is null)<32
-order by next_at limit 1 for update skip locked
-""");
+order by tenant_id<=?,tenant_id,next_at,id limit 1 for update skip locked
+""",
+                        lastTenant.get());
         if (due.isEmpty()) return false;
         var row = due.getFirst();
         long t = (Long) row.get("tenant_id");
         UUID id = (UUID) row.get("id");
+        lastTenant.set(t);
         Timestamp at = (Timestamp) row.get("next_at");
         lock(t);
         quota(t);

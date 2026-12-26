@@ -110,3 +110,22 @@ it('keeps ambiguous contributions visible without an action or record link', asy
   expect(screen.queryByRole('link')).toBeNull();
   expect(screen.queryByText(/Create follow-up/)).toBeNull();
 });
+
+it('offers a scoped retry after a trace limit without rendering internal details', async () => {
+  vi.mocked(request)
+    .mockRejectedValueOnce(Object.assign(new Error('private'), { name: 'TRACE_INPUT_LIMIT' }))
+    .mockResolvedValueOnce([
+      { _readOnly: true, _source: 1, _row: 1, _evidence: 'MARGINAL', _impact: '183' },
+    ]);
+  const dataset = {
+    source: { kind: 'shared', code: 'orders', version: 1 },
+    fields: [],
+  } as unknown as Plan['ds'];
+  render(<RecordActions dataset={dataset} manage={false} />);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('128');
+  expect(alert.textContent).not.toContain('private');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry trace' }));
+  expect((await screen.findByTestId('trace-evidence')).textContent).toContain('do not sum');
+  expect(screen.queryByRole('link')).toBeNull();
+});
