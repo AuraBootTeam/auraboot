@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 4da6b2055cc034865b6cfb15d8698387bae463f9c65bb3293094ec9075a6763c
+ * Contract SHA-256: 58fba0428ef16f5778ef468e7c7e4b80e19fa721a9740165f43577ae02d38340
  */
 export interface paths {
     "/api/activities": {
@@ -81806,7 +81806,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": string;
+                    "*/*": Blob;
                 };
             };
         };

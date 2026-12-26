@@ -90,7 +90,20 @@ public final class RunProtocol {
             String channel,
             String department) {}
 
-    public record File(String format, byte[] bytes) {}
+    public record File(String format, byte[] bytes, DownloadTiming timing) {}
+
+    public record DownloadTiming(long authorize, long connection, long query, long verify, long recheck) {
+        static DownloadTiming measure(long start, long checked, long acquired, long read, long verified, long end) {
+            return new DownloadTiming((checked-start)/1000, (acquired-checked)/1000,
+                    (read-acquired)/1000, (verified-read)/1000, (end-verified)/1000);
+        }
+
+        public String header() {
+            return String.format(Locale.ROOT,
+                    "authorize;dur=%.3f, connection;dur=%.3f, query;dur=%.3f, verify;dur=%.3f, recheck;dur=%.3f",
+                    authorize/1000d, connection/1000d, query/1000d, verify/1000d, recheck/1000d);
+        }
+    }
 
     public static final class Problem extends RuntimeException {
         public final int status;

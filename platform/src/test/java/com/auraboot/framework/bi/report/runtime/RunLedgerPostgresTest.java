@@ -96,6 +96,89 @@ class RunLedgerPostgresTest {
     }
 
     @Test
+    void downloadTimesAreNumericAndLocaleIndependent() {
+        var timing = DownloadTiming.measure(0, 1200000, 1201000, 1203000, 1206000, 1210000);
+        assertEquals(
+                "authorize;dur=1.200, connection;dur=0.001, query;dur=0.002, verify;dur=0.003,"
+                    + " recheck;dur=0.004",
+                timing.header());
+    }
+
+    @Test
+    void downloadRechecksScopeWithoutReopeningTheEnvelope() {
+        var security = org.mockito.Mockito.mock(RunSecurity.class);
+        var ledger = new RunLedger(db, security);
+        var actor =
+                new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        var command = new Command("test", 1, Map.of(), null, null);
+        var input = new Envelope(actor, command, "pdf", Map.of(), "stamp");
+        var bytes = "synthetic artifact".getBytes(StandardCharsets.UTF_8);
+        db.update(
+                "update ab_report_job set"
+                    + " state='SUCCEEDED',artifact='encrypted',checksum=?,byte_count=?,finished_at=now()",
+                hash(bytes),
+                bytes.length);
+        org.mockito.Mockito.when(security.open(1L, id, "input", "e")).thenReturn("body");
+        org.mockito.Mockito.when(security.parse("body", Envelope.class)).thenReturn(input);
+        org.mockito.Mockito.when(security.sourceStamp(1L, input.codes())).thenReturn("stamp");
+        org.mockito.Mockito.when(security.scope(command, true, false))
+                .thenReturn("s", "s", "s", "changed");
+        org.mockito.Mockito.when(security.open(1L, id, "pdf", "encrypted"))
+                .thenReturn(Base64.getEncoder().encodeToString(bytes));
+        MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    var file = ledger.download(id);
+                    assertArrayEquals(bytes, file.bytes());
+                    assertTrue(file.timing().query() >= 0);
+                    org.mockito.Mockito.verify(security).open(1L, id, "input", "e");
+                    assertEquals(
+                            403, assertThrows(Problem.class, () -> ledger.download(id)).status);
+                    org.mockito.Mockito.verify(security, org.mockito.Mockito.times(4))
+                            .scope(command, true, false);
+                });
+    }
+
+    @Test
+    void corruptionAndMidReadRevocationNeverReturnBytes() {
+        var security = org.mockito.Mockito.mock(RunSecurity.class);
+        var ledger = new RunLedger(db, security);
+        var actor =
+                new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        var command = new Command("test", 1, Map.of(), null, null);
+        var input = new Envelope(actor, command, "pdf", Map.of(), "stamp");
+        db.update(
+                "update ab_report_job set"
+                    + " state='SUCCEEDED',artifact='encrypted',checksum=?,byte_count=1,finished_at=now()",
+                hash(new byte[] {1}));
+        org.mockito.Mockito.when(security.open(1L, id, "input", "e")).thenReturn("body");
+        org.mockito.Mockito.when(security.parse("body", Envelope.class)).thenReturn(input);
+        org.mockito.Mockito.when(security.sourceStamp(1L, input.codes())).thenReturn("stamp");
+        org.mockito.Mockito.when(security.scope(command, true, false)).thenReturn("s");
+        org.mockito.Mockito.when(security.open(1L, id, "pdf", "encrypted"))
+                .thenReturn("Ag==")
+                .thenAnswer(
+                        invocation -> {
+                            db.update("update ab_report_run set revoked=true");
+                            return "AQ==";
+                        });
+        MetaContext.runWithSnapshot(
+                actor,
+                () -> {
+                    assertEquals(
+                            "INTEGRITY",
+                            assertThrows(Problem.class, () -> ledger.download(id)).getMessage());
+                    assertEquals(
+                            "EXPIRED",
+                            assertThrows(Problem.class, () -> ledger.download(id)).getMessage());
+                    assertEquals(
+                            410, assertThrows(Problem.class, () -> ledger.download(id)).status);
+                    org.mockito.Mockito.verify(security, org.mockito.Mockito.times(2))
+                            .open(1L, id, "pdf", "encrypted");
+                });
+    }
+
+    @Test
     void retentionIsScopedBoundedAndReentrant() {
         db.execute("create table ab_report_publication(tenant_id bigint,env_id bigint)");
         db.execute("create table ab_report_dataset_revision(tenant_id bigint,env_id bigint)");

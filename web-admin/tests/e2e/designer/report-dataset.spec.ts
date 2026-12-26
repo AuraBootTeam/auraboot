@@ -2023,7 +2023,7 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
     const run = async () => {
       const res = await request.post(api, { headers, data: input, timeout: 15000 });
       expect(res.ok(), (await res.text()).slice(0, 420)).toBeTruthy();
-      return (await res.json()).data;
+      return sealedRun(request, res);
     };
     const original = await run();
     expect(original).toMatchObject({ state: 'SUCCEEDED', pages: 2 });
@@ -15254,7 +15254,9 @@ for (const mode of ['block', 'cellGrid'])
         (r) => r.url().includes('/exports?format=xlsx') && r.request().method() === 'POST',
       );
       await result.getByRole('button', { name: /XLSX/ }).click();
-      expect((await queued).ok()).toBe(true);
+      const accepted = await queued;
+      expect(accepted.status()).toBe(202);
+      const task = (await accepted.json()).data;
       await expect(reader.getByRole('link', { name: /查看我的任务|View tasks/ })).toBeVisible();
       const ready = reader.getByTestId('reader-download');
       await expect(ready).toBeVisible({ timeout: 30000 });
@@ -15268,6 +15270,17 @@ for (const mode of ['block', 'cellGrid'])
       expect(cells).toContain('North');
       expect(cells).not.toContain('West');
       if (automatic) expect(cells).toContain('285');
+      const diagnostics = reader.getByTestId('download-diagnostics');
+      await diagnostics.getByRole('button').click();
+      await expect(diagnostics).toContainText(task.jobId);
+      await expect(diagnostics).toContainText(/文件连接等待|Artifact connection/);
+      await expect(diagnostics).toContainText(/权限复验|Access recheck/);
+      await expect(diagnostics).toContainText(/客户端核验|Client verification/);
+      await expect(diagnostics).not.toContainText(key);
+      await expect(diagnostics).not.toContainText('North');
+      const replay = page.waitForEvent('download');
+      await ready.click();
+      expect(readFileSync(await (await replay).path())).toEqual(readFileSync(await (await download).path()));
       await page.setViewportSize({ width: 390, height: 844 });
       await expect.poll(() => reader.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
       const detail = reader.getByTestId('readable-detail');
@@ -15285,6 +15298,12 @@ for (const mode of ['block', 'cellGrid'])
       await expect.poll(fits).toBe(true);
       await viewport.screenshot({ path: info.outputPath('paper-fit.png') });
       await page.screenshot({ path: info.outputPath('reader-mobile.png') });
+      await diagnostics.screenshot({ path: info.outputPath('timing.png') });
+      const revoked = await request.post('/api/report-runs/' + task.runId + '/revoke');
+      expect(revoked.ok()).toBeTruthy();
+      const unavailable = await request.get('/api/report-artifacts/' + task.jobId + '/content');
+      expect(unavailable.status()).toBe(410);
+      expect(unavailable.headers()['server-timing']).toBeUndefined();
       await page.getByRole('link', { name: /返回分析中心|Back to analysis center/ }).click();
       await expect(center.getByRole('searchbox')).toHaveValue(code);
       await expect(
