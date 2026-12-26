@@ -348,8 +348,19 @@ public class ReportActions {
                 ), visits as (
                   select report_pid,max(last_seen) seen from ab_report_personal
                   where tenant_id=? and env_id=? group by report_pid
-                ), candidates as materialized (
-                  select r.pid,r.title,r.version,coalesce(u.id=?,false) as mine,
+                ), refs as (
+                  select report_pid,
+                    jsonb_agg(jsonb_build_array(source_code,source_version)
+                      order by jsonb_build_array(source_code,source_version)) actual,
+                    string_agg(distinct source_code,', ' order by source_code)
+                      filter(where live.revision is null or live.action='WITHDRAW'
+                           or live.revision::text<>source_version) impact
+                  from ab_report_source_ref f left join live on live.code=f.source_code
+                  where f.tenant_id=? group by report_pid
+                ), candidates as (
+                  select r.pid,r.title,r.version,
+                   case when r.expected_refs<>coalesce(f.actual,'[]'::jsonb) then '?'
+                        else f.impact end impact,coalesce(u.id=?,false) as mine,
                    coalesce(u.nick_name,u.user_name) as steward,
                    coalesce((s.detail->>'version')::int,0) as decision,v.seen,
                    coalesce(v.seen,r.created_at)<now()-interval '90 days' as idle
@@ -357,21 +368,13 @@ public class ReportActions {
                   left join owners s on s.report_pid=r.pid
                   left join ab_user u on u.pid=s.detail->>'user' and not u.deleted_flag
                   left join visits v on v.report_pid=r.pid
+                  left join refs f on f.report_pid=r.pid
                   where r.tenant_id=? and not r.deleted_flag and r.pid>?
                   and (?='' or strpos(lower(r.title),lower(?))>0 or r.pid=?)
                   and (not ? or u.id=?)
                   and (not ? or coalesce(v.seen,r.created_at)<now()-interval '90 days')
-                  order by r.pid limit ?
                 )
-                select c.*,deps.impact from candidates c
-                join ab_report r on r.pid=c.pid and r.tenant_id=?
-                left join lateral (
-                  select string_agg(distinct src->>'code',', ' order by src->>'code') as impact
-                  from jsonb_path_query(r.dsl,'$.**.source ? (@.kind == "shared")','{}',true) src
-                  left join live on live.code=src->>'code'
-                  where live.revision is null or live.action='WITHDRAW' or live.revision::text<>src->>'version'
-                ) deps on true
-                where not ? or deps.impact is not null order by c.pid limit ?
+                select * from candidates where not ? or impact is not null order by pid limit ?
                 """,
                 a.tenantId(),
                 env(a),
@@ -379,6 +382,7 @@ public class ReportActions {
                 env(a),
                 a.tenantId(),
                 env(a),
+                a.tenantId(),
                 a.userId(),
                 a.tenantId(),
                 cursor,
@@ -388,8 +392,6 @@ public class ReportActions {
                 scope.equals("mine"),
                 a.userId(),
                 scope.equals("idle"),
-                scope.equals("impact") ? Integer.MAX_VALUE : limit,
-                a.tenantId(),
                 scope.equals("impact"),
                 limit);
     }

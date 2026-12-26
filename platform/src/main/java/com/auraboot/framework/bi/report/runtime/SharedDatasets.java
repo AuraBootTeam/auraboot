@@ -205,11 +205,19 @@ public class SharedDatasets {
         return c.expected()+1;
     }
 
-    /** Project only source bindings for access checks. Never evaluate recipes to list the catalog. */
-    public List<ExplorationSource> discover(java.util.function.Predicate<JsonNode> readable) {
+    /**
+     * Project only source bindings for access checks. Never evaluate recipes to list the catalog.
+     */
+    public List<ExplorationSource> discover(
+            java.util.function.Function<Set<String>, java.util.function.Predicate<JsonNode>>
+                    authorize) {
+        long started = System.nanoTime();
+        var queries = new HashSet<String>();
+        var sourcesByCode = new HashMap<String, JsonNode>();
         var actor = actor();
         var result = new ArrayList<ExplorationSource>();
-        db.query("""
+        db.query(
+                """
                 select r.code, r.revision, r.title,
                        jsonb_path_query_array(definition, '$.document.datasets[*].source'),
                        r.created_at, jsonb_array_length(definition->'steps'),
@@ -222,20 +230,54 @@ public class SharedDatasets {
                     where x.tenant_id=r.tenant_id and x.env_id=r.env_id and x.code=r.code
                     and x.revision=r.revision order by decision desc limit 1) c on true
                 where action in ('PUBLISH', 'ROLLBACK') order by r.title,r.code
-                """, row -> {
-            var sources = security.parse(row.getString(4), JsonNode.class);
-            if (sources.isEmpty()) return;
-            for (var source : sources) if (!readable.test(source)) return;
-            var asOf = row.getTimestamp("data_as_of");
-            var reviewed = row.getTimestamp("reviewed_at");
-            Instant when = asOf == null ? null : asOf.toInstant();
-            int hours = row.getInt("freshness_hours");
-            result.add(new ExplorationSource(row.getString(1), row.getInt(2), row.getString(3),
-                    row.getTimestamp("created_at").toInstant(), sources.size(), row.getInt(6),
-                    row.getInt("decision"), row.getBoolean("certified"), row.getString("steward"),
-                    row.getString("grain"), when, hours, reviewed == null ? null : reviewed.toInstant(),
-                    freshness(when, hours, Instant.now())));
-        }, actor.tenantId(), env(actor));
+                """,
+                row -> {
+                    var sources = security.parse(row.getString(4), JsonNode.class);
+                    if (sources.isEmpty()) return;
+                    for (var source : sources) {
+                        if ("namedQuery".equals(source.path("kind").asText())) {
+                            queries.add(source.path("queryCode").asText());
+                        }
+                    }
+                    sourcesByCode.put(row.getString(1), sources);
+                    var asOf = row.getTimestamp("data_as_of");
+                    var reviewed = row.getTimestamp("reviewed_at");
+                    Instant when = asOf == null ? null : asOf.toInstant();
+                    int hours = row.getInt("freshness_hours");
+                    result.add(
+                            new ExplorationSource(
+                                    row.getString(1),
+                                    row.getInt(2),
+                                    row.getString(3),
+                                    row.getTimestamp("created_at").toInstant(),
+                                    sources.size(),
+                                    row.getInt(6),
+                                    row.getInt("decision"),
+                                    row.getBoolean("certified"),
+                                    row.getString("steward"),
+                                    row.getString("grain"),
+                                    when,
+                                    hours,
+                                    reviewed == null ? null : reviewed.toInstant(),
+                                    freshness(when, hours, Instant.now())));
+                },
+                actor.tenantId(),
+                env(actor));
+        long loaded = System.nanoTime();
+        var readable = authorize.apply(queries);
+        result.removeIf(
+                card -> {
+                    for (var source : sourcesByCode.get(card.code()))
+                        if (!readable.test(source)) return true;
+                    return false;
+                });
+        org.slf4j.LoggerFactory.getLogger(SharedDatasets.class)
+                .debug(
+                        "report.catalog bindings={} queries={} loadUs={} authorizeUs={}",
+                        sourcesByCode.size(),
+                        queries.size(),
+                        (loaded - started) / 1000,
+                        (System.nanoTime() - loaded) / 1000);
         return result;
     }
 
@@ -1024,7 +1066,8 @@ public class SharedDatasets {
     private static boolean traceMetric(JsonNode f, String field, String op) {
         return field.equals(f.path("id").asText())
                 && ("count".equals(op)
-                        || Set.of("decimal", "number", "integer").contains(f.path("type").asText()));
+                        || Set.of("decimal", "number", "integer")
+                                .contains(f.path("type").asText()));
     }
 
     private static boolean preservesIdentity(JsonNode step, int inputs) {
