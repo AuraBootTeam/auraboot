@@ -280,6 +280,16 @@ describe('PDA replay scheduling boundary', () => {
       payload: { inv_pq_reject_reason: '任务版本冲突，请刷新任务并核对剩余数量。' },
     },
     {
+      name: 'confirmed serialization rollback',
+      result: { code: 40900, httpStatus: 409, context: { errorCode: 'SERIALIZATION_ROLLBACK' } },
+      marker: null, payload: null,
+    },
+    {
+      name: 'ordinary stale version with the same wire code',
+      result: { code: 40900, httpStatus: 409, message: 'Changed version' },
+      marker: 'inv:pda_mark_rejected', payload: { inv_pq_reject_reason: 'Changed version' },
+    },
+    {
       name: 'structured server diagnostics',
       result: {
         code: '40000', message: 'System error', httpStatus: 500,

@@ -1,5 +1,8 @@
 package com.auraboot.framework.meta.service.impl;
 
+import com.auraboot.framework.lock.RedisDistributedLock;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.constant.ResponseCode;
 import com.auraboot.framework.entitlement.spi.EntitlementChecker;
@@ -129,8 +132,11 @@ public class CommandExecutorImpl implements CommandExecutor {
     @org.springframework.beans.factory.annotation.Autowired
     void configureRequestAdmission(
             @org.springframework.beans.factory.annotation.Value("${aura.commands.request-admission:}") String spec,
-            @org.springframework.beans.factory.annotation.Value("${aura.commands.serializable-admission-wait-ms:250}") int wait) {
-        requestAdmission = new RequestAdmission(spec, wait);
+            @org.springframework.beans.factory.annotation.Value("${aura.commands.serializable-admission-wait-ms:250}") int wait,
+            @org.springframework.beans.factory.annotation.Value("${aura.commands.shared-request-admission:false}") boolean shared,
+            ObjectProvider<StringRedisTemplate> templates) {
+        StringRedisTemplate redis = shared && !spec.isBlank() ? templates.getIfAvailable() : null;
+        requestAdmission = new RequestAdmission(spec, wait, redis == null ? null : new RedisDistributedLock(redis));
     }
 
     @Override

@@ -1,5 +1,7 @@
 package com.auraboot.framework.meta.service.impl;
 
+import com.auraboot.framework.lock.DistributedLock;
+import static org.mockito.Mockito.*;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -9,6 +11,40 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import static org.junit.jupiter.api.Assertions.*;
 
 class RequestAdmissionTest {
+    @Test
+    void tenantScopeIgnoresPayloadAndSeparatesGroupsAndTenants() {
+        var lock = mock(DistributedLock.class);
+        var gate = new RequestAdmission("suggest=@tenant:stock,receive=@tenant:stock,check=@tenant:billing", 250, lock);
+        gate.call("suggest", 1L, null, () -> true);
+        gate.call("receive", 1L, Map.of("@tenant:stock", "spoof", "pid", "B"), () -> true);
+        gate.call("suggest", 2L, Map.of(), () -> true);
+        gate.call("check", 1L, Map.of(), () -> true);
+        var keys = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(lock, times(4)).tryLock(keys.capture(), anyLong(), eq(TimeUnit.NANOSECONDS));
+        var lanes = keys.getAllValues();
+        assertEquals(lanes.get(0), lanes.get(1));
+        assertNotEquals(lanes.get(0), lanes.get(2));
+        assertNotEquals(lanes.get(0), lanes.get(3));
+        assertThrows(IllegalArgumentException.class, () -> new RequestAdmission("suggest=@tenant|pid", 250));
+    }
+
+    @Test
+    void sharedLaneSpansCommandsAndReleasesOnlyOnAcquisitionEvenWhenBusinessFails() {
+        var lock = mock(DistributedLock.class);
+        when(lock.tryLock(anyString(), longThat(n -> n > 0 && n <= 250_000_000), eq(TimeUnit.NANOSECONDS)))
+                .thenReturn(true, false);
+        var first = new RequestAdmission("claim=task", 250, lock);
+        var second = new RequestAdmission("release=pid", 250, lock);
+        assertThrows(IllegalStateException.class, () -> first.call("claim", 1L, Map.of("task", " A "), () -> {
+            throw new IllegalStateException();
+        }));
+        assertEquals("fallback", second.call("release", 1L, Map.of("pid", "A"), () -> "fallback"));
+        var key = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(lock).unlock(key.capture());
+        verify(lock, times(2)).tryLock(eq(key.getValue()), anyLong(), eq(TimeUnit.NANOSECONDS));
+        verifyNoMoreInteractions(lock);
+    }
+
     @Test
     void sameTaskWaitsAcrossCommandsButOtherTenantsAndTasksProceed() throws Exception {
         var gate = new RequestAdmission("claim=task|pid,release=task|pid", 2000);
