@@ -200,6 +200,10 @@ public class AcpDurableWorkflowEngine implements DurableWorkflowEngine {
                                 ? "" : pa.message() != null ? pa.message() : "Approval required",
                         approvalPid);
             }
+            case RunOutcome.WaitingUser paused -> {
+                sink.onDone(paused.reason(), null);
+                yield new TurnOutcome.Interrupted(paused.reason(), "waiting_user");
+            }
             case RunOutcome.Cancelled c -> {
                 sink.onDone(c.reason(), null);
                 yield new TurnOutcome.Interrupted(c.reason(), "user_cancelled");

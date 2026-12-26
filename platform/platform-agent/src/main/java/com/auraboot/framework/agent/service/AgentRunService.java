@@ -746,6 +746,15 @@ public class AgentRunService {
             tools = agentToolScopePolicy.filterAgentTools(
                     agentToolScopePolicy.scopeOf(agentDef), tools, agentCode);
 
+            if (resumeFromRunPid == null && qualityIssue == null && bif != null
+                    && "read_only".equals(bif.getActionability())
+                    && ("query".equals(bif.getIntent()) || "analyze".equals(bif.getIntent()))
+                    && tools.stream().anyMatch(t -> "dsl_query".equals(t.getToolType()))
+                    && tools.stream().allMatch(t -> "dsl_query".equals(t.getToolType())
+                            || "dsl_command".equals(t.getToolType()))) {
+                tools = tools.stream().filter(t -> "dsl_query".equals(t.getToolType())).toList();
+            }
+
             log.info("Agent {} tools: selected={}, d1={}, provider={}, model={}",
                     agentCode, tools.size(),
                     qualityIssue == null ? "active" : "fallback", resolvedProviderCode, model);
@@ -783,7 +792,9 @@ public class AgentRunService {
                     log.info("Skipping approval gate for resumed step {} on run {}", startStep, runPid);
                 }
             } else {
-                plan = planService.generatePlan(provider, config, model, systemPrompt, userMessage, tools);
+                AgentPlanStep direct = PlanningPolicy.direct(bif, qualityIssue, tools, userMessage);
+                plan = direct == null ? planService.generatePlan(provider, config, model, systemPrompt, userMessage, tools)
+                        : new ArrayList<>(List.of(direct));
                 log.info("Generated execution plan with {} steps", plan.size());
                 // Validate plan: check tool codes, enforce risk-based approval
                 planService.validatePlan(plan, tools, runPid);
@@ -850,6 +861,10 @@ public class AgentRunService {
             try { aiTraceService.endTrace(traceCtx, null, "skipped"); }
             catch (RuntimeException traceError) { log.debug("Failed to end duplicate admission trace", traceError); }
             throw admitted;
+        } catch (StepLoopService.UserPause pause) {
+            try { aiTraceService.endTrace(traceCtx, null, "pending"); }
+            catch (Exception traceEx) { log.debug("Failed to end paused trace", traceEx); }
+            return new RunOutcome.WaitingUser(runPid, "WAITING_USER");
         } catch (AgentApprovalPendingException e) {
             log.info("Run {} paused for approval (approvalPid={}): {}",
                     runPid, e.getApprovalPid(), e.getMessage());
@@ -857,7 +872,9 @@ public class AgentRunService {
             runUpdate.put("run_status", "pending");
             runUpdate.put("error_message", e.getMessage());
             runUpdate.put("updated_at", LocalDateTime.now());
-            dynamicDataMapper.update("ab_agent_run", runUpdate, Map.of("pid", runPid));
+            int paused = dynamicDataMapper.update("ab_agent_run", runUpdate,
+                    Map.of("tenant_id", tenantId, "pid", runPid, "run_status", "running"));
+            if (paused == 0) return runLifecycleService.readTerminalOutcome(tenantId, runPid, taskPid);
             // End trace as pending
             try { aiTraceService.endTrace(traceCtx, null, "pending"); }
             catch (Exception traceEx) { log.debug("Failed to end trace for run {}: {}", runPid, traceEx.getMessage()); }
@@ -1601,6 +1618,7 @@ public class AgentRunService {
 
     static class AgentLoopResult {
         boolean success;
+        String failureReason;
         int totalInputTokens;
         int totalOutputTokens;
         double totalCost;

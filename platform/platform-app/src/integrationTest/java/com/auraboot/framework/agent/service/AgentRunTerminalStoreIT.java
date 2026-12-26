@@ -83,6 +83,39 @@ class AgentRunTerminalStoreIT {
     private String runStatus() { return jdbc.queryForObject("SELECT run_status FROM ab_agent_run WHERE tenant_id=? AND pid=?", String.class, tenant, runPid); }
     private String taskStatus() { return jdbc.queryForObject("SELECT task_status FROM ab_agent_task WHERE tenant_id=? AND pid=?", String.class, tenant, taskPid); }
     private int events() { return jdbc.queryForObject("SELECT count(*) FROM ab_behavior_outcome_outbox WHERE tenant_id=? AND run_id=?", Integer.class, tenant, runPid); }
+    @Test void userPauseBelongsToInitiatorAndResumeHasOneWinner() throws Exception {
+        var controls = new AgentRuntimeDataService(data);
+        jdbc.update("UPDATE ab_agent_run SET context_envelope='{}', initiator_user_id=92, "
+                + "execution_plan='[]'::jsonb, metadata='{}' WHERE tenant_id=? AND pid=?", tenant, runPid);
+        assertThat(controls.requestPause(tenant + 1, 92, runPid)).isFalse();
+        assertThat(controls.requestPause(tenant, 91, runPid)).isFalse();
+        assertThat(controls.requestPause(tenant, 92, runPid)).isTrue();
+        assertThat(controls.progress(tenant, 91, runPid)).isEmpty();
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().pauseRequested()).isTrue();
+        var json = new ObjectMapper().findAndRegisterModules();
+        var loop = new StepLoopService(null, data, json, null, null, null,
+                new com.auraboot.framework.agent.config.AgentProperties(), Runnable::run, null,
+                new com.auraboot.framework.agent.runtime.JdbcDurableWorkflowCheckpointStore(jdbc, json));
+        var step = new com.auraboot.framework.agent.dto.AgentPlanStep(0, "Execute task directly");
+        assertThatThrownBy(() -> loop.executePlanSteps(List.of(step), 0, tenant, runPid, taskPid, "terminal-fixture",
+                "system", "user", List.of(), Map.of(), null,
+                com.auraboot.framework.agent.provider.LlmProviderFactory.ProviderConfig.builder().build(), null, false))
+                .isInstanceOf(StepLoopService.UserPause.class);
+        assertThat(runStatus()).isEqualTo("pending");
+        assertThat(taskStatus()).isEqualTo("in_progress");
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.WAITING_USER);
+        assertThat(controls.amendPausedStep(tenant, 91, runPid, "different actor")).isFalse();
+        assertThat(controls.amendPausedStep(tenant, 92, runPid, "only overdue accounts")).isTrue();
+        var plan = new PlanService(data, json, null).loadPlanFromRun(runPid);
+        assertThat(plan.get(0).getDescription()).endsWith("only overdue accounts");
+        assertThat(controls.claimPausedRun(tenant, 91, runPid)).isFalse();
+        assertThat(controls.claimPausedRun(tenant, 92, runPid)).isTrue();
+        assertThat(controls.claimPausedRun(tenant, 92, runPid)).isFalse();
+        assertThat(controls.amendPausedStep(tenant, 92, runPid, "too late")).isFalse();
+        assertThat(jdbc.queryForObject("select count(*) from ab_agent_run_checkpoint where run_pid=? "
+                + "and tenant_id=? and reason='user_pause'", Integer.class, runPid, tenant)).isEqualTo(1);
+    }
+
     @Test void admittedExecutionRecordsOneStartAndItsOwnTerminalFact() {
         lifecycle(new AtomicInteger()).recordExecutionStarted(tenant, runPid, taskPid);
         store.started(tenant, runPid, taskPid);

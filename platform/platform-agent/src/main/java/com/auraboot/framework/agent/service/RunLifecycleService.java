@@ -133,7 +133,8 @@ public class RunLifecycleService {
         runUpdate.put("total_cost", result.totalCost);
         runUpdate.put("final_response", result.lastResponse);
         if (!result.success) {
-            runUpdate.put("error_message", "Plan execution did not reach success terminal state");
+            runUpdate.put("error_message", result.failureReason != null ? result.failureReason
+                    : "Plan execution did not reach success terminal state");
         }
         runUpdate.put("updated_at", completedAt);
 

@@ -156,7 +156,9 @@ public class StepLoopService {
         double totalCost = 0;
         String lastTextResponse = "";
         List<Map<String, Object>> toolCallLog = new ArrayList<>();
+        RunToolWindow window = new RunToolWindow(tools);
 
+        String failure = "PARTIAL: tool loop exhausted";
         // Classic agent loop = single logical step (index 0).
         // Actions produced during this loop belong to execution_plan[0].
         StepContext.setStepIndex(0);
@@ -165,23 +167,8 @@ public class StepLoopService {
             // Timeout check
             checkTimeout(runPid, LocalDateTime.now());
 
-            List<LlmChatRequest.Tool> llmTools = tools.stream()
-                    .map(t -> {
-                        if ("llm_native".equals(t.getToolType()) && t.getNativeToolConfig() != null) {
-                            Map<String, Object> nativeConfig = parseJsonSafe(t.getNativeToolConfig());
-                            return LlmChatRequest.Tool.builder()
-                                    .name(t.getName())
-                                    .description(t.getDescription())
-                                    .inputSchema(t.getInputSchema())
-                                    .nativeToolConfig(nativeConfig)
-                                    .build();
-                        }
-                        return LlmChatRequest.Tool.builder()
-                                .name(t.getName())
-                                .description(t.getDescription())
-                                .inputSchema(t.getInputSchema())
-                                .build();
-                    }).toList();
+            var visible = window.visible(null);
+            List<LlmChatRequest.Tool> llmTools = window.expose(modelTools(visible));
 
             LlmChatRequest request = LlmChatRequest.builder()
                     .model(model)
@@ -204,45 +191,47 @@ public class StepLoopService {
                     totalCacheCreationTokens, totalCacheReadTokens);
 
             if (totalCost > costLimit) {
+                failure = "BUDGET_EXCEEDED";
                 log.warn("Cost limit exceeded: run={}, cost={}, limit={}", runPid, totalCost, costLimit);
                 break;
             }
 
-            if ("end_turn".equals(response.getStopReason()) || "max_tokens".equals(response.getStopReason())) {
-                for (LlmChatResponse.ContentBlock block : response.getContent()) {
-                    if ("text".equals(block.getType())) {
-                        lastTextResponse = block.getText();
-                    }
+            if (!"tool_use".equals(response.getStopReason())) {
+                failure = terminalFailure(response, toolCallLog, null);
+                if (failure == null && toolCallLog.isEmpty() && businessIntent()) {
+                    failure = "PARTIAL: missing business receipt";
                 }
+                if (failure == null) lastTextResponse = finalText(response);
                 break;
             }
 
-            if ("tool_use".equals(response.getStopReason())) {
-                List<Object> assistantContent = new ArrayList<>();
-                List<Object> toolResults = new ArrayList<>();
+            List<Object> assistantContent = new ArrayList<>();
+            List<Object> toolResults = new ArrayList<>();
 
-                ToolBlockBatch batch = collectToolBlocks(response, assistantContent);
-                lastTextResponse = batch.lastText != null ? batch.lastText : lastTextResponse;
+            ToolBlockBatch batch = collectToolBlocks(response, assistantContent);
+            lastTextResponse = batch.lastText != null ? batch.lastText : lastTextResponse;
 
-                List<ToolResult> results = processToolUseBlocksParallel(
-                        batch.toolBlocks, tools, tenantId, runPid, taskPid, agentCode, traceCtx);
+            checkTimeout(runPid, LocalDateTime.now());
+            List<ToolResult> results = window.search(batch.toolBlocks);
+            if (results == null) results = processToolUseBlocksParallel(
+                    batch.toolBlocks, visible, tenantId, runPid, taskPid, agentCode, traceCtx);
 
-                for (int i = 0; i < results.size(); i++) {
-                    ToolResult tr = results.get(i);
-                    toolResults.add(Map.of(
-                            "type", "tool_result",
-                            "tool_use_id", tr.toolUseId(),
-                            "content", tr.result()));
-                    toolCallLog.add(Map.of(
-                            "tool", tr.name(),
-                            "input", batch.toolBlocks.get(i).getInput(),
-                            "output", tr.result(),
-                            "loop", loop));
-                }
-
-                messages.add(LlmChatRequest.Message.builder().role("assistant").content(assistantContent).build());
-                messages.add(LlmChatRequest.Message.builder().role("user").content(toolResults).build());
+            for (int i = 0; i < results.size(); i++) {
+                ToolResult tr = results.get(i);
+                toolResults.add(Map.of(
+                        "type", "tool_result",
+                        "tool_use_id", tr.toolUseId(),
+                        "content", contextResult(tr.result(), tr.toolUseId())));
+                if (window.isSearch(tr.name())) continue;
+                toolCallLog.add(Map.of(
+                        "toolUseId", tr.toolUseId(), "tool", tr.name(),
+                        "input", batch.toolBlocks.get(i).getInput(),
+                        "output", tr.result(),
+                        "loop", loop));
             }
+
+            messages.add(LlmChatRequest.Message.builder().role("assistant").content(assistantContent).build());
+            messages.add(LlmChatRequest.Message.builder().role("user").content(toolResults).build());
         }
         } finally {
             StepContext.clear();
@@ -251,12 +240,100 @@ public class StepLoopService {
         updateRunToolCalls(runPid, toolCallLog);
 
         AgentRunService.AgentLoopResult result = new AgentRunService.AgentLoopResult();
-        result.success = true;
+        result.success = failure == null;
+        result.failureReason = failure;
+        if (!result.success) lastTextResponse = null;
         result.totalInputTokens = totalInputTokens;
         result.totalOutputTokens = totalOutputTokens;
         result.totalCost = totalCost;
         result.lastResponse = lastTextResponse;
         return result;
+    }
+
+    private List<LlmChatRequest.Tool> modelTools(List<AgentToolDefinition> tools) {
+        return tools.stream().map(t -> {
+            var tool = LlmChatRequest.Tool.builder().name(t.getName())
+                    .description(t.getDescription()).inputSchema(t.getInputSchema());
+            if ("llm_native".equals(t.getToolType()) && t.getNativeToolConfig() != null) {
+                tool.nativeToolConfig(parseJsonSafe(t.getNativeToolConfig()));
+            }
+            return tool.build();
+        }).toList();
+    }
+
+    String contextResult(String raw, String callId) throws Exception {
+        if (raw == null) return "Error: missing tool response";
+        if (raw.length() <= 6000) return raw;
+        Map<String, Object> summary = new java.util.LinkedHashMap<>();
+        summary.put("toolUseId", callId);
+        summary.put("truncated", true);
+        summary.put("success", ToolResultOutcome.isSuccess(raw, objectMapper));
+        summary.put("guidance", "Use pagination, filtering or aggregation for omitted rows.");
+        try {
+            var root = objectMapper.readTree(raw);
+            var page = root.has("records") ? root : root.path("data");
+            if (page.path("records").isArray()) {
+                summary.put("total", page.path("total").asLong(page.path("records").size()));
+                List<Object> preview = new ArrayList<>();
+                int remaining = 4800;
+                for (var row : page.path("records")) {
+                    if (preview.size() >= 5 || (remaining -= row.toString().length()) < 0) break;
+                    preview.add(row);
+                }
+                summary.put("records", preview);
+                summary.put("returned", preview.size());
+            } else summary.put("preview", raw.substring(0, 2000));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException plainText) {
+            summary.put("preview", raw.substring(0, 2000));
+        }
+        return objectMapper.writeValueAsString(summary);
+    }
+
+    static final class UserPause extends RuntimeException {}
+
+    // Pause only at a durable boundary. Never replay a partially executed write batch.
+    private void pauseAtCheckpoint(Long tenantId, String runPid, List<AgentPlanStep> plan, int index,
+                                   List<Map<String, Object>> calls) {
+        var scope = Map.<String, Object>of("tenant", tenantId, "pid", runPid);
+        var requests = dynamicDataMapper.selectByQuery("""
+                SELECT pid FROM ab_agent_run WHERE tenant_id = #{params.tenant} AND pid = #{params.pid}
+                AND run_status = 'running' AND metadata::jsonb->>'pauseRequested' = 'true'
+                """, scope);
+        if (requests == null || requests.isEmpty() || requests.stream().noneMatch(row ->
+                row != null && runPid.equals(row.get("pid")))) return;
+        persistPlan(tenantId, runPid, plan, index, "user_pause");
+        updateRunToolCalls(runPid, calls);
+        int changed = dynamicDataMapper.updateByQuery("""
+                UPDATE ab_agent_run SET run_status = 'pending', error_message = 'WAITING_USER', updated_at = CURRENT_TIMESTAMP
+                WHERE tenant_id = #{params.tenant} AND pid = #{params.pid} AND run_status = 'running'
+                AND metadata::jsonb->>'pauseRequested' = 'true'
+                """, scope);
+        if (changed == 1) throw new UserPause();
+        throw new java.util.concurrent.CancellationException("Run changed during pause");
+    }
+
+    private static boolean businessIntent() {
+        String intent = StepContext.getOpeningIntent();
+        return intent != null && Set.of("query", "create", "update", "delete", "transition").contains(intent);
+    }
+
+    private static String finalText(LlmChatResponse response) {
+        return response.getContent().stream().filter(b -> b != null && "text".equals(b.getType()))
+                .map(LlmChatResponse.ContentBlock::getText).filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    private String terminalFailure(LlmChatResponse response, List<Map<String, Object>> calls, String expected) {
+        if (!"end_turn".equals(response.getStopReason()) || finalText(response).isBlank()
+                || response.getContent().stream().anyMatch(b -> b != null && "tool_use".equals(b.getType()))) {
+            return "PARTIAL: incomplete model response (" + response.getStopReason() + ")";
+        }
+        if (expected != null && !expected.isBlank() && calls.stream().noneMatch(c -> expected.equals(c.get("tool")))) {
+            return "PARTIAL: missing receipt for " + expected;
+        }
+        long failed = calls.stream().filter(c -> !ToolResultOutcome.isSuccess((String) c.get("output"), objectMapper)).count();
+        if (failed == 0) return null;
+        return (failed == calls.size() ? "FAILED" : "PARTIAL") + ": failed tool calls " + failed + "/" + calls.size();
     }
 
     // =========================================================================
@@ -327,14 +404,18 @@ public class StepLoopService {
         int totalCacheCreationTokens = 0, totalCacheReadTokens = 0;
         String lastTextResponse = "";
         List<Map<String, Object>> toolCallLog = new ArrayList<>();
+        RunToolWindow window = new RunToolWindow(tools);
 
         // If plan is a single "Execute directly" step, use the classic agent
         // loop. Forward the matching skill row when available so the H.3 wiring
         // also covers single-step plans (e.g. report_analysis when the planner
         // collapses to one direct-execution step).
-        if (plan.size() == 1 && !plan.get(0).isRequiresApproval()
+        if (startStep == 0 && plan.size() == 1 && !plan.get(0).isTerminal()
+                && plan.get(0).getToolCode() == null && plan.get(0).getRequiredOperation() == null
+                && !plan.get(0).isRequiresApproval()
                 && plan.get(0).getStatus() != AgentPlanStep.StepStatus.AWAITING_APPROVAL
                 && "Execute task directly".equals(plan.get(0).getDescription())) {
+            pauseAtCheckpoint(tenantId, runPid, plan, 0, toolCallLog);
             plan.get(0).setStatus(AgentPlanStep.StepStatus.RUNNING);
             Map<String, Object> singleStepSkill = lookupSkillForStep(plan.get(0), skillByCode);
             AgentRunService.AgentLoopResult result;
@@ -348,6 +429,7 @@ public class StepLoopService {
                 throw pending;
             }
             plan.get(0).setStatus(result.success ? AgentPlanStep.StepStatus.COMPLETED : AgentPlanStep.StepStatus.FAILED);
+            plan.get(0).setError(result.failureReason);
             plan.get(0).setResult(result.lastResponse != null ? truncate(result.lastResponse, 200) : null);
             return result;
         }
@@ -358,8 +440,12 @@ public class StepLoopService {
             // produced during this step with the matching execution_plan[i] index.
             StepContext.setStepIndex(i);
             AgentPlanStep step = plan.get(i);
+            if (step.getStatus() == AgentPlanStep.StepStatus.FAILED) break;
             if (step.isTerminal()) {
                 continue;
+            }
+            if (step.getStatus() != AgentPlanStep.StepStatus.AWAITING_APPROVAL) {
+                pauseAtCheckpoint(tenantId, runPid, plan, i, toolCallLog);
             }
             if (skipApprovalForResumedStep && i == startStep
                     && step.getStatus() == AgentPlanStep.StepStatus.AWAITING_APPROVAL) {
@@ -441,25 +527,11 @@ public class StepLoopService {
 
             try {
                 // Inner tool-calling loop for this step (max 5 calls per step)
+                int firstCall = toolCallLog.size();
                 boolean reachedFinalAnswer = false;
                 for (int toolTurn = 0; toolTurn < 5; toolTurn++) {
-                    List<LlmChatRequest.Tool> llmTools = tools.stream()
-                            .map(t -> {
-                                if ("llm_native".equals(t.getToolType()) && t.getNativeToolConfig() != null) {
-                                    Map<String, Object> nativeConfig = parseJsonSafe(t.getNativeToolConfig());
-                                    return LlmChatRequest.Tool.builder()
-                                            .name(t.getName())
-                                            .description(t.getDescription())
-                                            .inputSchema(t.getInputSchema())
-                                            .nativeToolConfig(nativeConfig)
-                                            .build();
-                                }
-                                return LlmChatRequest.Tool.builder()
-                                        .name(t.getName())
-                                        .description(t.getDescription())
-                                        .inputSchema(t.getInputSchema())
-                                        .build();
-                            }).toList();
+                    var visible = window.visible(step.getToolCode());
+                    List<LlmChatRequest.Tool> llmTools = window.expose(modelTools(visible));
 
                     LlmChatRequest request = LlmChatRequest.builder()
                             .model(model)
@@ -470,6 +542,7 @@ public class StepLoopService {
                             .thinking(thinkingConfig)
                             .build();
 
+                    checkTimeout(runPid, LocalDateTime.now());
                     LlmChatResponse response = LlmResponseGuard.requireContent(
                             provider.chat(request, config.getApiKey(), config.getBaseUrl()),
                             "ACP plan step");
@@ -480,6 +553,22 @@ public class StepLoopService {
                     totalCost = provider.estimateCost(model, totalInputTokens, totalOutputTokens,
                             totalCacheCreationTokens, totalCacheReadTokens);
 
+                    String failure = totalCost > costLimit ? "BUDGET_EXCEEDED"
+                            : "tool_use".equals(response.getStopReason()) ? null
+                            : terminalFailure(response, toolCallLog.subList(firstCall, toolCallLog.size()), step.getToolCode());
+                    if (failure == null && "end_turn".equals(response.getStopReason())
+                            && step.getRequiredOperation() != null && toolCallLog.size() == firstCall) {
+                        failure = "PARTIAL: missing " + step.getRequiredOperation() + " receipt";
+                    }
+                    if (failure != null) {
+                        step.setStatus(AgentPlanStep.StepStatus.FAILED);
+                        step.setFinishedAt(LocalDateTime.now());
+                        step.setDurationMs(System.currentTimeMillis() - stepStart);
+                        step.setError(failure);
+                        step.setOutput(Map.of("status", "failed", "error", failure));
+                        persistPlan(tenantId, runPid, plan, i, "step_failed");
+                        break;
+                    }
                     if ("tool_use".equals(response.getStopReason())) {
                         List<Object> assistantContent = new ArrayList<>();
                         List<Object> toolResults = new ArrayList<>();
@@ -487,13 +576,16 @@ public class StepLoopService {
                         ToolBlockBatch batch = collectToolBlocks(response, assistantContent);
                         lastTextResponse = batch.lastText != null ? batch.lastText : lastTextResponse;
 
-                        List<ToolResult> results = processToolUseBlocksParallel(
-                                batch.toolBlocks, tools, tenantId, runPid, taskPid, agentCode, traceCtx);
+                        checkTimeout(runPid, LocalDateTime.now());
+                        List<ToolResult> results = window.search(batch.toolBlocks);
+                        if (results == null) results = processToolUseBlocksParallel(
+                                batch.toolBlocks, visible, tenantId, runPid, taskPid, agentCode, traceCtx);
 
                         for (int k = 0; k < results.size(); k++) {
                             ToolResult tr = results.get(k);
-                            toolResults.add(Map.of("type", "tool_result", "tool_use_id", tr.toolUseId(), "content", tr.result()));
-                            toolCallLog.add(Map.of("tool", tr.name(),
+                            toolResults.add(Map.of("type", "tool_result", "tool_use_id", tr.toolUseId(), "content", contextResult(tr.result(), tr.toolUseId())));
+                            if (window.isSearch(tr.name())) continue;
+                            toolCallLog.add(Map.of("toolUseId", tr.toolUseId(), "tool", tr.name(),
                                     "input", batch.toolBlocks.get(k).getInput(),
                                     "output", tr.result(),
                                     "step", i));
@@ -501,14 +593,12 @@ public class StepLoopService {
                         messages.add(LlmChatRequest.Message.builder().role("assistant").content(assistantContent).build());
                         messages.add(LlmChatRequest.Message.builder().role("user").content(toolResults).build());
                     } else {
-                        // Step complete (end_turn or max_tokens)
-                        for (LlmChatResponse.ContentBlock block : response.getContent()) {
-                            if ("text".equals(block.getType())) lastTextResponse = block.getText();
-                        }
+                        lastTextResponse = finalText(response);
                         reachedFinalAnswer = true;
                         break;
                     }
                 }
+                if (step.getStatus() == AgentPlanStep.StepStatus.FAILED) break;
                 if (!reachedFinalAnswer) {
                     throw new IllegalStateException("Tool loop exceeded maximum rounds for plan step " + i);
                 }
@@ -522,12 +612,6 @@ public class StepLoopService {
                 outSummary.put("text", truncate(lastTextResponse, 200));
                 step.setOutput(outSummary);
 
-                // Cost guard
-                if (totalCost > costLimit) {
-                    log.warn("Cost limit exceeded at step {}: ${} > ${}", i, totalCost, costLimit);
-                    for (int j = i + 1; j < plan.size(); j++) plan.get(j).setStatus(AgentPlanStep.StepStatus.SKIPPED);
-                    break;
-                }
                 persistPlan(tenantId, runPid, plan, i + 1, "step_completed");
 
             } catch (AgentApprovalPendingException e) {
@@ -547,7 +631,8 @@ public class StepLoopService {
                 // resolved per-step (skill overlay applied above), so the
                 // replan LLM call inherits the failed step's skill-level
                 // thinking budget — not a hoisted agent-only value.
-                boolean replanned = attemptReplan(plan, i, e.getMessage(), provider, config, model, systemPrompt, tools, messages, thinkingConfig);
+                boolean replanned = !(e instanceof java.util.concurrent.CancellationException)
+                        && attemptReplan(plan, i, e.getMessage(), provider, config, model, systemPrompt, tools, messages, thinkingConfig);
                 if (!replanned) {
                     persistPlan(tenantId, runPid, plan, i, "step_failed");
                     throw e;
@@ -560,7 +645,16 @@ public class StepLoopService {
         updateRunToolCalls(runPid, toolCallLog);
 
         AgentRunService.AgentLoopResult result = new AgentRunService.AgentLoopResult();
-        result.success = plan.stream().noneMatch(s -> s.getStatus() == AgentPlanStep.StepStatus.FAILED);
+        result.success = !plan.isEmpty() && plan.stream().allMatch(s -> s.getStatus() == AgentPlanStep.StepStatus.COMPLETED);
+        if (result.success && startStep == 0 && toolCallLog.isEmpty() && businessIntent()) {
+            result.success = false;
+            result.failureReason = "PARTIAL: missing business receipt";
+            lastTextResponse = null;
+        } else if (!result.success) {
+            result.failureReason = plan.stream().filter(s -> s.getStatus() == AgentPlanStep.StepStatus.FAILED)
+                    .map(AgentPlanStep::getError).filter(java.util.Objects::nonNull).findFirst().orElse("PARTIAL");
+            lastTextResponse = null;
+        }
         result.totalInputTokens = totalInputTokens;
         result.totalOutputTokens = totalOutputTokens;
         result.totalCost = totalCost;
@@ -654,8 +748,11 @@ public class StepLoopService {
             // the catch below rethrows RuntimeException untouched, that surfaced
             // as though the run had timed out. The `!= null` guard shows the author
             // expected the null; it was written against the wrong shape.
-            String sql = "SELECT pid, timeout_at FROM ab_agent_run WHERE pid = #{params.runPid}";
+            String sql = "SELECT pid, timeout_at, run_status FROM ab_agent_run WHERE pid = #{params.runPid}";
             List<Map<String, Object>> rows = dynamicDataMapper.selectByQuery(sql, Map.of("runPid", runPid));
+            if (!rows.isEmpty() && rows.get(0) != null && "cancelled".equals(rows.get(0).get("run_status"))) {
+                throw new java.util.concurrent.CancellationException("Run cancelled");
+            }
             if (!rows.isEmpty() && rows.get(0) != null && rows.get(0).get("timeout_at") != null) {
                 Object timeoutAtObj = rows.get(0).get("timeout_at");
                 LocalDateTime timeoutAt;

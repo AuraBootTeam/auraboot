@@ -40,6 +40,71 @@ import static org.mockito.Mockito.when;
 @DisplayName("StepLoopService LLM response guard")
 class StepLoopServiceLlmResponseGuardTest {
 
+    @Test void largeQueryResultsKeepCountsAndBoundedPreview() throws Exception {
+        var json = new ObjectMapper();
+        String raw = json.writeValueAsString(Map.of("total", 550, "records",
+                java.util.Collections.nCopies(50, Map.of("value", "x".repeat(200)))));
+        var compact = newService().contextResult(raw, "call-a");
+        assertThat(compact.length()).isLessThan(6000);
+        var tree = json.readTree(compact);
+        assertThat(tree.path("total").asInt()).isEqualTo(550);
+        assertThat(tree.path("records").size()).isEqualTo(5);
+        assertThat(tree.path("toolUseId").asText()).isEqualTo("call-a");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"max_tokens,false", "unknown,false", "end_turn,true"})
+    void onlyCompleteAnswersCanFinish(String reason, boolean success) throws Exception {
+        var provider = mock(LlmProvider.class);
+        when(provider.chat(any(), anyString(), anyString())).thenReturn(LlmChatResponse.builder()
+                .stopReason(reason).content(List.of(LlmChatResponse.ContentBlock.builder()
+                        .type("text").text("answer").build())).build());
+        var result = newService().executeAgentLoop(1L, "r", "t", "a", "system", "user",
+                List.of(), Map.of("model", "m"), provider, providerConfig(), null);
+        assertThat(result.success).isEqualTo(success);
+        if (!success) {
+            assertThat(result.failureReason).startsWith("PARTIAL");
+            assertThat(result.lastResponse).isNull();
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void budgetStopsBeforeDispatch(boolean direct) throws Exception {
+        var provider = mock(LlmProvider.class);
+        var tools = mock(ToolLoopService.class);
+        when(provider.chat(any(), anyString(), anyString())).thenReturn(LlmChatResponse.builder()
+                .stopReason("tool_use").content(List.of(LlmChatResponse.ContentBlock.builder()
+                        .type("tool_use").id("id").name("write").input(Map.of()).build())).build());
+        when(provider.estimateCost(any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt())).thenReturn(2.0);
+        var step = new AgentPlanStep(0, direct ? "Execute task directly" : "write");
+        var result = newService(persistentMapper(), mock(AgentApprovalGateService.class), tools)
+                .executePlanSteps(List.of(step), 0, 1L, "r", "t", "a", "system", "user",
+                        List.of(), Map.of("model", "m", "guardrails", "{\"maxCostPerRun\":1}"),
+                        provider, providerConfig(), null, false);
+        assertThat(result.success).isFalse();
+        assertThat(result.failureReason).isEqualTo("BUDGET_EXCEEDED");
+        assertThat(step.getStatus()).isEqualTo(AgentPlanStep.StepStatus.FAILED);
+        verifyNoInteractions(tools);
+        verify(provider, times(1)).chat(any(), anyString(), anyString());
+    }
+
+    @Test
+    void plannedBusinessToolNeedsReceipt() throws Exception {
+        var provider = mock(LlmProvider.class);
+        when(provider.chat(any(), anyString(), anyString())).thenReturn(LlmChatResponse.builder()
+                .stopReason("end_turn").content(List.of(LlmChatResponse.ContentBlock.builder()
+                        .type("text").text("created").build())).build());
+        var step = new AgentPlanStep(0, "create");
+        step.setToolCode("create");
+        var result = newService(persistentMapper()).executePlanSteps(List.of(step), 0, 1L, "r", "t", "a",
+                "system", "user", List.of(), Map.of("model", "m"), provider, providerConfig(), null, false);
+        assertThat(result.failureReason).contains("missing receipt");
+        assertThat(result.success).isFalse();
+    }
+
     @Test
     @DisplayName("executeAgentLoop fails clearly when provider returns null")
     void executeAgentLoop_providerReturnsNull_throwsEmptyLlmResponse() throws Exception {

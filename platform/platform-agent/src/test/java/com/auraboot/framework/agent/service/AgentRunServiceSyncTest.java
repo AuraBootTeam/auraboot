@@ -804,10 +804,28 @@ class AgentRunServiceSyncTest {
         verify(providerFactory, never()).getProvider("provider-under-test");
     }
 
+    private void allowPendingTransition() {
+        when(dynamicDataMapper.update(eq("ab_agent_run"), argThat(values -> "pending".equals(values.get("run_status"))),
+                argThat(where -> TENANT_ID.equals(where.get("tenant_id")) && where.get("pid") != null
+                        && "running".equals(where.get("run_status"))))).thenReturn(1);
+    }
+
+    @Test
+    void cancellationWinningApprovalRaceRemainsTerminal() throws Exception {
+        primeHappyPath();
+        when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                .thenThrow(new AgentApprovalPendingException("approval", "pending"));
+        var cancelled = new RunOutcome.Cancelled("run", "cancelled");
+        when(runLifecycleService.readTerminalOutcome(eq(TENANT_ID), anyString(), eq(TASK_PID))).thenReturn(cancelled);
+        assertThat(service.executeTaskSync(TENANT_ID, TASK_PID, AGENT_CODE, null)).isEqualTo(cancelled);
+    }
+
     @Test
     @DisplayName("plan loop throws AgentApprovalPendingException -> RunOutcome.PendingApproval carries approvalPid")
     void planLoopPending_returnsPendingApproval() throws Exception {
         primeHappyPath();
+        allowPendingTransition();
         // Phase C.3d: StepLoopService throws with approvalPid populated so the
         // chokepoint can use it as the resumption token on the
         // confirm_required SSE event.
@@ -835,6 +853,7 @@ class AgentRunServiceSyncTest {
     @DisplayName("legacy AgentApprovalPendingException(message) -> PendingApproval with null approvalPid")
     void planLoopPending_legacyConstructor_nullApprovalPid() throws Exception {
         primeHappyPath();
+        allowPendingTransition();
         when(stepLoopService.executePlanSteps(any(), anyInt(), any(), anyString(), anyString(), anyString(),
                 anyString(), anyString(), any(), any(), any(), any(), any(), any(), anyBoolean()))
                 .thenThrow(new AgentApprovalPendingException("legacy message"));

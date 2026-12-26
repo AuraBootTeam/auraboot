@@ -31,6 +31,7 @@ package com.auraboot.framework.agent.service;
 public sealed interface RunOutcome
         permits RunOutcome.Success,
                 RunOutcome.PendingApproval,
+                RunOutcome.WaitingUser,
                 RunOutcome.Failed,
                 RunOutcome.Cancelled,
                 RunOutcome.Skipped {
@@ -70,6 +71,8 @@ public sealed interface RunOutcome
             this(runPid, approvalPid, message, java.util.Map.of(), null);
         }
     }
+
+    record WaitingUser(String runPid, String reason) implements RunOutcome {}
 
     record Failed(String runPid, String errorMessage) implements RunOutcome {}
 

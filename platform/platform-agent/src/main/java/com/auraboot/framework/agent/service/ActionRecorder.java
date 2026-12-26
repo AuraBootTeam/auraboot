@@ -174,6 +174,13 @@ public class ActionRecorder {
                 row.put("change_summary", buildChangeSummary(fieldChanges));
             }
 
+            if (isSuccess && recordPid != null && !recordPid.isBlank() && meta.modelCode != null
+                    && !"delete".equals(meta.executionType)) {
+                // References only. Opening a record always goes through its current model permissions.
+                row.put("artifact_refs", objectMapper.writeValueAsString(List.of(Map.of(
+                        "type", "record", "modelCode", meta.modelCode, "recordPid", recordPid))));
+            }
+
             // JSONB fields
             if (beforeData != null) {
                 row.put("before_snapshot", objectMapper.writeValueAsString(filterSnapshotFields(beforeData)));
@@ -426,11 +433,13 @@ public class ActionRecorder {
      * Used for before/after snapshot capture.
      */
     public Map<String, Object> readRecordByPid(String modelCode, String recordPid) {
-        if (modelCode == null || recordPid == null) return null;
+        Long tenantId = MetaContext.exists() ? MetaContext.getCurrentTenantId() : null;
+        if (tenantId == null || modelCode == null || !modelCode.matches("[a-zA-Z_][a-zA-Z0-9_]*")
+                || recordPid == null) return null;
         try {
             String tableName = "mt_" + modelCode;
-            String sql = "SELECT * FROM " + tableName + " WHERE pid = #{params.recordPid} LIMIT 1";
-            List<Map<String, Object>> rows = dynamicDataMapper.selectByQuery(sql, Map.of("recordPid", recordPid));
+            String sql = "SELECT * FROM " + tableName + " WHERE tenant_id = #{params.tenantId} AND pid = #{params.recordPid} LIMIT 1";
+            List<Map<String, Object>> rows = dynamicDataMapper.selectByQuery(sql, Map.of("tenantId", tenantId, "recordPid", recordPid));
             return rows.isEmpty() ? null : rows.get(0);
         } catch (Exception e) {
             log.debug("Cannot read record: model={}, failureType={}", modelCode, e.getClass().getSimpleName());

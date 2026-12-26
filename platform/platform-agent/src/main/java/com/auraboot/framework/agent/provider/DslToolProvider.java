@@ -45,15 +45,6 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class DslToolProvider implements ToolProvider {
 
-    /**
-     * F9: command types that act on an EXISTING record and therefore must expose
-     * {@code recordPid} to the model when the command declares no explicit
-     * inputFields / inputSchema. Without it the agent can only send {@code {}} and
-     * the command fails its assert phase — i.e. the command is unusable by agents.
-     */
-    private static final Set<String> RECORD_TARGETED_COMMAND_TYPES =
-            Set.of("state_transition", "delete", "update");
-
     private static final String PREFIX_CMD = "cmd:";
     private static final String PREFIX_NQ = "nq:";
     private static final String PREFIX_LIST = "list:";
@@ -145,12 +136,13 @@ public class DslToolProvider implements ToolProvider {
                 boolean readQuery = isReadQueryCommand(code, executionConfig, row.get("cmd_risk_level"));
                 String riskLevel = readQuery ? "L0" : normalizeRiskLevel(row.get("cmd_risk_level"), "L1");
                 Map<String, Object> parameterSchema = buildCommandParameterSchema(
-                        ctx.getTenantId(), modelHint, row.get("input_schema"), executionConfig);
+                        ctx.getTenantId(), (String) row.getOrDefault("model_code", modelHint), row.get("input_schema"), executionConfig);
                 String configType = String.valueOf(executionConfig.getOrDefault("type", "")).trim();
                 tools.add(ToolDefinition.builder()
                         .toolCode(PREFIX_CMD + code)
                         .toolName(displayName != null ? displayName : code)
-                        .description(description)
+                        .description(description != null ? description : displayName != null ? displayName : code)
+                        .preconditions(executionConfig.get("preconditions"))
                         .providerCode("dsl")
                         .toolType(readQuery ? "dsl_query" : "dsl_command")
                         .sourceCode(code)
@@ -247,10 +239,14 @@ public class DslToolProvider implements ToolProvider {
         return tools;
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> buildCommandParameterSchema(Long tenantId, String modelCode,
-                                                             Object rawInputSchema,
-                                                             Map<String, Object> executionConfig) {
+    Map<String, Object> buildCommandParameterSchema(Long tenantId, String modelCode, Object rawInputSchema,
+                                                     Map<String, Object> executionConfig) {
+        Map<String, Object> schema = commandFields(tenantId, modelCode, rawInputSchema, executionConfig);
+        return CommandTargetSchema.merge(schema, modelCode, executionConfig);
+    }
+
+    private Map<String, Object> commandFields(Long tenantId, String modelCode, Object rawInputSchema,
+                                               Map<String, Object> executionConfig) {
         Map<String, Object> explicitSchema = parseMap(rawInputSchema);
         if (isUsableSchema(explicitSchema)) {
             return explicitSchema;
@@ -258,22 +254,6 @@ public class DslToolProvider implements ToolProvider {
 
         Object inputFieldsObj = executionConfig != null ? executionConfig.get("inputFields") : null;
         if (!(inputFieldsObj instanceof List<?> inputFields) || inputFields.isEmpty()) {
-            // F9 (execution-architecture review, 2026-07-20): record-targeted command
-            // types MUST expose recordPid, otherwise the agent literally cannot say
-            // WHICH record to act on — it emits `{}`, the executor gets no
-            // targetRecordId, and the command dies at the assert phase
-            // ("Precondition failed"). Live-reproduced: crm:delete_lead (type=delete,
-            // no inputFields) was unusable by the agent no matter how the user
-            // phrased it, even after a human approved the action. Only
-            // state_transition carried the pid before; delete/update need it just
-            // as much (ToolLoopService already maps recordPid -> targetRecordId).
-            String type = executionConfig != null && executionConfig.get("type") != null
-                    ? String.valueOf(executionConfig.get("type")) : "";
-            if (RECORD_TARGETED_COMMAND_TYPES.contains(type.toLowerCase(java.util.Locale.ROOT))) {
-                return objectSchema(
-                        recordPidProperties("Pid of the record this command acts on"),
-                        List.of("recordPid"));
-            }
             return objectSchema(Map.of(), List.of());
         }
 
@@ -290,7 +270,8 @@ public class DslToolProvider implements ToolProvider {
         for (String fieldCode : fieldCodes) {
             FieldSchemaInfo info = fieldInfo.get(fieldCode);
             Map<String, Object> propertySchema = jsonTypeFor(info != null ? info.dataType() : "text", fieldCode);
-            if (info != null && info.required() && info.editable()) {
+            if (info != null && info.required() && info.editable()
+                    && !"update".equalsIgnoreCase(String.valueOf(executionConfig.get("type")))) {
                 required.add(fieldCode);
                 if ("string".equals(propertySchema.get("type"))) {
                     propertySchema.put("minLength", 1);
@@ -529,6 +510,9 @@ public class DslToolProvider implements ToolProvider {
         }
 
         CommandExecuteRequest req = new CommandExecuteRequest();
+        if (params != null && params.get("recordPid") instanceof String pid && !pid.isBlank()) {
+            req.setTargetRecordId(pid);
+        }
         req.setPayload(params != null ? params : Map.of());
         CommandExecuteResult cmdResult = commandExecutor.execute(commandCode, req);
         return ProviderExecutionResult.builder()
