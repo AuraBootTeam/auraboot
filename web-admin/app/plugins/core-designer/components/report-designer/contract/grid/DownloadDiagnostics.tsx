@@ -125,7 +125,7 @@ export function DownloadDiagnostics({ job, transfer }: { job: DownloadJob; trans
   );
 }
 export async function verifyExport(bytes: ArrayBuffer, expected: string) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
   const actual = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(
     '',
   );
