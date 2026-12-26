@@ -683,6 +683,19 @@ if (process.env.REPORT_MULTITENANT_TEST === '1')
       await other.post('/_action/switch-space', { form: { tenantId: String(space.tenantId) } });
       const second = await save(other, code, doc);
       expect(second.pid).not.toBe(first.pid);
+      const scope = '/api/report-portal/stewards?query=';
+      for (const [client, own, external] of [
+        [request, first.pid, second.pid],
+        [other, second.pid, first.pid],
+      ] as const) {
+        const list = async (query: string) => {
+          const response = await client.get(scope + encodeURIComponent(query));
+          expect(response.status()).toBe(200);
+          return (await response.json()).data.map((row: { pid: string }) => row.pid);
+        };
+        expect(await list(code)).toEqual([own]);
+        expect(await list(external)).toEqual([]);
+      }
       for (const [client, pid] of [
         [other, first.pid],
         [request, second.pid],
@@ -14436,6 +14449,10 @@ if (process.env.REPORT_C05 === '1' && process.env.REPORT_SNAPSHOT_TEST === '1') 
         if (revision === 2) await revise(request, pid, generate(limit));
         await release(request, pid, revision);
         await page.goto('/reports/view/' + pid);
+        // The default rendering inserts a full chart above the history disclosure.
+        await expect(page.getByTestId('reader-query').getByTestId('sealed-preview')).toBeVisible({
+          timeout: 30000,
+        });
         const run = await sealBlock(page);
         const check = page.getByTestId('sealed-preview').getByTestId('output-check');
         await expect(check).toContainText(
@@ -15586,6 +15603,46 @@ test('D09 drill, confirm once, replay and resolve a personal task', async ({
     await denied.context.close();
   }
 });
+test('F03 concurrent export replay returns one job and one verified file', async ({ request }) => {
+  const { doc } = await seed(request, request, true);
+  const { pid, version } = await save(request, id(), doc);
+  const run = await request.post('/api/report-runs', {
+    headers: { 'Idempotency-Key': id() },
+    data: { pid, revision: version, parameters: {} },
+  });
+  const sealed = (await run.json()).data;
+  expect(sealed.state).toBe('SUCCEEDED');
+  const url = '/api/report-runs/' + sealed.runId + '/exports?format=';
+  const headers = { 'Idempotency-Key': id() };
+  const submit = async () => {
+    const response = await request.post(url + 'xlsx', { headers });
+    expect(response.status()).toBe(202);
+    return (await response.json()).data.jobId;
+  };
+  const jobs = await Promise.all([submit(), submit(), submit()]);
+  expect(new Set(jobs).size).toBe(1);
+  expect((await request.post(url + 'pdf', { headers })).status()).toBe(409);
+  const { read, download, checksum } = await import('./report-output-c05');
+  const job = () => read(request, '/api/report-jobs/' + jobs[0]);
+  await expect.poll(async () => (await job()).state, { timeout: 30000 }).toBe('SUCCEEDED');
+  expect(await submit()).toBe(jobs[0]);
+  const status = await job();
+  expect(status.attempts).toBe(1);
+  const bytes = await download(request, jobs[0]);
+  expect(checksum(bytes)).toBe(status.checksum);
+  const xlsx = await import('xlsx');
+  const book = xlsx.read(bytes, { type: 'buffer' });
+  expect(book.SheetNames).toHaveLength(2);
+  const balances = book.SheetNames.flatMap((name) =>
+    xlsx.utils
+      .sheet_to_json<unknown[]>(book.Sheets[name], { header: 1 })
+      .map((row) => row[14])
+      .filter((value): value is number => typeof value === 'number'),
+  );
+  expect(balances).toEqual([75, 40, 198, 15]);
+  expect(balances.reduce((sum, value) => sum + value, 0)).toBe(328);
+});
+
 test('D12 transfer without grants and reject a stale decision', async ({
   page,
   request,
@@ -15597,6 +15654,10 @@ test('D12 transfer without grants and reject a stale decision', async ({
     await page.goto('/home?workspace=analysis#manage');
     const box = page.getByTestId('asset-stewards');
     await box.locator('summary').click({ timeout: 30000 });
+    const next = box.getByRole('button', { name: /下一页|Next page/ });
+    await next.click();
+    await expect(box.getByText(/第 2|Page 2/)).toBeVisible();
+    await box.getByLabel(/搜索资产|Find asset/).fill(cmd.pid);
     await box.getByLabel(/选择资产|Select asset/).selectOption(cmd.pid);
     const picker = box.getByTestId('grant-picker');
     await picker.getByRole('searchbox').fill(reader.roleCode);
@@ -15790,6 +15851,20 @@ if (process.env.REPORT_COST_GATE === '1')
         ];
         assets.push((await save(request, id(), doc)).pid);
       }
+      if (extended && process.env.REPORT_F123 === '1') {
+        const { verifyPages } = await import('./report-cost');
+        await verifyPages(request, assets[0], async () => {
+          await save(
+            request,
+            id(),
+            block(
+              { kind: 'model', modelCode: 'e2et_order' },
+              'e2et_order_remark',
+              'e2et_order_amount',
+            ),
+          );
+        });
+      }
       await measureReportCost(info, async (measure) => {
         for (const concurrency of extended ? [1, 2, 4] : [1, 4]) {
           let i = 0;
@@ -15884,7 +15959,7 @@ test('D12 detect idle reports and shared version drift without rebinding', async
   ];
   const { pid } = await save(request, id(), doc);
   const asset = async () =>
-    (await (await request.get('/api/report-portal/stewards')).json()).data.find(
+    (await (await request.get('/api/report-portal/stewards?query=' + pid)).json()).data.find(
       (a: { pid: string }) => a.pid === pid,
     );
   const path = '/api/report-portal/follow-up';
@@ -15912,6 +15987,8 @@ test('D12 detect idle reports and shared version drift without rebinding', async
   await page.goto('/home?workspace=analysis#manage');
   const assets = page.getByTestId('asset-stewards');
   await assets.locator('summary').click({ timeout: 30000 });
+  await assets.getByLabel(/搜索资产|Find asset/).fill(pid);
+  await assets.getByLabel(/治理范围|Asset scope/).selectOption('impact');
   await assets.getByLabel(/选择资产|Select asset/).selectOption(pid);
   const upgrade = assets.getByTestId('upgrade-binding');
   const end_upgrade = await beginSegment(page, 'upgrade');
@@ -15927,6 +16004,8 @@ test('D12 detect idle reports and shared version drift without rebinding', async
   await expect.poll(binding).toBe(2);
   await expect(upgrade).toHaveCount(0);
   await post(request, catalogApi, { code, expected: 2, action: 'WITHDRAW' });
+  await assets.getByLabel(/治理范围|Asset scope/).selectOption('');
+  await assets.getByLabel(/选择资产|Select asset/).selectOption(pid);
   await assets.getByRole('button', { name: /刷新资产|Reload assets/ }).click();
   await upgrade.getByRole('button', { name: /核对升级|Review upgrade/ }).click();
   await expect(upgrade.getByRole('alert')).toBeVisible();
@@ -15938,133 +16017,139 @@ test('D12 detect idle reports and shared version drift without rebinding', async
   ).toBe(410);
 });
 
-test('E02 scoped private report draft, review, return and release', async ({
-  page,
-  request,
-  browser,
-}, info) => {
-  test.setTimeout(165000);
-  const code = await exploreOrders(request);
-  const grants = [
-    'report.analysis.explore',
-    'report.analysis.draft',
-    'model.e2et_order.read',
-    'e2et.order.read',
-  ];
-  const user = await actor(page, browser, grants, 'all', false, false);
-  const other = await actor(page, browser, grants, 'all', false, false);
-  const url = '/api/report-analysis/drafts';
-  const queue = '/api/report-analysis/reviews';
-  const tab = user.page;
-  try {
-    await regionView(tab, code, code, true);
-    const panel = tab.getByTestId('personal-draft');
-    await expect(tab.getByTestId('explore-result')).toContainText('40');
-    await expect(command(tab, /生成区块报表|Create Block/)).toHaveCount(0);
-    await panel.getByRole('combobox').selectOption('grid');
-    const saveDraft = panel.getByRole('button', { name: /保存个人草稿|Save private/ });
-    const capture = tab.waitForResponse(
-      (r) => r.url().endsWith(url) && r.request().method() === 'POST',
-    );
-    const end_draft = await beginSegment(tab, 'draft');
-    await saveDraft.click();
-    const saved = await capture;
-    expect(saved.status(), await saved.text()).toBe(200);
-    const draft = (await saved.json()).data;
-    expect(draft).toMatchObject({ status: 'PRIVATE', revision: 1, mode: 'grid' });
-    await end_draft();
-    await panel.screenshot({ path: info.outputPath('private.png') });
-    const path = url + '/' + draft.id + '?revision=1';
-    expect((await other.page.request.get(path)).status()).toBe(404);
-    expect((await request.get(queue + '/' + draft.id + '?revision=1')).status()).toBe(404);
-    expect((await tab.request.get(queue)).status()).toBe(403);
-    const source = saved.request().postDataJSON().proposal.source;
-    expect(
-      (
-        await tab.request.post('/api/report-definitions', {
-          data: { code, title: code, dsl: source },
-        })
-      ).status(),
-    ).toBe(403);
-    expect(
-      (
-        await tab.request.post('/api/report-analysis/convert', { data: { source, target: source } })
-      ).status(),
-    ).toBe(403);
-    const back = command(tab, /返回方案|Back to plans/);
-    await back.click();
-    const shelf = tab.getByTestId('analysis-drafts');
-    const open = async () => {
-      await shelf.locator('summary').click();
-      await shelf
-        .locator('div')
-        .filter({ hasText: code })
-        .getByRole('button', { name: /打开草稿|Open draft/ })
-        .click();
-      await command(tab, /运行分析|Run analysis/).click();
-      await expect(panel.getByRole('combobox')).toHaveValue('grid');
-    };
-    await open();
-    tab.on('dialog', (d) => d.accept());
-    const submit = async () => {
-      await panel.getByRole('button', { name: /申请发布|Request publication/ }).click();
-      await expect(panel).toContainText(/申请已提交|Submitted for review/);
-    };
-    await submit();
-    await panel.screenshot({ path: info.outputPath('submitted.png') });
-    expect(
-      (
-        await tab.request.post(url, { data: { action: 'SUBMIT', id: draft.id, revision: 1 } })
-      ).status(),
-    ).toBe(409);
-    await page.goto('/home?workspace=analysis#quick');
-    const reviews = page.getByTestId('analysis-reviews');
-    await reviews.locator('summary').click({ timeout: 20000 });
-    const row = reviews.locator('div').filter({ hasText: code }).last();
-    page.once('dialog', (d) => d.accept());
-    await row.getByRole('button', { name: /退回修改|Return for changes/ }).click();
-    await expect(row).toHaveCount(0);
-    await back.click();
-    await open();
-    await saveDraft.click();
-    await expect(panel).toContainText('v4');
-    await submit();
-    await reviews.getByRole('button', { name: /刷新列表|Reload list/ }).click();
-    await row.getByRole('button', { name: /核对申请|Review request/ }).click();
-    await expect(reviews.getByTestId('confirm-conversion')).toBeEnabled({ timeout: 15000 });
-    await reviews.screenshot({ path: info.outputPath('review.png') });
-    await reviews.getByTestId('confirm-conversion').click();
-    await reviews.getByRole('link', { name: /选择读者并发布|Choose readers and publish/ }).click();
-    await page.waitForURL('**/report-designer/*#publish');
-    const pid = new URL(page.url()).pathname.split('/').pop()!;
-    const pub = '/api/report-publications/' + pid;
-    const data = { action: 'PUBLISH', expected: 0, revision: 1, role: user.roleCode };
-    expect((await tab.request.post(pub, { data })).status()).toBe(403);
-    const doc = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
-    expect(doc.layout.kind).toBe('cellGrid');
-    await post(request, pub, data);
-    expect((await (await tab.request.get(url)).json()).data[0]).toMatchObject({
-      status: 'ACCEPTED',
-      reportPid: pid,
-    });
-    const actions = (
-      await (await request.get('/api/permissions/matrix')).json()
-    ).data.modules.flatMap((m: { resources: { actions: unknown[] }[] }) =>
-      m.resources.flatMap((r) => r.actions),
-    );
-    const permissionId = actions.find(
-      (a: { code: string }) => a.code === 'report.analysis.draft',
-    ).permissionId;
-    const removal = await request.put('/api/permissions/matrix/' + user.rolePid + '/batch', {
-      data: [{ permissionId, granted: false }],
-    });
-    expect(String((await removal.json()).code)).toBe('0');
-    expect((await tab.request.get(url)).status()).toBe(403);
-  } finally {
-    await other.context.close();
-    await user.context.close();
-  }
-});
+for (const mode of ['grid', 'block'] as const)
+  test(
+    mode === 'block'
+      ? 'F02 Block private draft return resubmit and publish'
+      : 'E02 scoped private report draft, review, return and release',
+    async ({ page, request, browser }, info) => {
+      test.setTimeout(165000);
+      const code = await exploreOrders(request);
+      const grants = [
+        'report.analysis.explore',
+        'report.analysis.draft',
+        'model.e2et_order.read',
+        'e2et.order.read',
+      ];
+      const user = await actor(page, browser, grants, 'all', false, false);
+      const other = await actor(page, browser, grants, 'all', false, false);
+      const url = '/api/report-analysis/drafts';
+      const queue = '/api/report-analysis/reviews';
+      const tab = user.page;
+      try {
+        await regionView(tab, code, code, true);
+        const panel = tab.getByTestId('personal-draft');
+        await expect(tab.getByTestId('explore-result')).toContainText('40');
+        await expect(command(tab, /生成区块报表|Create Block/)).toHaveCount(0);
+        await panel.getByRole('combobox').selectOption(mode);
+        const saveDraft = panel.getByRole('button', { name: /保存个人草稿|Save private/ });
+        const capture = tab.waitForResponse(
+          (r) => r.url().endsWith(url) && r.request().method() === 'POST',
+        );
+        const end_draft = await beginSegment(tab, 'draft');
+        await saveDraft.click();
+        const saved = await capture;
+        expect(saved.status(), await saved.text()).toBe(200);
+        const draft = (await saved.json()).data;
+        expect(draft).toMatchObject({ status: 'PRIVATE', revision: 1, mode });
+        await end_draft();
+        await panel.screenshot({ path: info.outputPath('private.png') });
+        const path = url + '/' + draft.id + '?revision=1';
+        expect((await other.page.request.get(path)).status()).toBe(404);
+        expect((await request.get(queue + '/' + draft.id + '?revision=1')).status()).toBe(404);
+        expect((await tab.request.get(queue)).status()).toBe(403);
+        const source = saved.request().postDataJSON().proposal.source;
+        expect(
+          (
+            await tab.request.post('/api/report-definitions', {
+              data: { code, title: code, dsl: source },
+            })
+          ).status(),
+        ).toBe(403);
+        expect(
+          (
+            await tab.request.post('/api/report-analysis/convert', {
+              data: { source, target: source },
+            })
+          ).status(),
+        ).toBe(403);
+        const back = command(tab, /返回方案|Back to plans/);
+        await back.click();
+        const shelf = tab.getByTestId('analysis-drafts');
+        const open = async () => {
+          await shelf.locator('summary').click();
+          await shelf
+            .locator('div')
+            .filter({ hasText: code })
+            .getByRole('button', { name: /打开草稿|Open draft/ })
+            .click();
+          await command(tab, /运行分析|Run analysis/).click();
+          await expect(panel.getByRole('combobox')).toHaveValue(mode);
+        };
+        await open();
+        tab.on('dialog', (d) => d.accept());
+        const submit = async () => {
+          await panel.getByRole('button', { name: /申请发布|Request publication/ }).click();
+          await expect(panel).toContainText(/申请已提交|Submitted for review/);
+        };
+        await submit();
+        await panel.screenshot({ path: info.outputPath('submitted.png') });
+        expect(
+          (
+            await tab.request.post(url, { data: { action: 'SUBMIT', id: draft.id, revision: 1 } })
+          ).status(),
+        ).toBe(409);
+        await page.goto('/home?workspace=analysis#quick');
+        const reviews = page.getByTestId('analysis-reviews');
+        await reviews.locator('summary').click({ timeout: 20000 });
+        const row = reviews.locator('div').filter({ hasText: code }).last();
+        page.once('dialog', (d) => d.accept());
+        await row.getByRole('button', { name: /退回修改|Return for changes/ }).click();
+        await expect(row).toHaveCount(0);
+        await back.click();
+        await open();
+        await saveDraft.click();
+        await expect(panel).toContainText('v4');
+        await submit();
+        await reviews.getByRole('button', { name: /刷新列表|Reload list/ }).click();
+        await row.getByRole('button', { name: /核对申请|Review request/ }).click();
+        await expect(reviews.getByTestId('confirm-conversion')).toBeEnabled({ timeout: 15000 });
+        await reviews.screenshot({ path: info.outputPath('review.png') });
+        await reviews.getByTestId('confirm-conversion').click();
+        await reviews
+          .getByRole('link', { name: /选择读者并发布|Choose readers and publish/ })
+          .click();
+        await page.waitForURL('**/report-designer/*#publish');
+        const pid = new URL(page.url()).pathname.split('/').pop()!;
+        const pub = '/api/report-publications/' + pid;
+        const data = { action: 'PUBLISH', expected: 0, revision: 1, role: user.roleCode };
+        expect((await tab.request.post(pub, { data })).status()).toBe(403);
+        const doc = (await (await request.get('/api/report-definitions/' + pid)).json()).data.dsl;
+        expect(doc.layout.kind).toBe(mode === 'grid' ? 'cellGrid' : 'block');
+        await post(request, pub, data);
+        expect((await (await tab.request.get(url)).json()).data[0]).toMatchObject({
+          status: 'ACCEPTED',
+          reportPid: pid,
+        });
+        const actions = (
+          await (await request.get('/api/permissions/matrix')).json()
+        ).data.modules.flatMap((m: { resources: { actions: unknown[] }[] }) =>
+          m.resources.flatMap((r) => r.actions),
+        );
+        const permissionId = actions.find(
+          (a: { code: string }) => a.code === 'report.analysis.draft',
+        ).permissionId;
+        const removal = await request.put('/api/permissions/matrix/' + user.rolePid + '/batch', {
+          data: [{ permissionId, granted: false }],
+        });
+        expect(String((await removal.json()).code)).toBe('0');
+        expect((await tab.request.get(url)).status()).toBe(403);
+      } finally {
+        await other.context.close();
+        await user.context.close();
+      }
+    },
+  );
 
 test('E03 conversion snapshot recheck, refusal and cancellation', async ({
   page,
@@ -16232,7 +16317,9 @@ test('E05 calendar lookup, mobile amounts and scoped file', async ({ page, reque
   const ready = reader.getByTestId('reader-download');
   await expect(ready).toBeVisible({ timeout: 30000 });
   const download = page.waitForEvent('download');
+  await expect(reader.getByTestId('export-timing')).toContainText(/ms/);
   await ready.click();
+  await expect(reader.getByTestId('reader-verification')).toContainText(/ms/);
   const xlsx = await import('xlsx');
   const book = xlsx.read(readFileSync(await (await download).path()), { type: 'buffer' });
   const cells = book.SheetNames.map((n) => xlsx.utils.sheet_to_csv(book.Sheets[n])).join(' ');

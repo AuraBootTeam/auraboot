@@ -111,3 +111,46 @@ export async function measureReportCost(
     await db.end();
   }
 }
+
+// Run only in an isolated fixture database with a management actor.
+export async function verifyPages(
+  client: import('@playwright/test').APIRequestContext,
+  pid: string,
+  seed: () => Promise<void>,
+) {
+  expect(PG_CONN.host).toMatch(/^(localhost|127\.0\.0\.1)$/);
+  expect(PG_CONN.database).toMatch(/^rpt_[a-z0-9_]+$/);
+  const db = new Client(PG_CONN);
+  await db.connect();
+  try {
+    const inventory = async () =>
+      (
+        await db.query<{ pid: string }>(
+          'select pid from ab_report where not deleted_flag and tenant_id=(select tenant_id from ab_report where pid=$1) order by pid',
+          [pid],
+        )
+      ).rows.map((x) => x.pid);
+    const initial = await inventory();
+    expect(initial).toContain(pid);
+    for (let i = initial.length; i < 2500; i++) await seed();
+    const expected = await inventory();
+    const actual: string[] = [];
+    let cursor = '';
+    do {
+      const response = await client.get(
+        '/api/report-portal/stewards?cursor=' + encodeURIComponent(cursor),
+      );
+      expect(response.status()).toBe(200);
+      const rows = (await response.json()).data as { pid: string; next?: string }[];
+      expect(rows.length).toBeLessThanOrEqual(50);
+      actual.push(...rows.map((x) => x.pid));
+      cursor = rows.at(-1)?.next ?? '';
+      expect(actual.length).toBeLessThanOrEqual(expected.length);
+      if (cursor) expect(rows.length).toBe(50);
+    } while (cursor);
+    expect(actual).toEqual(expected);
+    console.log('Verified complete stewardship inventory', actual.length);
+  } finally {
+    await db.end();
+  }
+}

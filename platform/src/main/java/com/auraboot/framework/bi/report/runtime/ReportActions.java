@@ -261,7 +261,7 @@ public class ReportActions {
     @Transactional(readOnly = true)
     public List<Responsibility> responsibilities() {
         Map<String, Boolean> assigned = new HashMap<>();
-        for (var asset : assets(true))
+        for (var asset : assets("", "", "mine", Integer.MAX_VALUE))
             assigned.put((String) asset.get("pid"), asset.get("impact") != null);
         if (assigned.isEmpty()) return List.of();
         return publications.catalog(null).stream()
@@ -273,38 +273,68 @@ public class ReportActions {
                 .toList();
     }
 
-    public List<Map<String, Object>> assets() {
-        return assets(false);
+    static void checkPage(String cursor, String query, String scope) {
+        require(cursor.length() <= 128 && query.length() <= 256
+                && Set.of("", "idle", "mine", "impact").contains(scope), 400, "ASSET_FILTER");
     }
 
-    private List<Map<String, Object>> assets(boolean mineOnly) {
+    public List<Map<String, Object>> assets(String cursor, String query, String scope) {
+        checkPage(cursor, query, scope);
+        var rows = assets(cursor, query.strip(), scope, 51);
+        if (rows.size() > 50) {
+            rows.remove(50);
+            rows.get(49).put("next", rows.get(49).get("pid"));
+        }
+        return rows;
+    }
+
+    // The immutable PID is the seek key even when ownership or recency changes.
+    // Resolve each shared version once per statement. Never reuse results across grants.
+    private List<Map<String, Object>> assets(String cursor, String query, String scope, int limit) {
         var a = actor();
         return db.queryForList(
                 """
-                select r.pid,r.title,r.version,coalesce(u.id=?,false) as mine,coalesce(u.nick_name,u.user_name) as steward,
-                coalesce((s.detail->>'version')::int,0) as decision,
-                v.seen,coalesce(v.seen,r.created_at)<now()-interval '90 days' as idle,
-                (select string_agg(distinct src->>'code',', ') from
-                 jsonb_path_query(r.dsl,'$.**.source ? (@.kind == "shared")') src
-                 left join lateral (select action,revision from ab_report_dataset_revision d
-                  where d.tenant_id=r.tenant_id and d.env_id=? and d.code=src->>'code' and action<>'DRAFT'
-                  order by revision desc limit 1) live on true
-                 where live.revision is null or live.action='WITHDRAW' or live.revision::text<>src->>'version') as impact
-                from ab_report r
-                left join lateral (select detail from ab_report_directory_event e where e.tenant_id=r.tenant_id
-                 and e.env_id=? and e.report_pid=r.pid and e.action='STEWARD'
-                 order by (detail->>'version')::int desc limit 1) s on true
-                left join ab_user u on u.pid=s.detail->>'user' and not u.deleted_flag
-                left join lateral (select max(last_seen) seen from ab_report_personal p where p.tenant_id=r.tenant_id
-                  and p.env_id=? and p.report_pid=r.pid) v on true
-                where r.tenant_id=? and not r.deleted_flag and (not ? or u.id=?) order by idle desc,r.pid
+                with live as materialized (
+                  select distinct on (code) code,action,revision
+                  from ab_report_dataset_revision
+                  where tenant_id=? and env_id=? and action<>'DRAFT'
+                  order by code,revision desc
+                ), owners as (
+                  select distinct on (report_pid) report_pid,detail from ab_report_directory_event
+                  where tenant_id=? and env_id=? and action='STEWARD'
+                  order by report_pid,(detail->>'version')::int desc
+                ), visits as (
+                  select report_pid,max(last_seen) seen from ab_report_personal
+                  where tenant_id=? and env_id=? group by report_pid
+                ), candidates as materialized (
+                  select r.pid,r.title,r.version,coalesce(u.id=?,false) as mine,
+                   coalesce(u.nick_name,u.user_name) as steward,
+                   coalesce((s.detail->>'version')::int,0) as decision,v.seen,
+                   coalesce(v.seen,r.created_at)<now()-interval '90 days' as idle
+                  from ab_report r
+                  left join owners s on s.report_pid=r.pid
+                  left join ab_user u on u.pid=s.detail->>'user' and not u.deleted_flag
+                  left join visits v on v.report_pid=r.pid
+                  where r.tenant_id=? and not r.deleted_flag and r.pid>?
+                  and (?='' or strpos(lower(r.title),lower(?))>0 or r.pid=?)
+                  and (not ? or u.id=?)
+                  and (not ? or coalesce(v.seen,r.created_at)<now()-interval '90 days')
+                  order by r.pid limit ?
+                )
+                select c.*,deps.impact from candidates c
+                join ab_report r on r.pid=c.pid and r.tenant_id=?
+                left join lateral (
+                  select string_agg(distinct src->>'code',', ' order by src->>'code') as impact
+                  from jsonb_path_query(r.dsl,'$.**.source ? (@.kind == "shared")','{}',true) src
+                  left join live on live.code=src->>'code'
+                  where live.revision is null or live.action='WITHDRAW' or live.revision::text<>src->>'version'
+                ) deps on true
+                where not ? or deps.impact is not null order by c.pid limit ?
                 """,
-                a.userId(),
-                env(a),
-                env(a),
-                env(a),
-                a.tenantId(),
-                mineOnly,
-                a.userId());
+                a.tenantId(), env(a), a.tenantId(), env(a), a.tenantId(), env(a),
+                a.userId(), a.tenantId(), cursor, query, query, query,
+                scope.equals("mine"), a.userId(), scope.equals("idle"),
+                scope.equals("impact") ? Integer.MAX_VALUE : limit,
+                a.tenantId(), scope.equals("impact"), limit);
     }
 }

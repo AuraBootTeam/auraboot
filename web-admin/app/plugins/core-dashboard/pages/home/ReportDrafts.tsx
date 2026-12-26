@@ -24,6 +24,60 @@ type Proposal = Pick<Plan, 'sort' | 'rank' | 'top' | 'view' | 'rows' | 'columns'
 };
 type Values = Record<string, string | null>;
 type Ledger = { rows: { key: unknown[]; values: Values }[]; totals: Values };
+// A position is evidence of ordering, never a substitute for group identity.
+export function reconcile(before: Ledger, after: Ledger) {
+  const index = (ledger: Ledger) => {
+    const map = new Map<string, number[]>();
+    ledger.rows.forEach((row, i) => {
+      const id = JSON.stringify(row.key);
+      const positions = map.get(id) ?? [];
+      positions.push(i);
+      map.set(id, positions);
+    });
+    return map;
+  };
+  const left = index(before),
+    right = index(after);
+  // Insertions and removals shift physical offsets without reordering surviving groups.
+  const rank = (keys: Map<string, number[]>) =>
+    new Map(
+      [...keys.keys()]
+        .filter((k) => left.get(k)?.length === 1 && right.get(k)?.length === 1)
+        .map((k, i) => [k, i]),
+    );
+  const oldRank = rank(left),
+    newRank = rank(right);
+  const rows = [];
+  for (const id of new Set([...left.keys(), ...right.keys()])) {
+    const l = left.get(id) ?? [],
+      r = right.get(id) ?? [];
+    const duplicate = l.length > 1 || r.length > 1;
+    const pairs = duplicate
+      ? [...l.map((i) => [i, undefined]), ...r.map((i) => [undefined, i])]
+      : [[l[0], r[0]]];
+    for (const [i, j] of pairs) {
+      const a = i === undefined ? undefined : before.rows[i],
+        b = j === undefined ? undefined : after.rows[j];
+      const fields = [
+        ...new Set([...Object.keys(a?.values ?? {}), ...Object.keys(b?.values ?? {})]),
+      ].filter((k) => a?.values[k] !== b?.values[k]);
+      const reason = duplicate
+        ? 'duplicate'
+        : !a
+          ? 'added'
+          : !b
+            ? 'removed'
+            : fields.length
+              ? 'value'
+              : oldRank.get(id) !== newRank.get(id)
+                ? 'order'
+                : 'match';
+      rows.push({ i, j, a, b, fields, reason });
+    }
+  }
+  return rows;
+}
+
 type Review = { before: Ledger; after: Ledger; token: string; verdict: string; pid?: string };
 const api = '/api/report-analysis/';
 function send<T>(path: string, data: unknown) {
@@ -133,7 +187,18 @@ export function Reconcile({
   const field = (id: string) => p.ds.fields.find((f) => f.id === id)?.label ?? '—';
   const stale = review && result && !samePreview(p, result, review.before);
   const match = review?.verdict === 'MATCH';
-  const allowed = !stale && (match || review?.verdict === 'ORDER');
+  const aligned = review ? reconcile(review.before, review.after) : [];
+  const changes = aligned.filter((row) => row.reason !== 'match');
+  const reasons: Record<string, string> = {
+    duplicate: t('分组键重复，无法唯一匹配', 'Duplicate key, ambiguous identity'),
+    added: t('新增', 'Added'),
+    removed: t('缺失', 'Missing'),
+    value: t('数值变化', 'Value changed'),
+    order: t('位置变化', 'Moved'),
+    match: t('一致', 'Match'),
+  };
+  const allowed =
+    !changes.some((x) => x.reason !== 'order') && !stale && (match || review?.verdict === 'ORDER');
   const describe = (key: unknown[], v: Values) =>
     [...key.map((x) => x ?? '∅'), ...p.measures.map((m) => v[m.id] ?? '∅')].join(' · ');
   return (
@@ -206,6 +271,18 @@ export function Reconcile({
                   ? t('行顺序变化，请确认新顺序', 'Row order changed. Confirm the new order.')
                   : t('明细或总计不一致，已阻止保存', 'Details or totals differ. Save blocked.')}
           </p>
+          {changes.length > 0 && (
+            <p role="status">
+              {t('首处差异', 'First difference')} · {reasons[changes[0].reason]} ·{' '}
+              {(changes[0].a ?? changes[0].b)?.key.map((k) => k ?? '∅').join(' / ')} ·{' '}
+              {changes.length} {t('行受影响', 'affected rows')}
+            </p>
+          )}
+          {review.verdict === 'TOTAL' && (
+            <p role="alert">
+              {t('总计变化，请核查统计口径', 'Totals changed. Check aggregation.')}
+            </p>
+          )}
           <div className="max-h-64 overflow-auto">
             <table className="w-full text-left tabular-nums">
               <thead>
@@ -216,22 +293,17 @@ export function Reconcile({
                 </tr>
               </thead>
               <tbody>
-                {Array.from(
-                  { length: Math.max(review.before.rows.length, review.after.rows.length) },
-                  (_, i) => {
-                    const a = review.before.rows[i],
-                      b = review.after.rows[i],
-                      left = a ? describe(a.key, a.values) : '—',
-                      right = b ? describe(b.key, b.values) : '—';
-                    return (
-                      <tr className={left !== right ? 'bg-amber-100' : 'border-t'} key={i}>
-                        <td>{i + 1}</td>
-                        <td>{left}</td>
-                        <td>{right}</td>
-                      </tr>
-                    );
-                  },
-                )}
+                {aligned.map(({ a, b, i, j, reason, fields }, n) => (
+                  <tr key={n} className={reason !== 'match' ? 'bg-amber-100' : 'border-t'}>
+                    <td>
+                      {i === undefined ? '—' : i + 1} → {j === undefined ? '—' : j + 1} ·{' '}
+                      {reasons[reason]}{' '}
+                      {fields.map((k) => p.measures.find((m) => m.id === k)?.label ?? k).join(', ')}
+                    </td>
+                    <td>{a ? describe(a.key, a.values) : '—'}</td>
+                    <td>{b ? describe(b.key, b.values) : '—'}</td>
+                  </tr>
+                ))}
               </tbody>
               <tfoot>
                 <tr className="font-medium">

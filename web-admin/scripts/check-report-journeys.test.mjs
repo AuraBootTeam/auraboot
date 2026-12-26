@@ -1,4 +1,4 @@
-import { inventory, e08Inventory, verify } from './check-report-journeys.mjs';
+import { inventory, e08Inventory, f123Inventory, verify } from './check-report-journeys.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const expected = {
@@ -123,3 +123,29 @@ for (const [key, change] of Object.entries({
     change(tiers, reports);
     assert.throws(() => verify(reports, expected, true));
   });
+
+test('F123 requires 30 export batches, scoped cases and the latency budgets', () => {
+  const { reports, tiers } = extended();
+  reports[2] = sample(f123Inventory)[2];
+  assert.throws(() => verify(reports, expected, 'f123'));
+  for (const tier of tiers.filter((t) => t.type === 'report-cost')) {
+    const value = JSON.parse(tier.description);
+    tier.description = JSON.stringify({ ...value, samples: 30 * value.concurrency });
+  }
+  assert.equal(verify(reports, expected, 'f123').passed, 39);
+  for (const name of ['xlsx', 'stewards']) {
+    const tier = tiers.find(
+      (t) =>
+        t.type === 'report-cost' &&
+        JSON.parse(t.description).name === name &&
+        JSON.parse(t.description).concurrency === 4,
+    );
+    const current = tier.description;
+    tier.description = JSON.stringify({
+      ...JSON.parse(current),
+      p95: name === 'xlsx' ? 5001 : 1001,
+    });
+    assert.throws(() => verify(reports, expected, 'f123'));
+    tier.description = current;
+  }
+});

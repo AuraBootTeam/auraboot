@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 50195246f6cd2daac3aba3dfcc26c06db9c1cac5277b6df97712894950f4d117
+ * Contract SHA-256: c6fabbfdfd12248c6be40ed243b21e0fb50b7de594fe8212e67f2596c5fddf45
  */
 export interface paths {
     "/api/activities": {
@@ -43816,6 +43816,10 @@ export interface components {
             /** Format: int32 */
             pages?: number;
             pid?: string;
+            /** Format: int64 */
+            processingMs?: number;
+            /** Format: int64 */
+            queueMs?: number;
             /** Format: int32 */
             revision?: number;
             revoked?: boolean;
@@ -83188,7 +83192,11 @@ export interface operations {
     };
     reportStewards: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                query?: string;
+                scope?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

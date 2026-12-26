@@ -98,6 +98,17 @@ export const e08Inventory = [
     'P1 C05 cross expansion, nested orders, consecutive releases and historical print',
   ],
 ];
+export const f123Inventory = [
+  ...inventory,
+  [
+    ...e08Inventory[2].filter((title) => !title.startsWith('R06 identical')),
+    'RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox',
+    'RT05 running cancellation, stale fences, retention and metadata invalidation',
+    'PO08 manage a live export queue with partial cancellation, retry, audit and permission checks',
+    'F02 Block private draft return resubmit and publish',
+    'F03 concurrent export replay returns one job and one verified file',
+  ],
+];
 const segments = new Map([
   ['trace', 'D07 D08'],
   ['upgrade', 'D12 detect'],
@@ -121,7 +132,8 @@ export function verify(reports, expected, extended = false) {
       /^[a-zA-Z0-9_-]{8,96}$/.test(run ?? ''),
     'Missing expected identity',
   );
-  const required = extended ? e08Inventory : inventory;
+  const f123 = extended === 'f123';
+  const required = f123 ? f123Inventory : extended ? e08Inventory : inventory;
   assert.equal(reports.length, required.length);
   const titles = [];
   const seen = new Set();
@@ -173,7 +185,7 @@ export function verify(reports, expected, extended = false) {
                 !load.some((x) => x.name === name && x.concurrency === concurrency),
               'Unexpected tier',
             );
-            assert.equal(samples, concurrency * (name === 'xlsx' ? 10 : 30));
+            assert.equal(samples, concurrency * (name === 'xlsx' && !f123 ? 10 : 30));
             assert(
               [p50, p95, reads, writes, auth].every((n) => Number.isFinite(n) && n >= 0) &&
                 reads > 0 &&
@@ -182,6 +194,9 @@ export function verify(reports, expected, extended = false) {
                 p95 >= p50,
               'Invalid load metrics',
             );
+            if (f123 && name === 'stewards') assert(p95 <= 1000, 'Stewardship over budget');
+            if (f123 && name === 'xlsx' && concurrency === 4)
+              assert(p95 <= 5000, 'Export over budget');
             if (name === 'preview') assert(p95 < 3000 && reads < 150, 'Preview over budget');
             load.push({ name, concurrency, samples, p50, p95, reads, writes, auth });
           }
@@ -231,7 +246,7 @@ export function verify(reports, expected, extended = false) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [edition, ...files] = process.argv.slice(2);
-  const extended = files[0] === '--e08';
+  const extended = files[0] === '--f123' ? 'f123' : files[0] === '--e08';
   if (extended) files.shift();
   assert.equal(
     files.length,
