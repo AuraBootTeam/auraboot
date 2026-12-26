@@ -127,52 +127,6 @@ order by position+coalesce(active,0),tenant_id<=?,tenant_id limit 12
                 cursor);
     }
 
-    @Scheduled(fixedDelay = 60000, initialDelay = 30000)
-    public void expire() {
-        db.update(
-                """
-delete from ab_report_run where (tenant_id,id) in
-(select tenant_id,id from ab_report_run where expires_at<=now()-interval '7 days' limit 100)
-""");
-        db.update(
-                "update ab_report_subscription set request_body='' where next_at is null and"
-                        + " request_body<>''");
-        db.update(
-                "delete from ab_report_subscription s where next_at is null and"
-                    + " created_at<now()-interval '8 days' and not exists (select 1 from"
-                    + " ab_report_job j where j.tenant_id=s.tenant_id and j.subscription_id=s.id)");
-        for (var key :
-                db.query(
-                        "select tenant_id,id from ab_report_run where expires_at<=now() and not"
-                                + " revoked limit 100",
-                        (r, n) -> new Ticket(r.getLong(1), r.getObject(2, UUID.class)))) {
-            tx.executeWithoutResult(
-                    s -> {
-                        db.update(
-                                "update ab_report_run set"
-                                        + " revoked=true,request_body='',checkpoint=null where"
-                                        + " tenant_id=? and id=?",
-                                key.tenant(),
-                                key.id());
-                        db.update(
-                                "update ab_report_attempt set ended_at=now(),outcome='EXPIRED'"
-                                        + " where tenant_id=? and ended_at is null and job_id in"
-                                        + " (select id from ab_report_job where tenant_id=? and"
-                                        + " run_id=?)",
-                                key.tenant(),
-                                key.tenant(),
-                                key.id());
-                        db.update(
-                                "update ab_report_job set artifact=null,state=case when finished_at"
-                                        + " is null then 'FAILED' else state"
-                                        + " end,finished_at=coalesce(finished_at,now()) where"
-                                        + " tenant_id=? and run_id=?",
-                                key.tenant(),
-                                key.id());
-                    });
-        }
-    }
-
     // Best effort after ledger commit. Polling remains the fallback for busy workers.
     public void expedite(View job) {
         if ("QUEUED".equals(job.state())) signal();

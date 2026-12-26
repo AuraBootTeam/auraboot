@@ -180,6 +180,23 @@ type Policy = {
   allow_share: boolean;
 };
 type Admin = {
+  retention?: {
+    hours: number;
+    audit_days: number;
+    dry_run: boolean;
+    batch_size: number;
+    publications: number;
+    datasets: number;
+    runs: number;
+    seals: number;
+    due: number;
+    purge: number;
+    jobs: number;
+    receipts: number;
+    files: number;
+    file_bytes: number;
+    due_bytes: number;
+  };
   reports: {
     pid: string;
     title: string;
@@ -216,13 +233,15 @@ export function PortalAdmin() {
     [rule, edit] = useState<Policy>(initial),
     [message, feedback] = useState(''),
     [busy, wait] = useState(false);
+  const retention = data?.retention;
   const report = data?.reports.find((r) => r.pid === pid);
-  async function refresh(body?: unknown) {
+  async function refresh(body?: unknown, preserveEdits = false) {
     wait(true);
     try {
       if (body) await send(body, true);
       const next = await request<Admin>(api + '/admin');
       show(next);
+      if (preserveEdits) return;
       edit(
         (old) =>
           next.folders.find((f) => f.folder === old.folder) ?? { ...initial, folder: old.folder },
@@ -256,6 +275,40 @@ export function PortalAdmin() {
       )}
       {data && (
         <fieldset disabled={busy} className="mt-4 min-w-0 space-y-4">
+          {retention && (
+            <section
+              data-testid="retention"
+              className="space-y-2 rounded-lg bg-slate-50 p-3 tabular-nums"
+            >
+              <h3 className="font-semibold">
+                {t('当前环境 · 留存与清理', 'Current environment · Retention')} ·{' '}
+                {retention.dry_run ? t('仅演练', 'Dry run') : t('自动清理', 'Automatic')}
+              </h3>
+              <p>
+                {t('新运行保留小时', 'Hours for new runs')} {retention.hours} ·{' '}
+                {t('到期后审计天数', 'Audit days after expiry')} {retention.audit_days} ·{' '}
+                {t('每阶段批量上限', 'Batch per stage')} {retention.batch_size}
+              </p>
+              <p>
+                {t('报表版本', 'Report revisions')} {retention.publications} ·{' '}
+                {t('数据集版本', 'Dataset revisions')} {retention.datasets} · {t('运行', 'Runs')}{' '}
+                {retention.runs} · {t('封存', 'Seals')} {retention.seals} · {t('任务', 'Jobs')}{' '}
+                {retention.jobs} · {t('回执', 'Receipts')} {retention.receipts}
+              </p>
+              <p>
+                {t('文件', 'Files')} {retention.files} ({retention.file_bytes} B) ·{' '}
+                {t('待清除内容', 'Due for scrubbing')} {retention.due} ({retention.due_bytes} B) ·{' '}
+                {t('待删除运行记录', 'Due for deletion')} {retention.purge}
+              </p>
+              <button
+                className="text-blue-700 underline"
+                type="button"
+                onClick={() => void refresh(undefined, true)}
+              >
+                {t('重新演练（只读）', 'Refresh dry run')}
+              </button>
+            </section>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <select
               className={inputClass + ' max-w-full'}
