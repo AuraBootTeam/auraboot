@@ -19,6 +19,7 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class ReportPortal {
+    private final ReportRetention retention;
     private final JdbcTemplate db;
     private final ReportPublications publications;
     private final RunSecurity security;
@@ -243,6 +244,7 @@ order by 5 desc,
     public Map<String, Object> admin() {
         var a = actor();
         return Map.of(
+                "retention", retention.inventory(a.tenantId(), env(a)),
                 "folders",
                 db.queryForList(
                         "select"

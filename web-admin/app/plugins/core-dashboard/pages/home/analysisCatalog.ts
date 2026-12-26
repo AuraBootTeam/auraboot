@@ -52,15 +52,47 @@ async function boards(signal: AbortSignal): Promise<Asset[]> {
   return [...rows.values()];
 }
 
-async function reports(signal: AbortSignal, personalFailure: () => void): Promise<Asset[]> {
-  const [library, personal] = await Promise.all([
-    request<Schema['Reader'][]>('/api/report-library', { signal }),
-    request<Schema['Personal'][]>(portal, { signal }).catch(() => {
-      personalFailure();
-      return [];
-    }),
-  ]);
-  const history = new Map(personal.map((row) => [row.pid, row]));
+type LibraryFilter = {
+  section: Section;
+  query: string;
+  period: boolean;
+  currentOnly: boolean;
+  limit: number;
+};
+
+async function reports(
+  signal: AbortSignal,
+  filter: LibraryFilter,
+  state: { personalFailed: boolean; reportMore: boolean },
+): Promise<Asset[]> {
+  const library: Schema['Reader'][] = [];
+  const history = new Map<string, { favorite?: boolean; seen?: string }>();
+  const cursors = new Set<string>();
+  let cursor = '';
+  do {
+    const params = new URLSearchParams({
+      section: filter.section,
+      query: filter.query.trim(),
+      period: String(filter.period),
+      currentOnly: String(filter.currentOnly),
+      size: String(Math.min(50, filter.limit - library.length)),
+      cursor,
+    });
+    const page: Schema['LibraryPage'] = await request('/api/report-library/page?' + params, {
+      signal,
+    });
+    for (const item of page.items ?? []) {
+      if (!item.report?.pid || history.has(item.report.pid)) throw Error('INVALID_LIBRARY_ITEM');
+      if (typeof item.favorite !== 'boolean') state.personalFailed = true;
+      library.push(item.report);
+      history.set(item.report.pid, item);
+    }
+    cursor = page.next ?? '';
+    if (cursor && (!page.items?.length || cursors.has(cursor)))
+      throw Error('INVALID_LIBRARY_CURSOR');
+    cursors.add(cursor);
+  } while (cursor && library.length < filter.limit);
+  state.reportMore = !!cursor;
   return library.flatMap(
     ({ pid, title, place, revision, analysis, sourceTrust, dataAsOf, publishedAt, monthQuery }) => {
       if (!pid || !title) return [];
@@ -86,12 +118,31 @@ async function reports(signal: AbortSignal, personalFailure: () => void): Promis
   );
 }
 
-export async function loadCatalog(access: Access, signal: AbortSignal, resources = false) {
+export async function loadCatalog(
+  access: Access,
+  signal: AbortSignal,
+  resources = false,
+  filter: LibraryFilter = {
+    section: 'all',
+    query: '',
+    period: false,
+    currentOnly: false,
+    limit: 24,
+  },
+  onReports?: (partial: {
+    rows: Asset[];
+    failed: Asset['kind'][];
+    personalFailed: boolean;
+    reportMore: boolean;
+  }) => void,
+) {
   const sources: Partial<Record<Asset['kind'], Promise<Asset[]>>> = {};
-  let personalFailed = false;
+  const state = { personalFailed: false, reportMore: false };
   if (access.reports)
-    sources.report = reports(signal, () => {
-      personalFailed = true;
+    sources.report = reports(signal, filter, state).then((rows) => {
+      signal.throwIfAborted();
+      if (rows.length && access.boards) onReports?.({ ...state, rows, failed: [] });
+      return rows;
     });
   if (access.boards) sources.dashboard = boards(signal);
   if (access.manage) {
@@ -129,7 +180,7 @@ export async function loadCatalog(access: Access, signal: AbortSignal, resources
   const results = await Promise.allSettled(keys.map((k) => sources[k]!));
   signal.throwIfAborted();
   return {
-    personalFailed,
+    ...state,
     rows: results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])),
     failed: keys.filter((_, i) => results[i].status === 'rejected'),
   };

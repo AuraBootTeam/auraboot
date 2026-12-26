@@ -16,6 +16,7 @@ import com.auraboot.framework.decision.rule.RuleMappingTarget;
 import com.auraboot.framework.permission.engine.model.EvaluationStep;
 import com.auraboot.framework.permission.engine.model.EvaluationVerdict;
 import com.auraboot.framework.permission.engine.vocab.PermissionFieldVocabulary;
+import com.auraboot.framework.permission.service.ReadRuleHandoff;
 import com.auraboot.framework.permission.service.PermissionPolicyService;
 import com.auraboot.framework.permission.service.PermissionPolicyService.ConditionGuard;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -177,7 +178,7 @@ public class PolicyEvaluator {
 
             if (hasActiveRuleCenterGuard(ruleBinding)) {
                 RuleGuardResult ruleResult = evaluateRuleCenterGuard(
-                        ruleBinding, parsedBinding.expectedMatched(), memberId, resource, permissionCode, record, business);
+                        ruleBinding, parsedBinding.expectedMatched(), memberId, resource, permissionCode, record, business, guard.grantId());
                 if (!ruleResult.matchedExpected()) {
                     denyReasons.add("grant#" + guard.grantId() + ": " + ruleResult.reason());
                     Map<String, Object> detail = new LinkedHashMap<>(ruleResult.details());
@@ -360,7 +361,7 @@ public class PolicyEvaluator {
                                                      Long memberId,
                                                      String resource,
                                                      String permissionCode,
-                                                     Object record, boolean business) {
+                                                     Object record, boolean business, Long grantId) {
         RuleEvaluationService ruleEvaluationService = ruleEvaluationServiceProvider.getIfAvailable();
         if (ruleEvaluationService == null) {
             return new RuleGuardResult(false, describe(binding)
@@ -381,7 +382,8 @@ public class PolicyEvaluator {
         if (binding.bindingKind() == RuleBindingKind.CONDITION) {
             trace = ruleEvaluationService.evaluateCondition(binding.conditionSpec(), context);
         } else {
-            trace = ruleEvaluationService.evaluateDecisionBinding(binding.decisionBinding(), context);
+            trace = ReadRuleHandoff.evaluate(ruleEvaluationService, memberId, business, grantId,
+                    resource, permissionCode, record, binding, context);
         }
         boolean expected = expectedMatched == null || expectedMatched;
         boolean definite = trace != null && !trace.fallbackApplied()

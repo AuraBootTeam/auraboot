@@ -32,6 +32,11 @@ public class AutomationWorkflowRuntime {
     public String deploy(Automation automation) {
         AutomationFlowCompiler.CompiledFlow compiled = compiler.compile(automation);
         assertCompiledCapabilities(compiled);
+        if (!workflowCapabilities.available("automation.deploy")) {
+            throw new com.auraboot.framework.exception.BusinessException(
+                    com.auraboot.framework.common.constant.ResponseCode.UnsupportedFeature,
+                    "Install the BPM workflow runtime before enabling automations.");
+        }
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("automationPid", automation.getPid());
         payload.put("processKey", compiled.processKey());

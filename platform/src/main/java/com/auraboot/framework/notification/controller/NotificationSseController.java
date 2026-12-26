@@ -73,9 +73,7 @@ public class NotificationSseController {
         // Send initial unread count immediately after connection
         try {
             int unreadCount = notificationQueryService.getUnreadCount(userId);
-            emitter.send(SseEmitter.event()
-                    .name("unread-count")
-                    .data(Map.of("count", unreadCount)));
+            notificationSseService.sendInitialCount(emitter, unreadCount);
             // Send connectionId for data sync subscription binding
             emitter.send(SseEmitter.event()
                     .name("data-sync-connected")

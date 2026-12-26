@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { reportDesignerService, request } from '../services/reportDesignerService';
 import { type Revision, type Inspection, api } from './catalog';
-import { compareResults, pairedTrial } from './trialComparison';
+import { compareResults } from './trialComparison';
+import type { Evidence } from './guidance';
+import { ParameterFields, type Params } from './grid/TrialPanel';
 import { useLabel, buttonClass } from './grid/GridSetup';
 import type { ReportDocument } from './report';
 
@@ -31,23 +33,8 @@ export function upgradeCandidate(
   if (!affected.length || target.issues.length) throw Error('INVALID');
   return { after, affected, issues };
 }
-async function preview(pid: string, version: number, code: string) {
-  const draft = await reportDesignerService.loadByPid(pid);
-  if (!draft.code || draft.version !== version) throw Error('STALE');
-  const live = (await request<Revision[]>(api + '/published')).find((x) => x.code === code);
-  if (!live) throw Error('WITHDRAWN');
-  const check = await request<Inspection>(
-    api + '/' + encodeURIComponent(code) + '/' + live.revision + '/check',
-  );
-  const candidate = upgradeCandidate(draft.dsl, code, live.revision, check);
-  if (candidate.issues.length) return { ...candidate, diff: [], rows: [] };
-  const [a, b] = await pairedTrial(draft.dsl, candidate.after, draft.code);
-  return {
-    ...candidate,
-    diff: compareResults(a, b).filter((x) => x.before !== x.after),
-    rows: [a.sources, b.sources],
-  };
-}
+type Reviewed = { comparisons: { before: Evidence; after: Evidence }[]; proof: string };
+type Review = { affected: string[]; issues: string[]; target: number; result?: Reviewed };
 export function UpgradeBinding({
   pid,
   version,
@@ -62,20 +49,59 @@ export function UpgradeBinding({
   const t = useLabel();
   const [busy, wait] = useState(false),
     [error, fail] = useState(false),
-    [review, show] = useState<Awaited<ReturnType<typeof preview>>>();
+    [review, show] = useState<Review>(),
+    [parameters, fields] = useState<ReportDocument['parameters']>([]),
+    [cases, change] = useState<Params[]>([{}]);
+  function edit(next: Params[]) {
+    show(undefined);
+    fail(false);
+    change(next);
+  }
   async function run(apply: boolean) {
     wait(true);
     fail(false);
     try {
-      const next = await preview(pid, version, code);
-      show(next);
-      if (!apply || next.issues.length) return;
-      if (JSON.stringify(next) !== JSON.stringify(review)) {
-        fail(true);
+      let target = review?.target;
+      let info = review;
+      if (!apply) {
+        const draft = await reportDesignerService.loadByPid(pid);
+        if (draft.version !== version) throw Error('STALE');
+        fields(draft.dsl.parameters);
+        const live = (await request<Revision[]>(api + '/published')).find((x) => x.code === code);
+        if (!live) throw Error('WITHDRAWN');
+        target = live.revision;
+        const check = await request<Inspection>(
+          api + '/' + encodeURIComponent(code) + '/' + target + '/check',
+        );
+        const { affected, issues } = upgradeCandidate(draft.dsl, code, target, check);
+        info = { affected, issues, target };
+        if (issues.length) {
+          show(info);
+          return;
+        }
+        if (!parameters.length && draft.dsl.parameters.length) {
+          show(undefined);
+          return;
+        }
+      }
+      if (!info || (apply && !review?.result)) throw Error('REVIEW');
+      const result = await request<Reviewed>('/api/report-definitions/upgrade-review', {
+        method: 'POST',
+        body: JSON.stringify({
+          pid,
+          revision: version,
+          code,
+          target,
+          cases,
+          confirm: apply ? review?.result?.proof : undefined,
+        }),
+      });
+      if (apply) {
+        show(undefined);
+        refresh();
         return;
       }
-      await reportDesignerService.save(next.after, { pid, revision: version });
-      refresh();
+      show({ ...info, result });
     } catch {
       show(undefined);
       fail(true);
@@ -90,14 +116,47 @@ export function UpgradeBinding({
       data-testid="upgrade-binding"
     >
       <strong>{code} </strong>
+      {parameters.length > 0 && (
+        <div className="space-y-2">
+          {cases.map((params, i) => (
+            <fieldset key={i} className="rounded border p-2" data-testid="upgrade-case">
+              <legend>
+                {t('参数组合', 'Parameter set')} {i + 1}
+              </legend>
+              <ParameterFields
+                available={parameters}
+                params={params}
+                setParams={(v) => edit(cases.map((x, j) => (i === j ? v : x)))}
+              />
+              {cases.length > 1 && (
+                <button
+                  type="button"
+                  className={buttonClass}
+                  onClick={() => edit(cases.filter((_, j) => j !== i))}
+                >
+                  {t('删除组合', 'Remove set')}
+                </button>
+              )}
+            </fieldset>
+          ))}
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={cases.length >= 8}
+            onClick={() => edit([...cases, {}])}
+          >
+            {t('添加参数组合', 'Add parameter set')}
+          </button>
+        </div>
+      )}
       <button className={buttonClass} onClick={() => void run(false)}>
         {t('核对升级', 'Review upgrade')}
       </button>
       {error && (
         <p role="alert">
           {t(
-            '无法确认升级，请刷新后检查版本、数据与权限。',
-            'Upgrade unconfirmed. Refresh and check versions, data and access.',
+            '未升级。请检查必填参数、重复组合、版本、结果变化或权限。',
+            'Not upgraded. Check required or duplicate sets, revisions, results and access.',
           )}
         </p>
       )}
@@ -114,22 +173,31 @@ export function UpgradeBinding({
             </p>
           ) : (
             <>
-              <p>
-                {t('数据行数', 'Source rows')} ·{' '}
-                {review.rows
-                  .map((rows) => rows.map((r) => r.id + ' ' + r.rows).join(', '))
-                  .join(' → ')}
-              </p>
-              <p>
-                {t('结果变化', 'Result changes')} · {review.diff.length}
-              </p>
-              <ul className="max-h-48 overflow-auto">
-                {review.diff.map((d) => (
-                  <li key={d.key}>
-                    {JSON.parse(d.key).flat().join(' · ')} · {d.before ?? '—'} → {d.after ?? '—'}
-                  </li>
-                ))}
-              </ul>
+              {review.result?.comparisons.map(({ before, after }, i) => {
+                const diff = compareResults(before, after).filter((x) => x.before !== x.after);
+                return (
+                  <div key={i} data-testid="upgrade-result">
+                    <b>
+                      {t('组合', 'Set')} {i + 1}
+                    </b>{' '}
+                    · {t('数据行数', 'Source rows')}{' '}
+                    {[before, after]
+                      .map((e) => e.sources.map((r) => r.id + ' ' + r.rows).join(', '))
+                      .join(' → ')}
+                    <p>
+                      {t('结果变化', 'Result changes')} · {diff.length}
+                    </p>
+                    <ul className="max-h-48 overflow-auto">
+                      {diff.map((d) => (
+                        <li key={d.key}>
+                          {JSON.parse(d.key).flat().join(' · ')} · {d.before ?? '—'} →{' '}
+                          {d.after ?? '—'}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
               <button className={buttonClass} onClick={() => void run(true)}>
                 {t('确认升级草稿（不发布）', 'Upgrade draft only')}
               </button>

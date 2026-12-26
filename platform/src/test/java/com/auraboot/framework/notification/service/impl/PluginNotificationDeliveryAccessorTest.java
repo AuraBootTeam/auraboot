@@ -133,7 +133,7 @@ class PluginNotificationDeliveryAccessorTest {
         verifyNoInteractions(sse);
         when(sse.getActiveConnectionCount(99L)).thenReturn(1); when(mapper.countUnread(42L, 99L)).thenReturn(3);
         MetaContext.setContext(43L, 3L, "other", "other");
-        TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCommit());
+        TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCompletion(org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED));
         verify(sse).pushUnreadCount(99L, 3); assertThat(MetaContext.getCurrentTenantId()).isEqualTo(43L);
     }
     @Test void insertExceptionPropagatesAndSseFailureDoesNotRewritePersistence() {
@@ -144,7 +144,7 @@ class PluginNotificationDeliveryAccessorTest {
             Notification row = invocation.getArgument(0); row.setId(101L); return 1;
         });
         host.consume(event); when(sse.getActiveConnectionCount(99L)).thenThrow(new IllegalStateException("synthetic SSE failure"));
-        assertThatCode(() -> TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCommit())).doesNotThrowAnyException();
+        assertThatCode(() -> TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCompletion(org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED))).doesNotThrowAnyException();
         verify(mapper, times(2)).insert(any(Notification.class));
     }
     @Test void missingTransactionCannotPersistOrEnqueue() {

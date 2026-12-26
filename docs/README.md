@@ -16,6 +16,7 @@ This directory holds engineering-facing material that ships with the repository.
 
 ## Feature requirements and target contracts
 
+- [插件导入中断恢复](system-reference/plugin-import-recovery.md) 说明重试条件和过期记录处理方式。
 - [插件定制保护与字段删除准入](system-reference/plugin-customization-and-field-deletion.md)：Page/Dashboard 安全覆盖、菜单/Agent接管恢复、退役包装保留式接管与可选模板、旧标记迁移及普通字段删除保护。
 
 | Topic | Reference | Status |

@@ -80,6 +80,15 @@ v=req('/api/admin/users','POST',{'email':viewer_email,'displayName':'交付观�
 assert str(v['code'])=='0',v
 assert v['data']['assignedRoles']==['tpm_delivery_viewer'],'Case viewer must not receive write/admin roles'
 owner=owners[0]
+def upload_file(name, data, mime):
+ boundary='AuraDeliveryFixtureBoundary'
+ multipart=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: {mime}\r\n\r\n').encode()+data+f'\r\n--{boundary}--\r\n'.encode()
+ headers={**h,'Content-Type':'multipart/form-data; boundary='+boundary}
+ with urllib.request.urlopen(urllib.request.Request(base+'/api/file/upload',data=multipart,method='POST',headers=headers),timeout=120) as response:upload=json.load(response)
+ item=m.response_data(upload,'delivery file')
+ if item['url']!='/api/file/download/'+item['fileId']:
+  raise ValueError('Unexpected delivery file URL')
+ return item
 projects=[]
 states={'需求确认':'planning','实施中':'active','待验收':'acceptance','已交付':'completed'}
 owner_names=['林晓','周宁','陈晨','王越']
@@ -100,14 +109,20 @@ for index,row in enumerate(references):
   mid=pid(cmd('tpm:create_milestone',{'tpm_ms_name':title,'tpm_ms_project_id':project,'tpm_ms_target_date':target,'tpm_ms_description':criteria}))
   if j < (4 if status=='completed' else 2 if status in ['active','acceptance'] else 0):cmd('tpm:reach_milestone',pid=mid)
   ms.append(mid)
+ cover = None
+ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
+  picture = resources/'examples/covers'/f'{row[2]}.png'
+  cover = upload_file(picture.name, picture.read_bytes(), 'image/png')['url']
  tasks=[]
  for title,offset,target_state in [('确认业务范围与验收清单',25,'done' if status!='planning' else 'todo'),('完成核心功能联调',7,'done' if status in ['acceptance','completed'] else 'in_progress' if status=='active' else 'todo'),('组织用户验收与交接',0,'done' if status=='completed' else 'in_review' if status=='acceptance' else 'todo')]:
-  task=pid(cmd('tpm:create_task',{'tpm_ts_title':customer+' · '+title,'tpm_ts_project_id':project,'tpm_ts_assignee':owner_name,'tpm_ts_due_date':(due_date-timedelta(days=offset)).isoformat(),'tpm_ts_description':context[customer]['outcome'],'tpm_ts_priority':'medium'}))
+  task=pid(cmd('tpm:create_task',{**({'tpm_ts_cover':cover} if cover else {}),'tpm_ts_title':customer+' · '+title,'tpm_ts_project_id':project,'tpm_ts_assignee':owner_name,'tpm_ts_start_date':(due_date-timedelta(days=offset+5)).isoformat(),'tpm_ts_due_date':(due_date-timedelta(days=offset)).isoformat(),'tpm_ts_description':context[customer]['outcome'],'tpm_ts_priority':'medium'}))
   if target_state!='todo':cmd('tpm:start_task',pid=task)
   if target_state in ['in_review','done']:cmd('tpm:review_task',pid=task)
   if target_state=='done':cmd('tpm:complete_task',pid=task)
   tasks.append(task)
  projects.append({'name':name,'pid':project,'code':code,'progress':progress,'milestones':ms,'tasks':tasks})
+ if cover: projects[-1]['cover'] = cover
+
 # Upload actual PDF fixtures and link them to the project; dates and sizes are real.
 def sample_pdf(label):
  content=('BT /F1 12 Tf 40 760 Td ('+label+') Tj ET').encode('ascii')
@@ -118,15 +133,6 @@ def sample_pdf(label):
  xref=len(data);data+=b'xref\n0 6\n0000000000 65535 f \n'+b''.join(f'{v:010d} 00000 n \n'.encode() for v in offsets[1:])
  return data+b'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+str(xref).encode()+b'\n%%EOF\n'
 files=[]
-def upload_file(name, data, mime):
- boundary='AuraDeliveryFixtureBoundary'
- multipart=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: {mime}\r\n\r\n').encode()+data+f'\r\n--{boundary}--\r\n'.encode()
- headers={**h,'Content-Type':'multipart/form-data; boundary='+boundary}
- with urllib.request.urlopen(urllib.request.Request(base+'/api/file/upload',data=multipart,method='POST',headers=headers),timeout=120) as response:upload=json.load(response)
- item=m.response_data(upload,'delivery file')
- if item['url']!='/api/file/download/'+item['fileId']:
-  raise ValueError('Unexpected delivery file URL')
- return item
 for name,label in [('项目需求范围说明.pdf','Approved reference fixture: scope and acceptance requirements.'),('技术实施方案.pdf','Approved reference fixture: implementation and integration plan.')]:
  data=sample_pdf(label)
  item=upload_file(name,data,'application/pdf')
@@ -154,13 +160,22 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
  shortcuts = [
   {'label': label, 'path': path, 'icon': icon} for label, path, icon in [
    ('项目总览', '/p/tpm_project', 'Folder'), ('交付报价', '/p/atq_quote', 'FileText'),
-   ('事项与排期', '/p/atq_line', 'Calendar'), ('里程碑', '/p/tpm_milestone', 'Flag')]]
+   ('事项与排期', '/p/atq_line', 'Calendar'), ('团队任务', '/p/tpm_task', 'ListChecks'), ('里程碑', '/p/tpm_milestone', 'Flag')]]
  if approval_plan:
   shortcuts.append(dict(label='交付验收', path='/p/tpm_acceptance', icon='ClipboardCheck'))
  template['widgets'].insert(0, dict(id='delivery-actions', type='smart-shortcuts',
   componentType='smart-shortcuts', props={}, x=0, y=0, w=12, h=2,
   config=dict(title={'zh-CN':'客户交付', 'en-US':'Project delivery'},
               dataSource={'type':'static'}, shortcuts=shortcuts)))
+ queue = json.loads((resources/'examples/team-queue.json').read_text())
+ template['widgets'].extend(queue)
+ for widget in template['widgets']:
+  if widget['id'] != 'delivery-actions': widget['y'] += 4
+ routes = json.loads((resources/'examples/platform-tour.json').read_text())
+ template['widgets'].insert(1, dict(id='platform-tour', type='smart-shortcuts',
+  componentType='smart-shortcuts', props={}, x=0, y=2, w=12, h=4,
+  config=dict(title={'zh-CN':'探索平台', 'en-US':'Explore the platform'},
+              dataSource={'type':'static'}, shortcuts=routes)))
  applied=req('/api/dashboards/'+home['pid'],'PUT',{
   'widgets':template['widgets'],'layoutConfig':template['layoutConfig']},h)
  assert str(applied['code'])=='0',applied
@@ -182,6 +197,15 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
         result = cmd(code, payload, target)
         return target or pid(result)
 
+    import platform_tour
+    tour = platform_tour.install(as_of, execute, call)
+    (out/'platform-tour.json').write_text(json.dumps(tour, ensure_ascii=False, indent=2))
+    import delivery_queue
+    packages = delivery_queue.install(references, projects, owner_names, shift, execute, call)
+    automation = platform_tour.install_automation(resources, packages, call)
+    (out/'auto.json').write_text(json.dumps(automation))
+    (out/'work-packages.json').write_text(json.dumps(packages, ensure_ascii=False, indent=2))
+    print(f'Added {len(packages)} delivery tasks for the team queue')
     atlas = quotation.install(
         core/'plugins/component-atlas', as_of, customers['华辰制造'], projects[0]['pid'], participants[0]['userPid'], call,
         execute,
@@ -208,6 +232,9 @@ if os.environ.get('DELIVERY_NEW_LOCAL_HOME') == '1':
         raise SystemExit('Incomplete delivery sample. Inspect the setup receipt.')
     links = {
         'Home': '/home',
+        'Field examples': '/p/showcase_all_fields',
+        **tour['views'],
+        'Archive workflow (disabled)': '/automation/' + automation['pid'],
         'Projects': '/p/tpm_project',
         projects[0]['name']: '/p/tpm_project/view/' + projects[0]['pid'],
         'Tasks': '/p/tpm_task',

@@ -12,7 +12,7 @@ import {
   buildCommandTargetParams,
   getCommandResultRecordPid,
 } from '~/framework/meta/utils/publicRecordId';
-import { resolveCommandValidationSummary } from './formValidationValues';
+import { commandFieldErrors, resolveCommandValidationSummary } from './formValidationValues';
 import {
   expandBomUploadReviewPayload,
   buildFormCommandPayload,
@@ -256,6 +256,21 @@ export function useFormSubmission({
 
       // Form command path: execute command directly with explicit operation context.
       // This avoids ambiguity from generic action routing branches (navigate/action registry).
+      const applyServerErrors = (context: unknown): boolean => {
+        if (!context || typeof context !== 'object') return false;
+        const { error, fieldErrors } = context as Record<string, unknown>;
+        const summary = (message: string) =>
+          resolveCommandValidationSummary(message, effectiveCommandCode || '', t, locale);
+        const fields = commandFieldErrors(fieldErrors, schemaFieldNames, message => summary(message).join('; '));
+        const messages = typeof error === 'string' ? summary(error) : [];
+        if (!messages.length && !Object.keys(fields).length) return false;
+        setError(null);
+        setFieldErrors(fields);
+        const summaryErrors = messages.length ? messages : [...new Set(Object.values(fields))];
+        setSummaryErrors(summaryErrors);
+        if (Object.keys(fields).length) notifyValidationFailure({ fieldErrors: fields, summaryErrors });
+        return true;
+      };
       const submitEndpoint = resolveFormSubmitEndpoint(schema, recordPid || null, actionRecord);
       if (submitEndpoint && ['save', 'submit', 'create', 'update'].includes(effectiveActionType)) {
         setSubmitting(true);
@@ -266,6 +281,7 @@ export function useFormSubmission({
         })
           .then((result) => {
             if (!ResultHelper.isSuccess(result)) {
+              if (applyServerErrors(result.context)) return;
               throw new Error(resolveCommandErrorMessage(result, submitEndpoint.endpoint, t));
             }
             showSuccessToast(t('common.saveSuccess') || 'Saved successfully');
@@ -330,14 +346,7 @@ export function useFormSubmission({
         })
           .then(async (result) => {
             if (!ResultHelper.isSuccess(result)) {
-              const contextError = (result as any).context?.error;
-              if (contextError) {
-                setError(null);
-                setSummaryErrors(
-                  resolveCommandValidationSummary(contextError, effectiveCommandCode, t, locale),
-                );
-                return;
-              }
+              if (applyServerErrors(result.context)) return;
               // result.desc / result.message are the generic envelope ("Business error").
               // The reason a command refused the submit lives in context.detail.
               throw new Error(resolveCommandErrorMessage(result, effectiveCommandCode, t));

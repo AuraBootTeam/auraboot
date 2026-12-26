@@ -34,7 +34,8 @@ export async function measureReportCost(
   }
   try {
     await run(async (name, send, check, concurrency = 1, rounds = 30) => {
-      const latency: number[] = [],
+      const coldMs: number[] = [],
+        latency: number[] = [],
         writes: number[] = [],
         authReads: number[] = [],
         reads: number[] = [];
@@ -51,6 +52,7 @@ export async function measureReportCost(
             return ms;
           }),
         );
+        if (i === -3) coldMs.push(...batch);
         if (i < 0) continue;
         latency.push(...batch);
         const sql = [];
@@ -79,12 +81,17 @@ export async function measureReportCost(
       if (process.env.REPORT_E08 === '1') {
         const percentile = (a: number[], q: number) =>
           [...a].sort((x, y) => x - y)[Math.ceil(q * a.length) - 1];
+        if (name === 'xlsx' && process.env.REPORT_G05 === '1') {
+          expect(latency).toHaveLength(30 * concurrency);
+          expect(percentile(latency, 0.95)).toBeLessThanOrEqual(5000);
+        }
         info.annotations.push({
           type: 'report-cost',
           description: JSON.stringify({
             name: name.startsWith('D13-') ? 'preview' : name,
             concurrency,
             samples: latency.length,
+            ...(process.env.REPORT_F08 === '1' ? { coldMs, warmMs: latency } : {}),
             p50: percentile(latency, 0.5),
             p95: percentile(latency, 0.95),
             reads: percentile(reads, 0.95),

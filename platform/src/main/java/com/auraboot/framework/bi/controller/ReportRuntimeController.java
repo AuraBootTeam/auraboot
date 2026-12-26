@@ -1,8 +1,6 @@
 package com.auraboot.framework.bi.controller;
 
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
-
-import com.auraboot.framework.bi.report.runtime.ReaderProjection;
 import static com.auraboot.framework.permission.constants.MetaPermission.*;
 
 import com.auraboot.framework.bi.report.compiler.ResultLineage;
@@ -10,6 +8,7 @@ import com.auraboot.framework.bi.report.dataset.DatasetEngine;
 import com.auraboot.framework.bi.report.dataset.RunDrill;
 import com.auraboot.framework.bi.report.layout.PaperLayout;
 import com.auraboot.framework.bi.report.runtime.*;
+import com.auraboot.framework.bi.report.runtime.ReaderProjection;
 import com.auraboot.framework.common.dto.ApiResponse;
 import com.auraboot.framework.permission.annotation.RequirePermission;
 
@@ -203,6 +202,20 @@ public class ReportRuntimeController {
                 .body(ApiResponse.success(publications.embed(pid)));
     }
 
+    @GetMapping("/api/report-library/page")
+    @RequirePermission(REPORT_DEFINITION_VIEW)
+    public ApiResponse<ReportPublications.LibraryPage> libraryPage(
+            @RequestParam(defaultValue = "all") String section,
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "") String folder,
+            @RequestParam(defaultValue = "false") boolean period,
+            @RequestParam(defaultValue = "false") boolean currentOnly,
+            @RequestParam(defaultValue = "") String cursor,
+            @RequestParam(defaultValue = "24") int size) {
+        return ApiResponse.success(
+                publications.page(section, query, folder, period, currentOnly, cursor, size));
+    }
+
     @GetMapping("/api/report-library")
     @RequirePermission(REPORT_DEFINITION_VIEW)
     public ApiResponse<List<ReportPublications.Reader>> catalog(
@@ -338,9 +351,11 @@ public class ReportRuntimeController {
                         switch (file.format()) {
                             case "pdf" -> MediaType.APPLICATION_PDF;
                             case "json" -> MediaType.APPLICATION_JSON;
-                            case "xlsx" -> MediaType.parseMediaType(
-                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-                            default -> throw new IllegalArgumentException("Unsupported report output");
+                            case "xlsx" ->
+                                    MediaType.parseMediaType(
+                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+                            default ->
+                                    throw new IllegalArgumentException("Unsupported report output");
                         })
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,

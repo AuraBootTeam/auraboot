@@ -1,0 +1,82 @@
+{
+  "campaign": "65a35599-2120-4ad8-a9a5-70af44b5f678",
+  "environment": "f4ff02a7234fe9d1073a366d286cc18680c6e47702c657b794590f6f87dc8c4c",
+  "checked": [
+    {
+      "edition": "oss",
+      "commit": "9a5efff21d8fa5e156473defe0db7b32292b1ac3",
+      "run": "65a35599-2120-4ad8-a9a5-70af44b5f678-r1",
+      "build": "e485998ee8b847242fad84f1f5af3012d46f187c816e662cedc4a4bb8e307374",
+      "passed": 14,
+      "tiers": 12,
+      "first": 28,
+      "warm": 700
+    },
+    {
+      "edition": "enterprise",
+      "commit": "9a5efff21d8fa5e156473defe0db7b32292b1ac3",
+      "run": "65a35599-2120-4ad8-a9a5-70af44b5f678-r1",
+      "build": "83a9da5961c3457ebe0cc0bd11382f848426fef299ca03f10917b79ab48e966f",
+      "passed": 14,
+      "tiers": 12,
+      "first": 28,
+      "warm": 700
+    },
+    {
+      "edition": "oss",
+      "commit": "9a5efff21d8fa5e156473defe0db7b32292b1ac3",
+      "run": "65a35599-2120-4ad8-a9a5-70af44b5f678-r2",
+      "build": "e485998ee8b847242fad84f1f5af3012d46f187c816e662cedc4a4bb8e307374",
+      "passed": 1,
+      "tiers": 12,
+      "first": 28,
+      "warm": 700
+    },
+    {
+      "edition": "enterprise",
+      "commit": "9a5efff21d8fa5e156473defe0db7b32292b1ac3",
+      "run": "65a35599-2120-4ad8-a9a5-70af44b5f678-r2",
+      "build": "83a9da5961c3457ebe0cc0bd11382f848426fef299ca03f10917b79ab48e966f",
+      "passed": 1,
+      "tiers": 12,
+      "first": 28,
+      "warm": 700
+    },
+    {
+      "edition": "oss",
+      "commit": "9a5efff21d8fa5e156473defe0db7b32292b1ac3",
+      "run": "65a35599-2120-4ad8-a9a5-70af44b5f678-r3",
+      "build": "e485998ee8b847242fad84f1f5af3012d46f187c816e662cedc4a4bb8e307374",
+      "passed": 1,
+      "tiers": 12,
+      "first": 28,
+      "warm": 700
+    },
+    {
+      "edition": "enterprise",
+      "commit": "9a5efff21d8fa5e156473defe0db7b32292b1ac3",
+      "run": "65a35599-2120-4ad8-a9a5-70af44b5f678-r3",
+      "build": "83a9da5961c3457ebe0cc0bd11382f848426fef299ca03f10917b79ab48e966f",
+      "passed": 1,
+      "tiers": 12,
+      "first": 28,
+      "warm": 700
+    }
+  ],
+  "live": {
+    "campaign": "df5b1f09-895c-497f-9a12-0b800a1991ec",
+    "commit": "9a5efff21d8fa5e156473defe0db7b32292b1ac3",
+    "mode": "live",
+    "status": "BLOCKED",
+    "reason": "No independent non-stub inference profile",
+    "edition": "oss"
+  },
+  "liveThisReview": {
+    "campaign": "a913b971-2400-4d52-8bac-7c2271ae0e99",
+    "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+    "mode": "live",
+    "status": "BLOCKED",
+    "reason": "No independent non-stub inference profile",
+    "edition": "oss"
+  }
+}

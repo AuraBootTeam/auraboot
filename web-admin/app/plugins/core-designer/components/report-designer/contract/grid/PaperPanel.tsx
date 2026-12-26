@@ -120,6 +120,7 @@ type Segment = {
   reason: string;
 };
 export type Plan = {
+  noData?: boolean;
   outputCharts?: OutputChart[];
   chartPreview?: {
     run: string;

@@ -36,6 +36,17 @@ describe('FormView live metadata contract', () => {
     expect(screen.getByLabelText('Due')).toHaveAttribute('data-component', 'SmartDatePicker');
     expect(screen.getByLabelText('Custom')).toHaveAttribute('data-component', 'Custom');
   });
+  it('adapts long forms to the available panel and keeps notes full width', async () => {
+    const data = ['a', 'b', 'c', 'd', 'notes'].map(code => ({
+      code, displayName: code, dataType: code === 'notes' ? 'text' : 'string',
+    }));
+    mocks.fetch.mockResolvedValue({ code: '0', data });
+    render(<FormView modelCode="example" />);
+    const notes = await screen.findByLabelText('notes');
+    expect(notes.parentElement).toHaveClass('col-span-full');
+    expect(notes.parentElement?.parentElement).toHaveClass('grid-cols-1', '@2xl:grid-cols-2');
+    expect(screen.getByLabelText('a').parentElement).not.toHaveClass('col-span-full');
+  });
   it('surfaces a rejected metadata response instead of pretending the model has no fields', async () => {
     mocks.fetch.mockResolvedValue({ code: '403', message: 'Access denied', data: null });
     render(<FormView modelCode="delivery_line" />);

@@ -90,6 +90,14 @@
           }
         },
         {
+          "field": "tpm_ts_parent",
+          "colSpan": 6
+        },
+        {
+          "field": "tpm_ts_start_date",
+          "colSpan": 6
+        },
+        {
           "field": "tpm_ts_due_date",
           "colSpan": 6,
           "props": {

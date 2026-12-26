@@ -171,23 +171,26 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataResul
    * Fetch data from the API
    */
   const fetchData = useCallback(async () => {
+    // Superseded requests must not commit rows or clear the next loading state.
+    abortControllerRef.current?.abort();
     // Skip fetch when disabled
     if (!enabled) {
+      setLoading(false);
       return;
     }
 
     // Handle static data source
     if (dataSource.type === 'static' && dataSource.staticData) {
+      setLoading(false);
+      setError(null);
       setRawData(dataSource.staticData);
       setAggregateRows([]);
       return;
     }
 
-    // Abort any pending request
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    abortControllerRef.current = new AbortController();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const isCurrent = () => mountedRef.current && !controller.signal.aborted;
 
     setLoading(true);
     setError(null);
@@ -219,6 +222,7 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataResul
           filters: allFilters,
           limit: 1000,
         });
+        if (!isCurrent()) return;
         const totals = aggregateResponse.rows || [];
         const perColumnLimit = Math.min(Math.max(dataSource.limit || 50, 1), 500);
         const cardPages = await Promise.all(
@@ -253,7 +257,7 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataResul
           }),
         );
         rows = cardPages.flat();
-        if (mountedRef.current) {
+        if (isCurrent()) {
           setAggregateRows(totals);
         }
       } else {
@@ -276,13 +280,13 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataResul
 
         const response = await chartDataService.fetchChartData(request);
         rows = response.rows;
-        if (mountedRef.current) {
+        if (isCurrent()) {
           setAggregateRows([]);
         }
       }
 
       // Only update state if component is still mounted
-      if (mountedRef.current) {
+      if (isCurrent()) {
         setRawData(rows);
         setError(null);
       }
@@ -292,13 +296,13 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataResul
         return;
       }
 
-      if (mountedRef.current) {
+      if (isCurrent()) {
         setError(err instanceof Error ? err : new Error('Unknown error'));
         setRawData([]);
         setAggregateRows([]);
       }
     } finally {
-      if (mountedRef.current) {
+      if (isCurrent()) {
         setLoading(false);
       }
     }

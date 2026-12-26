@@ -144,6 +144,7 @@ export const SmartTreemapChart: React.FC<SmartTreemapChartProps> = ({
     }));
 
     const baseOptions: EChartsOption = {
+      color: ['#415fc5', '#087d83', '#7050b2', '#b45724', '#346686', '#9d4671'],
       title: title
         ? {
             text: title,
@@ -174,8 +175,8 @@ export const SmartTreemapChart: React.FC<SmartTreemapChartProps> = ({
             color: '#fff',
             opacity: 1,
             fontWeight: 600,
-            textBorderColor: '#0f172a',
-            textBorderWidth: 2,
+            textShadowColor: 'rgba(15, 23, 42, 0.32)',
+            textShadowBlur: 2,
             padding: 4,
             overflow: 'truncate',
           },
@@ -187,7 +188,7 @@ export const SmartTreemapChart: React.FC<SmartTreemapChartProps> = ({
           levels: [
             {
               itemStyle: {
-                borderColor: '#555',
+                borderColor: '#fff',
                 borderWidth: 4,
                 gapWidth: 4,
               },

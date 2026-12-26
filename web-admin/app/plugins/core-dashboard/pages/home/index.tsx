@@ -219,7 +219,7 @@ function Workbench({ analysis }: { analysis: React.ReactNode }) {
   }, [dashboard, locale, t, showSuccessToast, showErrorToast]);
 
   const headerBand = (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 className="text-[22px] font-semibold tracking-tight text-gray-900 dark:text-gray-100">
           {t('workbench.title', undefined, '工作台')}
@@ -254,7 +254,7 @@ function Workbench({ analysis }: { analysis: React.ReactNode }) {
           </button>
           <button
             type="button"
-            className="rounded-md bg-[#635bff] px-3.5 py-2 text-[13px] font-medium text-white hover:bg-[#534eeb]"
+            className="rounded-lg bg-accent px-3.5 py-2 text-[13px] font-medium text-white hover:brightness-95"
           >
             + {t('workbench.new', undefined, '新建')}
           </button>

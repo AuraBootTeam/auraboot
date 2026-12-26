@@ -18,16 +18,15 @@ export function AnswerEvidence({
 }) {
   const [traceable, allow] = useState<boolean>();
   const [selected, select] = useState<Group>();
+  const [metric, inspect] = useState<string>();
+  const chosen = p.measures.find((m) => m.id === metric);
   const { hasPermission } = useAuth();
   const [release, show] = useState<SourceCard | null>();
   const [busy, lock] = useState(false);
   const t = useLabel(),
     source = p.ds.source;
   if (source.kind !== 'shared' && source.kind !== 'model') return null;
-  const ambiguous =
-    traceable === false ||
-    release === null ||
-    (!!release && (release.sources !== 1 || release.steps > 0));
+  const ambiguous = traceable === false || release === null;
   const manage = hasPermission('report.definition.manage');
   const field = (id: string) => p.ds.fields.find((f) => f.id === id)?.label ?? '—';
   const groups = ranked(p, result.groups);
@@ -82,7 +81,7 @@ export function AnswerEvidence({
                 (r) => r.code === source.code && r.revision === source.version,
               );
               show(live ?? null);
-              if (!live || live.sources !== 1 || live.steps > 0) select(undefined);
+              if (!live) select(undefined);
             } catch {
               show(null);
               select(undefined);
@@ -150,9 +149,12 @@ export function AnswerEvidence({
                   type="button"
                   className="rounded border px-3 py-2 text-blue-800 disabled:text-slate-500"
                   disabled={!traceable || ambiguous || item.group.key.includes(null)}
-                  onClick={() => select(selected === item.group ? undefined : item.group)}
+                  onClick={() => {
+                    inspect(m.id);
+                    select(selected === item.group && metric === m.id ? undefined : item.group);
+                  }}
                 >
-                  {selected === item.group
+                  {selected === item.group && metric === m.id
                     ? t('收起记录', 'Hide records')
                     : t('核查原始记录', 'Inspect source records')}
                 </button>
@@ -178,11 +180,26 @@ export function AnswerEvidence({
         );
       })}
       {!detail && selected && !ambiguous && (
-        <RecordActions
-          key={JSON.stringify(selected.key)}
-          dataset={drill(p, selected).ds}
-          manage={manage}
-        />
+        <>
+          {chosen?.kind === 'derived' && source.kind === 'shared' && (
+            <p>
+              {t(
+                '衍生公式仅核查来源行数，差额不代表公式金额。',
+                'For derived formulas only source row counts are compared, not formula amounts.',
+              )}
+            </p>
+          )}
+          <RecordActions
+            key={JSON.stringify([selected.key, metric])}
+            metric={
+              chosen?.kind === 'aggregate'
+                ? { field: chosen.field, op: chosen.op }
+                : { field: '', op: 'countRows' }
+            }
+            dataset={drill(p, selected).ds}
+            manage={manage}
+          />
+        </>
       )}
     </details>
   );

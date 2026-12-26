@@ -36,9 +36,25 @@ export function compareResults(a: Evidence, b: Evidence, instances = true) {
     after: right.get(key),
   }));
 }
-export async function reconcile(block: ReportDocument, grid: ReportDocument) {
+export async function reconcile(block: ReportDocument, grid: ReportDocument, dimension: string) {
   const code = 'trial_' + crypto.randomUUID().replaceAll('-', '');
-  const [a, b] = await pairedTrial(block, grid, code);
+  const trial = (dsl: ReportDocument) => ({ dsl, code, parameters: {} });
+  const {
+    results: [a, b],
+    control,
+  } = await request<{
+    results: [Evidence, Evidence];
+    control: {
+      groups: number;
+      expected: string;
+      negative: number;
+      missing: number;
+      method: string;
+    };
+  }>('/api/report-definitions/template-proof', {
+    method: 'POST',
+    body: JSON.stringify({ trials: { before: trial(block), after: trial(grid) }, dimension }),
+  });
   if (!a.groups.length || !a.totals.entries || a.totals.indicator == null) throw Error('NO_DATA');
   for (const measure of ['indicator', 'entries']) {
     const g = gridEvidence(b, { doc: grid, measure });
@@ -46,5 +62,5 @@ export async function reconcile(block: ReportDocument, grid: ReportDocument) {
     if (diff.some((d) => JSON.parse(d.key)[1] === measure && d.before !== d.after))
       throw Error('MISMATCH');
   }
-  return { rows: a.totals.entries, total: a.totals.indicator, groups: a.groups.length };
+  return { control, rows: a.totals.entries, total: a.totals.indicator, groups: a.groups.length };
 }

@@ -14,6 +14,16 @@ type Row = Record<string, unknown> & {
   _reference: string;
   _followUp: string;
   _task?: string;
+  _source?: number;
+  _keys?: string[];
+  _op?: string;
+  _row?: number;
+  _total?: string;
+  _without?: string;
+  _metric?: string;
+  _impact?: string;
+  _evidence?: 'ADDITIVE' | 'MARGINAL' | 'INSUFFICIENT';
+  _readOnly?: boolean;
   _fields?: Plan['ds']['fields'];
 };
 function endpoint(manage: boolean) {
@@ -95,14 +105,18 @@ export function FollowUpRecord({ reference, manage }: { reference: string; manag
             {row._reference} ·{' '}
             {row._followUp === 'acted' ? t('已完成', 'Completed') : t('跟进中', 'In progress')}
           </p>
-          <dl className="divide-y">
-            {row._fields?.map((f) => (
-              <div key={f.id} className="flex flex-wrap justify-between gap-2 py-2">
-                <dt className="text-slate-600">{f.label}</dt>
-                <dd className="font-medium break-all">{String(row[f.id] ?? '—')}</dd>
-              </div>
-            ))}
-          </dl>
+          {row._source ? (
+            <Contribution row={row} fields={row._fields} />
+          ) : (
+            <dl className="divide-y">
+              {row._fields?.map((f) => (
+                <div key={f.id} className="flex flex-wrap justify-between gap-2 py-2">
+                  <dt className="text-slate-600">{f.label}</dt>
+                  <dd className="font-medium break-all">{String(row[f.id] ?? '—')}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {row._followUp !== 'acted' && (
             <button
               className={btn}
@@ -130,36 +144,105 @@ export function FollowUpRecord({ reference, manage }: { reference: string; manag
     </section>
   );
 }
-export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage: boolean }) {
+function Contribution({ row, fields }: { row: Row; fields?: Plan['ds']['fields'] }) {
+  const t = useLabel();
+  return (
+    <div className="space-y-1" data-testid="contribution">
+      <strong>
+        {t('来源', 'Source')} {row._source} · {t('记录', 'Row')} {row._row}
+      </strong>
+      <p data-testid="trace-evidence">
+        {row._evidence === 'ADDITIVE'
+          ? t('可加贡献 · 全部来源已与总值核对', 'Additive · all sources reconciled')
+          : row._evidence === 'MARGINAL'
+            ? t('边际影响 · 单独移除，影响不可相加', 'Marginal · remove one at a time, do not sum')
+            : t('证据不足 · 无法核对贡献', 'Insufficient evidence to reconcile')}
+      </p>
+      <p>{row._keys?.join(' / ')}</p>
+      <p>
+        {fields?.find((f) => f.id === row._metric)?.label}{' '}
+        {row._op === 'countRows' ? t('记录数', 'Row count') : row._op?.toUpperCase()} ·{' '}
+        {row._total ?? '—'} → {row._without ?? '—'} · {t('影响', 'Effect')} {row._impact ?? '—'}
+      </p>
+    </div>
+  );
+}
+export function RecordActions({
+  dataset,
+  manage,
+  metric,
+}: {
+  dataset: Plan['ds'];
+  manage: boolean;
+  metric?: { field: string; op: string };
+}) {
+  const field = metric?.field ?? '';
+  const op = metric?.op ?? 'countRows';
   const t = useLabel();
   const [rows, set] = useState<Row[]>([]),
     [page, jump] = useState(1),
     [busy, wait] = useState(false),
-    [error, fail] = useState(false);
+    [error, fail] = useState('');
+  const guidance: Record<string, string> = {
+    TRACE_INPUT_LIMIT: t(
+      '来源超过 128 条，请缩小源数据集筛选范围后重查。',
+      'Over 128 source records. Narrow the source filters and retry.',
+    ),
+    TRACE_OUTPUT_LIMIT: t(
+      '结果超过 512 行，请缩小期间或分组范围后重查。',
+      'Over 512 rows. Narrow dates or groups and retry.',
+    ),
+    TRACE_TIME_LIMIT: t(
+      '重算超过 10 秒，请缩小来源范围。',
+      'Replay exceeded 10 seconds. Narrow the source.',
+    ),
+    TRACE_EXTERNAL_PLAN: t(
+      '分布式加工暂不支持逐条追溯。',
+      'Distributed transformations cannot be traced row by row.',
+    ),
+    NO_RECORD_SOURCE: t(
+      '该来源不支持记录追溯，请使用业务模型。',
+      'Use a model source for record tracing.',
+    ),
+    TRACE_IDENTITY: t(
+      '来源身份缺失或重复，无法唯一定位。',
+      'Missing or duplicate source identities.',
+    ),
+  };
   const path = endpoint(manage);
   const latest = useRef(0);
   const load = useCallback(
     async (next: number, action = 'LIST', pid?: string) => {
       const generation = ++latest.current;
       wait(true);
-      fail(false);
+      fail('');
       try {
         const data = await request<Row[]>(path, {
           method: 'POST',
-          body: JSON.stringify({ dataset, page: next, action, pid }),
+          body: JSON.stringify({
+            dataset:
+              dataset.source.kind === 'shared' ? { ...dataset, _trace: { field, op } } : dataset,
+            page: next,
+            action,
+            pid,
+          }),
         });
         if (generation !== latest.current) return;
         set(data);
         jump(next);
-      } catch {
+      } catch (cause) {
         if (generation !== latest.current) return;
         set([]);
-        fail(true);
+        fail(
+          cause instanceof Error
+            ? (cause.name === 'Error' ? cause.message : cause.name) || 'unknown'
+            : 'unknown',
+        );
       } finally {
         if (generation === latest.current) wait(false);
       }
     },
-    [dataset, path],
+    [dataset, path, field, op],
   );
   useEffect(() => {
     void load(1);
@@ -169,12 +252,12 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
       if (document.hidden || !navigator.onLine) {
         latest.current++;
         set([]);
-        fail(true);
+        fail('offline');
         wait(false);
       } else void load(page);
     };
     const timer = window.setInterval(() => {
-      if (!document.hidden && !busy) void load(page);
+      if (!document.hidden && !busy && !error) void load(page);
     }, 10000);
     document.addEventListener('visibilitychange', recheck);
     window.addEventListener('focus', recheck);
@@ -185,38 +268,57 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
       window.removeEventListener('focus', recheck);
       window.removeEventListener('offline', recheck);
     };
-  }, [load, page, busy]);
+  }, [load, page, busy, error]);
   return (
     <section data-testid="record-actions" className="space-y-2 overflow-auto rounded border p-3">
       <h3 className="font-semibold">
         {t('原始记录与个人跟进', 'Source records and personal follow-up')}
       </h3>
+      {rows[0]?._source && (
+        <p className="text-slate-600">
+          {t(
+            '按当前权限重算。原值 → 排除该记录后的值，影响为两者之差。关联、比率等影响不可相加，无法唯一定位时仅供核查。',
+            'Current scope. Original → excluding this record. Effects may overlap. Ambiguous records are read-only.',
+          )}
+        </p>
+      )}
       {error ? (
         <p role="alert">
-          {t(
-            '无法确认原始记录，请检查加工步骤、权限或刷新后重试。',
-            'Check transformations and permissions or reload.',
-          )}
+          {Object.hasOwn(guidance, error)
+            ? guidance[error]
+            : t(
+                '无法确认原始记录，请检查加工步骤、权限或刷新后重试。',
+                'Check transformations and permissions or reload.',
+              )}
+          <button type="button" className={btn} disabled={busy} onClick={() => void load(1)}>
+            {t('重新核查', 'Retry trace')}
+          </button>
         </p>
       ) : (
         <table className="w-full text-left text-sm">
           <thead>
             <tr>
-              {dataset.fields.map((f) => (
-                <th key={f.id}>{f.label}</th>
-              ))}
+              {rows[0]?._source ? (
+                <th>{t('贡献记录', 'Contributions')}</th>
+              ) : (
+                dataset.fields.map((f) => <th key={f.id}>{f.label}</th>)
+              )}
               <th>{t('收件箱', 'Inbox')}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
-              const done = r._followUp.toLowerCase() === 'acted',
+              const done = r._followUp?.toLowerCase() === 'acted',
                 create = r._followUp === 'none';
               return (
-                <tr key={r.pid} className="border-t">
-                  {dataset.fields.map((f) => (
-                    <td key={f.id}>{String(r[f.id] ?? '—')}</td>
-                  ))}
+                <tr key={r.pid ?? r._source + '-' + r._row} className="border-t">
+                  {r._source ? (
+                    <td>
+                      <Contribution row={r} fields={dataset.fields} />
+                    </td>
+                  ) : (
+                    dataset.fields.map((f) => <td key={f.id}>{String(r[f.id] ?? '—')}</td>)
+                  )}
                   <td>
                     {r._task ? (
                       <a
@@ -228,7 +330,9 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
                     ) : (
                       r._reference
                     )}{' '}
-                    {done ? (
+                    {r._readOnly ? (
+                      t('仅核查', 'Read only')
+                    ) : done ? (
                       t('已完成', 'Completed')
                     ) : (
                       <button

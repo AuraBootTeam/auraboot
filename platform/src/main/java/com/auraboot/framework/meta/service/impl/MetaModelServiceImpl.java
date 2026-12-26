@@ -764,6 +764,15 @@ public class MetaModelServiceImpl extends BaseMetaService implements MetaModelSe
      * @return the DTO, or {@code null} if no model with the given code exists
      */
     @Override
+    public String findTableNameByCode(String code) {
+        if (!StringUtils.hasText(code)) {
+            return null;
+        }
+        Model model = metaModelMapper.findCurrentByCode(code);
+        return model == null ? null : resolveTableName(model);
+    }
+
+    @Override
     public MetaModelDTO findByCode(String code) {
         if (!StringUtils.hasText(code)) {
             return null;

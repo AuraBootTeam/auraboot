@@ -7514,6 +7514,32 @@
         },
         "type": "object"
       },
+      "ApiResponseLibraryPage": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseLineageGraph": {
         "properties": {
           "code": {
@@ -16331,6 +16357,32 @@
         },
         "type": "object"
       },
+      "ApiResponseReview": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Review"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseReviewResponse": {
         "properties": {
           "code": {
@@ -17611,6 +17663,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/TemplateGenerationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseTemplateProof": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TemplateProof"
               },
               {
                 "type": "null"
@@ -36204,6 +36282,35 @@
         },
         "type": "object"
       },
+      "LibraryItem": {
+        "properties": {
+          "favorite": {
+            "type": "boolean"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Reader"
+          },
+          "seen": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "LibraryPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryItem"
+            },
+            "type": "array"
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Line": {
         "properties": {
           "boxes": {
@@ -44420,6 +44527,17 @@
         },
         "type": "object"
       },
+      "Pair": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/DatasetEnginePreview"
+          },
+          "before": {
+            "$ref": "#/components/schemas/DatasetEnginePreview"
+          }
+        },
+        "type": "object"
+      },
       "Panel": {
         "properties": {
           "assigned": {
@@ -44571,6 +44689,9 @@
           "left": {
             "format": "double",
             "type": "number"
+          },
+          "noData": {
+            "type": "boolean"
           },
           "outputCharts": {
             "items": {
@@ -51849,6 +51970,20 @@
         },
         "type": "object"
       },
+      "Review": {
+        "properties": {
+          "comparisons": {
+            "items": {
+              "$ref": "#/components/schemas/Pair"
+            },
+            "type": "array"
+          },
+          "proof": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ReviewCreateRequest": {
         "properties": {
           "content": {
@@ -58206,6 +58341,40 @@
         },
         "type": "object"
       },
+      "TemplateCheck": {
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "trials": {
+            "$ref": "#/components/schemas/TrialPair"
+          }
+        },
+        "type": "object"
+      },
+      "TemplateControl": {
+        "properties": {
+          "expected": {
+            "type": "string"
+          },
+          "groups": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "method": {
+            "type": "string"
+          },
+          "missing": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "negative": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "TemplateDef": {
         "properties": {
           "category": {
@@ -58262,6 +58431,20 @@
           },
           "modelCode": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TemplateProof": {
+        "properties": {
+          "control": {
+            "$ref": "#/components/schemas/TemplateControl"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetEnginePreview"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -59163,6 +59346,37 @@
             "maxLength": 200,
             "minLength": 0,
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Upgrade": {
+        "properties": {
+          "cases": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonNode"
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "code": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "target": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -114136,6 +114350,36 @@
         ]
       }
     },
+    "/api/report-definitions/template-proof": {
+      "post": {
+        "operationId": "verifyTemplate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTemplateProof"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-dataset-controller"
+        ]
+      }
+    },
     "/api/report-definitions/trial": {
       "post": {
         "operationId": "trial",
@@ -114155,6 +114399,36 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseDatasetEnginePreview"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-dataset-controller"
+        ]
+      }
+    },
+    "/api/report-definitions/upgrade-review": {
+      "post": {
+        "operationId": "reviewReportBinding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Upgrade"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReview"
                 }
               }
             },
@@ -114869,6 +115143,92 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseDatasetEngineOptions"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "report-runtime-controller"
+        ]
+      }
+    },
+    "/api/report-library/page": {
+      "get": {
+        "operationId": "libraryPage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "currentOnly",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseLibraryPage"
                 }
               }
             },

@@ -31,8 +31,9 @@ export class DynamicService {
     request?: Request,
   ): Promise<PaginationResult<DynamicEntity>> {
     const params: Record<string, string> = {
-      page: String(data.page ?? 0),
-      size: String(data.size ?? 20),
+      // Saved views count from zero, while the dynamic list endpoint starts at one.
+      pageNum: String((data.page ?? 0) + 1),
+      pageSize: String(data.size ?? 20),
     };
     if (data.keyword) params.keyword = data.keyword;
     if (data.sortBy) params.sortBy = data.sortBy;

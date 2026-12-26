@@ -95,6 +95,213 @@ class RunLedgerPostgresTest {
                         null);
     }
 
+    @Test
+    void retentionIsScopedBoundedAndReentrant() {
+        db.execute("create table ab_report_publication(tenant_id bigint,env_id bigint)");
+        db.execute("create table ab_report_dataset_revision(tenant_id bigint,env_id bigint)");
+        db.execute("insert into ab_report_publication values(1,0),(1,1),(2,0)");
+        db.execute("insert into ab_report_dataset_revision values(2,0),(1,1)");
+        db.update(
+                "update ab_report_run set checkpoint='sealed',expires_at=now()-interval '1"
+                    + " minute'");
+        db.update("update ab_report_job set artifact='ciphertext',byte_count=39");
+        db.update(
+                "insert into ab_report_dispatch(tenant_id,job_id,channel) values(1,?,'EMAIL')", id);
+        assertThrows(IllegalArgumentException.class, () -> new ReportRetention(db, 0, 7, 1, false));
+        var trial = new ReportRetention(db, 24, 7, 1, true);
+        var counts = trial.inventory(1, 0);
+        assertEquals(1L, counts.get("publications"));
+        assertEquals(0L, counts.get("datasets"));
+        assertEquals(1L, counts.get("due"));
+        assertEquals(1L, counts.get("receipts"));
+        assertEquals("39", counts.get("due_bytes").toString());
+        assertEquals(0L, trial.inventory(2, 0).get("files"));
+        assertEquals(0L, trial.inventory(1, 1).get("jobs"));
+        trial.expire();
+        assertEquals(counts, trial.inventory(1, 0));
+        var live = new ReportRetention(db, 24, 7, 1, false);
+        live.expire();
+        var after = live.inventory(1, 0);
+        assertEquals(0L, after.get("seals"));
+        assertEquals(0L, after.get("files"));
+        assertEquals(1L, after.get("jobs"));
+        assertEquals(
+                "DENIED", db.queryForObject("select state from ab_report_dispatch", String.class));
+        live.expire();
+        assertEquals(after, live.inventory(1, 0));
+        db.update("update ab_report_run set expires_at=now()-interval '8 days'");
+        assertEquals(1L, live.inventory(1, 0).get("purge"));
+        live.expire();
+        live.expire();
+        assertEquals(0L, live.inventory(1, 0).get("jobs"));
+        assertEquals(
+                0, db.queryForObject("select count(*) from ab_report_dispatch", Integer.class));
+        assertEquals(
+                3, db.queryForObject("select count(*) from ab_report_publication", Integer.class));
+    }
+
+    @Test
+    void dueSchedulesCompeteWithAnExportBurstAndRecoverAfterWorkerLoss() {
+        var crypto = new com.auraboot.framework.common.crypto.FieldEncryptionService();
+        byte[] k = new byte[32];
+        new java.security.SecureRandom().nextBytes(k);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                crypto, "base64Key", Base64.getEncoder().encodeToString(k));
+        crypto.init();
+        var sec =
+                new RunSecurity(
+                        db, null, crypto, new com.fasterxml.jackson.databind.ObjectMapper());
+        var ledger = new RunLedger(db, sec);
+
+        db.update(
+                "insert into ab_report_job(tenant_id,id,run_id,format,request_key) select"
+                    + " 1,gen_random_uuid(),?,'xlsx','burst'||i from generate_series(1,24)i",
+                id);
+        for (long tenant : List.of(1L, 1L, 2L)) {
+            UUID sub = UUID.randomUUID();
+            var actor =
+                    new MetaContext.Snapshot(
+                            tenant, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+            var envelope =
+                    new Envelope(
+                            actor,
+                            new Command("test", 1, Map.of(), null, null),
+                            "pdf",
+                            Map.of(),
+                            "stamp");
+            db.update(
+                    """
+                insert into ab_report_subscription(tenant_id,member_id,user_id,env_id,id,report_pid,request_key,fingerprint,revision,scope_hash,request_body,format,zone_id,cron,next_at,channel)
+                values(?,1,1,0,?,'test',?,'f',1,'s',?,'pdf','UTC','0 0 8 * * *',now()-interval '1 day','EMAIL')
+                """,
+                    tenant,
+                    sub,
+                    sub.toString(),
+                    sec.protect(tenant, sub, "schedule", sec.encode(envelope)));
+        }
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        tx.executeWithoutResult(
+                s -> {
+                    assertTrue(ledger.tick());
+                    assertTrue(ledger.tick());
+                });
+        assertEquals(
+                List.of(1L, 2L),
+                db.queryForList(
+                        "select tenant_id from ab_report_job where subscription_id is not null"
+                            + " order by tenant_id",
+                        Long.class));
+        var due = first.candidates(1);
+        assertEquals(List.of(2L, 1L, 1L), due.stream().map(Ticket::tenant).toList());
+        var export = first.claim(due.get(1));
+        var sameTenant = second.claim(due.get(2));
+        assertFalse(export.subscription());
+        assertTrue(sameTenant.subscription());
+        assertEquals(List.of(due.get(0)), second.candidates(0));
+        var remote = second.claim(due.get(0));
+        assertTrue(remote.subscription());
+        second.publish(remote, "pdf", "ok", 1L);
+        assertTrue(first.candidates(0).isEmpty());
+        first.publish(export, "xlsx", "ok", 1L);
+        assertEquals(1, second.candidates(0).size());
+        db.update(
+                "update ab_report_job set lease_until=now()-interval '1 second' where"
+                    + " state='RUNNING'");
+        var resumed = first.claim(due.get(2));
+        assertThrows(Problem.class, () -> second.publish(sameTenant, "late", "bad", 1L));
+        first.publish(resumed, "pdf", "ok", 1L);
+        assertEquals(
+                2,
+                db.queryForObject(
+                        "select count(distinct job_id) from ab_report_dispatch", Integer.class));
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "select count(*) from ab_report_dispatch d join ab_report_job j on"
+                            + " j.id=d.job_id where d.tenant_id<>j.tenant_id",
+                        Integer.class));
+    }
+
+    @Test
+    void restartWorkerBetweenClaimAndSeal() {
+        var lease = first.claim(key);
+        assertNotNull(lease);
+        first.close();
+        first = null;
+        assertNull(second.claim(key));
+        db.update("update ab_report_job set lease_until=now()-interval '1 second'");
+        var resumed = second.claim(key);
+        assertEquals(lease.fence() + 1, resumed.fence());
+        second.publish(resumed, "recovered", "valid", 1L);
+        assertEquals("SUCCEEDED", db.queryForObject("select state from ab_report_job", String.class));
+        assertNull(second.claim(key));
+    }
+
+    @Test
+    void dependencyIndexTracksNestedRebindDeleteAndRollback() throws Exception {
+        db.execute("create table ab_report(tenant_id bigint,pid varchar(26),deleted_flag boolean,dsl jsonb)");
+        db.update("insert into ab_report values(1,'a',false,?::jsonb)", """
+                {"sheets":[{"source":{"kind":"shared","code":"q","version":1}},
+                           {"source":{"kind":"shared","code":"q","version":1}}]}
+                """);
+        try (var resource = getClass().getResourceAsStream(
+                "/db/migration/core/V20261226133000__report_source_index.sql")) {
+            db.execute(new String(resource.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        String refs = "select source_code||source_version from ab_report_source_ref where tenant_id=1";
+        assertEquals(List.of("q1"), db.queryForList(refs, String.class));
+        db.update("update ab_report set dsl=?::jsonb", """
+                {"source":{"kind":"shared","code":"x","version":2}}
+                """);
+        db.update("insert into ab_report(tenant_id,pid,deleted_flag,dsl) select 2,pid,false,dsl from ab_report");
+        assertEquals(List.of("x2"), db.queryForList(refs, String.class));
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        tx.executeWithoutResult(status -> {
+            db.update("delete from ab_report where tenant_id=1");
+            assertTrue(db.queryForList(refs, String.class).isEmpty());
+            status.setRollbackOnly();
+        });
+        assertEquals(List.of("x2"), db.queryForList(refs, String.class));
+        db.update("update ab_report set deleted_flag=true where tenant_id=1");
+        assertTrue(db.queryForList(refs, String.class).isEmpty());
+        assertEquals(1, db.queryForObject("select count(*) from ab_report_source_ref", Integer.class));
+    }
+
+    @Test
+    void modelOnlyDiscoveryDoesNotReadAnUnrelatedQueryCatalog() throws Exception {
+        db.execute("""
+                create table ab_report_dataset_revision(tenant_id bigint,env_id bigint,code text,
+                    revision int,action text,title text,definition jsonb,created_at timestamptz);
+                create table ab_named_query(code text);
+                insert into ab_report_dataset_revision
+                select 1,0,'ds'||i,1,'PUBLISH','card'||i,
+                    '{"document":{"datasets":[{"source":{"kind":"model","modelCode":"orders"}}]},"steps":[]}'::jsonb,now()
+                from generate_series(1,10) i
+                """);
+        try (var sql = getClass().getResourceAsStream(
+                "/db/migration/core/V20261225110000__report_dataset_certification.sql")) {
+            db.execute(new String(sql.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        var security = new RunSecurity(db, null, null, new com.fasterxml.jackson.databind.ObjectMapper());
+        var catalog = new SharedDatasets(db, security, null, null);
+        var named = org.mockito.Mockito.mock(com.auraboot.framework.meta.service.NamedQueryService.class);
+        var mapper = org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.NamedQueryMapper.class);
+        var grants = org.mockito.Mockito.mock(com.auraboot.framework.permission.engine.PermissionEvaluator.class);
+        var controller = new com.auraboot.framework.bi.controller.SharedDatasetController(
+                catalog, null, named, mapper, grants, null, null, null, null, null);
+        org.mockito.Mockito.when(grants.canAction(1L, "orders", "read")).thenReturn(true, true, false);
+        var actor = new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        MetaContext.runWithSnapshot(actor, () -> {
+            var initial = controller.businessSources().getData();
+            assertEquals(10, initial.size());
+            db.update("insert into ab_named_query select 'unused'||i from generate_series(1,800) i");
+            assertEquals(initial, controller.explorationSources().getData());
+            assertTrue(controller.businessSources().getData().isEmpty());
+            org.mockito.Mockito.verifyNoInteractions(named, mapper);
+            org.mockito.Mockito.verify(grants, org.mockito.Mockito.times(3)).canAction(1L, "orders", "read");
+        });
+    }
+
     @AfterEach
     void cleanup() {
         if (first != null) first.close();

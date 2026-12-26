@@ -8,7 +8,7 @@
       {
         "field": "atq_assignee",
         "label": "负责人",
-        "type": "text"
+        "type": "avatar"
       },
       {
         "field": "atq_deadline",
@@ -18,7 +18,12 @@
       {
         "field": "atq_amount",
         "label": "报价",
-        "type": "number"
+        "type": "currency"
+      },
+      {
+        "field": "atq_line_progress",
+        "label": "进度",
+        "type": "progress"
       }
     ],
     "showCount": true,
@@ -77,6 +82,7 @@
   "form": {
     "formFields": [
       "atq_item",
+      "atq_quote_id",
       "atq_category",
       "atq_assignee",
       "atq_start",
@@ -84,11 +90,10 @@
       "atq_quantity",
       "atq_unit",
       "atq_unit_price",
-      "atq_amount",
-      "atq_quote_id"
+      "atq_amount"
     ],
     "formTitle": "登记交付事项",
-    "formDescription": "输入交付内容与计划，保存后进入同一模型。",
+    "formDescription": "选择所属报价单，填写负责人、执行日期和费用。",
     "formSubmitLabel": "保存交付事项"
   }
 }

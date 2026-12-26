@@ -272,6 +272,7 @@ export function TaskCenter({
                         {r.delivery.receipt && (
                           <span className="break-all" data-testid="delivery-receipt">
                             {t('交付回执', 'Delivery receipt')} ·{' '}
+                            {t('已接收，未确认阅读', 'Received, reading unconfirmed')} ·{' '}
                             {new Date(r.delivery.receipt).toLocaleString()} · {r.delivery.job}
                           </span>
                         )}

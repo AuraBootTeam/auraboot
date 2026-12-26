@@ -6,7 +6,6 @@ import { request } from '../services/reportDesignerService';
 import { api, type Revision, type Inspection } from './catalog';
 import Decimal from 'decimal.js';
 import {
-  controlTotal,
   missingBindings,
   eligible,
   industries,
@@ -36,7 +35,7 @@ export function TemplateMarket({
     [message, warn] = useState(''),
     [busy, wait] = useState(false);
   const [proof, record] = useState<{
-    control?: ReturnType<typeof controlTotal>;
+    control: Awaited<ReturnType<typeof reconcile>>['control'];
     key: string;
     rows: number;
     total: number;
@@ -147,8 +146,8 @@ export function TemplateMarket({
                   const r = await check(),
                     m = { dimension, metric };
                   const make = (grid: boolean) => template(entry, r, spec, m, zh, grid);
-                  const result = await reconcile(make(false), make(true));
-                  const control = controlTotal(r, m, spec[5]);
+                  const result = await reconcile(make(false), make(true), dimension);
+                  const { control } = result;
                   if (
                     control &&
                     (control.groups !== result.groups ||
@@ -165,21 +164,14 @@ export function TemplateMarket({
             {proof?.key === binding && (
               <output data-testid="template-proof">
                 Block = CellGrid · {proof.rows} {t('条', 'rows')} · {proof.groups}{' '}
-                {t('组', 'groups')} · {spec[5].toUpperCase()} {proof.total}
-                {proof.control ? (
+                {t('组', 'groups')} · {proof.control.method.toUpperCase()} {proof.total}
+                {
                   <span className="block text-emerald-800">
                     {t('独立验算', 'Independent check')} {proof.control.expected} ·{' '}
                     {t('空值', 'Missing')} {proof.control.missing} · {t('负数', 'Negative')}{' '}
                     {proof.control.negative}
                   </span>
-                ) : (
-                  <span className="block">
-                    {t(
-                      '样本非全量，仅核对两种报表结果',
-                      'Partial sample. Only the two reports were compared.',
-                    )}
-                  </span>
-                )}
+                }
               </output>
             )}
             <button

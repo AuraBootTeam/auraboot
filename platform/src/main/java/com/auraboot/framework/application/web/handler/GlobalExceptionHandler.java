@@ -253,12 +253,13 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(ValidationException.class)
     @ResponseBody
-    public ResponseEntity<ApiResponse<Map<String, String>>> handleValidationException(
+    public ResponseEntity<ApiResponse<Map<String, Object>>> handleValidationException(
             ValidationException ex,
             HttpServletRequest request) {
-        Map<String, String> errors = new HashMap<>();
+        Map<String, Object> errors = new HashMap<>();
         errors.put("error", ex.getMessage());
 
+        if (!ex.getFieldErrors().isEmpty()) errors.put("fieldErrors", ex.getFieldErrors());
         log.warn("Business validation failed: {}", ex.getMessage());
         return badParamResponse(HttpStatus.UNPROCESSABLE_ENTITY, errors, request);
     }
@@ -315,6 +316,13 @@ public class GlobalExceptionHandler {
                 : ResponseCode.BUSINESS_ERROR;
         String userMessage = localizeBusinessMessage(ex, request);
         Object detail = isDevEnvironment() ? buildBusinessDevDetail(ex, userMessage) : userMessage;
+        if (ex instanceof com.auraboot.framework.exception.FieldRuleException fieldError && userMessage != null) {
+            Map<String, Object> reason = new HashMap<>();
+            if (isDevEnvironment()) reason.putAll(buildBusinessDevDetail(ex, userMessage));
+            reason.put("detail", userMessage);
+            reason.put("fieldErrors", Map.of(fieldError.getField(), userMessage));
+            detail = reason;
+        }
         ApiResponse<Object> response = ApiResponse.errorWithContext(responseCode, detail);
         return ResponseEntity.status(mapResponseCodeToStatus(responseCode)).body(response);
     }

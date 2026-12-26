@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
+import { shared, type Inspection, type Revision } from './catalog';
+import { blank } from './grid/commands';
+import { ExcelImport } from './grid/ExcelImport';
 import { useLabel, buttonClass, inputClass } from './grid/GridSetup';
-import type { Inspection, Revision } from './catalog';
 import { eligible } from './industry';
 import type { ReportDocument } from './report';
 import { request } from '../services/reportDesignerService';
@@ -16,6 +18,7 @@ export function Guide({
   create: (doc: ReportDocument) => void;
 }) {
   const t = useLabel();
+  const base = useMemo(() => blank(entry.title, shared(entry, source)), [entry, source]);
   const sample = (dim: string, value: string) =>
     t('按 ' + dim + ' 汇总 ' + value + ' 图表', 'by ' + dim + ' sum ' + value + ' chart');
   const [prompt, change] = useState(() =>
@@ -115,8 +118,8 @@ export function Guide({
       </legend>
       <p>
         {t(
-          '按 分组字段 汇总 数值字段 图表。也可输入「按 地区 对比 销售 与 预算 表格」。支持平均、最大、最小、每笔均值和表格。Excel 只在本机识别第一张表前十行的表头。',
-          'Use by FIELD sum METRIC chart. Try by region compare sales and budget grid. Also avg, max, min, per row and grid. Excel headers are read locally from the first ten rows of sheet 1.',
+          '按 分组字段 汇总 数值字段 图表。也可输入「按 地区 对比 销售 与 预算 表格」。支持平均、最大、最小、每笔均值和表格。支持从各工作表前十行匹配表头，也可保留完整工作簿布局。',
+          'Use by FIELD sum METRIC chart. Try by region compare sales and budget grid. Also avg, max, min, per row and grid. Match headers in the first ten rows across sheets or import the workbook layout.',
         )}
       </p>
       <label>
@@ -131,6 +134,17 @@ export function Guide({
           }}
         />
       </label>
+      <details data-testid="template-workbook">
+        <summary>{t('迁移工作簿布局', 'Migrate workbook layout')}</summary>
+        <ExcelImport
+          doc={base}
+          disabled={busy}
+          apply={(make) => {
+            create(make());
+            return true;
+          }}
+        />
+      </details>
       <input
         className={inputClass + ' w-full bg-white'}
         aria-label={t('分析需求', 'Analysis request')}

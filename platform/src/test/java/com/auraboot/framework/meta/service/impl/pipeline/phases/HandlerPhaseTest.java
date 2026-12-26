@@ -365,7 +365,14 @@ class HandlerPhaseTest {
                 "handlerParams", Map.of(TenantProjectionAccessor.OPT_IN_HANDLER_PARAM, true)
         ));
 
+        var history = mock(com.auraboot.framework.meta.mapper.DataChangeLogMapper.class);
+        ReflectionTestUtils.setField(phase, "transitionHistory", history);
+        when(history.independentTransition(1L, "pr_purchase_order", "po-1", 2L,
+                "pr:submit", "state", "draft", "pending")).thenReturn(true);
         phase.execute(allowed);
+        var prior = (CommandHandlerExtension.PriorTransition) optedIn.capturedContext.get()
+                .settings().get(CommandHandlerExtension.PriorTransition.KEY);
+        assertThat(prior.byAnotherActor("pr:submit", "state", "draft", "pending")).isTrue();
 
         assertThat(optedIn.capturedContext.get().tenantProjectionAccessor()).isNotNull();
 
@@ -380,6 +387,7 @@ class HandlerPhaseTest {
         phase.execute(rejected);
 
         assertThat(stringValue.capturedContext.get().tenantProjectionAccessor()).isNull();
+        assertThat(stringValue.capturedContext.get().settings()).doesNotContainKey(CommandHandlerExtension.PriorTransition.KEY);
     }
 
     @Test

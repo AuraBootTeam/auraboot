@@ -6,5 +6,8 @@
   { "modelCode": "tpm_task", "fieldCode": "tpm_ts_status", "sequence": 5, "required": false, "visible": true, "editable": false, "displayConfig": { "searchable": true } },
   { "modelCode": "tpm_task", "fieldCode": "tpm_ts_priority", "sequence": 6, "required": false, "visible": true, "editable": true, "displayConfig": { "searchable": true } },
   { "modelCode": "tpm_task", "fieldCode": "tpm_ts_assignee", "sequence": 7, "required": false, "visible": true, "editable": true, "displayConfig": { "searchable": true } },
-  { "modelCode": "tpm_task", "fieldCode": "tpm_ts_due_date", "sequence": 8, "required": false, "visible": true, "editable": true, "displayConfig": { "sortable": true } }
+  { "modelCode": "tpm_task", "fieldCode": "tpm_ts_due_date", "sequence": 8, "required": false, "visible": true, "editable": true, "displayConfig": { "sortable": true } },
+  { "modelCode": "tpm_task", "fieldCode": "tpm_ts_start_date", "sequence": 9, "required": false, "visible": true, "editable": true, "displayConfig": { "sortable": true } },
+  { "modelCode": "tpm_task", "fieldCode": "tpm_ts_cover", "sequence": 11, "required": false, "visible": true, "editable": true },
+  { "modelCode": "tpm_task", "fieldCode": "tpm_ts_parent", "sequence": 10, "required": false, "visible": true, "editable": true }
 ]

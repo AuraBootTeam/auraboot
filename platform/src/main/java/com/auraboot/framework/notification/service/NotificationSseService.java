@@ -18,6 +18,10 @@ public interface NotificationSseService {
      */
     SseEmitter subscribe(Long userId);
 
+    default void sendInitialCount(SseEmitter emitter, int count) throws java.io.IOException {
+        emitter.send(SseEmitter.event().name("unread-count").data(java.util.Map.of("count", count)));
+    }
+
     /**
      * Push the current unread count to all active connections for a user.
      *
@@ -25,6 +29,9 @@ public interface NotificationSseService {
      * @param count the unread notification count
      */
     void pushUnreadCount(Long userId, int count);
+
+    /** Invalidate remote subscriptions when this process has no subscriber. */
+    default void notifyPeers(Long tenantId, Long userId) {}
 
     /**
      * Remove an emitter from the user's connection list.

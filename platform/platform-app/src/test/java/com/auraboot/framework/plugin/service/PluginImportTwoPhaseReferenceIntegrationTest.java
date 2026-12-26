@@ -56,6 +56,123 @@ class PluginImportTwoPhaseReferenceIntegrationTest extends BaseIntegrationTest {
     @Autowired private com.fasterxml.jackson.databind.ObjectMapper json;
     @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
+    @Autowired private com.auraboot.framework.plugin.service.impl.PluginImportServiceImpl recovery;
+
+    @Autowired private com.auraboot.framework.plugin.controller.PluginImportController controller;
+
+    @Test
+    void cancelledAndInvalidPreviewsStayTerminal() throws Exception {
+        var id = pluginImportService.parseDirectory(dirOf(PLUGIN_A), true).getImportId();
+        assertThat(pluginImportService.getPreview(id)).isNotNull();
+        assertThat(pluginImportService.cancelImport(id)).isTrue();
+        assertThat(pluginImportService.cancelImport(id)).isFalse();
+        assertThat(histories.findByImportId(id).getCompletedAt()).isNotNull();
+        assertThat(histories.markFailed(id, "late failure", null)).isZero();
+        assertThat(histories.findByImportId(id).getStatus()).isEqualTo("cancelled");
+
+        var invalid = pluginImportService.parseDirectory(dirOf(PLUGIN_C_DANGLING), false);
+        assertThat(invalid.isValid()).isFalse();
+        assertThat(pluginImportService.getPreview(invalid.getImportId())).isNull();
+        assertThat(histories.findByImportId(invalid.getImportId()).getStatus()).isEqualTo("failed");
+    }
+
+    @Test
+    void recoverySkipsLockedPreviewUntilCrashedExecutionRollsBack() throws Exception {
+        String id = java.util.UUID.randomUUID().toString().substring(0, 26);
+        try (var writer = jdbc.getDataSource().getConnection()) {
+            writer.setAutoCommit(true);
+            try (var create = writer.prepareStatement("""
+                    INSERT INTO ab_plugin_import_history
+                        (tenant_id, import_id, plugin_id, namespace, version, status, updated_at)
+                    VALUES (?, ?, 'recovery-fixture', 'fixture', '1', 'previewing', now() - interval '2 days')
+                    """)) {
+                create.setLong(1, testTenant.getId());
+                create.setString(2, id);
+                create.executeUpdate();
+            }
+            try {
+                writer.setAutoCommit(false);
+                try (var claim = writer.prepareStatement("UPDATE ab_plugin_import_history SET status='importing' WHERE import_id=?")) {
+                    claim.setString(1, id);
+                    assertThat(claim.executeUpdate()).isOne();
+                }
+                jdbc.execute("SET LOCAL lock_timeout = '2s'");
+                recovery.recoverInterruptedImports();
+                assertThat(histories.markFailed(id, "late failure", null)).isZero();
+                assertThat(histories.findByImportId(id).getStatus()).isEqualTo("previewing");
+                writer.rollback();
+                recovery.recoverInterruptedImports();
+                assertThat(jdbc.queryForObject("SELECT status FROM ab_plugin_import_history WHERE import_id=?", String.class, id))
+                        .isEqualTo("failed");
+            } finally {
+                writer.rollback();
+                // The recovery update owns a row lock until the test transaction rolls back.
+                org.springframework.test.context.transaction.TestTransaction.end();
+                writer.setAutoCommit(true);
+                try (var cleanup = writer.prepareStatement("DELETE FROM ab_plugin_import_history WHERE import_id=?")) {
+                    cleanup.setString(1, id);
+                    cleanup.executeUpdate();
+                }
+                org.springframework.test.context.transaction.TestTransaction.start();
+            }
+        }
+    }
+
+    @Test
+    void interruptedPreviewExpiresWithoutReplayAndFreshRetrySucceeds() throws Exception {
+        var old = pluginImportService.parseDirectory(dirOf(PLUGIN_A), true).getImportId();
+        var fresh = pluginImportService.parseDirectory(dirOf(PLUGIN_A), true).getImportId();
+        jdbc.update("UPDATE ab_plugin_import_history SET updated_at = now() - interval '2 days' WHERE import_id = ?", old);
+        recovery.recoverInterruptedImports();
+        var failed = histories.findByImportId(old);
+        assertThat(failed.getStatus()).isEqualTo("failed");
+        assertThat(failed.getCompletedAt()).isNotNull();
+        assertThat(failed.getErrorMessage()).contains("previewing");
+        assertThat(pluginImportService.getPreview(old)).isNull();
+        assertThatThrownBy(() -> pluginImportService.execute(old, new ImportRequest()))
+                .isInstanceOf(PluginException.class).hasMessageContaining("Preview again");
+        assertThat(histories.findByImportId(fresh).getStatus()).isEqualTo("previewing");
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+        var requests = "/api/plugins/import/{id}";
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(requests + "/status", old))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.status").value("failed"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(requests + "/execute", fresh))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.success").value(true));
+        recovery.recoverInterruptedImports();
+        assertThatThrownBy(() -> pluginImportService.execute(fresh, new ImportRequest()))
+                .isInstanceOf(PluginException.class).hasMessageContaining("cannot be replayed");
+        assertThat(histories.markFailed(fresh, "late failure", null)).isZero();
+        assertThat(histories.findByImportId(fresh).getStatus()).isEqualTo("success");
+        assertThat(histories.findByImportId(old).getCompletedAt()).isEqualTo(failed.getCompletedAt());
+    }
+
+    @Test
+    void anotherNodeClosingPreviewFencesCachedExecuteAndCancel() throws Exception {
+        var id = pluginImportService.parseDirectory(dirOf(PLUGIN_A), true).getImportId();
+        assertThat(histories.markFailed(id, "expired remotely", null)).isOne();
+        assertThatThrownBy(() -> pluginImportService.execute(id, new ImportRequest()))
+                .isInstanceOf(PluginException.class).hasMessageContaining("already used");
+        assertThat(pluginImportService.cancelImport(id)).isFalse();
+        assertThat(histories.findByImportId(id).getErrorMessage()).isEqualTo("expired remotely");
+    }
+
+    @Test
+    void retryOnlyRecoversItsOwnTenantAndPlugin() throws Exception {
+        var old = pluginImportService.parseDirectory(dirOf(PLUGIN_A), true).getImportId();
+        var other = pluginImportService.parseDirectory(dirOf(PLUGIN_A), true).getImportId();
+        var unrelated = pluginImportService.parseDirectory(dirOf(PLUGIN_B), true).getImportId();
+        jdbc.update("UPDATE ab_plugin_import_history SET tenant_id = tenant_id + 1000000 WHERE import_id = ?", other);
+        jdbc.update("UPDATE ab_plugin_import_history SET updated_at = now() - interval '2 days' WHERE import_id IN (?,?,?)",
+                old, other, unrelated);
+        assertThat(importDir(PLUGIN_A, true).isSuccess()).isTrue();
+        assertThat(histories.findByImportId(old).getStatus()).isEqualTo("failed");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ab_plugin_import_history WHERE import_id IN (?,?) AND status = 'previewing'",
+                Integer.class, other, unrelated)).isEqualTo(2);
+        recovery.recoverInterruptedImports();
+    }
+
     private String dirOf(String resourcePath) throws Exception {
         URL resource = getClass().getClassLoader().getResource(resourcePath);
         assertThat(resource).as("fixture dir %s must exist in test resources", resourcePath).isNotNull();
@@ -224,6 +341,9 @@ class PluginImportTwoPhaseReferenceIntegrationTest extends BaseIntegrationTest {
         try {
             com.auraboot.framework.application.tenant.MetaContext.setContext(testTenant.getId() + 1_000_000L,
                     testUser.getId(), testUser.getPid(), testUser.getUserName());
+            assertThat(pluginImportService.cancelImport(preview.getImportId())).isFalse();
+            assertThat(pluginImportService.getPreview(preview.getImportId())).isNull();
+            assertThat(pluginImportService.getImportStatus(preview.getImportId())).isNull();
             assertThat(org.assertj.core.api.Assertions.catchThrowable(() -> pluginImportService.execute(preview.getImportId(), new ImportRequest())))
                     .as("cached preview cannot execute under a different tenant")
                     .isInstanceOf(com.auraboot.framework.plugin.exception.PluginException.class)

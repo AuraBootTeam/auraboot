@@ -243,49 +243,50 @@ export const FormView: React.FC<FormViewProps> = ({
     );
   }
 
+  const multiple = fields.length > 4;
   return (
-    <div className={`mx-auto max-w-lg p-6 ${className || ''}`} data-testid="form-view">
-      <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Header */}
-        <div className="text-center">
-          <h2 className="text-xl font-semibold text-gray-900" data-testid="form-view-title">
+    <div
+      className={`@container mx-auto w-full min-w-0 ${multiple ? 'max-w-5xl' : 'max-w-xl'} ${className || ''}`}
+      data-testid="form-view"
+    >
+      <form onSubmit={handleSubmit} className="rounded-xl border border-border bg-panel shadow-sm">
+        <header className="border-b border-border px-4 py-4 @lg:px-6">
+          <h2 className="text-base font-semibold text-text-1" data-testid="form-view-title">
             {formTitle}
           </h2>
-          {formDescription && <p className="mt-1 text-sm text-gray-500">{formDescription}</p>}
+          {formDescription && <p className="mt-1 text-sm text-text-2">{formDescription}</p>}
+        </header>
+        <div className={`grid grid-cols-1 gap-x-6 gap-y-4 p-4 @lg:p-6 ${multiple ? '@2xl:grid-cols-2' : ''}`}>
+          {fields.map((field) => {
+            const wide = ['text', 'longtext', 'richtext', 'json'].includes(field.dataType) ||
+              ['SmartTextArea', 'SmartRichText', 'SmartFileUpload'].includes(field.component || '');
+            return (
+              <div key={field.code} className={wide ? 'col-span-full min-w-0' : 'min-w-0'}>
+                <ControlledFieldRenderer
+                  field={fieldMetaToFieldConfig(field)}
+                  value={formData[field.code]}
+                  onChange={(v) => handleFieldChange(field.code, v)}
+                  context={expressionContext}
+                />
+              </div>
+            );
+          })}
         </div>
-
-        {/* Error */}
-        {error && (
-          <div
-            className="rounded-md bg-red-50 p-3 text-sm text-red-700"
-            data-testid="form-view-error"
+        <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-border px-4 py-3 @lg:px-6">
+          {error && (
+            <div role="alert" className="mr-auto text-sm text-red-600" data-testid="form-view-error">
+              {error}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 @sm:w-auto"
+            data-testid="form-view-submit"
           >
-            {error}
-          </div>
-        )}
-
-        {/* Fields */}
-        <div className="space-y-4">
-          {fields.map((field) => (
-            <ControlledFieldRenderer
-              key={field.code}
-              field={fieldMetaToFieldConfig(field)}
-              value={formData[field.code]}
-              onChange={(v) => handleFieldChange(field.code, v)}
-              context={expressionContext}
-            />
-          ))}
-        </div>
-
-        {/* Submit */}
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-          data-testid="form-view-submit"
-        >
-          {submitting ? (zh ? '提交中…' : 'Submitting...') : submitLabel}
-        </button>
+            {submitting ? (zh ? '提交中…' : 'Submitting...') : submitLabel}
+          </button>
+        </footer>
       </form>
     </div>
   );

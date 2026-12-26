@@ -17,6 +17,10 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class RunLedger {
+    private final java.util.concurrent.atomic.AtomicLong lastTenant =
+            new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE);
+    @org.springframework.beans.factory.annotation.Value("${report.retention.hours:24}")
+    private int retentionHours = 24;
     private final JdbcTemplate db;
     private final RunSecurity security;
 
@@ -256,7 +260,7 @@ order by r.sealed_at desc limit 1 for share of r
         db.update(
                 """
 insert into ab_report_run(tenant_id,member_id,user_id,env_id,id,report_pid,revision,request_key,fingerprint,scope_hash,request_body,expires_at)
-values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
+values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
 """,
                 t,
                 a.memberId(),
@@ -268,7 +272,8 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 key,
                 fingerprint,
                 scope,
-                body);
+                body,
+                retentionHours);
         db.update(
                 "insert into"
                     + " ab_report_job(tenant_id,id,run_id,format,request_key,subscription_id,scheduled_at)"
@@ -368,7 +373,8 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
         access(v, v.subscriptionId() != null);
         require(v.state().equals("SUCCEEDED"), 409, "NOT_SEALED");
         require(v.pages() != null && page > 0 && page <= v.pages(), 422, "PAGE");
-        var plan = read(actor().tenantId(), run).plan();
+        var seal = read(actor().tenantId(), run);
+        var plan = seal.plan();
         return new PaperLayout.Plan(
                 plan.width(),
                 plan.height(),
@@ -384,7 +390,7 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 List.of(plan.pages().get(page - 1)),
                 plan.imprint(),
                 null,
-                plan.outputCharts());
+                plan.outputCharts(), seal.noData());
     }
 
     @Transactional
@@ -695,12 +701,14 @@ select * from ab_report_subscription s where not paused and next_at<=now() and
 
 and not exists(select 1 from ab_report_job j where j.tenant_id=s.tenant_id and j.subscription_id=s.id and j.finished_at is null)
 and (select count(*) from ab_report_job where tenant_id=s.tenant_id and finished_at is null)<32
-order by next_at limit 1 for update skip locked
-""");
+order by tenant_id<=?,tenant_id,next_at,id limit 1 for update skip locked
+""",
+                        lastTenant.get());
         if (due.isEmpty()) return false;
         var row = due.getFirst();
         long t = (Long) row.get("tenant_id");
         UUID id = (UUID) row.get("id");
+        lastTenant.set(t);
         Timestamp at = (Timestamp) row.get("next_at");
         lock(t);
         quota(t);
