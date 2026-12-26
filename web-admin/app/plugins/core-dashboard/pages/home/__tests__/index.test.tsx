@@ -6,6 +6,12 @@ import { MemoryRouter } from 'react-router';
 import WorkbenchPage, { loader } from '../index';
 import { dashboardService } from '~/plugins/core-dashboard/services/dashboardService';
 
+vi.mock('~/shared/services/userService', () => ({
+  getUserInfo: vi.fn(async () => ({ permissions: { roles: [], permissionCodes: ['dashboard.read'] } })),
+  hasPermission: (p: { permissionCodes: string[] }, code: string) => p.permissionCodes.includes(code),
+}));
+vi.mock('~/shared/services/menu', () => ({ getUserMenus: vi.fn(async () => []) }));
+
 vi.mock('~/contexts/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 
 const loaderData = vi.hoisted(() => ({ current: { dashboard: { id: 'wb', widgets: [{ id: 'w1' }] } as unknown, loadError: null as string | null, accessDenied: false } }));
@@ -220,4 +226,44 @@ it('guides a viewer to permitted navigation without exposing workbench actions',
   expect(screen.queryByTestId('workbench-export')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /workbench\.new/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'common.retry' })).not.toBeInTheDocument();
+});
+
+describe('role landing before personal dashboard requests', () => {
+  async function arrange(path: string, role = 'operator') {
+    const { getUserInfo } = await import('~/shared/services/userService');
+    const { getUserMenus } = await import('~/shared/services/menu');
+    const { fetchResult } = await import('~/shared/services/http-client');
+    vi.mocked(fetchResult).mockClear();
+    vi.mocked(getUserInfo).mockResolvedValueOnce({
+      permissions: { roles: [{ code: 'operator' }], permissionCodes: ['work.read'] },
+    } as Awaited<ReturnType<typeof getUserInfo>>);
+    vi.mocked(getUserMenus).mockResolvedValueOnce([
+      { submenu: [{ landingRole: role, path, permissionCode: 'work.read', visible: true }] },
+    ]);
+    return fetchResult;
+  }
+
+  it('opens the granted role leaf without fetching a forbidden dashboard', async () => {
+    const fetch = await arrange('/inventory/pda-tasks');
+    const response = await loader({ request: new Request('http://localhost/home') } as never)
+      .catch(error => error);
+    expect(response.status).toBe(302);
+    expect(response.headers.get('Location')).toBe('/inventory/pda-tasks');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the scanner for ordinary mobile logins without a role landing', async () => {
+    const fetch = await arrange('/inventory/pda-tasks', 'other');
+    const response = await loader({ request: new Request('http://localhost/home?mobileLogin=1') } as never)
+      .catch(error => error);
+    expect(response.headers.get('Location')).toBe('/h5-scan');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps a safe fallback for a different role', async () => {
+    const fetch = await arrange('/inventory/pda-tasks', 'supervisor');
+    expect(await loader({ request: new Request('http://localhost/home') } as never))
+      .toMatchObject({ accessDenied: true });
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
