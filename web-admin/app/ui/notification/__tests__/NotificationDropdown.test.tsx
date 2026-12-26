@@ -14,6 +14,20 @@ const notification = { id: 'notice',title: 'Review published policy',content: 'O
 describe('notification dropdown failure and recovery', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('keeps long handoff references and remaining quantities visible in the inbox', async () => {
+    const item = {
+      ...notification,
+      id: 'handoff',
+      sourceType: 'wms_handoff_due',
+      content: 'ST-20261226-001 ' + 'A'.repeat(70) + ' LOT-B 剩余 5.00',
+    };
+    http.fetchResult.mockResolvedValueOnce({ code: '0', data: { records: [item, notification], total: 2 } });
+    render(<MemoryRouter><NotificationDropdown unreadCount={2} onMarkAllRead={vi.fn()} /></MemoryRouter>);
+    fireEvent.click(screen.getByTestId('notification-bell'));
+    expect(await screen.findByText(item.content)).toHaveClass('whitespace-normal', '[overflow-wrap:anywhere]');
+    expect(screen.getByText(notification.content)).toHaveClass('truncate');
+  });
+
   it('opens the current PDA queue rather than a historical recovery id', async () => {
     const item = { ...notification, id: 87, sourceType: 'wms_kit_recovery', sourceId: 'result-5' };
     http.fetchResult.mockResolvedValueOnce({ code: '0', data: { records: [item], total: 1 } })

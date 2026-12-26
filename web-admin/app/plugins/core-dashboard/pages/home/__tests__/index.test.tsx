@@ -243,6 +243,29 @@ describe('role landing before personal dashboard requests', () => {
     return fetchResult;
   }
 
+  it('offers distinct permitted workplaces to a multi-role user without requesting a dashboard', async () => {
+    const { getUserInfo } = await import('~/shared/services/userService');
+    const { getUserMenus } = await import('~/shared/services/menu');
+    const { fetchResult } = await import('~/shared/services/http-client');
+    vi.mocked(fetchResult).mockClear();
+    vi.mocked(getUserInfo).mockResolvedValueOnce({
+      permissions: { roles: [{ code: 'operator' }, { code: 'quality' }], permissionCodes: ['work.read'] },
+    } as Awaited<ReturnType<typeof getUserInfo>>);
+    const task = { path: '/tasks', name: 'PDA', landingRole: 'operator', permissionCode: 'work.read' };
+    vi.mocked(getUserMenus).mockResolvedValueOnce([
+      task, task, { ...task, path: '/inspection', name: 'Inspection', landingRole: 'quality' },
+      { ...task, path: '/denied', permissionCode: 'private.read' },
+      { ...task, path: '/hidden', visible: false },
+      { ...task, path: '//external' },
+    ]);
+    loaderData.current = await loader({ request: new Request('http://localhost/home') } as never);
+    renderPage();
+    expect(screen.getByRole('link', { name: 'PDA' })).toHaveAttribute('href', '/tasks');
+    expect(screen.getByRole('link', { name: 'Inspection' })).toHaveAttribute('href', '/inspection');
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(fetchResult).not.toHaveBeenCalled();
+  });
+
   it('opens the granted role leaf without fetching a forbidden dashboard', async () => {
     const fetch = await arrange('/inventory/pda-tasks');
     const response = await loader({ request: new Request('http://localhost/home') } as never)

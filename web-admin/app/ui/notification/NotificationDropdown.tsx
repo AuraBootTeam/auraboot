@@ -389,7 +389,13 @@ export function NotificationDropdown({
                               />
                             )}
                           </div>
-                          <p className="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">
+                          <p
+                            className={`mt-0.5 text-xs text-gray-500 dark:text-gray-400 ${
+                              notification.sourceType?.startsWith('wms_handoff_')
+                                ? 'whitespace-normal [overflow-wrap:anywhere]'
+                                : 'truncate'
+                            }`}
+                          >
                             {notification.content}
                           </p>
                           <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
