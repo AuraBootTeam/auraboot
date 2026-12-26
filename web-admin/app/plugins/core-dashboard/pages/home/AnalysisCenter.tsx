@@ -1,3 +1,4 @@
+import { CatalogPager } from './CatalogPager';
 import {
   businessDay,
   resolvePeriod,
@@ -160,7 +161,7 @@ export default function AnalysisCenter() {
           </div>
         )}
         {reports && !manage && new URLSearchParams(search).get('steward') === 'mine' ? (
-          <MyResponsibilities key={scope} />
+          <MyResponsibilities key={scope} scope={scope} />
         ) : !allowed ? (
           <p role="alert">
             {label(
@@ -210,6 +211,7 @@ const positions = new Map<
     query: string;
     kind: string;
     limit: number;
+    trail: string[];
     target: string;
   }
 >();
@@ -243,7 +245,7 @@ function Catalog({
   const selection = resolvePeriod(period);
   function change(next: BusinessPeriod) {
     configure(next);
-    more(24);
+    resetPages();
   }
   const [kind, setKind] = useState(restore?.kind ?? '');
   function filter(next: string) {
@@ -254,6 +256,13 @@ function Catalog({
     setKind(next);
   }
   const [limit, more] = useState(restore?.limit ?? 24);
+  const [trail, seek] = useState(restore?.trail ?? ['']);
+  const [changed, notice] = useState(false);
+  function resetPages() {
+    more(24);
+    seek(['']);
+    notice(false);
+  }
   const [saving, save] = useState(false);
   const [failed, warn] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -286,6 +295,7 @@ function Catalog({
         {
           boards:
             boards &&
+            trail.length === 1 &&
             !resources &&
             (!kind || kind === 'dashboard') &&
             section !== 'views' &&
@@ -295,7 +305,7 @@ function Catalog({
         },
         signal,
         resources,
-        { section, query, period: !!period.anchor, currentOnly, limit },
+        { section, query, period: !!period.anchor, currentOnly, limit: 24, cursor: trail.at(-1) },
         quiet
           ? undefined
           : (partial) => {
@@ -313,9 +323,16 @@ function Catalog({
             warn(false);
           }
         })
-        .catch(() => {
+        .catch((error) => {
           if (!signal.aborted) {
             initialPending = false;
+            if (error?.status === 409 && trail.length > 1) {
+              window.clearTimeout(deadline);
+              set(undefined);
+              seek(['']);
+              notice(true);
+              return;
+            }
             set(undefined);
             warn(true);
           }
@@ -350,7 +367,7 @@ function Catalog({
     query,
     period.anchor,
     currentOnly,
-    limit,
+    trail,
   ]);
   async function star(row: Asset) {
     if (write.current) return;
@@ -427,7 +444,7 @@ function Catalog({
               className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-medium hover:border-blue-400 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
               onClick={() => {
                 filter(kind === k ? '' : k);
-                more(24);
+                resetPages();
               }}
             >
               <Icon size={18} className="text-blue-700" />
@@ -463,7 +480,7 @@ function Catalog({
             className="min-w-0 flex-1 bg-transparent outline-none"
             onChange={(e) => {
               search(e.target.value);
-              more(24);
+              resetPages();
             }}
           />
         </label>
@@ -569,7 +586,7 @@ function Catalog({
                 checked={currentOnly}
                 onChange={(e) => {
                   trust(e.target.checked);
-                  more(24);
+                  resetPages();
                 }}
               />
               {l('仅已认证且在时效内', 'Certified and current only')}
@@ -584,7 +601,7 @@ function Catalog({
               trust(false);
               search('');
               filter('');
-              more(24);
+              resetPages();
             }}
           >
             {l('重置筛选', 'Clear filters')}
@@ -597,7 +614,7 @@ function Catalog({
             value={kind}
             onChange={(e) => {
               filter(e.target.value);
-              more(24);
+              resetPages();
             }}
           >
             <option value="">{l('全部类型', 'All types')}</option>
@@ -637,7 +654,7 @@ function Catalog({
             : !data
               ? l('正在读取…', 'Loading…')
               : visible.length
-                ? l('共 ' + visible.length + ' 项', visible.length + ' items')
+                ? l('本页 ' + visible.length + ' 项', visible.length + ' items on this page')
                 : l('没有匹配的资产', 'No matching assets')}
       </p>
       {period.anchor && (
@@ -698,6 +715,7 @@ function Catalog({
                     query,
                     kind,
                     limit,
+                    trail,
                     target,
                   });
                 }}
@@ -754,7 +772,29 @@ function Catalog({
           );
         })}
       </ul>
-      {(visible.length > limit || data?.reportMore) && (
+      <CatalogPager
+        changed={changed}
+        page={trail.length}
+        previous={
+          trail.length > 1
+            ? () => {
+                set(undefined);
+                seek(trail.slice(0, -1));
+                notice(false);
+              }
+            : undefined
+        }
+        next={
+          data?.reportNext
+            ? () => {
+                set(undefined);
+                seek([...trail, data.reportNext!]);
+                notice(false);
+              }
+            : undefined
+        }
+      />
+      {visible.length > limit && (
         <button className={button} onClick={() => more((n) => n + 24)}>
           {l('显示更多', 'Show more')}
         </button>

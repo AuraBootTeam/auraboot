@@ -34,6 +34,7 @@ public class ReportPortal {
             String format,
             Instant createdAt,
             Instant nextAt,
+            Instant expiresAt,
             Delivery delivery) {}
 
     public record Delivery(
@@ -114,7 +115,7 @@ public class ReportPortal {
 select r.report_pid,r.revision,coalesce(d.state,j.state),j.format,j.created_at,j.scheduled_at,
  j.id,s.channel,coalesce(d.attempts,j.fence),j.failure,
  case when s.channel='INBOX' then j.delivered_at else d.accepted_at end,
- not s.paused and not r.revoked and r.expires_at>now(), d.job_id is not null
+ not s.paused and not r.revoked and r.expires_at>now(), d.job_id is not null, r.expires_at
 from ab_report_run r join ab_report_job j on j.tenant_id=r.tenant_id and j.run_id=r.id
 join ab_report_subscription s on s.tenant_id=j.tenant_id and s.id=j.subscription_id
 left join ab_report_dispatch d on d.tenant_id=j.tenant_id and d.job_id=j.id
@@ -130,7 +131,7 @@ from ab_report_subscription r where r.next_at is not null
 """
                                 : """
 select r.report_pid,r.revision,case when r.revoked or r.expires_at<=now() then 'EXPIRED' else j.state end,
-j.format,j.created_at,null::timestamptz
+j.format,j.created_at,null::timestamptz,r.expires_at
 from ab_report_run r join ab_report_job j on j.tenant_id=r.tenant_id and j.run_id=r.id
 """
                                         + (runs
@@ -156,6 +157,9 @@ order by 5 desc,
                                         r.getString(4),
                                         r.getTimestamp(5).toInstant(),
                                         RunLedger.time(r.getTimestamp(6)),
+                                        schedules
+                                                ? null
+                                                : RunLedger.time(r.getTimestamp("expires_at")),
                                         deliveries
                                                 ? delivery(
                                                         r.getObject(7, UUID.class),

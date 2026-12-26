@@ -58,17 +58,18 @@ type LibraryFilter = {
   period: boolean;
   currentOnly: boolean;
   limit: number;
+  cursor?: string;
 };
 
 async function reports(
   signal: AbortSignal,
   filter: LibraryFilter,
-  state: { personalFailed: boolean; reportMore: boolean },
+  state: { personalFailed: boolean; reportMore: boolean; reportNext?: string },
 ): Promise<Asset[]> {
   const library: Schema['Reader'][] = [];
   const history = new Map<string, { favorite?: boolean; seen?: string }>();
   const cursors = new Set<string>();
-  let cursor = '';
+  let cursor = filter.cursor ?? '';
   do {
     const params = new URLSearchParams({
       section: filter.section,
@@ -91,7 +92,8 @@ async function reports(
     if (cursor && (!page.items?.length || cursors.has(cursor)))
       throw Error('INVALID_LIBRARY_CURSOR');
     cursors.add(cursor);
-  } while (cursor && library.length < filter.limit);
+  } while (filter.cursor === undefined && cursor && library.length < filter.limit);
+  state.reportNext = cursor;
   state.reportMore = !!cursor;
   return library.flatMap(
     ({ pid, title, place, revision, analysis, sourceTrust, dataAsOf, publishedAt, monthQuery }) => {
@@ -134,10 +136,15 @@ export async function loadCatalog(
     failed: Asset['kind'][];
     personalFailed: boolean;
     reportMore: boolean;
+    reportNext: string | undefined;
   }) => void,
 ) {
   const sources: Partial<Record<Asset['kind'], Promise<Asset[]>>> = {};
-  const state = { personalFailed: false, reportMore: false };
+  const state = {
+    personalFailed: false,
+    reportMore: false,
+    reportNext: undefined as string | undefined,
+  };
   if (access.reports)
     sources.report = reports(signal, filter, state).then((rows) => {
       signal.throwIfAborted();
@@ -179,6 +186,13 @@ export async function loadCatalog(
   const keys = Object.keys(sources) as Asset['kind'][];
   const results = await Promise.allSettled(keys.map((k) => sources[k]!));
   signal.throwIfAborted();
+  if (
+    filter.cursor &&
+    results.some(
+      (r, i) => keys[i] === 'report' && r.status === 'rejected' && r.reason?.status === 409,
+    )
+  )
+    throw Object.assign(Error('CATALOG_CHANGED'), { status: 409 });
   return {
     ...state,
     rows: results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])),

@@ -6,18 +6,15 @@ import { request } from '../services/reportDesignerService';
 import { inputClass, buttonClass, useLabel } from './grid/GridSetup';
 export function SharedPicker({
   choose,
-  exploreOnly = false,
   append = false,
   actionLabel,
   create,
 }: {
-  exploreOnly?: boolean;
   append?: boolean;
   actionLabel?: string;
   create?: (doc: ReportDocument) => void;
   choose: (v: Revision, r: Inspection, grid: boolean) => void;
 }) {
-  const base = exploreOnly ? api + '/explore' : api;
   const t = useLabel();
   const [list, set] = useState<Revision[]>();
   const [entry, select] = useState<Revision>();
@@ -46,7 +43,7 @@ export function SharedPicker({
         onClick={() =>
           run(async () => {
             select(undefined);
-            set(await request<Revision[]>(base + '/published'));
+            set(await request<Revision[]>(api + '/published'));
           })
         }
       >
@@ -85,7 +82,7 @@ export function SharedPicker({
               onClick={() =>
                 run(async () => {
                   const result = await request<Inspection>(
-                    base + '/' + entry.code + '/' + entry.revision + '/check',
+                    api + '/' + entry.code + '/' + entry.revision + '/check',
                   );
                   if (result.issues.length) throw Error();
                   choose(entry, result, grid);

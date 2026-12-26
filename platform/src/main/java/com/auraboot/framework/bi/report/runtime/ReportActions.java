@@ -296,19 +296,45 @@ public class ReportActions {
 
     // Return only published titles visible to this reader. Never expose draft fields,
     // stakeholder identities or dependencies through the assignment notice.
-    @Transactional(readOnly = true)
-    public List<Responsibility> responsibilities() {
-        Map<String, Boolean> assigned = new HashMap<>();
-        for (var asset : assets("", "", "mine", Integer.MAX_VALUE))
-            assigned.put((String) asset.get("pid"), asset.get("impact") != null);
-        if (assigned.isEmpty()) return List.of();
-        return publications.catalog(null).stream()
-                .filter(r -> assigned.containsKey(r.pid()))
-                .map(
-                        r ->
-                                new Responsibility(
-                                        r.pid(), r.title(), r.revision(), assigned.get(r.pid())))
-                .toList();
+    public record ResponsibilityPage(List<Responsibility> items, String next, boolean assigned) {}
+
+    @Transactional(
+            readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public ResponsibilityPage responsibilities(String cursor, String query, int size) {
+        CatalogCursor.validate(size, query, cursor);
+        var stamp = CatalogCursor.stamp("mine", query, publications.catalogVersion(false));
+        var after = CatalogCursor.read(security, cursor, stamp).key();
+        var items = new ArrayList<Responsibility>();
+        var places = ReportDirectory.load(db, null);
+        var needle = query.strip().toLowerCase(Locale.ROOT);
+        String next = null;
+        int bytes = 128;
+        boolean assigned = false;
+        while (true) {
+            var rows = assets(after, "", "mine", 64);
+            if (!rows.isEmpty()) assigned = true;
+            var visible =
+                    publications.visibleBatch(
+                            rows.stream().map(r -> (String) r.get("pid")).toList(), places);
+            for (var row : rows) {
+                after = (String) row.get("pid");
+                var r = visible.get(after);
+                if (r == null || !r.title().toLowerCase(Locale.ROOT).contains(needle)) continue;
+                var item =
+                        new Responsibility(
+                                r.pid(), r.title(), r.revision(), row.get("impact") != null);
+                int length = CatalogCursor.bytes(security, item);
+                if (items.size() == size || bytes + length > 60000) {
+                    require(!items.isEmpty(), 422, "CATALOG_ITEM_SIZE");
+                    return new ResponsibilityPage(items, next, true);
+                }
+                bytes += length;
+                items.add(item);
+                next = new CatalogCursor(stamp, "", after).token(security);
+            }
+            if (rows.size() < 64) return new ResponsibilityPage(items, null, assigned);
+        }
     }
 
     static void checkPage(String cursor, String query, String scope) {

@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: afa63a0fbf6292f840a3866e5a86bff022ae546768e4f95620a99b8837a8e3f6
+ * Contract SHA-256: 4da6b2055cc034865b6cfb15d8698387bae463f9c65bb3293094ec9075a6763c
  */
 export interface paths {
     "/api/activities": {
@@ -28608,14 +28608,6 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
-        ApiResponseListExplorationSource: {
-            code?: string;
-            context?: unknown;
-            data?: components["schemas"]["ExplorationSource"][] | null;
-            message?: string;
-            /** Format: int64 */
-            timestamp?: number;
-        };
         ApiResponseListFieldAuditConfig: {
             code?: string;
             context?: unknown;
@@ -29216,14 +29208,6 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["ResourceReference"][] | null;
-            message?: string;
-            /** Format: int64 */
-            timestamp?: number;
-        };
-        ApiResponseListResponsibility: {
-            code?: string;
-            context?: unknown;
-            data?: components["schemas"]["Responsibility"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -30801,6 +30785,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseResponsibilityPage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ResponsibilityPage"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseResult: {
             code?: string;
             context?: unknown;
@@ -31109,6 +31101,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["SolutionInstallResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseSourcePage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["SourcePage"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -42803,6 +42803,8 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             delivery?: components["schemas"]["Delivery"];
+            /** Format: date-time */
+            expiresAt?: string;
             format?: string;
             /** Format: date-time */
             nextAt?: string;
@@ -43171,6 +43173,11 @@ export interface components {
             /** Format: int32 */
             revision?: number;
             title?: string;
+        };
+        ResponsibilityPage: {
+            assigned?: boolean;
+            items?: components["schemas"]["Responsibility"][];
+            next?: string;
         };
         Result: {
             eventId?: string;
@@ -44803,6 +44810,10 @@ export interface components {
             modelCode?: string;
             name?: string;
             resources?: components["schemas"]["SourceResource"][];
+        };
+        SourcePage: {
+            items?: components["schemas"]["ExplorationSource"][];
+            next?: string;
         };
         SourceResource: {
             code?: string;
@@ -81921,7 +81932,13 @@ export interface operations {
     };
     businessSources: {
         parameters: {
-            query?: never;
+            query?: {
+                code?: string;
+                cursor?: string;
+                filter?: string;
+                query?: string;
+                size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -81934,7 +81951,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListExplorationSource"];
+                    "*/*": components["schemas"]["ApiResponseSourcePage"];
                 };
             };
         };
@@ -81988,7 +82005,13 @@ export interface operations {
     };
     explorationSources: {
         parameters: {
-            query?: never;
+            query?: {
+                code?: string;
+                cursor?: string;
+                filter?: string;
+                query?: string;
+                size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -82001,7 +82024,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListExplorationSource"];
+                    "*/*": components["schemas"]["ApiResponseSourcePage"];
                 };
             };
         };
@@ -83437,7 +83460,11 @@ export interface operations {
     };
     reportResponsibilities: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                query?: string;
+                size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -83450,7 +83477,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListResponsibility"];
+                    "*/*": components["schemas"]["ApiResponseResponsibilityPage"];
                 };
             };
         };
