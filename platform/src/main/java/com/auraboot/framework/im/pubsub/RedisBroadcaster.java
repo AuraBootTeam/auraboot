@@ -83,7 +83,7 @@ public class RedisBroadcaster implements MessageListener, ImMessageBroadcaster {
     @Override
     public void onMessage(Message message, byte[] pattern) {
         try {
-            String json = new String(message.getBody());
+            String json = new String(message.getBody(), java.nio.charset.StandardCharsets.UTF_8);
             BroadcastPayload payload = objectMapper.readValue(json, BroadcastPayload.class);
 
             Long tenantId = payload.getTenantId();
