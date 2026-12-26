@@ -31,9 +31,9 @@ final class RequestAdmission {
         if (!spec.isBlank()) {
             for (String entry : spec.split(",", -1)) {
                 String[] pair = entry.trim().split("=", -1);
-                if (pair.length != 2 || pair[0].isBlank() || !pair[1].matches("@tenant|[A-Za-z0-9_]+(\\|[A-Za-z0-9_]+)*")
+                if (pair.length != 2 || pair[0].isBlank() || !pair[1].matches("@tenant:[A-Za-z0-9_]+|[A-Za-z0-9_]+(\\|[A-Za-z0-9_]+)*")
                         || fields.putIfAbsent(pair[0], List.of(pair[1].split("\\|"))) != null) {
-                    throw new IllegalArgumentException("Expected unique command=field|fallback or command=@tenant entries");
+                    throw new IllegalArgumentException("Expected unique command=field|fallback or command=@tenant:group entries");
                 }
             }
         }
@@ -48,7 +48,7 @@ final class RequestAdmission {
                 || TransactionSynchronizationManager.isActualTransactionActive()) return action.get();
         for (String field : fields.get(command)) {
             // Aggregate readers can conflict across distinct target records in a tenant.
-            Object value = "@tenant".equals(field) ? command : (payload == null ? null : payload.get(field));
+            Object value = field.startsWith("@tenant:") ? field : (payload == null ? null : payload.get(field));
             if (!(value instanceof String raw) || raw.isBlank()) continue;
             int index = Math.floorMod(Objects.hash(tenant, raw.trim()), lanes.length);
             Semaphore lane = lanes[index];

@@ -12,11 +12,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RequestAdmissionTest {
     @Test
-    void tenantScopeIgnoresPayloadAndSeparatesCommandsAndTenants() {
+    void tenantScopeIgnoresPayloadAndSeparatesGroupsAndTenants() {
         var lock = mock(DistributedLock.class);
-        var gate = new RequestAdmission("suggest=@tenant,check=@tenant", 250, lock);
+        var gate = new RequestAdmission("suggest=@tenant:stock,receive=@tenant:stock,check=@tenant:billing", 250, lock);
         gate.call("suggest", 1L, null, () -> true);
-        gate.call("suggest", 1L, Map.of("@tenant", "spoof", "pid", "B"), () -> true);
+        gate.call("receive", 1L, Map.of("@tenant:stock", "spoof", "pid", "B"), () -> true);
         gate.call("suggest", 2L, Map.of(), () -> true);
         gate.call("check", 1L, Map.of(), () -> true);
         var keys = org.mockito.ArgumentCaptor.forClass(String.class);
