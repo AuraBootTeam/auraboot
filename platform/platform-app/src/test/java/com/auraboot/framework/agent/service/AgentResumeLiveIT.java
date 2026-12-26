@@ -36,8 +36,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Tag("agent-eval-live")
 @EnabledIfEnvironmentVariable(named = "AURA_ASYNC_TEST_MEMBER", matches = "[0-9]+")
 @AutoConfigureTestRestTemplate
-@SpringBootTest(classes = TestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"agent.llm.stub-mode=false", "agent.enabled=true"})
+@SpringBootTest(classes = TestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT,
+        properties = {"agent.llm.stub-mode=false", "agent.enabled=true",
+                "server.address=127.0.0.1", "server.port=${AURA_RESUME_BROWSER_PORT:0}"})
 @ActiveProfiles("integration-test")
 class AgentResumeLiveIT {
     @Autowired JdbcTemplate db;
@@ -95,9 +96,35 @@ class AgentResumeLiveIT {
         return json.readTree(response.getBody());
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "AURA_RESUME_BROWSER_ENTRY", matches = ".+")
+    void browserAmendsAndFollowsCheckpoint() throws Exception {
+        verifyCheckpoint(true, true);
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     void amendedCheckpointRunsOnceWithOriginalPrincipal(boolean linked) throws Exception {
+        verifyCheckpoint(linked, false);
+    }
+
+    private Process browser(String email, String title) throws Exception {
+        Path entry = Path.of(System.getenv("AURA_RESUME_BROWSER_ENTRY"));
+        assertThat(entry).isAbsolute().isRegularFile();
+        var builder = new ProcessBuilder("node", entry.toString()).inheritIO();
+        var env = builder.environment();
+        env.clear();
+        for (String key : List.of("PATH", "HOME", "AURA_ASYNC_TEST_PASSWORD", "AURA_RESUME_WEB_PORT",
+                "AURA_RESUME_EVIDENCE", "PLAYWRIGHT_BROWSERS_PATH")) {
+            if (System.getenv(key) != null) env.put(key, System.getenv(key));
+        }
+        env.put("AURA_TEST_EMAIL", email);
+        env.put("AURA_TEST_TITLE", title);
+        env.put("AURA_TEST_TENANT", String.valueOf(MetaContext.getCurrentTenantId()));
+        return builder.start();
+    }
+
+    private void verifyCheckpoint(boolean linked, boolean web) throws Exception {
         var live = Objects.requireNonNull(LiveLlmSeeder.resolve());
         long member = Long.parseLong(System.getenv("AURA_ASYNC_TEST_MEMBER"));
         var actor = db.queryForMap("select u.id,u.pid,u.email,m.tenant_id from ab_user u join ab_tenant_member m "
@@ -145,8 +172,9 @@ class AgentResumeLiveIT {
                 null, null, "ACP_RUN", expected.keySet(), List.of(), Map.of(), "zh-CN", "Asia/Shanghai", Instant.now(), true));
         var step = new AgentPlanStep(0, instruction);
         step.setToolCode(tool);
+        String title = web ? "跨对象客户跟进核查 " + run.substring(18) : "CRM lead lookup";
         db.update("insert into ab_agent_task(tenant_id,pid,title,description,task_status) values(?,?,?,?,'in_progress')",
-                tenant, task, "CRM lead lookup", instruction);
+                tenant, task, title, instruction);
         db.update("insert into ab_agent_run(tenant_id,pid,task_id,agent_id,initiator_user_id,actor_user_id,run_status,"
                 + "error_message,current_step,execution_plan,context_envelope,context_envelope_hash) "
                 + "values(?,?,?,?,?,?,'running',NULL,0,?::jsonb,?,?)", tenant, run, task, agent, user,
@@ -162,65 +190,80 @@ class AgentResumeLiveIT {
         var selected = request(token, "/api/tenant-selection/process", Map.of("action", "select", "tenantId", Long.toString(tenant)));
         assertThat(selected.path("code").asText()).as("tenant selection").isEqualTo("0");
         token = selected.path("data").path("jwt").asText();
-        boolean useCli = linked && System.getenv("AURA_RESUME_CLI_ENTRY") != null;
-        if (useCli) cli(token, "pause", run, null);
-        else assertThat(request(token, base + "/pause", Map.of()).path("code").asText()).as("pause").isEqualTo("0");
-        assertThat(request(token, base + "/progress", null).path("data").path("pauseRequested").asBoolean()).isTrue();
-        var config = LlmProviderFactory.ProviderConfig.builder().providerCode(live.providerCode())
-                .apiKey(live.apiKey()).baseUrl(live.baseUrl()).defaultModel(live.model()).build();
-        Assertions.assertThrows(StepLoopService.UserPause.class, () -> loop.executePlanSteps(List.of(step), 0,
-                tenant, run, task, agent, "Read only", instruction, List.of(), Map.of("model", live.model()),
-                providers.getProvider(live.providerCode()), config, null, false));
-        assertThat(request(token, base + "/progress", null).path("data").path("state").asText()).isEqualTo("WAITING_USER");
+        Process browser = web ? browser((String)actor.get("email"), title) : null;
         try {
-            LiveLlmSeeder.seed(live, tenant, cloud, db);
-            String extra = linked ? "Also fetch the converted account, contact and opportunity once each. Verify both links "
-                    + "to that account. Include contact name and exact opportunity code. " : "";
-            String note = extra + "Append ABX-RESUMED to the answer.";
-            if (useCli) {
-                cli(token, "instruction", run, note);
-                cli(token, "resume", run, null);
-            } else {
-                var amended = request(token, base + "/instruction", Map.of("instruction", note));
-                assertThat(amended.path("code").asText()).as("instruction").isEqualTo("0");
-                assertThat(request(token, base + "/resume", Map.of()).path("code").asText()).as("resume").isEqualTo("0");
+            boolean useCli = !web && linked && System.getenv("AURA_RESUME_CLI_ENTRY") != null;
+            if (web) {
+                Instant timeout = Instant.now().plusSeconds(100);
+                while (!request(token, base + "/progress", null).path("data").path("pauseRequested").asBoolean()) {
+                    assertThat(browser.isAlive()).as("Browser exited before requesting pause").isTrue();
+                    assertThat(Instant.now()).as("Browser pause deadline").isBefore(timeout);
+                    Thread.sleep(300);
+                }
+            } else if (useCli) cli(token, "pause", run, null);
+            else assertThat(request(token, base + "/pause", Map.of()).path("code").asText()).as("pause").isEqualTo("0");
+            assertThat(request(token, base + "/progress", null).path("data").path("pauseRequested").asBoolean()).isTrue();
+            var config = LlmProviderFactory.ProviderConfig.builder().providerCode(live.providerCode())
+                    .apiKey(live.apiKey()).baseUrl(live.baseUrl()).defaultModel(live.model()).build();
+            Assertions.assertThrows(StepLoopService.UserPause.class, () -> loop.executePlanSteps(List.of(step), 0,
+                    tenant, run, task, agent, "Read only", instruction, List.of(), Map.of("model", live.model()),
+                    providers.getProvider(live.providerCode()), config, null, false));
+            assertThat(request(token, base + "/progress", null).path("data").path("state").asText()).isEqualTo("WAITING_USER");
+            try {
+                LiveLlmSeeder.seed(live, tenant, cloud, db);
+                String extra = linked ? "Also fetch the converted account, contact and opportunity once each. Verify both links "
+                        + "to that account. Include contact name and exact opportunity code. " : "";
+                String note = extra + "Append ABX-RESUMED to the answer.";
+                if (web) {
+                    assertThat(browser.waitFor(130, TimeUnit.SECONDS)).as("Browser resume deadline").isTrue();
+                    assertThat(browser.exitValue()).as("Browser checkpoint assertions").isZero();
+                } else if (useCli) {
+                    cli(token, "instruction", run, note);
+                    cli(token, "resume", run, null);
+                } else {
+                    var amended = request(token, base + "/instruction", Map.of("instruction", note));
+                    assertThat(amended.path("code").asText()).as("instruction").isEqualTo("0");
+                    assertThat(request(token, base + "/resume", Map.of()).path("code").asText()).as("resume").isEqualTo("0");
+                }
+                assertThat(request(token, base + "/resume", Map.of()).path("code").asText()).isNotEqualTo("0");
+                var deadline = Instant.now().plusSeconds(90);
+                JsonNode progress;
+                do {
+                    Thread.sleep(300);
+                    progress = request(token, base + "/progress", null).path("data");
+                } while (Set.of("QUEUED", "RUNNING").contains(progress.path("state").asText()) && Instant.now().isBefore(deadline));
+                assertThat(progress.path("state").asText()).isEqualTo("COMPLETED");
+                assertThat(progress.path("runPid").asText()).isNotBlank().isNotEqualTo(run);
+                if (useCli) {
+                    var observed = cli(token, "progress", run, null);
+                    assertThat(observed.path("state").asText()).isEqualTo("COMPLETED");
+                    assertThat(observed.path("runPid")).isEqualTo(progress.path("runPid"));
+                }
+                var child = db.queryForMap("select actor_user_id,initiator_user_id,context_envelope_hash,final_response,"
+                        + "tool_calls::text as calls,input_tokens from ab_agent_run where tenant_id=? and task_id=? and resumed_from=?",
+                        tenant, task, run);
+                assertThat(child).containsEntry("actor_user_id", user).containsEntry("initiator_user_id", user)
+                        .containsEntry("context_envelope_hash", envelope.envelopeHash());
+                assertThat(((Number)child.get("input_tokens")).longValue()).isPositive();
+                var calls = json.readTree((String)child.get("calls"));
+                assertThat(calls.size()).isEqualTo(expected.size());
+                var seen = new HashMap<String, String>();
+                for (var call : calls) {
+                    seen.put(call.path("tool").asText(), call.path("input").path("recordPid").asText());
+                    assertThat(json.readTree(call.path("output").asText()).path("record").path("pid").asText())
+                            .isEqualTo(call.path("input").path("recordPid").asText());
+                }
+                assertThat(seen).isEqualTo(expected);
+                if (linked) assertThat((String)child.get("final_response")).contains((String)graph.get("crm_lead_contact_name"),
+                        (String)graph.get("crm_opp_code"));
+                assertThat(calls.get(0).path("tool").asText()).isEqualTo(tool);
+                assertThat(calls.get(0).path("input").path("recordPid").asText()).isEqualTo(lead);
+                assertThat((String)child.get("final_response")).contains(company, "ABX-RESUMED");
+            } finally {
+                LiveLlmSeeder.clear(live, tenant, db);
             }
-            assertThat(request(token, base + "/resume", Map.of()).path("code").asText()).isNotEqualTo("0");
-            var deadline = Instant.now().plusSeconds(90);
-            JsonNode progress;
-            do {
-                Thread.sleep(300);
-                progress = request(token, base + "/progress", null).path("data");
-            } while (Set.of("QUEUED", "RUNNING").contains(progress.path("state").asText()) && Instant.now().isBefore(deadline));
-            assertThat(progress.path("state").asText()).isEqualTo("COMPLETED");
-            assertThat(progress.path("runPid").asText()).isNotBlank().isNotEqualTo(run);
-            if (useCli) {
-                var observed = cli(token, "progress", run, null);
-                assertThat(observed.path("state").asText()).isEqualTo("COMPLETED");
-                assertThat(observed.path("runPid")).isEqualTo(progress.path("runPid"));
-            }
-            var child = db.queryForMap("select actor_user_id,initiator_user_id,context_envelope_hash,final_response,"
-                    + "tool_calls::text as calls,input_tokens from ab_agent_run where tenant_id=? and task_id=? and resumed_from=?",
-                    tenant, task, run);
-            assertThat(child).containsEntry("actor_user_id", user).containsEntry("initiator_user_id", user)
-                    .containsEntry("context_envelope_hash", envelope.envelopeHash());
-            assertThat(((Number)child.get("input_tokens")).longValue()).isPositive();
-            var calls = json.readTree((String)child.get("calls"));
-            assertThat(calls.size()).isEqualTo(expected.size());
-            var seen = new HashMap<String, String>();
-            for (var call : calls) {
-                seen.put(call.path("tool").asText(), call.path("input").path("recordPid").asText());
-                assertThat(json.readTree(call.path("output").asText()).path("record").path("pid").asText())
-                        .isEqualTo(call.path("input").path("recordPid").asText());
-            }
-            assertThat(seen).isEqualTo(expected);
-            if (linked) assertThat((String)child.get("final_response")).contains((String)graph.get("crm_lead_contact_name"),
-                    (String)graph.get("crm_opp_code"));
-            assertThat(calls.get(0).path("tool").asText()).isEqualTo(tool);
-            assertThat(calls.get(0).path("input").path("recordPid").asText()).isEqualTo(lead);
-            assertThat((String)child.get("final_response")).contains(company, "ABX-RESUMED");
         } finally {
-            LiveLlmSeeder.clear(live, tenant, db);
+            if (browser != null && browser.isAlive()) browser.destroyForcibly();
         }
     }
 }

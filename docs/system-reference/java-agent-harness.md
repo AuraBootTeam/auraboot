@@ -50,6 +50,19 @@ Web、移动、IM、桌面共用会话和任务。Java 连接模型网关、上�
 
 运行表沿用 success、failed、pending、cancelled，进度接口将其映射到完成、部分完成、等待审批、等待用户、超预算、失败、取消。另有 RUNNING、QUEUED。客户端收到暂停请求响应后应继续读取进度，确认 WAITING_USER 后再补充指令。同步派发异常或异步执行器在创建后继运行前退出时释放领取。后继运行与原运行的恢复标记在同一事务写入，核对租户、任务、Agent、发起人和执行人。使用原 PID 读取进度可跟随后继，后续控制请求使用返回的 runPid。失败计划需要先核对已有动作，不允许跳过失败步骤继续。原有会话中断、审批和动作查看接口继续使用。
 
+### Web 运行详情与后继跟踪
+
+打开「AI 中心 → 运行日志」的运行记录，展开任务。详情中的进度面板使用原运行编号轮询，服务端沿授权链返回当前运行。详情、工具调用、操作目标跟随返回编号。列表行保留历史运行。运行中和排队时每两秒读取一次，等待用户或审批时每五秒读取一次。终态、折叠、离开页面或请求失败后停止轮询。读取失败可以手动刷新。
+
+1. 发起人有运行管理权限时可以请求暂停。只有具备执行计划和身份上下文的运行才能在服务端受理。已经提交的步骤不会撤销。
+2. 进度确认已暂停后，可以直接恢复或输入补充指令。存在未保存文本时禁用恢复。保存失败保留输入并提示核对。切换运行或另一端先恢复后清除旧草稿。
+3. 恢复请求受理后继续核对服务端进度。等待审批、预算耗尽、部分完成和失败均不开放用户暂停的恢复按钮。部分完成与预算耗尽不显示整单重试。
+4. 在详情中查看后继运行编号、任务答复和工具调用。工具摘要使用业务名称，展开后可核对原始工具标识。任务答复来自已完成任务的输出，按 Markdown 展示，禁用内嵌 HTML、图片和外链跳转。
+
+复测沿用下文的隔离 CRM 库和多租户测试账号。Web 和 BFF 在本机运行，BFF 后端地址指向 Spring 测试端口。设置 `AURA_RESUME_BROWSER_PORT` 为该后端端口、`AURA_RESUME_WEB_PORT` 为 Web 端口，`AURA_RESUME_BROWSER_ENTRY` 为 `web-admin/tests/e2e/agent-control-plane/run-checkpoint.live.mjs` 绝对路径。安装与项目 Playwright 版本匹配的 Chromium。执行 `./gradlew :platform-app:test --tests '*AgentResumeLiveIT.browserAmendsAndFollowsCheckpoint' -PincludeLiveEvals --rerun`。可选 `AURA_RESUME_EVIDENCE` 目录中的 `acceptance-matrix.json` 为数组，包含 ID 和 screenshot ID 两个字段。ID 为 ACP-22- 加 running、paused、narrow、saved、success，截图编号为对应后缀。
+
+该用例用 BFF 登录并选租户，浏览器打开真实路由，展开预建的查询任务，暂停，在 390 × 844 视口补充中文指令并保存，回到桌面宽度恢复。DeepSeek Flash 分别查询合成线索、客户、联系人和商机。断言 UI 切换到后继、显示四次调用和指定答复标记。Spring 再检查重复恢复被拒，后继只有一个，执行人、发起人、上下文哈希、四条业务记录编号、联系人和商机编号一致。最终浏览器复测的后继耗时 3.139 秒，输入 5044、输出 296 token，估算 0.001687 美元，不含页面等待和用户输入。页面由测试直接访问。此项不覆盖自然语言创建首步、移动原生应用或任意工具自主发现。
+
 ### 本地命令行与服务端任务
 
 使用发起人登录会话，执行 `aura ops runs progress <runPid>`。需要改向时先执行 `aura ops runs pause <runPid>`，轮询至 WAITING_USER，再执行 `aura ops runs instruction <runPid> < instruction.txt` 和 `aura ops runs resume <runPid>`。指令从标准输入读取，避免进入命令行参数。加全局选项 `--agent-mode` 输出 JSON。accepted 仅表示受理。读取旧编号可获取后继状态，修改操作需显式使用当前编号。CLI 没有独立的模型循环。
@@ -80,10 +93,10 @@ PostgreSQL 测试用真实过期时间戳模拟执行器丢失，分别覆盖旧
 | 行动 | 证据 | 范围与缺口 |
 |---|---|---|
 | 工具发现与越权拒绝 | 隔离 CRM 测试库，登录后请求 `registry?modelHint=crm_lead_common` | 销售 25、只读 14、无 CRM 权限 9、另一租户 8。仅销售获得转化工具。后三者联系线索均返回 403，原记录仍为 new |
-| 真实写入与关联读取 | `CrmHarnessLiveIT`，真实 DeepSeek Flash、Spring、PostgreSQL、销售成员、真实工具执行器 | 受限于合成记录和指定工具。直接运行 Java 循环，另有 HTTP 登录到异步恢复验证，尚未覆盖浏览器操作 |
+| 真实写入与关联读取 | `CrmHarnessLiveIT`，真实 DeepSeek Flash、Spring、PostgreSQL、销售成员、真实工具执行器 | 受限于合成记录和指定工具。直接运行 Java 循环，另有 HTTP、CLI 与浏览器登录后的异步恢复验证。浏览器场景只读 |
 | 预算、截断、契约、搜索及摘要 | `StepLoopServiceLlmResponseGuardTest`、`ToolInputContractTest`、`HarnessPolicyTest`、`DslListFilterContractTest` | 包含错误路径和边界输入。真实销售及无权成员验证技能加载，切换用户或租户后原目录拒绝继续查询 |
 | 暂停与恢复、审批回滚 | `AgentRunTerminalStoreIT`、`AgentApprovalRollbackIT` | 真实数据库、事务与检查点，覆盖身份不符、后继插入失败回滚、重复领取与原 PID 追踪。拒绝与过期夹具在隔离库直接建立，未走审批页面 |
-| 成果交付 | CRM 写入后读取动作引用，四对象联查 | 已复核客户跟进、报价草稿编辑、采购和排程草稿、库存下载。未验收浏览器、手机、IM 或桌面交互 |
+| 成果交付 | CRM 写入后读取动作引用，四对象联查 | 已复核客户跟进、报价草稿编辑、采购和排程草稿、库存下载。浏览器已验证四对象查询及最终答复，原生手机、IM 和桌面客户端未验收 |
 
 复测使用独立 CRM 测试数据库，预先通过销售账号创建两条合成线索，企业名以 ABX- 开头。一条保持 new，另一条通过联系、合格、转化生成客户、联系人和商机。设置 `TEST_DATABASE_URL`、`TEST_DATABASE_USERNAME`、`AURA_CRM_TEST_MEMBER`、`AURA_CRM_DENIED_MEMBER`（无权成员）、`AURA_CRM_TEST_PID`（已转化）、`AURA_CRM_UPDATE_PID`（新线索）。沿用 `LiveLlmSeeder` 的 `AURA_LIVE_LLM_PROVIDER`、`AURA_LIVE_LLM_MODEL`、`AURA_LIVE_LLM_BASE_URL`、`AURA_LIVE_LLM_API_KEY_ENV` 配置。凭据只从进程环境读取。更新用例会实际修改合成线索评分。
 

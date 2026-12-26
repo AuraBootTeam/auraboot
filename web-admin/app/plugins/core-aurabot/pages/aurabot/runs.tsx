@@ -9,12 +9,16 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { formatToolDisplayName } from '../../components-internal/toolDisplayName';
 import { useNavigate, useSearchParams } from 'react-router';
 import { get, post } from '~/shared/services/http-client';
 import { ResultHelper } from '~/utils/type';
 import { useI18n } from '~/contexts/I18nContext';
 import { TraceStatusBadge } from '~/plugins/core-aurabot/pages/ai-trace/components/TraceStatusBadge';
 import { usePermissions } from '~/contexts/AuthContext';
+import { RunExecutionControls, type Progress } from '../../components-internal/RunExecutionControls';
 import { ConversationTaskOperations } from '../../components-internal/ConversationTaskOperations';
 import { workspacePageClassName } from '~/shared/layout/WorkspacePageLayout';
 
@@ -34,6 +38,7 @@ interface RunRecord {
   total_cost: number;
   error_message: string;
   task_title: string;
+  task_output?: string | null;
   user_message?: string | null;
   messages?: string | null;
   metadata?: string | Record<string, unknown> | null;
@@ -49,7 +54,8 @@ interface ToolCall {
   tool: string;
   input: Record<string, unknown>;
   output: unknown;
-  loop: number;
+  loop?: number;
+  step?: number;
 }
 
 interface PlanStep {
@@ -360,7 +366,7 @@ export default function RunLogsPage() {
       {/* Header */}
       <div className="border-b border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
         <div className={workspacePageClassName('header')}>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600">
                 <span className="text-lg text-white">▶</span>
@@ -411,10 +417,7 @@ function RunLogContent({
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedRun, setExpandedRun] = useState<string | null>(null);
-  const [runDetail, setRunDetail] = useState<{
-    tool_calls: ToolCall[];
-    error_message: string;
-  } | null>(null);
+  const [retryFailed, setRetryFailed] = useState<string | null>(null);
   const [retryingRun, setRetryingRun] = useState<string | null>(null);
 
   const loadRuns = useCallback(() => {
@@ -423,10 +426,14 @@ function RunLogContent({
 
   const handleRetry = useCallback(
     async (runPid: string) => {
+      setRetryFailed(null);
       setRetryingRun(runPid);
       try {
-        await post<unknown>(`/api/agent/run/${runPid}/retry`, {});
+        const result = await post<unknown>(`/api/agent/run/${encodeURIComponent(runPid)}/retry`, {});
+        if (!ResultHelper.isSuccess(result)) setRetryFailed(runPid);
         await loadRuns();
+      } catch {
+        setRetryFailed(runPid);
       } finally {
         setRetryingRun(null);
       }
@@ -440,86 +447,52 @@ function RunLogContent({
     loadRuns().finally(() => setLoading(false));
   }, [refreshKey, loadRuns]);
 
-  const toggleExpand = useCallback(
-    (pid: string) => {
-      if (expandedRun === pid) {
-        setExpandedRun(null);
-        setRunDetail(null);
-        return;
-      }
-      setExpandedRun(pid);
-      setRunDetail(null);
-      // Fetch full run detail including tool_calls
-      get<{ records: Array<{ tool_calls: string | ToolCall[]; error_message: string }> }>(
-        '/api/datasource/list',
-        {
-          datasourceId: `nq:acp_run_detail`,
-          format: 'records',
-          run_pid: pid,
-        },
-      ).then((res) => {
-        if (ResultHelper.isSuccess(res) && res.data?.records?.length) {
-          const row = res.data.records[0];
-          let toolCalls: ToolCall[] = [];
-          if (row.tool_calls) {
-            try {
-              toolCalls =
-                typeof row.tool_calls === 'string' ? JSON.parse(row.tool_calls) : row.tool_calls;
-            } catch {
-              toolCalls = [];
-            }
-          }
-          setRunDetail({ tool_calls: toolCalls, error_message: row.error_message });
-        }
-      });
-    },
-    [expandedRun],
-  );
-
   if (loading) return <Spinner />;
 
   return (
     <div data-testid="run-log">
+      {retryFailed && <p role="alert" className="mb-2 text-sm text-red-600">
+        {l('未确认重试，请核对任务状态、已有成果和权限。', 'Retry unconfirmed. Check task status, existing results and permissions.')}
+      </p>}
       {runs.length === 0 ? (
         <EmptyState text={l('暂无运行记录。', 'No run records yet.')} />
       ) : (
         <div className="overflow-hidden rounded-lg bg-white shadow-sm dark:bg-gray-800">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800">
+          <table className="w-full text-sm max-lg:block">
+            <thead className="max-lg:block">
+              <tr className="max-lg:grid max-lg:grid-cols-[2rem_3rem_minmax(0,1fr)_4rem] border-b border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800">
                 <th className="w-8 px-2"></th>
-                <th className="px-4 py-3 text-center font-medium text-gray-500">
+                <th className="w-14 px-1 py-3 text-center font-medium text-gray-500 lg:w-auto lg:px-4">
                   {l('状态', 'Status')}
                 </th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">Agent</th>
+                <th className="hidden lg:table-cell px-4 py-3 text-left font-medium text-gray-500">Agent</th>
                 <th className="px-4 py-3 text-left font-medium text-gray-500">
                   {l('任务', 'Task')}
                 </th>
-                <th className="px-4 py-3 text-left font-medium text-gray-500">
+                <th className="hidden lg:table-cell px-4 py-3 text-left font-medium text-gray-500">
                   {l('模型', 'Model')}
                 </th>
-                <th className="px-4 py-3 text-right font-medium text-gray-500">
+                <th className="hidden lg:table-cell px-4 py-3 text-right font-medium text-gray-500">
                   {l('时长', 'Duration')}
                 </th>
-                <th className="px-4 py-3 text-right font-medium text-gray-500">Tokens</th>
-                <th className="px-4 py-3 text-right font-medium text-gray-500">
+                <th className="hidden lg:table-cell px-4 py-3 text-right font-medium text-gray-500">Tokens</th>
+                <th className="hidden lg:table-cell px-4 py-3 text-right font-medium text-gray-500">
                   {l('成本', 'Cost')}
                 </th>
-                <th className="px-4 py-3 text-right font-medium text-gray-500">
+                <th className="hidden lg:table-cell px-4 py-3 text-right font-medium text-gray-500">
                   {l('时间', 'Time')}
                 </th>
                 <th className="w-16 px-2 py-3"></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-lg:block">
               {runs.map((run) => (
                 <RunRow
                   key={run.pid}
                   run={run}
                   l={l}
                   expanded={expandedRun === run.pid}
-                  detail={expandedRun === run.pid ? runDetail : null}
-                  onToggle={() => toggleExpand(run.pid)}
+                  onToggle={() => setExpandedRun(expandedRun === run.pid ? null : run.pid)}
                   onRetry={handleRetry}
                   retrying={retryingRun === run.pid}
                 />
@@ -540,7 +513,6 @@ function RunRow({
   run,
   l,
   expanded,
-  detail,
   onToggle,
   onRetry,
   retrying,
@@ -548,15 +520,17 @@ function RunRow({
   run: RunRecord;
   l: (zh: string, en: string) => string;
   expanded: boolean;
-  detail: { tool_calls: ToolCall[]; error_message: string } | null;
   onToggle: () => void;
   onRetry: (pid: string) => void;
   retrying: boolean;
 }) {
-  const canRetry = ['failed', 'timeout'].includes(run.run_status);
+  const { hasPermission } = usePermissions();
+  const canRetry = hasPermission('acp.runtime.manage') && ['failed', 'timeout'].includes(run.run_status)
+    && !run.error_message?.startsWith('PARTIAL') && run.error_message !== 'BUDGET_EXCEEDED';
   const metadata = parseJsonObject(run.metadata);
   const taskText = fmtValue(
     run.user_message || run.task_title || metadata.userMessage || metadata.prompt,
+    run.agent_name || l('未命名任务', 'Untitled task'),
   );
   const sessionId = fmtValue(run.session_id || metadata.sessionId, '');
   const traceId = fmtValue(run.trace_id || metadata.traceId, '');
@@ -564,21 +538,22 @@ function RunRow({
   return (
     <>
       <tr
-        className="cursor-pointer border-b border-gray-100 transition-colors hover:bg-gray-50 dark:border-gray-700/50 dark:hover:bg-gray-700/30"
+        className="max-lg:grid max-lg:grid-cols-[2rem_3rem_minmax(0,1fr)_4rem] max-lg:items-center cursor-pointer border-b border-gray-100 transition-colors hover:bg-gray-50 dark:border-gray-700/50 dark:hover:bg-gray-700/30"
         onClick={onToggle}
       >
         <td className="px-2 text-center text-gray-400">
-          <span className={`inline-block transition-transform ${expanded ? 'rotate-90' : ''}`}>
-            &#9654;
-          </span>
+          <button type="button" aria-expanded={expanded} aria-label={l(`查看运行详情 ${taskText}`, `Run details for ${taskText}`)}
+            className="inline-flex h-8 w-6 items-center justify-center">
+            <span aria-hidden="true" className={`inline-block transition-transform ${expanded ? 'rotate-90' : ''}`}>▸</span>
+          </button>
         </td>
-        <td className="px-4 py-3 text-center">
+        <td className="px-1 py-3 text-center lg:px-4">
           <RunStatusIcon status={run.run_status} />
         </td>
-        <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">
+        <td className="hidden lg:table-cell px-4 py-3 font-medium text-gray-900 dark:text-white">
           {fmtValue(run.agent_name)}
         </td>
-        <td className="max-w-[280px] px-4 py-3 text-gray-600 dark:text-gray-400">
+        <td className="min-w-0 px-2 py-3 text-gray-600 lg:max-w-[280px] lg:px-4 dark:text-gray-400">
           <div className="truncate">{taskText}</div>
           {(sessionId || traceId) && (
             <div className="mt-1 truncate text-[11px] text-gray-400 dark:text-gray-500">
@@ -588,21 +563,21 @@ function RunRow({
             </div>
           )}
         </td>
-        <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">
+        <td className="hidden lg:table-cell px-4 py-3 text-xs text-gray-500 dark:text-gray-400">
           {fmtValue(run.run_model)}
         </td>
-        <td className="px-4 py-3 text-right font-mono text-gray-600 dark:text-gray-400">
+        <td className="hidden lg:table-cell px-4 py-3 text-right font-mono text-gray-600 dark:text-gray-400">
           {fmtDuration(run.duration_ms)}
         </td>
-        <td className="px-4 py-3 text-right font-mono text-gray-600 dark:text-gray-400">
+        <td className="hidden lg:table-cell px-4 py-3 text-right font-mono text-gray-600 dark:text-gray-400">
           {run.input_tokens + run.output_tokens > 0
             ? (run.input_tokens + run.output_tokens).toLocaleString()
             : '-'}
         </td>
-        <td className="px-4 py-3 text-right font-mono text-gray-900 dark:text-white">
+        <td className="hidden lg:table-cell px-4 py-3 text-right font-mono text-gray-900 dark:text-white">
           {run.total_cost > 0 ? fmtCost(run.total_cost) : '-'}
         </td>
-        <td className="px-4 py-3 text-right text-xs text-gray-400">{timeAgo(run.started_at, l)}</td>
+        <td className="hidden lg:table-cell px-4 py-3 text-right text-xs text-gray-400">{timeAgo(run.started_at, l)}</td>
         <td className="px-2 text-center">
           {canRetry && (
             <button
@@ -621,13 +596,9 @@ function RunRow({
         </td>
       </tr>
       {expanded && (
-        <tr className="bg-gray-50/50 dark:bg-gray-800/50">
-          <td colSpan={10} className="px-6 py-4">
-            {!detail ? (
-              <div className="text-sm text-gray-400">{l('加载中...', 'Loading...')}</div>
-            ) : (
-              <RunDetailPanel detail={detail} run={run} l={l} />
-            )}
+        <tr className="max-lg:block bg-gray-50/50 dark:bg-gray-800/50">
+          <td colSpan={10} className="max-lg:block px-2 py-4 sm:px-6">
+            <ExpandedRun run={run} l={l} />
           </td>
         </tr>
       )}
@@ -638,6 +609,54 @@ function RunRow({
 // ============================================================================
 // Run Detail Panel (tool calls + execution plan)
 // ============================================================================
+
+function ExpandedRun({ run, l }: { run: RunRecord; l: (zh: string, en: string) => string }) {
+  const [progress, setProgress] = useState<Progress>();
+  const [record, setRecord] = useState<RunRecord>();
+  const [failed, setFailed] = useState(false);
+  const [revision, refresh] = useState(0);
+  const pid = progress?.runPid ?? run.pid;
+  const state = progress?.state ?? run.run_status.toUpperCase();
+
+  useEffect(() => {
+    let closed = false;
+    setFailed(false);
+    fetchNQ<RunRecord>('acp_run_detail', { run_pid: pid })
+      .then((rows) => {
+        if (closed) return;
+        const match = rows.find((row) => row.pid === pid);
+        setRecord(match);
+        setFailed(!match);
+      })
+      .catch(() => { if (!closed) setFailed(true); });
+    return () => { closed = true; };
+  }, [pid, state, progress?.step, revision]);
+
+  const current = record?.pid === pid ? record : undefined;
+  let calls: ToolCall[] = [];
+  try {
+    const raw = current?.tool_calls;
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (Array.isArray(parsed)) calls = parsed;
+  } catch { /* A malformed historical timeline must not hide the run controls. */ }
+  return (
+    <>
+      <RunExecutionControls runPid={run.pid} l={l} onProgress={setProgress} />
+      {pid !== run.pid && <p className="mb-3 text-xs text-gray-500">
+        {l('已切换到恢复后的运行', 'Following resumed run')}
+      </p>}
+      {failed ? (
+        <button type="button" onClick={() => refresh((n) => n + 1)} className="text-sm text-blue-600">
+          {l('详情加载失败，点击重试', 'Details unavailable. Retry')}
+        </button>
+      ) : current ? (
+        <RunDetailPanel run={current} l={l} detail={{ tool_calls: calls,
+          error_message: ['WAITING_USER', 'RESUME_DISPATCHED', 'RESUMED'].includes(current.error_message)
+            ? '' : current.error_message }} />
+      ) : <div className="text-sm text-gray-400">{l('加载中...', 'Loading...')}</div>}
+    </>
+  );
+}
 
 function RunDetailPanel({
   detail,
@@ -652,7 +671,10 @@ function RunDetailPanel({
   const userProblem = fmtValue(
     run.user_message || run.task_title || metadata.userMessage || metadata.prompt,
   );
-  const finalResponse = fmtValue(run.messages || metadata.finalResponsePreview, '');
+  const finalResponse = fmtValue(
+    (run.run_status === 'success' && run.task_output) || metadata.finalResponsePreview || run.messages,
+    '',
+  );
   const sessionId = fmtValue(run.session_id || metadata.sessionId, '');
   const traceId = fmtValue(run.trace_id || metadata.traceId, '');
   const rawPlan = run.execution_plan;
@@ -680,7 +702,7 @@ function RunDetailPanel({
         <InfoPanel
           title={l('会话信息', 'Session Context')}
           value={[
-            run.pid ? `runPid: ${run.pid}` : '',
+            run.pid ? l(`运行编号 ${run.pid}`, `Run ID ${run.pid}`) : '',
             sessionId ? `sessionId: ${sessionId}` : '',
             traceId ? `traceId: ${traceId}` : '',
           ]
@@ -690,7 +712,15 @@ function RunDetailPanel({
       </div>
 
       {finalResponse && (
-        <InfoPanel title={l('最终回复', 'Final Response')} value={finalResponse} mono={false} />
+        <section className="min-w-0 rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
+          <h3 className="mb-2 text-xs font-medium text-gray-500">{l('最终回复', 'Final Response')}</h3>
+          <div className="max-h-72 overflow-auto text-sm [overflow-wrap:anywhere] [&_p]:mb-2 [&_h2]:mb-1 [&_h2]:font-semibold [&_th]:text-left [&_td]:border-b [&_td]:p-2 [&_ul]:list-disc [&_ul]:pl-5">
+            <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml
+              components={{ img: ({ alt }) => <span>{alt}</span>, a: ({ children }) => <span>{children}</span> }}>
+              {finalResponse}
+            </ReactMarkdown>
+          </div>
+        </section>
       )}
 
       {traceId && traceId !== '-' && (
@@ -744,21 +774,7 @@ function RunDetailPanel({
         </div>
       )}
 
-      {/* Resume Button */}
-      {run.execution_plan && ['failed', 'timeout', 'pending'].includes(run.run_status) && (
-        <div className="pt-2">
-          <button
-            className="rounded bg-blue-100 px-2 py-0.5 text-xs text-blue-700 hover:bg-blue-200 dark:bg-blue-900/30 dark:text-blue-300"
-            onClick={async (e) => {
-              e.stopPropagation();
-              await post('/api/agent/run/' + run.pid + '/resume');
-            }}
-            data-testid={`resume-run-${run.pid}`}
-          >
-            {l('恢复执行', 'Resume')}
-          </button>
-        </div>
-      )}
+
     </div>
   );
 }
@@ -784,23 +800,25 @@ function ToolCallItem({
     <div
       className={`overflow-hidden rounded-lg border ${isError ? 'border-red-200 dark:border-red-800' : 'border-gray-200 dark:border-gray-700'}`}
     >
-      <div
-        className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-700/30"
+      <button type="button" aria-expanded={showDetail}
+        className="flex w-full cursor-pointer items-center gap-3 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-700/30"
         onClick={() => setShowDetail(!showDetail)}
       >
         <span className="w-6 font-mono text-xs text-gray-400">#{index + 1}</span>
         <span
           className={`rounded px-1.5 py-0.5 font-mono text-xs ${isError ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'}`}
         >
-          {fmtValue(tc.tool)}
+          {formatToolDisplayName(fmtValue(tc.tool).replace(/^get:([^_]+)_(.+)_common$/, '$1:get_$2'), l('zh', 'en') === 'zh')}
         </span>
         <span className="ml-auto text-xs text-gray-400">
-          {l('循环', 'Loop')} {tc.loop} · {showDetail ? '▼' : '▶'}
+          {tc.step != null ? l(`第 ${tc.step + 1} 步`, `Step ${tc.step + 1}`)
+            : tc.loop != null ? l(`循环 ${tc.loop}`, `Loop ${tc.loop}`) : null} {showDetail ? '▼' : '▶'}
         </span>
-      </div>
+      </button>
       {showDetail && (
         <div className="space-y-2 border-t border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-900">
           <div>
+            <code className="break-all text-xs text-gray-500">{tc.tool}</code>
             <div className="mb-1 text-xs font-medium text-gray-500">{l('输入', 'Input')}</div>
             <pre className="max-h-40 overflow-x-auto rounded bg-gray-50 p-2 font-mono text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
               {JSON.stringify(tc.input, null, 2)}
