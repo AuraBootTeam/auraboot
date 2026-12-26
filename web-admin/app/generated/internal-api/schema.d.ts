@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 4c191c9509df174290e802205511023a6d44f30be27a6bbfb22aad36a231cc57
+ * Contract SHA-256: 8d1098d88077ecdfc73512e27f07878dd51c450b52424599416514d27282eb17
  */
 export interface paths {
     "/api/activities": {
@@ -21784,6 +21784,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-definitions/template-proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verifyTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-definitions/trial": {
         parameters: {
             query?: never;
@@ -21794,6 +21810,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["trial"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-definitions/upgrade-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reviewReportBinding"];
         delete?: never;
         options?: never;
         head?: never;
@@ -30761,6 +30793,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseReview: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["Review"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseReviewResponse: {
             code?: string;
             context?: unknown;
@@ -31157,6 +31197,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["TemplateGenerationResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseTemplateProof: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["TemplateProof"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -40532,6 +40580,10 @@ export interface components {
             /** Format: int32 */
             totalPages?: number;
         };
+        Pair: {
+            after?: components["schemas"]["DatasetEnginePreview"];
+            before?: components["schemas"]["DatasetEnginePreview"];
+        };
         Panel: {
             assigned?: boolean;
             dataset?: string;
@@ -43187,6 +43239,10 @@ export interface components {
             /** Format: int32 */
             maxAttempts?: number;
         };
+        Review: {
+            comparisons?: components["schemas"]["Pair"][];
+            proof?: string;
+        };
         ReviewCreateRequest: {
             content?: string;
             parentId?: string;
@@ -45164,6 +45220,20 @@ export interface components {
             templateId?: string;
             type?: string;
         };
+        TemplateCheck: {
+            dimension?: string;
+            trials?: components["schemas"]["TrialPair"];
+        };
+        TemplateControl: {
+            expected?: string;
+            /** Format: int32 */
+            groups?: number;
+            method?: string;
+            /** Format: int32 */
+            missing?: number;
+            /** Format: int32 */
+            negative?: number;
+        };
         TemplateDef: {
             category?: string;
             description?: string;
@@ -45183,6 +45253,10 @@ export interface components {
             generatedAt?: string;
             generatedResources?: components["schemas"]["GeneratedResources"];
             modelCode?: string;
+        };
+        TemplateProof: {
+            control?: components["schemas"]["TemplateControl"];
+            results?: components["schemas"]["DatasetEnginePreview"][];
         };
         TenantLoginChannel: {
             channel?: string;
@@ -45495,6 +45569,18 @@ export interface components {
             mobile?: string;
             nickName?: string;
             signature?: string;
+        };
+        Upgrade: {
+            cases?: {
+                [key: string]: components["schemas"]["JsonNode"];
+            }[];
+            code?: string;
+            confirm?: string;
+            pid?: string;
+            /** Format: int32 */
+            revision?: number;
+            /** Format: int32 */
+            target?: number;
         };
         UpgradeRequest: {
             dryRun?: boolean;
@@ -82633,6 +82719,30 @@ export interface operations {
             };
         };
     };
+    verifyTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateCheck"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTemplateProof"];
+                };
+            };
+        };
+    };
     trial: {
         parameters: {
             query?: never;
@@ -82653,6 +82763,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseDatasetEnginePreview"];
+                };
+            };
+        };
+    };
+    reviewReportBinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Upgrade"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReview"];
                 };
             };
         };

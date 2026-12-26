@@ -34,7 +34,8 @@ export async function measureReportCost(
   }
   try {
     await run(async (name, send, check, concurrency = 1, rounds = 30) => {
-      const latency: number[] = [],
+      const coldMs: number[] = [],
+        latency: number[] = [],
         writes: number[] = [],
         authReads: number[] = [],
         reads: number[] = [];
@@ -51,6 +52,7 @@ export async function measureReportCost(
             return ms;
           }),
         );
+        if (i === -3) coldMs.push(...batch);
         if (i < 0) continue;
         latency.push(...batch);
         const sql = [];
@@ -85,6 +87,7 @@ export async function measureReportCost(
             name: name.startsWith('D13-') ? 'preview' : name,
             concurrency,
             samples: latency.length,
+            ...(process.env.REPORT_F08 === '1' ? { coldMs, warmMs: latency } : {}),
             p50: percentile(latency, 0.5),
             p95: percentile(latency, 0.95),
             reads: percentile(reads, 0.95),

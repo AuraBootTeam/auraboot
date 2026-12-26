@@ -88,6 +88,15 @@ export function ExcelImport({
               'Replace sheets and styles, retain datasets. Undo is available.',
             )}
           </span>
+          <ul className="w-full text-sm" data-testid="import-sheets">
+            {result.sheetsInfo.map((s) => (
+              <li key={s.name}>
+                {s.name} · {t('公式', 'Formulas')} {s.formulas} · {t('合并', 'Merges')} {s.merges} ·{' '}
+                {t('手动分页', 'Page breaks')} {s.breaks} · {t('重复表头', 'Header rows')}{' '}
+                {s.headers ?? 0}
+              </li>
+            ))}
+          </ul>
           {!!result.warnings.length && (
             <span className="text-amber-700">
               {t('未还原的对象或规则', 'Skipped objects or rules')} {result.warnings.join(' / ')}

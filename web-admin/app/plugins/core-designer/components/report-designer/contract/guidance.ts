@@ -32,14 +32,35 @@ export async function sheetMapping(file: File, r: Inspection) {
     (await read('xl/sharedStrings.xml', true)).querySelectorAll('si'),
     (n) => n.textContent ?? '',
   );
-  const sheet = await read('xl/worksheets/sheet1.xml');
-  for (const names of headerRows(sheet, shared)) {
-    try {
-      return matchFields(names, r);
-    } catch {
-      continue;
+  const book = await read('xl/workbook.xml'),
+    rels = await read('xl/_rels/workbook.xml.rels');
+  const sheets = Array.from(book.querySelectorAll('sheets > sheet'));
+  if (!sheets.length || sheets.length > 16) throw Error('HEADERS');
+  const matches = new Map<string, Mapping>();
+  for (const sheet of sheets) {
+    if (['hidden', 'veryHidden'].includes(sheet.getAttribute('state') ?? '')) continue;
+    const id = sheet.getAttribute('r:id');
+    const link = Array.from(rels.querySelectorAll('Relationship')).find(
+      (n) => n.getAttribute('Id') === id,
+    );
+    const target = link?.getAttribute('Target') ?? '';
+    const path = target.startsWith('/') ? target.slice(1) : 'xl/' + target;
+    if (
+      !/^xl\/worksheets\/[^/]+\.xml$/.test(path) ||
+      link?.getAttribute('TargetMode') === 'External'
+    )
+      throw Error('HEADERS');
+    for (const names of headerRows(await read(path), shared)) {
+      try {
+        const match = matchFields(names, r);
+        matches.set(JSON.stringify(match), match);
+        break;
+      } catch {
+        continue;
+      }
     }
   }
+  if (matches.size === 1) return [...matches.values()][0];
   throw Error('HEADERS');
 }
 export function propose(prompt: string, release: Revision, r: Inspection) {
