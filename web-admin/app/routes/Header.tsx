@@ -363,8 +363,9 @@ export default function Header({
                 onClick={toggleAI}
                 disabled={agent !== 'installed' || agentLoading}
                 data-testid="ai-panel-toggle"
+                aria-label="AuraBot"
                 aria-expanded={aiState.panelState === 'expanded'}
-                className={`disabled:bg-subtle disabled:text-text-3 hidden h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed sm:flex ${
+                className={`disabled:bg-subtle disabled:text-text-3 hidden size-9 items-center justify-center rounded-lg transition-colors disabled:cursor-not-allowed sm:flex ${
                   aiState.panelState === 'expanded'
                     ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400'
                     : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900'
@@ -375,8 +376,7 @@ export default function Header({
                     : t(`application.agent.${agentLoading ? 'loading' : agent}`)
                 }
               >
-                <SparklesIcon className="size-[17px]" />
-                <span className="hidden lg:inline">AuraBot</span>
+                <SparklesIcon aria-hidden="true" className="size-[17px]" />
               </button>
             )}
 

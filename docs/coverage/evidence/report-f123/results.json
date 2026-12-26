@@ -1,0 +1,586 @@
+{
+  "oss": {
+    "edition": "oss",
+    "commit": "4b83e02ead49fe32f517466125b485b0e940a31e",
+    "build": "52e432bdd0cf4d0d09928133bd96dd206f5fec0cdef4e5616e869d543ee6b9b7",
+    "run": "review-f123-1798240801",
+    "passed": 39,
+    "ux": [
+      {
+        "name": "retry",
+        "ms": 2193.1,
+        "pointer": 2,
+        "edit": 0
+      },
+      {
+        "name": "trace",
+        "ms": 226.95,
+        "pointer": 3,
+        "edit": 0
+      },
+      {
+        "name": "remap",
+        "ms": 129.87,
+        "pointer": 2,
+        "edit": 1
+      },
+      {
+        "name": "upgrade",
+        "ms": 101.42,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "draft",
+        "ms": 34.43,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "conversion",
+        "ms": 94.71,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "find",
+        "ms": 1742.08,
+        "pointer": 3,
+        "edit": 2
+      },
+      {
+        "name": "query",
+        "ms": 251.34,
+        "pointer": 2,
+        "edit": 0
+      },
+      {
+        "name": "download",
+        "ms": 917.04,
+        "pointer": 2,
+        "edit": 0
+      }
+    ],
+    "load": [
+      {
+        "name": "preview",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 333.55,
+        "p95": 367.47,
+        "reads": 28,
+        "writes": 5,
+        "auth": 10
+      },
+      {
+        "name": "preview",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 332.65,
+        "p95": 341.49,
+        "reads": 25,
+        "writes": 2.5,
+        "auth": 11
+      },
+      {
+        "name": "preview",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 341.75,
+        "p95": 391.92,
+        "reads": 22.25,
+        "writes": 1.5,
+        "auth": 10
+      },
+      {
+        "name": "catalog",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 437.5,
+        "p95": 591.69,
+        "reads": 21,
+        "writes": 6,
+        "auth": 6
+      },
+      {
+        "name": "stewards",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 315.44,
+        "p95": 324.11,
+        "reads": 13,
+        "writes": 5,
+        "auth": 2
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 1288.09,
+        "p95": 1325.68,
+        "reads": 99,
+        "writes": 19,
+        "auth": 15
+      },
+      {
+        "name": "catalog",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 469.23,
+        "p95": 587.96,
+        "reads": 14,
+        "writes": 2.5,
+        "auth": 4
+      },
+      {
+        "name": "stewards",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 315.38,
+        "p95": 326.74,
+        "reads": 11,
+        "writes": 2.5,
+        "auth": 3
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 1302.2,
+        "p95": 1393.05,
+        "reads": 81,
+        "writes": 13.5,
+        "auth": 14
+      },
+      {
+        "name": "catalog",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 452.92,
+        "p95": 546.8,
+        "reads": 11,
+        "writes": 1.5,
+        "auth": 4
+      },
+      {
+        "name": "stewards",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 320.88,
+        "p95": 359.4,
+        "reads": 7.75,
+        "writes": 1.25,
+        "auth": 2
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 1430.46,
+        "p95": 3125.84,
+        "reads": 96.25,
+        "writes": 13.5,
+        "auth": 22.25
+      }
+    ],
+    "reports": {
+      "capacity": "2ae97e6054c343ef2ed747dc461f470a94dff1440a0bd46a87bc55fb00e810d8",
+      "extra": "963a55f6cdf53106f733646f50e19d43b3c6d87fb0b33314323a02c71cf2ea6f",
+      "final": "d4a3cf8177d3edfc3fb35902a247ed7a6c0a7b9f44187e5cabae377ae012f20b"
+    },
+    "scenarios": [
+      "D13 compare serial and concurrent model preview under current grants",
+      "R06 manager reconciles authorized records and self scope excludes another owner",
+      "RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox",
+      "RT05 running cancellation, stale fences, retention and metadata invalidation",
+      "IA02 reader scope applies to choices, totals, detail, ownership and revoked runs",
+      "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+      "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+      "P1 C05 generated chart capacities and published detail fallbacks",
+      "P1 C05 cross expansion, nested orders, consecutive releases and historical print",
+      "F03 concurrent export replay returns one job and one verified file",
+      "F02 Block private draft return resubmit and publish",
+      "FE07 dispatch an annual budget, remind, roll up departments and seal posted amounts",
+      "D10 monthly organization dispatch through archive",
+      "AI03 map a merged header and compare real budgets in both editors",
+      "R4 analysis center opens resources, favorites, operations and jobs from home",
+      "R4 analysis center isolates readers and drops a revoked favorite and direct link",
+      "R5 model pivot reconciles D04 ranked tuples, drill, formulas, private plans, live dashboard and both report layouts",
+      "R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal",
+      "P1 B03 block compare, recheck and undo measure repairs",
+      "P1 B03 cellGrid compare, recheck and undo measure repairs",
+      "P1 B03 only repairs the zero instance in an expanded formula",
+      "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+      "P1 C08 cellGrid Chinese dictionary import, correct, post and reload",
+      "P1 C08 cellGrid English dictionary import, correct, post and reload",
+      "P1 C08 block Chinese dictionary import, correct, post and reload",
+      "P1 C08 block English dictionary import, correct, post and reload",
+      "D01 D02 block from catalog to results, export and return",
+      "D01 D02 cellGrid from catalog to results, export and return",
+      "D05 D06 quick block from orders to scoped publication, simulation, export and withdrawal",
+      "D05 D06 quick grid from orders to scoped publication, simulation, export and withdrawal",
+      "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+      "D09 drill, confirm once, replay and resolve a personal task",
+      "D12 transfer without grants and reject a stale decision",
+      "D14 D11 reconcile six templates after switching releases and undo a trial",
+      "D11 batch field and expanded formula edits share one reversible history entry",
+      "D12 detect idle reports and shared version drift without rebinding",
+      "E02 scoped private report draft, review, return and release",
+      "E03 conversion snapshot recheck, refusal and cancellation",
+      "E05 calendar lookup, mobile amounts and scoped file"
+    ],
+    "stagesP95Ms": {
+      "1": {
+        "queue": 25,
+        "processing": 54,
+        "download": 366.5,
+        "validation": 3.4
+      },
+      "2": {
+        "queue": 96,
+        "processing": 78,
+        "download": 356.1,
+        "validation": 4.5
+      },
+      "4": {
+        "queue": 1568,
+        "processing": 206,
+        "download": 556.8,
+        "validation": 6.6
+      }
+    },
+    "tenantCheck": {
+      "name": "R06 identical report codes in distinct tenants do not share definitions or data",
+      "sha256": "6a2a24654288e1bd55c7bf14476f8adaa5b602c0b2979c6c844aab899bf5a2a9",
+      "stats": {
+        "startTime": "2026-12-25T23:49:33.394Z",
+        "duration": 35275.909999999996,
+        "expected": 1,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      }
+    },
+    "priorSupplementalAttempts": [
+      {
+        "stats": {
+          "startTime": "2026-12-25T23:37:09.956Z",
+          "duration": 207127.689,
+          "expected": 9,
+          "skipped": 0,
+          "unexpected": 1,
+          "flaky": 0
+        },
+        "sha256": "cc0ce67a0bddfc44d5912e8fbd8bef3472883248dcea8a06baeb694a5b3e804d",
+        "failed": [
+          "F03 concurrent export replay returns one job and one verified file"
+        ]
+      },
+      {
+        "stats": {
+          "startTime": "2026-12-25T23:41:00.222Z",
+          "duration": 226809.221,
+          "expected": 9,
+          "skipped": 0,
+          "unexpected": 1,
+          "flaky": 0
+        },
+        "sha256": "69ee7baa10be7ed8956ac6a7a98fa820d02c60c1b9be8ec35d2270974f7a3bdd",
+        "failed": [
+          "P1 C05 generated chart capacities and published detail fallbacks"
+        ]
+      }
+    ]
+  },
+  "enterprise": {
+    "edition": "enterprise",
+    "commit": "4b83e02ead49fe32f517466125b485b0e940a31e",
+    "build": "8035f70129db9dec9b432d9e21a6060e3ede62195a687bc7a30fa9680606069c",
+    "run": "review-f123-1798240801",
+    "passed": 39,
+    "ux": [
+      {
+        "name": "retry",
+        "ms": 2621.35,
+        "pointer": 2,
+        "edit": 0
+      },
+      {
+        "name": "trace",
+        "ms": 210.68,
+        "pointer": 3,
+        "edit": 0
+      },
+      {
+        "name": "remap",
+        "ms": 136.68,
+        "pointer": 2,
+        "edit": 1
+      },
+      {
+        "name": "upgrade",
+        "ms": 105.4,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "draft",
+        "ms": 42.21,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "conversion",
+        "ms": 88.59,
+        "pointer": 1,
+        "edit": 0
+      },
+      {
+        "name": "find",
+        "ms": 1757.55,
+        "pointer": 3,
+        "edit": 2
+      },
+      {
+        "name": "query",
+        "ms": 234.55,
+        "pointer": 2,
+        "edit": 0
+      },
+      {
+        "name": "download",
+        "ms": 925.85,
+        "pointer": 2,
+        "edit": 0
+      }
+    ],
+    "load": [
+      {
+        "name": "preview",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 332.06,
+        "p95": 371.9,
+        "reads": 35,
+        "writes": 5,
+        "auth": 15
+      },
+      {
+        "name": "preview",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 336.5,
+        "p95": 358.61,
+        "reads": 26.5,
+        "writes": 4.5,
+        "auth": 12
+      },
+      {
+        "name": "preview",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 337.85,
+        "p95": 371.98,
+        "reads": 24.25,
+        "writes": 1.25,
+        "auth": 12
+      },
+      {
+        "name": "catalog",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 398.57,
+        "p95": 433.4,
+        "reads": 19,
+        "writes": 4,
+        "auth": 6
+      },
+      {
+        "name": "stewards",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 312.64,
+        "p95": 323.44,
+        "reads": 24,
+        "writes": 5,
+        "auth": 5
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 1,
+        "samples": 30,
+        "p50": 1323.13,
+        "p95": 1491.48,
+        "reads": 111,
+        "writes": 21,
+        "auth": 34
+      },
+      {
+        "name": "catalog",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 452.84,
+        "p95": 543.79,
+        "reads": 22,
+        "writes": 4.5,
+        "auth": 6.5
+      },
+      {
+        "name": "stewards",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 313.88,
+        "p95": 332.58,
+        "reads": 12,
+        "writes": 2.5,
+        "auth": 4
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 2,
+        "samples": 60,
+        "p50": 1316.7,
+        "p95": 1433.05,
+        "reads": 99,
+        "writes": 14,
+        "auth": 32.5
+      },
+      {
+        "name": "catalog",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 477.2,
+        "p95": 926.84,
+        "reads": 31.25,
+        "writes": 2.5,
+        "auth": 15.75
+      },
+      {
+        "name": "stewards",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 328.54,
+        "p95": 383.81,
+        "reads": 10.25,
+        "writes": 1.5,
+        "auth": 4.25
+      },
+      {
+        "name": "xlsx",
+        "concurrency": 4,
+        "samples": 120,
+        "p50": 1360.95,
+        "p95": 2820.37,
+        "reads": 110,
+        "writes": 12.25,
+        "auth": 37
+      }
+    ],
+    "reports": {
+      "capacity": "14b41be8d7ed0f8220f39bcee5728b606dda2986f395fa0f06859ddcd54e6d4a",
+      "extra": "a4abebdea3ef6e4fec2b71f92e7f937994f70f642aaf74889e5ce9c99004b0f3",
+      "final": "5d6a8d7911807664f16d714e433dc9b8c1883959a52872ce258376dfce47ef28"
+    },
+    "scenarios": [
+      "D13 compare serial and concurrent model preview under current grants",
+      "R06 manager reconciles authorized records and self scope excludes another owner",
+      "RT01 RT02 RT03 RT04 sealed run, frozen async files and subscription inbox",
+      "RT05 running cancellation, stale fences, retention and metadata invalidation",
+      "IA02 reader scope applies to choices, totals, detail, ownership and revoked runs",
+      "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+      "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+      "P1 C05 generated chart capacities and published detail fallbacks",
+      "P1 C05 cross expansion, nested orders, consecutive releases and historical print",
+      "F03 concurrent export replay returns one job and one verified file",
+      "F02 Block private draft return resubmit and publish",
+      "FE07 dispatch an annual budget, remind, roll up departments and seal posted amounts",
+      "D10 monthly organization dispatch through archive",
+      "AI03 map a merged header and compare real budgets in both editors",
+      "R4 analysis center opens resources, favorites, operations and jobs from home",
+      "R4 analysis center isolates readers and drops a revoked favorite and direct link",
+      "R5 model pivot reconciles D04 ranked tuples, drill, formulas, private plans, live dashboard and both report layouts",
+      "R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal",
+      "P1 B03 block compare, recheck and undo measure repairs",
+      "P1 B03 cellGrid compare, recheck and undo measure repairs",
+      "P1 B03 only repairs the zero instance in an expanded formula",
+      "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+      "P1 C08 cellGrid Chinese dictionary import, correct, post and reload",
+      "P1 C08 cellGrid English dictionary import, correct, post and reload",
+      "P1 C08 block Chinese dictionary import, correct, post and reload",
+      "P1 C08 block English dictionary import, correct, post and reload",
+      "D01 D02 block from catalog to results, export and return",
+      "D01 D02 cellGrid from catalog to results, export and return",
+      "D05 D06 quick block from orders to scoped publication, simulation, export and withdrawal",
+      "D05 D06 quick grid from orders to scoped publication, simulation, export and withdrawal",
+      "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+      "D09 drill, confirm once, replay and resolve a personal task",
+      "D12 transfer without grants and reject a stale decision",
+      "D14 D11 reconcile six templates after switching releases and undo a trial",
+      "D11 batch field and expanded formula edits share one reversible history entry",
+      "D12 detect idle reports and shared version drift without rebinding",
+      "E02 scoped private report draft, review, return and release",
+      "E03 conversion snapshot recheck, refusal and cancellation",
+      "E05 calendar lookup, mobile amounts and scoped file"
+    ],
+    "stagesP95Ms": {
+      "1": {
+        "queue": 61,
+        "processing": 74,
+        "download": 455.6,
+        "validation": 5.1
+      },
+      "2": {
+        "queue": 90,
+        "processing": 82,
+        "download": 398.9,
+        "validation": 3.9
+      },
+      "4": {
+        "queue": 1499,
+        "processing": 122,
+        "download": 432.6,
+        "validation": 5.2
+      }
+    },
+    "tenantCheck": {
+      "name": "R06 identical report codes in distinct tenants do not share definitions or data",
+      "sha256": "9cc7001fdb675bc5224d8c5161b5e284fbd6158960396d0510668c0f2a054ba6",
+      "stats": {
+        "startTime": "2026-12-25T23:49:43.270Z",
+        "duration": 34812.427,
+        "expected": 1,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      }
+    },
+    "priorSupplementalAttempts": [
+      {
+        "stats": {
+          "startTime": "2026-12-25T23:37:09.226Z",
+          "duration": 202878.608,
+          "expected": 9,
+          "skipped": 0,
+          "unexpected": 1,
+          "flaky": 0
+        },
+        "sha256": "206d818caa9f169dbe112ad089b10c019400a7b391ae09b46284b3ab1114576d",
+        "failed": [
+          "F03 concurrent export replay returns one job and one verified file"
+        ]
+      },
+      {
+        "stats": {
+          "startTime": "2026-12-25T23:41:00.222Z",
+          "duration": 199619.539,
+          "expected": 10,
+          "skipped": 0,
+          "unexpected": 0,
+          "flaky": 0
+        },
+        "sha256": "f18b4d335653c07386be8c8c7d9c076f5db115b203a762bd0a4ab30d32129c94",
+        "failed": []
+      }
+    ]
+  }
+}

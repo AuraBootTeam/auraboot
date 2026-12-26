@@ -1,3 +1,4 @@
+import { pdaNotificationTarget } from '~/shared/pda/notificationTarget';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useI18n } from '~/contexts/I18nContext';
@@ -242,7 +243,10 @@ export default function NotificationCenter() {
       if (!notification.isRead) {
         markAsRead(notification.id);
       }
-      if (notification.sourceType && notification.sourceId) {
+      const pda = pdaNotificationTarget(notification.sourceType);
+      if (pda) {
+        navigate(pda);
+      } else if (notification.sourceType && notification.sourceId) {
         const sourceTypeLower = notification.sourceType.toLowerCase();
         navigate(`/p/${sourceTypeLower}/view/${notification.sourceId}`);
       }

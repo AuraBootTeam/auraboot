@@ -54136,6 +54136,14 @@
           "pid": {
             "type": "string"
           },
+          "processingMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "queueMs": {
+            "format": "int64",
+            "type": "integer"
+          },
           "revision": {
             "format": "int32",
             "type": "integer"
@@ -115179,6 +115187,35 @@
     "/api/report-portal/stewards": {
       "get": {
         "operationId": "reportStewards",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

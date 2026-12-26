@@ -125,6 +125,11 @@ delete from ab_report_run where (tenant_id,id) in
         }
     }
 
+    // Best effort after ledger commit. Polling remains the fallback for busy workers.
+    public void expedite(View job) {
+        if ("QUEUED".equals(job.state())) launch(new Ticket(actor().tenantId(), job.jobId()));
+    }
+
     public View preview(UUID id) {
         var current = ledger.status(id);
         if (current.state().equals("QUEUED")) {

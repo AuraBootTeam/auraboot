@@ -23,8 +23,11 @@ public class RunLedger {
     private static final String VIEW =
             """
 select r.id,j.id,r.report_pid,r.revision,j.state,j.stage,j.format,j.fence,j.failure,j.created_at,
-r.sealed_at,r.expires_at,r.digest,r.pages,j.byte_count,j.checksum,j.subscription_id,j.scheduled_at,j.delivered_at,r.revoked
+r.sealed_at,r.expires_at,r.digest,r.pages,j.byte_count,j.checksum,j.subscription_id,j.scheduled_at,j.delivered_at,r.revoked,
+cast(extract(epoch from (a.started_at-j.created_at))*1000 as bigint),
+cast(extract(epoch from (j.finished_at-a.started_at))*1000 as bigint)
 from ab_report_run r join ab_report_job j on j.tenant_id=r.tenant_id and j.run_id=r.id
+left join ab_report_attempt a on a.tenant_id=j.tenant_id and a.job_id=j.id and a.fence=1
 where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
 """;
 
@@ -59,7 +62,7 @@ where r.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
                                 r.getObject(17, UUID.class),
                                 time(r.getTimestamp(18)),
                                 time(r.getTimestamp(19)),
-                                r.getBoolean(20)),
+                                r.getBoolean(20), r.getObject(21, Long.class), r.getObject(22, Long.class)),
                 values.toArray());
     }
 

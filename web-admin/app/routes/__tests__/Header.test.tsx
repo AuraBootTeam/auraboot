@@ -59,8 +59,12 @@ vi.mock('~/ui/CommandPalette', () => ({
     </button>
   ),
 }));
+const togglePanel = vi.hoisted(() => vi.fn());
+vi.mock('~/contexts/ApplicationCapabilitiesContext', () => ({
+  useApplicationCapabilities: () => ({ agent: 'installed', loading: false }),
+}));
 vi.mock('~/plugins/core-aurabot/components-shell/AuraBotProvider', () => ({
-  useAuraBot: () => ({ state: { panelState: 'closed' }, togglePanel: vi.fn() }),
+  useAuraBot: () => ({ state: { panelState: 'closed' }, togglePanel }),
 }));
 
 // Stub fetch to keep useEffect for spaces quiet
@@ -274,7 +278,14 @@ it('keeps the explicit AI action available in a business workspace', () => {
     </MemoryRouter>,
   );
   expect(screen.getByTestId('workspace-breadcrumb')).toBeInTheDocument();
-  expect(screen.getByTestId('ai-panel-toggle')).toBeVisible();
+  const button = screen.getByRole('button', { name: 'AuraBot' });
+  expect(button).toBeVisible();
+  expect(button).toHaveClass('size-9');
+  expect(button).toHaveAttribute('title', 'AuraBot (⌘J)');
+  expect(button).not.toHaveTextContent('AuraBot');
+  expect(button.querySelector('svg')).toBeInTheDocument();
+  fireEvent.click(button);
+  expect(togglePanel).toHaveBeenCalledTimes(1);
 });
 
 it('renders the configured header with the shared actual-height variable and keeps utility controls', () => {

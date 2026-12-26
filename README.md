@@ -106,39 +106,29 @@ Multi-channel notifications (email, in-app, webhook), event bus for cross-module
 
 ## Quick Start
 
-> **Mainland China · Linux AMD64** — [中文安装指南](https://auraboot.com/docs/zh-CN/getting-started/installation) · [English guide](https://auraboot.com/docs/getting-started/installation). For the eight-project sample, use the [RC1 setup instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr). The small setup archive pulls digest-pinned images anonymously from Guangzhou TCR. For the separate [Compose-only path](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build), set `REGISTRY=ccr.ccs.tencentyun.com/aurabootteam` and `TAG=v1.1.0-rc.1`. The [Gitee mirror](https://gitee.com/auraboot/auraboot) carries the RC1 Git tag. Source builds still need external dependencies.
+### RC2 source evaluation
 
-### Reviewing 1.1 locally
+Use the matching **auraboot-1.1.0-rc.2-source.tar.gz** and **source.sha256**
+from the same candidate batch. The packaged source includes a public resource
+manifest. GitHub's automatic source downloads do not contain this manifest.
+If you do not have the RC2 files, use the [published RC1 instructions](DEPLOY.md#rc1-project-demo-from-guangzhou-tcr)
+separately. RC1 images and setup helpers do not reproduce this RC2 example.
 
-To try the project, choose `auraboot-1.1.0-rc.1-source.tar.gz` and `source.sha256` from the [RC1 release](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.1.0-rc.1) or use the pinned Git checkout below. The automatic GitHub source archives omit the Git metadata required for this path. The project runs without a model key. The Linux `platform-artifacts.tar` download is for Core evaluation only. Neither route includes a configured delivery agent. Some original attachments retain 1.0 labels. See the RC1 release notes for the applicable Community License 3.0 scope.
-
-**v1.1.0-rc.1 is a public prerelease.** Check the SHA-256 supplied with the
-source archive before extracting it. From its root, start at the Python command
-in the Docker block below. Skip the Git checkout steps, which pin the same revision.
-Use a fresh directory, isolated ports and empty volumes for each evaluation.
-For the separate Linux amd64 foundation archive, follow its bundled
-[installation guide](distribution/application/native-install.md). That archive
-does not include the project demo. Do not mix installers or data across versions.
-
-### Public evaluation
-
-For a reproducible first trial, use the exact source revision and scope in the
-[public beta candidate guide](https://auraboot.com/docs/release-notes/candidate)
-and [project-delivery tutorial](https://auraboot.com/docs/getting-started/project-delivery).
-AuraBoot 1.1 RC1 is a public **pre-release**. The steps below pin its source and build locally.
-Do not substitute a floating container image or the latest development branch.
+Start with a fresh directory, empty volumes and unused ports. Install curl,
+Python 3.8+ and Docker Compose v2. On Linux use `sha256sum -c source.sha256`
+in place of `shasum`. Stop if verification fails. No model key is needed.
+The separate Linux amd64 [foundation package](distribution/application/native-install.md)
+does not include this project demo.
 
 ### Docker (recommended)
 
-Host prerequisites: Git, curl, Python 3.8+ and Docker Compose v2. The public initialization uses Python and HTTP; host Node.js is not required. Prepare a new local evaluation once; keep its private configuration and data on later starts.
+For a clean Git checkout of the same revision, start at the Python command.
+Run preparation and initialization only once per new installation.
 
 ```bash
-git clone https://github.com/AuraBootTeam/auraboot.git
-cd auraboot
-git fetch origin 8fea2fdf57757db9a6abaa49292fe64adcb9b9ab
-# Pin the source used for the 1.1 RC1 walkthrough.
-git checkout --detach 8fea2fdf57757db9a6abaa49292fe64adcb9b9ab
-# New empty local evaluation only; refuses existing configuration or data.
+shasum -a 256 -c source.sha256
+tar xzf auraboot-1.1.0-rc.2-source.tar.gz
+cd auraboot-1.1.0-rc.2
 python3 scripts/prepare-quickstart-env.py --file .env --new-local-evaluation
 docker compose --profile full up --build -d
 docker compose ps
@@ -173,7 +163,7 @@ If local PostgreSQL is already using port 5432, keep your local service running 
 POSTGRES_PORT=15432 docker compose --profile full up --build -d
 ```
 
-#### Registry deployment prerequisites
+#### Separate RC1 registry deployment
 
 On **Linux AMD64**, the three RC1 images are available from GHCR with tag
 `v1.1.0-rc.1` (also `1.1.0-rc.1`). Use the [pinned Compose file and setup helpers](DEPLOY.md#pull-only-deployment-no-source-checkout-no-build)
@@ -390,7 +380,7 @@ To report a security vulnerability, please email [security@auraboot.com](mailto:
 
 ## License
 
-**AuraBoot 1.1 (v1.1.0-rc.1)** is available under the custom,
+**AuraBoot 1.1** is available under the custom,
 source-available [Community License 3.0](LICENSE.txt). It is not an OSI
 open-source license. A review branch is not a published stable release.
 The published [RC11](https://github.com/AuraBootTeam/auraboot/releases/tag/v1.0.0-rc.11)

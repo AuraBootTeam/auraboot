@@ -2,6 +2,8 @@ package com.auraboot.framework.plugin.pf4j;
 
 import com.auraboot.framework.plugin.extension.IdentityDirectoryAccessor;
 import com.auraboot.framework.rbac.entity.Role;
+import com.auraboot.framework.permission.service.UserPermissionService;
+import org.springframework.context.annotation.Lazy;
 import com.auraboot.framework.rbac.mapper.RoleMapper;
 import com.auraboot.framework.rbac.mapper.UserRoleMapper;
 import com.auraboot.framework.tenant.dao.entity.TenantMember;
@@ -25,10 +27,12 @@ public class IdentityDirectoryAccessorImpl implements IdentityDirectoryAccessor 
     private final TenantMemberService tenantMemberService;
     private final UserMapper userMapper;
     private final UserService userService;
+    private final UserPermissionService permissions;
 
     public IdentityDirectoryAccessorImpl(RoleMapper roleMapper, UserRoleMapper userRoleMapper,
                                          TenantMemberService tenantMemberService, UserMapper userMapper,
-                                         UserService userService) {
+                                         UserService userService, @Lazy UserPermissionService permissions) {
+        this.permissions = permissions;
         this.roleMapper = roleMapper;
         this.userRoleMapper = userRoleMapper;
         this.tenantMemberService = tenantMemberService;
@@ -128,6 +132,15 @@ public class IdentityDirectoryAccessorImpl implements IdentityDirectoryAccessor 
         if(user==null || !user.isEnabled() || Boolean.TRUE.equals(user.getDeletedFlag())) return null;
         TenantMember member=tenantMemberService.findByTenantIdAndUserId(tenantId,identity.id());
         return member==null ? null : new TenantUserIdentity(identity,member.getPid(),member.getId());
+    }
+
+    @Override
+    public boolean hasTenantPermission(Long tenantId, String userPid, String permissionCode) {
+        if (tenantId == null || userPid == null || userPid.isBlank()
+                || permissionCode == null || permissionCode.isBlank()) return false;
+        TenantUserIdentity member = findEnabledTenantMembership(tenantId, userPid);
+        return member != null && member.memberId() != null
+                && permissions.hasPermission(tenantId, member.user().id(), member.memberId(), permissionCode);
     }
 
     @Override

@@ -164,7 +164,9 @@ type DataSourceFetchPolicy = DataSourceConfig & {
   rateLimitBackoffMs?: number;
 };
 
+const reloadReads = Symbol('reloadReads');
 type DataSourceFetchOptions = {
+  [reloadReads]?: Map<string, Promise<unknown>>;
   force?: boolean;
   contextRefresh?: boolean;
 };
@@ -765,7 +767,9 @@ export class DataSourceManager {
 
         switch (config.type) {
           case 'api':
-            data = await this.fetchApiDataSource(config, apiRequest!, projection, force);
+            data = await this.fetchApiDataSource(
+              config, apiRequest!, projection, force, options?.[reloadReads],
+            );
             break;
           case 'namedQuery':
             data = await this.fetchNamedQueryDataSource(config, extraParams);
@@ -886,6 +890,7 @@ export class DataSourceManager {
     request: { endpoint: string; params: Record<string, any> },
     projection: boolean,
     force: boolean,
+    reloadBatch?: Map<string, Promise<unknown>>,
   ): Promise<any> {
     const load = () =>
       fetchResult(request.endpoint, {
@@ -900,7 +905,10 @@ export class DataSourceManager {
     const key = JSON.stringify([request.endpoint, request.params]);
     if (force) {
       this.batchReads.delete(key);
-      return this.adaptData(unwrapApiResult(await load()), config);
+      // Explicit refresh never reuses an older read. Only projections in this reload share it.
+      const fresh = reloadBatch?.get(key) ?? load();
+      reloadBatch?.set(key, fresh);
+      return this.adaptData(unwrapApiResult(await fresh), config);
     }
     let pending = this.batchReads.get(key);
     if (!pending) {
@@ -1100,7 +1108,8 @@ export class DataSourceManager {
   async reload(id: string | string[]): Promise<void> {
     const ids = Array.from(new Set(Array.isArray(id) ? id : [id]));
 
-    await Promise.all(ids.map((dsId) => this.fetch(dsId, undefined, { force: true })));
+    const options = { force: true, [reloadReads]: new Map<string, Promise<unknown>>() };
+    await Promise.all(ids.map((dsId) => this.fetch(dsId, undefined, options)));
   }
 
   async notifyStateChanged(key: string): Promise<void> {

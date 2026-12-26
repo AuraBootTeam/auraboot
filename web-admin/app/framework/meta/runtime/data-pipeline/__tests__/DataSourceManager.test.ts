@@ -1630,6 +1630,28 @@ describe('opt-in read projections', () => {
   beforeEach(() => {
     mockedFetchResult.mockReset().mockResolvedValue(reply as any);
   });
+  it('shares one fresh read per explicit reload, including overlapping reloads', async () => {
+    const m = setup();
+    const ids = ['items', 'summary'];
+    await Promise.all([m.fetch('items'), m.reload(ids), m.reload(ids)]);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(3);
+    expect(m.getData('items')).toEqual([{ pid: 'board' }]);
+    expect(m.getData('summary')).toEqual([{ count: 1 }]);
+    await m.reload(ids);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(4);
+  });
+  it('never combines forced reads without projection opt-in', async () => {
+    await setup(false).reload(['items', 'summary']);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(2);
+  });
+  it('retries both projections after a failed reload without reusing its rejection', async () => {
+    const m = setup();
+    mockedFetchResult.mockRejectedValueOnce(new Error('offline'));
+    await m.reload(['items', 'summary']).catch(() => {});
+    await m.reload(['items', 'summary']);
+    expect(mockedFetchResult).toHaveBeenCalledTimes(2);
+    expect(m.getData('summary')).toEqual([{ count: 1 }]);
+  });
   it('shares one response with distinct projections, without a result cache', async () => {
     const m = setup();
     expect(await Promise.all([m.fetch('items'), m.fetch('summary')])).toEqual([

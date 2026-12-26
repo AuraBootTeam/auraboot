@@ -29,6 +29,17 @@ class RecordVersionConflictRenderTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getCode()).isEqualTo("40900");
         assertThat(response.getBody().getMessage()).contains("conflict");
+        assertThat(response.getBody().getContext()).isNull();
+    }
+
+    @Test
+    void rolledBackSerializationHasAnExplicitMarkerWithoutSqlDetails() {
+        var response = handler.handleSerializationConflict(
+                new org.springframework.dao.CannotSerializeTransactionException("private details"));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody().getCode()).isEqualTo("40900");
+        assertThat(response.getBody().getContext()).isEqualTo(java.util.Map.of("errorCode", "SERIALIZATION_ROLLBACK"));
+        assertThat(response.getBody().getMessage()).doesNotContain("private details");
     }
 
     @Test

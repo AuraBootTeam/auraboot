@@ -1,3 +1,4 @@
+import { pdaNotificationTarget } from '~/shared/pda/notificationTarget';
 import { InboxHeaderWidget } from '~/ui/inbox/InboxDropdown';
 /**
  * NotificationDropdown — Bell icon dropdown in header that shows
@@ -192,6 +193,16 @@ export function NotificationDropdown({
   const handleNotificationClick = useCallback(
     (notification: Notification) => {
       setOpen(false);
+      const pda = pdaNotificationTarget(notification.sourceType);
+      if (pda) {
+        if (!notification.isRead) {
+          void fetchResult(`/api/notifications/${notification.id}/read`, { method: 'put' }).catch(() =>
+            console.warn('Notification read state could not be saved'),
+          );
+        }
+        navigate(pda);
+        return;
+      }
       if (notification.sourceType && notification.sourceId) {
         // Navigate to the source entity
         const sourceTypeLower = notification.sourceType.toLowerCase();

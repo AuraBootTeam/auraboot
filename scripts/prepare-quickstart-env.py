@@ -2,6 +2,8 @@
 """Prepare a new private local evaluation or preserve existing protocol signing material."""
 import argparse
 import base64
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -121,16 +123,29 @@ def prepare_new_local_evaluation(path: Path, run=None):
     for port in ports.values():
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', int(port)))
-    # Derive public files from Git; never chmod untracked customer resources or keys.
-    tracked = run(['git', '-C', str(root), 'ls-files', '-z', '--', 'plugins',
-                   'platform/src/main/resources/db/snapshots/schema-current.sql',
-                   'scripts/docker/postgres-init.sh', 'scripts/docker/postgres-health.sh'],
-                  check=True, capture_output=True, timeout=20).stdout
-    tracked = tracked.decode() if isinstance(tracked, bytes) else tracked
+    # A checkout must always use its own index. Never scan untracked files or a parent repo.
     files, directories = [], set()
-    schema = 'platform/src/main/resources/db/snapshots/schema-current.sql'
-    relative_files = [value for value in tracked.split('\0') if value]
-    required = {schema, 'scripts/docker/postgres-init.sh', 'scripts/docker/postgres-health.sh'}
+    required = {'platform/src/main/resources/db/snapshots/schema-current.sql',
+                'scripts/docker/postgres-init.sh', 'scripts/docker/postgres-health.sh'}
+    hashes = None
+    if os.path.lexists(root / '.git'):
+        tracked = run(['git', '-C', str(root), 'ls-files', '-z', '--', 'plugins', *sorted(required)],
+                      check=True, capture_output=True, timeout=20).stdout
+        tracked = tracked.decode() if isinstance(tracked, bytes) else tracked
+        relative_files = [value for value in tracked.split('\0') if value]
+    else:
+        manifest = root / '.auraboot-source.json'
+        if manifest.is_symlink() or not manifest.is_file():
+            raise ValueError('Use a Git checkout or the official source.tar.gz with its public file manifest')
+        payload = json.loads(manifest.read_text(encoding='utf-8'))
+        if not isinstance(payload, dict) or not isinstance(payload.get('files'), dict):
+            raise ValueError('Invalid source manifest')
+        hashes = payload['files']
+        relative_files = list(hashes)
+        for name in relative_files:
+            if (not (name.startswith('plugins/') or name in required)
+                    or '..' in Path(name).parts or Path(name).as_posix() != name or '\\' in name):
+                raise ValueError('Invalid public resource path')
     if not required.issubset(relative_files) or not any(value.startswith('plugins/') for value in relative_files):
         raise ValueError('Complete tracked public schema, bootstrap scripts and plugins are required')
     for relative in relative_files:
@@ -144,6 +159,9 @@ def prepare_new_local_evaluation(path: Path, run=None):
             if relative.startswith(('plugins/', 'scripts/docker/')):
                 directories.add(parent)
             parent = parent.parent
+        if hashes is not None and (file.stat().st_nlink != 1
+                                   or hashlib.sha256(file.read_bytes()).hexdigest() != hashes[relative]):
+            raise ValueError('Source archive integrity check failed: ' + relative)
         files.append(file)
     values = dict(COMPOSE_PROJECT_NAME=project, AURABOOT_BIND_ADDRESS='127.0.0.1',
                   POSTGRES_BIND_ADDRESS='127.0.0.1', **ports,

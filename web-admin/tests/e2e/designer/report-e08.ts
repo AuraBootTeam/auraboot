@@ -39,12 +39,10 @@ export async function beginSegment(page: Page, name: string) {
     });
     await meter.dispose();
     expect(counts.pointer + counts.edit).toBeGreaterThan(0);
-    test
-      .info()
-      .annotations.push({
-        type: 'report-ux',
-        description: JSON.stringify({ name, ms, ...counts }),
-      });
+    test.info().annotations.push({
+      type: 'report-ux',
+      description: JSON.stringify({ name, ms, ...counts }),
+    });
     writeFileSync(
       test.info().outputPath('ux-' + name + '.json'),
       JSON.stringify({ name, ms, ...counts }),
@@ -73,6 +71,8 @@ export async function ladder(
     .toBe('SUCCEEDED');
   const path = '/api/report-runs/' + runId + '/exports?format=xlsx';
   const jobs = new Set<string>();
+  const expanded = process.env.REPORT_F123 === '1';
+  const diagnostics: number[][] = [];
   const exportFile = async () => {
     const submitted = await client.post(path, { headers: token() });
     expect([200, 202]).toContain(submitted.status());
@@ -85,20 +85,43 @@ export async function ladder(
     await expect
       .poll(async () => (await read(client, url)).state, { timeout: 30000, intervals: [300, 500] })
       .toBe('SUCCEEDED');
+    const start = performance.now();
     const file = await download(client, job);
+    const downloaded = performance.now();
     const result = await client.get(url);
-    expect((await result.json()).data.checksum).toBe(checksum(file));
+    const status = (await result.json()).data;
+    const validating = performance.now();
+    expect(status.checksum).toBe(checksum(file));
     const output = workbook(file).join(' ');
     expect(output).toContain('Line 24');
     expect(output).toContain('300');
+    if (expanded) {
+      expect(status.queueMs).toBeGreaterThanOrEqual(0);
+      expect(status.processingMs).toBeGreaterThanOrEqual(0);
+      diagnostics.push([
+        status.queueMs,
+        status.processingMs,
+        downloaded - start,
+        performance.now() - validating,
+      ]);
+    }
     return result;
   };
   for (const n of [1, 2, 4]) {
     const match = (items: { pid: string }[]) =>
       expect(items.filter((item) => item.pid === pid)).toHaveLength(1);
     await measure('catalog', () => client.get(library), match, n);
-    await measure('stewards', () => client.get(governance), match, n);
-    await measure('xlsx', exportFile, (r) => expect(r.runId).toBe(runId), n, 10);
+    await measure(
+      'stewards',
+      () => client.get(governance),
+      (items) => {
+        expect(items.length).toBeLessThanOrEqual(50);
+        expect(items.length).toBeGreaterThan(0);
+        expect(new Set(items.map((x: { pid: string }) => x.pid)).size).toBe(items.length);
+      },
+      n,
+    );
+    await measure('xlsx', exportFile, (r) => expect(r.runId).toBe(runId), n, expanded ? 30 : 10);
     const forbidden = await Promise.all([
       denied.get(library),
       denied.get(governance),
@@ -110,5 +133,6 @@ export async function ladder(
       expect(await response.text()).not.toContain(pid);
     }
   }
-  expect(jobs.size).toBe(91);
+  expect(jobs.size).toBe(expanded ? 231 : 91);
+  if (expanded) writeFileSync(test.info().outputPath('stages.json'), JSON.stringify(diagnostics));
 }

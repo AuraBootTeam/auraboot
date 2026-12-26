@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationDropdown } from '../NotificationDropdown';
 
+vi.unmock('react-router');
 const http = vi.hoisted(() => ({ fetchResult: vi.fn() }));
 vi.mock('~/shared/services/http-client', () => http);
 vi.mock('~/hooks/useHydrated', () => ({ useHydrated: () => true }));
@@ -12,6 +13,18 @@ const notification = { id: 'notice',title: 'Review published policy',content: 'O
 
 describe('notification dropdown failure and recovery', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('opens the current PDA queue rather than a historical recovery id', async () => {
+    const item = { ...notification, id: 87, sourceType: 'wms_kit_recovery', sourceId: 'result-5' };
+    http.fetchResult.mockResolvedValueOnce({ code: '0', data: { records: [item], total: 1 } })
+      .mockResolvedValueOnce({ code: '0' });
+    function CurrentPath() { return <div>{useLocation().pathname}</div>; }
+    render(<MemoryRouter><CurrentPath /><NotificationDropdown unreadCount={1} onMarkAllRead={vi.fn()} /></MemoryRouter>);
+    fireEvent.click(screen.getByTestId('notification-bell'));
+    fireEvent.click(await screen.findByTestId('notification-item'));
+    expect(await screen.findByText('/inventory/pda-tasks')).toBeVisible();
+    expect(http.fetchResult).toHaveBeenCalledWith('/api/notifications/87/read', { method: 'put' });
+  });
 
   it('shows a load failure instead of an empty inbox, retries real loading, and restores Escape focus', async () => {
     http.fetchResult.mockResolvedValueOnce({ code: 'UNAVAILABLE', data: null })

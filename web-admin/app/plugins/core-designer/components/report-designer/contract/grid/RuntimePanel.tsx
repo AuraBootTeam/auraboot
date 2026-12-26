@@ -16,7 +16,19 @@ import { request } from '../../services/reportDesignerService';
 import { buttonClass, inputClass, useLabel } from './GridSetup';
 
 type Attempt = { number: number; startedAt: string; endedAt?: string; outcome?: string };
+function timings(job: Task, t: (zh: string, en: string) => string) {
+  return job.queueMs != null && job.processingMs != null ? (
+    <span data-testid="export-timing">
+      {' '}
+      · {t('排队', 'Queued')} {job.queueMs} ms · {t('处理（含重试）', 'Processing incl. retries')}{' '}
+      {job.processingMs} ms
+    </span>
+  ) : null;
+}
 type Task = {
+  checksum?: string;
+  queueMs?: number;
+  processingMs?: number;
   runId: string;
   jobId: string;
   revision: number;
@@ -35,6 +47,93 @@ type Task = {
   deliveredAt?: string;
   error?: string;
 };
+export async function verifyExport(bytes: ArrayBuffer, expected: string) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const actual = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(
+    '',
+  );
+  return actual === expected;
+}
+
+function ReaderFile({ job }: { job: Task }) {
+  const t = useLabel();
+  const [message, notify] = useState('');
+  const [busy, wait] = useState(false);
+  const active = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => active.current?.abort(), []);
+  const url = '/api/report-artifacts/' + encodeURIComponent(job.jobId) + '/content';
+  const label = t('下载 ', 'Download ') + job.format.toUpperCase();
+  // Preserve native streaming for large files and clients without Web Crypto.
+  if (!job.bytes || job.bytes > 32 * 1024 * 1024 || !job.checksum || !globalThis.crypto?.subtle)
+    return (
+      <a download href={url} data-testid="reader-download" className="underline">
+        {label}
+      </a>
+    );
+  const checksum = job.checksum;
+  async function save() {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    wait(true);
+    notify(t('正在核验文件…', 'Verifying file…'));
+    try {
+      const start = performance.now();
+      const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+      if (!response.ok) throw Error();
+      const bytes = await response.arrayBuffer();
+      const downloaded = performance.now();
+      if (
+        bytes.byteLength !== job.bytes ||
+        !(await verifyExport(bytes, checksum)) ||
+        !available(job)
+      )
+        throw Error();
+      if (controller.signal.aborted) return;
+      const verified = performance.now();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(
+        new Blob([bytes], {
+          type: response.headers.get('Content-Type') ?? 'application/octet-stream',
+        }),
+      );
+      link.download = 'report-v' + job.revision + '.' + job.format;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      notify(
+        t('下载 ', 'Transfer ') +
+          Math.round(downloaded - start) +
+          ' ms · ' +
+          t('核验 ', 'Verified in ') +
+          Math.ceil(verified - downloaded) +
+          ' ms',
+      );
+    } catch {
+      if (!controller.signal.aborted)
+        notify(
+          t('文件不可用或核验失败，请重新导出。', 'Unavailable or invalid file. Export again.'),
+        );
+    } finally {
+      active.current = undefined;
+      wait(false);
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="underline"
+        disabled={busy}
+        data-testid="reader-download"
+        onClick={() => void save()}
+      >
+        {label}
+      </button>
+      <span data-testid="reader-verification">{message}</span>
+    </>
+  );
+}
+
 type Delivery = {
   available: boolean;
   departments: string[];
@@ -133,18 +232,21 @@ function RuntimeContent({
       return;
     const controller = new AbortController();
     const { signal } = controller;
-    const timer = setTimeout(async () => {
-      try {
-        const job = await request<Task>('/api/report-jobs/' + encodeURIComponent(queued.jobId), {
-          signal,
-          cache: 'no-store',
-        });
-        if (!signal.aborted && job.jobId === queued.jobId && job.runId === queued.runId)
-          setQueued(job);
-      } catch {
-        if (!signal.aborted) setQueued({ ...queued, state: 'UNKNOWN' });
-      }
-    }, 1500);
+    const timer = setTimeout(
+      async () => {
+        try {
+          const job = await request<Task>('/api/report-jobs/' + encodeURIComponent(queued.jobId), {
+            signal,
+            cache: 'no-store',
+          });
+          if (!signal.aborted && job.jobId === queued.jobId && job.runId === queued.runId)
+            setQueued(job);
+        } catch {
+          if (!signal.aborted) setQueued({ ...queued, state: 'UNKNOWN' });
+        }
+      },
+      queued.state === 'QUEUED' ? 350 : 800,
+    );
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -358,16 +460,9 @@ function RuntimeContent({
       )}
       {primary && !open && exportable && queued && queued.runId === shown?.job.runId && (
         <p role="status">
+          {available(queued) && timings(queued, t)}
           {queued.state === 'SUCCEEDED' && available(queued) ? (
-            <a
-              download
-              data-testid="reader-download"
-              className="mr-3 font-medium text-blue-700 underline"
-              href={'/api/report-artifacts/' + encodeURIComponent(queued.jobId) + '/content'}
-            >
-              {t('下载 ', 'Download ')}
-              {queued.format.toUpperCase()}
-            </a>
+            <ReaderFile job={queued} key={queued.jobId} />
           ) : pending(queued) ? (
             t('正在导出… ', 'Exporting… ')
           ) : (
@@ -798,6 +893,7 @@ function RuntimeContent({
                           : labels[j.state]}{' '}
                       · {t('执行次数 ', 'Attempts ')}
                       {j.attempts}
+                      {timings(j, t)}
                       {j.sealedAt && ' · ' + t('封存于 ', 'Sealed ') + stamp(j.sealedAt)}{' '}
                       {j.bytes && ' · ' + Math.ceil(j.bytes / 1024) + ' KB'}
                       {j.error && (
