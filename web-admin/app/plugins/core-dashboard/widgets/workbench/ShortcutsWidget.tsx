@@ -218,13 +218,16 @@ export function ShortcutsWidget({
   const [expanded, setExpanded] = useState(false);
 
   // Until the list has been measured (and wherever it cannot be, as in tests without layout) every row is shown.
+  // A stacked card grows with its content. Measuring a partial row during
+  // a responsive layout change must not permanently collapse that list.
+  const autoHeight = className.split(/\s+/).includes('h-auto');
   const visibleItems =
-    !expanded && !editing && fittingRows !== null && items.length > fittingRows
+    !autoHeight && !expanded && !editing && fittingRows !== null && items.length > fittingRows
       ? items.slice(0, fittingRows)
       : items;
   const hiddenCount = items.length - visibleItems.length;
 
-  const cardClass = `rounded-card bg-panel border border-border flex flex-col ${className.split(/\s+/).includes('h-auto') ? '' : 'h-full'} ${className}`;
+  const cardClass = `rounded-card bg-panel border border-border flex flex-col ${autoHeight ? '' : 'h-full'} ${className}`;
 
   if (loading) {
     return (
@@ -279,7 +282,7 @@ export function ShortcutsWidget({
       </div>
 
       {/* Fill the available width and preserve touch targets as the grid wraps. */}
-      <ul ref={listRef} data-testid="shortcuts-list" className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto px-4 pb-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))]">
+      <ul ref={listRef} data-testid="shortcuts-list" className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto px-3 pb-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr))]">
         {visibleItems.map((item, index) => {
           const isDragging = dragIndex === index;
           const isDropTarget =
@@ -295,7 +298,7 @@ export function ShortcutsWidget({
                 onDragLeave={editing ? handleDragLeave : undefined}
                 onDrop={editing ? (e) => handleDrop(index, e) : undefined}
                 onDragEnd={editing ? handleDragEnd : undefined}
-                className={`group flex items-center gap-3 rounded-lg border border-border bg-subtle px-3 py-2.5 transition-colors hover:border-accent hover:bg-accent-weak ${
+                className={`group flex items-center gap-2 rounded-lg border border-border bg-subtle px-2 py-2.5 transition-colors hover:border-accent hover:bg-accent-weak ${
                   editing ? (dragIndex !== null ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'
                 } ${isDragging ? 'opacity-50' : ''} ${
                   isDropTarget ? 'ring-1 ring-[#635bff]' : ''

@@ -223,6 +223,13 @@ describe('ShortcutsWidget — whole rows only', () => {
     delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
   });
 
+  it('does not truncate an auto-height grid after a narrow viewport transition', async () => {
+    giveTheListAHeight(66, 8);
+    const { findAllByTestId, queryByTestId } = render(<ShortcutsWidget className="h-auto" />);
+    expect(await findAllByTestId('shortcut-row')).toHaveLength(8);
+    expect(queryByTestId('shortcuts-more-button')).toBeNull();
+  });
+
   it('shows only the whole rows that fit and counts the rest on the More control', async () => {
     giveTheListAHeight(180, 8);
 
