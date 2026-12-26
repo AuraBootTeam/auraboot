@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 8d1098d88077ecdfc73512e27f07878dd51c450b52424599416514d27282eb17
+ * Contract SHA-256: afa63a0fbf6292f840a3866e5a86bff022ae546768e4f95620a99b8837a8e3f6
  */
 export interface paths {
     "/api/activities": {
@@ -22024,6 +22024,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-library/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["libraryPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-operations": {
         parameters: {
             query?: never;
@@ -27980,6 +27996,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["LangResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseLibraryPage: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["LibraryPage"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -37694,6 +37718,16 @@ export interface components {
             totals?: {
                 [key: string]: string;
             };
+        };
+        LibraryItem: {
+            favorite?: boolean;
+            report?: components["schemas"]["Reader"];
+            /** Format: date-time */
+            seen?: string;
+        };
+        LibraryPage: {
+            items?: components["schemas"]["LibraryItem"][];
+            next?: string;
         };
         Line: {
             boxes?: components["schemas"]["Box"][];
@@ -83075,6 +83109,34 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseDatasetEngineOptions"];
+                };
+            };
+        };
+    };
+    libraryPage: {
+        parameters: {
+            query?: {
+                currentOnly?: boolean;
+                cursor?: string;
+                folder?: string;
+                period?: boolean;
+                query?: string;
+                section?: string;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseLibraryPage"];
                 };
             };
         };
