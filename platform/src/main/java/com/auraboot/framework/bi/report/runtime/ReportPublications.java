@@ -132,8 +132,8 @@ case when trust.total=0 then 'DIRECT'
 case when trust.total=trust.marked then trust.watermark end,p.created_at,
 not jsonb_exists(p.dsl,'panel') and not jsonb_exists(p.dsl,'readerView')
 and not jsonb_exists(p.dsl,'fill') and
-(select count(*)=1 from jsonb_array_elements(p.dsl->'parameters') param
- where param->>'input'='user' and param->>'kind'='dateRange' and not jsonb_exists(param,'period'))
+(select count(*)>0 from jsonb_array_elements(p.dsl->'parameters') param
+ where param->>'input'='user' and param->>'kind'='dateRange' and not coalesce((param->>'readOnly')::boolean,false))
 from ab_report h join lateral (
 select * from ab_report_publication where tenant_id=h.tenant_id and report_pid=h.pid and env_id=?
 order by generation desc limit 1) p on true

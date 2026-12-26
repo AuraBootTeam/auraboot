@@ -14,6 +14,15 @@ type Row = Record<string, unknown> & {
   _reference: string;
   _followUp: string;
   _task?: string;
+  _source?: number;
+  _keys?: string[];
+  _op?: string;
+  _row?: number;
+  _total?: string;
+  _without?: string;
+  _metric?: string;
+  _impact?: string;
+  _readOnly?: boolean;
   _fields?: Plan['ds']['fields'];
 };
 function endpoint(manage: boolean) {
@@ -95,14 +104,18 @@ export function FollowUpRecord({ reference, manage }: { reference: string; manag
             {row._reference} ·{' '}
             {row._followUp === 'acted' ? t('已完成', 'Completed') : t('跟进中', 'In progress')}
           </p>
-          <dl className="divide-y">
-            {row._fields?.map((f) => (
-              <div key={f.id} className="flex flex-wrap justify-between gap-2 py-2">
-                <dt className="text-slate-600">{f.label}</dt>
-                <dd className="font-medium break-all">{String(row[f.id] ?? '—')}</dd>
-              </div>
-            ))}
-          </dl>
+          {row._source ? (
+            <Contribution row={row} fields={row._fields} />
+          ) : (
+            <dl className="divide-y">
+              {row._fields?.map((f) => (
+                <div key={f.id} className="flex flex-wrap justify-between gap-2 py-2">
+                  <dt className="text-slate-600">{f.label}</dt>
+                  <dd className="font-medium break-all">{String(row[f.id] ?? '—')}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {row._followUp !== 'acted' && (
             <button
               className={btn}
@@ -130,7 +143,33 @@ export function FollowUpRecord({ reference, manage }: { reference: string; manag
     </section>
   );
 }
-export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage: boolean }) {
+function Contribution({ row, fields }: { row: Row; fields?: Plan['ds']['fields'] }) {
+  const t = useLabel();
+  return (
+    <div className="space-y-1" data-testid="contribution">
+      <strong>
+        {t('来源', 'Source')} {row._source} · {t('记录', 'Row')} {row._row}
+      </strong>
+      <p>{row._keys?.join(' / ')}</p>
+      <p>
+        {fields?.find((f) => f.id === row._metric)?.label}{' '}
+        {row._op === 'countRows' ? t('记录数', 'Row count') : row._op?.toUpperCase()} ·{' '}
+        {row._total ?? '—'} → {row._without ?? '—'} · {t('影响', 'Effect')} {row._impact ?? '—'}
+      </p>
+    </div>
+  );
+}
+export function RecordActions({
+  dataset,
+  manage,
+  metric,
+}: {
+  dataset: Plan['ds'];
+  manage: boolean;
+  metric?: { field: string; op: string };
+}) {
+  const field = metric?.field ?? '';
+  const op = metric?.op ?? 'countRows';
   const t = useLabel();
   const [rows, set] = useState<Row[]>([]),
     [page, jump] = useState(1),
@@ -146,7 +185,13 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
       try {
         const data = await request<Row[]>(path, {
           method: 'POST',
-          body: JSON.stringify({ dataset, page: next, action, pid }),
+          body: JSON.stringify({
+            dataset:
+              dataset.source.kind === 'shared' ? { ...dataset, _trace: { field, op } } : dataset,
+            page: next,
+            action,
+            pid,
+          }),
         });
         if (generation !== latest.current) return;
         set(data);
@@ -159,7 +204,7 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
         if (generation === latest.current) wait(false);
       }
     },
-    [dataset, path],
+    [dataset, path, field, op],
   );
   useEffect(() => {
     void load(1);
@@ -191,6 +236,14 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
       <h3 className="font-semibold">
         {t('原始记录与个人跟进', 'Source records and personal follow-up')}
       </h3>
+      {rows[0]?._source && (
+        <p className="text-slate-600">
+          {t(
+            '按当前权限重算。原值 → 排除该记录后的值，影响为两者之差。关联、比率等影响不可相加，无法唯一定位时仅供核查。',
+            'Current scope. Original → excluding this record. Effects may overlap. Ambiguous records are read-only.',
+          )}
+        </p>
+      )}
       {error ? (
         <p role="alert">
           {t(
@@ -202,21 +255,27 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
         <table className="w-full text-left text-sm">
           <thead>
             <tr>
-              {dataset.fields.map((f) => (
-                <th key={f.id}>{f.label}</th>
-              ))}
+              {rows[0]?._source ? (
+                <th>{t('贡献记录', 'Contributions')}</th>
+              ) : (
+                dataset.fields.map((f) => <th key={f.id}>{f.label}</th>)
+              )}
               <th>{t('收件箱', 'Inbox')}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
-              const done = r._followUp.toLowerCase() === 'acted',
+              const done = r._followUp?.toLowerCase() === 'acted',
                 create = r._followUp === 'none';
               return (
-                <tr key={r.pid} className="border-t">
-                  {dataset.fields.map((f) => (
-                    <td key={f.id}>{String(r[f.id] ?? '—')}</td>
-                  ))}
+                <tr key={r.pid ?? r._source + '-' + r._row} className="border-t">
+                  {r._source ? (
+                    <td>
+                      <Contribution row={r} fields={dataset.fields} />
+                    </td>
+                  ) : (
+                    dataset.fields.map((f) => <td key={f.id}>{String(r[f.id] ?? '—')}</td>)
+                  )}
                   <td>
                     {r._task ? (
                       <a
@@ -228,7 +287,9 @@ export function RecordActions({ dataset, manage }: { dataset: Plan['ds']; manage
                     ) : (
                       r._reference
                     )}{' '}
-                    {done ? (
+                    {r._readOnly ? (
+                      t('仅核查', 'Read only')
+                    ) : done ? (
                       t('已完成', 'Completed')
                     ) : (
                       <button

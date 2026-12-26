@@ -4,7 +4,6 @@ import static com.auraboot.framework.bi.report.dataset.DatasetValues.*;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.bi.report.compiler.AnalysisBinding;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.auraboot.framework.bi.service.ReportAggregateQueryService;
 import com.auraboot.framework.meta.dto.*;
 import com.auraboot.framework.meta.service.DynamicDataService;
@@ -15,6 +14,7 @@ import com.auraboot.framework.permission.service.FieldPermissionService;
 import com.auraboot.framework.semantic.mapper.AbSemanticMetricMapper;
 import com.auraboot.framework.semantic.mapper.AbSemanticModelMapper;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 
@@ -85,6 +85,48 @@ public class DatasetReader {
             ReportBatchCatalog.Batch batch,
             int budget,
             Consumer<Map<String, Object>> sink) {
+        return read(ds, measures, params, reducer, projections, batch, budget, sink, null);
+    }
+
+    // Capture identities only for the bounded, authorized explanation. Never put them
+    // into a projection, a prepared row, a materialization or a report export.
+    public List<Map<String, Object>> traceInput(
+            JsonNode ds, Map<Map<String, Object>, String> identities) {
+        check("model".equals(ds.at("/source/kind").asText()), "NO_RECORD_SOURCE");
+        var rows = new ArrayList<Map<String, Object>>();
+        read(ds, List.of(), Map.of(), null, null, null, 128, rows::add, identities);
+        return rows;
+    }
+
+    // Keep non-additive SharedRow parts intact when replaying a contribution.
+    public static BigDecimal traceMeasure(List<Map<String, Object>> rows, String field, String op) {
+        var measure =
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance
+                        .objectNode()
+                        .put("id", "trace")
+                        .put("kind", "countRows".equals(op) ? "countRows" : "aggregate")
+                        .put("field", field)
+                        .put("op", op);
+        var bucket = new DatasetReducer.Bucket(List.of(measure));
+        rows.forEach(bucket::add);
+        return bucket.finish().get("trace");
+    }
+
+    public static java.util.function.Predicate<Map<String, Object>> traceFilter(JsonNode ds) {
+        var tests = filters(ds, Map.of());
+        return row -> tests.stream().allMatch(f -> f.accepts(row));
+    }
+
+    private Read read(
+            JsonNode ds,
+            List<JsonNode> measures,
+            Map<String, Object> params,
+            DatasetReducer reducer,
+            SemanticLevels projections,
+            ReportBatchCatalog.Batch batch,
+            int budget,
+            Consumer<Map<String, Object>> sink,
+            Map<Map<String, Object>, String> identities) {
         boolean detail = reducer == null || reducer.detail(ds.path("id").asText());
         var source = ds.path("source");
         var grain = names(ds.path("grain"), null);
@@ -103,7 +145,15 @@ public class DatasetReader {
                         row.put(id, typed(v, f.path("type").asText()));
                     }
                     if (proof != null) proof.accept(row);
-                    if (conditions.stream().allMatch(c -> c.accepts(row))) sink.accept(row);
+                    if (conditions.stream().allMatch(c -> c.accepts(row))) {
+                        if (identities != null) {
+                            check(
+                                    raw.get("pid") instanceof String pid && !pid.isBlank(),
+                                    "TRACE_IDENTITY");
+                            identities.put(row, (String) raw.get("pid"));
+                        }
+                        sink.accept(row);
+                    }
                 };
         String kind = source.path("kind").asText();
         if ("semantic".equals(kind)) {
@@ -129,7 +179,9 @@ public class DatasetReader {
                 }
                 projected.accept(values);
             }
-            return new Read("BI_AGGREGATE", rows.size(),
+            return new Read(
+                    "BI_AGGREGATE",
+                    rows.size(),
                     spec.path("semanticModelCode").asText(query.getModelCode()));
         }
         if ("shared".equals(kind)) {
@@ -153,15 +205,19 @@ public class DatasetReader {
             var definitions = models.getModelFields(model);
             var available = definitions.stream().map(f -> f.getCode()).toList();
             check(available.containsAll(fields), "MODEL_FIELD");
-            var access = fieldPermissions.getFieldPermissions(MetaContext.getCurrentMemberId(), model);
-            if (access == null || access.hiddenFields() == null
+            var access =
+                    fieldPermissions.getFieldPermissions(MetaContext.getCurrentMemberId(), model);
+            if (access == null
+                    || access.hiddenFields() == null
                     || !Collections.disjoint(fields, access.hiddenFields()))
                 throw new AccessDeniedException("Model field read denied");
             // The physical mapper may omit SQL NULL keys. Only restore authorized optional
             // model columns. The DSL nullability check still runs during projection.
-            var optional = definitions.stream()
-                    .filter(f -> fields.contains(f.getCode()) && !f.isRequired())
-                    .map(f -> f.getCode()).toList();
+            var optional =
+                    definitions.stream()
+                            .filter(f -> fields.contains(f.getCode()) && !f.isRequired())
+                            .map(f -> f.getCode())
+                            .toList();
             var order = grain.stream().map(k -> SortField.builder().fieldName(k).build()).toList();
             var where = modelConditions(conditions);
             long count =
@@ -178,7 +234,8 @@ public class DatasetReader {
                             budget,
                             raw -> {
                                 if (raw.keySet().containsAll(fields)
-                                        || com.auraboot.framework.application.security.MachineDataAccessContext.isActive()) {
+                                        || com.auraboot.framework.application.security
+                                                .MachineDataAccessContext.isActive()) {
                                     projected.accept(raw);
                                 } else {
                                     var row = new LinkedHashMap<>(raw);
@@ -264,31 +321,49 @@ public class DatasetReader {
     @org.springframework.transaction.annotation.Transactional(
             propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,
             isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
-    public List<Map<String,Object>> actionRows(JsonNode ds, JsonNode base, int page, String targetPid) {
+    public List<Map<String, Object>> actionRows(
+            JsonNode ds, JsonNode base, int page, String targetPid) {
         String model = base.at("/source/modelCode").asText();
         if (!permissions.canAction(MetaContext.getCurrentMemberId(), model, "read"))
             throw new AccessDeniedException("Model read denied");
         var metadata = models.findByCodeOrThrow(model);
-        check(metadata.getSourceType() == null || "physical".equalsIgnoreCase(metadata.getSourceType()),
+        check(
+                metadata.getSourceType() == null
+                        || "physical".equalsIgnoreCase(metadata.getSourceType()),
                 "SNAPSHOT_DOMAIN");
         var names = new LinkedHashSet<String>();
         base.path("fields").forEach(f -> names.add(f.path("id").asText()));
         var definitions = models.getModelFields(model);
-            var available = definitions.stream().map(f -> f.getCode()).toList();
+        var available = definitions.stream().map(f -> f.getCode()).toList();
         check(!names.isEmpty() && available.containsAll(names), "MODEL_FIELD");
+        var access = fieldPermissions.getFieldPermissions(MetaContext.getCurrentMemberId(), model);
+        if (access == null
+                || access.hiddenFields() == null
+                || !Collections.disjoint(names, access.hiddenFields()))
+            throw new AccessDeniedException("Model field read denied");
         var where = new ArrayList<>(filters(ds, Map.of()));
         if (base != ds) where.addAll(filters(base, Map.of()));
         check(where.stream().allMatch(f -> names.contains(f.field())), "FILTER_BINDING");
         var conditions = new ArrayList<>(modelConditions(where));
         if (targetPid != null)
-            conditions.add(QueryCondition.builder().fieldName("pid")
-                    .operator(QueryCondition.Operator.EQ).value(targetPid).build());
-        var result = dynamic.list(model, DynamicQueryRequest.builder()
-                .pageNum(page).pageSize(20).conditions(conditions).build());
-        var out = new ArrayList<Map<String,Object>>();
+            conditions.add(
+                    QueryCondition.builder()
+                            .fieldName("pid")
+                            .operator(QueryCondition.Operator.EQ)
+                            .value(targetPid)
+                            .build());
+        var result =
+                dynamic.list(
+                        model,
+                        DynamicQueryRequest.builder()
+                                .pageNum(page)
+                                .pageSize(20)
+                                .conditions(conditions)
+                                .build());
+        var out = new ArrayList<Map<String, Object>>();
         for (var row : result.getRecords()) {
             if (!(row.get("pid") instanceof String pid) || pid.isBlank()) continue;
-            Map<String,Object> record = new LinkedHashMap<>();
+            Map<String, Object> record = new LinkedHashMap<>();
             record.put("pid", pid);
             for (String name : names)
                 if (row.containsKey(name) && !name.equals("pid")) record.put(name, row.get(name));

@@ -1,0 +1,329 @@
+{
+  "ossBase": "d0fb2e73403cd4f4bd465e43af917a79bae59340",
+  "enterprise": "335f1c14f1e1b497fa80a2b3a5e87613d1c28f04",
+  "specSha256": "2a6317d7f18451074918fd252457c30c4e982be5ba83683530fd3bd2084e817b",
+  "browser": "Chromium",
+  "agent": "stub",
+  "editions": {
+    "oss": {
+      "release": {
+        "sha256": "5a9596b586a252e9f66eb32f347db4a393b77bae3659937e1469f610a17ef0a7",
+        "stats": {
+          "startTime": "2026-12-26T00:32:29.757Z",
+          "duration": 222648.5,
+          "expected": 17,
+          "skipped": 0,
+          "unexpected": 0,
+          "flaky": 0
+        },
+        "cases": [
+          {
+            "title": "R06 manager reconciles authorized records and self scope excludes another owner",
+            "ms": 27189,
+            "status": "passed"
+          },
+          {
+            "title": "IA02 reader scope applies to choices, totals, detail, ownership and revoked runs",
+            "ms": 13432,
+            "status": "passed"
+          },
+          {
+            "title": "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+            "ms": 31944,
+            "status": "passed"
+          },
+          {
+            "title": "DS07 allocate two payments by distinct bridge owners and reconcile both published layouts",
+            "ms": 14818,
+            "status": "passed"
+          },
+          {
+            "title": "R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal",
+            "ms": 27262,
+            "status": "passed"
+          },
+          {
+            "title": "F05 replays joined, cleaned and grouped orders in the selected month and region",
+            "ms": 2400,
+            "status": "passed"
+          },
+          {
+            "title": "P1 C05 cross expansion, nested orders, consecutive releases and historical print",
+            "ms": 23663,
+            "status": "passed"
+          },
+          {
+            "title": "D01 D02 block from catalog to results, export and return",
+            "ms": 5943,
+            "status": "passed"
+          },
+          {
+            "title": "D01 D02 cellGrid from catalog to results, export and return",
+            "ms": 5561,
+            "status": "passed"
+          },
+          {
+            "title": "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+            "ms": 17511,
+            "status": "passed"
+          },
+          {
+            "title": "D09 drill, confirm once, replay and resolve a personal task",
+            "ms": 8133,
+            "status": "passed"
+          },
+          {
+            "title": "D12 detect idle reports and shared version drift without rebinding",
+            "ms": 7687,
+            "status": "passed"
+          },
+          {
+            "title": "E05 calendar lookup, mobile amounts and scoped file",
+            "ms": 10404,
+            "status": "passed"
+          },
+          {
+            "title": "F05 processed anomaly, personal follow-up and withdrawal",
+            "ms": 12990,
+            "status": "passed"
+          },
+          {
+            "title": "F04 fiscal period and mobile amount block",
+            "ms": 4534,
+            "status": "passed"
+          },
+          {
+            "title": "F04 fiscal period and mobile amount cellGrid",
+            "ms": 4782,
+            "status": "passed"
+          },
+          {
+            "title": "F04 choose the date field before starting a multi-period report",
+            "ms": 2558,
+            "status": "passed"
+          }
+        ]
+      },
+      "focus": {
+        "sha256": "6b96d3abfbce93c5a25b7b77b7a85296a9cafc2b820f58c35a616b42e1245f1f",
+        "stats": {
+          "startTime": "2026-12-26T00:37:51.299Z",
+          "duration": 107832.868,
+          "expected": 8,
+          "skipped": 0,
+          "unexpected": 0,
+          "flaky": 0
+        },
+        "cases": [
+          {
+            "title": "DS07 allocate two payments by distinct bridge owners and reconcile both published layouts",
+            "ms": 39416,
+            "status": "passed"
+          },
+          {
+            "title": "F05 replays joined, cleaned and grouped orders in the selected month and region",
+            "ms": 2513,
+            "status": "passed"
+          },
+          {
+            "title": "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+            "ms": 23858,
+            "status": "passed"
+          },
+          {
+            "title": "D09 drill, confirm once, replay and resolve a personal task",
+            "ms": 8460,
+            "status": "passed"
+          },
+          {
+            "title": "F05 processed anomaly, personal follow-up and withdrawal",
+            "ms": 14552,
+            "status": "passed"
+          },
+          {
+            "title": "F04 fiscal period and mobile amount block",
+            "ms": 7353,
+            "status": "passed"
+          },
+          {
+            "title": "F04 fiscal period and mobile amount cellGrid",
+            "ms": 5867,
+            "status": "passed"
+          },
+          {
+            "title": "F04 choose the date field before starting a multi-period report",
+            "ms": 2678,
+            "status": "passed"
+          }
+        ]
+      },
+      "screenshots": {
+        "oss-block-mobile.png": "5d8b4bd34a731b801215122e530ab57b216d80597c8de2b21bacb5f61aa8d165",
+        "oss-follow.png": "89f6630b4c81db217bf3bf50c29c6f390a98e90c7ea8f99b195a97d63b5f66a2",
+        "oss-effects.png": "a8f20f1f2b217316c7575684cf8f064be9ad35a3b04d51017853d6e0c5d7accd",
+        "oss-grid-mobile.png": "c540e3111e3a58cc86cd41cad58cfeaf4c90cdbc917b7a8fbfc762d73868c17f"
+      },
+      "finalJarSha256": "1e2be6355b0d857550048d6cf23ea56322cc8845ea7670312ade9dd1d976efa4"
+    },
+    "enterprise": {
+      "release": {
+        "sha256": "8fce52630a67af8fbd35e89f1adc20b12091ede46dc9184f287b017c80e299da",
+        "stats": {
+          "startTime": "2026-12-26T00:32:29.818Z",
+          "duration": 223315.362,
+          "expected": 17,
+          "skipped": 0,
+          "unexpected": 0,
+          "flaky": 0
+        },
+        "cases": [
+          {
+            "title": "R06 manager reconciles authorized records and self scope excludes another owner",
+            "ms": 26834,
+            "status": "passed"
+          },
+          {
+            "title": "IA02 reader scope applies to choices, totals, detail, ownership and revoked runs",
+            "ms": 13459,
+            "status": "passed"
+          },
+          {
+            "title": "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+            "ms": 31724,
+            "status": "passed"
+          },
+          {
+            "title": "DS07 allocate two payments by distinct bridge owners and reconcile both published layouts",
+            "ms": 14735,
+            "status": "passed"
+          },
+          {
+            "title": "R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal",
+            "ms": 27110,
+            "status": "passed"
+          },
+          {
+            "title": "F05 replays joined, cleaned and grouped orders in the selected month and region",
+            "ms": 2343,
+            "status": "passed"
+          },
+          {
+            "title": "P1 C05 cross expansion, nested orders, consecutive releases and historical print",
+            "ms": 23868,
+            "status": "passed"
+          },
+          {
+            "title": "D01 D02 block from catalog to results, export and return",
+            "ms": 6278,
+            "status": "passed"
+          },
+          {
+            "title": "D01 D02 cellGrid from catalog to results, export and return",
+            "ms": 5596,
+            "status": "passed"
+          },
+          {
+            "title": "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+            "ms": 17535,
+            "status": "passed"
+          },
+          {
+            "title": "D09 drill, confirm once, replay and resolve a personal task",
+            "ms": 8135,
+            "status": "passed"
+          },
+          {
+            "title": "D12 detect idle reports and shared version drift without rebinding",
+            "ms": 7720,
+            "status": "passed"
+          },
+          {
+            "title": "E05 calendar lookup, mobile amounts and scoped file",
+            "ms": 10524,
+            "status": "passed"
+          },
+          {
+            "title": "F05 processed anomaly, personal follow-up and withdrawal",
+            "ms": 13160,
+            "status": "passed"
+          },
+          {
+            "title": "F04 fiscal period and mobile amount block",
+            "ms": 4719,
+            "status": "passed"
+          },
+          {
+            "title": "F04 fiscal period and mobile amount cellGrid",
+            "ms": 5321,
+            "status": "passed"
+          },
+          {
+            "title": "F04 choose the date field before starting a multi-period report",
+            "ms": 2360,
+            "status": "passed"
+          }
+        ]
+      },
+      "focus": {
+        "sha256": "82e3386069482d4f350aa00657d8e4d94830f55c1340f34b3de928661ae78e9f",
+        "stats": {
+          "startTime": "2026-12-26T00:37:51.358Z",
+          "duration": 109541.927,
+          "expected": 8,
+          "skipped": 0,
+          "unexpected": 0,
+          "flaky": 0
+        },
+        "cases": [
+          {
+            "title": "DS07 allocate two payments by distinct bridge owners and reconcile both published layouts",
+            "ms": 39965,
+            "status": "passed"
+          },
+          {
+            "title": "F05 replays joined, cleaned and grouped orders in the selected month and region",
+            "ms": 2555,
+            "status": "passed"
+          },
+          {
+            "title": "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+            "ms": 23924,
+            "status": "passed"
+          },
+          {
+            "title": "D09 drill, confirm once, replay and resolve a personal task",
+            "ms": 9134,
+            "status": "passed"
+          },
+          {
+            "title": "F05 processed anomaly, personal follow-up and withdrawal",
+            "ms": 15187,
+            "status": "passed"
+          },
+          {
+            "title": "F04 fiscal period and mobile amount block",
+            "ms": 6391,
+            "status": "passed"
+          },
+          {
+            "title": "F04 fiscal period and mobile amount cellGrid",
+            "ms": 6498,
+            "status": "passed"
+          },
+          {
+            "title": "F04 choose the date field before starting a multi-period report",
+            "ms": 2765,
+            "status": "passed"
+          }
+        ]
+      },
+      "screenshots": {
+        "enterprise-block-mobile.png": "eb659a5999e1a473897e9807b920d0566175bd9a64423adab990e3588107895c",
+        "enterprise-follow.png": "0c73e4b83c374fe99a3757be1a36b27bcbf0ffe81f3f533e66c7d3223f13588a",
+        "enterprise-effects.png": "7206d6a8dbb6bbb74e6ef766d09475f40a6b1cf0fc41be7b87e9635f4d2a2ab8",
+        "enterprise-grid-mobile.png": "3e79ebc403e6c910e4c50a5984c25fea19d718b2a1d81b4dccf18167e67376ae"
+      },
+      "finalJarSha256": "82deb9a599f4dfb2d07a40e43cf1eeee5303c6feeba4e7be2ef2516132de7465"
+    }
+  }
+}

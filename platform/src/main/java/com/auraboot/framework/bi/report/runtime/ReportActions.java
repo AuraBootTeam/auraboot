@@ -5,6 +5,9 @@ import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 import com.auraboot.framework.bi.report.dataset.DatasetReader;
 import com.auraboot.framework.inbox.model.InboxItem;
 import com.auraboot.framework.inbox.service.InboxService;
+import com.auraboot.framework.meta.service.DataPermissionEngine;
+import com.auraboot.framework.meta.service.FieldMaskService;
+import com.auraboot.framework.meta.service.MetaModelService;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import lombok.RequiredArgsConstructor;
@@ -20,6 +23,27 @@ import java.util.*;
 public class ReportActions {
     private final JdbcTemplate db;
     private final DatasetReader reader;
+    private final SharedDatasets datasets;
+    private final DataPermissionEngine policies;
+    private final FieldMaskService masks;
+    private final MetaModelService metadata;
+
+    private void checkProjection(JsonNode source) {
+        require("model".equals(source.at("/source/kind").asText()), 422, "NO_RECORD_SOURCE");
+        var model = source.at("/source/modelCode").asText();
+        var keys = new HashSet<String>();
+        source.path("fields").forEach(f -> keys.add(f.path("id").asText()));
+        keys.add("pid");
+        EntryAccess.requireUnmasked(
+                policies,
+                masks,
+                actor().tenantId(),
+                actor().userId(),
+                model,
+                metadata.getModelFields(model),
+                keys);
+    }
+
     private final InboxService inbox;
     private final RunSecurity security;
 
@@ -89,29 +113,43 @@ public class ReportActions {
                 "ACTION_INPUT");
         require(ds.path("filters").isArray() && ds.path("source").isObject(), 422, "ACTION_INPUT");
         var base = ds;
+        boolean processed = false;
         if ("shared".equals(ds.at("/source/kind").asText())) {
             var recipe = SharedDatasets.resolve(db, security, ds.path("source")).recipe();
-            require(
-                    recipe.document().path("datasets").size() == 1
-                            && recipe.steps().isEmpty()
-                            && recipe.joins().isEmpty()
-                            && recipe.summaries().isEmpty()
-                            && recipe.distincts().isEmpty()
-                            && recipe.ratios().isEmpty(),
-                    422,
-                    "AMBIGUOUS_RECORD");
+            processed =
+                    recipe.document().path("datasets").size() != 1
+                            || !recipe.steps().isEmpty()
+                            || !recipe.joins().isEmpty()
+                            || !recipe.summaries().isEmpty()
+                            || !recipe.distincts().isEmpty()
+                            || !recipe.ratios().isEmpty();
             base = recipe.document().at("/datasets/0");
+            recipe.document().path("datasets").forEach(this::checkProjection);
+        } else {
+            checkProjection(ds);
         }
         require("model".equals(base.at("/source/kind").asText()), 422, "NO_RECORD_SOURCE");
         if ("TRACEABLE".equals(input.action())) return List.of();
         String model = base.at("/source/modelCode").asText();
         String pid = input.pid();
+        List<Map<String, Object>> rows;
+        if (processed) {
+            var trace = datasets.trace(ds, reader);
+            if (!trace.unique()) {
+                require(!resume && "LIST".equals(input.action()), 422, "AMBIGUOUS_RECORD");
+                return trace.rows().stream().skip((input.page() - 1L) * 20).limit(20).toList();
+            }
+            rows = input.page() == 1 ? trace.rows() : List.of();
+            model = trace.model();
+        } else {
+            rows = reader.actionRows(ds, base, input.page(), resume ? pid : null);
+        }
+        final String taskModel = model;
         if (resume)
             require(
                     taskKey(a.tenantId(), env(a), a.memberId(), model, pid).equals(reference),
                     403,
                     "TASK_SCOPE");
-        var rows = reader.actionRows(ds, base, input.page(), resume ? pid : null);
         if (resume)
             require(
                     rows.size() == 1 && pid.equals(rows.getFirst().get("pid")),
@@ -168,7 +206,7 @@ public class ReportActions {
                                                 a.tenantId(),
                                                 env(a),
                                                 a.memberId(),
-                                                model,
+                                                taskModel,
                                                 row.get("pid").toString()))
                         .toList();
         var statuses = new HashMap<String, String>();
@@ -274,8 +312,12 @@ public class ReportActions {
     }
 
     static void checkPage(String cursor, String query, String scope) {
-        require(cursor.length() <= 128 && query.length() <= 256
-                && Set.of("", "idle", "mine", "impact").contains(scope), 400, "ASSET_FILTER");
+        require(
+                cursor.length() <= 128
+                        && query.length() <= 256
+                        && Set.of("", "idle", "mine", "impact").contains(scope),
+                400,
+                "ASSET_FILTER");
     }
 
     public List<Map<String, Object>> assets(String cursor, String query, String scope) {
@@ -331,10 +373,24 @@ public class ReportActions {
                 ) deps on true
                 where not ? or deps.impact is not null order by c.pid limit ?
                 """,
-                a.tenantId(), env(a), a.tenantId(), env(a), a.tenantId(), env(a),
-                a.userId(), a.tenantId(), cursor, query, query, query,
-                scope.equals("mine"), a.userId(), scope.equals("idle"),
+                a.tenantId(),
+                env(a),
+                a.tenantId(),
+                env(a),
+                a.tenantId(),
+                env(a),
+                a.userId(),
+                a.tenantId(),
+                cursor,
+                query,
+                query,
+                query,
+                scope.equals("mine"),
+                a.userId(),
+                scope.equals("idle"),
                 scope.equals("impact") ? Integer.MAX_VALUE : limit,
-                a.tenantId(), scope.equals("impact"), limit);
+                a.tenantId(),
+                scope.equals("impact"),
+                limit);
     }
 }

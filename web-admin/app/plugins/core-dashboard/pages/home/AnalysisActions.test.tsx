@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { request } from '~/plugins/core-designer/components/report-designer/services/reportDesignerService';
 import { AnswerEvidence } from './AnswerEvidence';
 import type { Plan } from './exploration';
-import { FollowUpRecord } from './AnalysisActions';
+import { FollowUpRecord, RecordActions } from './AnalysisActions';
 vi.mock(
   '~/plugins/core-designer/components/report-designer/services/reportDesignerService',
   () => ({ request: vi.fn() }),
@@ -86,4 +86,27 @@ it('explains an ambiguous trace and blocks the action before reading records', a
   await screen.findByText(/prevent unique tracing/);
   expect((screen.getByText('Inspect source records') as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByTestId('record-actions')).toBeNull();
+});
+it('keeps ambiguous contributions visible without an action or record link', async () => {
+  vi.mocked(request).mockResolvedValueOnce([
+    {
+      _readOnly: true,
+      _source: 2,
+      _row: 1,
+      _keys: ['Area · West'],
+      _metric: 'paid',
+      _total: '25.01',
+      _without: '0.01',
+      _impact: '25',
+    },
+  ]);
+  const dataset = {
+    source: { kind: 'shared', code: 'orders', version: 1 },
+    fields: [{ id: 'paid', label: 'Paid' }],
+  } as Plan['ds'];
+  render(<RecordActions dataset={dataset} manage={false} metric={{ op: 'sum', field: 'paid' }} />);
+  await screen.findByText('Read only');
+  expect(screen.getByTestId('contribution').textContent).toContain('25.01 → 0.01');
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByText(/Create follow-up/)).toBeNull();
 });
