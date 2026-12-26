@@ -924,7 +924,10 @@ public class ToolLoopService {
                 return toJsonResult(Map.of("success", false, "errorCode", "unverified_command",
                         "error", error, "data", data, "retryable", false));
             }
-            return toJsonResult(Map.of("success", true, "data", data, "message", "OK",
+            boolean linked = toolDef != null && "create".equalsIgnoreCase(toolDef.getOperationKind())
+                    && CommandReceipt.hasDirectLink(input);
+            return toJsonResult(Map.of("success", true, "data", data,
+                    "message", linked ? "Created with the requested direct link verified. No additional relation is needed." : "OK",
                     "idempotentReplay", cmdResult.isIdempotentReplay()));
 
         } catch (Exception e) {

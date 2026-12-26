@@ -49,7 +49,7 @@ final class RunToolWindow {
         var result = new ArrayList<>(tools);
         result.add(LlmChatRequest.Tool.builder().name(SEARCH)
                 .description("Find authorized tools by name, model or shared keyword (e.g. crm). Call alone. "
-                        + "Matches become callable next turn. Use offset for later pages.")
+                        + "Use an entity keyword for lookup by PID. Try create_<entity> for creation. Matches become callable next turn. Use offset for later pages.")
                 .inputSchema(Map.of("type", "object", "properties", Map.of(
                         "query", Map.of("type", "string", "minLength", 1, "maxLength", 160),
                         "offset", Map.of("type", "integer", "minimum", 0)), "required", List.of("query"))).build());
@@ -80,19 +80,31 @@ final class RunToolWindow {
         String term = input.get(key) instanceof String q ? q.strip() : "";
         int offset = input.get("offset") instanceof Number n ? Math.max(0, n.intValue()) : 0;
         String query = term.toLowerCase(Locale.ROOT);
+        String identifier = query.length() <= 160 ? query.replaceAll(" +", "_") : "";
+        String entity = identifier.replaceFirst("^(get|find|lookup|read|query)_", "")
+                .replaceFirst("_(detail|lookup|query|record|by_id|by_pid)$", "");
         var candidates = new LinkedHashMap<String, AgentToolDefinition>();
         if (!term.isEmpty() && term.length() <= 160) {
             if (loading) {
                 if (catalog.skills().contains(term)) add(candidates, catalog.load().apply(term));
             } else {
-                if (catalog != null) add(candidates, catalog.search().apply(query));
+                if (catalog != null) {
+                    add(candidates, catalog.search().apply(query));
+                    if (candidates.isEmpty() && query.matches("[a-z0-9_]+(?: +[a-z0-9_]+){1,3}")) {
+                        // Natural phrases such as "quote summary" often represent a snake_case DSL identifier.
+                        add(candidates, catalog.search().apply(identifier));
+                        if (candidates.isEmpty() && !entity.isEmpty() && !entity.equals(identifier)) {
+                            add(candidates, catalog.search().apply(entity));
+                        }
+                    }
+                }
                 if (catalog == null) add(candidates, scope.stream().filter(t -> Stream.of(t.getName(), t.getDescription(),
                                 t.getSourceCode(), t.getModelCode())
                         .anyMatch(v -> v != null && v.toLowerCase(Locale.ROOT).contains(query))).toList());
             }
         }
         var matches = candidates.values().stream()
-                .sorted(Comparator.comparing(t -> !t.getName().equalsIgnoreCase(query)))
+                .sorted(Comparator.comparingInt(t -> loading ? 0 : relevance(t, identifier, entity)))
                 .skip(offset).limit(limit).toList();
         if (!matches.isEmpty()) {
             // Related records often require several searches before a single read batch.
@@ -104,6 +116,23 @@ final class RunToolWindow {
         String answer = "Available matches: " + matches.stream().map(AgentToolDefinition::getName).toList();
         if (candidates.size() - offset > matches.size()) answer += ". Next offset: " + (offset + matches.size());
         return List.of(new StepLoopService.ToolResult(block.getId(), block.getName(), answer));
+    }
+
+    // Commands are enumerated before generic model reads. Without a relevance pass, even
+    // a precise entity search can bury a by-ID lookup behind pages of unrelated mutations.
+    private static int relevance(AgentToolDefinition tool, String query, String target) {
+        String name = tool.getName().toLowerCase(Locale.ROOT);
+        if (name.equals(query)) return 0;
+        if (name.endsWith(":" + query)) return 1;
+        if (name.startsWith("get:") || name.startsWith("list:")) {
+            String model = name.substring(name.indexOf(':') + 1);
+            String entity = model.endsWith("_common") ? model.substring(0, model.length() - 7) : model;
+            if (model.equals(target) || entity.equals(target) || entity.endsWith("_" + target)) {
+                return name.startsWith("get:") ? 1 : 2;
+            }
+        }
+        if (name.endsWith("_" + query)) return 3;
+        return name.contains(query) ? 4 : 5;
     }
 
     private void add(Map<String, AgentToolDefinition> target, List<AgentToolDefinition> tools) {

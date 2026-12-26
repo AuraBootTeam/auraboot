@@ -1655,6 +1655,9 @@ public class AgentRunService {
             if (bounded || !MetaContext.exists() || !actor.equals(MetaContext.getCurrentUserId())
                     || !tenant.equals(MetaContext.getCurrentTenantId())) return List.of();
             var matches = toolProviderRegistry.search(context, term).stream()
+                    // Keyword discovery has no invoking record. Page-only commands cannot be
+                    // grounded here. Explicit parameter contracts still work normally.
+                    .filter(t -> !requiresSourcePage(t))
                     .filter(t -> declared.isEmpty() || declared.contains(t.getToolCode())).toList();
             return authorize.apply(toAgentToolDefinitions(matches));
         }, skills, code -> {
@@ -1666,6 +1669,47 @@ public class AgentRunService {
         }, budget);
     }
 
+    static boolean requiresSourcePage(ToolDefinition tool) {
+        if (!"dsl_command".equals(tool.getToolType())) return false;
+        if (tool.getParameterSchema() != null && tool.getParameterSchema().get("properties") instanceof Map<?, ?> fields
+                && fields.containsKey("sourceRecordPid")) return false;
+        return tool.getPreconditions() instanceof List<?> rules && rules.stream().anyMatch(rule ->
+                rule instanceof Map<?, ?> condition && "sourceRecordPid".equals(condition.get("field"))
+                        && "NOT_NULL".equals(condition.get("operator")));
+    }
+
+    // Context requirements are not writable arguments. Do not expose raw expressions,
+    // internal permission names, or approval payloads in tool descriptions.
+    private static String modelDescription(ToolDefinition tool) {
+        String base = tool.getDescription();
+        if ("dsl_command".equals(tool.getToolType()) && (base == null || base.isBlank())) {
+            base = tool.getToolName();
+            if (base != null && !base.isBlank() && tool.getModelCode() != null && tool.getOperationKind() != null) {
+                base += " (" + tool.getOperationKind() + " " + tool.getModelCode() + ")";
+            }
+        }
+        StringBuilder notes = new StringBuilder();
+        if ("dsl_command".equals(tool.getToolType()) && "create".equals(tool.getOperationKind())
+                && tool.getParameterSchema() != null && tool.getParameterSchema().get("properties") instanceof Map<?, ?> fields) {
+            for (Object key : fields.keySet()) {
+                if (key instanceof String model && model.endsWith("_related_model") && model.matches("[a-zA-Z0-9_]+")) {
+                    String pid = model.substring(0, model.length() - "model".length()) + "id";
+                    if (fields.containsKey(pid)) {
+                        notes.append("Supports a direct link on creation. Set ").append(model)
+                                .append(" to the full related model code and ").append(pid).append(" to its record PID. ");
+                        break;
+                    }
+                }
+            }
+        }
+        if (requiresSourcePage(tool)) {
+            notes.append("Requires a source record supplied by the invoking page. Unavailable without that context. ");
+        }
+        if (tool.isRequiresApproval()) notes.append("Requires human approval. ");
+        else if (tool.isRequiresConfirmation()) notes.append("Requires user confirmation. ");
+        return notes.isEmpty() ? base : notes.append(base == null ? "" : base).toString().strip();
+    }
+
     /**
      * Convert ToolDefinition (from ToolProviderRegistry) to AgentToolDefinition (used downstream).
      */
@@ -1673,7 +1717,7 @@ public class AgentRunService {
         return toolDefs.stream()
                 .map(td -> AgentToolDefinition.builder()
                         .name(td.getToolCode())
-                        .description(td.getDescription())
+                        .description(modelDescription(td))
                         .inputSchema(td.getParameterSchema())
                         .toolType(td.getToolType())
                         .sourceCode(td.getSourceCode())

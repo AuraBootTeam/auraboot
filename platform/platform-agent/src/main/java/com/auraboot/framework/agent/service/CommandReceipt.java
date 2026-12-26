@@ -23,6 +23,17 @@ final class CommandReceipt {
                     && !(data.get("record") instanceof Map<?, ?> record && record.get("pid") != null))) {
                 return "Missing created record PID";
             }
+            if (hasDirectLink(input)) {
+                for (String field : input.keySet()) {
+                    if (!field.endsWith("_related_model")) continue;
+                    String related = field.substring(0, field.length() - 5) + "id";
+                    if (!input.containsKey(related)) continue;
+                    if (persisted == null || !same(input.get(field), persisted.get(field))
+                            || !same(input.get(related), persisted.get(related))) {
+                        return "Unverified direct link on created record";
+                    }
+                }
+            }
         }
         if ("update".equalsIgnoreCase(kind)) {
             if (persisted == null || input == null) return "Missing persisted update";
@@ -38,6 +49,18 @@ final class CommandReceipt {
             if (!compared) return "No persisted fields verified";
         }
         return null;
+    }
+
+    static boolean hasDirectLink(Map<String, Object> input) {
+        if (input == null) return false;
+        for (var entry : input.entrySet()) {
+            String field = entry.getKey();
+            if (field.endsWith("_related_model") && entry.getValue() instanceof String model && !model.isBlank()
+                    && input.get(field.substring(0, field.length() - 5) + "id") instanceof String pid && !pid.isBlank()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean same(Object expected, Object actual) {
