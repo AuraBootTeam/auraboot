@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -305,5 +306,59 @@ public class AgentRunTerminalStore {
             }
         });
         return true;
+    }
+
+    /** The scheduler's candidate list is advisory. A heartbeat may have won since the scan. */
+    @Transactional
+    public boolean failStale(long tenant, String run, String task, Runnable signal) {
+        int minutes = RunLifecycleService.STALE_RUN_THRESHOLD_MINUTES;
+        var rows = jdbc.queryForList("""
+                SELECT r.metadata::jsonb->'pendingCommand' IS NOT NULL AS interrupted,
+                       greatest(0, extract(epoch FROM (CURRENT_TIMESTAMP - r.started_at))*1000)::bigint AS elapsed
+                FROM ab_agent_run r JOIN ab_agent_task t ON t.tenant_id=r.tenant_id AND t.pid=r.task_id
+                WHERE r.tenant_id=? AND r.pid=? AND t.pid=? AND NOT t.deleted_flag
+                  AND r.run_status='running' AND t.task_status='in_progress'
+                  AND r.updated_at < CURRENT_TIMESTAMP - (? * interval '1 minute')
+                FOR UPDATE OF r,t
+                """, tenant, run, task, minutes);
+        if (rows.isEmpty()) return false;
+        var row = rows.getFirst();
+        String reason = "Run stalled — no heartbeat for " + minutes + " minutes";
+        if (Boolean.TRUE.equals(row.get("interrupted"))) {
+            boolean recovered = reconcileCommand(tenant, run);
+            reason = recovered ? "PARTIAL: Original command receipt recovered. Review remaining steps."
+                    : "PARTIAL: Interrupted command. Check existing actions and business records before continuing.";
+        }
+        LocalDateTime now = LocalDateTime.now();
+        return completeScoped(tenant, run, task, Map.of("run_status", "failed", "error_message", reason,
+                        "duration_ms", row.get("elapsed"), "completed_at", now, "updated_at", now),
+                Map.of("task_status", "blocked", "completed_at", now, "updated_at", now), signal, false);
+    }
+
+    // No dispatch or invented undo data. If the original writer persisted the action, its PID wins.
+    private boolean reconcileCommand(long tenant, String run) {
+        return jdbc.update("""
+                INSERT INTO ab_agent_action (tenant_id,pid,run_id,step_index,command_code,action_code,
+                    target_model,target_record_pid,actor_user_id,actor_member_id,initiator_user_id,initiator_member_id,
+                    action_type,action_status,command_result,affected_count,reversal_mode,transaction_scope,
+                    side_effect_type,intent_summary,executed_at,artifact_refs)
+                SELECT r.tenant_id,p->>'action',r.pid,(p->>'step')::int,i.command_code,'command.receipt',
+                    p->>'model',i.outcome->>'recordPid',r.actor_user_id,r.actor_member_id,r.initiator_user_id,r.initiator_member_id,
+                    'read','success','replayed',0,'irreversible','read_only','none',
+                    'Recovered the original command receipt',CURRENT_TIMESTAMP,
+                    jsonb_build_array(jsonb_build_object('type','record','modelCode',p->>'model','recordPid',i.outcome->>'recordPid'))
+                FROM ab_agent_run r
+                CROSS JOIN LATERAL (SELECT r.metadata::jsonb->'pendingCommand' AS p) journal
+                JOIN ab_idempotency_record i ON i.tenant_id=r.tenant_id AND i.command_code=p->>'command'
+                  AND i.client_request_id=i.command_code || ':' || (p->>'request')
+                WHERE r.tenant_id=? AND r.pid=? AND i.status='completed' AND i.expires_at>CURRENT_TIMESTAMP
+                  AND length(p->>'model') BETWEEN 1 AND 100 AND length(p->>'action')=26
+                  AND (p->>'step') ~ '^[0-9]{1,9}$'
+                  AND coalesce(i.outcome->>'success','true')='true'
+                  AND coalesce(i.outcome->>'failedCount','0')='0'
+                  AND jsonb_typeof(i.outcome->'recordPid')='string'
+                  AND length(i.outcome->>'recordPid') BETWEEN 1 AND 64 AND trim(i.outcome->>'recordPid') <> ''
+                ON CONFLICT (pid) DO NOTHING
+                """, tenant, run) == 1;
     }
 }

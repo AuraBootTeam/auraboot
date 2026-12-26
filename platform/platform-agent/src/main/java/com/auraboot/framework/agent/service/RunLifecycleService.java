@@ -572,13 +572,14 @@ public class RunLifecycleService {
             log.error("Unable to recover abandoned agent resume requests", e);
         }
         try {
-            String sql = "SELECT pid, tenant_id, task_id, started_at FROM ab_agent_run " +
+            String sql = "SELECT pid, tenant_id, task_id FROM ab_agent_run " +
                     "WHERE run_status = 'running' " +
                     "AND updated_at < #{params.threshold}";
             LocalDateTime threshold = LocalDateTime.now().minusMinutes(STALE_RUN_THRESHOLD_MINUTES);
             List<Map<String, Object>> staleRuns = dynamicDataMapper.selectByQueryWithoutTenant(sql,
                     Map.of("threshold", threshold));
 
+            int failed = 0;
             for (Map<String, Object> run : staleRuns) {
                 // Per-row isolation: one unreadable row must not leave every other
                 // stale run sitting in 'running' and holding a concurrency slot —
@@ -587,28 +588,18 @@ public class RunLifecycleService {
                     String pid = (String) run.get("pid");
                     Long tenantId = ((Number) run.get("tenant_id")).longValue();
                     String taskPid = (String) run.get("task_id");
-                    Object startedAtRaw = run.get("started_at");
-                    LocalDateTime startedAt = startedAtRaw instanceof LocalDateTime ldt ? ldt : LocalDateTime.now();
-
-                    log.warn("Stale run detected: pid={}, marking as FAILED", pid);
-                    stopHeartbeat(pid); // Clean up any orphaned heartbeat
-
-                    // Borrow the thread's tenant scope, then put back whatever was
-                    // there. An unconditional clear() is safe only while the caller is
-                    // the scheduler; this method is public, and a caller that had its
-                    // own context would find it wiped out from under it — the same
-                    // shape as the sink-clears-instead-of-restores defect.
-                    Long previousTenant = MetaContext.exists() ? MetaContext.getCurrentTenantId() : null;
-                    MetaContext.setSystemTenantContext(tenantId);
+                    var previous = MetaContext.snapshot();
                     try {
-                        failRun(tenantId, pid, taskPid, startedAt,
-                                "Run stalled — no heartbeat for " + STALE_RUN_THRESHOLD_MINUTES + " minutes");
-                    } finally {
-                        if (previousTenant != null) {
-                            MetaContext.setSystemTenantContext(previousTenant);
-                        } else {
-                            MetaContext.clear();
+                        MetaContext.setSystemTenantContext(tenantId);
+                        if (terminalStore.failStale(tenantId, pid, taskPid,
+                                () -> publishTaskCompleted(tenantId, taskPid, "blocked"))) {
+                            failed++;
+                            stopHeartbeat(pid);
+                            cancelChildTasks(tenantId, taskPid);
                         }
+                    } finally {
+                        if (previous == null) MetaContext.clear();
+                        else MetaContext.restore(previous);
                     }
                 } catch (Exception e) {
                     log.error("Failed to mark stale run {} as FAILED: {}",
@@ -616,8 +607,8 @@ public class RunLifecycleService {
                 }
             }
 
-            if (!staleRuns.isEmpty()) {
-                log.info("Marked {} stale agent runs as FAILED", staleRuns.size());
+            if (failed > 0) {
+                log.info("Marked {} stale agent runs as FAILED", failed);
             }
         } catch (Exception e) {
             log.error("Failed to detect stale runs: {}", e.getMessage());

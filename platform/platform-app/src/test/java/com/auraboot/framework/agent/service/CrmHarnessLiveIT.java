@@ -401,6 +401,54 @@ class CrmHarnessLiveIT {
         return deliverCommand(tenant, model, name, operation, payload, UniqueIdGenerator.generate(), false);
     }
 
+    @Autowired com.auraboot.framework.meta.mapper.DynamicDataMapper mapper;
+    @Autowired com.auraboot.framework.meta.service.CommandExecutor commands;
+    @Autowired AgentRunTerminalStore terminal;
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "AURA_CRM_TEST_PID", matches = ".+")
+    void reconcileInterruptedActivityWithoutRedispatch() throws Exception {
+        long tenant = bindMember(Long.parseLong(System.getenv("AURA_CRM_TEST_MEMBER")));
+        long user = MetaContext.getCurrentUserId();
+        String task = UniqueIdGenerator.generate();
+        String run = UniqueIdGenerator.generate();
+        String subject = "ABX-interrupted-" + task;
+        String account = db.queryForObject("select crm_lead_converted_account_id from mt_crm_lead_common "
+                + "where tenant_id=? and pid=? and crm_lead_company like 'ABX-%' and crm_lead_status='converted'",
+                String.class, tenant, System.getenv("AURA_CRM_TEST_PID"));
+        Map<String,Object> payload = Map.of("crm_act_type", "call", "crm_act_subject", subject,
+                "crm_act_related_model", "crm_account_common", "crm_act_related_id", account);
+        String command = "crm:create_activity";
+        var ctx = ToolDiscoveryContext.builder().tenantId(tenant).userId(user).maxResults(Integer.MAX_VALUE).build();
+        var tool = AgentRunService.toAgentToolDefinitions(registry.discoverAll(ctx)).stream()
+                .filter(t -> ("cmd:" + command).equals(t.getName())).findFirst().orElseThrow();
+        assertThat(tool.isRequiresApproval() || tool.isRequiresConfirmation()).isFalse();
+        assertThat(ToolInputContract.validate(tool.getInputSchema(), payload, json)).isNull();
+        db.update("insert into ab_agent_task(pid,tenant_id,title,task_status) values(?,?,?,'in_progress')", task,tenant,subject);
+        db.update("insert into ab_agent_run(pid,tenant_id,task_id,actor_user_id,agent_id,run_status,started_at) "
+                + "values(?,?,?,?,'crm-artifact-live','running',now())", run,tenant,task,user);
+        String key = ToolLoopService.commandKey(json,tenant,task,0,command,payload);
+        var journal = CommandWriteJournal.begin(mapper,tenant,run,task,0,command,"crm_activity_common",key);
+        var request = new com.auraboot.framework.meta.dto.CommandExecuteRequest();
+        request.setPayload(payload);
+        request.setClientRequestId(key);
+        String original = ActionRecorder.commandRecordPid(commands.execute(command,request));
+        assertThat(original).isNotBlank();
+
+        // Stop at the commit boundary. No call to ActionRecorder or journal.finish.
+        db.update("update ab_agent_run set updated_at=now()-interval '10 minutes' where tenant_id=? and pid=?",tenant,run);
+        assertThat(terminal.failStale(tenant,run,task,() -> {})).isTrue();
+        assertThat(terminal.failStale(tenant,run,task,() -> {})).isFalse();
+        assertThat(RunProgress.from(db.queryForMap("select * from ab_agent_run where tenant_id=? and pid=?",tenant,run))
+                .state()).isEqualTo(RunProgress.State.PARTIAL);
+        assertThat(new AgentRuntimeDataService(mapper).claimTaskRetry(tenant,task,run,"crm-artifact-live",0)).isFalse();
+        assertThat(db.queryForMap("select * from ab_agent_action where tenant_id=? and run_id=?",tenant,run))
+                .containsEntry("pid",journal.action()).containsEntry("actor_user_id",user)
+                .containsEntry("target_record_pid",original).containsEntry("command_result","replayed");
+        assertThat(db.queryForList("select pid from mt_crm_activity_common where tenant_id=? and crm_act_subject=?",
+                String.class,tenant,subject)).containsExactly(original);
+    }
+
     @Test
     @EnabledIfEnvironmentVariable(named = "AURA_WRITE_RECOVERY_TASK", matches = "ABX[A-Za-z0-9]{23}")
     void recoverCommittedActivityOnce() throws Exception {

@@ -117,7 +117,7 @@ public class AgentRuntimeDataService {
                     SELECT 1 FROM ab_agent_run r
                     LEFT JOIN ab_agent_action a ON a.tenant_id = r.tenant_id AND a.run_id = r.pid
                     WHERE r.tenant_id = t.tenant_id AND r.task_id = t.pid
-                      AND (a.action_type <> 'read' OR r.error_message LIKE 'PARTIAL%'
+                      AND (r.metadata::jsonb->'pendingCommand' IS NOT NULL OR a.action_type <> 'read' OR r.error_message LIKE 'PARTIAL%'
                         OR r.error_message = 'BUDGET_EXCEEDED' OR r.run_status IN ('running','queued')))
                 """, Map.of("tenant", tenant, "task", task, "run", run, "agent", agent, "retries", expectedRetries)) == 1;
     }

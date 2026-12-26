@@ -903,10 +903,12 @@ public class ToolLoopService {
         String error = null;
         CommandExecuteResult cmdResult = null;
 
+        CommandWriteJournal journal = null;
+        boolean durable = tenantId != null && taskPid != null && !taskPid.isBlank() && StepContext.getStepIndex() != null;
         try {
+            String modelCode = tenantId == null ? null : resolveModelCodeForCommand(tenantId, commandCode);
             String recordPid = extractRecordPidFromInput(input);
             if (tenantId != null && recordPid != null) {
-                String modelCode = resolveModelCodeForCommand(tenantId, commandCode);
                 if (modelCode != null) {
                     beforeData = actionRecorder.readRecordByPid(modelCode, recordPid);
                 }
@@ -914,9 +916,11 @@ public class ToolLoopService {
 
             CommandExecuteRequest request = new CommandExecuteRequest();
             request.setPayload(input);
-            if (tenantId != null && taskPid != null && !taskPid.isBlank() && StepContext.getStepIndex() != null) {
+            if (durable) {
                 request.setClientRequestId(commandKey(objectMapper, tenantId, taskPid, StepContext.getStepIndex(),
                         commandCode, input));
+                journal = CommandWriteJournal.begin(dynamicDataMapper, tenantId, runPid, taskPid,
+                        StepContext.getStepIndex(), commandCode, modelCode, request.getClientRequestId());
             }
             if (recordPid != null) {
                 request.setTargetRecordId(recordPid);
@@ -925,7 +929,6 @@ public class ToolLoopService {
 
             Map<String, Object> afterData = null;
             if (tenantId != null) {
-                String modelCode = resolveModelCodeForCommand(tenantId, commandCode);
                 if (modelCode != null) {
                     if (recordPid == null && cmdResult != null && cmdResult.getData() != null) {
                         recordPid = ActionRecorder.commandRecordPid(cmdResult);
@@ -937,9 +940,11 @@ public class ToolLoopService {
             }
             error = CommandReceipt.failure(toolDef == null ? null : toolDef.getOperationKind(), cmdResult, input, afterData);
             if (tenantId != null) {
-                String actionPid = actionRecorder.recordAction(tenantId, runPid, commandCode,
-                        toolDef, input, cmdResult, beforeData, afterData, error);
-                if (error == null && request.getClientRequestId() != null && (actionPid == null || actionPid.isBlank())) {
+                if (journal == null) {
+                    actionRecorder.recordAction(tenantId, runPid, commandCode, toolDef, input, cmdResult, beforeData, afterData, error);
+                } else if (!journal.action().equals(actionRecorder.recordAction(tenantId, runPid, commandCode,
+                        toolDef, input, cmdResult, beforeData, afterData, error, journal.action()))
+                        || !journal.finish(dynamicDataMapper)) {
                     error = "Command committed without a durable action receipt";
                 }
             }
@@ -956,17 +961,21 @@ public class ToolLoopService {
 
         } catch (Exception e) {
             error = safeExceptionMessage(e);
-            if (tenantId != null) {
+            boolean denied = e instanceof org.springframework.security.access.AccessDeniedException
+                    || (e instanceof com.auraboot.framework.exception.RootUnCheckedException refusal
+                        && refusal.getResponseCode() == com.auraboot.framework.common.constant.ResponseCode.FORBIDDEN);
+            if (tenantId != null && !durable) {
                 actionRecorder.recordAction(tenantId, runPid, commandCode,
                         toolDef, input, cmdResult, beforeData, null, error);
+            } else if (journal != null && cmdResult == null) {
+                // Preserve failure evidence. Leave uncertain writes fenced against whole-task retries.
+                actionRecorder.recordAction(tenantId, runPid, commandCode, toolDef, input, null,
+                        beforeData, null, error, journal.action());
             }
-            if (e instanceof org.springframework.security.access.AccessDeniedException
-                    || (e instanceof com.auraboot.framework.exception.RootUnCheckedException refusal
-                        && refusal.getResponseCode() == com.auraboot.framework.common.constant.ResponseCode.FORBIDDEN))
-                return toolAccessDenied("cmd:" + commandCode, input);
-            if (cmdResult != null) {
+            if (denied) return toolAccessDenied("cmd:" + commandCode, input);
+            if (durable || cmdResult != null) {
                 return toJsonResult(Map.of("success", false, "errorCode", "unverified_command",
-                        "error", "Command returned but its receipt could not be verified", "retryable", false));
+                        "error", "Command execution could not be verified", "retryable", false));
             }
             return "Error executing command " + commandCode + ": " + error;
         }

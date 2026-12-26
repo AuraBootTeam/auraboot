@@ -92,6 +92,14 @@ public class ActionRecorder {
                                 CommandExecuteResult cmdResult,
                                 Map<String, Object> beforeData, Map<String, Object> afterData,
                                 String error) {
+        return recordAction(tenantId, runPid, commandCode, toolDef, input, cmdResult, beforeData, afterData, error, null);
+    }
+
+    public String recordAction(Long tenantId, String runPid, String commandCode,
+                                AgentToolDefinition toolDef, Map<String, Object> input,
+                                CommandExecuteResult cmdResult,
+                                Map<String, Object> beforeData, Map<String, Object> afterData,
+                                String error, String reservedPid) {
         try {
             // 1. Resolve model_code and execution type from ab_command_definition (authoritative)
             CommandMeta meta = resolveCommandMeta(tenantId, commandCode);
@@ -112,7 +120,7 @@ public class ActionRecorder {
             String recordPid = extractRecordPid(input, cmdResult, afterData);
 
             // 5. Build Action record
-            String actionPid = UniqueIdGenerator.generate();
+            String actionPid = reservedPid == null ? UniqueIdGenerator.generate() : reservedPid;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("pid", actionPid);
             row.put("tenant_id", tenantId);
