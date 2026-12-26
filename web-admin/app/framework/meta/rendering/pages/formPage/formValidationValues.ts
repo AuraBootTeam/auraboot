@@ -37,3 +37,15 @@ export function resolveCommandValidationSummary(
     resolveCommandErrorMessage({ context: { detail: reason } }, commandCode, translate, locale),
   );
 }
+
+/** Reject unknown field paths and non-string reasons from command responses. */
+export function commandFieldErrors(
+  errors: unknown,
+  fields: ReadonlySet<string>,
+  localize: (message: string) => string,
+): Record<string, string> {
+  if (!errors || typeof errors !== 'object' || Array.isArray(errors)) return {};
+  return Object.fromEntries(Object.entries(errors)
+    .filter(([key, value]) => fields.has(key) && typeof value === 'string' && value.trim())
+    .map(([key, value]) => [key, localize(value)]));
+}

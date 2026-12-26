@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveCommandValidationSummary } from '../formValidationValues';
+import { commandFieldErrors, resolveCommandValidationSummary } from '../formValidationValues';
 
 const messages: Record<string, string> = {
   'bom.error.dielectric_alias_target': 'The alias must map to an enabled dielectric standard code.',
@@ -35,4 +35,9 @@ describe('command validation summaries', () => {
       'material:create', translate, 'en-US',
     )).toEqual(['Enter a valid quantity', 'Choose a unit']);
   });
+});
+
+it('only maps server field errors to fields present on this form', () => {
+  expect(commandFieldErrors({ end: 'invalid', hidden: 'secret', start: 3 },
+    new Set(['start', 'end']), key => 'localized ' + key)).toEqual({ end: 'localized invalid' });
 });

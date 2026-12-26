@@ -121,8 +121,15 @@ public class PreInvariantPhase implements CommandPhase {
         RuleEvaluationResult result = engine.evaluate(modelRules, overrides, payload);
 
         if (result.hasErrors()) {
+            var fields = new java.util.LinkedHashMap<String, String>();
+            for (var error : result.errors()) {
+                String field = error.targetField();
+                if (field != null && !field.isBlank() && payload.containsKey(field) && error.message() != null) {
+                    fields.putIfAbsent(field, error.message());
+                }
+            }
             throw new ValidationException(ResponseCode.CommonValidationFailed,
-                    result.formatErrorMessages());
+                    result.formatErrorMessages(), fields);
         }
         if (result.hasWarnings()) {
             for (var w : result.warnings()) {

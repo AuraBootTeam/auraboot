@@ -303,6 +303,26 @@ class GlobalExceptionHandlerI18nTest {
     }
 
     @Test
+    void commandFieldErrorsKeepTheOriginalReason() {
+        org.springframework.test.util.ReflectionTestUtils.setField(handler, "activeProfile", "prod");
+        when(localeResolver.resolveLocale(request)).thenReturn("zh-CN");
+        when(i18nService.getValue("zh-CN", "common.error.badParam")).thenReturn("参数错误");
+        var fields = Map.of("end_date", "结束日期无效");
+        var validation = handler.handleValidationException(
+                new ValidationException(ResponseCode.CommonValidationFailed, "结束日期无效", fields), request);
+        assertThat(validation.getStatusCode().value()).isEqualTo(422);
+        var context = (Map<?, ?>) validation.getBody().getContext();
+        assertThat(context.get("fieldErrors")).isEqualTo(fields);
+        assertThat(context.get("error")).isNotNull();
+
+        var rule = handler.handleBusinessException(
+                new com.auraboot.framework.exception.FieldRuleException("结束日期无效", "end_date"), request);
+        var reason = (Map<?, ?>) rule.getBody().getContext();
+        assertThat(reason.get("fieldErrors")).isEqualTo(fields);
+        assertThat(reason.get("detail")).isEqualTo("结束日期无效");
+    }
+
+    @Test
     void businessValidationEnvelopeCarriesLocalizedBadParamMessage() {
         when(localeResolver.resolveLocale(request)).thenReturn("zh-CN");
         when(i18nService.getValue("zh-CN", "common.error.badParam")).thenReturn("参数错误");
