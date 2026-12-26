@@ -1,0 +1,2452 @@
+{
+  "oss": {
+    "jarSha256": "8184938eaa4650c438c9860d4a58aedf62d3c02f1486cef229019772b675c5e6",
+    "assets": 5352,
+    "audit": [
+      {
+        "publications": 3176,
+        "revocation": true,
+        "reconciled": true
+      },
+      {
+        "scope": "",
+        "total": 5352,
+        "seeded": 2500
+      },
+      {
+        "scope": "impact",
+        "total": 2601,
+        "seeded": 2500
+      },
+      {
+        "scope": "idle",
+        "total": 2520,
+        "seeded": 2500
+      },
+      {
+        "scope": "mine",
+        "total": 0,
+        "seeded": 0
+      }
+    ],
+    "api": {
+      "library": {
+        "count": 24,
+        "maxBytes": 10326,
+        "p95": {
+          "1": [
+            20.41,
+            19.79,
+            52.0
+          ],
+          "2": [
+            28.37,
+            29.24,
+            27.63
+          ],
+          "4": [
+            44.69,
+            72.45,
+            63.16
+          ]
+        }
+      },
+      "business": {
+        "count": 142,
+        "maxBytes": 37651,
+        "p95": {
+          "1": [
+            22.35,
+            16.27,
+            18.48
+          ],
+          "2": [
+            35.44,
+            16.81,
+            53.53
+          ],
+          "4": [
+            45.4,
+            25.88,
+            24.72
+          ]
+        }
+      },
+      "assets": {
+        "count": 50,
+        "maxBytes": 8988,
+        "p95": {
+          "1": [
+            13.16,
+            9.52,
+            13.87
+          ],
+          "2": [
+            33.41,
+            10.16,
+            12.02
+          ],
+          "4": [
+            24.89,
+            46.49,
+            19.78
+          ]
+        }
+      },
+      "impact": {
+        "count": 50,
+        "maxBytes": 9124,
+        "p95": {
+          "1": [
+            19.59,
+            11.54,
+            13.95
+          ],
+          "2": [
+            25.54,
+            17.97,
+            12.52
+          ],
+          "4": [
+            55.84,
+            45.64,
+            27.61
+          ]
+        }
+      },
+      "idle": {
+        "count": 50,
+        "maxBytes": 8121,
+        "p95": {
+          "1": [
+            21.31,
+            19.77,
+            16.2
+          ],
+          "2": [
+            23.16,
+            18.32,
+            22.5
+          ],
+          "4": [
+            23.57,
+            45.47,
+            35.76
+          ]
+        }
+      },
+      "mine": {
+        "count": 0,
+        "maxBytes": 78,
+        "p95": {
+          "1": [
+            11.15,
+            11.46,
+            11.21
+          ],
+          "2": [
+            14.68,
+            44.91,
+            17.91
+          ],
+          "4": [
+            20.32,
+            30.41,
+            18.05
+          ]
+        }
+      }
+    },
+    "readerP95": 808.14,
+    "export": {
+      "1": {
+        "count": 30,
+        "p95": 438.38,
+        "maximum": 461.97,
+        "stageP95": [
+          34,
+          70,
+          76.36,
+          2.64
+        ]
+      },
+      "2": {
+        "count": 60,
+        "p95": 487.94,
+        "maximum": 527.56,
+        "stageP95": [
+          50,
+          66,
+          101.24,
+          2.87
+        ]
+      },
+      "4": {
+        "count": 120,
+        "p95": 461.58,
+        "maximum": 512.52,
+        "stageP95": [
+          133,
+          95,
+          54.82,
+          3.62
+        ]
+      }
+    },
+    "growth": [
+      {
+        "day": 1,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3954,
+          "datasets": 501,
+          "runs": 2561,
+          "seals": 301,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4913,
+          "receipts": 37,
+          "files": 1142,
+          "file_bytes": 8035825,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 29.7586,
+            "fixedSize": [
+              29.76,
+              31.66,
+              69.46
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.0186,
+            "blocks": 6,
+            "load": 16.5898
+          },
+          "2": {
+            "p95": 36.4482,
+            "fixedSize": [
+              36.45,
+              31.26,
+              130.04
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.017,
+            "blocks": 6,
+            "load": 16.5898
+          },
+          "4": {
+            "p95": 43.5403,
+            "fixedSize": [
+              43.54,
+              51.48,
+              82.2
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.0166,
+            "blocks": 6,
+            "load": 19.1851
+          }
+        }
+      },
+      {
+        "day": 2,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3957,
+          "datasets": 502,
+          "runs": 2563,
+          "seals": 303,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4916,
+          "receipts": 38,
+          "files": 1144,
+          "file_bytes": 8044713,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 25.3647,
+            "fixedSize": [
+              25.36
+            ],
+            "deltaPercent": -14.7652,
+            "review": false,
+            "lookupMs": 0.0148,
+            "blocks": 6,
+            "load": 19.1851
+          },
+          "2": {
+            "p95": 29.9353,
+            "fixedSize": [
+              29.94
+            ],
+            "deltaPercent": -17.869,
+            "review": false,
+            "lookupMs": 0.0133,
+            "blocks": 6,
+            "load": 19.1851
+          },
+          "4": {
+            "p95": 34.0606,
+            "fixedSize": [
+              34.06
+            ],
+            "deltaPercent": -21.7723,
+            "review": false,
+            "lookupMs": 0.0114,
+            "blocks": 6,
+            "load": 22.4531
+          }
+        }
+      },
+      {
+        "day": 3,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3960,
+          "datasets": 503,
+          "runs": 2565,
+          "seals": 305,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4919,
+          "receipts": 39,
+          "files": 1146,
+          "file_bytes": 8053657,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 25.9547,
+            "fixedSize": [
+              25.95
+            ],
+            "deltaPercent": -12.7826,
+            "review": false,
+            "lookupMs": 0.0134,
+            "blocks": 6,
+            "load": 22.4531
+          },
+          "2": {
+            "p95": 28.0243,
+            "fixedSize": [
+              28.02
+            ],
+            "deltaPercent": -23.1119,
+            "review": false,
+            "lookupMs": 0.0114,
+            "blocks": 6,
+            "load": 22.4531
+          },
+          "4": {
+            "p95": 33.5733,
+            "fixedSize": [
+              33.57
+            ],
+            "deltaPercent": -22.8915,
+            "review": false,
+            "lookupMs": 0.0125,
+            "blocks": 6,
+            "load": 22.4531
+          }
+        }
+      },
+      {
+        "day": 4,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3963,
+          "datasets": 504,
+          "runs": 2567,
+          "seals": 307,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4922,
+          "receipts": 40,
+          "files": 1148,
+          "file_bytes": 8062657,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 24.8982,
+            "fixedSize": [
+              24.9
+            ],
+            "deltaPercent": -16.3327,
+            "review": false,
+            "lookupMs": 0.0127,
+            "blocks": 6,
+            "load": 22.9771
+          },
+          "2": {
+            "p95": 29.4955,
+            "fixedSize": [
+              29.5
+            ],
+            "deltaPercent": -19.0755,
+            "review": false,
+            "lookupMs": 0.012,
+            "blocks": 6,
+            "load": 22.9771
+          },
+          "4": {
+            "p95": 32.6761,
+            "fixedSize": [
+              32.68
+            ],
+            "deltaPercent": -24.9521,
+            "review": false,
+            "lookupMs": 0.0107,
+            "blocks": 6,
+            "load": 22.9771
+          }
+        }
+      },
+      {
+        "day": 5,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3966,
+          "datasets": 505,
+          "runs": 2569,
+          "seals": 309,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4925,
+          "receipts": 41,
+          "files": 1150,
+          "file_bytes": 8071705,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 23.9647,
+            "fixedSize": [
+              23.96
+            ],
+            "deltaPercent": -19.4697,
+            "review": false,
+            "lookupMs": 0.012,
+            "blocks": 6,
+            "load": 21.9375
+          },
+          "2": {
+            "p95": 30.3957,
+            "fixedSize": [
+              30.4
+            ],
+            "deltaPercent": -16.6056,
+            "review": false,
+            "lookupMs": 0.0123,
+            "blocks": 6,
+            "load": 21.9375
+          },
+          "4": {
+            "p95": 33.0013,
+            "fixedSize": [
+              33.0
+            ],
+            "deltaPercent": -24.2052,
+            "review": false,
+            "lookupMs": 0.0123,
+            "blocks": 6,
+            "load": 21.9375
+          }
+        }
+      },
+      {
+        "day": 6,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3969,
+          "datasets": 506,
+          "runs": 2571,
+          "seals": 311,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4928,
+          "receipts": 42,
+          "files": 1152,
+          "file_bytes": 8080807,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 25.3154,
+            "fixedSize": [
+              25.32
+            ],
+            "deltaPercent": -14.9308,
+            "review": false,
+            "lookupMs": 0.0134,
+            "blocks": 6,
+            "load": 21.9375
+          },
+          "2": {
+            "p95": 28.4844,
+            "fixedSize": [
+              28.48
+            ],
+            "deltaPercent": -21.8497,
+            "review": false,
+            "lookupMs": 0.0115,
+            "blocks": 6,
+            "load": 21.9375
+          },
+          "4": {
+            "p95": 33.4547,
+            "fixedSize": [
+              33.45
+            ],
+            "deltaPercent": -23.164,
+            "review": false,
+            "lookupMs": 0.0119,
+            "blocks": 6,
+            "load": 21.9375
+          }
+        }
+      },
+      {
+        "day": 7,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3972,
+          "datasets": 507,
+          "runs": 2573,
+          "seals": 313,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4931,
+          "receipts": 43,
+          "files": 1154,
+          "file_bytes": 8089979,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 25.2867,
+            "fixedSize": [
+              25.29,
+              32.76,
+              23.71
+            ],
+            "deltaPercent": -15.0273,
+            "review": false,
+            "lookupMs": 0.0132,
+            "blocks": 6,
+            "load": 20.9014
+          },
+          "2": {
+            "p95": 28.7418,
+            "fixedSize": [
+              28.74,
+              26.56,
+              32.55
+            ],
+            "deltaPercent": -21.1436,
+            "review": false,
+            "lookupMs": 0.0118,
+            "blocks": 6,
+            "load": 19.6279
+          },
+          "4": {
+            "p95": 34.3138,
+            "fixedSize": [
+              34.31,
+              62.43,
+              68.08
+            ],
+            "deltaPercent": -21.1909,
+            "review": false,
+            "lookupMs": 0.0143,
+            "blocks": 6,
+            "load": 19.6279
+          }
+        }
+      }
+    ],
+    "repeat": [
+      {
+        "day": 1,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3995,
+          "datasets": 525,
+          "runs": 2609,
+          "seals": 346,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4986,
+          "receipts": 47,
+          "files": 1181,
+          "file_bytes": 8337494,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 30.738,
+            "fixedSize": [
+              30.74,
+              44.06,
+              27.24
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.0191,
+            "blocks": 6.3968,
+            "load": 23.3989
+          },
+          "2": {
+            "p95": 36.1251,
+            "fixedSize": [
+              36.13,
+              29.2,
+              30.32
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.0124,
+            "blocks": 6,
+            "load": 22.2456
+          },
+          "4": {
+            "p95": 38.0253,
+            "fixedSize": [
+              38.03,
+              48.0,
+              34.91
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.0139,
+            "blocks": 6,
+            "load": 22.2456
+          }
+        }
+      },
+      {
+        "day": 2,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3998,
+          "datasets": 526,
+          "runs": 2611,
+          "seals": 348,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4989,
+          "receipts": 48,
+          "files": 1183,
+          "file_bytes": 8346384,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 23.6801,
+            "fixedSize": [
+              23.68
+            ],
+            "deltaPercent": -22.9616,
+            "review": false,
+            "lookupMs": 0.0116,
+            "blocks": 6,
+            "load": 21.4248
+          },
+          "2": {
+            "p95": 37.0722,
+            "fixedSize": [
+              37.07
+            ],
+            "deltaPercent": 2.6217,
+            "review": false,
+            "lookupMs": 0.0116,
+            "blocks": 6,
+            "load": 21.4248
+          },
+          "4": {
+            "p95": 37.4919,
+            "fixedSize": [
+              37.49
+            ],
+            "deltaPercent": -1.4028,
+            "review": false,
+            "lookupMs": 0.0136,
+            "blocks": 6,
+            "load": 21.4248
+          }
+        }
+      },
+      {
+        "day": 3,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 4001,
+          "datasets": 527,
+          "runs": 2613,
+          "seals": 350,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4992,
+          "receipts": 49,
+          "files": 1185,
+          "file_bytes": 8355330,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 25.4119,
+            "fixedSize": [
+              25.41
+            ],
+            "deltaPercent": -17.3276,
+            "review": false,
+            "lookupMs": 0.0146,
+            "blocks": 6,
+            "load": 20.5098
+          },
+          "2": {
+            "p95": 35.3779,
+            "fixedSize": [
+              35.38
+            ],
+            "deltaPercent": -2.0683,
+            "review": false,
+            "lookupMs": 0.0148,
+            "blocks": 6,
+            "load": 20.5098
+          },
+          "4": {
+            "p95": 61.0173,
+            "fixedSize": [
+              61.02
+            ],
+            "deltaPercent": 60.4649,
+            "review": true,
+            "lookupMs": 0.0253,
+            "blocks": 6,
+            "load": 20.5098
+          }
+        }
+      },
+      {
+        "day": 4,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 4004,
+          "datasets": 528,
+          "runs": 2615,
+          "seals": 352,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4995,
+          "receipts": 50,
+          "files": 1187,
+          "file_bytes": 8364330,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 164.8852,
+            "fixedSize": [
+              164.89
+            ],
+            "deltaPercent": 436.4208,
+            "review": true,
+            "lookupMs": 0.0341,
+            "blocks": 6,
+            "load": 19.668
+          },
+          "2": {
+            "p95": 155.3837,
+            "fixedSize": [
+              155.38
+            ],
+            "deltaPercent": 330.1269,
+            "review": true,
+            "lookupMs": 0.0206,
+            "blocks": 6,
+            "load": 19.668
+          },
+          "4": {
+            "p95": 258.3723,
+            "fixedSize": [
+              258.37
+            ],
+            "deltaPercent": 579.4747,
+            "review": true,
+            "lookupMs": 0.0471,
+            "blocks": 6,
+            "load": 23.9385
+          }
+        }
+      },
+      {
+        "day": 5,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 4007,
+          "datasets": 529,
+          "runs": 2617,
+          "seals": 354,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4998,
+          "receipts": 51,
+          "files": 1189,
+          "file_bytes": 8373379,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 87.4198,
+            "fixedSize": [
+              87.42
+            ],
+            "deltaPercent": 184.4027,
+            "review": true,
+            "lookupMs": 0.0602,
+            "blocks": 6,
+            "load": 23.9385
+          },
+          "2": {
+            "p95": 92.166,
+            "fixedSize": [
+              92.17
+            ],
+            "deltaPercent": 155.1302,
+            "review": true,
+            "lookupMs": 0.0214,
+            "blocks": 6,
+            "load": 23.9385
+          },
+          "4": {
+            "p95": 98.849,
+            "fixedSize": [
+              98.85
+            ],
+            "deltaPercent": 159.9559,
+            "review": true,
+            "lookupMs": 0.0446,
+            "blocks": 6,
+            "load": 23.8633
+          }
+        }
+      },
+      {
+        "day": 6,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 4010,
+          "datasets": 530,
+          "runs": 2619,
+          "seals": 356,
+          "due": 0,
+          "purge": 0,
+          "jobs": 5001,
+          "receipts": 52,
+          "files": 1191,
+          "file_bytes": 8382481,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 41.3888,
+            "fixedSize": [
+              41.39
+            ],
+            "deltaPercent": 34.6502,
+            "review": true,
+            "lookupMs": 0.0188,
+            "blocks": 6,
+            "load": 23.8633
+          },
+          "2": {
+            "p95": 44.2023,
+            "fixedSize": [
+              44.2
+            ],
+            "deltaPercent": 22.359,
+            "review": true,
+            "lookupMs": 0.0152,
+            "blocks": 6,
+            "load": 23.8633
+          },
+          "4": {
+            "p95": 55.4787,
+            "fixedSize": [
+              55.48
+            ],
+            "deltaPercent": 45.8994,
+            "review": true,
+            "lookupMs": 0.0453,
+            "blocks": 6,
+            "load": 23.8633
+          }
+        }
+      },
+      {
+        "day": 7,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 4013,
+          "datasets": 531,
+          "runs": 2621,
+          "seals": 358,
+          "due": 0,
+          "purge": 0,
+          "jobs": 5004,
+          "receipts": 53,
+          "files": 1193,
+          "file_bytes": 8391656,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 47.2589,
+            "fixedSize": [
+              47.26,
+              52.64,
+              58.7
+            ],
+            "deltaPercent": 53.7473,
+            "review": true,
+            "lookupMs": 0.0303,
+            "blocks": 6,
+            "load": 22.5127
+          },
+          "2": {
+            "p95": 49.4928,
+            "fixedSize": [
+              49.49,
+              56.48,
+              61.77
+            ],
+            "deltaPercent": 37.0038,
+            "review": true,
+            "lookupMs": 0.0189,
+            "blocks": 6,
+            "load": 22.311
+          },
+          "4": {
+            "p95": 132.172,
+            "fixedSize": [
+              132.17,
+              211.65,
+              124.88
+            ],
+            "deltaPercent": 247.5898,
+            "review": true,
+            "lookupMs": 0.0515,
+            "blocks": 6,
+            "load": 21.5649
+          }
+        }
+      }
+    ],
+    "cases": {
+      "load": [
+        {
+          "name": "D13 compare serial and concurrent model preview under current grants",
+          "durationMs": 49608
+        }
+      ],
+      "growth": [
+        {
+          "name": "G08 seven business days, historical replay, receipt retention and fenced cleanup",
+          "durationMs": 45147
+        }
+      ],
+      "product": [
+        {
+          "name": "RT05 running cancellation, stale fences, retention and metadata invalidation",
+          "durationMs": 9280
+        },
+        {
+          "name": "RT06 independent subscription inboxes enforce row scope and replay once per recipient",
+          "durationMs": 12944
+        },
+        {
+          "name": "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+          "durationMs": 33402
+        },
+        {
+          "name": "PG06 oversized receipt group keeps nested child totals across nine pages",
+          "durationMs": 17380
+        },
+        {
+          "name": "R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal",
+          "durationMs": 19481
+        },
+        {
+          "name": "F05 replays joined, cleaned and grouped orders in the selected month and region",
+          "durationMs": 2061
+        },
+        {
+          "name": "P1 C05 cross expansion, nested orders, consecutive releases and historical print",
+          "durationMs": 30306
+        },
+        {
+          "name": "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+          "durationMs": 117754
+        },
+        {
+          "name": "G02 bounded reader search rechecks live publication and favorite visibility",
+          "durationMs": 1730
+        },
+        {
+          "name": "D01 D02 block from catalog to results, export and return",
+          "durationMs": 4142
+        },
+        {
+          "name": "D01 D02 cellGrid from catalog to results, export and return",
+          "durationMs": 4018
+        },
+        {
+          "name": "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+          "durationMs": 9204
+        },
+        {
+          "name": "F03 concurrent export replay returns one job and one verified file",
+          "durationMs": 1419
+        },
+        {
+          "name": "D12 transfer without grants and reject a stale decision",
+          "durationMs": 5084
+        },
+        {
+          "name": "D12 detect idle reports and shared version drift without rebinding",
+          "durationMs": 2764
+        },
+        {
+          "name": "E02 scoped private report draft, review, return and release",
+          "durationMs": 6442
+        },
+        {
+          "name": "F02 Block private draft return resubmit and publish",
+          "durationMs": 6246
+        },
+        {
+          "name": "E03 conversion snapshot recheck, refusal and cancellation",
+          "durationMs": 5066
+        },
+        {
+          "name": "E05 calendar lookup, mobile amounts and scoped file",
+          "durationMs": 12281
+        },
+        {
+          "name": "F05 processed anomaly, personal follow-up and withdrawal",
+          "durationMs": 6465
+        },
+        {
+          "name": "F04 fiscal period and mobile amount block",
+          "durationMs": 3637
+        },
+        {
+          "name": "F04 fiscal period and mobile amount cellGrid",
+          "durationMs": 4069
+        },
+        {
+          "name": "F04 choose the date field before starting a multi-period report",
+          "durationMs": 1870
+        },
+        {
+          "name": "F06 external timeout, duplicate acknowledgment, refusal, throttling and manual redelivery",
+          "durationMs": 31283
+        },
+        {
+          "name": "F07 full controls for weighted and closing balances and workbook migration",
+          "durationMs": 4178
+        },
+        {
+          "name": "G06 trace limit is explicit and source-safe filtering restores evidence",
+          "durationMs": 8885
+        },
+        {
+          "name": "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal",
+          "durationMs": 12531
+        }
+      ],
+      "pair": [
+        {
+          "name": "G05 tenant subscription delivers while another tenant exports",
+          "durationMs": 21697
+        }
+      ],
+      "repeat": [
+        {
+          "name": "G08 seven business days, historical replay, receipt retention and fenced cleanup",
+          "durationMs": 55127
+        }
+      ]
+    },
+    "owner": [
+      {
+        "limit": 0,
+        "path": "/mine",
+        "count": 0,
+        "bytes": 78,
+        "p95": 260.78770800000007
+      },
+      {
+        "limit": 0,
+        "path": "?scope=mine",
+        "count": 0,
+        "bytes": 78,
+        "p95": 444.030667
+      },
+      {
+        "limit": 500,
+        "path": "/mine",
+        "count": 500,
+        "bytes": 43077,
+        "p95": 952.3708340000003
+      },
+      {
+        "limit": 500,
+        "path": "?scope=mine",
+        "count": 50,
+        "bytes": 8363,
+        "p95": 48.008583000000726
+      },
+      {
+        "limit": 2000,
+        "path": "/mine",
+        "count": 2000,
+        "bytes": 172077,
+        "p95": 98.24641700000029
+      },
+      {
+        "limit": 2000,
+        "path": "?scope=mine",
+        "count": 50,
+        "bytes": 8363,
+        "p95": 21.465292000000773
+      }
+    ],
+    "catalog": [
+      {
+        "n": 0,
+        "visible": 150,
+        "bytes": 39752,
+        "p95": 41.78049999999996,
+        "cards": 8
+      },
+      {
+        "n": 500,
+        "visible": 650,
+        "bytes": 179536,
+        "p95": 40.36374999999998,
+        "cards": 8
+      },
+      {
+        "n": 1500,
+        "visible": 1650,
+        "bytes": 460538,
+        "p95": 44.5463749999999,
+        "cards": 8
+      }
+    ],
+    "workbook": {
+      "expected": [
+        [
+          "SourceHeader",
+          "Gross",
+          "60",
+          "Weighted",
+          "23.33"
+        ],
+        [
+          "SourceHeader",
+          "Closing",
+          "50"
+        ],
+        [
+          "BalanceHeader",
+          "Budget",
+          "120",
+          "Variance",
+          "-60"
+        ],
+        [
+          "BalanceHeader",
+          "Last",
+          "50"
+        ]
+      ],
+      "pages": 4
+    }
+  },
+  "enterprise": {
+    "jarSha256": "51b696635bbfc9d97a8349945f82bd098d40ba7ec666d238eec864a28217d40f",
+    "assets": 5256,
+    "audit": [
+      {
+        "publications": 3085,
+        "revocation": true,
+        "reconciled": true
+      },
+      {
+        "scope": "",
+        "total": 5256,
+        "seeded": 2500
+      },
+      {
+        "scope": "impact",
+        "total": 2585,
+        "seeded": 2500
+      },
+      {
+        "scope": "idle",
+        "total": 2514,
+        "seeded": 2500
+      },
+      {
+        "scope": "mine",
+        "total": 0,
+        "seeded": 0
+      }
+    ],
+    "api": {
+      "library": {
+        "count": 24,
+        "maxBytes": 10326,
+        "p95": {
+          "1": [
+            20.86,
+            18.77,
+            23.74
+          ],
+          "2": [
+            31.62,
+            21.84,
+            26.73
+          ],
+          "4": [
+            48.31,
+            74.31,
+            63.79
+          ]
+        }
+      },
+      "business": {
+        "count": 117,
+        "maxBytes": 30851,
+        "p95": {
+          "1": [
+            22.42,
+            17.81,
+            16.48
+          ],
+          "2": [
+            33.95,
+            15.2,
+            30.56
+          ],
+          "4": [
+            46.37,
+            29.26,
+            22.86
+          ]
+        }
+      },
+      "assets": {
+        "count": 50,
+        "maxBytes": 8988,
+        "p95": {
+          "1": [
+            12.97,
+            9.54,
+            21.34
+          ],
+          "2": [
+            29.17,
+            10.73,
+            13.52
+          ],
+          "4": [
+            25.81,
+            54.57,
+            24.79
+          ]
+        }
+      },
+      "impact": {
+        "count": 50,
+        "maxBytes": 9124,
+        "p95": {
+          "1": [
+            20.02,
+            11.68,
+            15.01
+          ],
+          "2": [
+            26.82,
+            21.94,
+            12.22
+          ],
+          "4": [
+            58.59,
+            48.49,
+            29.12
+          ]
+        }
+      },
+      "idle": {
+        "count": 50,
+        "maxBytes": 8085,
+        "p95": {
+          "1": [
+            17.1,
+            20.22,
+            17.24
+          ],
+          "2": [
+            17.45,
+            21.18,
+            25.54
+          ],
+          "4": [
+            24.65,
+            48.95,
+            27.04
+          ]
+        }
+      },
+      "mine": {
+        "count": 0,
+        "maxBytes": 78,
+        "p95": {
+          "1": [
+            14.2,
+            12.2,
+            10.96
+          ],
+          "2": [
+            18.05,
+            62.08,
+            17.58
+          ],
+          "4": [
+            20.75,
+            29.27,
+            21.03
+          ]
+        }
+      }
+    },
+    "readerP95": 812.82,
+    "export": {
+      "1": {
+        "count": 30,
+        "p95": 466.37,
+        "maximum": 505.7,
+        "stageP95": [
+          29,
+          38,
+          66.85,
+          2.88
+        ]
+      },
+      "2": {
+        "count": 60,
+        "p95": 501.93,
+        "maximum": 751.96,
+        "stageP95": [
+          67,
+          79,
+          75.57,
+          4.77
+        ]
+      },
+      "4": {
+        "count": 120,
+        "p95": 483.16,
+        "maximum": 561.9,
+        "stageP95": [
+          119,
+          75,
+          58.5,
+          3.02
+        ]
+      }
+    },
+    "growth": [
+      {
+        "day": 1,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3764,
+          "datasets": 420,
+          "runs": 2449,
+          "seals": 265,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4838,
+          "receipts": 19,
+          "files": 1119,
+          "file_bytes": 7964471,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 392.7729,
+            "fixedSize": [
+              392.77,
+              648.31,
+              123.97
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.3234,
+            "blocks": 6,
+            "load": 15.4429
+          },
+          "2": {
+            "p95": 93.961,
+            "fixedSize": [
+              93.96,
+              118.42,
+              153.19
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.0568,
+            "blocks": 6,
+            "load": 15.8076
+          },
+          "4": {
+            "p95": 199.0236,
+            "fixedSize": [
+              199.02,
+              282.79,
+              327.28
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.1002,
+            "blocks": 6,
+            "load": 15.9028
+          }
+        }
+      },
+      {
+        "day": 2,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3767,
+          "datasets": 421,
+          "runs": 2451,
+          "seals": 267,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4841,
+          "receipts": 20,
+          "files": 1121,
+          "file_bytes": 7973357,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 398.5592,
+            "fixedSize": [
+              398.56
+            ],
+            "deltaPercent": 1.4732,
+            "review": false,
+            "lookupMs": 0.054,
+            "blocks": 6,
+            "load": 18.5845
+          },
+          "2": {
+            "p95": 1636.1927,
+            "fixedSize": [
+              1636.19
+            ],
+            "deltaPercent": 1641.353,
+            "review": true,
+            "lookupMs": 0.0372,
+            "blocks": 6,
+            "load": 42.623
+          },
+          "4": {
+            "p95": 382.8752,
+            "fixedSize": [
+              382.88
+            ],
+            "deltaPercent": 92.3768,
+            "review": true,
+            "lookupMs": 0.0881,
+            "blocks": 6,
+            "load": 40.4907
+          }
+        }
+      },
+      {
+        "day": 3,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3770,
+          "datasets": 422,
+          "runs": 2453,
+          "seals": 269,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4844,
+          "receipts": 21,
+          "files": 1123,
+          "file_bytes": 7982299,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 80.7831,
+            "fixedSize": [
+              80.78
+            ],
+            "deltaPercent": -79.4326,
+            "review": false,
+            "lookupMs": 0.0346,
+            "blocks": 6,
+            "load": 37.5898
+          },
+          "2": {
+            "p95": 167.3762,
+            "fixedSize": [
+              167.38
+            ],
+            "deltaPercent": 78.1337,
+            "review": true,
+            "lookupMs": 0.0384,
+            "blocks": 6,
+            "load": 37.5898
+          },
+          "4": {
+            "p95": 251.0841,
+            "fixedSize": [
+              251.08
+            ],
+            "deltaPercent": 26.158,
+            "review": true,
+            "lookupMs": 0.0618,
+            "blocks": 6,
+            "load": 37.5898
+          }
+        }
+      },
+      {
+        "day": 4,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3773,
+          "datasets": 423,
+          "runs": 2455,
+          "seals": 271,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4847,
+          "receipts": 22,
+          "files": 1125,
+          "file_bytes": 7991299,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 164.7889,
+            "fixedSize": [
+              164.79
+            ],
+            "deltaPercent": -58.0447,
+            "review": false,
+            "lookupMs": 0.0244,
+            "blocks": 6,
+            "load": 35.0293
+          },
+          "2": {
+            "p95": 73.5492,
+            "fixedSize": [
+              73.55
+            ],
+            "deltaPercent": -21.7237,
+            "review": false,
+            "lookupMs": 0.0163,
+            "blocks": 6,
+            "load": 32.9448
+          },
+          "4": {
+            "p95": 50.2215,
+            "fixedSize": [
+              50.22
+            ],
+            "deltaPercent": -74.7661,
+            "review": false,
+            "lookupMs": 0.021,
+            "blocks": 6,
+            "load": 32.9448
+          }
+        }
+      },
+      {
+        "day": 5,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3776,
+          "datasets": 424,
+          "runs": 2457,
+          "seals": 273,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4850,
+          "receipts": 23,
+          "files": 1127,
+          "file_bytes": 8000346,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 29.3232,
+            "fixedSize": [
+              29.32
+            ],
+            "deltaPercent": -92.5343,
+            "review": false,
+            "lookupMs": 0.015,
+            "blocks": 6,
+            "load": 32.9448
+          },
+          "2": {
+            "p95": 32.3164,
+            "fixedSize": [
+              32.32
+            ],
+            "deltaPercent": -65.6066,
+            "review": false,
+            "lookupMs": 0.0149,
+            "blocks": 6,
+            "load": 30.707
+          },
+          "4": {
+            "p95": 43.2264,
+            "fixedSize": [
+              43.23
+            ],
+            "deltaPercent": -78.2808,
+            "review": false,
+            "lookupMs": 0.016,
+            "blocks": 6,
+            "load": 30.707
+          }
+        }
+      },
+      {
+        "day": 6,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3779,
+          "datasets": 425,
+          "runs": 2459,
+          "seals": 275,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4853,
+          "receipts": 24,
+          "files": 1129,
+          "file_bytes": 8009445,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 52.0785,
+            "fixedSize": [
+              52.08
+            ],
+            "deltaPercent": -86.7408,
+            "review": false,
+            "lookupMs": 0.0199,
+            "blocks": 6,
+            "load": 30.707
+          },
+          "2": {
+            "p95": 41.723,
+            "fixedSize": [
+              41.72
+            ],
+            "deltaPercent": -55.5954,
+            "review": false,
+            "lookupMs": 0.0133,
+            "blocks": 6,
+            "load": 30.707
+          },
+          "4": {
+            "p95": 45.4973,
+            "fixedSize": [
+              45.5
+            ],
+            "deltaPercent": -77.1398,
+            "review": false,
+            "lookupMs": 0.0123,
+            "blocks": 6,
+            "load": 28.7285
+          }
+        }
+      },
+      {
+        "day": 7,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3782,
+          "datasets": 426,
+          "runs": 2461,
+          "seals": 277,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4856,
+          "receipts": 25,
+          "files": 1131,
+          "file_bytes": 8018617,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 56.8473,
+            "fixedSize": [
+              56.85,
+              68.16,
+              41.18
+            ],
+            "deltaPercent": -85.5267,
+            "review": false,
+            "lookupMs": 0.0487,
+            "blocks": 6,
+            "load": 26.8281
+          },
+          "2": {
+            "p95": 61.857,
+            "fixedSize": [
+              61.86,
+              86.75,
+              35.75
+            ],
+            "deltaPercent": -34.1674,
+            "review": false,
+            "lookupMs": 0.0173,
+            "blocks": 6,
+            "load": 26.8281
+          },
+          "4": {
+            "p95": 44.417,
+            "fixedSize": [
+              44.42,
+              67.87,
+              107.08
+            ],
+            "deltaPercent": -77.6826,
+            "review": false,
+            "lookupMs": 0.0214,
+            "blocks": 6,
+            "load": 25.5605
+          }
+        }
+      }
+    ],
+    "repeat": [
+      {
+        "day": 1,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3805,
+          "datasets": 444,
+          "runs": 2497,
+          "seals": 310,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4911,
+          "receipts": 29,
+          "files": 1158,
+          "file_bytes": 8266119,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 49.888,
+            "fixedSize": [
+              49.89,
+              35.78,
+              52.33
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.0259,
+            "blocks": 7,
+            "load": 21.2573
+          },
+          "2": {
+            "p95": 68.3423,
+            "fixedSize": [
+              68.34,
+              122.28,
+              482.5
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.0328,
+            "blocks": 7,
+            "load": 19.9551
+          },
+          "4": {
+            "p95": 186.7605,
+            "fixedSize": [
+              186.76,
+              111.95,
+              249.57
+            ],
+            "deltaPercent": 0,
+            "review": false,
+            "lookupMs": 0.0281,
+            "blocks": 7,
+            "load": 20.5991
+          }
+        }
+      },
+      {
+        "day": 2,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3808,
+          "datasets": 445,
+          "runs": 2499,
+          "seals": 312,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4914,
+          "receipts": 30,
+          "files": 1160,
+          "file_bytes": 8275011,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 62.8182,
+            "fixedSize": [
+              62.82
+            ],
+            "deltaPercent": 25.9186,
+            "review": true,
+            "lookupMs": 0.0211,
+            "blocks": 7,
+            "load": 20.5991
+          },
+          "2": {
+            "p95": 50.4353,
+            "fixedSize": [
+              50.44
+            ],
+            "deltaPercent": -26.2018,
+            "review": false,
+            "lookupMs": 0.0158,
+            "blocks": 7,
+            "load": 28.2383
+          },
+          "4": {
+            "p95": 124.5802,
+            "fixedSize": [
+              124.58
+            ],
+            "deltaPercent": -33.2941,
+            "review": false,
+            "lookupMs": 0.0209,
+            "blocks": 7,
+            "load": 28.2383
+          }
+        }
+      },
+      {
+        "day": 3,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3811,
+          "datasets": 446,
+          "runs": 2501,
+          "seals": 314,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4917,
+          "receipts": 31,
+          "files": 1162,
+          "file_bytes": 8283957,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 28.3018,
+            "fixedSize": [
+              28.3
+            ],
+            "deltaPercent": -43.2693,
+            "review": false,
+            "lookupMs": 0.0191,
+            "blocks": 7,
+            "load": 28.2383
+          },
+          "2": {
+            "p95": 50.3793,
+            "fixedSize": [
+              50.38
+            ],
+            "deltaPercent": -26.2838,
+            "review": false,
+            "lookupMs": 0.0212,
+            "blocks": 7,
+            "load": 28.2383
+          },
+          "4": {
+            "p95": 88.9483,
+            "fixedSize": [
+              88.95
+            ],
+            "deltaPercent": -52.3731,
+            "review": false,
+            "lookupMs": 0.0336,
+            "blocks": 7,
+            "load": 27.418
+          }
+        }
+      },
+      {
+        "day": 4,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3814,
+          "datasets": 447,
+          "runs": 2503,
+          "seals": 316,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4920,
+          "receipts": 32,
+          "files": 1164,
+          "file_bytes": 8292960,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 80.5003,
+            "fixedSize": [
+              80.5
+            ],
+            "deltaPercent": 61.3623,
+            "review": true,
+            "lookupMs": 0.0305,
+            "blocks": 7,
+            "load": 27.418
+          },
+          "2": {
+            "p95": 73.5083,
+            "fixedSize": [
+              73.51
+            ],
+            "deltaPercent": 7.5591,
+            "review": false,
+            "lookupMs": 0.0164,
+            "blocks": 7,
+            "load": 27.2241
+          },
+          "4": {
+            "p95": 57.6483,
+            "fixedSize": [
+              57.65
+            ],
+            "deltaPercent": -69.1325,
+            "review": false,
+            "lookupMs": 0.0227,
+            "blocks": 7,
+            "load": 27.2241
+          }
+        }
+      },
+      {
+        "day": 5,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3817,
+          "datasets": 448,
+          "runs": 2505,
+          "seals": 318,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4923,
+          "receipts": 33,
+          "files": 1166,
+          "file_bytes": 8302008,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 32.7024,
+            "fixedSize": [
+              32.7
+            ],
+            "deltaPercent": -34.4483,
+            "review": false,
+            "lookupMs": 0.0153,
+            "blocks": 7,
+            "load": 26.2451
+          },
+          "2": {
+            "p95": 68.8118,
+            "fixedSize": [
+              68.81
+            ],
+            "deltaPercent": 0.687,
+            "review": false,
+            "lookupMs": 0.0153,
+            "blocks": 7,
+            "load": 26.2451
+          },
+          "4": {
+            "p95": 50.7355,
+            "fixedSize": [
+              50.74
+            ],
+            "deltaPercent": -72.8339,
+            "review": false,
+            "lookupMs": 0.0168,
+            "blocks": 7,
+            "load": 26.2451
+          }
+        }
+      },
+      {
+        "day": 6,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3820,
+          "datasets": 449,
+          "runs": 2507,
+          "seals": 320,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4926,
+          "receipts": 34,
+          "files": 1168,
+          "file_bytes": 8311112,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 32.8643,
+            "fixedSize": [
+              32.86
+            ],
+            "deltaPercent": -34.1238,
+            "review": false,
+            "lookupMs": 0.0169,
+            "blocks": 7,
+            "load": 25.0239
+          },
+          "2": {
+            "p95": 50.5202,
+            "fixedSize": [
+              50.52
+            ],
+            "deltaPercent": -26.0776,
+            "review": false,
+            "lookupMs": 0.0168,
+            "blocks": 7,
+            "load": 25.0239
+          },
+          "4": {
+            "p95": 61.9189,
+            "fixedSize": [
+              61.92
+            ],
+            "deltaPercent": -66.8458,
+            "review": false,
+            "lookupMs": 0.0236,
+            "blocks": 7,
+            "load": 25.0239
+          }
+        }
+      },
+      {
+        "day": 7,
+        "ledger": {
+          "hours": 168,
+          "audit_days": 7,
+          "dry_run": false,
+          "batch_size": 100,
+          "publications": 3823,
+          "datasets": 450,
+          "runs": 2509,
+          "seals": 322,
+          "due": 0,
+          "purge": 0,
+          "jobs": 4929,
+          "receipts": 35,
+          "files": 1170,
+          "file_bytes": 8320288,
+          "due_bytes": 0
+        },
+        "tiers": {
+          "1": {
+            "p95": 66.554,
+            "fixedSize": [
+              66.55,
+              115.79,
+              71.69
+            ],
+            "deltaPercent": 33.4069,
+            "review": true,
+            "lookupMs": 0.0372,
+            "blocks": 7,
+            "load": 23.8208
+          },
+          "2": {
+            "p95": 101.6405,
+            "fixedSize": [
+              101.64,
+              235.41,
+              205.87
+            ],
+            "deltaPercent": 48.7229,
+            "review": true,
+            "lookupMs": 0.0418,
+            "blocks": 7,
+            "load": 23.835
+          },
+          "4": {
+            "p95": 462.7878,
+            "fixedSize": [
+              462.79,
+              256.8,
+              273.89
+            ],
+            "deltaPercent": 147.7975,
+            "review": true,
+            "lookupMs": 0.0691,
+            "blocks": 7,
+            "load": 24.8047
+          }
+        }
+      }
+    ],
+    "cases": {
+      "load": [
+        {
+          "name": "D13 compare serial and concurrent model preview under current grants",
+          "durationMs": 51073
+        }
+      ],
+      "growth": [
+        {
+          "name": "G08 seven business days, historical replay, receipt retention and fenced cleanup",
+          "durationMs": 110628
+        }
+      ],
+      "product": [
+        {
+          "name": "RT05 running cancellation, stale fences, retention and metadata invalidation",
+          "durationMs": 9149
+        },
+        {
+          "name": "RT06 independent subscription inboxes enforce row scope and replay once per recipient",
+          "durationMs": 15237
+        },
+        {
+          "name": "PO08 manage a live export queue with partial cancellation, retry, audit and permission checks",
+          "durationMs": 32721
+        },
+        {
+          "name": "PG06 oversized receipt group keeps nested child totals across nine pages",
+          "durationMs": 16170
+        },
+        {
+          "name": "R5 shared dataset pins the revision and refuses a reader deep link, D03 private exploration and withdrawal",
+          "durationMs": 18859
+        },
+        {
+          "name": "F05 replays joined, cleaned and grouped orders in the selected month and region",
+          "durationMs": 1962
+        },
+        {
+          "name": "P1 C05 cross expansion, nested orders, consecutive releases and historical print",
+          "durationMs": 30982
+        },
+        {
+          "name": "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+          "durationMs": 117558
+        },
+        {
+          "name": "G02 bounded reader search rechecks live publication and favorite visibility",
+          "durationMs": 1760
+        },
+        {
+          "name": "D01 D02 block from catalog to results, export and return",
+          "durationMs": 4312
+        },
+        {
+          "name": "D01 D02 cellGrid from catalog to results, export and return",
+          "durationMs": 4097
+        },
+        {
+          "name": "D07 D08 certified business data, follow-ups and outlier evidence stay scoped to the live release",
+          "durationMs": 9252
+        },
+        {
+          "name": "F03 concurrent export replay returns one job and one verified file",
+          "durationMs": 1219
+        },
+        {
+          "name": "D12 transfer without grants and reject a stale decision",
+          "durationMs": 5393
+        },
+        {
+          "name": "D12 detect idle reports and shared version drift without rebinding",
+          "durationMs": 2904
+        },
+        {
+          "name": "E02 scoped private report draft, review, return and release",
+          "durationMs": 6613
+        },
+        {
+          "name": "F02 Block private draft return resubmit and publish",
+          "durationMs": 7935
+        },
+        {
+          "name": "E03 conversion snapshot recheck, refusal and cancellation",
+          "durationMs": 5250
+        },
+        {
+          "name": "E05 calendar lookup, mobile amounts and scoped file",
+          "durationMs": 11387
+        },
+        {
+          "name": "F05 processed anomaly, personal follow-up and withdrawal",
+          "durationMs": 6947
+        },
+        {
+          "name": "F04 fiscal period and mobile amount block",
+          "durationMs": 3421
+        },
+        {
+          "name": "F04 fiscal period and mobile amount cellGrid",
+          "durationMs": 4503
+        },
+        {
+          "name": "F04 choose the date field before starting a multi-period report",
+          "durationMs": 1625
+        },
+        {
+          "name": "F06 external timeout, duplicate acknowledgment, refusal, throttling and manual redelivery",
+          "durationMs": 31376
+        },
+        {
+          "name": "F07 full controls for weighted and closing balances and workbook migration",
+          "durationMs": 5529
+        },
+        {
+          "name": "G06 trace limit is explicit and source-safe filtering restores evidence",
+          "durationMs": 7627
+        },
+        {
+          "name": "G07 imported two-sheet workbook maps business measures, upgrades and reprints one seal",
+          "durationMs": 12629
+        }
+      ],
+      "pair": [
+        {
+          "name": "G05 tenant subscription delivers while another tenant exports",
+          "durationMs": 12069
+        }
+      ],
+      "repeat": [
+        {
+          "name": "G08 seven business days, historical replay, receipt retention and fenced cleanup",
+          "durationMs": 68974
+        }
+      ]
+    },
+    "owner": [
+      {
+        "limit": 0,
+        "path": "/mine",
+        "count": 0,
+        "bytes": 78,
+        "p95": 32.95379199999843
+      },
+      {
+        "limit": 0,
+        "path": "?scope=mine",
+        "count": 0,
+        "bytes": 78,
+        "p95": 24.809833999999682
+      },
+      {
+        "limit": 500,
+        "path": "/mine",
+        "count": 500,
+        "bytes": 43077,
+        "p95": 72.60637499999939
+      },
+      {
+        "limit": 500,
+        "path": "?scope=mine",
+        "count": 50,
+        "bytes": 8363,
+        "p95": 12.582707999998092
+      },
+      {
+        "limit": 2000,
+        "path": "/mine",
+        "count": 2000,
+        "bytes": 172077,
+        "p95": 42.236415999999736
+      },
+      {
+        "limit": 2000,
+        "path": "?scope=mine",
+        "count": 50,
+        "bytes": 8363,
+        "p95": 11.760582999999315
+      }
+    ],
+    "catalog": [
+      {
+        "n": 0,
+        "visible": 125,
+        "bytes": 32952,
+        "p95": 91.30425000000105,
+        "cards": 8
+      },
+      {
+        "n": 500,
+        "visible": 625,
+        "bytes": 172736,
+        "p95": 50.90949999999975,
+        "cards": 8
+      },
+      {
+        "n": 1500,
+        "visible": 1625,
+        "bytes": 453738,
+        "p95": 111.50441699999828,
+        "cards": 8
+      }
+    ],
+    "workbook": {
+      "expected": [
+        [
+          "SourceHeader",
+          "Gross",
+          "60",
+          "Weighted",
+          "23.33"
+        ],
+        [
+          "SourceHeader",
+          "Closing",
+          "50"
+        ],
+        [
+          "BalanceHeader",
+          "Budget",
+          "120",
+          "Variance",
+          "-60"
+        ],
+        [
+          "BalanceHeader",
+          "Last",
+          "50"
+        ]
+      ],
+      "pages": 4
+    }
+  }
+}
