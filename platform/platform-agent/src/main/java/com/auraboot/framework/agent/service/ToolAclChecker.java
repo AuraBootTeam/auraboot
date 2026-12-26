@@ -61,11 +61,22 @@ public class ToolAclChecker {
                     .build();
         }
 
+        return decide(tenantId, profileId, channel, runKind, toolRef, rulesFor(tenantId));
+    }
+
+    /** Scoped to one catalog lookup. Actual dispatch always calls check() against fresh data. */
+    java.util.function.Predicate<String> discoveryFilter(long tenantId, String profileId, String channel) {
+        var rules = rulesFor(tenantId);
+        return name -> name != null && !name.isBlank()
+                && decide(tenantId, profileId, channel, "interactive", name, rules).isAllowed();
+    }
+
+    private List<Map<String, Object>> rulesFor(long tenantId) {
         // Pull all active rules for this tenant; in-memory evaluation is
         // cheap and avoids the complexity of encoding the priority-+-effect
         // tiebreak inside a single SQL. Caller volumes are bounded (tens of
         // rules per tenant in realistic deployments).
-        List<Map<String, Object>> rules = jdbcTemplate.queryForList(
+        return jdbcTemplate.queryForList(
                 "SELECT pid, profile_id, channel, run_kind, tool_ref_pattern, " +
                         "       effect, priority, reason " +
                         "FROM ab_agent_tool_acl " +
@@ -74,7 +85,10 @@ public class ToolAclChecker {
                         "         CASE effect WHEN 'deny' THEN 0 ELSE 1 END, " +
                         "         id ASC",
                 tenantId);
+    }
 
+    private Decision decide(long tenantId, String profileId, String channel, String runKind, String toolRef,
+                            List<Map<String, Object>> rules) {
         // Progressive fail-secure: a tenant with NO ACL rules at all gets
         // the pre-ACL behaviour (permit; other gates like Approval still
         // run). As soon as the admin adds the first rule, fail-secure

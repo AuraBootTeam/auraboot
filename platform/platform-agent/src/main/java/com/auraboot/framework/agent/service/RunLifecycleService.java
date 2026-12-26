@@ -65,7 +65,13 @@ public class RunLifecycleService {
 
     void createRunRecord(Long tenantId, String runPid, String taskPid, String agentCode,
                          String model, LocalDateTime startedAt, boolean initialAnalytics) {
+        createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt, initialAnalytics, null);
+    }
+
+    void createRunRecord(Long tenantId, String runPid, String taskPid, String agentCode,
+                         String model, LocalDateTime startedAt, boolean initialAnalytics, String source) {
         Map<String, Object> run = new HashMap<>();
+        if (source != null) run.put("resumed_from", source);
         run.put("pid", runPid);
         run.put("tenant_id", tenantId);
         run.put("task_id", taskPid);
@@ -133,7 +139,8 @@ public class RunLifecycleService {
         runUpdate.put("total_cost", result.totalCost);
         runUpdate.put("final_response", result.lastResponse);
         if (!result.success) {
-            runUpdate.put("error_message", "Plan execution did not reach success terminal state");
+            runUpdate.put("error_message", result.failureReason != null ? result.failureReason
+                    : "Plan execution did not reach success terminal state");
         }
         runUpdate.put("updated_at", completedAt);
 

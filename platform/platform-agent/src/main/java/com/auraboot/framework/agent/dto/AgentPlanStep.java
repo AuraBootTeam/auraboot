@@ -42,6 +42,7 @@ public class AgentPlanStep {
     // --- Planner/HITL extensions (non-minimum) ---
     private String description;
     private String toolCode;
+    private String requiredOperation;
     private Map<String, Object> toolInput;
     private String result;
     private String error;

@@ -31,6 +31,7 @@ import com.auraboot.framework.agent.provider.LlmProviderFactory;
 import com.auraboot.framework.agent.port.AgentChatPort;
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.common.dto.ApiResponse;
+import com.auraboot.framework.agent.service.RunProgress;
 import com.auraboot.framework.common.util.UniqueIdGenerator;
 import com.auraboot.framework.permission.annotation.AuthenticatedAccess;
 import com.auraboot.framework.permission.annotation.RequirePermission;
@@ -282,6 +283,28 @@ public class AgentRuntimeController {
                 "agentCode", agentCode));
     }
 
+    @GetMapping("/run/{runPid}/progress")
+    public ApiResponse<RunProgress> progress(@PathVariable String runPid) {
+        return runtimeDataService.progress(MetaContext.getCurrentTenantId(), MetaContext.getCurrentUserId(), runPid)
+                .map(ApiResponse::success).orElseGet(() -> ApiResponse.error("Run unavailable"));
+    }
+
+    @PostMapping("/run/{runPid}/pause")
+    @RequirePermission(MetaPermission.ACP_RUNTIME_MANAGE)
+    public ApiResponse<String> pauseRun(@PathVariable String runPid) {
+        return runtimeDataService.requestPause(MetaContext.getCurrentTenantId(), MetaContext.getCurrentUserId(), runPid)
+                ? ApiResponse.success("Pause requested at the next step boundary")
+                : ApiResponse.error("Run unavailable for pause");
+    }
+
+    @PostMapping("/run/{runPid}/instruction")
+    @RequirePermission(MetaPermission.ACP_RUNTIME_MANAGE)
+    public ApiResponse<String> addInstruction(@PathVariable String runPid, @RequestBody Map<String, String> body) {
+        return runtimeDataService.amendPausedStep(MetaContext.getCurrentTenantId(), MetaContext.getCurrentUserId(),
+                runPid, body.get("instruction")) ? ApiResponse.success("Updated pending step")
+                : ApiResponse.error("A paused run and a valid instruction are required");
+    }
+
     /** Resume a FAILED/TIMEOUT/PENDING run from where it left off (using saved execution plan) */
     @PostMapping("/run/{runPid}/resume")
     @RequirePermission(MetaPermission.ACP_RUNTIME_MANAGE)
@@ -305,7 +328,20 @@ public class AgentRuntimeController {
         String taskPid = (String) run.get("task_id");
         String agentCode = (String) run.get("agent_id");
 
-        dispatchHandler.dispatchWithResume(tenantId, taskPid, agentCode, runPid);
+        if ("pending".equals(status) && ("RESUME_DISPATCHED".equals(run.get("error_message"))
+                || "RESUMED".equals(run.get("error_message"))
+                || ("WAITING_USER".equals(run.get("error_message"))
+                && !runtimeDataService.claimPausedRun(tenantId, MetaContext.getCurrentUserId(), runPid)))) {
+            return ApiResponse.error("Paused run unavailable for resume");
+        }
+        try {
+            dispatchHandler.dispatchWithResume(tenantId, taskPid, agentCode, runPid);
+        } catch (RuntimeException dispatchFailure) {
+            if ("WAITING_USER".equals(run.get("error_message"))) {
+                runtimeDataService.releasePausedRun(tenantId, MetaContext.getCurrentUserId(), runPid);
+            }
+            throw dispatchFailure;
+        }
 
         return ApiResponse.success(Map.of(
                 "taskPid", taskPid,

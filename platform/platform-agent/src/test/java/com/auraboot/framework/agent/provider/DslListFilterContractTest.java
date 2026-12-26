@@ -14,6 +14,20 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 class DslListFilterContractTest {
     @Test
+    void targetedCustomAndUpdateMergePidWithExplicitBusinessFields() {
+        var provider = Mockito.mock(DslToolProvider.class, Mockito.CALLS_REAL_METHODS);
+        var schema = Map.of("type", "object", "properties", Map.of("amount", Map.of("type", "number")),
+                "required", List.of("amount"));
+        for (var type : List.of("custom", "update")) {
+            var result = provider.buildCommandParameterSchema(1L, "lead", schema, Map.of(
+                    "type", type, "preconditions", List.of(Map.of("field", "status"))));
+            assertThat(result.get("required")).isEqualTo(List.of("amount", "recordPid"));
+        }
+        assertThat(provider.buildCommandParameterSchema(1L, "lead", schema, Map.of("type", "create")))
+                .isEqualTo(schema);
+    }
+
+    @Test
     void discoveredAndDeclaredListsExplainTheActualQueryConditionFields() {
         ObjectMapper json = new ObjectMapper();
         for (Class<?> type : new Class<?>[]{DslToolProvider.class, DeclaredAgentToolResolver.class}) {

@@ -20,6 +20,17 @@ class SkillToolCatalogScopeTest {
     @AfterEach
     void clearContext() { MetaContext.clear(); }
     @Test
+    void rejectsMissingActorBeforeAnyProviderCanDiscoverTools() {
+        ToolProviderRegistry registry = mock(ToolProviderRegistry.class);
+        CoreAgentController controller = new CoreAgentController(null, null, null, null,
+                null, null, null, null, null, null, registry);
+        MetaContext.setContext(7L, 0L, "anonymous", "Anonymous");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.listToolRegistry(null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        org.mockito.Mockito.verifyNoInteractions(registry);
+    }
+
+    @Test
     void forwardsOptionalModelScopeThroughTheExistingRegistry() {
         ToolProviderRegistry registry = mock(ToolProviderRegistry.class);
         when(registry.discoverAll(any())).thenReturn(List.of());
@@ -32,6 +43,7 @@ class SkillToolCatalogScopeTest {
 
         ArgumentCaptor<ToolDiscoveryContext> context = ArgumentCaptor.forClass(ToolDiscoveryContext.class);
         verify(registry).discoverAll(context.capture());
+        assertThat(context.getValue().getUserId()).isEqualTo(9L);
         assertThat(context.getValue().getTenantId()).isEqualTo(7L);
         assertThat(context.getValue().getModelHint()).isEqualTo("tpm_customer");
     }

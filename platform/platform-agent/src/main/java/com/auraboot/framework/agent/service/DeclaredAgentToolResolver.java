@@ -1,5 +1,6 @@
 package com.auraboot.framework.agent.service;
 
+import com.auraboot.framework.agent.provider.CommandTargetSchema;
 import com.auraboot.framework.agent.provider.ToolDefinition;
 import com.auraboot.framework.agent.provider.ToolDiscoveryContext;
 import com.auraboot.framework.agent.provider.ToolProviderRegistry;
@@ -224,13 +225,18 @@ public class DeclaredAgentToolResolver {
                     .description(description)
                     .providerCode("dsl")
                     .toolType(readQuery ? "dsl_query" : "dsl_command")
+                    .modelCode(stringValue(row.get("model_code")))
+                    .operationKind(readQuery ? "query" : stringValue(executionConfig.get("type")))
+                    .preconditions(executionConfig.get("preconditions"))
                     .sourceCode(commandCode)
                     .riskLevel(riskLevel)
                     .requiredPermissions(Set.copyOf(extractPermissions(rawPermissions)))
                     .confirmationPolicy(confirmationPolicy(riskLevel))
                     .requiresApproval(isApprovalRisk(riskLevel))
                     .requiresConfirmation(isConfirmationRisk(riskLevel))
-                    .parameterSchema(buildCommandParameterSchema(row.get("input_schema"), executionConfig))
+                    .parameterSchema(CommandTargetSchema.merge(
+                            buildCommandParameterSchema(row.get("input_schema"), executionConfig),
+                            stringValue(row.get("model_code")), executionConfig))
                     .build();
         } catch (Exception e) {
             log.warn("Failed to load declared command tool {}: {}", commandCode, e.getMessage());
@@ -384,7 +390,7 @@ public class DeclaredAgentToolResolver {
         for (Object field : inputFields) {
             if (field != null && !String.valueOf(field).isBlank()) {
                 String fieldCode = String.valueOf(field);
-                properties.put(fieldCode, Map.of("type", "string", "description", "DSL field " + fieldCode));
+                properties.put(fieldCode, Map.of("description", "DSL field " + fieldCode));
             }
         }
         return objectSchema(properties, List.of());

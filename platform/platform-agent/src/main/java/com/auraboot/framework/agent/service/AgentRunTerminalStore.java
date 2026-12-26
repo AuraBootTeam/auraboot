@@ -56,13 +56,39 @@ public class AgentRunTerminalStore {
             throw new IllegalArgumentException("Run identity does not match its persistence scope");
         }
         List<Map<String, Object>> tasks = jdbc.queryForList("""
-                SELECT pid FROM ab_agent_task
+                SELECT pid, task_status FROM ab_agent_task
                 WHERE tenant_id = ? AND pid = ? AND deleted_flag = FALSE
                 FOR UPDATE
                 """, tenantId, taskPid);
         if (tasks.size() != 1) throw new IllegalStateException("Run task is unavailable");
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Run creation requires a transaction");
+        }
+        if (run.get("resumed_from") instanceof String source) {
+            if ("cancelled".equals(tasks.getFirst().get("task_status"))) {
+                throw new IllegalStateException("Cannot resume a cancelled task");
+            }
+            var parents = jdbc.queryForList("""
+                    SELECT run_status, error_message, initiator_user_id, actor_user_id FROM ab_agent_run
+                    WHERE tenant_id = ? AND task_id = ? AND pid = ? AND agent_id = ? FOR UPDATE
+                    """, tenantId, taskPid, source, run.get("agent_id"));
+            if (parents.size() != 1 || "cancelled".equals(parents.getFirst().get("run_status"))) {
+                throw new IllegalStateException("Resume source unavailable");
+            }
+            var parent = parents.getFirst();
+            String marker = String.valueOf(parent.get("error_message"));
+            if ("pending".equals(parent.get("run_status")) && Set.of("WAITING_USER", "RESUME_DISPATCHED", "RESUMED").contains(marker)) {
+                if (!"RESUME_DISPATCHED".equals(marker) || parent.get("initiator_user_id") == null
+                        || !java.util.Objects.equals(parent.get("initiator_user_id"), run.get("initiator_user_id"))
+                        || !java.util.Objects.equals(parent.get("actor_user_id"), run.get("actor_user_id"))) {
+                    throw new IllegalStateException("Resume claim or identity mismatch");
+                }
+                jdbc.update("""
+                        UPDATE ab_agent_run SET error_message = 'RESUMED', updated_at = CURRENT_TIMESTAMP,
+                            metadata = jsonb_set(coalesce(metadata::jsonb, '{}'::jsonb), '{resumedTo}', to_jsonb(?::text))::text
+                        WHERE tenant_id = ? AND pid = ?
+                        """, runPid, tenantId, source);
+            }
         }
         if (initialAnalytics) {
             var bindings = jdbc.queryForList("""

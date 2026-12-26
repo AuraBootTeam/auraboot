@@ -16773,6 +16773,32 @@
         },
         "type": "object"
       },
+      "ApiResponseRunProgress": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ApiResponseRunProtocolView": {
         "properties": {
           "code": {
@@ -54226,6 +54252,38 @@
         },
         "type": "object"
       },
+      "RunProgress": {
+        "properties": {
+          "pauseRequested": {
+            "type": "boolean"
+          },
+          "runPid": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "RUNNING",
+              "QUEUED",
+              "COMPLETED",
+              "PARTIAL",
+              "WAITING_APPROVAL",
+              "WAITING_USER",
+              "BUDGET_EXCEEDED",
+              "FAILED",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "taskPid": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "RunProtocolView": {
         "properties": {
           "attempts": {
@@ -67599,6 +67657,109 @@
         },
         "tags": [
           "core-agent-controller"
+        ]
+      }
+    },
+    "/api/agent/run/{runPid}/instruction": {
+      "post": {
+        "operationId": "addInstruction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "agent-runtime-controller"
+        ]
+      }
+    },
+    "/api/agent/run/{runPid}/pause": {
+      "post": {
+        "operationId": "pauseRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "agent-runtime-controller"
+        ]
+      }
+    },
+    "/api/agent/run/{runPid}/progress": {
+      "get": {
+        "operationId": "progress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runPid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRunProgress"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "agent-runtime-controller"
         ]
       }
     },

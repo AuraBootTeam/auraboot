@@ -82,10 +82,20 @@ public class ToolProviderRegistry {
      * @return aggregated list of tool definitions; at most {@code ctx.getMaxResults()} entries
      */
     public List<ToolDefinition> discoverAll(ToolDiscoveryContext ctx) {
+        return collect(ctx, null);
+    }
+
+    public List<ToolDefinition> search(ToolDiscoveryContext ctx, String query) {
+        if (ctx.getTenantId() == null || ctx.getTenantId() <= 0 || ctx.getUserId() == null || ctx.getUserId() <= 0
+                || query == null || query.isBlank() || query.length() > 160) return List.of();
+        return collect(ctx, query.strip().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private List<ToolDefinition> collect(ToolDiscoveryContext ctx, String term) {
         List<List<ToolDefinition>> perProvider = providers.stream()
                 .map(p -> {
                     try {
-                        return p.discover(ctx);
+                        return term == null ? p.discover(ctx) : p.search(ctx, term);
                     } catch (Exception e) {
                         log.warn("Provider {} discovery failed: {}", p.providerCode(), e.getMessage());
                         return java.util.Collections.<ToolDefinition>emptyList();

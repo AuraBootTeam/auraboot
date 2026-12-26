@@ -209,6 +209,10 @@ public class ToolLoopService {
         }
     }
 
+    java.util.function.Predicate<String> discoveryFilter(long tenantId, String profile, String channel) {
+        return toolAclChecker.discoveryFilter(tenantId, profile, channel);
+    }
+
     private String executeToolCallInternal(Long tenantId, String runPid, String taskPid, String agentCode,
                                             String toolName, Map<String, Object> input,
                                             List<AgentToolDefinition> tools, TraceContext traceCtx,
@@ -245,6 +249,11 @@ public class ToolLoopService {
             log.info("Tool ACL deny: tenant={} profile={} channel={} run_kind={} tool={} → {}",
                     tenantId, profileId, channel, runKind, toolName, reason);
             return toolAccessDenied(toolName, input);
+        }
+
+        String validationFailure = ToolInputContract.validate(toolDef.getInputSchema(), input, objectMapper);
+        if (validationFailure != null) {
+            return toJsonResult(Map.of("success", false, "errorCode", "invalid_tool_input", "error", validationFailure));
         }
 
         RuntimeAuthorizationService.IncrementalAuthorization authorization =
@@ -360,7 +369,7 @@ public class ToolLoopService {
             // with a dead read tool.
             String dslQueryCode = restoreDslToolCode(toolName);
             if ("dsl_command".equals(toolType)) {
-                result = executeDslCommandWithAction(toolDef.getSourceCode(), input, tenantId, runPid, toolDef);
+                result = executeDslCommandWithAction(toolDef.getSourceCode(), input, tenantId, runPid, toolDef, taskPid);
             } else if ("dsl_query".equals(toolType) && isGenericModelReadTool(dslQueryCode)) {
                 result = executeProviderToolByCode(toolDef, input, tenantId, dslQueryCode);
             } else if ("dsl_query".equals(toolType)) {
@@ -751,10 +760,18 @@ public class ToolLoopService {
                 tenantId, toolCode, input != null ? input : Map.of());
 
         Map<String, Object> response = new LinkedHashMap<>();
-        response.put("success", providerResult.isSuccess());
         if (providerResult.getData() != null) {
             response.putAll(providerResult.getData());
         }
+        // Payload fields cannot upgrade a provider failure to a success.
+        boolean success = providerResult.isSuccess() && !Boolean.FALSE.equals(response.get("success"));
+        if (success && "dsl_query".equals(toolDef.getToolType()) && isGenericModelReadTool(toolCode)) {
+            success = toolCode.startsWith("get:")
+                    ? response.get("record") instanceof Map<?, ?> record && !record.isEmpty()
+                    : response.get("records") instanceof List<?>;
+            if (!success) response.put("error", "Missing query receipt");
+        }
+        response.put("success", success);
         if (providerResult.getErrorMessage() != null) {
             response.put("error", providerResult.getErrorMessage());
         }
@@ -852,6 +869,12 @@ public class ToolLoopService {
     private String executeDslCommandWithAction(String commandCode, Map<String, Object> input,
                                                 Long tenantId, String runPid,
                                                 AgentToolDefinition toolDef) {
+        return executeDslCommandWithAction(commandCode, input, tenantId, runPid, toolDef, null);
+    }
+
+    private String executeDslCommandWithAction(String commandCode, Map<String, Object> input,
+                                                Long tenantId, String runPid, AgentToolDefinition toolDef,
+                                                String taskPid) {
         Map<String, Object> beforeData = null;
         String error = null;
         CommandExecuteResult cmdResult = null;
@@ -867,32 +890,38 @@ public class ToolLoopService {
 
             CommandExecuteRequest request = new CommandExecuteRequest();
             request.setPayload(input);
+            if (tenantId != null && taskPid != null && !taskPid.isBlank() && StepContext.getStepIndex() != null) {
+                request.setClientRequestId(commandKey(objectMapper, tenantId, taskPid, StepContext.getStepIndex(),
+                        commandCode, input));
+            }
             if (recordPid != null) {
                 request.setTargetRecordId(recordPid);
             }
             cmdResult = commandExecutor.execute(commandCode, request);
 
-            String jsonResult = objectMapper.writeValueAsString(Map.of(
-                    "success", true,
-                    "data", cmdResult.getData() != null ? cmdResult.getData() : Map.of(),
-                    "message", "OK"));
-
             Map<String, Object> afterData = null;
             if (tenantId != null) {
                 String modelCode = resolveModelCodeForCommand(tenantId, commandCode);
                 if (modelCode != null) {
-                    if (recordPid == null && cmdResult.getData() != null) {
+                    if (recordPid == null && cmdResult != null && cmdResult.getData() != null) {
                         recordPid = ActionRecorder.commandRecordPid(cmdResult);
                     }
                     if (recordPid != null) {
                         afterData = actionRecorder.readRecordByPid(modelCode, recordPid);
                     }
                 }
-                actionRecorder.recordAction(tenantId, runPid, commandCode,
-                        toolDef, input, cmdResult, beforeData, afterData, null);
             }
-
-            return jsonResult;
+            error = CommandReceipt.failure(toolDef == null ? null : toolDef.getOperationKind(), cmdResult, input, afterData);
+            if (tenantId != null) {
+                actionRecorder.recordAction(tenantId, runPid, commandCode,
+                        toolDef, input, cmdResult, beforeData, afterData, error);
+            }
+            Map<String, Object> data = cmdResult == null || cmdResult.getData() == null ? Map.of() : cmdResult.getData();
+            if (error != null) {
+                return toJsonResult(Map.of("success", false, "errorCode", "unverified_command",
+                        "error", error, "data", data, "retryable", false));
+            }
+            return toJsonResult(Map.of("success", true, "data", data, "message", "OK"));
 
         } catch (Exception e) {
             error = safeExceptionMessage(e);
@@ -1101,6 +1130,14 @@ public class ToolLoopService {
             return BlastRadius.SHARED_STATE;
         }
         return BlastRadius.REVERSIBLE;
+    }
+
+    /** Same logical step and payload after resume use the command pipeline's existing cache policy. */
+    static String commandKey(ObjectMapper json, long tenant, String task, int step, String command,
+                             Map<String, Object> input) throws com.fasterxml.jackson.core.JsonProcessingException {
+        byte[] bytes = json.writer().with(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                .writeValueAsBytes(List.of(tenant, task, step, command, input == null ? Map.of() : input));
+        return "agent-" + java.util.UUID.nameUUIDFromBytes(bytes);
     }
 
     private String hashArgs(Map<String, Object> input) {
