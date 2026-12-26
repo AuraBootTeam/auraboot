@@ -1,4 +1,11 @@
-import { inventory, e08Inventory, f123Inventory, verify } from './check-report-journeys.mjs';
+import {
+  f08Inventory,
+  liveInventory,
+  inventory,
+  e08Inventory,
+  f123Inventory,
+  verify,
+} from './check-report-journeys.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const expected = {
@@ -149,3 +156,61 @@ test('F123 requires 30 export batches, scoped cases and the latency budgets', ()
     tier.description = current;
   }
 });
+
+function cycle() {
+  const reports = sample(f08Inventory);
+  for (const spec of reports[1].suites[0].specs) spec.file = 'e2e/designer/report-grid.spec.ts';
+  const tiers = reports[2].suites[0].specs[0].tests[0].annotations;
+  for (const name of ['preview', 'catalog', 'stewards', 'xlsx'])
+    for (const concurrency of [1, 2, 4]) {
+      const samples = (name === 'xlsx' ? 10 : 30) * concurrency;
+      tiers.push({
+        type: 'report-cost',
+        description: JSON.stringify({
+          name,
+          concurrency,
+          samples,
+          p50: 6,
+          p95: 6,
+          reads: 2,
+          writes: 0,
+          auth: 1,
+          coldMs: Array(concurrency).fill(10),
+          warmMs: Array(samples).fill(6),
+        }),
+      });
+    }
+  return reports;
+}
+test('cycle separates workbook, business, three ladder rounds and independent live replay', () => {
+  const reports = cycle();
+  assert.equal(verify(reports, expected, 'f08').load.length, 12);
+  assert.equal(verify([reports[2]], expected, 'f08-cost').load.length, 12);
+  assert.equal(verify(sample(liveInventory), expected, 'live').passed, 1);
+  assert.throws(() => verify(reports, expected, 'live'));
+  assert.throws(() => verify(reports.slice(1), expected, 'f08'));
+});
+for (const reason of [
+  'edition',
+  'run',
+  'build',
+  'retry',
+  'missing',
+  'empty',
+  'fake percentile',
+  'spec',
+])
+  test('cycle rejects ' + reason, () => {
+    const reports = cycle(),
+      spec = reports[2].suites[0].specs[0],
+      t = spec.tests[0];
+    const a = t.annotations.at(-1),
+      tier = JSON.parse(a.description);
+    if (reason === 'retry') t.results[0].retry = 1;
+    else if (reason === 'missing') t.annotations.pop();
+    else if (reason === 'empty') a.description = JSON.stringify({ ...tier, coldMs: [] });
+    else if (reason === 'fake percentile') a.description = JSON.stringify({ ...tier, p95: 100 });
+    else if (reason === 'spec') spec.file = 'e2e/designer/report-grid.spec.ts';
+    else t.annotations[0].description = JSON.stringify({ ...expected, [reason]: 'different' });
+    assert.throws(() => verify(reports, expected, 'f08'));
+  });

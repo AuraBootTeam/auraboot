@@ -109,7 +109,7 @@ returning d.tenant_id,d.job_id,d.channel,d.attempts
         var job = (UUID) entry.get("job_id");
         var tries = (int) entry.get("attempts");
         String state = "FAILED";
-        if (tries <= 3) {
+        if (tries <= 4) {
             try {
                 var row =
                         db.queryForMap(
@@ -180,8 +180,12 @@ where j.tenant_id=? and j.id=? and j.state='SUCCEEDED'
                                         .build(),
                                 HttpResponse.BodyHandlers.discarding());
                 int status = response.statusCode();
-                if (status == 200 || status == 202 || status == 204) state = "ACCEPTED";
-                else if (tries < 3 && (status == 429 || status >= 500)) state = "RETRY";
+                if (status == 200 || status == 202 || status == 204
+                        || (status == 409 && response.headers().firstValue("Idempotency-Key")
+                                .filter(job.toString()::equals).isPresent()
+                                && response.headers().firstValue("Delivery-Receipt")
+                                        .filter("accepted"::equals).isPresent())) state = "ACCEPTED";
+                else if (tries < 3 && (status == 408 || status == 429 || status >= 500)) state = "RETRY";
             } catch (Problem e) {
                 state = "DENIED";
             } catch (InterruptedException e) {

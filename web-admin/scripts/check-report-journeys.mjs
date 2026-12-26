@@ -109,6 +109,30 @@ export const f123Inventory = [
     'F03 concurrent export replay returns one job and one verified file',
   ],
 ];
+export const f08Inventory = [
+  [
+    'F05 replays joined, cleaned and grouped orders in the selected month and region',
+    'D14 D11 reconcile six templates after switching releases and undo a trial',
+    'D12 detect idle reports and shared version drift without rebinding',
+    'F05 processed anomaly, personal follow-up and withdrawal',
+    'F06 representative cases invalidate on result, revision or publication changes',
+    'F06 external timeout, duplicate acknowledgment, refusal, throttling and manual redelivery',
+    'F07 full controls for weighted and closing balances and workbook migration',
+    'F04 fiscal period and mobile amount block',
+    'F04 fiscal period and mobile amount cellGrid',
+  ],
+  [
+    'WB01 import XLSX, rebind across sheets and print a sealed two-format report',
+    'WB03 reject unsupported Excel formulas without altering the draft',
+    'A03 CellGrid reconcile a signed balance sheet across preview, PDF and Excel print areas',
+  ],
+  inventory[1],
+];
+export const liveInventory = [
+  [
+    'P1 B01 shared recipe through Agent D04 ranked review, pivot, two layouts, two restricted readers and withdrawal',
+  ],
+];
 const segments = new Map([
   ['trace', 'D07 D08'],
   ['upgrade', 'D12 detect'],
@@ -133,13 +157,30 @@ export function verify(reports, expected, extended = false) {
     'Missing expected identity',
   );
   const f123 = extended === 'f123';
-  const required = f123 ? f123Inventory : extended ? e08Inventory : inventory;
+  const cycle = ['f08', 'f08-cost', 'live'].includes(extended);
+  const required =
+    extended === 'live'
+      ? liveInventory
+      : extended === 'f08-cost'
+        ? [inventory[1]]
+        : extended === 'f08'
+          ? f08Inventory
+          : f123
+            ? f123Inventory
+            : extended
+              ? e08Inventory
+              : inventory;
   assert.equal(reports.length, required.length);
   const titles = [];
   const seen = new Set();
   function visit(suite) {
     for (const spec of suite.specs ?? []) {
-      assert.equal(spec.file, 'e2e/designer/report-dataset.spec.ts');
+      assert.equal(
+        spec.file,
+        cycle && f08Inventory[1].includes(spec.title)
+          ? 'e2e/designer/report-grid.spec.ts'
+          : 'e2e/designer/report-dataset.spec.ts',
+      );
       assert(spec.ok && spec.tests.length === 1, spec.title);
       const [test] = spec.tests;
       assert(
@@ -198,7 +239,25 @@ export function verify(reports, expected, extended = false) {
             if (f123 && name === 'xlsx' && concurrency === 4)
               assert(p95 <= 5000, 'Export over budget');
             if (name === 'preview') assert(p95 < 3000 && reads < 150, 'Preview over budget');
-            load.push({ name, concurrency, samples, p50, p95, reads, writes, auth });
+            const tier = { name, concurrency, samples, p50, p95, reads, writes, auth };
+            if (cycle) {
+              const { coldMs, warmMs } = JSON.parse(a.description);
+              for (const [series, size] of [
+                [coldMs, concurrency],
+                [warmMs, samples],
+              ])
+                assert(
+                  Array.isArray(series) &&
+                    series.length === size &&
+                    series.every((x) => Number.isFinite(x) && x > 0),
+                  'Invalid temperature sample',
+                );
+              const sorted = [...warmMs].sort((a, b) => a - b);
+              assert.equal(p50, sorted[Math.ceil(samples * 0.5) - 1]);
+              assert.equal(p95, sorted[Math.ceil(samples * 0.95) - 1]);
+              Object.assign(tier, { coldMs, warmMs });
+            }
+            load.push(tier);
           }
         }
       seen.add(spec.id);
@@ -224,6 +283,10 @@ export function verify(reports, expected, extended = false) {
       'Incomplete or substituted journey set',
     );
   });
+  if (cycle) {
+    assert.equal(load.length, extended === 'live' ? 0 : 12, 'Incomplete tiers');
+    return { ...expected, passed: titles.length, load };
+  }
   const matrix = tasks.map(([task, seconds, tests], i) => {
     for (const prefix of tests)
       assert.equal(titles.filter((t) => t.startsWith(prefix)).length, 1, prefix);

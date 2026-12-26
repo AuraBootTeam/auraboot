@@ -1,3 +1,4 @@
+import './report-receipt';
 import { sealedRun } from './report-seal';
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
@@ -1177,6 +1178,7 @@ test('WB01 import XLSX, rebind across sheets and print a sealed two-format repor
     .setInputFiles('tests/e2e/designer/fixtures/quarterly.xlsx');
   const review = book.getByTestId('excel-review');
   await expect(review).toContainText('15');
+  await expect(review.getByTestId('import-sheets').locator('li')).toHaveCount(2);
   await book.screenshot({ path: test.info().outputPath('review.png') });
   await book.getByRole('button', { name: /应用工作簿|Apply workbook/ }).click();
   const tab = (name: string) => book.getByRole('tab', { name, exact: true }).click();
@@ -1315,7 +1317,10 @@ test('WB03 reject unsupported Excel formulas without altering the draft', async 
   const wb = x.utils.book_new(),
     ws = x.utils.aoa_to_sheet([[123]]);
   ws.A1.f = 'UNSUPPORTED(1)';
+  const other = x.utils.aoa_to_sheet([['', 1]]);
+  other.B1.f = 'UNKNOWN(1)';
   x.utils.book_append_sheet(wb, ws, 'Forecast');
+  x.utils.book_append_sheet(wb, other, 'Plan');
   const book = page.getByTestId('workbook');
   await book.getByLabel(/Excel 工作簿文件|Excel workbook file/).setInputFiles({
     name: 'unsupported.xlsx',
@@ -1324,6 +1329,7 @@ test('WB03 reject unsupported Excel formulas without altering the draft', async 
   });
   await expect(book.getByRole('alert')).toContainText('Forecast!A1');
   await expect(slot(page, 'A1')).toContainText('Keep my draft');
+  await expect(book.getByRole('alert')).toContainText('Plan!B1');
   await expect(book.getByTestId('excel-review')).toHaveCount(0);
 });
 

@@ -814,7 +814,7 @@ function RuntimeContent({
                     {d.channel === 'EMAIL' ? t('邮件', 'Email') : t('企业微信', 'WeCom')} ·{' '}
                     {d.job_id.slice(0, 8)} ·{' '}
                     {d.state === 'ACCEPTED'
-                      ? t('网关已接收', 'Gateway accepted')
+                      ? t('网关已接收，未确认阅读', 'Gateway accepted, reading unconfirmed')
                       : d.state === 'FAILED'
                         ? t('投递失败', 'Failed')
                         : d.state === 'DENIED'
