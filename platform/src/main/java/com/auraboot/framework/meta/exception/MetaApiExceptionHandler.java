@@ -115,6 +115,7 @@ public class MetaApiExceptionHandler {
         var response = ApiResponse.<Void>error(HttpStatus.CONFLICT.value(),
                 "Record changed concurrently. Reload the current record before retrying.", null);
         response.setCode(RecordVersionConflictException.CODE);
+        response.setContext(java.util.Map.of("errorCode", "SERIALIZATION_ROLLBACK"));
         return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 

@@ -362,7 +362,8 @@ async function replayRow(row: QueueRow, actor: string): Promise<'replayed' | 're
 
   // Infrastructure failures do not establish a business rejection. Retry the
   // original snapshot and idempotency key before advancing later commands.
-  if (replay.code === '1' || replay.code === '429' || Number(replay.httpStatus) >= 500) {
+  const rolledBack = replay.code === '40900' && replay.context?.errorCode === 'SERIALIZATION_ROLLBACK';
+  if (rolledBack || replay.code === '1' || replay.code === '429' || Number(replay.httpStatus) >= 500) {
     const error = pendingMessage();
     status.lastError = error;
     deferSweep(actor, error);
