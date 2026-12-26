@@ -96,6 +96,51 @@ class RunLedgerPostgresTest {
     }
 
     @Test
+    void retentionIsScopedBoundedAndReentrant() {
+        db.execute("create table ab_report_publication(tenant_id bigint,env_id bigint)");
+        db.execute("create table ab_report_dataset_revision(tenant_id bigint,env_id bigint)");
+        db.execute("insert into ab_report_publication values(1,0),(1,1),(2,0)");
+        db.execute("insert into ab_report_dataset_revision values(2,0),(1,1)");
+        db.update(
+                "update ab_report_run set checkpoint='sealed',expires_at=now()-interval '1"
+                    + " minute'");
+        db.update("update ab_report_job set artifact='ciphertext',byte_count=39");
+        db.update(
+                "insert into ab_report_dispatch(tenant_id,job_id,channel) values(1,?,'EMAIL')", id);
+        assertThrows(IllegalArgumentException.class, () -> new ReportRetention(db, 0, 7, 1, false));
+        var trial = new ReportRetention(db, 24, 7, 1, true);
+        var counts = trial.inventory(1, 0);
+        assertEquals(1L, counts.get("publications"));
+        assertEquals(0L, counts.get("datasets"));
+        assertEquals(1L, counts.get("due"));
+        assertEquals(1L, counts.get("receipts"));
+        assertEquals("39", counts.get("due_bytes").toString());
+        assertEquals(0L, trial.inventory(2, 0).get("files"));
+        assertEquals(0L, trial.inventory(1, 1).get("jobs"));
+        trial.expire();
+        assertEquals(counts, trial.inventory(1, 0));
+        var live = new ReportRetention(db, 24, 7, 1, false);
+        live.expire();
+        var after = live.inventory(1, 0);
+        assertEquals(0L, after.get("seals"));
+        assertEquals(0L, after.get("files"));
+        assertEquals(1L, after.get("jobs"));
+        assertEquals(
+                "DENIED", db.queryForObject("select state from ab_report_dispatch", String.class));
+        live.expire();
+        assertEquals(after, live.inventory(1, 0));
+        db.update("update ab_report_run set expires_at=now()-interval '8 days'");
+        assertEquals(1L, live.inventory(1, 0).get("purge"));
+        live.expire();
+        live.expire();
+        assertEquals(0L, live.inventory(1, 0).get("jobs"));
+        assertEquals(
+                0, db.queryForObject("select count(*) from ab_report_dispatch", Integer.class));
+        assertEquals(
+                3, db.queryForObject("select count(*) from ab_report_publication", Integer.class));
+    }
+
+    @Test
     void dueSchedulesCompeteWithAnExportBurstAndRecoverAfterWorkerLoss() {
         var crypto = new com.auraboot.framework.common.crypto.FieldEncryptionService();
         byte[] k = new byte[32];

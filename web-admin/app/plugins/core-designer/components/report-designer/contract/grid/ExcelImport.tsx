@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { CellGridReport } from '../report';
+import { mapWorkbook, type Binding } from './mapWorkbook';
 import { GridError } from './coordinates';
 import { buttonClass as button, useLabel } from './GridSetup';
 import type { importWorkbook } from './excel';
@@ -20,6 +21,11 @@ export function ExcelImport({
   }>();
   const [error, warn] = useState(''),
     [busy, wait] = useState(false);
+  const [bindings, bind] = useState<Binding[]>([]);
+  const [period, range] = useState('');
+  const dataset = doc.datasets.find((d) => d.id === doc.layout.dataset)!;
+  const metrics = dataset.fields.filter((f) => f.type === 'integer' || f.type === 'decimal');
+  const dates = dataset.fields.filter((f) => f.type === 'date');
   const generation = useRef(0);
   const result = review?.base === doc ? review.result : undefined;
   async function load(file: File) {
@@ -27,6 +33,8 @@ export function ExcelImport({
     wait(true);
     warn('');
     set(undefined);
+    bind([]);
+    range('');
     try {
       const { importWorkbook } = await import('./excel');
       const parsed = await importWorkbook(file, doc);
@@ -97,6 +105,73 @@ export function ExcelImport({
               </li>
             ))}
           </ul>
+          <div className="w-full space-y-2 rounded border p-2" data-testid="import-bindings">
+            <strong>{t('绑定模板中的数值单元格', 'Bind numeric cells')}</strong>
+            {bindings.map((b, i) => {
+              const change = (patch: Partial<Binding>) =>
+                bind(bindings.map((item, n) => (i === n ? { ...item, ...patch } : item)));
+              return (
+                <div key={i} className="flex flex-wrap gap-2">
+                  <select
+                    aria-label={t('目标表', 'Target sheet')}
+                    value={b.tab}
+                    onChange={(e) => change({ tab: Number(e.target.value) })}
+                  >
+                    {result.sheetsInfo.map((s, n) => (
+                      <option key={n} value={n}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className="w-20 border"
+                    aria-label={t('目标格', 'Target cell')}
+                    placeholder="B2"
+                    maxLength={8}
+                    value={b.ref}
+                    onChange={(e) => change({ ref: e.target.value.toUpperCase() })}
+                  />
+                  <select
+                    aria-label={t('汇总数值', 'Sum field')}
+                    value={b.field}
+                    onChange={(e) => change({ field: e.target.value })}
+                  >
+                    {metrics.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" onClick={() => bind(bindings.filter((_, n) => n !== i))}>
+                    {t('移除映射', 'Remove mapping')}
+                  </button>
+                </div>
+              );
+            })}
+            {!!metrics.length && (
+              <button
+                className={button}
+                type="button"
+                disabled={bindings.length >= 128}
+                onClick={() => bind([...bindings, { tab: 0, ref: '', field: metrics[0].id }])}
+              >
+                {t('添加映射', 'Add mapping')}
+              </button>
+            )}
+            {!!dates.length && (
+              <label>
+                {t('业务期间', 'Business period')}
+                <select value={period} onChange={(e) => range(e.target.value)}>
+                  <option value="">{t('保留现有筛选', 'Keep current filters')}</option>
+                  {dates.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
           {!!result.warnings.length && (
             <span className="text-amber-700">
               {t('未还原的对象或规则', 'Skipped objects or rules')} {result.warnings.join(' / ')}
@@ -107,12 +182,32 @@ export function ExcelImport({
             className={button}
             type="button"
             onClick={() => {
-              if (apply(() => result.next)) set(undefined);
+              try {
+                const next = mapWorkbook(result.next, bindings, period);
+                warn('');
+                if (apply(() => next)) set(undefined);
+              } catch (e) {
+                warn(
+                  t(
+                    '映射失败，请使用未重复的数值格，检查期间字段',
+                    'Check numeric cells, duplicates and date field',
+                  ) +
+                    ' ' +
+                    (e instanceof GridError ? e.token : ''),
+                );
+              }
             }}
           >
             {t('应用工作簿', 'Apply workbook')}
           </button>
-          <button className={button} type="button" onClick={() => set(undefined)}>
+          <button
+            className={button}
+            type="button"
+            onClick={() => {
+              warn('');
+              set(undefined);
+            }}
+          >
             {t('取消导入', 'Cancel import')}
           </button>
         </div>

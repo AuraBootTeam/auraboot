@@ -19,6 +19,8 @@ import java.util.*;
 public class RunLedger {
     private final java.util.concurrent.atomic.AtomicLong lastTenant =
             new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE);
+    @org.springframework.beans.factory.annotation.Value("${report.retention.hours:24}")
+    private int retentionHours = 24;
     private final JdbcTemplate db;
     private final RunSecurity security;
 
@@ -258,7 +260,7 @@ order by r.sealed_at desc limit 1 for share of r
         db.update(
                 """
 insert into ab_report_run(tenant_id,member_id,user_id,env_id,id,report_pid,revision,request_key,fingerprint,scope_hash,request_body,expires_at)
-values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
+values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
 """,
                 t,
                 a.memberId(),
@@ -270,7 +272,8 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 key,
                 fingerprint,
                 scope,
-                body);
+                body,
+                retentionHours);
         db.update(
                 "insert into"
                     + " ab_report_job(tenant_id,id,run_id,format,request_key,subscription_id,scheduled_at)"
