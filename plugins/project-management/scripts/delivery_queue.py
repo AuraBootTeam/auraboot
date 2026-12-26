@@ -34,8 +34,15 @@ def install(references, projects, owners, shift, execute, call):
         completed = {'已交付': 7, '待验收': 5, '实施中': 2 + index % 3, '需求确认': 0}[stage]
         for position, (part, template, days, priority) in enumerate(STEPS):
             title = customer + ' · ' + template.format(PACKAGES[customer][part])
+            # Project leads own discovery and handover; interface work has a shared specialist.
+            assignee = owners[(index + position) % len(owners)]
+            if position in (0, 6):
+                assignee = row[5]
+            elif position == 3:
+                assignee = owners[1] if len(owners) > 1 else owners[0]
             payload = dict(tpm_ts_project_id=project['pid'], tpm_ts_title=title,
-                           tpm_ts_assignee=owners[(index + position) % len(owners)],
+                           tpm_ts_assignee=assignee,
+                           tpm_ts_description=f'{row[0]} · {PACKAGES[customer][part]}，由{row[5]}复核交付记录。',
                            tpm_ts_priority=priority, tpm_ts_due_date=(due - timedelta(days=days)).isoformat())
             pid = execute('tpm:create_task', payload)
             state = 'todo'
