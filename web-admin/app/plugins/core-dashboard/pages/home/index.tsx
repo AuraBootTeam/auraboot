@@ -7,7 +7,10 @@ import { useHydrated } from '~/hooks/useHydrated';
 import { useAuth } from '~/contexts/AuthContext';
 import { ReportShelf } from './ReportShelf';
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link, useSearchParams, useLoaderData, type LoaderFunctionArgs } from 'react-router';
+import { getUserInfo, hasPermission } from '~/shared/services/userService';
+import { getUserMenus } from '~/shared/services/menu';
+import { roleLanding } from '~/shared/services/roleLanding';
+import { redirect, Link, useSearchParams, useLoaderData, type LoaderFunctionArgs } from 'react-router';
 import { DashboardViewer } from '~/plugins/core-dashboard/components/DashboardViewer';
 import type { Dashboard } from '~/plugins/core-dashboard/types';
 import { fetchResult, get } from '~/shared/services/http-client';
@@ -22,9 +25,20 @@ import { fetchRecentVisits } from '~/plugins/core-dashboard/widgets/workbench/us
 import { getLocalizedText } from '~/framework/meta/runtime/expression/i18n-renderer';
 import { useSmartText } from '~/utils/i18n';
 
-export async function loader({ request }: LoaderFunctionArgs) {
+export async function loader({ request, context }: LoaderFunctionArgs) {
   if (new URL(request.url).searchParams.get('workspace') === 'analysis')
     return { dashboard: null, loadError: null, accessDenied: false };
+  const { permissions } = await getUserInfo(request, context);
+  const mobileLogin = new URL(request.url).searchParams.get('mobileLogin') === '1';
+  if (!hasPermission(permissions ?? undefined, 'dashboard.read')) {
+    if (permissions) {
+      const target = roleLanding(await getUserMenus(request), permissions.roles.map(role => role.code),
+        code => hasPermission(permissions, code));
+      if (target) throw redirect(target);
+    }
+    if (!mobileLogin) return { dashboard: null, loadError: null, accessDenied: true };
+  }
+  if (mobileLogin) throw redirect('/h5-scan');
   const result = await fetchResult<Dashboard>('/api/dashboards/workbench', {}, request);
   return result.code === '0' && result.data
     ? { dashboard: normalizeDashboard(result.data), loadError: null, accessDenied: false }

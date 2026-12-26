@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useAuth } from '~/contexts/AuthContext';
 import { useLocation } from 'react-router';
 import { pdaActorIdentity } from './pdaOperationScope';
 import {
@@ -11,7 +12,8 @@ import {
 /** Schedule inventory replay only while an authenticated PDA route is active. */
 export function PdaOfflineShell({ user }: { user: { pid?: unknown; tenantId?: unknown } | null }) {
   const { pathname, search } = useLocation();
-  const actor = pdaActorIdentity(user);
+  const { hasPermission } = useAuth();
+  const actor = hasPermission('inv.warehouse.manage') ? pdaActorIdentity(user) : null;
   useEffect(() => {
     if (!actor || !isPdaShellPath(pathname, search)) return;
     startPdaOfflineShell(actor);
