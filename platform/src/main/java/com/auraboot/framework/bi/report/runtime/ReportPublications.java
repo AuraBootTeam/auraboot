@@ -212,8 +212,13 @@ public class ReportPublications {
                     case when ? and v.favorite then 0 when ? and v.last_seen is not null then 1 else 2 end priority,
                     case when ? then coalesce((-extract(epoch from v.last_seen)*1000000)::bigint,0) else 0 end activity
                   from ab_report h join latest p on p.report_pid=h.pid and p.tenant_id=h.tenant_id
-                  left join ab_report_personal v on v.tenant_id=h.tenant_id and v.report_pid=h.pid
-                    and v.env_id=? and v.member_id=?
+                  -- The four columns form the primary key. Keep the lookup correlated so
+                  -- a custom plan cannot rescan the member's full history for every title.
+                  left join lateral (
+                    select favorite,last_seen from ab_report_personal v
+                    where v.tenant_id=h.tenant_id and v.report_pid=h.pid
+                      and v.env_id=? and v.member_id=? limit 1
+                  ) v on true
                   where h.tenant_id=? and not h.deleted_flag and h.status in ('draft','active','published')
                     and (not ? or p.library_period) and (not ? or p.library_analysis)
                     and (not ? or (p.library_sources<>'[]'::jsonb and not exists (
