@@ -410,6 +410,12 @@ public interface MetaModelService {
      */
     MetaModelDTO findByCode(String code);
 
+    /** Resolve the current table for reference validation without requiring field statistics. */
+    default String findTableNameByCode(String code) {
+        var model = findByCode(code);
+        return model == null ? null : model.getTableName();
+    }
+
     /** Current model extensions without presentation-only field statistics. */
     default java.util.Map<String, Object> findExtensionByCode(String code) {
         var model = findByCode(code);
