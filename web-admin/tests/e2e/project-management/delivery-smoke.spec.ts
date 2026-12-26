@@ -378,9 +378,13 @@ test('first login exposes the quotation, eight personal views and linked dashboa
     if (kind === 'kanban') {
       const source = page.getByTestId('kanban-card').filter({ hasText: '需求与流程梳理' });
       const target = page.getByTestId('kanban-column-body').filter({ hasText: '数据治理与质量核对' });
+      // Negative text checks alone also pass before the destination column mounts.
+      await expect(source).toBeVisible();
+      await expect(target).toBeVisible();
       await expect(target).not.toContainText('需求与流程梳理');
-      const card = (await source.boundingBox())!;
-      const column = (await target.boundingBox())!;
+      const card = await source.boundingBox();
+      const column = await target.boundingBox();
+      if (!card || !column) throw new Error('Kanban card and destination must both be laid out before dragging');
       const updated = page.waitForResponse(r => r.request().method() === 'PUT' &&
         r.url().endsWith('/api/dynamic/atq_line_list/' + atlas.linePids.discovery));
       await page.mouse.move(card.x + 80, card.y + 20);
