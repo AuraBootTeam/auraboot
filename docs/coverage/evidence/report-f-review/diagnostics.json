@@ -1,0 +1,318 @@
+{
+  "oss": {
+    "roles": [
+      {
+        "i": 0,
+        "path": "report-portal/stewards",
+        "count": 50,
+        "ms": 371,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 0,
+        "path": "report-library",
+        "count": 1073,
+        "ms": 443,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 0,
+        "path": "report-datasets/queries",
+        "count": 874,
+        "ms": 405,
+        "roleChecks": 874,
+        "roleMs": 6
+      },
+      {
+        "i": 0,
+        "path": "report-datasets/business",
+        "count": 128,
+        "ms": 376,
+        "roleChecks": 894,
+        "roleMs": 6
+      },
+      {
+        "i": 1,
+        "path": "report-portal/stewards",
+        "count": 50,
+        "ms": 311,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 1,
+        "path": "report-library",
+        "count": 1073,
+        "ms": 408,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 1,
+        "path": "report-datasets/queries",
+        "count": 874,
+        "ms": 369,
+        "roleChecks": 874,
+        "roleMs": 7
+      },
+      {
+        "i": 1,
+        "path": "report-datasets/business",
+        "count": 128,
+        "ms": 412,
+        "roleChecks": 894,
+        "roleMs": 7
+      },
+      {
+        "i": 2,
+        "path": "report-portal/stewards",
+        "count": 50,
+        "ms": 312,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 2,
+        "path": "report-library",
+        "count": 1073,
+        "ms": 419,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 2,
+        "path": "report-datasets/queries",
+        "count": 874,
+        "ms": 377,
+        "roleChecks": 874,
+        "roleMs": 7
+      },
+      {
+        "i": 2,
+        "path": "report-datasets/business",
+        "count": 128,
+        "ms": 377,
+        "roleChecks": 894,
+        "roleMs": 7
+      },
+      {
+        "i": 3,
+        "path": "report-portal/stewards",
+        "count": 50,
+        "ms": 314,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 3,
+        "path": "report-library",
+        "count": 1073,
+        "ms": 414,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 3,
+        "path": "report-datasets/queries",
+        "count": 874,
+        "ms": 358,
+        "roleChecks": 874,
+        "roleMs": 5
+      },
+      {
+        "i": 3,
+        "path": "report-datasets/business",
+        "count": 128,
+        "ms": 363,
+        "roleChecks": 894,
+        "roleMs": 6
+      }
+    ],
+    "exportStages": [
+      {
+        "c": 1,
+        "count": 30,
+        "queueP95": 200,
+        "processP95": 258,
+        "transferP95": 615,
+        "checkP95": 12
+      },
+      {
+        "c": 2,
+        "count": 60,
+        "queueP95": 269,
+        "processP95": 594,
+        "transferP95": 1015,
+        "checkP95": 21
+      },
+      {
+        "c": 4,
+        "count": 120,
+        "queueP95": 1496,
+        "processP95": 365,
+        "transferP95": 616,
+        "checkP95": 15
+      }
+    ]
+  },
+  "enterprise": {
+    "roles": [
+      {
+        "i": 0,
+        "path": "report-portal/stewards",
+        "count": 50,
+        "ms": 313,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 0,
+        "path": "report-library",
+        "count": 991,
+        "ms": 437,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 0,
+        "path": "report-datasets/queries",
+        "count": 785,
+        "ms": 445,
+        "roleChecks": 785,
+        "roleMs": 15
+      },
+      {
+        "i": 0,
+        "path": "report-datasets/business",
+        "count": 102,
+        "ms": 388,
+        "roleChecks": 802,
+        "roleMs": 8
+      },
+      {
+        "i": 1,
+        "path": "report-portal/stewards",
+        "count": 50,
+        "ms": 319,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 1,
+        "path": "report-library",
+        "count": 991,
+        "ms": 462,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 1,
+        "path": "report-datasets/queries",
+        "count": 785,
+        "ms": 358,
+        "roleChecks": 785,
+        "roleMs": 6
+      },
+      {
+        "i": 1,
+        "path": "report-datasets/business",
+        "count": 102,
+        "ms": 365,
+        "roleChecks": 802,
+        "roleMs": 5
+      },
+      {
+        "i": 2,
+        "path": "report-portal/stewards",
+        "count": 50,
+        "ms": 311,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 2,
+        "path": "report-library",
+        "count": 991,
+        "ms": 394,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 2,
+        "path": "report-datasets/queries",
+        "count": 785,
+        "ms": 372,
+        "roleChecks": 785,
+        "roleMs": 7
+      },
+      {
+        "i": 2,
+        "path": "report-datasets/business",
+        "count": 102,
+        "ms": 352,
+        "roleChecks": 802,
+        "roleMs": 5
+      },
+      {
+        "i": 3,
+        "path": "report-portal/stewards",
+        "count": 50,
+        "ms": 311,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 3,
+        "path": "report-library",
+        "count": 991,
+        "ms": 397,
+        "roleChecks": 0,
+        "roleMs": 0
+      },
+      {
+        "i": 3,
+        "path": "report-datasets/queries",
+        "count": 785,
+        "ms": 356,
+        "roleChecks": 785,
+        "roleMs": 5
+      },
+      {
+        "i": 3,
+        "path": "report-datasets/business",
+        "count": 102,
+        "ms": 359,
+        "roleChecks": 802,
+        "roleMs": 6
+      }
+    ],
+    "exportStages": [
+      {
+        "c": 1,
+        "count": 30,
+        "queueP95": 90,
+        "processP95": 324,
+        "transferP95": 635,
+        "checkP95": 6
+      },
+      {
+        "c": 2,
+        "count": 60,
+        "queueP95": 142,
+        "processP95": 245,
+        "transferP95": 554,
+        "checkP95": 9
+      },
+      {
+        "c": 4,
+        "count": 120,
+        "queueP95": 1556,
+        "processP95": 202,
+        "transferP95": 378,
+        "checkP95": 7
+      }
+    ]
+  }
+}

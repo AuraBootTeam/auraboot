@@ -1,0 +1,852 @@
+{
+  "oss-history-business": {
+    "sha256": "f36d376e882c35577b2ccfeb50e28c8e799fb2c7cee3c1c54da5d00cfa124d56",
+    "passed": 19,
+    "failed": 4,
+    "tests": [
+      {
+        "title": "R06 manager reconciles authorized records and self scope excludes another owner",
+        "state": "passed",
+        "ms": 37279
+      },
+      {
+        "title": "IA02 reader scope applies to choices, totals, detail, ownership and revoked runs",
+        "state": "passed",
+        "ms": 18919
+      },
+      {
+        "title": "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+        "state": "passed",
+        "ms": 39887
+      },
+      {
+        "title": "AI03 map a merged header and compare real budgets in both editors",
+        "state": "failed",
+        "ms": 6920
+      },
+      {
+        "title": "F05 replays joined, cleaned and grouped orders in the selected month and region",
+        "state": "passed",
+        "ms": 3263
+      },
+      {
+        "title": "P1 C05 cross expansion, nested orders, consecutive releases and historical print",
+        "state": "passed",
+        "ms": 32901
+      },
+      {
+        "title": "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+        "state": "passed",
+        "ms": 102023,
+        "segments": [
+          {
+            "name": "retry",
+            "ms": 2403.711958,
+            "pointer": 2,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "D05 D06 quick block from orders to scoped publication, simulation, export and withdrawal",
+        "state": "passed",
+        "ms": 27674
+      },
+      {
+        "title": "D05 D06 quick grid from orders to scoped publication, simulation, export and withdrawal",
+        "state": "passed",
+        "ms": 28511
+      },
+      {
+        "title": "F03 concurrent export replay returns one job and one verified file",
+        "state": "passed",
+        "ms": 12372
+      },
+      {
+        "title": "D14 D11 reconcile six templates after switching releases and undo a trial",
+        "state": "passed",
+        "ms": 18826,
+        "segments": [
+          {
+            "name": "remap",
+            "ms": 160.78595799999312,
+            "pointer": 2,
+            "edit": 1
+          }
+        ]
+      },
+      {
+        "title": "D12 detect idle reports and shared version drift without rebinding",
+        "state": "passed",
+        "ms": 10633,
+        "segments": [
+          {
+            "name": "upgrade",
+            "ms": 309.62174999999115,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "E02 scoped private report draft, review, return and release",
+        "state": "failed",
+        "ms": 45933
+      },
+      {
+        "title": "F02 Block private draft return resubmit and publish",
+        "state": "failed",
+        "ms": 11046
+      },
+      {
+        "title": "E03 conversion snapshot recheck, refusal and cancellation",
+        "state": "failed",
+        "ms": 148029
+      },
+      {
+        "title": "E05 calendar lookup, mobile amounts and scoped file",
+        "state": "passed",
+        "ms": 11598,
+        "segments": [
+          {
+            "name": "find",
+            "ms": 1885.4692089999999,
+            "pointer": 3,
+            "edit": 2
+          },
+          {
+            "name": "query",
+            "ms": 358.6267090000001,
+            "pointer": 2,
+            "edit": 0
+          },
+          {
+            "name": "download",
+            "ms": 929.7646249999998,
+            "pointer": 2,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "F05 processed anomaly, personal follow-up and withdrawal",
+        "state": "passed",
+        "ms": 14237
+      },
+      {
+        "title": "F04 fiscal period and mobile amount block",
+        "state": "passed",
+        "ms": 6733
+      },
+      {
+        "title": "F04 fiscal period and mobile amount cellGrid",
+        "state": "passed",
+        "ms": 5538
+      },
+      {
+        "title": "F04 choose the date field before starting a multi-period report",
+        "state": "passed",
+        "ms": 2568
+      },
+      {
+        "title": "F06 representative cases invalidate on result, revision or publication changes",
+        "state": "passed",
+        "ms": 8813
+      },
+      {
+        "title": "F06 external timeout, duplicate acknowledgment, refusal, throttling and manual redelivery",
+        "state": "passed",
+        "ms": 33569
+      },
+      {
+        "title": "F07 full controls for weighted and closing balances and workbook migration",
+        "state": "passed",
+        "ms": 10506
+      }
+    ],
+    "identity": {
+      "edition": "oss",
+      "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+      "build": "5cea4445e16c45ebf77e3fc344833796976651ec2f68fda339b20ecc104f4755",
+      "run": "review-freview-history-1798254407"
+    }
+  },
+  "oss-history-book": {
+    "sha256": "9de74084ce945237b6ba1b9f0bb3e62f0b5830827228e24f4965b6a77e76f028",
+    "passed": 4,
+    "failed": 0,
+    "tests": [
+      {
+        "title": "WB01 import XLSX, rebind across sheets and print a sealed two-format report",
+        "state": "passed",
+        "ms": 5211
+      },
+      {
+        "title": "WB03 reject unsupported Excel formulas without altering the draft",
+        "state": "passed",
+        "ms": 2399
+      },
+      {
+        "title": "A03 Block compose and repeat a three-level Block header in sealed PDF and Excel",
+        "state": "passed",
+        "ms": 11866
+      },
+      {
+        "title": "A03 CellGrid reconcile a signed balance sheet across preview, PDF and Excel print areas",
+        "state": "passed",
+        "ms": 14906
+      }
+    ],
+    "identity": {
+      "edition": "oss",
+      "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+      "build": "5cea4445e16c45ebf77e3fc344833796976651ec2f68fda339b20ecc104f4755",
+      "run": "review-freview-history-1798254407"
+    }
+  },
+  "oss-history-cost": {
+    "sha256": "d477591175f1ea6813fe6df7743227128fe9843a26f3c0025629d96405ff2dc0",
+    "passed": 1,
+    "failed": 0,
+    "tests": [
+      {
+        "title": "D13 compare serial and concurrent model preview under current grants",
+        "state": "passed",
+        "ms": 446123,
+        "load": [
+          {
+            "name": "preview",
+            "concurrency": 1,
+            "samples": 30,
+            "p50": 340.0781660000066,
+            "p95": 360.45508300000074,
+            "reads": 42,
+            "writes": 6,
+            "auth": 16
+          },
+          {
+            "name": "preview",
+            "concurrency": 2,
+            "samples": 60,
+            "p50": 336.23887499999546,
+            "p95": 350.5840829999943,
+            "reads": 24.5,
+            "writes": 2.5,
+            "auth": 10
+          },
+          {
+            "name": "preview",
+            "concurrency": 4,
+            "samples": 120,
+            "p50": 337.20962500000314,
+            "p95": 356.00266700000793,
+            "reads": 22.25,
+            "writes": 1.25,
+            "auth": 10.5
+          },
+          {
+            "name": "catalog",
+            "concurrency": 1,
+            "samples": 30,
+            "p50": 488.3060000000114,
+            "p95": 568.3708330000081,
+            "reads": 20,
+            "writes": 7,
+            "auth": 4
+          },
+          {
+            "name": "stewards",
+            "concurrency": 1,
+            "samples": 30,
+            "p50": 321.1418330000015,
+            "p95": 390.5505419999972,
+            "reads": 20,
+            "writes": 5,
+            "auth": 4
+          },
+          {
+            "name": "xlsx",
+            "concurrency": 1,
+            "samples": 30,
+            "p50": 1426.2323330000218,
+            "p95": 1811.5445000000182,
+            "reads": 99,
+            "writes": 24,
+            "auth": 15
+          },
+          {
+            "name": "catalog",
+            "concurrency": 2,
+            "samples": 60,
+            "p50": 772.7800830000197,
+            "p95": 1608.1101250000065,
+            "reads": 20.5,
+            "writes": 6,
+            "auth": 5
+          },
+          {
+            "name": "stewards",
+            "concurrency": 2,
+            "samples": 60,
+            "p50": 339.2921250000072,
+            "p95": 503.71758299999055,
+            "reads": 11,
+            "writes": 3,
+            "auth": 2
+          },
+          {
+            "name": "xlsx",
+            "concurrency": 2,
+            "samples": 60,
+            "p50": 1587.8263329999754,
+            "p95": 3382.1845420000027,
+            "reads": 101.5,
+            "writes": 18.5,
+            "auth": 15.5
+          },
+          {
+            "name": "catalog",
+            "concurrency": 4,
+            "samples": 120,
+            "p50": 779.7199170000385,
+            "p95": 1377.1375000000116,
+            "reads": 14,
+            "writes": 2.75,
+            "auth": 4.5
+          },
+          {
+            "name": "stewards",
+            "concurrency": 4,
+            "samples": 120,
+            "p50": 338.8412500000559,
+            "p95": 452.1994169999962,
+            "reads": 9.75,
+            "writes": 1.5,
+            "auth": 2.5
+          },
+          {
+            "name": "xlsx",
+            "concurrency": 4,
+            "samples": 120,
+            "p50": 2104.9245419999934,
+            "p95": 3321.109999999986,
+            "reads": 94.5,
+            "writes": 13.25,
+            "auth": 21.25
+          }
+        ],
+        "inventory": 2748
+      }
+    ],
+    "identity": {
+      "edition": "oss",
+      "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+      "build": "5cea4445e16c45ebf77e3fc344833796976651ec2f68fda339b20ecc104f4755",
+      "run": "review-freview-history-1798254407"
+    }
+  },
+  "oss-verify": {
+    "sha256": "59eebf90de4c36f542ba484258780ff20a18de8eb121b14d2b96157c9ebf8a94",
+    "passed": 6,
+    "failed": 0,
+    "tests": [
+      {
+        "title": "AI01 match sheet headers, reject unknown fields, confirm a trial and trace an outlier",
+        "state": "passed",
+        "ms": 7779
+      },
+      {
+        "title": "AI03 map a merged header and compare real budgets in both editors",
+        "state": "passed",
+        "ms": 15470
+      },
+      {
+        "title": "E02 scoped private report draft, review, return and release",
+        "state": "passed",
+        "ms": 22999,
+        "segments": [
+          {
+            "name": "draft",
+            "ms": 86.34845799999312,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "F02 Block private draft return resubmit and publish",
+        "state": "passed",
+        "ms": 21597,
+        "segments": [
+          {
+            "name": "draft",
+            "ms": 37.417458000003535,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "E03 conversion snapshot recheck, refusal and cancellation",
+        "state": "passed",
+        "ms": 5847,
+        "segments": [
+          {
+            "name": "conversion",
+            "ms": 111.63991600000008,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "F07 full controls for weighted and closing balances and workbook migration",
+        "state": "passed",
+        "ms": 12939
+      }
+    ],
+    "identity": {
+      "edition": "oss",
+      "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+      "build": "5cea4445e16c45ebf77e3fc344833796976651ec2f68fda339b20ecc104f4755",
+      "run": "review-freview-verify-1798257743"
+    }
+  },
+  "enterprise-history-business": {
+    "sha256": "ca7099479a6131d76075312ced70653a17720a9401231aefb523bd57f8070518",
+    "passed": 22,
+    "failed": 1,
+    "tests": [
+      {
+        "title": "R06 manager reconciles authorized records and self scope excludes another owner",
+        "state": "passed",
+        "ms": 30505
+      },
+      {
+        "title": "IA02 reader scope applies to choices, totals, detail, ownership and revoked runs",
+        "state": "passed",
+        "ms": 17716
+      },
+      {
+        "title": "PO02 inherited audience and operation limits revoke old files and hide history across readers",
+        "state": "passed",
+        "ms": 36825
+      },
+      {
+        "title": "AI03 map a merged header and compare real budgets in both editors",
+        "state": "failed",
+        "ms": 6179
+      },
+      {
+        "title": "F05 replays joined, cleaned and grouped orders in the selected month and region",
+        "state": "passed",
+        "ms": 3181
+      },
+      {
+        "title": "P1 C05 cross expansion, nested orders, consecutive releases and historical print",
+        "state": "passed",
+        "ms": 26709
+      },
+      {
+        "title": "P1 C05 natural inbox delivery and retry from the same sealed snapshot",
+        "state": "passed",
+        "ms": 98880,
+        "segments": [
+          {
+            "name": "retry",
+            "ms": 5130.851542000004,
+            "pointer": 2,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "D05 D06 quick block from orders to scoped publication, simulation, export and withdrawal",
+        "state": "passed",
+        "ms": 35111
+      },
+      {
+        "title": "D05 D06 quick grid from orders to scoped publication, simulation, export and withdrawal",
+        "state": "passed",
+        "ms": 26013
+      },
+      {
+        "title": "F03 concurrent export replay returns one job and one verified file",
+        "state": "passed",
+        "ms": 11824
+      },
+      {
+        "title": "D14 D11 reconcile six templates after switching releases and undo a trial",
+        "state": "passed",
+        "ms": 18698,
+        "segments": [
+          {
+            "name": "remap",
+            "ms": 183.31895800001803,
+            "pointer": 2,
+            "edit": 1
+          }
+        ]
+      },
+      {
+        "title": "D12 detect idle reports and shared version drift without rebinding",
+        "state": "passed",
+        "ms": 11037,
+        "segments": [
+          {
+            "name": "upgrade",
+            "ms": 819.7040829999896,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "E02 scoped private report draft, review, return and release",
+        "state": "passed",
+        "ms": 37508,
+        "segments": [
+          {
+            "name": "draft",
+            "ms": 391.95220800000243,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "F02 Block private draft return resubmit and publish",
+        "state": "passed",
+        "ms": 31888,
+        "segments": [
+          {
+            "name": "draft",
+            "ms": 161.85700000001816,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "E03 conversion snapshot recheck, refusal and cancellation",
+        "state": "passed",
+        "ms": 6994,
+        "segments": [
+          {
+            "name": "conversion",
+            "ms": 127.97100000001956,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "E05 calendar lookup, mobile amounts and scoped file",
+        "state": "passed",
+        "ms": 17112,
+        "segments": [
+          {
+            "name": "find",
+            "ms": 6257.4206669999985,
+            "pointer": 3,
+            "edit": 2
+          },
+          {
+            "name": "query",
+            "ms": 365.10337500000605,
+            "pointer": 2,
+            "edit": 0
+          },
+          {
+            "name": "download",
+            "ms": 932.5859590000473,
+            "pointer": 2,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "F05 processed anomaly, personal follow-up and withdrawal",
+        "state": "passed",
+        "ms": 27812
+      },
+      {
+        "title": "F04 fiscal period and mobile amount block",
+        "state": "passed",
+        "ms": 16901
+      },
+      {
+        "title": "F04 fiscal period and mobile amount cellGrid",
+        "state": "passed",
+        "ms": 10857
+      },
+      {
+        "title": "F04 choose the date field before starting a multi-period report",
+        "state": "passed",
+        "ms": 5360
+      },
+      {
+        "title": "F06 representative cases invalidate on result, revision or publication changes",
+        "state": "passed",
+        "ms": 13600
+      },
+      {
+        "title": "F06 external timeout, duplicate acknowledgment, refusal, throttling and manual redelivery",
+        "state": "passed",
+        "ms": 39809
+      },
+      {
+        "title": "F07 full controls for weighted and closing balances and workbook migration",
+        "state": "passed",
+        "ms": 20900
+      }
+    ],
+    "identity": {
+      "edition": "enterprise",
+      "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+      "build": "83a9da5961c3457ebe0cc0bd11382f848426fef299ca03f10917b79ab48e966f",
+      "run": "review-freview-history-1798254407"
+    }
+  },
+  "enterprise-history-book": {
+    "sha256": "9167f0184e8894ad7ebef7b92bd4efc5ef504e3e76f8aaceb66840daa9d61304",
+    "passed": 4,
+    "failed": 0,
+    "tests": [
+      {
+        "title": "WB01 import XLSX, rebind across sheets and print a sealed two-format report",
+        "state": "passed",
+        "ms": 14420
+      },
+      {
+        "title": "WB03 reject unsupported Excel formulas without altering the draft",
+        "state": "passed",
+        "ms": 5830
+      },
+      {
+        "title": "A03 Block compose and repeat a three-level Block header in sealed PDF and Excel",
+        "state": "passed",
+        "ms": 22947
+      },
+      {
+        "title": "A03 CellGrid reconcile a signed balance sheet across preview, PDF and Excel print areas",
+        "state": "passed",
+        "ms": 25213
+      }
+    ],
+    "identity": {
+      "edition": "enterprise",
+      "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+      "build": "83a9da5961c3457ebe0cc0bd11382f848426fef299ca03f10917b79ab48e966f",
+      "run": "review-freview-history-1798254407"
+    }
+  },
+  "enterprise-history-cost": {
+    "sha256": "8089b64d9c4970341d79ae100bc01e23e0cf62a89014c940ca91582599be106c",
+    "passed": 1,
+    "failed": 0,
+    "tests": [
+      {
+        "title": "D13 compare serial and concurrent model preview under current grants",
+        "state": "passed",
+        "ms": 388066,
+        "load": [
+          {
+            "name": "preview",
+            "concurrency": 1,
+            "samples": 30,
+            "p50": 341.8300840000011,
+            "p95": 457.8898329999938,
+            "reads": 38,
+            "writes": 4,
+            "auth": 15
+          },
+          {
+            "name": "preview",
+            "concurrency": 2,
+            "samples": 60,
+            "p50": 349.4760419999948,
+            "p95": 453.0512500000041,
+            "reads": 26.5,
+            "writes": 2.5,
+            "auth": 12
+          },
+          {
+            "name": "preview",
+            "concurrency": 4,
+            "samples": 120,
+            "p50": 345.70483299999614,
+            "p95": 416.8963749999966,
+            "reads": 25.5,
+            "writes": 1.25,
+            "auth": 12.75
+          },
+          {
+            "name": "catalog",
+            "concurrency": 1,
+            "samples": 30,
+            "p50": 629.1097080000036,
+            "p95": 1228.6127500000002,
+            "reads": 35,
+            "writes": 7,
+            "auth": 7
+          },
+          {
+            "name": "stewards",
+            "concurrency": 1,
+            "samples": 30,
+            "p50": 325.80145900000934,
+            "p95": 384.8633340000233,
+            "reads": 17,
+            "writes": 4,
+            "auth": 4
+          },
+          {
+            "name": "xlsx",
+            "concurrency": 1,
+            "samples": 30,
+            "p50": 1407.2120830000204,
+            "p95": 1914.5076249999984,
+            "reads": 134,
+            "writes": 26,
+            "auth": 34
+          },
+          {
+            "name": "catalog",
+            "concurrency": 2,
+            "samples": 60,
+            "p50": 497.39475000000675,
+            "p95": 642.9655829999829,
+            "reads": 18.5,
+            "writes": 3.5,
+            "auth": 6.5
+          },
+          {
+            "name": "stewards",
+            "concurrency": 2,
+            "samples": 60,
+            "p50": 323.6176250000135,
+            "p95": 408.7158749999944,
+            "reads": 12.5,
+            "writes": 3,
+            "auth": 4
+          },
+          {
+            "name": "xlsx",
+            "concurrency": 2,
+            "samples": 60,
+            "p50": 1421.8361670000013,
+            "p95": 1715.8323749999981,
+            "reads": 106,
+            "writes": 13,
+            "auth": 32.5
+          },
+          {
+            "name": "catalog",
+            "concurrency": 4,
+            "samples": 120,
+            "p50": 557.1008330000332,
+            "p95": 781.5542499999865,
+            "reads": 15,
+            "writes": 1.25,
+            "auth": 6.25
+          },
+          {
+            "name": "stewards",
+            "concurrency": 4,
+            "samples": 120,
+            "p50": 327.94845800002804,
+            "p95": 351.5422499999986,
+            "reads": 16,
+            "writes": 1.25,
+            "auth": 6.5
+          },
+          {
+            "name": "xlsx",
+            "concurrency": 4,
+            "samples": 120,
+            "p50": 1357.8635830000276,
+            "p95": 2866.8374170000316,
+            "reads": 109.5,
+            "writes": 12.25,
+            "auth": 37.75
+          }
+        ],
+        "inventory": 2671
+      }
+    ],
+    "identity": {
+      "edition": "enterprise",
+      "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+      "build": "83a9da5961c3457ebe0cc0bd11382f848426fef299ca03f10917b79ab48e966f",
+      "run": "review-freview-history-1798254407"
+    }
+  },
+  "enterprise-verify": {
+    "sha256": "ac5f439635e06b426096fab35919c3ccb9a8cf83bb89355963a60d3c7ae35fdd",
+    "passed": 6,
+    "failed": 0,
+    "tests": [
+      {
+        "title": "AI01 match sheet headers, reject unknown fields, confirm a trial and trace an outlier",
+        "state": "passed",
+        "ms": 9614
+      },
+      {
+        "title": "AI03 map a merged header and compare real budgets in both editors",
+        "state": "passed",
+        "ms": 12455
+      },
+      {
+        "title": "E02 scoped private report draft, review, return and release",
+        "state": "passed",
+        "ms": 24966,
+        "segments": [
+          {
+            "name": "draft",
+            "ms": 47.37645899999916,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "F02 Block private draft return resubmit and publish",
+        "state": "passed",
+        "ms": 25159,
+        "segments": [
+          {
+            "name": "draft",
+            "ms": 83.00525000000198,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "E03 conversion snapshot recheck, refusal and cancellation",
+        "state": "passed",
+        "ms": 6867,
+        "segments": [
+          {
+            "name": "conversion",
+            "ms": 163.42795800000022,
+            "pointer": 1,
+            "edit": 0
+          }
+        ]
+      },
+      {
+        "title": "F07 full controls for weighted and closing balances and workbook migration",
+        "state": "passed",
+        "ms": 12257
+      }
+    ],
+    "identity": {
+      "edition": "enterprise",
+      "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+      "build": "83a9da5961c3457ebe0cc0bd11382f848426fef299ca03f10917b79ab48e966f",
+      "run": "review-freview-verify-1798257743"
+    }
+  }
+}

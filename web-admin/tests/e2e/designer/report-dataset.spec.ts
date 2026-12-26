@@ -8411,7 +8411,7 @@ test('AI01 match sheet headers, reject unknown fields, confirm a trial and trace
     ]),
     'data',
   );
-  await guide.locator('input[type=file]').setInputFiles({
+  await guide.getByLabel(/匹配 Excel 表头|Match Excel headers/).setInputFiles({
     name: 'trial.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: xlsx.write(book, { type: 'buffer', bookType: 'xlsx', compression: true }),
@@ -11198,7 +11198,7 @@ test('AI03 map a merged header and compare real budgets in both editors', async 
     ]);
   sheet['!merges'] = ['A1:A2', 'B1:C1'].map((ref) => xlsx.utils.decode_range(ref));
   xlsx.utils.book_append_sheet(book, sheet, 'data');
-  await guide.locator('input[type=file]').setInputFiles({
+  await guide.getByLabel(/匹配 Excel 表头|Match Excel headers/).setInputFiles({
     name: 'budget.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: xlsx.write(book, { type: 'buffer', bookType: 'xlsx', bookSST: true }),
