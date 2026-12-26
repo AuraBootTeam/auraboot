@@ -364,8 +364,13 @@ public class ActionRecorder {
             row.put("command_signature", fidelityGrader.commandSignature(toolCode, input));
             row.put("actual_effects", objectMapper.writeValueAsString(effectNames(effects)));
 
-            Set<String> jsonbColumns = Set.of("actual_effects");
-            dynamicDataMapper.insertWithJsonb("ab_agent_action", row, jsonbColumns);
+            if (success && toolDef != null && AgentWorkbookExport.TYPE.equals(toolDef.getToolType())) {
+                row.put("artifact_refs", objectMapper.writeValueAsString(List.of(Map.of(
+                        "type", "export", "format", "xlsx", "exportTaskPid", providerResult.get("exportTaskPid")))));
+                row.put("reversal_mode", "irreversible");
+            }
+            Set<String> jsonbColumns = Set.of("actual_effects", "artifact_refs");
+            if (dynamicDataMapper.insertWithJsonb("ab_agent_action", row, jsonbColumns) != 1) return null;
             log.info("Provider action recorded: pid={}, tool={}, status={}",
                     actionPid, toolCode, success ? "success" : "failed");
             return actionPid;

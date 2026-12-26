@@ -28,7 +28,7 @@ class DeclaredAgentToolResolverTest {
     private final UserPermissionService permissionService = mock(UserPermissionService.class);
     private final DeclaredAgentToolResolver resolver =
             new DeclaredAgentToolResolver(registry, mapper, new ObjectMapper(), permissionService,
-                    new DslToolProvider(null, null, null, mapper, new ObjectMapper(), permissionService));
+                    new DslToolProvider(null, null, null, mapper, new ObjectMapper(), permissionService), mock(AgentWorkbookExport.class));
 
     @Test
     void resolvesDeclaredCrossModelCommandViaItsOwnModelHint() {

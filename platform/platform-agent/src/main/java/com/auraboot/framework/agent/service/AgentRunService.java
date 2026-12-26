@@ -1659,6 +1659,11 @@ public class AgentRunService {
                     // grounded here. Explicit parameter contracts still work normally.
                     .filter(t -> !requiresSourcePage(t))
                     .filter(t -> declared.isEmpty() || declared.contains(t.getToolCode())).toList();
+            if (!readOnly && declared.stream().anyMatch(code -> code.startsWith(AgentWorkbookExport.PREFIX))) {
+                var expanded = new ArrayList<>(matches);
+                expanded.addAll(declaredAgentToolResolver.searchDeclaredReports(tenant, actor, declared, term));
+                return authorize.apply(toAgentToolDefinitions(expanded));
+            }
             return authorize.apply(toAgentToolDefinitions(matches));
         }, skills, code -> {
             if (!skills.contains(code) || !MetaContext.exists()

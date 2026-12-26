@@ -70,6 +70,8 @@ public class ToolLoopService {
             Set.of("create", "update", "delete", "transition", "state_transition");
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
+    @Autowired
+    private AgentWorkbookExport workbooks;
     private final ActionRecorder actionRecorder;
     private final AgentApprovalGateService approvalGate;
     private final ToolAclChecker toolAclChecker;
@@ -333,7 +335,15 @@ public class ToolLoopService {
         try {
             String toolType = toolDef.getToolType();
             Set<EffectClass> effects = deriveEffects(toolName, toolDef);
-            if (requiresDurableExecutionBoundary(effects)) {
+            boolean workbook = AgentWorkbookExport.TYPE.equals(toolType);
+            if (workbook && (runPid == null || runPid.isBlank() || !workbooks.allowed(tenantId, toolDef, input))) {
+                String denied = toolAccessDenied(toolName, input);
+                recordToolExecution(toolType, false, "denied");
+                try { aiTraceService.endSpan(spanCtx, denied, "error"); }
+                catch (Exception traceEx) { log.debug("Failed to end workbook span: {}", safeExceptionMessage(traceEx)); }
+                return denied;
+            }
+            if (workbook || requiresDurableExecutionBoundary(effects)) {
                 if (durableToolExecutionLedger == null) {
                     String result = toJsonResult(Map.of(
                             "success", false,
@@ -351,6 +361,10 @@ public class ToolLoopService {
                 if (!claim.acquired()) {
                     durableReplay = true;
                     String replayed = replayDurableToolExecution(claim.record());
+                    if (workbook && isToolResultSuccess(replayed)) {
+                        String pid = objectMapper.readTree(replayed).path("exportTaskPid").asText();
+                        replayed = toJsonResult(workbooks.verify(toolDef.getName(), pid));
+                    }
                     log.info("Durable tool execution replay: tenant={} run={} tool={} key={}",
                             tenantId, runPid, LogSanitizer.safe(toolName), LogSanitizer.safe(durableExecutionKey));
                     return emitDurableReplay(toolName, toolDef, replayed, startMs, spanCtx);
@@ -368,7 +382,13 @@ public class ToolLoopService {
             // and failed ("list:crm_account_common" is not a named query) — leaving a bound-skill colleague
             // with a dead read tool.
             String dslQueryCode = restoreDslToolCode(toolName);
-            if ("dsl_command".equals(toolType)) {
+            if (workbook) {
+                var receipt = workbooks.create(toolDef.getName());
+                String action = actionRecorder.recordProviderAction(tenantId, runPid, toolDef.getName(),
+                        toolDef, Map.of(), receipt, null, effects);
+                if (action == null || action.isBlank()) throw new IllegalStateException("Missing workbook action receipt");
+                result = toJsonResult(receipt);
+            } else if ("dsl_command".equals(toolType)) {
                 result = executeDslCommandWithAction(toolDef.getSourceCode(), input, tenantId, runPid, toolDef, taskPid);
             } else if ("dsl_query".equals(toolType) && isGenericModelReadTool(dslQueryCode)) {
                 result = executeProviderToolByCode(toolDef, input, tenantId, dslQueryCode);
@@ -421,6 +441,8 @@ public class ToolLoopService {
             } else if ("dsl_command".equals(toolDef.getToolType())) {
                 resultContractEmitter.emitCommandResult(toolName, toolDef, result, latencyMs, success,
                         success ? null : result);
+            } else if (workbook) {
+                resultContractEmitter.emitProviderResult(toolName, toolDef, result, latencyMs, success);
             } else if (isProviderBackedTool(toolDef) || auraBotSkill) {
                 resultContractEmitter.emitProviderResult(toolName, toolDef, result, latencyMs, success);
                 Map<String, Object> parsedResult = parseToolResultMap(result);
@@ -438,7 +460,8 @@ public class ToolLoopService {
         } catch (Exception e) {
             long latencyMs = System.currentTimeMillis() - startMs;
             String safeError = safeExceptionMessage(e);
-            if (durableExecutionRequest != null && durableExecutionKey != null) {
+            if (AgentWorkbookExport.TYPE.equals(toolDef.getToolType())) safeError = "Workbook unavailable or unverified";
+            if (!durableReplay && durableExecutionRequest != null && durableExecutionKey != null) {
                 try {
                     durableToolExecutionLedger.fail(durableExecutionRequest, durableExecutionKey,
                             "Error: " + safeError, safeError);
@@ -851,7 +874,8 @@ public class ToolLoopService {
             } else if ("dsl_command".equals(toolDef.getToolType())) {
                 resultContractEmitter.emitCommandResult(toolName, toolDef, result, latencyMs, success,
                         success ? null : result);
-            } else if (isProviderBackedTool(toolDef) || isAuraBotSkill(toolDef)) {
+            } else if (AgentWorkbookExport.TYPE.equals(toolDef.getToolType())
+                    || isProviderBackedTool(toolDef) || isAuraBotSkill(toolDef)) {
                 resultContractEmitter.emitProviderResult(toolName, toolDef, result, latencyMs, success);
             }
         }
@@ -1030,7 +1054,7 @@ public class ToolLoopService {
         if (toolDef != null) {
             String type = toolDef.getToolType();
             if ("dsl_query".equals(type) || "llm_native".equals(type)) return false;
-            if ("dsl_command".equals(type) || "api_call".equals(type)) return true;
+            if ("dsl_command".equals(type) || "api_call".equals(type) || AgentWorkbookExport.TYPE.equals(type)) return true;
         }
         return toolName != null && (toolName.startsWith("cmd_") || toolName.startsWith("cmd:"));
     }
@@ -1077,6 +1101,9 @@ public class ToolLoopService {
         String source = toolDef != null && toolDef.getSourceCode() != null ? toolDef.getSourceCode() : toolName;
         String normalizedRisk = normalizeRiskLevel(toolDef != null ? toolDef.getRiskLevel() : null, "L1");
 
+        if (AgentWorkbookExport.TYPE.equals(type)) {
+            return Set.of(EffectClass.READ_PLATFORM_DATA, EffectClass.FILE_WRITE);
+        }
         if ("dsl_query".equals(type)) {
             return Set.of(EffectClass.READ_PLATFORM_DATA);
         }

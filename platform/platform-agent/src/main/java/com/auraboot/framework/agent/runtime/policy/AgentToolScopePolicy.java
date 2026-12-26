@@ -96,6 +96,11 @@ public class AgentToolScopePolicy {
      */
     boolean allows(Scope scope, String modelCode, String sourceCode, String toolType,
                    String operationKind, String toolCode) {
+        // A named query may span models. Do not infer model access from the query name.
+        if ("named_query_xlsx".equals(toolType)) {
+            return scope.allowedModels() == null
+                    && (scope.allowedOperations() == null || scope.allowedOperations().contains("export"));
+        }
         boolean modelScoped = toolType != null && MODEL_SCOPED_TOOL_TYPES.contains(toolType);
         if (!modelScoped && modelCode == null) {
             return true;
