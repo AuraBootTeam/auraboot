@@ -52,7 +52,7 @@ public class InAppChannel implements NotificationChannel {
                 notification.setIsRead(false);
                 notificationMapper.insert(notification);
 
-                pushUnreadCount(userId);
+                pushUnreadCount(message.getTenantId(), userId);
             }
             return NotificationResult.ok();
         } catch (Exception e) {
@@ -66,9 +66,10 @@ public class InAppChannel implements NotificationChannel {
         return true;
     }
 
-    private void pushUnreadCount(Long userId) {
+    private void pushUnreadCount(Long tenantId, Long userId) {
         try {
             if (sseService.getActiveConnectionCount(userId) <= 0) {
+                sseService.notifyPeers(tenantId, userId);
                 log.debug("No active SSE connections for user {}, skipping unread count query", userId);
                 return;
             }

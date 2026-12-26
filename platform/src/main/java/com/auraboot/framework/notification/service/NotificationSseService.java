@@ -26,6 +26,9 @@ public interface NotificationSseService {
      */
     void pushUnreadCount(Long userId, int count);
 
+    /** Invalidate remote subscriptions when this process has no subscriber. */
+    default void notifyPeers(Long tenantId, Long userId) {}
+
     /**
      * Remove an emitter from the user's connection list.
      * Called by the controller's unified lifecycle callbacks.
