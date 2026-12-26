@@ -788,7 +788,7 @@ public class DynamicDataServiceImpl extends BaseMetaService implements DynamicDa
     }
 
     private Map<String, Object> getByIdInSnapshot(String modelCode, String recordId, boolean enrichDisplay) {
-        try (DynamicDataQueryScope __readScope = DynamicDataQueryScope.open()) {
+        try (DynamicDataQueryScope __readScope = DynamicDataQueryScope.openDetail()) {
             BusinessResourceDataScope.read(modelCode, recordId);
             RequiredRecordReadGuard.beforeIndependentRecordLoad();
             validateModelCode(modelCode);

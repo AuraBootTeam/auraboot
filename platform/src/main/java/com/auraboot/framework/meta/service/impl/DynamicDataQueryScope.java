@@ -22,6 +22,8 @@ public final class DynamicDataQueryScope implements AutoCloseable {
 
     private final State state;
     private boolean closed;
+    private Object previousDetail;
+    private Object detail;
 
     private DynamicDataQueryScope(State state) {
         this.state = state;
@@ -35,6 +37,20 @@ public final class DynamicDataQueryScope implements AutoCloseable {
         }
         state.depth++;
         return new DynamicDataQueryScope(state);
+    }
+
+    /** One physical detail read, even when several reads share a transaction. */
+    static DynamicDataQueryScope openDetail() {
+        DynamicDataQueryScope scope = open();
+        scope.previousDetail = scope.state.detail;
+        scope.detail = new Object();
+        scope.state.detail = scope.detail;
+        return scope;
+    }
+
+    public static Object detailIdentity() {
+        State current = CURRENT.get();
+        return current == null ? null : current.detail;
     }
 
     /** A separately acquired transaction must not inherit or publish the caller's policy metadata. */
@@ -131,6 +147,7 @@ public final class DynamicDataQueryScope implements AutoCloseable {
         if (current != state) {
             return;
         }
+        if (detail != null) current.detail = previousDetail;
         current.depth--;
         if (current.depth <= 0) {
             CURRENT.remove();
@@ -142,6 +159,7 @@ public final class DynamicDataQueryScope implements AutoCloseable {
         private final Map<AccessKey, Set<String>> nonWritableFields = new HashMap<>();
         private final Map<FieldAccessKey, FieldPermissionSet> fieldPermissions = new HashMap<>();
         private final Map<AccessKey, List<DataPermissionPolicy>> effectivePolicies = new HashMap<>();
+        private Object detail;
         private int depth;
     }
 
