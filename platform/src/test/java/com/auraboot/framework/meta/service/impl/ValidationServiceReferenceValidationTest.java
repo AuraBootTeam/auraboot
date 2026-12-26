@@ -2,7 +2,6 @@ package com.auraboot.framework.meta.service.impl;
 
 import com.auraboot.framework.application.tenant.MetaContext;
 import com.auraboot.framework.meta.dto.FieldDefinition;
-import com.auraboot.framework.meta.dto.MetaModelDTO;
 import com.auraboot.framework.meta.dto.ValidationContext;
 import com.auraboot.framework.meta.mapper.DynamicDataMapper;
 import com.auraboot.framework.meta.service.MetaModelService;
@@ -93,8 +92,7 @@ class ValidationServiceReferenceValidationTest {
     }
 
     private void mockModelTable(String modelCode, String tableName) {
-        MetaModelDTO model = MetaModelDTO.builder().code(modelCode).tableName(tableName).build();
-        when(metaModelService.findByCode(modelCode)).thenReturn(model);
+        when(metaModelService.findTableNameByCode(modelCode)).thenReturn(tableName);
     }
 
     private void mockCount(long count) {
@@ -172,7 +170,7 @@ class ValidationServiceReferenceValidationTest {
         // sys_user handling asserts tenant membership through UserService; with no
         // membership mocked the handler reports the miss — the reference-existence
         // SQL path must stay out of it.
-        verify(metaModelService, never()).findByCode(anyString());
+        verify(metaModelService, never()).findTableNameByCode(anyString());
         verify(dynamicDataMapper, never()).selectByQuery(anyString(), any());
         assertFalse(result.getErrors().isEmpty());
     }
@@ -188,14 +186,14 @@ class ValidationServiceReferenceValidationTest {
         var result = service.validateField(field, "01MISSING", ValidationContext.CREATE);
 
         assertFalse(result.isValid());
-        verify(metaModelService, never()).findByCode(anyString());
+        verify(metaModelService, never()).findTableNameByCode(anyString());
         assertTrue(result.getErrors().get(0).contains("mt_legacy_ref.pid"));
     }
 
     @Test
     @DisplayName("degrades to a warning-free skip when the target model has no table")
     void skipsWhenModelUnresolvable() {
-        when(metaModelService.findByCode("ghost_model")).thenReturn(null);
+        when(metaModelService.findTableNameByCode("ghost_model")).thenReturn(null);
 
         var result = service.validateField(
                 referenceField("sc_ref", "ghost_model"),

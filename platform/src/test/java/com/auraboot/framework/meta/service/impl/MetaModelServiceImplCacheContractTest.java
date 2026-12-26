@@ -16,6 +16,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MetaModelServiceImplCacheContractTest {
 
     @Test
+    void currentTableResolutionStaysFreshWithoutLoadingFieldStatistics() {
+        var models = org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.MetaModelMapper.class);
+        var bindings = org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.MetaModelFieldBindingMapper.class);
+        var service = new MetaModelServiceImpl(models, null, null, bindings, null, null, null, null);
+        var before = new com.auraboot.framework.meta.entity.Model();
+        before.setId(1L);
+        before.setCode("policy_model");
+        before.setTableName("  mt_custom  ");
+        var after = new com.auraboot.framework.meta.entity.Model();
+        after.setCode("policy_model");
+        org.mockito.Mockito.when(models.findCurrentByCode("policy_model")).thenReturn(before, after, null);
+
+        assertThat(service.findTableNameByCode("policy_model")).isEqualTo("mt_custom");
+        assertThat(service.findTableNameByCode("policy_model")).isEqualTo("mt_policy_model");
+        assertThat(service.findTableNameByCode("policy_model")).isNull();
+        assertThat(service.findTableNameByCode(" ")).isNull();
+        org.mockito.Mockito.verifyNoInteractions(bindings);
+    }
+
+    @Test
     void currentPolicyExtensionReadsStayFreshWithoutLoadingFieldStatistics() {
         var models = org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.MetaModelMapper.class);
         var bindings = org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.MetaModelFieldBindingMapper.class);
