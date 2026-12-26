@@ -1,6 +1,7 @@
 package com.auraboot.framework.exception;
 
 import com.auraboot.framework.common.constant.ResponseCode;
+import java.util.Map;
 
 /**
  * 验证异常类
@@ -10,6 +11,11 @@ import com.auraboot.framework.common.constant.ResponseCode;
  * @since 1.0.0
  */
 public class ValidationException extends RootUnCheckedException {
+    private final Map<String, String> fieldErrors;
+
+    public Map<String, String> getFieldErrors() {
+        return fieldErrors;
+    }
     
     /**
      * 构造函数
@@ -18,6 +24,7 @@ public class ValidationException extends RootUnCheckedException {
      */
     public ValidationException(ResponseCode responseCode) {
         super(responseCode);
+        fieldErrors = Map.of();
     }
     
     /**
@@ -27,6 +34,11 @@ public class ValidationException extends RootUnCheckedException {
      * @param context 上下文信息（可以是错误消息或异常）
      */
     public ValidationException(ResponseCode responseCode, Object context) {
+        this(responseCode, context, Map.of());
+    }
+
+    public ValidationException(ResponseCode responseCode, Object context, Map<String, String> fieldErrors) {
         super(responseCode, context);
+        this.fieldErrors = Map.copyOf(fieldErrors);
     }
 }
