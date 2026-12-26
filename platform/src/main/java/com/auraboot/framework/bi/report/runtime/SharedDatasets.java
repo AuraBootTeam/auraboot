@@ -3,6 +3,7 @@ package com.auraboot.framework.bi.report.runtime;
 import static com.auraboot.framework.bi.report.runtime.RunProtocol.*;
 
 import com.auraboot.framework.bi.report.dataset.DatasetEngine;
+import com.auraboot.framework.bi.report.dataset.DatasetReader;
 import com.auraboot.framework.bi.report.dataset.Preparation;
 import com.auraboot.framework.bi.report.dataset.ScaledGroup;
 import com.auraboot.framework.bi.report.dataset.SharedRow;
@@ -681,13 +682,22 @@ public class SharedDatasets {
         }
         var facts =
                 engine.blocks(new DatasetEngine.Trial("datasetPreview", doc, Map.of(), null, null));
+        return transform(recipe, preview, through, facts::rows);
+    }
+
+    private Result transform(
+            Recipe recipe,
+            boolean preview,
+            Integer through,
+            java.util.function.Function<String, List<Map<String, Object>>> inputRows) {
+        var doc = recipe.document();
         var sets = doc.path("datasets");
         var root = sets.get(0);
         var rows = new ArrayList<Map<String, Object>>();
         String main = root.path("id").asText();
         var owners = new HashMap<String, List<Integer>>();
         var roots = new ArrayList<Integer>();
-        for (var r : facts.rows(main)) {
+        for (var r : inputRows.apply(main)) {
             var row = new SharedRow();
             row.putAll(r);
             roots.add(rows.size());
@@ -784,7 +794,7 @@ public class SharedDatasets {
                 413,
                 "OUTPUT_BUDGET");
         for (var source : sources.keySet()) {
-            var data = facts.rows(source);
+            var data = inputRows.apply(source);
             // A scalar-only semantic ratio cannot be re-aggregated without its components.
             require(
                     data.size() <= 1
@@ -815,15 +825,17 @@ public class SharedDatasets {
             extra.put(
                     id,
                     new Preparation.Table(
-                            idsAsNodes(ds.path("fields")), ids(ds.path("grain")), facts.rows(id)));
+                            idsAsNodes(ds.path("fields")),
+                            ids(ds.path("grain")),
+                            inputRows.apply(id)));
         }
         for (var j : order(recipe)) {
             if (extra.containsKey(j.dataset)) continue;
             String id = j.dataset, parent = j.parent == null ? main : j.parent;
             var left = j.keys.stream().map(Key::master).toList();
             var right = j.keys.stream().map(Key::detail).toList();
-            var parents = facts.rows(parent);
-            var children = facts.rows(id);
+            var parents = inputRows.apply(parent);
+            var children = inputRows.apply(id);
             var ops = new LinkedHashMap<String, String>();
             var inputs = new HashMap<String, String>();
             for (var m : doc.path("measures"))
@@ -997,6 +1009,139 @@ public class SharedDatasets {
                 409,
                 "OUTPUT_SHAPE");
         return result.rows;
+    }
+
+    public record Trace(String model, List<Map<String, Object>> rows, boolean unique) {}
+
+    static BigDecimal measure(List<Map<String, Object>> rows, String field, String op) {
+        require(
+                Set.of("sum", "count", "countRows", "min", "max", "avg").contains(op),
+                422,
+                "TRACE_OPERATOR");
+        return DatasetReader.traceMeasure(rows, field, op);
+    }
+
+    private static boolean traceMetric(JsonNode f, String field, String op) {
+        return field.equals(f.path("id").asText())
+                && ("count".equals(op)
+                        || Set.of("decimal", "number", "integer").contains(f.path("type").asText()));
+    }
+
+    private static boolean preservesIdentity(JsonNode step, int inputs) {
+        return switch (step.path("kind").asText()) {
+            case "clean", "filter", "calculate", "sort", "append" -> true;
+            case "group" -> inputs == 1;
+            default -> false;
+        };
+    }
+
+    // One repeatable snapshot. Replay the existing transformation in memory, never
+    // issue a new source query per candidate. Marginal effects are not additive.
+    @Transactional(
+            propagation = Propagation.REQUIRES_NEW,
+            isolation = Isolation.REPEATABLE_READ,
+            readOnly = true,
+            timeout = 30)
+    public Trace trace(JsonNode ds, DatasetReader reader) {
+        var recipe = resolve(db, security, ds.path("source")).recipe();
+        validate(recipe);
+        require(
+                !recipe.distributed
+                        && recipe.steps.stream().noneMatch(s -> s.path("scaled").asBoolean()),
+                422,
+                "TRACE_EXTERNAL_PLAN");
+        var inputs = new LinkedHashMap<String, List<Map<String, Object>>>();
+        var identities = new IdentityHashMap<Map<String, Object>, String>();
+        var models = new HashMap<String, String>();
+        for (var source : recipe.document.path("datasets")) {
+            var id = source.path("id").asText();
+            inputs.put(id, reader.traceInput(source, identities));
+            models.put(id, source.at("/source/modelCode").asText());
+            require(identities.size() <= 128, 413, "TRACE_LIMIT");
+        }
+        var baseline = transform(recipe, false, null, inputs::get);
+        require(baseline.check.issues.isEmpty(), 422, "QUALITY_FAILED");
+        require(
+                baseline.check.fields.equals(idsAsNodes(ds.path("fields")))
+                        && baseline.check.grain.equals(ids(ds.path("grain"))),
+                409,
+                "OUTPUT_SHAPE");
+        String field = ds.at("/_trace/field").asText();
+        String op = ds.at("/_trace/op").asText();
+        require("countRows".equals(op)
+                        || baseline.check.fields.stream().anyMatch(f -> traceMetric(f, field, op)),
+                422,
+                "TRACE_METRIC");
+        var match = DatasetReader.traceFilter(ds);
+        var selected = baseline.rows.stream().filter(match).toList();
+        require(selected.size() <= 512, 413, "TRACE_LIMIT");
+        var total = measure(selected, field, op);
+        var out = new ArrayList<Map<String, Object>>();
+        String model = null;
+        int ordinal = 0;
+        long started = System.nanoTime();
+        for (var input : inputs.entrySet()) {
+            ordinal++;
+            var source = input.getValue();
+            for (int i = 0; i < source.size(); i++) {
+                require(System.nanoTime() - started < 10_000_000_000L, 413, "TRACE_LIMIT");
+                var reduced = new ArrayList<>(source);
+                var excluded = reduced.remove(i);
+                var replay =
+                        transform(
+                                recipe,
+                                false,
+                                null,
+                                id -> id.equals(input.getKey()) ? reduced : inputs.get(id));
+                var remaining = replay.rows.stream().filter(match).toList();
+                var without = measure(remaining, field, op);
+                if (selected.equals(remaining) && Objects.equals(total, without)) continue;
+                var row = new LinkedHashMap<String, Object>();
+                model = models.get(input.getKey());
+                row.put("pid", identities.get(excluded));
+                row.put("_source", ordinal);
+                row.put("_row", i + 1);
+                var descriptor = recipe.document.path("datasets").get(ordinal - 1);
+                var keys = ids(descriptor.path("grain"));
+                var labels = new ArrayList<String>();
+                for (var f : descriptor.path("fields")) {
+                    var key = f.path("id").asText();
+                    var value = excluded.get(key);
+                    if (keys.contains(key) && value != null) {
+                        String text = value instanceof BigDecimal n
+                                ? AnalysisConversion.decimal(n) : value.toString();
+                        labels.add(f.path("label").asText() + " · " + text);
+                    }
+                }
+                row.put("_keys", labels);
+                row.put("_op", op);
+                row.put("_metric", field);
+                row.put("_total", AnalysisConversion.decimal(total));
+                row.put("_without", AnalysisConversion.decimal(without));
+                row.put(
+                        "_impact",
+                        total == null || without == null
+                                ? null
+                                : AnalysisConversion.decimal(total.subtract(without)));
+                out.add(row);
+            }
+        }
+        boolean unique =
+                out.size() == 1
+                        && selected.size() == 1
+                        && recipe.joins.isEmpty()
+                        && recipe.ratios.isEmpty()
+                        && recipe.distincts.isEmpty()
+                        && recipe.summaries.isEmpty()
+                        && recipe.steps.stream()
+                                .allMatch(step -> preservesIdentity(step, identities.size()));
+        if (!unique) {
+            for (var row : out) {
+                row.remove("pid");
+                row.put("_readOnly", true);
+            }
+        }
+        return new Trace(model, out, unique);
     }
 
     private static List<JsonNode> idsAsNodes(JsonNode list) {

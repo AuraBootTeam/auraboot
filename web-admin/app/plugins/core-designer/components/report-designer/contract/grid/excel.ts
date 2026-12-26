@@ -209,7 +209,9 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
       height = Math.max(height, p.r + 1);
       width = Math.max(width, p.c + 1);
     }
-    const figures = await readCharts(read, path, xml, warnings);
+    const chartIssues = new Set<string>();
+    const figures = await readCharts(read, path, xml, chartIssues);
+    for (const issue of chartIssues) warnings.add(name + '!A1 · ' + issue.split(' · ').at(-1));
     for (const f of figures) {
       height = Math.max(height, f.end.r);
       width = Math.max(width, f.end.c);
@@ -221,7 +223,7 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
       if (attr(n, 'name') !== '_xlnm.Print_Area' || num(n, 'localSheetId') !== i) continue;
       const ref = n.textContent ?? '';
       if (ref.includes(',') || !ref.includes('!')) {
-        warnings.add(name + ' · print area');
+        warnings.add(name + '!A1 · print area');
         continue;
       }
       const { start, end } = area(ref.slice(ref.lastIndexOf('!') + 1));
@@ -384,6 +386,8 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
       (a, b) => num(a, 'priority') - num(b, 'priority'),
     );
     for (const node of rules) {
+      const issueAt =
+        name + '!' + (node.parentElement?.getAttribute('sqref')?.split(/[: ]/)[0] || 'A1');
       const kind = attr(node, 'type');
       const rule: CellRule = { op: 'always', stop: attr(node, 'stopIfTrue') === '1' };
       if (node.hasAttribute('dxfId')) rule.style = dx[num(node, 'dxfId')];
@@ -399,7 +403,7 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
         };
         const op = ops[attr(node, 'operator')];
         if (!op || !source || !/^[-]?\d+(?:\.\d+)?$/.test(source)) {
-          warnings.add(name + ' · ' + kind);
+          warnings.add(issueAt + ' · ' + kind);
           continue;
         }
         rule.op = op;
@@ -428,7 +432,7 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
           ) {
             rule.cuts = bounds.slice(1).map((v) => attr(v, 'val'));
             rule.absoluteCuts = attr(bounds[1], 'type') === 'num';
-          } else warnings.add(name + ' · iconSet');
+          } else warnings.add(issueAt + ' · iconSet');
           rule.icons = /TrafficLights/.test(attr(node.querySelector('iconSet'), 'iconSet'))
             ? 'lights'
             : 'arrows';
@@ -442,11 +446,11 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
           rule.maximum = attr(bounds.at(-1), 'val');
         }
       } else {
-        warnings.add(name + ' · ' + kind);
+        warnings.add(issueAt + ' · ' + kind);
         continue;
       }
       if (!rule.style && !rule.visual) {
-        warnings.add(name + ' · ' + kind);
+        warnings.add(issueAt + ' · ' + kind);
         continue;
       }
       for (const region of attr(node.parentElement, 'sqref').trim().split(/\s+/)) {
@@ -471,8 +475,22 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
     }
     for (const [j, f] of figures.entries())
       charts.push({ ...f, tab: i, cell: ensure(f.start), layer: j + 1 });
-    if (xml.querySelector('extLst,autoFilter,colBreaks,[hidden="1"]'))
-      warnings.add(name + ' · objects');
+    for (const element of all(
+      xml,
+      'extLst,autoFilter,colBreaks > brk,[hidden="1"],dataValidation,hyperlink',
+    )) {
+      const ref =
+        attr(element, 'ref') ||
+        attr(element, 'sqref') ||
+        element.closest('c')?.getAttribute('r') ||
+        (element.localName === 'row'
+          ? 'A' + attr(element, 'r')
+          : address({
+              r: 0,
+              c: Math.max(0, num(element, element.localName === 'brk' ? 'id' : 'min', 1) - 1),
+            }));
+      warnings.add(name + '!' + ref + ' · ' + element.localName);
+    }
   }
   const next = assemble({ ...doc, styles }, list, 0);
   const indices = list.map((_, i) => new Coordinates(assemble(next, list, i).layout));
@@ -485,6 +503,7 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
       warnings.add(indices[f.tab].name + '!' + address(f.start) + ' · chart');
     }
   }
+  const invalid: string[] = [];
   for (const f of pending) {
     try {
       const idx = indices[f.tab],
@@ -495,7 +514,7 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
         expr: delta ? mapRefs(expr, (ref) => idx.shift(ref, delta)) : expr,
       };
     } catch {
-      throw new GridError('FORMULA', 0, f.at);
+      invalid.push(f.at);
     }
   }
   for (const item of conditions) {
@@ -506,13 +525,21 @@ export async function importWorkbook(file: File, doc: CellGridReport) {
         (ref) => idx.shift(ref, item.delta),
       );
     } catch {
-      throw new GridError('FORMULA', 0, idx.label(item.cell.id));
+      invalid.push(idx.name + '!' + idx.label(item.cell.id));
     }
   }
+  if (invalid.length) throw new GridError('FORMULA', 0, [...new Set(invalid)].join(' / '));
   validateGrid(next.layout);
   return {
     next,
     warnings: [...warnings],
+    sheetsInfo: list.map(({ layout }, i) => ({
+      name: indices[i].name,
+      merges: layout.merges.length,
+      breaks: layout.rows.filter((r) => r.breakAfter).length,
+      headers: layout.repeatHeaderRows,
+      formulas: pending.filter((f) => f.tab === i).length,
+    })),
     sheets: sheets.length,
     cells: count,
     formulas: pending.length,

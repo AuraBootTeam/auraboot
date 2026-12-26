@@ -484,8 +484,19 @@ function RuntimeContent({
         </p>
       )}
       {shown && (
-        <section className="rounded bg-slate-100 p-3" data-testid="sealed-preview">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
+        <section
+          className="rounded bg-slate-100 p-3 max-md:flex max-md:flex-col max-md:p-1"
+          data-testid="sealed-preview"
+        >
+          {shown.plan.noData && (
+            <p role="status" data-testid="empty-period" className="p-2 text-sm">
+              {t(
+                '当前条件下没有可见数据，请调整期间或筛选。',
+                'No visible data. Adjust period or filters.',
+              )}
+            </p>
+          )}
+          <div className="mb-3 flex flex-wrap items-center gap-2 max-md:order-last max-md:mt-3">
             <b>
               {primary
                 ? shown.historical
@@ -803,7 +814,7 @@ function RuntimeContent({
                     {d.channel === 'EMAIL' ? t('邮件', 'Email') : t('企业微信', 'WeCom')} ·{' '}
                     {d.job_id.slice(0, 8)} ·{' '}
                     {d.state === 'ACCEPTED'
-                      ? t('网关已接收', 'Gateway accepted')
+                      ? t('网关已接收，未确认阅读', 'Gateway accepted, reading unconfirmed')
                       : d.state === 'FAILED'
                         ? t('投递失败', 'Failed')
                         : d.state === 'DENIED'

@@ -1,4 +1,4 @@
-import { periodRange } from './contract/panel/period';
+import { resolvePeriod } from './contract/businessPeriod';
 import { SourceStatus, type Trust } from './contract/ReaderTools';
 import { readerQuery } from './contract/readerQuery';
 import { TaskCenter } from './contract/TaskCenter';
@@ -98,22 +98,15 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
     publication: r.generation,
   });
   const { state } = useLocation();
-  const [plain, setParams] = useState<Params>(() => {
-    const month = state?.businessMonth;
-    const target = r.parameters.find(
-      (p) => p.kind === 'dateRange' && p.input === 'user' && !p.period,
-    );
-    if (
-      !route &&
-      r.monthQuery &&
-      target &&
-      typeof month === 'string' &&
-      /^\d{4}-(0[1-9]|1[0-2])$/.test(month) &&
-      month.slice(0, 4) !== '0000'
-    )
-      return { [target.id]: periodRange(month + '-01', 'month') };
-    return {};
-  });
+  const selection = !route && r.monthQuery ? resolvePeriod(state?.businessPeriod) : undefined;
+  const targets = r.parameters.filter(
+    (p) => p.kind === 'dateRange' && p.input === 'user' && !p.readOnly,
+  );
+  const [axis, chooseAxis] = useState(targets.length === 1 ? targets[0].id : '');
+  const [plain, setParams] = useState<Params>(() =>
+    selection && axis ? { [axis]: { start: selection.start, end: selection.end } } : {},
+  );
+  const requiresAxis = !!selection && !axis;
   const params = r.panel ? ctx.state.values : plain;
   return (
     <PanelContext.Provider value={r.panel ? ctx : null}>
@@ -124,12 +117,41 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
             : 'flex-1 overflow-auto bg-slate-50 p-2 text-slate-800 max-md:fixed max-md:inset-0 max-md:z-50 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] max-md:break-words md:px-6 md:py-8 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11'
         }
       >
-        <div className="mx-auto max-w-screen-xl space-y-5">
+        <div className="mx-auto max-w-screen-xl space-y-5 max-md:space-y-2">
           {!route && <ReaderBack />}
           <h1 className="text-2xl font-semibold">
             {r.title} · v{r.revision}
           </h1>
           <SourceStatus value={r} />
+          {selection && (
+            <div className="flex flex-wrap gap-2 text-sm">
+              {targets.length > 1 && (
+                <label>
+                  {t('业务日期字段', 'Business date field')}
+                  <select
+                    value={axis}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      chooseAxis(id);
+                      const next = { ...plain };
+                      delete next[axis];
+                      if (id) next[id] = { start: selection.start, end: selection.end };
+                      setParams(next);
+                    }}
+                  >
+                    <option value="">{t('请选择', 'Select')}</option>
+                    {targets.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {t('目录期间', 'Catalog period')} · {selection.name} {selection.start} –{' '}
+              {selection.end} · {selection.zone}
+            </div>
+          )}
           {r.panel ? (
             <PanelFields ctx={ctx} scope={r.pid + '.' + r.revision} />
           ) : (
@@ -160,9 +182,12 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
             />
           )}
           <RuntimePanel
+            key={axis}
             reader={
               !route && !r.fill && !r.analysis
-                ? readerQuery(r.parameters, params, r.panel ? ctx.invalid : undefined)
+                ? requiresAxis
+                  ? 'missing'
+                  : readerQuery(r.parameters, params, r.panel ? ctx.invalid : undefined)
                 : undefined
             }
             permissions={r.place}
