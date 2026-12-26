@@ -1,0 +1,74 @@
+[
+  {
+    "label": "字段与组件",
+    "description": "查看不同控件的录入和回显",
+    "path": "/p/showcase_all_fields",
+    "icon": "PanelsTopLeft"
+  },
+  {
+    "label": "数据模型",
+    "description": "定义业务对象与字段关系",
+    "path": "/meta/models",
+    "icon": "Database"
+  },
+  {
+    "label": "页面设计",
+    "description": "从模型生成列表、表单与详情",
+    "path": "/p/page_schema",
+    "icon": "LayoutTemplate"
+  },
+  {
+    "label": "视图与排期",
+    "description": "按负责人、优先级或时间查看",
+    "path": "/p/tpm_task",
+    "icon": "CalendarRange"
+  },
+  {
+    "label": "数据分析",
+    "description": "筛选报价并追到交付明细",
+    "path": "/dashboards/view/atq_delivery_overview",
+    "icon": "ChartPie"
+  },
+  {
+    "label": "图文报表",
+    "description": "编排报告并核对导出结果",
+    "path": "/p/c/report_management",
+    "icon": "FileBarChart"
+  },
+  {
+    "label": "决策规则",
+    "description": "检查验收条件与处理时限",
+    "path": "/decision-ops",
+    "icon": "GitBranch"
+  },
+  {
+    "label": "自动化",
+    "description": "连接业务事件和后续操作",
+    "path": "/automations",
+    "icon": "Workflow"
+  },
+  {
+    "label": "AI 需求整理",
+    "description": "将客户描述整理为项目草稿",
+    "path": "/p/c/tpm_project_ai_intake",
+    "icon": "Sparkles"
+  },
+  {
+    "label": "业务扩展",
+    "description": "查看定制工作区与项目联动",
+    "path": "/p/c/cde_delivery_workspace",
+    "icon": "Blocks"
+  },
+  {
+    "label": "插件管理",
+    "description": "核对模块和安装状态",
+    "path": "/plugins",
+    "icon": "Package"
+  },
+  {
+    "label": "操作审计",
+    "description": "按时间和操作人回查记录",
+    "path": "/audit-logs",
+    "icon": "ShieldCheck"
+  }
+]

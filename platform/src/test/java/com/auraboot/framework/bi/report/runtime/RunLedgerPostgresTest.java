@@ -95,6 +95,86 @@ class RunLedgerPostgresTest {
                         null);
     }
 
+    @Test
+    void restartWorkerBetweenClaimAndSeal() {
+        var lease = first.claim(key);
+        assertNotNull(lease);
+        first.close();
+        first = null;
+        assertNull(second.claim(key));
+        db.update("update ab_report_job set lease_until=now()-interval '1 second'");
+        var resumed = second.claim(key);
+        assertEquals(lease.fence() + 1, resumed.fence());
+        second.publish(resumed, "recovered", "valid", 1L);
+        assertEquals("SUCCEEDED", db.queryForObject("select state from ab_report_job", String.class));
+        assertNull(second.claim(key));
+    }
+
+    @Test
+    void dependencyIndexTracksNestedRebindDeleteAndRollback() throws Exception {
+        db.execute("create table ab_report(tenant_id bigint,pid varchar(26),deleted_flag boolean,dsl jsonb)");
+        db.update("insert into ab_report values(1,'a',false,?::jsonb)", """
+                {"sheets":[{"source":{"kind":"shared","code":"q","version":1}},
+                           {"source":{"kind":"shared","code":"q","version":1}}]}
+                """);
+        try (var resource = getClass().getResourceAsStream(
+                "/db/migration/core/V20261226133000__report_source_index.sql")) {
+            db.execute(new String(resource.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        String refs = "select source_code||source_version from ab_report_source_ref where tenant_id=1";
+        assertEquals(List.of("q1"), db.queryForList(refs, String.class));
+        db.update("update ab_report set dsl=?::jsonb", """
+                {"source":{"kind":"shared","code":"x","version":2}}
+                """);
+        db.update("insert into ab_report(tenant_id,pid,deleted_flag,dsl) select 2,pid,false,dsl from ab_report");
+        assertEquals(List.of("x2"), db.queryForList(refs, String.class));
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource()));
+        tx.executeWithoutResult(status -> {
+            db.update("delete from ab_report where tenant_id=1");
+            assertTrue(db.queryForList(refs, String.class).isEmpty());
+            status.setRollbackOnly();
+        });
+        assertEquals(List.of("x2"), db.queryForList(refs, String.class));
+        db.update("update ab_report set deleted_flag=true where tenant_id=1");
+        assertTrue(db.queryForList(refs, String.class).isEmpty());
+        assertEquals(1, db.queryForObject("select count(*) from ab_report_source_ref", Integer.class));
+    }
+
+    @Test
+    void modelOnlyDiscoveryDoesNotReadAnUnrelatedQueryCatalog() throws Exception {
+        db.execute("""
+                create table ab_report_dataset_revision(tenant_id bigint,env_id bigint,code text,
+                    revision int,action text,title text,definition jsonb,created_at timestamptz);
+                create table ab_named_query(code text);
+                insert into ab_report_dataset_revision
+                select 1,0,'ds'||i,1,'PUBLISH','card'||i,
+                    '{"document":{"datasets":[{"source":{"kind":"model","modelCode":"orders"}}]},"steps":[]}'::jsonb,now()
+                from generate_series(1,10) i
+                """);
+        try (var sql = getClass().getResourceAsStream(
+                "/db/migration/core/V20261225110000__report_dataset_certification.sql")) {
+            db.execute(new String(sql.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        var security = new RunSecurity(db, null, null, new com.fasterxml.jackson.databind.ObjectMapper());
+        var catalog = new SharedDatasets(db, security, null, null);
+        var named = org.mockito.Mockito.mock(com.auraboot.framework.meta.service.NamedQueryService.class);
+        var mapper = org.mockito.Mockito.mock(com.auraboot.framework.meta.mapper.NamedQueryMapper.class);
+        var grants = org.mockito.Mockito.mock(com.auraboot.framework.permission.engine.PermissionEvaluator.class);
+        var controller = new com.auraboot.framework.bi.controller.SharedDatasetController(
+                catalog, null, named, mapper, grants, null, null, null, null, null);
+        org.mockito.Mockito.when(grants.canAction(1L, "orders", "read")).thenReturn(true, true, false);
+        var actor = new MetaContext.Snapshot(1L, 1L, "actor", "user", Set.of(), 1L, null, null, null);
+        MetaContext.runWithSnapshot(actor, () -> {
+            var initial = controller.businessSources().getData();
+            assertEquals(10, initial.size());
+            db.update("insert into ab_named_query select 'unused'||i from generate_series(1,800) i");
+            assertEquals(initial, controller.explorationSources().getData());
+            assertTrue(controller.businessSources().getData().isEmpty());
+            org.mockito.Mockito.verifyNoInteractions(named, mapper);
+            org.mockito.Mockito.verify(grants, org.mockito.Mockito.times(3)).canAction(1L, "orders", "read");
+        });
+    }
+
     @AfterEach
     void cleanup() {
         if (first != null) first.close();

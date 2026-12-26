@@ -264,7 +264,10 @@ function Catalog({
   useEffect(() => {
     let controller: AbortController | undefined;
     let deadline: number | undefined;
+    let initialPending = false;
     const refresh = (quiet = false) => {
+      if (quiet && initialPending) return;
+      initialPending = false;
       window.clearTimeout(deadline);
       controller?.abort();
       setOffline(!navigator.onLine);
@@ -272,6 +275,7 @@ function Catalog({
       if (document.hidden || !navigator.onLine) return;
       controller = new AbortController();
       const { signal } = controller;
+      initialPending = !quiet;
       if (quiet)
         deadline = window.setTimeout(() => {
           controller?.abort();
@@ -280,15 +284,30 @@ function Catalog({
         }, 3500);
       void loadCatalog(
         {
-          boards: boards && !resources && section !== 'views' && section !== 'recent',
-          reports: reports && !resources,
-          manage: manage && (resources || section === 'all'),
+          boards:
+            boards &&
+            !resources &&
+            (!kind || kind === 'dashboard') &&
+            section !== 'views' &&
+            section !== 'recent',
+          reports: reports && !resources && (!kind || kind === 'report'),
+          manage: manage && (resources || (section === 'all' && kind === 'design')),
         },
         signal,
         resources,
+        { section, query, period: !!period.anchor, currentOnly, limit },
+        quiet
+          ? undefined
+          : (partial) => {
+              if (!signal.aborted) {
+                initialPending = false;
+                set(partial);
+              }
+            },
       )
         .then((result) => {
           if (!signal.aborted) {
+            initialPending = false;
             window.clearTimeout(deadline);
             set(result);
             warn(false);
@@ -296,6 +315,7 @@ function Catalog({
         })
         .catch(() => {
           if (!signal.aborted) {
+            initialPending = false;
             set(undefined);
             warn(true);
           }
@@ -319,7 +339,19 @@ function Catalog({
       window.removeEventListener('pageshow', reset);
       document.removeEventListener('visibilitychange', reset);
     };
-  }, [boards, reports, manage, resources, section, nonce]);
+  }, [
+    boards,
+    reports,
+    manage,
+    resources,
+    section,
+    nonce,
+    kind,
+    query,
+    period.anchor,
+    currentOnly,
+    limit,
+  ]);
   async function star(row: Asset) {
     if (write.current) return;
     const controller = new AbortController();
@@ -401,8 +433,11 @@ function Catalog({
               <Icon size={18} className="text-blue-700" />
               {name}
               <span className="ml-auto text-slate-600 tabular-nums">
-                {data && !data.failed.some((x) => x === k)
-                  ? rows.filter((r) => r.kind === k).length
+                {data &&
+                !data.failed.some((x) => x === k) &&
+                ((!kind && k !== 'design') || kind === k)
+                  ? String(rows.filter((r) => r.kind === k).length) +
+                    (k === 'report' && data.reportMore ? '+' : '')
                   : '—'}
               </span>
             </button>
@@ -719,7 +754,7 @@ function Catalog({
           );
         })}
       </ul>
-      {visible.length > limit && (
+      {(visible.length > limit || data?.reportMore) && (
         <button className={button} onClick={() => more((n) => n + 24)}>
           {l('显示更多', 'Show more')}
         </button>

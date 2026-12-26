@@ -8411,7 +8411,7 @@ test('AI01 match sheet headers, reject unknown fields, confirm a trial and trace
     ]),
     'data',
   );
-  await guide.locator('input[type=file]').setInputFiles({
+  await guide.getByLabel(/匹配 Excel 表头|Match Excel headers/).setInputFiles({
     name: 'trial.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: xlsx.write(book, { type: 'buffer', bookType: 'xlsx', compression: true }),
@@ -11198,7 +11198,7 @@ test('AI03 map a merged header and compare real budgets in both editors', async 
     ]);
   sheet['!merges'] = ['A1:A2', 'B1:C1'].map((ref) => xlsx.utils.decode_range(ref));
   xlsx.utils.book_append_sheet(book, sheet, 'data');
-  await guide.locator('input[type=file]').setInputFiles({
+  await guide.getByLabel(/匹配 Excel 表头|Match Excel headers/).setInputFiles({
     name: 'budget.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: xlsx.write(book, { type: 'buffer', bookType: 'xlsx', bookSST: true }),
@@ -15111,6 +15111,50 @@ if (process.env.REPORT_SNAPSHOT_TEST === '1')
           }
         },
       );
+test('G02 bounded reader search rechecks live publication and favorite visibility', async ({
+  page,
+  request,
+}) => {
+  const code = id();
+  const doc = orderEntry(code);
+  delete doc.fill;
+  doc.title = code;
+  const { pid } = await save(request, code, doc);
+  await post(request, '/api/report-publications/' + pid, {
+    action: 'PUBLISH',
+    revision: 1,
+    expected: 0,
+    role: '*',
+  });
+  const path = '/api/report-library/page?section=favorite&query=' + code;
+  const favorites = async () => (await (await request.get(path)).json()).data.items;
+  expect(await favorites()).toEqual([]);
+  await page.goto('/home?workspace=analysis');
+  const center = page.getByTestId('analysis-center');
+  const event = page.waitForResponse(
+    (r) =>
+      r.url().includes('/api/report-library/page?') &&
+      new URL(r.url()).searchParams.get('query') === code,
+  );
+  await center.getByRole('searchbox').fill(code);
+  const response = await event;
+  expect((await response.body()).byteLength).toBeLessThanOrEqual(65536);
+  expect(
+    (await response.json()).data.items.map((x: { report: { pid: string } }) => x.report.pid),
+  ).toEqual([pid]);
+  const card = center.getByTestId('asset-report-' + pid);
+  await card.getByRole('button', { name: /收藏|Favorite/ }).click();
+  await expect.poll(favorites).toHaveLength(1);
+  await center.getByTestId('center-favorite').click();
+  await expect(center.getByTestId('center-favorite')).toHaveAttribute('aria-current', 'page');
+  await center.getByRole('searchbox').fill(code);
+  await expect(card).toBeVisible();
+  await post(request, '/api/report-publications/' + pid, { action: 'WITHDRAW', expected: 1 });
+  await center.getByTestId('center-refresh').click();
+  await expect.poll(favorites).toEqual([]);
+  await expect(card).toHaveCount(0);
+});
+
 for (const mode of ['block', 'cellGrid'])
   test(
     'D01 D02 ' + mode + ' from catalog to results, export and return',

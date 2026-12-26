@@ -118,29 +118,218 @@ public class ReportPublications {
     }
 
     public List<Reader> catalog(String pid) {
-        var places = ReportDirectory.load(db, pid);
+        return catalog(pid, ReportDirectory.load(db, pid), null);
+    }
+
+    public record LibraryItem(Reader report, boolean favorite, Instant seen) {}
+
+    public record LibraryPage(List<LibraryItem> items, String next) {}
+
+    private record Position(int rank, long activity, String title, String pid) {}
+
+    private record LibraryCandidate(Position position, boolean favorite, Instant seen) {}
+
+    private Position position(String cursor) {
+        if (cursor.isEmpty()) return new Position(-1, 0, "", "");
+        try {
+            var key =
+                    security.parse(
+                            new String(
+                                    Base64.getUrlDecoder().decode(cursor),
+                                    java.nio.charset.StandardCharsets.UTF_8),
+                            Position.class);
+            if (key.pid() != null && key.title() != null) return key;
+        } catch (RuntimeException invalid) {
+            // Invalid cursors never disable the audience or directory checks.
+        }
+        require(false, 422, "CURSOR");
+        throw new IllegalArgumentException();
+    }
+
+    @Transactional(
+            readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public LibraryPage page(
+            String section,
+            String query,
+            String folder,
+            boolean period,
+            boolean currentOnly,
+            String cursor,
+            int size) {
+        require(
+                Set.of("all", "favorite", "recent", "views").contains(section)
+                        && size >= 1
+                        && size <= 50
+                        && cursor.length() <= 8192
+                        && query.length() <= 512
+                        && folder.length() <= 512,
+                422,
+                "CATALOG");
+        var a = actor();
+        var places = ReportDirectory.load(db, null);
+        var needle = query.strip().toLowerCase(Locale.ROOT);
+        var folders =
+                places.entrySet().stream()
+                        .filter(
+                                e ->
+                                        e.getValue().visible()
+                                                && e.getValue()
+                                                        .place()
+                                                        .folder()
+                                                        .toLowerCase(Locale.ROOT)
+                                                        .contains(needle))
+                        .map(Map.Entry::getKey)
+                        .toList();
+        var after = position(cursor);
+        int batchSize = Math.max(32, size + 1);
+        var items = new ArrayList<LibraryItem>();
+        String next = null;
+        int bytes = 128;
+        boolean prioritize = section.equals("all") && needle.isEmpty();
+        while (true) {
+            var batch =
+                    db.query(
+                            """
+                with latest as (
+                  select distinct on (report_pid) report_pid,title,action,tenant_id,audience,
+                    library_period,library_analysis,library_sources
+                  from ab_report_publication where tenant_id=? and env_id=?
+                  order by report_pid,generation desc
+                ), trusted as materialized (
+                  select d.code,d.revision::text version from (
+                    select distinct on (code) code,revision,action,tenant_id,env_id
+                    from ab_report_dataset_revision where tenant_id=? and env_id=? and action<>'DRAFT'
+                    order by code,revision desc
+                  ) d join lateral (
+                    select certified,data_as_of,freshness_hours from ab_report_dataset_certification x
+                    where x.tenant_id=d.tenant_id and x.env_id=d.env_id and x.code=d.code
+                      and x.revision=d.revision order by decision desc limit 1
+                  ) c on c.certified where d.action<>'WITHDRAW'
+                    and c.data_as_of+c.freshness_hours*interval '1 hour'>current_timestamp
+                ), ranked as (
+                  select p.report_pid,p.title,v.favorite,v.last_seen,
+                    case when ? and v.favorite then 0 when ? and v.last_seen is not null then 1 else 2 end priority,
+                    case when ? then coalesce((-extract(epoch from v.last_seen)*1000000)::bigint,0) else 0 end activity
+                  from ab_report h join latest p on p.report_pid=h.pid and p.tenant_id=h.tenant_id
+                  -- The four columns form the primary key. Keep the lookup correlated so
+                  -- a custom plan cannot rescan the member's full history for every title.
+                  left join lateral (
+                    select favorite,last_seen from ab_report_personal v
+                    where v.tenant_id=h.tenant_id and v.report_pid=h.pid
+                      and v.env_id=? and v.member_id=? limit 1
+                  ) v on true
+                  where h.tenant_id=? and not h.deleted_flag and h.status in ('draft','active','published')
+                    and (not ? or p.library_period) and (not ? or p.library_analysis)
+                    and (not ? or (p.library_sources<>'[]'::jsonb and not exists (
+                      select 1 from jsonb_array_elements(p.library_sources) src
+                      left join trusted t on src->>'kind'='shared' and t.code=src->>'code' and t.version=src->>'version'
+                      where t.code is null)))
+                    and p.action<>'WITHDRAW' and (not ? or v.favorite) and (not ? or v.last_seen is not null)
+                    and (strpos(lower(p.title),?)>0 or h.pid=any(string_to_array(?,','))) and
+                """
+                                    + AUDIENCE
+                                    + """
+                )
+                select * from ranked where (priority,activity,title,report_pid)>(?,?,?,?)
+                order by priority,activity,title,report_pid limit ?
+                """,
+                            (r, n) ->
+                                    new LibraryCandidate(
+                                            new Position(
+                                                    r.getInt(5),
+                                                    r.getLong(6),
+                                                    r.getString(2),
+                                                    r.getString(1)),
+                                            r.getBoolean(3),
+                                            r.getTimestamp(4) == null
+                                                    ? null
+                                                    : r.getTimestamp(4).toInstant()),
+                            a.tenantId(),
+                            env(a),
+                            a.tenantId(),
+                            env(a),
+                            prioritize,
+                            prioritize,
+                            prioritize || section.equals("recent"),
+                            env(a),
+                            a.memberId(),
+                            a.tenantId(),
+                            period,
+                            section.equals("views"),
+                            currentOnly,
+                            section.equals("favorite"),
+                            section.equals("recent"),
+                            needle,
+                            needle.isEmpty() ? "" : String.join(",", folders),
+                            a.memberId(),
+                            after.rank(),
+                            after.activity(),
+                            after.title(),
+                            after.pid(),
+                            batchSize);
+            if (batch.isEmpty()) break;
+            var byId = new HashMap<String, Reader>();
+            String ids = String.join(",", batch.stream().map(c -> c.position.pid).toList());
+            catalog(null, places, ids).forEach(r -> byId.put(r.pid(), r));
+            for (var c : batch) {
+                after = c.position;
+                var row = byId.get(after.pid);
+                if (row == null
+                        || (!folder.isEmpty() && !folder.equals(row.place.folder()))
+                        || (period && !row.monthQuery)
+                        || (currentOnly && !"CURRENT".equals(row.sourceTrust))
+                        || ("views".equals(section) && !row.analysis)) continue;
+                var item = new LibraryItem(row, c.favorite, c.seen);
+                var token =
+                        Base64.getUrlEncoder()
+                                .withoutPadding()
+                                .encodeToString(
+                                        security.encode(after)
+                                                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                int length =
+                        security.encode(item)
+                                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                                        .length
+                                + 1;
+                if (items.size() == size
+                        || bytes
+                                        + length
+                                        + Math.max(token.length(), next == null ? 0 : next.length())
+                                > 62000) {
+                    require(!items.isEmpty(), 422, "CATALOG_ITEM_SIZE");
+                    return new LibraryPage(items, next);
+                }
+                bytes += length;
+                items.add(item);
+                next = token;
+            }
+            if (batch.size() < batchSize) break;
+        }
+        return new LibraryPage(items, null);
+    }
+
+    private List<Reader> catalog(
+            String pid, Map<String, ReportDirectory.Access> places, String ids) {
         var identities = new HashMap<String, Set<String>>();
         var a = actor();
         return db
                 .query(
                         """
 select p.report_pid,p.generation,p.revision,p.title,case when ?::text is null then '[]'::jsonb else
- coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel, jsonb_exists(p.dsl,'fill'), jsonb_exists(p.dsl,'readerView'),p.audience::text,
+ coalesce((select jsonb_agg(v) from jsonb_array_elements(p.dsl->'parameters') v where v->>'input'='user'),'[]'::jsonb) end params,case when ?::text is not null then p.dsl->'panel' end panel, p.library_fill, p.library_analysis,p.audience::text,
 case when trust.total=0 then 'DIRECT'
      when trust.marked<trust.total then 'UNVERIFIED'
      when trust.valid_until<=current_timestamp then 'STALE' else 'CURRENT' end,
 case when trust.total=trust.marked then trust.watermark end,p.created_at,
-not jsonb_exists(p.dsl,'panel') and not jsonb_exists(p.dsl,'readerView')
-and not jsonb_exists(p.dsl,'fill') and
-(select count(*)>0 from jsonb_array_elements(p.dsl->'parameters') param
- where param->>'input'='user' and param->>'kind'='dateRange' and not coalesce((param->>'readOnly')::boolean,false))
+p.library_period
 from ab_report h join lateral (
 select * from ab_report_publication where tenant_id=h.tenant_id and report_pid=h.pid and env_id=?
 order by generation desc limit 1) p on true
 left join lateral (
  select count(*) total,count(c.data_as_of) marked,min(c.data_as_of) watermark,
  min(c.data_as_of+c.freshness_hours*interval '1 hour') valid_until
- from jsonb_path_query(p.dsl,'$.**.datasets[*].source') src
+ from jsonb_array_elements(p.library_sources) src
  left join lateral (
    select revision,action from ab_report_dataset_revision d where d.tenant_id=p.tenant_id
    and d.env_id=p.env_id and d.code=src->>'code' and d.action<>'DRAFT' order by revision desc limit 1
@@ -155,34 +344,42 @@ where h.tenant_id=? and not h.deleted_flag and h.status in ('draft','active','pu
 and (?::text is null or h.pid=?) and p.action<>'WITHDRAW' and
 """
                                 + AUDIENCE
+                                + (ids == null ? "" : " and h.pid=any(string_to_array(?,','))")
                                 + " order by p.title,p.report_pid",
-                        (r, n) -> !matches(db, r.getString(9), a.memberId(), identities)
-                                ? null : new Reader(
-                                        r.getString(1),
-                                        r.getInt(2),
-                                        r.getInt(3),
-                                        r.getString(4),
-                                        security.parse(
-                                                Objects.toString(r.getString(5), "[]"),
-                                                JsonNode.class),
-                                        r.getString(6) == null
-                                                ? null
-                                                : security.parse(r.getString(6), JsonNode.class),
-                                        r.getBoolean(7),
-                                        r.getBoolean(8),
-                                        places.getOrDefault(r.getString(1), ReportDirectory.ROOT)
-                                                .place(),
-                                        r.getString(10),
-                                        r.getTimestamp(11) == null ? null : r.getTimestamp(11).toInstant(),
-                                        r.getTimestamp(12).toInstant(),
-                                        r.getBoolean(13)),
-                        pid,
-                        pid,
-                        env(a),
-                        a.tenantId(),
-                        pid,
-                        pid,
-                        a.memberId())
+                        (r, n) ->
+                                !matches(db, r.getString(9), a.memberId(), identities)
+                                        ? null
+                                        : new Reader(
+                                                r.getString(1),
+                                                r.getInt(2),
+                                                r.getInt(3),
+                                                r.getString(4),
+                                                security.parse(
+                                                        Objects.toString(r.getString(5), "[]"),
+                                                        JsonNode.class),
+                                                r.getString(6) == null
+                                                        ? null
+                                                        : security.parse(
+                                                                r.getString(6), JsonNode.class),
+                                                r.getBoolean(7),
+                                                r.getBoolean(8),
+                                                places.getOrDefault(
+                                                                r.getString(1),
+                                                                ReportDirectory.ROOT)
+                                                        .place(),
+                                                r.getString(10),
+                                                r.getTimestamp(11) == null
+                                                        ? null
+                                                        : r.getTimestamp(11).toInstant(),
+                                                r.getTimestamp(12).toInstant(),
+                                                r.getBoolean(13)),
+                        ids == null
+                                ? new Object[] {
+                                    pid, pid, env(a), a.tenantId(), pid, pid, a.memberId()
+                                }
+                                : new Object[] {
+                                    pid, pid, env(a), a.tenantId(), pid, pid, a.memberId(), ids
+                                })
                 .stream()
                 .filter(Objects::nonNull)
                 .filter(r -> places.getOrDefault(r.pid(), ReportDirectory.ROOT).visible())
@@ -190,17 +387,28 @@ and (?::text is null or h.pid=?) and p.action<>'WITHDRAW' and
     }
 
     private String audience(String selection) {
-        require(selection != null && !selection.isBlank() && selection.length() <= 2048, 422, "AUDIENCE");
+        require(
+                selection != null && !selection.isBlank() && selection.length() <= 2048,
+                422,
+                "AUDIENCE");
         if ("*".equals(selection)) return null;
         if (selection.startsWith("@")) {
             var parts = selection.substring(1).split(":", 2);
-            require(parts.length == 2 && Set.of("user", "department", "department_tree").contains(parts[0]),
-                    422, "AUDIENCE");
+            require(
+                    parts.length == 2
+                            && Set.of("user", "department", "department_tree").contains(parts[0]),
+                    422,
+                    "AUDIENCE");
             var ids = ReportDirectory.validateSubjects(db, parts[0], parts[1]);
             return "@" + parts[0] + ":" + String.join(",", new TreeSet<>(ids));
         }
-        var ids = db.queryForList("select id from ab_role where tenant_id=? and code=?"
-                + " and status='active' and not deleted_flag", Long.class, actor().tenantId(), selection);
+        var ids =
+                db.queryForList(
+                        "select id from ab_role where tenant_id=? and code=?"
+                                + " and status='active' and not deleted_flag",
+                        Long.class,
+                        actor().tenantId(),
+                        selection);
         require(ids.size() == 1, 422, "AUDIENCE");
         return ids.getFirst().toString();
     }
@@ -209,7 +417,8 @@ and (?::text is null or h.pid=?) and p.action<>'WITHDRAW' and
     static boolean matches(JdbcTemplate db, String scope, long member, Map<String, Set<String>> cache) {
         if (scope == null || !scope.startsWith("@")) return true;
         var parts = scope.substring(1).split(":", 2);
-        if (parts.length != 2 || !Set.of("user", "department", "department_tree").contains(parts[0]))
+        if (parts.length != 2
+                || !Set.of("user", "department", "department_tree").contains(parts[0]))
             return false;
         var identities = cache.computeIfAbsent(parts[0], kind -> ReportDirectory.subjects(db, kind, member));
         return Arrays.stream(parts[1].split(",")).anyMatch(identities::contains);

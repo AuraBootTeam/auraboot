@@ -7,6 +7,7 @@ import { hasAggregateModel } from '../../utils/aggregateModel';
  * Supports an 80% threshold reference line, drill-down, and linkage.
  */
 
+import { useI18n } from '~/contexts/I18nContext';
 import React, { useMemo, useCallback } from 'react';
 import ReactECharts from './EChartsHost';
 import type { EChartsOption } from 'echarts';
@@ -119,6 +120,7 @@ export const SmartParetoChart: React.FC<SmartParetoChartProps> = ({
   style,
   chartOptions,
 }) => {
+  const { locale } = useI18n();
   const isConfigured = isDataSourceConfigured(dataSource);
 
   const { data, loading, error } = useChartData({
@@ -181,6 +183,9 @@ export const SmartParetoChart: React.FC<SmartParetoChartProps> = ({
     const metrics = data.meta?.metrics || [];
     const dimensionKey = dimensions[0];
     const metricKey = metrics[0];
+    const zh = locale.startsWith('zh');
+    const caption = metricKey === 'value' ? (zh ? '数值' : 'Value') : metricKey;
+    const cumulativeLabel = zh ? '累计占比' : 'Cumulative %';
 
     // Sort rows by the first metric descending
     const sortedRows = [...data.rows].sort((a, b) => {
@@ -232,7 +237,7 @@ export const SmartParetoChart: React.FC<SmartParetoChartProps> = ({
       },
       legend: {
         bottom: 0,
-        data: [metricKey, 'Cumulative %'],
+        data: [caption, cumulativeLabel],
       },
       grid: {
         left: '3%',
@@ -252,7 +257,7 @@ export const SmartParetoChart: React.FC<SmartParetoChartProps> = ({
       yAxis: [
         {
           type: 'value',
-          name: metricKey,
+          name: caption,
           nameTextStyle: { padding: [0, 0, 0, 50] },
         },
         {
@@ -266,7 +271,7 @@ export const SmartParetoChart: React.FC<SmartParetoChartProps> = ({
       series: [
         // Bar series on the primary Y-axis
         {
-          name: metricKey,
+          name: caption,
           type: 'bar',
           data: values,
           yAxisIndex: 0,
@@ -278,7 +283,7 @@ export const SmartParetoChart: React.FC<SmartParetoChartProps> = ({
         },
         // Cumulative percentage line on the secondary Y-axis
         {
-          name: 'Cumulative %',
+          name: cumulativeLabel,
           type: 'line',
           data: cumulativePercentages,
           yAxisIndex: 1,
@@ -315,7 +320,7 @@ export const SmartParetoChart: React.FC<SmartParetoChartProps> = ({
 
     // Merge with custom options
     return chartOptions ? { ...baseOptions, ...chartOptions } : baseOptions;
-  }, [data, title, showThreshold, thresholdValue, barColor, lineColor, chartOptions]);
+  }, [data, title, showThreshold, thresholdValue, barColor, lineColor, chartOptions, locale]);
 
   /**
    * ECharts event handlers

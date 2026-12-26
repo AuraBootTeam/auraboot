@@ -51,6 +51,10 @@ public interface PluginImportHistoryMapper extends BaseMapper<PluginImportHistor
     @ResultMap("mybatis-plus_PluginImportHistory")
     PluginImportHistory findLastSuccessful(@Param("tenantId") Long tenantId, @Param("pluginId") String pluginId);
 
+    @Update("UPDATE ab_plugin_import_history SET status = 'previewing', updated_at = statement_timestamp() "
+            + "WHERE import_id = #{importId} AND status = 'parsing' AND completed_at IS NULL")
+    int openPreview(@Param("importId") String importId);
+
     /**
      * Update import status.
      */
@@ -66,6 +70,8 @@ public interface PluginImportHistoryMapper extends BaseMapper<PluginImportHistor
     /**
      * Mark import as failed with error message.
      */
-    @Update("UPDATE ab_plugin_import_history SET status = 'failed', error_message = #{errorMessage}, error_detail = #{errorDetail}, completed_at = NOW(), updated_at = NOW() WHERE import_id = #{importId}")
+    @Update("UPDATE ab_plugin_import_history SET status = 'failed', error_message = #{errorMessage}, error_detail = #{errorDetail}, completed_at = NOW(), updated_at = NOW() "
+            + "WHERE id IN (SELECT id FROM ab_plugin_import_history WHERE import_id = #{importId} "
+            + "AND status IN ('parsing','validating','previewing') AND completed_at IS NULL FOR UPDATE SKIP LOCKED)")
     int markFailed(@Param("importId") String importId, @Param("errorMessage") String errorMessage, @Param("errorDetail") String errorDetail);
 }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 vi.mock('~/shared/services/chartDataService', () => ({
   chartDataService: { fetchChartData: vi.fn() },
@@ -99,4 +99,27 @@ describe('useKanbanData - authoritative full-pipeline aggregates', () => {
     expect(result.current.columns).toEqual([]);
     expect(list).not.toHaveBeenCalled();
   });
+});
+
+it('does not clear loading or fetch stale cards when a superseded aggregate resolves', async () => {
+  function pendingRequest() {
+    type Response = Awaited<ReturnType<typeof aggregate>>;
+    let resolve!: (value: Response) => void;
+    const promise = new Promise<Response>((done) => { resolve = done; });
+    return { promise, resolve };
+  }
+  const older = pendingRequest();
+  const newer = pendingRequest();
+  const meta = { dimensions: ['stage'], metrics: ['kanban_total_count'] };
+  aggregate.mockReset().mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+  list.mockClear();
+  const { result, rerender } = renderHook((dataSource: typeof source) => useKanbanData({ dataSource }), {
+    initialProps: source,
+  });
+  rerender({ ...source, modelCode: 'another_model' });
+  await act(async () => older.resolve({ rows: [{ stage: 'old', kanban_total_count: 1 }], meta, summary: {} }));
+  expect(result.current.loading).toBe(true);
+  expect(list).not.toHaveBeenCalled();
+  await act(async () => newer.resolve({ rows: [], meta, summary: {} }));
+  expect(result.current.loading).toBe(false);
 });

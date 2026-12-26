@@ -95,10 +95,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -176,8 +175,11 @@ public class PluginImportServiceImpl implements PluginImportService {
     @org.springframework.beans.factory.annotation.Autowired
     private PluginPackageReplacements packageReplacements;
 
-    // Cache for in-progress imports (importId -> manifest)
-    private final Map<String, ImportContext> importContextCache = new ConcurrentHashMap<>();
+    // Another node may win the database sweep. Expire this node's retained ZIPs independently.
+    private final Map<String, ImportContext> importContextCache = Caffeine.newBuilder()
+            .expireAfterWrite(IMPORT_LOCK_LEASE_MINUTES, TimeUnit.MINUTES)
+            .scheduler(com.github.benmanes.caffeine.cache.Scheduler.systemScheduler())
+            .<String, ImportContext>build().asMap();
 
     private static ObjectMapper createObjectMapper() {
         ObjectMapper mapper = new ObjectMapper();
@@ -514,14 +516,14 @@ public class PluginImportServiceImpl implements PluginImportService {
 
         // Update history status
         if (result.isValid()) {
-            importHistoryMapper.updateStatus(importId, ImportStatus.PREVIEWING.code());
+            if (importHistoryMapper.openPreview(importId) != 1) {
+                throw new PluginException("Import expired during validation. Preview again before retrying.");
+            }
+            importContextCache.put(importId, new ImportContext(manifest, history, result));
         } else {
             String errorSummary = String.join("; ", result.getErrors());
             importHistoryMapper.markFailed(importId, errorSummary, null);
         }
-
-        // Cache the context
-        importContextCache.put(importId, new ImportContext(manifest, history, result));
 
             return result;
         } catch (Exception e) {
@@ -566,19 +568,24 @@ public class PluginImportServiceImpl implements PluginImportService {
 
     @Override
     public ImportPreviewResult preview(String importId, ImportRequest request) {
-        ImportContext context = importContextCache.get(importId);
-        if (context == null) {
-            throw new PluginException("Import not found: " + importId);
-        }
-
-        // Re-generate preview with updated options
-        return context.getPreviewResult();
+        ImportPreviewResult result = getPreview(importId);
+        if (result == null) throw new PluginException("Import not found: " + importId);
+        return result;
     }
 
     @Override
     public ImportPreviewResult getPreview(String importId) {
         ImportContext context = importContextCache.get(importId);
-        return context != null ? context.getPreviewResult() : null;
+        if (context == null || !requireTenantContextForImport().equals(context.getHistory().getTenantId())) return null;
+        if (!Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM ab_plugin_import_history
+                    WHERE tenant_id = ? AND import_id = ? AND status = 'previewing' AND completed_at IS NULL
+                      AND updated_at >= statement_timestamp() - ? * interval '1 minute')
+                """, Boolean.class, context.getHistory().getTenantId(), importId, IMPORT_LOCK_LEASE_MINUTES))) {
+            importContextCache.remove(importId, context);
+            return null;
+        }
+        return context.getPreviewResult();
     }
 
     // ==================== Execute ====================
@@ -588,6 +595,15 @@ public class PluginImportServiceImpl implements PluginImportService {
     public ImportExecuteResult execute(String importId, ImportRequest request) {
         ImportContext context = importContextCache.get(importId);
         if (context == null) {
+            var history = getImportStatus(importId);
+            if (history != null) {
+                String action = switch (ImportStatus.fromCode(history.status())) {
+                    case FAILED, CANCELLED -> "Preview again before retrying.";
+                    case SUCCESS, ROLLED_BACK -> "This import cannot be replayed.";
+                    default -> "Check import history before starting another preview.";
+                };
+                throw new PluginException("Import " + importId + " is " + history.status() + ". " + action);
+            }
             throw new PluginException("Import not found: " + importId);
         }
 
@@ -599,8 +615,7 @@ public class PluginImportServiceImpl implements PluginImportService {
         // createPreviewFromManifest already does: validateManifest, checkConflicts,
         // analyzeDependencies, generateChangePreview (resource counts via addChange)
         ImportPreviewResult preview = createPreviewFromManifest(manifest, "preview", "json");
-        // Remove the cached ImportContext since we won't execute
-        importContextCache.remove(preview.getImportId());
+        if (preview.isValid()) cancelImport(preview.getImportId());
         return preview;
     }
 
@@ -626,15 +641,6 @@ public class PluginImportServiceImpl implements PluginImportService {
      */
     private ImportExecuteResult executeWithLock(ImportContext context, ImportRequest request) {
         PluginAgentResourceGuard.requireManifest(context.getManifest(), agentDefinitionResources);
-        packageReplacements.requireImportable(context.getManifest().getPluginId());
-        packageReplacements.selectAgentTemplates(context.getManifest(), request.getAgentTemplateCodes());
-        PluginAgentResourceGuard.requireManifest(context.getManifest(), agentDefinitionResources);
-        // Merge manifest importOptions as defaults before applying hard defaults.
-        // Manifest options only take effect when the request field is null (i.e., not explicitly set by caller).
-        mergeManifestImportOptions(context.getManifest(), request);
-
-        // Apply defaults for any null fields (Jackson + Lombok @ConstructorProperties pitfall)
-        request.applyDefaults();
         String pluginId = context.getManifest().getPluginId();
         String importId = context.getHistory().getImportId();
         Long tenantId = MetaContext.getCurrentTenantId();
@@ -643,27 +649,43 @@ public class PluginImportServiceImpl implements PluginImportService {
         }
         String lockKey = "plugin-import:" + tenantId + ":" + pluginId;
 
-        // Guard: clean up stale IMPORTING records (>10 min old)
-        cleanupStaleImports(pluginId);
-
-        // Acquire distributed lock (lease is configurable via PLUGIN_IMPORT_LOCK_LEASE_MINUTES).
-        boolean locked = distributedLock.tryLock(lockKey, IMPORT_LOCK_LEASE_MINUTES, TimeUnit.MINUTES);
-        if (!locked) {
-            PluginException lockException = new PluginException(
-                    "Plugin '" + pluginId + "' is being imported by another process. Please try again later.");
-            markImportFailedInNewTransaction(importId, lockException);
-            throw lockException;
+        if (!importContextCache.remove(importId, context)) {
+            throw new PluginException("Import preview already claimed. Preview again before retrying.");
         }
-
+        boolean locked = false;
         try {
+            packageReplacements.requireImportable(context.getManifest().getPluginId());
+            packageReplacements.selectAgentTemplates(context.getManifest(), request.getAgentTemplateCodes());
+            PluginAgentResourceGuard.requireManifest(context.getManifest(), agentDefinitionResources);
+            // Merge manifest importOptions as defaults before applying hard defaults.
+            // Manifest options only take effect when the request field is null (i.e., not explicitly set by caller).
+            mergeManifestImportOptions(context.getManifest(), request);
+
+            // Apply defaults for any null fields (Jackson + Lombok @ConstructorProperties pitfall)
+            request.applyDefaults();
+            locked = distributedLock.tryLock(lockKey, IMPORT_LOCK_LEASE_MINUTES, TimeUnit.MINUTES);
+            if (!locked) {
+                throw new PluginException("Plugin '" + pluginId + "' is being imported by another process. Please try again later.");
+            }
+            cleanupStaleImports(pluginId);
             // Run import in a programmatic transaction
             TransactionTemplate txTemplate = new TransactionTemplate(transactionManager);
             return txTemplate.execute(status -> {
+                if (jdbcTemplate.update("""
+                        UPDATE ab_plugin_import_history SET status = 'importing', updated_at = statement_timestamp()
+                        WHERE tenant_id = ? AND import_id = ? AND status = 'previewing' AND completed_at IS NULL
+                          AND updated_at >= statement_timestamp() - ? * interval '1 minute'
+                        """, tenantId, importId, IMPORT_LOCK_LEASE_MINUTES) != 1) {
+                    throw new PluginException("Import preview expired or already used. Preview again before retrying.");
+                }
                 authorizationWriteLock.mutate();
                 return doExecute(context, request);
             });
         } catch (PluginException e) {
             markImportFailedInNewTransaction(importId, e);
+            if (org.springframework.core.NestedExceptionUtils.getMostSpecificCause(e) instanceof java.sql.SQLException) {
+                throw new PluginException(rootErrorMessage(e), e);
+            }
             throw e;
         } catch (UnexpectedRollbackException e) {
             log.error("Plugin import rolled back unexpectedly: importId={}, pluginId={}, message={}",
@@ -674,7 +696,7 @@ public class PluginImportServiceImpl implements PluginImportService {
             markImportFailedInNewTransaction(importId, e);
             throw new PluginException("Import failed: " + rootErrorMessage(e), e);
         } finally {
-            distributedLock.unlock(lockKey);
+            if (locked) distributedLock.unlock(lockKey);
         }
     }
 
@@ -717,45 +739,44 @@ public class PluginImportServiceImpl implements PluginImportService {
         return !Boolean.FALSE.equals(manifest.getImportOptions().getValidateReferences());
     }
 
-    /**
-     * Clean up stale import records that are stuck in IMPORTING status for over configured lease window.
-     * This prevents permanently blocked imports caused by crashed processes or network failures.
-     */
-    private void cleanupStaleImports(String pluginId) {
-        // Clean up both IMPORTING and PREVIEWING stale records.
-        // PREVIEWING can become orphaned when parseDirectory succeeds but execute fails
-        // (e.g., lock contention), leaving history records stuck in a non-terminal state.
-        List<PluginImportHistory> staleImports = importHistoryMapper.selectList(
-                new LambdaQueryWrapper<PluginImportHistory>()
-                        .eq(PluginImportHistory::getPluginId, pluginId)
-                        .in(PluginImportHistory::getStatus,
-                                ImportStatus.IMPORTING.code(),
-                                ImportStatus.PREVIEWING.code(),
-                                ImportStatus.PARSING.code(),
-                                ImportStatus.VALIDATING.code())
-        );
+    // Run independently of retries so abandoned plugins also converge after restart.
+    @org.springframework.scheduling.annotation.Scheduled(initialDelay = 60000, fixedDelay = 60000)
+    public void recoverInterruptedImports() {
+        expireImports("", IMPORT_LOCK_LEASE_MINUTES);
+    }
 
-        Instant staleThreshold = Instant.now().minus(Duration.ofMinutes(IMPORT_LOCK_LEASE_MINUTES));
-        for (PluginImportHistory stale : staleImports) {
-            if (stale.getUpdatedAt() != null && stale.getUpdatedAt().isBefore(staleThreshold)) {
-                log.warn("Marking stale import as FAILED: importId={}, pluginId={}, status={}, updatedAt={}",
-                        logSafe(stale.getImportId()), logSafe(pluginId), logSafe(stale.getStatus()), stale.getUpdatedAt());
-                importHistoryMapper.markFailed(stale.getImportId(),
-                        "Import timed out (stale record in " + stale.getStatus() + " status)",
-                        null);
-            } else if (ImportStatus.IMPORTING.code().equals(stale.getStatus())) {
-                // Only IMPORTING status indicates an active import in progress.
-                // PREVIEWING/PARSING/VALIDATING are pre-execution states that don't hold
-                // the distributed lock, so they should not block new imports.
-                throw new PluginException(
-                        "Plugin '" + pluginId + "' has an active import in progress (importId: "
-                                + stale.getImportId() + "). Please wait for it to complete.");
-            }
-            // For non-IMPORTING in-progress states (PREVIEWING, PARSING, VALIDATING)
-            // that are not yet stale: they don't hold the distributed lock, so we
-            // allow the new import to proceed. The old preview context will be
-            // overwritten or garbage-collected from the cache.
+    private void cleanupStaleImports(String pluginId) {
+        Long tenantId = requireTenantContextForImport();
+        expireImports("AND tenant_id = ? AND plugin_id = ?", IMPORT_LOCK_LEASE_MINUTES, tenantId, pluginId);
+        if (Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM ab_plugin_import_history
+                    WHERE tenant_id = ? AND plugin_id = ? AND status = 'importing' AND completed_at IS NULL)
+                """, Boolean.class, tenantId, pluginId))) {
+            throw new PluginException("Plugin '" + pluginId + "' has an active import in progress. Please wait for it to complete.");
         }
+    }
+
+    // A live execution holds the history row until commit. Never wait for it or
+    // overwrite its outcome, even when it runs longer than the distributed lease.
+    private void expireImports(String scope, Object... args) {
+        var expired = jdbcTemplate.queryForList("""
+                WITH stale AS (
+                    SELECT id FROM ab_plugin_import_history
+                    WHERE status IN ('parsing','validating','previewing','importing')
+                      AND completed_at IS NULL
+                      AND updated_at < statement_timestamp() - ? * interval '1 minute'
+                      %s
+                    ORDER BY updated_at, id LIMIT 100 FOR UPDATE SKIP LOCKED
+                )
+                UPDATE ab_plugin_import_history h
+                   SET status = 'failed', completed_at = statement_timestamp(), updated_at = statement_timestamp(),
+                       error_message = COALESCE(NULLIF(h.error_message, ''),
+                           'Import expired in ' || h.status || '. Preview again before retrying.')
+                  FROM stale WHERE h.id = stale.id
+                RETURNING h.import_id
+                """.formatted(scope), String.class, args);
+        expired.forEach(importContextCache::remove);
+        if (!expired.isEmpty()) log.warn("Expired {} interrupted plugin imports", expired.size());
     }
 
     private ImportExecuteResult doExecute(ImportContext context, ImportRequest request) {
@@ -773,9 +794,6 @@ public class PluginImportServiceImpl implements PluginImportService {
                 .build();
 
         try {
-            // Update status to importing
-            importHistoryMapper.updateStatus(importId, ImportStatus.IMPORTING.code());
-
             // DSL V4 Phase B: hard-fail BEFORE any resource is persisted if a declared page
             // violates the v4 import contract (version/kind/layout/blockType/grid/JSON-schema).
             // Advisory page findings (label/i18n/field-ref/...) do not block here; they continue
@@ -883,9 +901,6 @@ public class PluginImportServiceImpl implements PluginImportService {
             result.calculateDuration();
 
             throw new PluginException("Import failed: " + e.getMessage(), e);
-        } finally {
-            // Clean up cache
-            importContextCache.remove(importId);
         }
 
         return result;
@@ -949,6 +964,9 @@ public class PluginImportServiceImpl implements PluginImportService {
         Throwable cursor = throwable;
         while (cursor.getCause() != null) {
             cursor = cursor.getCause();
+        }
+        if (cursor instanceof java.sql.SQLException) {
+            return "Database error during import. Check import history and database availability before retrying.";
         }
         String message = cursor.getMessage();
         return (message == null || message.isBlank()) ? throwable.toString() : message;
@@ -1704,17 +1722,21 @@ public class PluginImportServiceImpl implements PluginImportService {
     @Override
     public ImportHistoryDTO getImportStatus(String importId) {
         PluginImportHistory history = importHistoryMapper.findByImportId(importId);
-        return history != null ? toHistoryDTO(history) : null;
+        return history != null && requireTenantContextForImport().equals(history.getTenantId())
+                ? toHistoryDTO(history) : null;
     }
 
     @Override
     public boolean cancelImport(String importId) {
-        ImportContext context = importContextCache.remove(importId);
-        if (context != null) {
-            importHistoryMapper.updateStatus(importId, ImportStatus.CANCELLED.code());
-            return true;
-        }
-        return false;
+        Long tenantId = requireTenantContextForImport();
+        ImportContext context = importContextCache.get(importId);
+        if (context == null || !tenantId.equals(context.getHistory().getTenantId())) return false;
+        int changed = jdbcTemplate.update("""
+                UPDATE ab_plugin_import_history SET status = 'cancelled', completed_at = NOW(), updated_at = NOW()
+                WHERE tenant_id = ? AND import_id = ? AND status = 'previewing' AND completed_at IS NULL
+                """, tenantId, importId);
+        importContextCache.remove(importId, context);
+        return changed == 1;
     }
 
     private ImportHistoryDTO toHistoryDTO(PluginImportHistory history) {

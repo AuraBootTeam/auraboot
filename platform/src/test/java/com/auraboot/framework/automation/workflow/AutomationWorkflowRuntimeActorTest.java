@@ -34,6 +34,14 @@ class AutomationWorkflowRuntimeActorTest {
 
     @AfterEach void clear() { MetaContext.clear(); }
 
+    @Test
+    void missingWorkflowProviderReportsUnsupportedFeatureBeforeDeployment() {
+        assertThatThrownBy(() -> runtime.deploy(automation()))
+                .isInstanceOf(com.auraboot.framework.exception.BusinessException.class)
+                .hasMessageContaining("BPM");
+        verify(registry, never()).execute(any(), any());
+    }
+
     private Automation automation() {
         Automation automation = new Automation();
         automation.setPid("owned-automation"); automation.setTenantId(12L);

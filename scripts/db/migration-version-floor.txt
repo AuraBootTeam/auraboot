@@ -16,4 +16,4 @@
 # scripts/db/check-migration-order-vs-base.sh closes that gap on pull requests:
 # a migration added below the base branch's highest version is rejected.
 version=20261226160000
-count=209
+count=211

@@ -1,0 +1,101 @@
+[
+  {
+    "id": "team-work",
+    "type": "smart-table-chart",
+    "componentType": "smart-table-chart",
+    "props": {},
+    "x": 0,
+    "y": 9,
+    "w": 8,
+    "h": 5,
+    "config": {
+      "title": {
+        "zh-CN": "进行中 · 按到期日排序",
+        "en-US": "In progress · due first"
+      },
+      "modelCode": "tpm_task",
+      "filters": [
+        {
+          "field": "tpm_ts_status",
+          "operator": "eq",
+          "value": "in_progress"
+        }
+      ],
+      "table": {
+        "columns": [
+          {
+            "field": "tpm_ts_title",
+            "label": {
+              "zh-CN": "执行事项",
+              "en-US": "Task"
+            }
+          },
+          {
+            "field": "tpm_ts_assignee",
+            "label": {
+              "zh-CN": "负责人",
+              "en-US": "Owner"
+            }
+          },
+          {
+            "field": "tpm_ts_priority",
+            "label": {
+              "zh-CN": "优先级",
+              "en-US": "Priority"
+            },
+            "dictCode": "tpm_priority"
+          },
+          {
+            "field": "tpm_ts_due_date",
+            "label": {
+              "zh-CN": "计划完成",
+              "en-US": "Due"
+            },
+            "format": "date"
+          }
+        ]
+      },
+      "defaultSort": {
+        "field": "tpm_ts_due_date",
+        "order": "asc"
+      },
+      "pageSize": 6,
+      "striped": false
+    }
+  },
+  {
+    "id": "team-load",
+    "type": "smart-bar-chart",
+    "componentType": "smart-bar-chart",
+    "props": {},
+    "x": 8,
+    "y": 9,
+    "w": 4,
+    "h": 5,
+    "config": {
+      "title": {
+        "zh-CN": "团队分工 · 全部任务",
+        "en-US": "Team assignments"
+      },
+      "dataSource": {
+        "type": "aggregate",
+        "modelCode": "tpm_task",
+        "dimensions": [
+          "tpm_ts_assignee"
+        ],
+        "metrics": [
+          {
+            "field": "id",
+            "aggregation": "count",
+            "alias": "value"
+          }
+        ]
+      },
+      "metricLabels": {
+        "value": "任务数"
+      },
+      "showLabel": true,
+      "orientation": "horizontal"
+    }
+  }
+]

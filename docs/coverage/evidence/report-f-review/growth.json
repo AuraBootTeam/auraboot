@@ -1,0 +1,938 @@
+{
+  "light-oss": {
+    "tier": "light",
+    "edition": "oss",
+    "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+    "build": "5cea4445e16c45ebf77e3fc344833796976651ec2f68fda339b20ecc104f4755",
+    "sizes": {
+      "reports": "44",
+      "jobs": "588",
+      "revisions": "28",
+      "orders": "742"
+    },
+    "start": "2026-12-26T02:59:09.329Z",
+    "finish": "2026-12-26T03:01:54.652Z",
+    "rawSHA256": "18dc420eee95b15b55efb33f347af02ff8b9fea1abe0b3fc3ce8f1131cb885cf",
+    "db": [
+      {
+        "metric": "business",
+        "calls": 105,
+        "rows": 1050,
+        "mean_ms": 0.66,
+        "max_ms": 3.9,
+        "reads": 0,
+        "hits": 4316,
+        "temp": 0
+      },
+      {
+        "metric": "library",
+        "calls": 105,
+        "rows": 1680,
+        "mean_ms": 26.87,
+        "max_ms": 952.97,
+        "reads": 0,
+        "hits": 32617,
+        "temp": 0
+      },
+      {
+        "metric": "stewards+impact",
+        "calls": 336,
+        "rows": 10794,
+        "mean_ms": 14.28,
+        "max_ms": 850.22,
+        "reads": 1,
+        "hits": 40078,
+        "temp": 0
+      }
+    ],
+    "businessServer": {
+      "completed": 105,
+      "p95": 3303,
+      "maximum": 3922
+    },
+    "points": {
+      "stewards": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 7129,
+        "rowCount": 44,
+        "1": {
+          "n": 30,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1300,
+          "wallP95": 1300,
+          "maxWall": 1540,
+          "roundP95": [
+            609,
+            1540,
+            472
+          ]
+        },
+        "2": {
+          "n": 60,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1036,
+          "wallP95": 1036,
+          "maxWall": 2337,
+          "roundP95": [
+            515,
+            506,
+            2337
+          ]
+        },
+        "4": {
+          "n": 120,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 563,
+          "wallP95": 563,
+          "maxWall": 705,
+          "roundP95": [
+            491,
+            563,
+            666
+          ]
+        }
+      },
+      "impact": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 1047,
+        "rowCount": 6,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 2525,
+          "wallP95": 2525,
+          "maxWall": 2525,
+          "roundP95": [
+            1024,
+            2525,
+            322
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1197,
+          "wallP95": 1197,
+          "maxWall": 1234,
+          "roundP95": [
+            578,
+            448,
+            1234
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 443,
+          "wallP95": 443,
+          "maxWall": 547,
+          "roundP95": [
+            372,
+            356,
+            547
+          ]
+        }
+      },
+      "library": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 5867,
+        "rowCount": 16,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 2530,
+          "wallP95": 2530,
+          "maxWall": 2530,
+          "roundP95": [
+            440,
+            602,
+            2530
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1206,
+          "wallP95": 1206,
+          "maxWall": 1433,
+          "roundP95": [
+            657,
+            378,
+            1433
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 581,
+          "wallP95": 581,
+          "maxWall": 684,
+          "roundP95": [
+            367,
+            480,
+            684
+          ]
+        }
+      },
+      "business": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 2705,
+        "rowCount": 10,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 2026,
+          "wallP95": 2026,
+          "maxWall": 2026,
+          "roundP95": [
+            1095,
+            1984,
+            2026
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 4191,
+          "wallP95": 4191,
+          "maxWall": 4309,
+          "roundP95": [
+            1931,
+            1022,
+            4309
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 3524,
+          "wallP95": 3524,
+          "maxWall": 3922,
+          "roundP95": [
+            2227,
+            1597,
+            3922
+          ]
+        }
+      }
+    }
+  },
+  "history-oss": {
+    "tier": "history",
+    "edition": "oss",
+    "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+    "build": "5cea4445e16c45ebf77e3fc344833796976651ec2f68fda339b20ecc104f4755",
+    "sizes": {
+      "reports": "2719",
+      "jobs": "4029",
+      "revisions": "423",
+      "orders": "23654"
+    },
+    "start": "2026-12-26T03:09:57.741Z",
+    "finish": "2026-12-26T03:20:38.693Z",
+    "rawSHA256": "690629e27791a93c22b992ba17f3eb3b494dadb06bf918d99b99cc41b82fcb0a",
+    "db": [
+      {
+        "metric": "library",
+        "calls": 105,
+        "rows": 128520,
+        "mean_ms": 4807.89,
+        "max_ms": 30511.16,
+        "reads": 724,
+        "hits": 3571136,
+        "temp": 0
+      },
+      {
+        "metric": "business",
+        "calls": 105,
+        "rows": 12810,
+        "mean_ms": 35.53,
+        "max_ms": 646.0,
+        "reads": 1,
+        "hits": 63866,
+        "temp": 0
+      },
+      {
+        "metric": "stewards+impact",
+        "calls": 336,
+        "rows": 17136,
+        "mean_ms": 654.0,
+        "max_ms": 15851.73,
+        "reads": 2,
+        "hits": 1621383,
+        "temp": 0
+      }
+    ],
+    "businessServer": {
+      "completed": 105,
+      "p95": 25093,
+      "maximum": 40826
+    },
+    "points": {
+      "stewards": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 8988,
+        "rowCount": 50,
+        "1": {
+          "n": 30,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1035,
+          "wallP95": 1035,
+          "maxWall": 1589,
+          "roundP95": [
+            1035,
+            1589,
+            563
+          ]
+        },
+        "2": {
+          "n": 60,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1033,
+          "wallP95": 1033,
+          "maxWall": 1375,
+          "roundP95": [
+            1194,
+            817,
+            453
+          ]
+        },
+        "4": {
+          "n": 120,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 699,
+          "wallP95": 699,
+          "maxWall": 1110,
+          "roundP95": [
+            880,
+            637,
+            413
+          ]
+        }
+      },
+      "impact": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 9124,
+        "rowCount": 50,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 2,
+          "successP95": 7691,
+          "wallP95": 7691,
+          "maxWall": 7691,
+          "roundP95": [
+            3171,
+            7691,
+            1548
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 1,
+          "over5s": 4,
+          "successP95": 5514,
+          "wallP95": 7961,
+          "maxWall": 15007,
+          "roundP95": [
+            15007,
+            2193,
+            1133
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 0,
+          "over5s": 3,
+          "successP95": 5278,
+          "wallP95": 5278,
+          "maxWall": 5715,
+          "roundP95": [
+            5715,
+            1037,
+            2184
+          ]
+        }
+      },
+      "library": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 385067,
+        "rowCount": 1065,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 5,
+          "successP95": 11822,
+          "wallP95": 11822,
+          "maxWall": 11822,
+          "roundP95": [
+            10892,
+            11822,
+            1955
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 9,
+          "successP95": 11268,
+          "wallP95": 11268,
+          "maxWall": 11463,
+          "roundP95": [
+            11463,
+            5806,
+            1774
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 7,
+          "over5s": 16,
+          "successP95": 10443,
+          "wallP95": 15013,
+          "maxWall": 15018,
+          "roundP95": [
+            15018,
+            1938,
+            2499
+          ]
+        }
+      },
+      "business": {
+        "warmupFailures": 4,
+        "successfulSetCount": 1,
+        "responseBytes": 32388,
+        "rowCount": 122,
+        "1": {
+          "n": 12,
+          "timeouts": 1,
+          "over5s": 6,
+          "successP95": 10046,
+          "wallP95": 15012,
+          "maxWall": 15012,
+          "roundP95": [
+            15012,
+            10046,
+            1882
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 7,
+          "successP95": 11050,
+          "wallP95": 11050,
+          "maxWall": 11192,
+          "roundP95": [
+            11192,
+            6319,
+            2923
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 16,
+          "over5s": 16,
+          "successP95": 4601,
+          "wallP95": 15150,
+          "maxWall": 15150,
+          "roundP95": [
+            15150,
+            4694,
+            1212
+          ]
+        }
+      }
+    }
+  },
+  "light-enterprise": {
+    "tier": "light",
+    "edition": "enterprise",
+    "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+    "build": "83a9da5961c3457ebe0cc0bd11382f848426fef299ca03f10917b79ab48e966f",
+    "sizes": {
+      "reports": "44",
+      "jobs": "501",
+      "revisions": "28",
+      "orders": "742"
+    },
+    "start": "2026-12-26T03:01:55.739Z",
+    "finish": "2026-12-26T03:06:41.503Z",
+    "rawSHA256": "298b357db42034b7b87af80b4e5aa9ba34f44f6546776ce8e25f5d6b233d57b3",
+    "db": [
+      {
+        "metric": "library",
+        "calls": 105,
+        "rows": 1680,
+        "mean_ms": 29.74,
+        "max_ms": 266.62,
+        "reads": 0,
+        "hits": 31891,
+        "temp": 0
+      },
+      {
+        "metric": "stewards+impact",
+        "calls": 336,
+        "rows": 10794,
+        "mean_ms": 24.66,
+        "max_ms": 892.31,
+        "reads": 0,
+        "hits": 42031,
+        "temp": 0
+      },
+      {
+        "metric": "business",
+        "calls": 105,
+        "rows": 1050,
+        "mean_ms": 3.31,
+        "max_ms": 138.02,
+        "reads": 0,
+        "hits": 4186,
+        "temp": 0
+      }
+    ],
+    "businessServer": {
+      "completed": 105,
+      "p95": 6665,
+      "maximum": 10769
+    },
+    "points": {
+      "stewards": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 7129,
+        "rowCount": 44,
+        "1": {
+          "n": 30,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1094,
+          "wallP95": 1094,
+          "maxWall": 1186,
+          "roundP95": [
+            1186,
+            419,
+            781
+          ]
+        },
+        "2": {
+          "n": 60,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1658,
+          "wallP95": 1658,
+          "maxWall": 2028,
+          "roundP95": [
+            439,
+            521,
+            1730
+          ]
+        },
+        "4": {
+          "n": 120,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1332,
+          "wallP95": 1332,
+          "maxWall": 2696,
+          "roundP95": [
+            1922,
+            535,
+            1154
+          ]
+        }
+      },
+      "impact": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 1047,
+        "rowCount": 6,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 803,
+          "wallP95": 803,
+          "maxWall": 803,
+          "roundP95": [
+            803,
+            388,
+            633
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 552,
+          "wallP95": 552,
+          "maxWall": 613,
+          "roundP95": [
+            613,
+            500,
+            473
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 793,
+          "wallP95": 793,
+          "maxWall": 1098,
+          "roundP95": [
+            631,
+            1098,
+            545
+          ]
+        }
+      },
+      "library": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 5867,
+        "rowCount": 16,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 2265,
+          "wallP95": 2265,
+          "maxWall": 2265,
+          "roundP95": [
+            625,
+            892,
+            2265
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 815,
+          "wallP95": 815,
+          "maxWall": 826,
+          "roundP95": [
+            734,
+            826,
+            359
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 814,
+          "wallP95": 814,
+          "maxWall": 869,
+          "roundP95": [
+            869,
+            643,
+            826
+          ]
+        }
+      },
+      "business": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 2705,
+        "rowCount": 10,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 4,
+          "successP95": 11102,
+          "wallP95": 11102,
+          "maxWall": 11102,
+          "roundP95": [
+            11102,
+            6982,
+            1772
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 6,
+          "successP95": 6931,
+          "wallP95": 6931,
+          "maxWall": 7498,
+          "roundP95": [
+            2342,
+            7498,
+            5277
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 0,
+          "over5s": 17,
+          "successP95": 8978,
+          "wallP95": 8978,
+          "maxWall": 9123,
+          "roundP95": [
+            9123,
+            3473,
+            6288
+          ]
+        }
+      }
+    }
+  },
+  "history-enterprise": {
+    "tier": "history",
+    "edition": "enterprise",
+    "commit": "c621fa6facbe4cf6d8892bd77451edb310992783",
+    "build": "83a9da5961c3457ebe0cc0bd11382f848426fef299ca03f10917b79ab48e966f",
+    "sizes": {
+      "reports": "2639",
+      "jobs": "3976",
+      "revisions": "348",
+      "orders": "22378"
+    },
+    "start": "2026-12-26T03:20:39.706Z",
+    "finish": "2026-12-26T03:23:26.479Z",
+    "rawSHA256": "3d654a86ce9a67b4b615c1764a74cc55cdd2f8ba98da26577f0684fbca3b07ec",
+    "db": [
+      {
+        "metric": "business",
+        "calls": 102,
+        "rows": 9792,
+        "mean_ms": 4.8,
+        "max_ms": 32.25,
+        "reads": 0,
+        "hits": 48659,
+        "temp": 0
+      },
+      {
+        "metric": "library",
+        "calls": 105,
+        "rows": 118020,
+        "mean_ms": 704.17,
+        "max_ms": 2132.21,
+        "reads": 0,
+        "hits": 3322735,
+        "temp": 0
+      },
+      {
+        "metric": "stewards+impact",
+        "calls": 336,
+        "rows": 17136,
+        "mean_ms": 117.2,
+        "max_ms": 1297.05,
+        "reads": 0,
+        "hits": 1638930,
+        "temp": 0
+      }
+    ],
+    "businessServer": {
+      "completed": 105,
+      "p95": 1302,
+      "maximum": 2047
+    },
+    "points": {
+      "stewards": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 8988,
+        "rowCount": 50,
+        "1": {
+          "n": 30,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 703,
+          "wallP95": 703,
+          "maxWall": 954,
+          "roundP95": [
+            954,
+            427,
+            465
+          ]
+        },
+        "2": {
+          "n": 60,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 447,
+          "wallP95": 447,
+          "maxWall": 507,
+          "roundP95": [
+            506,
+            447,
+            382
+          ]
+        },
+        "4": {
+          "n": 120,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 499,
+          "wallP95": 499,
+          "maxWall": 559,
+          "roundP95": [
+            447,
+            497,
+            524
+          ]
+        }
+      },
+      "impact": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 9124,
+        "rowCount": 50,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1776,
+          "wallP95": 1776,
+          "maxWall": 1776,
+          "roundP95": [
+            1776,
+            683,
+            659
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1504,
+          "wallP95": 1504,
+          "maxWall": 1524,
+          "roundP95": [
+            1524,
+            806,
+            623
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1109,
+          "wallP95": 1109,
+          "maxWall": 1127,
+          "roundP95": [
+            1102,
+            1127,
+            524
+          ]
+        }
+      },
+      "library": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 355401,
+        "rowCount": 983,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1677,
+          "wallP95": 1677,
+          "maxWall": 1677,
+          "roundP95": [
+            1677,
+            1269,
+            606
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 2150,
+          "wallP95": 2150,
+          "maxWall": 2223,
+          "roundP95": [
+            2223,
+            1313,
+            1046
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 2749,
+          "wallP95": 2749,
+          "maxWall": 2877,
+          "roundP95": [
+            2877,
+            2098,
+            1269
+          ]
+        }
+      },
+      "business": {
+        "warmupFailures": 0,
+        "successfulSetCount": 1,
+        "responseBytes": 25353,
+        "rowCount": 96,
+        "1": {
+          "n": 12,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1841,
+          "wallP95": 1841,
+          "maxWall": 1841,
+          "roundP95": [
+            1841,
+            728,
+            804
+          ]
+        },
+        "2": {
+          "n": 24,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 1701,
+          "wallP95": 1701,
+          "maxWall": 1706,
+          "roundP95": [
+            1090,
+            1467,
+            1706
+          ]
+        },
+        "4": {
+          "n": 48,
+          "timeouts": 0,
+          "over5s": 0,
+          "successP95": 2362,
+          "wallP95": 2362,
+          "maxWall": 2366,
+          "roundP95": [
+            2366,
+            1623,
+            944
+          ]
+        }
+      }
+    }
+  }
+}
