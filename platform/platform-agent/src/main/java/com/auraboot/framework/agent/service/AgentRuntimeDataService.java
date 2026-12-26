@@ -4,7 +4,6 @@ import com.auraboot.framework.meta.mapper.DynamicDataMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,12 +97,29 @@ public class AgentRuntimeDataService {
         return dynamicDataMapper.selectByQuery(sql, Map.of("tenantId", tenantId, "taskPid", taskPid));
     }
 
-    public void resetTaskForRetry(String taskPid, int retryCount) {
-        Map<String, Object> taskUpdate = new HashMap<>();
-        taskUpdate.put("task_status", "todo");
-        taskUpdate.put("retry_count", retryCount);
-        taskUpdate.put("updated_at", LocalDateTime.now());
-        dynamicDataMapper.update("ab_agent_task", taskUpdate, Map.of("pid", taskPid));
+    /** A whole-task retry can re-plan. Require a fresh claim with no known effects to replay. */
+    public boolean claimTaskRetry(long tenant, String task, String run, String agent, int expectedRetries) {
+        return dynamicDataMapper.updateByQuery("""
+                UPDATE ab_agent_task t
+                SET task_status = 'todo', retry_count = #{params.retries} + 1, updated_at = CURRENT_TIMESTAMP
+                WHERE t.tenant_id = #{params.tenant} AND t.pid = #{params.task}
+                  AND NOT t.deleted_flag AND t.task_status = 'blocked'
+                  AND coalesce(t.retry_count, 0) = #{params.retries}
+                  AND #{params.retries} < coalesce(t.max_retries, 3)
+                  AND #{params.run} = (
+                    SELECT r.pid FROM ab_agent_run r WHERE r.tenant_id = t.tenant_id AND r.task_id = t.pid
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT 1)
+                  AND EXISTS (
+                    SELECT 1 FROM ab_agent_run r WHERE r.tenant_id = t.tenant_id AND r.task_id = t.pid
+                      AND r.pid = #{params.run} AND r.agent_id = #{params.agent}
+                      AND r.run_status IN ('failed', 'timeout'))
+                  AND NOT EXISTS (
+                    SELECT 1 FROM ab_agent_run r
+                    LEFT JOIN ab_agent_action a ON a.tenant_id = r.tenant_id AND a.run_id = r.pid
+                    WHERE r.tenant_id = t.tenant_id AND r.task_id = t.pid
+                      AND (a.action_type <> 'read' OR r.error_message LIKE 'PARTIAL%'
+                        OR r.error_message = 'BUDGET_EXCEEDED' OR r.run_status IN ('running','queued')))
+                """, Map.of("tenant", tenant, "task", task, "run", run, "agent", agent, "retries", expectedRetries)) == 1;
     }
 
     public List<Map<String, Object>> listPendingApprovals(long tenantId) {

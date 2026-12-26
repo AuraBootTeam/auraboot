@@ -26,7 +26,7 @@ import { askCommand } from './commands/ask.js';
 import { planCommand } from './commands/plan.js';
 import { runCommand, runShowCommand } from './commands/run.js';
 import { agentListCommand, agentShowCommand } from './commands/ops/agents.js';
-import { runsListCommand, runsShowCommand } from './commands/ops/runs.js';
+import { runsListCommand, runsShowCommand, runControlCommand } from './commands/ops/runs.js';
 import { auditListCommand, auditShowCommand } from './commands/ops/audit.js';
 import { toolListCommand, toolTestCommand } from './commands/ops/tools.js';
 import { approvalListCommand, approvalApproveCommand, approvalRejectCommand } from './commands/ops/approvals.js';
@@ -227,6 +227,19 @@ opsRuns
   .action(async (runPid: string) => {
     await runsShowCommand(runPid, program.opts());
   });
+
+for (const [action, description] of [
+  ['progress', 'Show current progress and active run ID'],
+  ['pause', 'Request a pause at the next step boundary'],
+  ['instruction', 'Append instructions from standard input to a paused run'],
+  ['resume', 'Resume a user-paused run once'],
+] as const) {
+  opsRuns.command(`${action} <runPid>`)
+    .description(description)
+    .action(async (runPid: string) => {
+      await runControlCommand(action, runPid, program.opts());
+    });
+}
 
 // ops audit
 const opsAudit = ops

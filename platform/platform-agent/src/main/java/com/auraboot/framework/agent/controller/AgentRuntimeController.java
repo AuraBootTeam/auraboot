@@ -262,16 +262,16 @@ public class AgentRuntimeController {
         Map<String, Object> task = taskRows.get(0);
         String taskStatus = (String) task.get("task_status");
 
-        // Reset task to TODO if it's not in a terminal success/cancel state
-        if (!"done".equals(taskStatus) && !"cancelled".equals(taskStatus)) {
-            int retryCount = task.get("retry_count") != null ? ((Number) task.get("retry_count")).intValue() : 0;
-            int maxRetries = task.get("max_retries") != null ? ((Number) task.get("max_retries")).intValue() : 3;
-
-            if (retryCount >= maxRetries) {
-                return ApiResponse.error("Max retries exceeded (" + maxRetries + ") for task: " + taskPid);
-            }
-
-            runtimeDataService.resetTaskForRetry(taskPid, retryCount + 1);
+        if (!"blocked".equals(taskStatus) || agentCode == null || agentCode.isBlank()) {
+            return ApiResponse.error("Only blocked tasks with an assigned agent can be retried");
+        }
+        int retryCount = task.get("retry_count") instanceof Number n ? n.intValue() : 0;
+        int maxRetries = task.get("max_retries") instanceof Number n ? n.intValue() : 3;
+        if (retryCount >= maxRetries) {
+            return ApiResponse.error("Max retries exceeded (" + maxRetries + ") for task: " + taskPid);
+        }
+        if (!runtimeDataService.claimTaskRetry(tenantId, taskPid, runPid, agentCode, retryCount)) {
+            return ApiResponse.error("Retry unavailable. Review the current run and prior actions.");
         }
 
         // Re-dispatch the task

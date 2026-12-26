@@ -83,6 +83,64 @@ class AgentRunTerminalStoreIT {
     private String runStatus() { return jdbc.queryForObject("SELECT run_status FROM ab_agent_run WHERE tenant_id=? AND pid=?", String.class, tenant, runPid); }
     private String taskStatus() { return jdbc.queryForObject("SELECT task_status FROM ab_agent_task WHERE tenant_id=? AND pid=?", String.class, tenant, taskPid); }
     private int events() { return jdbc.queryForObject("SELECT count(*) FROM ab_behavior_outcome_outbox WHERE tenant_id=? AND run_id=?", Integer.class, tenant, runPid); }
+    private void blockedFailure() {
+        jdbc.update("UPDATE ab_agent_task SET task_status='blocked' WHERE tenant_id=? AND pid=?", tenant, taskPid);
+        jdbc.update("UPDATE ab_agent_run SET run_status='failed' WHERE tenant_id=? AND pid=?", tenant, runPid);
+    }
+
+    @Test void blockedRunRetryHasOneWinner() throws Exception {
+        blockedFailure();
+        var controls = new AgentRuntimeDataService(data);
+        assertThat(controls.claimTaskRetry(tenant + 1, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "another-agent", 0)).isFalse();
+        assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 1)).isFalse();
+        var gate = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.Callable<Boolean> retry = () -> {
+            gate.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            return controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0);
+        };
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(retry);
+            var second = pool.submit(retry);
+            assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(true, false);
+        }
+        assertThat(taskStatus()).isEqualTo("todo");
+        assertThat(jdbc.queryForObject("SELECT retry_count FROM ab_agent_task WHERE tenant_id=? AND pid=?",
+                Integer.class, tenant, taskPid)).isEqualTo(1);
+    }
+
+    @Test void retryRefusesTerminalExhaustedAndSupersededRuns() {
+        blockedFailure();
+        var controls = new AgentRuntimeDataService(data);
+        for (var status : List.of("done", "cancelled", "in_progress", "todo")) {
+            jdbc.update("UPDATE ab_agent_task SET task_status=? WHERE tenant_id=? AND pid=?", status, tenant, taskPid);
+            assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        }
+        blockedFailure();
+        jdbc.update("UPDATE ab_agent_task SET max_retries=0 WHERE tenant_id=? AND pid=?", tenant, taskPid);
+        assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        jdbc.update("UPDATE ab_agent_task SET max_retries=3 WHERE tenant_id=? AND pid=?", tenant, taskPid);
+        data.insert("ab_agent_run", Map.of("tenant_id", tenant, "pid", taskPid,
+                "task_id", taskPid, "agent_id", "terminal-fixture", "run_status", "failed",
+                "actor_user_id", 91L, "principal_type", "human_delegated"));
+        assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        assertThat(controls.claimTaskRetry(tenant, taskPid, taskPid, "terminal-fixture", 0)).isTrue();
+    }
+
+    @Test void retryRequiresReviewAfterPartialResultBudgetOrWrite() {
+        blockedFailure();
+        var controls = new AgentRuntimeDataService(data);
+        for (var reason : List.of("PARTIAL: unverified command", "BUDGET_EXCEEDED")) {
+            jdbc.update("UPDATE ab_agent_run SET error_message=? WHERE tenant_id=? AND pid=?", reason, tenant, runPid);
+            assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        }
+        jdbc.update("UPDATE ab_agent_run SET error_message=NULL WHERE tenant_id=? AND pid=?", tenant, runPid);
+        data.insert("ab_agent_action", Map.of("tenant_id", tenant, "pid", runPid, "run_id", runPid,
+                "action_code", "test", "action_type", "execute", "target_model", "fixture"));
+        assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        assertThat(taskStatus()).isEqualTo("blocked");
+    }
+
     @Test void userPauseBelongsToInitiatorAndResumeHasOneWinner() throws Exception {
         var controls = new AgentRuntimeDataService(data);
         jdbc.update("UPDATE ab_agent_run SET context_envelope='{}', initiator_user_id=92, "

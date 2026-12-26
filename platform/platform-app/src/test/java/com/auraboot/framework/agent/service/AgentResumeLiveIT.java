@@ -17,6 +17,12 @@ import com.auraboot.framework.cloudconfig.service.CloudConfigService;
 import com.auraboot.framework.common.util.UniqueIdGenerator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -43,6 +49,40 @@ class AgentResumeLiveIT {
     @Autowired ObjectMapper json;
     @Autowired StepLoopService loop;
     @Autowired LlmProviderFactory providers;
+
+    @LocalServerPort int port;
+    @TempDir Path home;
+
+    private JsonNode cli(String token, String action, String run, String note) throws Exception {
+        Path entry = Path.of(System.getenv("AURA_RESUME_CLI_ENTRY"));
+        assertThat(entry).isAbsolute().isRegularFile();
+        Path output = home.resolve(action + ".json");
+        var builder = new ProcessBuilder("node", entry.toString(), "--agent-mode", "ops", "runs", action, run)
+                .directory(home.toFile()).redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
+        var env = builder.environment();
+        env.clear();
+        env.put("PATH", System.getenv("PATH"));
+        env.put("HOME", home.toString());
+        env.put("AURA_API_URL", "http://127.0.0.1:" + port);
+        env.put("AURA_TOKEN", token);
+        var process = builder.start();
+        try {
+            try (var stdin = process.getOutputStream()) {
+                if (note != null) stdin.write(note.getBytes(StandardCharsets.UTF_8));
+            }
+            assertThat(process.waitFor(20, TimeUnit.SECONDS)).as("CLI timeout %s", action).isTrue();
+            assertThat(process.exitValue()).as("CLI exit %s", action).isZero();
+            var result = json.readTree(Files.readString(output));
+            if (!action.equals("progress")) {
+                assertThat(result.path("accepted").asBoolean()).isTrue();
+                assertThat(result.path("runPid").asText()).isEqualTo(run);
+                assertThat(result.path("action").asText()).isEqualTo(action);
+            }
+            return result;
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+        }
+    }
 
     @AfterEach void clear() { MetaContext.clear(); }
 
@@ -122,7 +162,9 @@ class AgentResumeLiveIT {
         var selected = request(token, "/api/tenant-selection/process", Map.of("action", "select", "tenantId", Long.toString(tenant)));
         assertThat(selected.path("code").asText()).as("tenant selection").isEqualTo("0");
         token = selected.path("data").path("jwt").asText();
-        assertThat(request(token, base + "/pause", Map.of()).path("code").asText()).as("pause").isEqualTo("0");
+        boolean useCli = linked && System.getenv("AURA_RESUME_CLI_ENTRY") != null;
+        if (useCli) cli(token, "pause", run, null);
+        else assertThat(request(token, base + "/pause", Map.of()).path("code").asText()).as("pause").isEqualTo("0");
         assertThat(request(token, base + "/progress", null).path("data").path("pauseRequested").asBoolean()).isTrue();
         var config = LlmProviderFactory.ProviderConfig.builder().providerCode(live.providerCode())
                 .apiKey(live.apiKey()).baseUrl(live.baseUrl()).defaultModel(live.model()).build();
@@ -134,9 +176,15 @@ class AgentResumeLiveIT {
             LiveLlmSeeder.seed(live, tenant, cloud, db);
             String extra = linked ? "Also fetch the converted account, contact and opportunity once each. Verify both links "
                     + "to that account. Include contact name and exact opportunity code. " : "";
-            var amended = request(token, base + "/instruction", Map.of("instruction", extra + "Append ABX-RESUMED to the answer."));
-            assertThat(amended.path("code").asText()).as("instruction").isEqualTo("0");
-            assertThat(request(token, base + "/resume", Map.of()).path("code").asText()).as("resume").isEqualTo("0");
+            String note = extra + "Append ABX-RESUMED to the answer.";
+            if (useCli) {
+                cli(token, "instruction", run, note);
+                cli(token, "resume", run, null);
+            } else {
+                var amended = request(token, base + "/instruction", Map.of("instruction", note));
+                assertThat(amended.path("code").asText()).as("instruction").isEqualTo("0");
+                assertThat(request(token, base + "/resume", Map.of()).path("code").asText()).as("resume").isEqualTo("0");
+            }
             assertThat(request(token, base + "/resume", Map.of()).path("code").asText()).isNotEqualTo("0");
             var deadline = Instant.now().plusSeconds(90);
             JsonNode progress;
@@ -146,6 +194,11 @@ class AgentResumeLiveIT {
             } while (Set.of("QUEUED", "RUNNING").contains(progress.path("state").asText()) && Instant.now().isBefore(deadline));
             assertThat(progress.path("state").asText()).isEqualTo("COMPLETED");
             assertThat(progress.path("runPid").asText()).isNotBlank().isNotEqualTo(run);
+            if (useCli) {
+                var observed = cli(token, "progress", run, null);
+                assertThat(observed.path("state").asText()).isEqualTo("COMPLETED");
+                assertThat(observed.path("runPid")).isEqualTo(progress.path("runPid"));
+            }
             var child = db.queryForMap("select actor_user_id,initiator_user_id,context_envelope_hash,final_response,"
                     + "tool_calls::text as calls,input_tokens from ab_agent_run where tenant_id=? and task_id=? and resumed_from=?",
                     tenant, task, run);
