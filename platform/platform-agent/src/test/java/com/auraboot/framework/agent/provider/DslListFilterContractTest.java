@@ -28,6 +28,23 @@ class DslListFilterContractTest {
     }
 
     @Test
+    void inferredCreateFieldsRespectServerDefaultsWithoutRelaxingExplicitContracts() {
+        var provider = Mockito.mock(DslToolProvider.class, Mockito.CALLS_REAL_METHODS);
+        var mapper = Mockito.mock(DynamicDataMapper.class);
+        Mockito.when(mapper.selectByQuery(anyString(), anyMap())).thenReturn(List.of(
+                Map.of("code", "subject", "data_type", "string", "editable", true, "required", true),
+                Map.of("code", "date", "data_type", "datetime", "editable", true, "required", true)));
+        ReflectionTestUtils.setField(provider, "dynamicDataMapper", mapper);
+        Map<String, Object> config = Map.of("type", "create", "inputFields", List.of("subject", "date"),
+                "autoSetFields", Map.of("date", Map.of("strategy", "current_datetime", "preserveInput", true)));
+        var inferred = provider.buildCommandParameterSchema(1L, "activity", Map.of(), config);
+        assertThat(inferred.get("required")).isEqualTo(List.of("subject"));
+        var explicit = Map.of("type", "object", "properties", Map.of("date", Map.of("type", "string")),
+                "required", List.of("date"));
+        assertThat(provider.buildCommandParameterSchema(1L, "activity", explicit, config)).isEqualTo(explicit);
+    }
+
+    @Test
     void discoveredAndDeclaredListsExplainTheActualQueryConditionFields() {
         ObjectMapper json = new ObjectMapper();
         for (Class<?> type : new Class<?>[]{DslToolProvider.class, DeclaredAgentToolResolver.class}) {

@@ -19,7 +19,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Opt-in on an isolated CRM fixture. The linked graph must contain only synthetic test data. */
 @Tag("agent-eval-live")
-@EnabledIfEnvironmentVariable(named = "AURA_CRM_TEST_PID", matches = "[A-Za-z0-9_-]+")
 @SpringBootTest(classes = TestApplication.class, properties = "agent.llm.stub-mode=false")
 @ActiveProfiles("integration-test")
 class CrmHarnessLiveIT {
@@ -75,12 +74,14 @@ class CrmHarnessLiveIT {
         assertThat(catalog.search().apply("get:crm_lead_common")).isEmpty();
     }
 
+    @EnabledIfEnvironmentVariable(named = "AURA_CRM_TEST_PID", matches = "[A-Za-z0-9_-]+")
     @Test void verifyConvertedLeadGraph() throws Exception { runScenario(false, false); }
 
     @Test
     @EnabledIfEnvironmentVariable(named = "AURA_CRM_UPDATE_PID", matches = "[A-Za-z0-9_-]+")
     void verifyLeadScoreUpdate() throws Exception { runScenario(true, false); }
 
+    @EnabledIfEnvironmentVariable(named = "AURA_CRM_TEST_PID", matches = "[A-Za-z0-9_-]+")
     @Test void discoverLinkedModelsFromLeadOnly() throws Exception { runScenario(false, true); }
 
     private void runScenario(boolean write, boolean discover) throws Exception {
@@ -200,6 +201,107 @@ class CrmHarnessLiveIT {
         } finally {
             db.update("update ab_agent_run set run_status='failed',completed_at=now() where pid=? and tenant_id=? "
                     + "and run_status='running'", run, tenant);
+        }
+    }
+
+    @EnabledIfEnvironmentVariable(named = "AURA_CRM_TEST_PID", matches = "[A-Za-z0-9_-]+")
+    @Test void createFollowUpAndEditDraftQuote() throws Exception {
+        long tenant = bindMember(Long.parseLong(System.getenv("AURA_CRM_TEST_MEMBER")));
+        var lead = db.queryForMap("select crm_lead_converted_account_id as account, crm_lead_converted_opportunity_id as opportunity "
+                + "from mt_crm_lead_common where tenant_id=? and pid=? and crm_lead_company like 'ABX-%' and crm_lead_status='converted'",
+                tenant, System.getenv("AURA_CRM_TEST_PID"));
+        String subject = "ABX-follow-up-" + UniqueIdGenerator.generate();
+        String activity = deliver(tenant, "activity", "create", Map.of("crm_act_type", "call",
+                "crm_act_subject", subject, "crm_act_related_model", "crm_account_common", "crm_act_related_id", lead.get("account")));
+        assertThat(db.queryForObject("select crm_act_subject from mt_crm_activity_common where tenant_id=? and pid=? "
+                + "and crm_act_related_model='crm_account_common' and crm_act_related_id=?", String.class, tenant, activity, lead.get("account")))
+                .isEqualTo(subject);
+        String quote = deliver(tenant, "quote_summary", "create", Map.of("crm_qs_account_id", lead.get("account"),
+                "crm_qs_opportunity_id", lead.get("opportunity"), "crm_qs_quote_amount", 1500,
+                "crm_qs_currency", "CNY", "crm_qs_status", "draft", "crm_qs_summary", subject));
+        assertThat(db.queryForObject("select crm_qs_quote_amount from mt_crm_quote_summary_common where tenant_id=? and pid=? "
+                + "and crm_qs_currency='CNY' and crm_qs_status='draft'", java.math.BigDecimal.class, tenant, quote))
+                .isEqualByComparingTo("1500");
+        assertThat(deliver(tenant, "quote_summary", "update", Map.of("recordPid", quote, "crm_qs_quote_amount", 1480))).isEqualTo(quote);
+        assertThat(db.queryForObject("select crm_qs_quote_amount from mt_crm_quote_summary_common where tenant_id=? and pid=? "
+                + "and crm_qs_account_id=? and crm_qs_opportunity_id=? and crm_qs_status='draft' and crm_qs_summary=?",
+                java.math.BigDecimal.class, tenant, quote, lead.get("account"), lead.get("opportunity"), subject)).isEqualByComparingTo("1480");
+    }
+
+    private String deliver(long tenant, String entity, String operation, Map<String,Object> payload) throws Exception {
+        String model = "crm_" + entity + "_common";
+        String name = "cmd:crm:" + operation + "_" + entity;
+        return deliverCommand(tenant, model, name, operation, payload);
+    }
+
+    @EnabledIfEnvironmentVariable(named = "AURA_MFG_TEST_MEMBER", matches = "[0-9]+")
+    @Test void createProcurementDraft() throws Exception {
+        long tenant = bindMember(Long.parseLong(System.getenv("AURA_MFG_TEST_MEMBER")));
+        String label = "ABX-" + UniqueIdGenerator.generate();
+        String supplier = deliverCommand(tenant, "pr_supplier_common", "cmd:pr_supplier_common:create", "create",
+                Map.of("pr_supplier_name", label));
+        assertThat(db.queryForObject("select pr_supplier_name from mt_pr_supplier_common where tenant_id=? and pid=?",
+                String.class, tenant, supplier)).isEqualTo(label);
+        String order = deliverCommand(tenant, "pr_purchase_order", "cmd:pr:create_purchase_order", "create",
+                Map.of("pr_po_supplier", supplier, "pr_po_date", "2030-01-10", "pr_po_arrival_date", "2030-01-14"));
+        assertThat(db.queryForObject("select pr_po_code from mt_pr_purchase_order where tenant_id=? and pid=? "
+                + "and pr_po_supplier=? and pr_po_status='draft' and pr_po_arrival_date=date '2030-01-14'",
+                String.class, tenant, order, supplier)).isNotBlank();
+    }
+
+    @EnabledIfEnvironmentVariable(named = "AURA_MFG_TEST_MEMBER", matches = "[0-9]+")
+    @Test void createSchedulingDraft() throws Exception {
+        long tenant = bindMember(Long.parseLong(System.getenv("AURA_MFG_TEST_MEMBER")));
+        String operation = db.queryForObject("select pid from mt_mfg_work_order_operation_pcba_execution "
+                + "where tenant_id=? and mfg_wop_name='ABX-operation'", String.class, tenant);
+        String resource = db.queryForObject("select pid from mt_mfg_resource_pcba_capacity "
+                + "where tenant_id=? and mfg_res_name='ABX-resource'", String.class, tenant);
+        String schedule = deliverCommand(tenant, "mfg_schedule_result_pcba_scheduling",
+                "cmd:mfg_schedule_result_pcba_scheduling:create", "create", Map.of(
+                        "mfg_sched_work_order_op_id", operation, "mfg_sched_operation_name", "ABX-operation",
+                        "mfg_sched_resource_id", resource, "mfg_sched_resource_name", "ABX-resource",
+                        "mfg_sched_start_time", "2030-01-15T01:00:00Z", "mfg_sched_end_time", "2030-01-15T02:00:00Z"));
+        assertThat(db.queryForObject("select mfg_sched_status from mt_mfg_schedule_result_pcba_scheduling "
+                + "where tenant_id=? and pid=? and mfg_sched_work_order_op_id=? and mfg_sched_resource_id=? "
+                + "and mfg_sched_start_time=timestamptz '2030-01-15 01:00Z' and mfg_sched_end_time=timestamptz '2030-01-15 02:00Z'",
+                String.class, tenant, schedule, operation, resource)).isEqualTo("draft");
+    }
+
+    private String deliverCommand(long tenant, String model, String name, String operation, Map<String,Object> payload) throws Exception {
+        var ctx = ToolDiscoveryContext.builder().tenantId(tenant).userId(MetaContext.getCurrentUserId())
+                .modelHint(model).maxResults(Integer.MAX_VALUE).build();
+        var tool = AgentRunService.toAgentToolDefinitions(registry.discoverAll(ctx)).stream()
+                .filter(t -> name.equals(t.getName())).findFirst().orElseThrow(() -> new AssertionError("Not authorized: " + name));
+        assertThat(tool.isRequiresApproval() || tool.isRequiresConfirmation()).isFalse();
+        assertThat(tool.getOperationKind()).isEqualTo(operation);
+        assertThat(ToolInputContract.validate(tool.getInputSchema(), payload, json)).as(name).isNull();
+        tool.setInputSchema(Map.of("type", "object", "const", payload, "properties",
+                payload.entrySet().stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, e -> Map.of("const", e.getValue()))),
+                "required", List.copyOf(payload.keySet()), "additionalProperties", false));
+        var live = Objects.requireNonNull(LiveLlmSeeder.resolve());
+        var config = LlmProviderFactory.ProviderConfig.builder().providerCode(live.providerCode())
+                .apiKey(live.apiKey()).baseUrl(live.baseUrl()).defaultModel(live.model()).maxTokens(2048).build();
+        String run = UniqueIdGenerator.generate();
+        db.update("insert into ab_agent_run(pid,tenant_id,task_id,agent_id,run_status,started_at,created_at,updated_at) "
+                + "values(?,?,?,'crm-artifact-live','running',now(),now(),now())", run, tenant, run);
+        long start = System.nanoTime();
+        try {
+            var result = loop.executeAgentLoop(tenant, run, run, "crm-artifact-live",
+                    "Call the specified command once with exactly the supplied fields, then summarize the receipt.",
+                    name + " " + json.writeValueAsString(payload), List.of(tool), Map.of("model", live.model()), null,
+                    new OpenAiCompatibleLlmProvider(WebClient.builder().build(), json), config, null, 4);
+            db.update("update ab_agent_run set input_tokens=?,output_tokens=?,total_cost=?,duration_ms=?,run_model=? "
+                    + "where tenant_id=? and pid=?", result.totalInputTokens, result.totalOutputTokens,
+                    result.totalCost, (System.nanoTime()-start)/1000000, live.model(), tenant, run);
+            assertThat(result.success).as(name + " " + result.failureReason).isTrue();
+            String pid = db.queryForObject("select artifact_refs->0->>'recordPid' from ab_agent_action "
+                    + "where tenant_id=? and run_id=? and action_status='success' and artifact_refs->0->>'modelCode'=?",
+                    String.class, tenant, run, model);
+            assertThat(pid).isNotBlank();
+            db.update("update ab_agent_run set run_status='success',completed_at=now() where tenant_id=? and pid=?", tenant, run);
+            return pid;
+        } finally {
+            db.update("update ab_agent_run set run_status='failed',completed_at=now() where tenant_id=? and pid=? and run_status='running'", tenant, run);
         }
     }
 }

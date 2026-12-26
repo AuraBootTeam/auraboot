@@ -154,14 +154,17 @@ class ExportTaskServiceIntegrationTest {
      * pointing at ab_named_query itself as the data source.
      */
     private NamedQuery insertNamedQuery(String code) {
+        return insertNamedQuery(code, "ab_named_query WHERE tenant_id = #{params.tenantId}");
+    }
+
+    private NamedQuery insertNamedQuery(String code, String source) {
         NamedQuery nq = new NamedQuery();
         nq.setPid(UniqueIdGenerator.generate());
         nq.setTenantId(testTenant.getId());
         nq.setCode(code);
         nq.setTitle("Export Test Query " + code);
         nq.setDescription("Created by ExportTaskServiceIntegrationTest");
-        // Use a simple system table that is always present — delivers a small, deterministic row set
-        nq.setFromSql("ab_named_query WHERE tenant_id = #{params.tenantId}");
+        nq.setFromSql(source);
         nq.setStatus("draft"); // DRAFT is executable per NamedQueryStatus.isExecutable() (DB constraint requires lowercase)
         nq.setCreatedAt(Instant.now());
         nq.setUpdatedAt(Instant.now());
@@ -217,6 +220,57 @@ class ExportTaskServiceIntegrationTest {
     }
 
     // ==================== submitExport (happy paths) ====================
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "AURA_INVENTORY_EXPORT_MEMBER", matches = "[0-9]+")
+    void inventoryWorkbookIsOwnerScopedAndContainsVerifiedQuantity() throws Exception {
+        long member = Long.parseLong(System.getenv("AURA_INVENTORY_EXPORT_MEMBER"));
+        var identity = jdbcTemplate.queryForMap("select m.user_id, t.pid from ab_tenant_member m "
+                + "join ab_tenant t on m.tenant_id=t.id where m.id=? and m.status='active' and not m.deleted_flag", member);
+        var owner = userService.findByUserId(((Number)identity.get("user_id")).longValue());
+        var source = tenantService.findByPid((String)identity.get("pid"));
+        assertNotNull(owner);
+        assertNotNull(source);
+        testTenant = source;
+        testUser = owner;
+        MetaContext.setContext(source.getId(), owner.getId(), owner.getPid(), owner.getUserName());
+        MetaContext.setMemberId(member);
+        String code = uniqueCode("balance");
+        String product = UniqueIdGenerator.generate();
+        Long tenant = testTenant.getId();
+        insertNamedQuery(code, "mt_inv_balance WHERE tenant_id = #{params.tenantId}");
+        namedQueryFieldMapper.insert(new NamedQueryField(tenant, code, "product", "inv_bal_product_id", "string"));
+        namedQueryFieldMapper.insert(new NamedQueryField(tenant, code, "qty", "inv_bal_qty", "number"));
+        jdbcTemplate.update("insert into mt_inv_balance(id,pid,tenant_id,inv_bal_product_id,inv_bal_qty) values(?,?,?,?,?)",
+                java.util.UUID.randomUUID().getLeastSignificantBits() & Long.MAX_VALUE, product, tenant, product, 37);
+        try {
+            var task = submitTrackedExport(code, exportRequest(DataExportRequest.ExportFormat.EXCEL), tenant, testUser.getId());
+            var completed = awaitTerminal(task.getPid(), COMPLETION_TIMEOUT_MS);
+            assertEquals(ExportTask.STATUS_COMPLETED, completed.getStatus(), completed.getErrorMessage());
+            var artifact = exportTaskService.openArtifact(task.getPid());
+            assertNotNull(artifact);
+            try (var stream = artifact.content(); var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(stream)) {
+                var sheet = workbook.getSheetAt(0);
+                var format = new org.apache.poi.ss.usermodel.DataFormatter();
+                boolean matched = false;
+                for (var row : sheet) {
+                    if (product.equals(format.formatCellValue(row.getCell(0)))) {
+                        assertEquals(0, new java.math.BigDecimal(format.formatCellValue(row.getCell(1)))
+                                .compareTo(java.math.BigDecimal.valueOf(37)));
+                        matched = true;
+                    }
+                }
+                assertTrue(matched);
+            }
+            MetaContext.setContext(tenant, testUser.getId() + 1, "other", "other");
+            assertNull(exportTaskService.openArtifact(task.getPid()));
+            MetaContext.setContext(tenant + 1, testUser.getId(), testUser.getPid(), testUser.getUserName());
+            assertNull(exportTaskService.openArtifact(task.getPid()));
+        } finally {
+            MetaContext.setContext(tenant, testUser.getId(), testUser.getPid(), testUser.getUserName());
+            jdbcTemplate.update("delete from mt_inv_balance where tenant_id=? and pid=?", tenant, product);
+        }
+    }
 
     @Test
     @DisplayName("submitExport creates and processes an Excel export (waits for async completion)")

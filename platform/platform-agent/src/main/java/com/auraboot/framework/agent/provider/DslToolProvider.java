@@ -300,7 +300,16 @@ public class DslToolProvider implements ToolProvider {
         for (String fieldCode : fieldCodes) {
             FieldSchemaInfo info = fieldInfo.get(fieldCode);
             Map<String, Object> propertySchema = jsonTypeFor(info != null ? info.dataType() : "text", fieldCode);
-            if (info != null && info.required() && info.editable()
+            boolean generated = executionConfig.get("autoSetFields") instanceof Map<?, ?> defaults
+                    && defaults.get(fieldCode) instanceof Map<?, ?> rule
+                    && rule.get("strategy") instanceof String strategy
+                    && switch (strategy) {
+                        case "current_datetime", "current_date", "current_user_pid", "current_user", "current_username",
+                                "current_tenant", "uuid", "auto_generate" -> true;
+                        case "fixed_value", "default_value" -> rule.get("value") != null;
+                        default -> false;
+                    };
+            if (info != null && info.required() && info.editable() && !generated
                     && !"update".equalsIgnoreCase(String.valueOf(executionConfig.get("type")))) {
                 required.add(fieldCode);
                 if ("string".equals(propertySchema.get("type"))) {
