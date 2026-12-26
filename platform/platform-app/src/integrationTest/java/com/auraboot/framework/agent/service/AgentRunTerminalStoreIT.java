@@ -116,6 +116,32 @@ class AgentRunTerminalStoreIT {
                 + "and tenant_id=? and reason='user_pause'", Integer.class, runPid, tenant)).isEqualTo(1);
     }
 
+    @Test void pausedAdmissionLinksOneSuccessorOrRollsBackTheClaim() {
+        var controls = new AgentRuntimeDataService(data);
+        jdbc.update("update ab_agent_run set initiator_user_id=92, run_status='pending', error_message='WAITING_USER' where tenant_id=? and pid=?", tenant, runPid);
+        assertThat(controls.claimPausedRun(tenant, 92, runPid)).isTrue();
+        controls.releasePausedRun(tenant, 92, runPid);
+        assertThat(controls.claimPausedRun(tenant, 92, runPid)).isTrue();
+        var child = new java.util.HashMap<String, Object>(Map.of("tenant_id", tenant, "pid", runPid,
+                "task_id", taskPid, "agent_id", "terminal-fixture", "run_status", "running",
+                "actor_user_id", 91L, "initiator_user_id", 93L, "resumed_from", runPid));
+        var update = Map.<String, Object>of("task_status", "in_progress");
+        assertThatThrownBy(() -> store.create(tenant, runPid, taskPid, child, update)).hasMessageContaining("identity mismatch");
+        child.put("initiator_user_id", 92L);
+        assertThatThrownBy(() -> store.create(tenant, runPid, taskPid, child, update)).isInstanceOf(RuntimeException.class);
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.QUEUED);
+        var next = UUID.randomUUID().toString().replace("-", "").substring(0, 26);
+        child.put("pid", next);
+        store.create(tenant, next, taskPid, child, update);
+        controls.releasePausedRun(tenant, 92, runPid);
+        assertThat(controls.claimPausedRun(tenant, 92, runPid)).isFalse();
+        assertThat(controls.progress(tenant, 93, runPid)).isEmpty();
+        var progress = controls.progress(tenant, 92, runPid).orElseThrow();
+        assertThat(progress.runPid()).isEqualTo(next);
+        assertThat(progress.state()).isEqualTo(RunProgress.State.RUNNING);
+        assertThatThrownBy(() -> store.create(tenant, next, taskPid, child, update)).hasMessageContaining("claim");
+    }
+
     @Test void admittedExecutionRecordsOneStartAndItsOwnTerminalFact() {
         lifecycle(new AtomicInteger()).recordExecutionStarted(tenant, runPid, taskPid);
         store.started(tenant, runPid, taskPid);

@@ -220,7 +220,7 @@ public class AgentRunService {
                     : null;
             ContextEnvelope envelope = resumeFromRunPid == null
                     ? null
-                    : restoreResumeEnvelope(tenantId, agentCode, resumeFromRunPid);
+                    : restoreResumeEnvelope(tenantId, taskPid, agentCode, resumeFromRunPid);
             ExecutionPrincipal principal = envelope != null
                     ? envelope.principal()
                     : executionPrincipalResolver.resolve(
@@ -298,14 +298,24 @@ public class AgentRunService {
                         persistenceFailure);
             }
         } finally {
-            if (installedSystemTenant) {
-                MetaContext.clear();
+            try {
+                if (resumeFromRunPid != null) {
+                    // Admission changes this marker atomically with child insertion. Never reopen an admitted write.
+                    dynamicDataMapper.updateByQuery("""
+                            UPDATE ab_agent_run SET error_message = 'WAITING_USER', updated_at = CURRENT_TIMESTAMP
+                            WHERE tenant_id = #{params.tenant} AND task_id = #{params.task}
+                              AND pid = #{params.source} AND agent_id = #{params.agent}
+                              AND run_status = 'pending' AND error_message = 'RESUME_DISPATCHED'
+                            """, Map.of("tenant", tenantId, "task", taskPid, "source", resumeFromRunPid, "agent", agentCode));
+                }
+            } finally {
+                if (installedSystemTenant) MetaContext.clear();
             }
         }
     }
 
     private ContextEnvelope restoreResumeEnvelope(
-            Long tenantId,
+            Long tenantId, String taskPid,
             String agentCode,
             String resumeFromRunPid) {
         String sql = """
@@ -313,6 +323,7 @@ public class AgentRunService {
                 FROM ab_agent_run
                 WHERE tenant_id = #{params.tenantId}
                   AND pid = #{params.runPid}
+                  AND task_id = #{params.taskPid}
                   AND agent_id = #{params.agentCode}
                 LIMIT 1
                 """;
@@ -320,7 +331,7 @@ public class AgentRunService {
                 sql,
                 Map.of(
                         "tenantId", tenantId,
-                        "runPid", resumeFromRunPid,
+                        "runPid", resumeFromRunPid, "taskPid", taskPid,
                         "agentCode", agentCode));
         if (rows.size() != 1) {
             throw new IllegalStateException(
@@ -413,7 +424,7 @@ public class AgentRunService {
 
     /** Resume under the original immutable execution identity, not the approving actor. */
     public RunOutcome resumeTaskSync(Long tenantId, String taskPid, String agentCode, String resumeFromRunPid) {
-        ContextEnvelope envelope = restoreResumeEnvelope(tenantId, agentCode, resumeFromRunPid);
+        ContextEnvelope envelope = restoreResumeEnvelope(tenantId, taskPid, agentCode, resumeFromRunPid);
         return ExecutionPrincipalContext.callAs(envelope.principal(),
                 () -> ContextEnvelopeContext.callWith(envelope,
                         () -> executeTaskSync(tenantId, taskPid, agentCode, resumeFromRunPid)));
@@ -451,7 +462,9 @@ public class AgentRunService {
             if (agentDef == null) {
                 String agentMissingMsg = "Agent not found: " + agentCode;
                 if (existingRunPid == null) {
-                    if (initialAnalytics) {
+                    if (resumeFromRunPid != null) {
+                        runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, null, startedAt, false, resumeFromRunPid);
+                    } else if (initialAnalytics) {
                         runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, null, startedAt, true);
                     } else {
                         runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, null, startedAt);
@@ -481,7 +494,9 @@ public class AgentRunService {
             // so we don't double-write a parallel un-linked run record for the
             // same logical execution.
             if (existingRunPid == null) {
-                if (initialAnalytics) {
+                if (resumeFromRunPid != null) {
+                    runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt, false, resumeFromRunPid);
+                } else if (initialAnalytics) {
                     runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt, true);
                 } else {
                     runLifecycleService.createRunRecord(tenantId, runPid, taskPid, agentCode, model, startedAt);
@@ -495,13 +510,6 @@ public class AgentRunService {
                 }
                 runUpdate.put("updated_at", LocalDateTime.now());
                 dynamicDataMapper.update("ab_agent_run", runUpdate, Map.of("pid", runPid));
-            }
-
-            // If resuming, link to original run
-            if (resumeFromRunPid != null) {
-                dynamicDataMapper.update("ab_agent_run",
-                        Map.of("resumed_from", resumeFromRunPid, "updated_at", LocalDateTime.now()),
-                        Map.of("pid", runPid));
             }
 
             if (providerCode == null || providerCode.isBlank()) {
@@ -794,6 +802,10 @@ public class AgentRunService {
             int startStep = 0;
 
             if (resumeFromRunPid != null) {
+                if (resumedPlan == null || resumedPlan.isEmpty() || resumedPlan.stream()
+                        .anyMatch(step -> step.getStatus() == AgentPlanStep.StepStatus.FAILED)) {
+                    throw new IllegalStateException("Cannot continue an absent or failed plan. Review prior actions first.");
+                }
                 plan = resumedPlan;
                 startStep = planService.findFirstPendingStep(plan);
                 boolean resumedAwaitingApproval = startStep < plan.size()

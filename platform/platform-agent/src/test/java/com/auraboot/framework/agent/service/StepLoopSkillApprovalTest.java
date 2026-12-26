@@ -89,6 +89,12 @@ class StepLoopSkillApprovalTest {
         assertThat(step.getOutput()).containsEntry("approvalPreviewToken", "token-1");
         var original = Map.<String,Object>of("code", "sample");
         assertThat(step.getOutput()).containsEntry("approvalInput", original);
+        var changed = skill();
+        changed.setInputSchema(Map.of("type", "object", "required", List.of("newField")));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class, () ->
+                service.executePlanSteps(plan, 0, 7L, "run-2", "task-1", "aurabot", "system", "user",
+                        List.of(changed), Map.of(), provider, config, null, true));
+        verify(gate, never()).consumeResumeGrant(any(), any(), any(), any(), any());
         when(gate.consumeResumeGrant(7L, "task-1", "approval-1", "skill", original)).thenReturn(true);
         when(tools.confirmAuraBotSkill(eq(7L), eq("run-2"), eq("task-1"), eq("aurabot"),
                 eq("skill"), eq(original), anyList(), eq("token-1"), isNull())).thenReturn("{\"success\":true}");

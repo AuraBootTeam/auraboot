@@ -241,6 +241,10 @@ public class StepLoopService {
                         "loop", loop));
             }
 
+            if (results.stream().anyMatch(this::unverifiedCommand)) {
+                failure = "PARTIAL: unverified command, review prior actions";
+                break;
+            }
             messages.add(LlmChatRequest.Message.builder().role("assistant").content(assistantContent).build());
             messages.add(LlmChatRequest.Message.builder().role("user").content(toolResults).build());
         }
@@ -321,6 +325,16 @@ public class StepLoopService {
                 """, scope);
         if (changed == 1) throw new UserPause();
         throw new java.util.concurrent.CancellationException("Run changed during pause");
+    }
+
+    private boolean unverifiedCommand(ToolResult result) {
+        String raw = result.result();
+        if (raw == null || !raw.contains("unverified_command")) return false;
+        try {
+            return "unverified_command".equals(objectMapper.readTree(raw).path("errorCode").asText());
+        } catch (java.io.IOException invalid) {
+            return true;
+        }
     }
 
     private static boolean businessIntent() {
@@ -489,6 +503,11 @@ public class StepLoopService {
                     throw new org.springframework.security.access.AccessDeniedException(
                             "Saved approved tool is not available in the current tool scope");
                 }
+                if (pending.containsKey("approvalToolName") && ToolInputContract.validate(
+                        resumedDefinition.getInputSchema(), approvedInput, objectMapper) != null) {
+                    throw new org.springframework.security.access.AccessDeniedException(
+                            "Approved input no longer satisfies the current tool contract");
+                }
                 boolean toolBoundaryClaimsApproval = pending.containsKey("approvalToolName")
                         && !"AURABOT_SKILL".equals(resumedDefinition.getToolType());
                 if (!toolBoundaryClaimsApproval
@@ -613,6 +632,15 @@ public class StepLoopService {
                                     "input", batch.toolBlocks.get(k).getInput(),
                                     "output", tr.result(),
                                     "step", i));
+                        }
+                        if (results.stream().anyMatch(this::unverifiedCommand)) {
+                            step.setStatus(AgentPlanStep.StepStatus.FAILED);
+                            step.setError("PARTIAL: unverified command, review prior actions");
+                            step.setFinishedAt(LocalDateTime.now());
+                            step.setDurationMs(System.currentTimeMillis() - stepStart);
+                            step.setOutput(Map.of("status", "failed", "error", step.getError()));
+                            persistPlan(tenantId, runPid, plan, i, "step_failed");
+                            break;
                         }
                         messages.add(LlmChatRequest.Message.builder().role("assistant").content(assistantContent).build());
                         messages.add(LlmChatRequest.Message.builder().role("user").content(toolResults).build());

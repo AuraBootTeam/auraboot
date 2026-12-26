@@ -40,6 +40,24 @@ import static org.mockito.Mockito.when;
 @DisplayName("StepLoopService LLM response guard")
 class StepLoopServiceLlmResponseGuardTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void unverifiedWriteStopsBeforeModelCanRepeatIt(boolean direct) throws Exception {
+        ToolLoopService tools = mock(ToolLoopService.class);
+        when(tools.executeToolCall(any(), anyString(), anyString(), anyString(),
+                anyString(), anyMap(), any(), any())).thenReturn("{\"success\":false,\"errorCode\":\"unverified_command\",\"retryable\":false}");
+        var service = newService(persistentMapper(), mock(AgentApprovalGateService.class), tools);
+        var provider = mock(LlmProvider.class);
+        when(provider.chat(any(), any(), any())).thenReturn(toolUseResponse("use", "save"));
+        var step = new AgentPlanStep(0, direct ? "Execute task directly" : "Save customer");
+        var result = service.executePlanSteps(List.of(step), 0, 1L, "run", "task", "agent", "system", "user",
+                List.of(AgentToolDefinition.builder().name("save").build()), Map.of("model", "test"),
+                Map.of(), provider, providerConfig(), null, false);
+        assertThat(result.success).isFalse();
+        assertThat(result.failureReason).startsWith("PARTIAL: unverified command");
+        org.mockito.Mockito.verify(provider).chat(any(), any(), any());
+    }
+
     @Test void largeQueryResultsKeepCountsAndBoundedPreview() throws Exception {
         var json = new ObjectMapper();
         String raw = json.writeValueAsString(Map.of("total", 550, "records",

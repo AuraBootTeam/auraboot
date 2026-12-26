@@ -22,13 +22,25 @@ public class AgentRuntimeDataService {
     private final DynamicDataMapper dynamicDataMapper;
 
     public java.util.Optional<RunProgress> progress(long tenantId, long userId, String pid) {
-        return dynamicDataMapper.selectByQuery("""
-                SELECT pid, task_id, run_status, error_message, current_step,
-                    (metadata::jsonb->>'pauseRequested' = 'true') AS pause_requested
-                FROM ab_agent_run WHERE tenant_id = #{params.tenant} AND pid = #{params.pid}
-                    AND initiator_user_id = #{params.actor}
-                """, Map.of("tenant", tenantId, "actor", userId, "pid", pid))
-                .stream().findFirst().map(RunProgress::from);
+        var visited = new java.util.HashSet<String>();
+        while (pid != null && visited.add(pid)) {
+            var rows = dynamicDataMapper.selectByQuery("""
+                    SELECT r.pid, r.task_id, r.run_status, r.error_message, r.current_step,
+                           (r.metadata::jsonb->>'pauseRequested' = 'true') AS pause_requested,
+                           child.pid AS successor
+                    FROM ab_agent_run r LEFT JOIN ab_agent_run child
+                      ON child.tenant_id = r.tenant_id AND child.task_id = r.task_id
+                     AND child.agent_id = r.agent_id AND child.initiator_user_id = r.initiator_user_id
+                     AND child.resumed_from = r.pid AND child.pid = r.metadata::jsonb->>'resumedTo'
+                    WHERE r.tenant_id = #{params.tenant} AND r.pid = #{params.pid}
+                      AND r.initiator_user_id = #{params.actor}
+                    """, Map.of("tenant", tenantId, "actor", userId, "pid", pid));
+            if (rows.size() != 1) break;
+            var row = rows.getFirst();
+            if (!"RESUMED".equals(row.get("error_message"))) return java.util.Optional.of(RunProgress.from(row));
+            pid = (String) row.get("successor");
+        }
+        return java.util.Optional.empty();
     }
 
     public void releasePausedRun(long tenantId, long userId, String pid) {

@@ -329,6 +329,7 @@ public class AgentRuntimeController {
         String agentCode = (String) run.get("agent_id");
 
         if ("pending".equals(status) && ("RESUME_DISPATCHED".equals(run.get("error_message"))
+                || "RESUMED".equals(run.get("error_message"))
                 || ("WAITING_USER".equals(run.get("error_message"))
                 && !runtimeDataService.claimPausedRun(tenantId, MetaContext.getCurrentUserId(), runPid)))) {
             return ApiResponse.error("Paused run unavailable for resume");
