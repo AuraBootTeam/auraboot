@@ -17,6 +17,11 @@ import com.auraboot.framework.cloudconfig.service.CloudConfigService;
 import com.auraboot.framework.common.util.UniqueIdGenerator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
@@ -99,13 +104,13 @@ class AgentResumeLiveIT {
     @Test
     @EnabledIfEnvironmentVariable(named = "AURA_RESUME_BROWSER_ENTRY", matches = ".+")
     void browserAmendsAndFollowsCheckpoint() throws Exception {
-        verifyCheckpoint(true, true);
+        verifyCheckpoint(true, true, false);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     void amendedCheckpointRunsOnceWithOriginalPrincipal(boolean linked) throws Exception {
-        verifyCheckpoint(linked, false);
+        verifyCheckpoint(linked, false, false);
     }
 
     private Process browser(String email, String title) throws Exception {
@@ -124,7 +129,59 @@ class AgentResumeLiveIT {
         return builder.start();
     }
 
-    private void verifyCheckpoint(boolean linked, boolean web) throws Exception {
+    @Test
+    @EnabledIfEnvironmentVariable(named = "AURA_RESUME_IM_TEST", matches = "true")
+    void imAmendsAndFollowsCheckpoint() throws Exception {
+        verifyCheckpoint(true, false, true);
+    }
+
+    private final LinkedBlockingQueue<JsonNode> receipts = new LinkedBlockingQueue<>();
+
+    private WebSocket listen(HttpClient client, String token) throws Exception {
+        return client.newWebSocketBuilder().buildAsync(URI.create("ws://127.0.0.1:" + port + "/api/im/ws?token=" + token),
+                new WebSocket.Listener() {
+                    private final StringBuilder buffer = new StringBuilder();
+                    @Override
+                    public CompletionStage<?> onText(WebSocket socket, CharSequence value, boolean last) {
+                        buffer.append(value);
+                        if (last) {
+                            try {
+                                JsonNode frame = json.readTree(buffer.toString());
+                                if ("MESSAGE".equals(frame.path("type").asText())
+                                        && "system".equals(frame.path("data").path("senderType").asText()))
+                                    receipts.add(frame.path("data"));
+                            } catch (java.io.IOException e) {
+                                socket.abort();
+                            }
+                            buffer.setLength(0);
+                        }
+                        socket.request(1);
+                        return null;
+                    }
+                }).get(10, TimeUnit.SECONDS);
+    }
+
+    private String im(String token, long conversation, String text, boolean duplicate) throws Exception {
+        String url = "/api/im/conversations/" + conversation + "/messages";
+        var body = new HashMap<>(Map.of("messageType", "text", "content", text));
+        if (duplicate) body.put("clientMsgId", UniqueIdGenerator.generate());
+        var sent = request(token, url, body);
+        assertThat(sent.path("code").asText()).as("IM send").isEqualTo("0");
+        if (duplicate) assertThat(request(token, url, body).path("data").path("id")).isEqualTo(sent.path("data").path("id"));
+        var history = request(token, url + "?afterSeq=" + sent.path("data").path("seq").asLong(), null);
+        assertThat(history.path("code").asText()).as("IM history").isEqualTo("0");
+        assertThat(history.path("data").size()).as("one IM receipt per persisted message").isOne();
+        JsonNode reply = history.path("data").get(0);
+        assertThat(reply.path("senderType").asText()).isEqualTo("system");
+        JsonNode pushed = receipts.poll(5, TimeUnit.SECONDS);
+        assertThat(pushed).as("WebSocket receipt").isNotNull();
+        assertThat(pushed.path("messageId").asLong()).isEqualTo(reply.path("id").asLong());
+        assertThat(pushed.path("conversationId").asLong()).isEqualTo(conversation);
+        assertThat(pushed.path("content")).isEqualTo(reply.path("content"));
+        return reply.path("content").asText();
+    }
+
+    private void verifyCheckpoint(boolean linked, boolean web, boolean im) throws Exception {
         var live = Objects.requireNonNull(LiveLlmSeeder.resolve());
         long member = Long.parseLong(System.getenv("AURA_ASYNC_TEST_MEMBER"));
         var actor = db.queryForMap("select u.id,u.pid,u.email,m.tenant_id from ab_user u join ab_tenant_member m "
@@ -190,10 +247,25 @@ class AgentResumeLiveIT {
         var selected = request(token, "/api/tenant-selection/process", Map.of("action", "select", "tenantId", Long.toString(tenant)));
         assertThat(selected.path("code").asText()).as("tenant selection").isEqualTo("0");
         token = selected.path("data").path("jwt").asText();
+        long conversation = im ? db.queryForObject("select id from ab_im_conversation where tenant_id=? "
+                + "and owner_id=? and type='bot'", Long.class,tenant,user) : 0;
         Process browser = web ? browser((String)actor.get("email"), title) : null;
+        HttpClient client = im ? HttpClient.newHttpClient() : null;
+        WebSocket connection = null;
         try {
-            boolean useCli = !web && linked && System.getenv("AURA_RESUME_CLI_ENTRY") != null;
-            if (web) {
+            if (im) connection = listen(client, token);
+            boolean useCli = !web && !im && linked && System.getenv("AURA_RESUME_CLI_ENTRY") != null;
+            if (im) {
+                String foreign = UniqueIdGenerator.generate();
+                db.update("insert into ab_agent_run(tenant_id,pid,task_id,agent_id,initiator_user_id,run_status) "
+                        + "values(?,?,?,?,?,'success')", tenant, foreign, UniqueIdGenerator.generate(), agent, user + 1);
+                assertThat(im(token, conversation, "/run progress " + foreign, false)).contains("未受理").doesNotContain(foreign);
+                assertThat(im(token, conversation, "/run pause " + foreign, false)).contains("未受理");
+                assertThat(im(token, conversation, "/run instruction " + run, false)).contains("请输入");
+                assertThat(im(token, conversation, "/run progress " + run, false)).contains("执行中", run);
+                assertThat(im(token, conversation, "/run pause " + run, true)).contains("已申请");
+                assertThat(im(token, conversation, "/run resume " + run, false)).contains("未受理");
+            } else if (web) {
                 Instant timeout = Instant.now().plusSeconds(100);
                 while (!request(token, base + "/progress", null).path("data").path("pauseRequested").asBoolean()) {
                     assertThat(browser.isAlive()).as("Browser exited before requesting pause").isTrue();
@@ -214,7 +286,16 @@ class AgentResumeLiveIT {
                 String extra = linked ? "Also fetch the converted account, contact and opportunity once each. Verify both links "
                         + "to that account. Include contact name and exact opportunity code. " : "";
                 String note = extra + "Append ABX-RESUMED to the answer.";
-                if (web) {
+                if (im) {
+                    assertThat(im(token, conversation, "/run progress " + run, false)).contains("已暂停");
+                    String command = "/run instruction " + run + " " + note;
+                    assertThat(im(token, conversation, command, true)).contains("已保存");
+                    assertThat(im(token, conversation, command, false)).contains("未受理");
+                    String stepText = db.queryForObject("select execution_plan->0->>'description' from ab_agent_run "
+                            + "where tenant_id=? and pid=?",String.class,tenant,run);
+                    assertThat(stepText).containsOnlyOnce("ABX-RESUMED");
+                    assertThat(im(token, conversation, "/run resume " + run, true)).contains("已受理");
+                } else if (web) {
                     assertThat(browser.waitFor(130, TimeUnit.SECONDS)).as("Browser resume deadline").isTrue();
                     assertThat(browser.exitValue()).as("Browser checkpoint assertions").isZero();
                 } else if (useCli) {
@@ -234,6 +315,11 @@ class AgentResumeLiveIT {
                 } while (Set.of("QUEUED", "RUNNING").contains(progress.path("state").asText()) && Instant.now().isBefore(deadline));
                 assertThat(progress.path("state").asText()).isEqualTo("COMPLETED");
                 assertThat(progress.path("runPid").asText()).isNotBlank().isNotEqualTo(run);
+                if (im) {
+                    assertThat(im(token, conversation, "/run progress " + run, false))
+                            .contains("已完成", progress.path("runPid").asText()).doesNotContain(company,lead);
+                    assertThat(im(token, conversation, "/run resume " + run, false)).contains("未受理");
+                }
                 if (useCli) {
                     var observed = cli(token, "progress", run, null);
                     assertThat(observed.path("state").asText()).isEqualTo("COMPLETED");
@@ -263,6 +349,8 @@ class AgentResumeLiveIT {
                 LiveLlmSeeder.clear(live, tenant, db);
             }
         } finally {
+            if (connection != null) connection.abort();
+            if (client != null) client.shutdownNow();
             if (browser != null && browser.isAlive()) browser.destroyForcibly();
         }
     }

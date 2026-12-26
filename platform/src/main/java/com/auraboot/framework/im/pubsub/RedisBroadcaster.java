@@ -51,8 +51,20 @@ public class RedisBroadcaster implements MessageListener, ImMessageBroadcaster {
      */
     @Override
     public void publish(List<Long> targetUserIds, WsFrame frame) {
+        broadcast(targetUserIds, frame, null, null);
+    }
+
+    @Override
+    public void publishToTenantUser(long tenantId, long userId, WsFrame frame) {
+        // Older subscribers see no account-wide recipients during rolling upgrades.
+        broadcast(List.of(), frame, tenantId, userId);
+    }
+
+    private void broadcast(List<Long> targetUserIds, WsFrame frame, Long tenantId, Long userId) {
         try {
             BroadcastPayload payload = new BroadcastPayload();
+            payload.setTenantId(tenantId);
+            payload.setScopedUserId(userId);
             payload.setInstanceId(instanceId);
             payload.setTargetUserIds(targetUserIds);
             payload.setFrame(frame);
@@ -74,7 +86,10 @@ public class RedisBroadcaster implements MessageListener, ImMessageBroadcaster {
             String json = new String(message.getBody());
             BroadcastPayload payload = objectMapper.readValue(json, BroadcastPayload.class);
 
-            for (Long userId : payload.getTargetUserIds()) {
+            Long tenantId = payload.getTenantId();
+            if ((tenantId == null) != (payload.getScopedUserId() == null)) return;
+            var targets = tenantId == null ? payload.getTargetUserIds() : List.of(payload.getScopedUserId());
+            for (Long userId : targets) {
                 List<WebSocketSession> localSessions = sessionRegistry.getSessions(userId);
                 if (localSessions.isEmpty()) continue;
 
@@ -83,7 +98,7 @@ public class RedisBroadcaster implements MessageListener, ImMessageBroadcaster {
 
                 for (WebSocketSession session : localSessions) {
                     try {
-                        if (session.isOpen()) {
+                        if (session.isOpen() && (tenantId == null || tenantId.equals(session.getAttributes().get("tenantId")))) {
                             session.sendMessage(textMessage);
                         }
                     } catch (IOException e) {
@@ -100,6 +115,8 @@ public class RedisBroadcaster implements MessageListener, ImMessageBroadcaster {
     public static class BroadcastPayload {
         private String instanceId;
         private List<Long> targetUserIds;
+        private Long tenantId;
+        private Long scopedUserId;
         private WsFrame frame;
     }
 }

@@ -73,6 +73,8 @@ public class AgentRuntimeDataService {
                 AND run_status = 'pending' AND error_message = 'WAITING_USER'
                 AND execution_plan->current_step->>'description' IS NOT NULL
                 AND length(execution_plan->current_step->>'description') < 6000
+                AND right(execution_plan->current_step->>'description', length(#{params.note}) + 1)
+                    <> (chr(10) || #{params.note})
                 """, Map.of("tenant", tenantId, "actor", userId, "pid", pid, "note", instruction)) == 1;
     }
 

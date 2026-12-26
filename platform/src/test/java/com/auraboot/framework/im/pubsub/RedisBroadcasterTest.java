@@ -131,4 +131,27 @@ class RedisBroadcasterTest {
         assert p.getTargetUserIds().equals(List.of(1L));
         assert p.getFrame() == f;
     }
+
+    @Test
+    void scopedReceiptReachesOnlyMatchingTenantOfSameUser() throws Exception {
+        var current = mock(WebSocketSession.class);
+        var other = mock(WebSocketSession.class);
+        var unknown = mock(WebSocketSession.class);
+        when(sessionRegistry.getSessions(1L)).thenReturn(List.of(current, other, unknown));
+        for (var session : List.of(current, other, unknown)) when(session.isOpen()).thenReturn(true);
+        when(current.getAttributes()).thenReturn(java.util.Map.of("tenantId", 9L));
+        when(other.getAttributes()).thenReturn(java.util.Map.of("tenantId", 10L));
+        broadcaster.publishToTenantUser(9L, 1L, WsFrame.builder().type("MESSAGE").data("receipt").build());
+
+        var capture = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(redisTemplate).convertAndSend(eq(RedisBroadcaster.CHANNEL), capture.capture());
+        var payload = capture.getValue();
+        org.assertj.core.api.Assertions.assertThat(objectMapper.readTree(payload).path("targetUserIds").size()).isZero();
+        Message message = mock(Message.class);
+        when(message.getBody()).thenReturn(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        broadcaster.onMessage(message, null);
+        verify(current).sendMessage(any(TextMessage.class));
+        verify(other, never()).sendMessage(any());
+        verify(unknown, never()).sendMessage(any());
+    }
 }

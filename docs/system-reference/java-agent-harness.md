@@ -9,7 +9,7 @@ created: 2026-12-26
 
 ## 选型与边界
 
-继续维护 OSS Java Harness，暂缓引入 DSH。模型负责理解意图、选择工具、组织回答。OSS 持有身份、业务权限、任务、执行证据与恢复权。云端负责持久执行和治理，本地只按授权提供设备能力。手机可以发起、查看、补充、审批或取消同一任务。避免在各端复制推理循环。
+继续维护 OSS Java Harness，暂缓引入 DSH。模型负责理解意图、选择工具、组织回答。OSS 持有身份、业务权限、任务、执行证据与恢复权。云端负责持久执行和治理，本地只按授权提供设备能力。移动端的设计目标是发起、查看、补充、审批或取消同一任务。避免在各端复制推理循环。
 
 曾考虑云端与本地统一使用 DSH。草稿 [#2857](https://github.com/AuraBootTeam/auraboot/pull/2857) 的 DeepSeek Flash 实验中，Java、DSH 冷启动和复用各通过 5/5，耗时中位数分别为 1.388、2.613、2.063 秒。四并发 CRM 读取吞吐分别为 Java 2.23 和复用 DSH 1.53 次/秒。样本有限，Java 对照替换了工具传输，无法据此判断生产容量或治理等价。只有在真实权限、隔离、恢复和业务正确性相当且有可量化收益时再评估迁移。
 
@@ -69,6 +69,25 @@ Web、移动、IM、桌面共用会话和任务。Java 连接模型网关、上�
 
 macOS arm64、Electron 33.4.11、中文、1400 × 900 开发版验证通过。暂停后输入补充指令，先保存再恢复，后继执行 2.961 秒，5076 / 344 输入输出 token，估算 0.001749 美元。核对四个对象、原执行身份和重复恢复拒绝。只覆盖此桌面应用连接本地 OSS 的交互，未测签名安装包、Windows、Linux、离线运行和设备工具执行。测试不需要把企业端源码或 Electron 依赖引入 OSS。
 
+### 用 IM 操作同一任务
+
+仅在自己拥有且只有本人一个成员的机器人会话中发送纯文本。运行编号取自运行详情。以下示例中的 `<PID>` 需替换为实际编号。
+
+| 指令 | 行为 |
+|---|---|
+| `/run progress <PID>` | 查询自己的任务，原编号可追踪到最新后继 |
+| `/run pause <PID>` | 申请步骤结束后暂停，等进度显示已暂停再继续 |
+| `/run instruction <PID> 仅查看已逾期客户` | 给暂停的步骤追加指令，不触发执行 |
+| `/run resume <PID>` | 领取恢复权，收到受理回执后仍需查询结果 |
+
+三条变更指令要求启用 Agent 并具备 `ACP_RUNTIME_MANAGE`。按当前租户、有效成员和任务发起人校验，不将历史对话发给模型。拒绝群聊、共享、转发、引用、提及及已撤回的入站消息。消息撤回不能撤销已经提交的操作。回复只含控制结果或状态和运行编号，成果仍从业务入口按权限读取。指令原文会保留在 IM 历史中。
+
+入站消息保存后，控制变更与系统回执同事务提交，提交后再派发恢复。以入站消息编号去重。没有 clientMsgId 的连续相同补充也只追加一次，间隔其他补充后不保证去重。派发立即失败会释放领取，查看进度后再决定是否重试。任务回执仅推送到同一用户、同一租户的连接。推送不可用时从消息历史读取。此隔离范围限于新任务回执。Redis 旧订阅端不会收到新格式的定向推送。
+
+隔离库使用仅有一个个人机器人会话的测试账号，沿用 `AgentResumeLiveIT` 配置，增加 `AURA_RESUME_IM_TEST=true`，选择 `*AgentResumeLiveIT.imAmendsAndFollowsCheckpoint`。首次实测发现未带消息编号时补充内容写入两次，修复后使用带编号重发和无编号重发复测。真实登录、选租户、HTTP 发消息并读取历史，逐条对照本地 WebSocket 的消息编号、会话和正文。检查他人任务拒绝、过早恢复拒绝、暂停、补充、恢复、旧编号追踪与重复恢复拒绝。DeepSeek Flash 核对四条关联 CRM 记录，后继耗时 4.241 秒，4962 / 592 输入输出 token，估算 0.001991 美元。数据和账号均在本地副本。
+
+`ImRunControlsIT` 在 PostgreSQL 上验证消息边界、权限拒绝、回滚与重复事件，身份、权限和消息服务使用测试替身。本地与 Redis 广播测试模拟同一账号的两个租户和无租户连接，Redis 测试使用序列化后的消息回调，未运行多节点集群。iOS 发送接口已核对请求格式，原生界面尚未实测。
+
 ### 本地命令行与服务端任务
 
 使用发起人登录会话，执行 `aura ops runs progress <runPid>`。需要改向时先执行 `aura ops runs pause <runPid>`，轮询至 WAITING_USER，再执行 `aura ops runs instruction <runPid> < instruction.txt` 和 `aura ops runs resume <runPid>`。指令从标准输入读取，避免进入命令行参数。加全局选项 `--agent-mode` 输出 JSON。accepted 仅表示受理。读取旧编号可获取后继状态，修改操作需显式使用当前编号。CLI 没有独立的模型循环。
@@ -102,7 +121,7 @@ PostgreSQL 测试用真实过期时间戳模拟执行器丢失，分别覆盖旧
 | 真实写入与关联读取 | `CrmHarnessLiveIT`，真实 DeepSeek Flash、Spring、PostgreSQL、销售成员、真实工具执行器 | 受限于合成记录和指定工具。直接运行 Java 循环，另有 HTTP、CLI 与浏览器登录后的异步恢复验证。浏览器场景只读 |
 | 预算、截断、契约、搜索及摘要 | `StepLoopServiceLlmResponseGuardTest`、`ToolInputContractTest`、`HarnessPolicyTest`、`DslListFilterContractTest` | 包含错误路径和边界输入。真实销售及无权成员验证技能加载，切换用户或租户后原目录拒绝继续查询 |
 | 暂停与恢复、审批回滚 | `AgentRunTerminalStoreIT`、`AgentApprovalRollbackIT` | 真实数据库、事务与检查点，覆盖身份不符、后继插入失败回滚、重复领取与原 PID 追踪。拒绝与过期夹具在隔离库直接建立，未走审批页面 |
-| 成果交付 | CRM 写入后读取动作引用，四对象联查 | 已复核客户跟进、报价草稿编辑、采购和排程草稿、库存下载。浏览器已验证四对象查询及最终答复，macOS Electron 开发版已验收查询任务，原生手机和 IM 未验收 |
+| 成果交付 | CRM 写入后读取动作引用，四对象联查 | 已复核客户跟进、报价草稿编辑、采购和排程草稿、库存下载。浏览器已验证四对象查询及最终答复，macOS Electron 开发版已验收查询任务，IM 已验证 HTTP 与 WebSocket 回执，原生手机界面未验收 |
 
 复测使用独立 CRM 测试数据库，预先通过销售账号创建两条合成线索，企业名以 ABX- 开头。一条保持 new，另一条通过联系、合格、转化生成客户、联系人和商机。设置 `TEST_DATABASE_URL`、`TEST_DATABASE_USERNAME`、`AURA_CRM_TEST_MEMBER`、`AURA_CRM_DENIED_MEMBER`（无权成员）、`AURA_CRM_TEST_PID`（已转化）、`AURA_CRM_UPDATE_PID`（新线索）。沿用 `LiveLlmSeeder` 的 `AURA_LIVE_LLM_PROVIDER`、`AURA_LIVE_LLM_MODEL`、`AURA_LIVE_LLM_BASE_URL`、`AURA_LIVE_LLM_API_KEY_ENV` 配置。凭据只从进程环境读取。更新用例会实际修改合成线索评分。
 

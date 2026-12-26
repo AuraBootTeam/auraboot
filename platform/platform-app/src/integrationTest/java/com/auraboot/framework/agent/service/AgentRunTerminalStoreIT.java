@@ -164,6 +164,7 @@ class AgentRunTerminalStoreIT {
         assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.WAITING_USER);
         assertThat(controls.amendPausedStep(tenant, 91, runPid, "different actor")).isFalse();
         assertThat(controls.amendPausedStep(tenant, 92, runPid, "only overdue accounts")).isTrue();
+        assertThat(controls.amendPausedStep(tenant, 92, runPid, "only overdue accounts")).isFalse();
         var plan = new PlanService(data, json, null).loadPlanFromRun(runPid);
         assertThat(plan.get(0).getDescription()).endsWith("only overdue accounts");
         assertThat(controls.claimPausedRun(tenant, 91, runPid, "other")).isFalse();
