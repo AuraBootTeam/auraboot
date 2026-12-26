@@ -1,5 +1,6 @@
 package com.auraboot.framework.meta.service.impl;
 
+import com.auraboot.framework.lock.DistributedLock;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,13 +12,20 @@ import java.util.stream.Stream;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Bounded local scheduling hint only. Untrusted payloads never establish ownership or authorization. */
+/** Bounded scheduling hint only. Untrusted payloads never establish ownership or authorization. */
 final class RequestAdmission {
     private final Map<String, List<String>> fields = new HashMap<>();
     private final Semaphore[] lanes;
     private final int waitMillis;
 
+    private final DistributedLock shared;
+
     RequestAdmission(String spec, int waitMillis) {
+        this(spec, waitMillis, null);
+    }
+
+    RequestAdmission(String spec, int waitMillis, DistributedLock shared) {
+        this.shared = shared;
         if (waitMillis < 1 || waitMillis > 2000) throw new IllegalArgumentException("Invalid admission wait");
         this.waitMillis = waitMillis;
         if (!spec.isBlank()) {
@@ -40,7 +48,9 @@ final class RequestAdmission {
                 || TransactionSynchronizationManager.isActualTransactionActive()) return action.get();
         for (String field : fields.get(command)) {
             if (!(payload.get(field) instanceof String raw) || raw.isBlank()) continue;
-            Semaphore lane = lanes[Math.floorMod(Objects.hash(tenant, raw.trim()), lanes.length)];
+            int index = Math.floorMod(Objects.hash(tenant, raw.trim()), lanes.length);
+            Semaphore lane = lanes[index];
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis);
             try {
                 // On saturation, rely on the normal transactional guards without touching another permit.
                 if (!lane.tryAcquire(waitMillis, TimeUnit.MILLISECONDS)) return action.get();
@@ -49,7 +59,18 @@ final class RequestAdmission {
                 throw new CannotAcquireLockException("Interrupted before request transaction", ex);
             }
             try {
-                return action.get();
+                long remaining = deadline - System.nanoTime();
+                if (shared == null || remaining <= 0) return action.get();
+                String key = "request-admission:" + tenant + ":" + index;
+                boolean acquired = shared.tryLock(key, remaining, TimeUnit.NANOSECONDS);
+                try {
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new CannotAcquireLockException("Interrupted before shared request transaction");
+                    }
+                    return action.get();
+                } finally {
+                    if (acquired) shared.unlock(key);
+                }
             } finally {
                 lane.release();
             }

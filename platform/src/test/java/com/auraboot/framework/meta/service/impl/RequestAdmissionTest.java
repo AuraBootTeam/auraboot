@@ -1,5 +1,7 @@
 package com.auraboot.framework.meta.service.impl;
 
+import com.auraboot.framework.lock.DistributedLock;
+import static org.mockito.Mockito.*;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -9,6 +11,23 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import static org.junit.jupiter.api.Assertions.*;
 
 class RequestAdmissionTest {
+    @Test
+    void sharedLaneSpansCommandsAndReleasesOnlyOnAcquisitionEvenWhenBusinessFails() {
+        var lock = mock(DistributedLock.class);
+        when(lock.tryLock(anyString(), longThat(n -> n > 0 && n <= 250_000_000), eq(TimeUnit.NANOSECONDS)))
+                .thenReturn(true, false);
+        var first = new RequestAdmission("claim=task", 250, lock);
+        var second = new RequestAdmission("release=pid", 250, lock);
+        assertThrows(IllegalStateException.class, () -> first.call("claim", 1L, Map.of("task", " A "), () -> {
+            throw new IllegalStateException();
+        }));
+        assertEquals("fallback", second.call("release", 1L, Map.of("pid", "A"), () -> "fallback"));
+        var key = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(lock).unlock(key.capture());
+        verify(lock, times(2)).tryLock(eq(key.getValue()), anyLong(), eq(TimeUnit.NANOSECONDS));
+        verifyNoMoreInteractions(lock);
+    }
+
     @Test
     void sameTaskWaitsAcrossCommandsButOtherTenantsAndTasksProceed() throws Exception {
         var gate = new RequestAdmission("claim=task|pid,release=task|pid", 2000);
