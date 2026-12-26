@@ -1023,6 +1023,67 @@ $$;
 
 
 --
+-- Name: ab_report_library_period(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_report_library_period(body jsonb) RETURNS boolean
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $$
+  SELECT NOT jsonb_exists(body,'panel') AND NOT jsonb_exists(body,'readerView') AND NOT jsonb_exists(body,'fill')
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(body->'parameters') param
+      WHERE param->>'input'='user' AND param->>'kind'='dateRange'
+      AND NOT coalesce((param->>'readOnly')::boolean,false))
+$$;
+
+
+--
+-- Name: ab_report_library_sources(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_report_library_sources(body jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $_$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('kind',src->>'kind','code',src->>'code','version',src->>'version')),'[]'::jsonb)
+  FROM jsonb_path_query(body,'$.**.datasets[*].source') src
+$_$;
+
+
+--
+-- Name: ab_report_refs(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_report_refs(body jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $_$
+  SELECT coalesce(jsonb_agg(DISTINCT pair ORDER BY pair),'[]'::jsonb)
+  FROM (
+    SELECT jsonb_build_array(coalesce(src->>'code','?'),coalesce(src->>'version','')) pair
+    FROM jsonb_path_query(body,'$.**.source ? (@.kind == "shared")','{}',true) src
+  ) x
+$_$;
+
+
+--
+-- Name: ab_report_sync_refs(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ab_report_sync_refs() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    DELETE FROM ab_report_source_ref WHERE tenant_id=OLD.tenant_id AND report_pid=OLD.pid;
+  END IF;
+  IF TG_OP <> 'DELETE' AND NOT NEW.deleted_flag THEN
+    INSERT INTO ab_report_source_ref
+      SELECT NEW.tenant_id,NEW.pid,pair->>0,pair->>1 FROM jsonb_array_elements(NEW.expected_refs) pair;
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+
+--
 -- Name: ab_role_permission_advance_policy_revision(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -16614,7 +16675,8 @@ CREATE TABLE public.ab_report (
     created_at timestamp without time zone DEFAULT now() NOT NULL,
     updated_by bigint,
     updated_at timestamp without time zone DEFAULT now() NOT NULL,
-    deleted_flag boolean DEFAULT false NOT NULL
+    deleted_flag boolean DEFAULT false NOT NULL,
+    expected_refs jsonb GENERATED ALWAYS AS (public.ab_report_refs(dsl)) STORED
 );
 
 
@@ -16928,6 +16990,10 @@ CREATE TABLE public.ab_report_publication (
     digest character varying(64) NOT NULL,
     source_stamp character varying(64) NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    library_sources jsonb GENERATED ALWAYS AS (public.ab_report_library_sources(dsl)) STORED,
+    library_period boolean GENERATED ALWAYS AS (public.ab_report_library_period(dsl)) STORED,
+    library_analysis boolean GENERATED ALWAYS AS (jsonb_exists(dsl, 'readerView'::text)) STORED,
+    library_fill boolean GENERATED ALWAYS AS (jsonb_exists(dsl, 'fill'::text)) STORED,
     CONSTRAINT ab_report_publication_action_check CHECK (((action)::text = ANY ((ARRAY['PUBLISH'::character varying, 'ROLLBACK'::character varying, 'WITHDRAW'::character varying])::text[]))),
     CONSTRAINT ab_report_publication_check CHECK ((((action)::text = 'ROLLBACK'::text) = (restored_from IS NOT NULL))),
     CONSTRAINT ab_report_publication_check1 CHECK (((restored_from IS NULL) OR ((restored_from >= 1) AND (restored_from <= (generation - 1))))),
@@ -17063,6 +17129,18 @@ COMMENT ON COLUMN public.ab_report_schedule.recipients IS 'JSON array of recipie
 --
 
 COMMENT ON COLUMN public.ab_report_schedule.format IS 'Output format: PDF, EXCEL, HTML';
+
+
+--
+-- Name: ab_report_source_ref; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ab_report_source_ref (
+    tenant_id bigint NOT NULL,
+    report_pid character varying(26) NOT NULL,
+    source_code text NOT NULL,
+    source_version text NOT NULL
+);
 
 
 --
@@ -25400,6 +25478,14 @@ ALTER TABLE ONLY public.ab_report_schedule
 
 
 --
+-- Name: ab_report_source_ref ab_report_source_ref_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ab_report_source_ref
+    ADD CONSTRAINT ab_report_source_ref_pkey PRIMARY KEY (tenant_id, source_code, source_version, report_pid);
+
+
+--
 -- Name: ab_report_subscription ab_report_subscription_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -27237,10 +27323,24 @@ CREATE INDEX ab_report_entry_events ON public.ab_report_entry_event USING btree 
 
 
 --
+-- Name: ab_report_library_latest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_library_latest ON public.ab_report_publication USING btree (tenant_id, env_id, report_pid, generation DESC);
+
+
+--
 -- Name: ab_report_personal_visits; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ab_report_personal_visits ON public.ab_report_personal USING btree (tenant_id, env_id, report_pid);
+
+
+--
+-- Name: ab_report_ref_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ab_report_ref_owner ON public.ab_report_source_ref USING btree (tenant_id, report_pid);
 
 
 --
@@ -33667,6 +33767,13 @@ CREATE TRIGGER ab_domain_export_attempt_guard BEFORE INSERT OR DELETE OR UPDATE 
 --
 
 CREATE TRIGGER ab_file_business_artifact_provenance BEFORE UPDATE ON public.ab_file FOR EACH ROW EXECUTE FUNCTION public.ab_guard_business_artifact_provenance();
+
+
+--
+-- Name: ab_report ab_report_sync_refs; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ab_report_sync_refs AFTER INSERT OR DELETE OR UPDATE OF dsl, deleted_flag, pid, tenant_id ON public.ab_report FOR EACH ROW EXECUTE FUNCTION public.ab_report_sync_refs();
 
 
 --
