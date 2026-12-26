@@ -422,12 +422,13 @@ async function main() {
     throw new Error('DSL types package must match the platform manifest');
   const candidatePath = resolve(repoRoot, 'distribution/application/examples/core-only/release-candidate.json');
   const candidate = existsSync(candidatePath) ? JSON.parse(readFileSync(candidatePath, 'utf8')) : undefined;
-  if (candidate && (candidate.schemaVersion !== 1 || candidate.version !== version
-    || typeof candidate.id !== 'string' || !candidate.id.startsWith(`v${version}-rc.`)
-    || !/^[1-9]\d*$/.test(candidate.id.slice(`v${version}-rc.`.length)) || candidate.phase !== 'release-candidate'
+  if (!candidate || candidate.schemaVersion !== 1 || candidate.version !== version
+    || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)
+    || candidate.id !== `v${version}` || candidate.phase !== 'stable'
+    || manifest.app.version !== version
     || candidate.status !== 'unpublished' || candidate.targetPlatform !== 'linux-amd64'
-    || candidate.licenseFile !== 'LICENSE.txt' || candidate.noticeFile !== 'NOTICE')) {
-    throw new Error('Release candidate must match VERSION and remain explicitly unpublished');
+    || candidate.licenseFile !== 'LICENSE.txt' || candidate.noticeFile !== 'NOTICE') {
+    throw new Error('Stable release must match VERSION and remain explicitly unpublished');
   }
   for (const [name, actual] of Object.entries({
     runtime: manifest.platform.runtime,

@@ -122,15 +122,17 @@ def main():
         q19 = faq.split(patent_section, 1)[1].split("### Q20.", 1)[0]
         if "§3" not in q19 or no_section_ten not in q19:
             raise ValueError(f"{name}: patent license citation correction missing")
+    if (core / "VERSION").read_text().strip() != "1.0.0" or "Covered distribution: AuraBoot 1.0 (v1.0.0)" not in (core / "LICENSE.txt").read_text():
+        raise ValueError("Product and license distribution must both identify v1.0.0")
     for name in ("LICENSE-FAQ.md", "LICENSE-FAQ-en.md"):
         faq = (core / name).read_text()
-        if "AuraBoot 1.1" not in faq or not all(package in faq for package in required) or "source-available" not in faq or "RC11" not in faq:
-            raise ValueError(f"{name}: current 1.1 scope or independent license inventory missing")
+        if "AuraBoot 1.0" not in faq or not all(package in faq for package in required) or "source-available" not in faq or "RC11" not in faq:
+            raise ValueError(f"{name}: current 1.0 scope or independent license inventory missing")
     for name in ("LICENSE.txt", "LICENSE-SCOPE.md", "NOTICE"):
-        if "AuraBoot 1.1" not in (core / name).read_text():
-            raise ValueError(f"{name}: expected AuraBoot 1.1 license scope")
+        if "AuraBoot 1.0" not in (core / name).read_text():
+            raise ValueError(f"{name}: expected AuraBoot 1.0 license scope")
     if "not OSI" not in (core / "LICENSE-SCOPE.md").read_text():
-        raise ValueError("1.1 platform scope must not be mislabeled as OSI open source")
+        raise ValueError("1.0 platform scope must not be mislabeled as OSI open source")
     args.out.mkdir(parents=True, exist_ok=False)
     results = []
     for package in packages:

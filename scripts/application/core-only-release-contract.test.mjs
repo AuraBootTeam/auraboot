@@ -52,16 +52,16 @@ test('application version guard accepts the library adapter without accepting dr
   assert.equal(run().status, 0);
 });
 
-test('unpublished RC metadata binds the actual product version and leaves library versions independent', () => {
+test('unpublished stable metadata binds the actual product version and leaves library versions independent', () => {
   const candidate = JSON.parse(readFileSync(join(root, 'distribution/application/examples/core-only/release-candidate.json')));
   const version = readFileSync(join(root, 'VERSION'), 'utf8').trim();
   const manifest = readStructuredFile(join(root, 'distribution/application/examples/core-only/app.yaml'));
   assert.equal(candidate.version, version);
   assert.equal(manifest.app.version, version);
-  assert.ok(candidate.id.startsWith(`v${version}-rc.`));
-  assert.match(candidate.id.slice(`v${version}-rc.`.length), /^[1-9]\d*$/);
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(candidate.id, `v${version}`);
   assert.equal(candidate.status, 'unpublished');
-  assert.equal(candidate.phase, 'release-candidate');
+  assert.equal(candidate.phase, 'stable');
   assert.equal(candidate.targetPlatform, 'linux-amd64');
   assert.equal(candidate.licenseFile, 'LICENSE.txt');
   assert.equal(candidate.noticeFile, 'NOTICE');
@@ -536,6 +536,8 @@ function webComponentFixture(t) {
   put('pnpm-workspace.yaml','packages: []\n');
   put('packages/dsl-types/package.json',readFileSync(join(root,'packages/dsl-types/package.json')));
   put('VERSION',readFileSync(join(root,'VERSION')));
+  const releaseFile='distribution/application/examples/core-only/release-candidate.json';
+  put(releaseFile,readFileSync(join(root,releaseFile)));
   put('distribution/application/examples/core-only/app.yaml',readFileSync(join(root,'distribution/application/examples/core-only/app.yaml')));
   const git=args=>execFileSync('git',args,{cwd:repo,encoding:'utf8'}).trim();
   git(['init','-q']);git(['config','user.name','Fixture']);git(['config','user.email','fixture@example.invalid']);
@@ -704,6 +706,20 @@ test('declared Web environment drops ambient public values and credentials and g
   assert.match(stage,/createCoreWebComponent/);assert.match(stage,/if\(!selectedWeb\)materializeAndBuildCoreWeb/);
 });
 
+test('stable staging refuses a mismatched tag, preview phase or premature publication', t => {
+  const f = webComponentFixture(t);
+  const file = 'distribution/application/examples/core-only/release-candidate.json';
+  const current = JSON.parse(readFileSync(join(root, file)));
+  for (const change of [{ id: current.id + '-rc.1' }, { phase: 'release-candidate' }, { status: 'published' }]) {
+    f.put(file, JSON.stringify({ ...current, ...change }));
+    f.commit();
+    const result = spawnSync(process.execPath, [join(root, 'scripts/application/stage-core-only-artifacts.mjs'),
+      '--repo-root', f.repo, '--output', join(f.directory, 'invalid')], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Stable release must match VERSION/);
+  }
+});
+
 test('public Core stager rejects missing Web proof before backend work and cleans selected bytes on compile failure',async t=>{
   for(const mode of ['legacy','raw','managed','changed-selection']) {
     const legacy=mode==='legacy';
@@ -797,13 +813,13 @@ test('platform consumer uses the original frozen dataset selection and never res
 });
 
 
-test('1.1 distribution retains byte-identical scope, historical and independent third-party licenses', t => {
+test('1.0 distribution retains byte-identical scope, historical and independent third-party licenses', t => {
   const destination = mkdtempSync(join(tmpdir(), 'aura-license-envelope-'));
   t.after(() => rmSync(destination, { recursive: true, force: true }));
   copyDistributionLicenses(root, destination);
   assert.ok(distributionLicenseFiles.length >= 14);
   for (const name of ['LICENSE.txt', 'LICENSE-SCOPE.md', 'NOTICE']) {
-    assert.match(readFileSync(join(destination, name), 'utf8'), /AuraBoot 1\.1\b/);
+    assert.match(readFileSync(join(destination, name), 'utf8'), /AuraBoot 1\.0\b/);
   }
   for (const name of distributionLicenseFiles) {
     assert.deepEqual(readFileSync(join(destination, name)), readFileSync(join(root, name)), name);
