@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FiltersBlockRenderer } from '../FiltersBlockRenderer';
 import { ScopedStateManager } from '../../../runtime/state/scoped-state';
@@ -56,6 +56,24 @@ describe('filters block URL sync', () => {
     );
     await waitFor(() => expect(manager.getScope('filters')?.state?.productFilters?.query).toBe('保温杯'));
     expect(urlState.params.get('query')).toBe('保温杯');
+  });
+
+  it('restores only declared bindings for scanner deep links', async () => {
+    urlState.params = new URLSearchParams('query=A%2B1%26B&scanTask=other&unknown=bad');
+    const { manager, runtime } = makeRuntime();
+    render(
+      <FiltersBlockRenderer
+        runtime={runtime}
+        block={{ id: 'filters', blockType: 'filters', urlSync: true,
+          fields: [{ ...FIELDS[0], bindState: 'scanTask' }] } as any}
+      />,
+    );
+    await waitFor(() => expect(manager.getScope('filters')?.state?.scanTask).toBe('A+1&B'));
+    expect(manager.getScope('filters')?.state?.unknown).toBeUndefined();
+    act(() => manager.updateScope('filters', { form: {} }));
+    await waitFor(() => expect(manager.getFieldValue('filters', 'query')).toBe('A+1&B'));
+    act(() => manager.updateField('filters', 'query', ''));
+    expect(manager.getFieldValue('filters', 'query')).toBe('');
   });
 
   it('writes non-empty field values back to the URL after search', async () => {
