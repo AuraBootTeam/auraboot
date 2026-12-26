@@ -51,7 +51,9 @@ for (const edition of editions) {
   builds.add(build);
   if (
     live &&
-    (p.AGENT_LLM_STUB_MODE !== 'false' || p.REPORT_AGENT_STUB !== '0' || !p.REPORT_MODEL_READY)
+    (p.AGENT_LLM_STUB_MODE !== 'false' ||
+      p.REPORT_AGENT_STUB !== '0' ||
+      p.REPORT_MODEL_READY !== '1')
   ) {
     save('result', {
       campaign,
@@ -73,6 +75,41 @@ const environment = sha(
     ...builds,
   ]),
 );
+// Refresh browser state once per edition. Auth and failed campaigns never count as journeys.
+function authenticate(edition) {
+  const p = profiles[edition];
+  const base = out + '/' + edition + '-auth';
+  const auth = spawnSync(
+    'pnpm',
+    [
+      'exec',
+      'playwright',
+      'test',
+      'tests/auth.setup.ts',
+      '--project=auth',
+      '--no-deps',
+      '--workers=1',
+      '--retries=0',
+      '--reporter=line,json',
+      '--output=' + base,
+      '-g',
+      'authenticate as admin',
+    ],
+    {
+      env: {
+        ...process.env,
+        ...p,
+        PW_SKIP_WEBSERVER: '1',
+        PW_ARTIFACT_DIR: base,
+        AURA_EVIDENCE_DIR: base,
+        PLAYWRIGHT_JSON_OUTPUT_FILE: base + '.json',
+      },
+      stdio: 'inherit',
+    },
+  );
+  assert.equal(auth.status, 0, 'Authentication failed');
+  assert.equal(JSON.parse(readFileSync(base + '.json', 'utf8')).stats.expected, 1);
+}
 const results = [];
 function play(edition, run, part, titles) {
   const id = edition + '-' + run + '-' + part,
@@ -134,6 +171,7 @@ try {
     for (const edition of editions) {
       const p = profiles[edition],
         run = campaign + '-r' + round;
+      if (round === 1) authenticate(edition);
       const expected = {
         edition,
         run,

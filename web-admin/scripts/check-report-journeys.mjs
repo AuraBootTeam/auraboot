@@ -124,6 +124,7 @@ export const f08Inventory = [
   [
     'WB01 import XLSX, rebind across sheets and print a sealed two-format report',
     'WB03 reject unsupported Excel formulas without altering the draft',
+    'A03 Block compose and repeat a three-level Block header in sealed PDF and Excel',
     'A03 CellGrid reconcile a signed balance sheet across preview, PDF and Excel print areas',
   ],
   inventory[1],

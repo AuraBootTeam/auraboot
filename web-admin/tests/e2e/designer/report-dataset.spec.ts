@@ -16458,6 +16458,9 @@ test('F05 processed anomaly, personal follow-up and withdrawal', async ({
   const card = directory.getByRole('article').filter({ hasText: code });
   await page.goto(url);
   await directory.getByRole('searchbox').fill(document.title, { timeout: 35000 });
+  await expect(directory.getByRole('status').filter({ hasText: /正在校验|Checking/ })).toHaveCount(0, {
+    timeout: 20000,
+  });
   await expect(card).toContainText(/未认证|Uncertified/);
   await card.getByRole('button', { name: /用此数据制表|Build report/ }).click();
   const { ask, run } = anomalyQuestion(page, code);

@@ -5512,10 +5512,15 @@ async function verifyRelease(
       .getByRole('button', { name: new RegExp('(导出 |Export )' + format.toUpperCase()) })
       .click();
     const job = (await (await queued).json()).data.jobId;
-    const anchor = runtime.locator('a[href="/api/report-artifacts/' + job + '/content"]');
-    await expect(anchor).toBeVisible({ timeout: 45000 });
+    const button = runtime.getByTestId('reader-download').filter({ hasText: new RegExp(format, 'i') });
+    await expect(button).toBeVisible({ timeout: 45000 });
+    const artifact = page.waitForResponse((r) =>
+      r.url().endsWith('/api/report-artifacts/' + job + '/content'),
+    );
     const download = page.waitForEvent('download', { timeout: 30000 });
-    await anchor.click();
+    await button.click();
+    expect((await artifact).status()).toBe(200);
+    await expect(runtime.getByTestId('reader-verification')).toContainText(/ms/);
     await (await download).saveAs(output('export.' + format));
   }
   const pdfs = ['export.pdf', 'print.pdf'].map((file) =>
