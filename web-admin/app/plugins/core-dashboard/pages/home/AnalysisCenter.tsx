@@ -1,3 +1,8 @@
+import {
+  businessDay,
+  resolvePeriod,
+  type BusinessPeriod,
+} from '~/plugins/core-designer/components/report-designer/contract/businessPeriod';
 import { SourceStatus } from '~/plugins/core-designer/components/report-designer/contract/ReaderTools';
 import { MyResponsibilities, AssetStewards, FollowUpRecord } from './AnalysisActions';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -200,7 +205,7 @@ export default function AnalysisCenter() {
 const positions = new Map<
   string,
   {
-    month: string;
+    period: BusinessPeriod;
     currentOnly: boolean;
     query: string;
     kind: string;
@@ -226,12 +231,24 @@ function Catalog({
   const { state, key } = useLocation();
   const restore = useRef(positions.get(scope + '|' + (state?.centerKey || key))).current;
   const [query, search] = useState(restore?.query ?? '');
-  const [month, chooseMonth] = useState(restore?.month ?? ''),
-    [currentOnly, trust] = useState(restore?.currentOnly ?? false);
+  const [currentOnly, trust] = useState(restore?.currentOnly ?? false);
+  const [period, configure] = useState<BusinessPeriod>(
+    restore?.period ?? {
+      unit: 'month',
+      firstMonth: 1,
+      zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      anchor: '',
+    },
+  );
+  const selection = resolvePeriod(period);
+  function change(next: BusinessPeriod) {
+    configure(next);
+    more(24);
+  }
   const [kind, setKind] = useState(restore?.kind ?? '');
   function filter(next: string) {
     if (next && next !== 'report') {
-      chooseMonth('');
+      change({ ...period, anchor: '', today: false });
       trust(false);
     }
     setKind(next);
@@ -350,7 +367,9 @@ function Catalog({
     target?.scrollIntoView?.({ block: 'center' });
   }, [restore, data]);
   const visible = selectAssets(rows, section, kind, query).filter(
-    (row) => (!month || row.monthQuery) && (!currentOnly || row.sourceTrust === 'CURRENT'),
+    (row) =>
+      (!period.anchor || (selection && row.monthQuery)) &&
+      (!currentOnly || row.sourceTrust === 'CURRENT'),
   );
   const types = (Object.keys(names) as Asset['kind'][]).filter(
     (k) =>
@@ -399,7 +418,7 @@ function Catalog({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm focus-within:ring-2 focus-within:ring-blue-500">
+        <label className="flex min-h-10 min-w-0 grow basis-64 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm focus-within:ring-2 focus-within:ring-blue-500">
           <Search className="text-slate-400" size={17} />
           <input
             type="search"
@@ -416,19 +435,99 @@ function Catalog({
         {reports && !resources && (!kind || kind === 'report') && (
           <>
             <label className="flex flex-wrap items-center gap-2 text-sm">
-              {l('业务月份', 'Business month')}
+              {l('期间类型', 'Period type')}
+              <select
+                className={button}
+                value={period.unit}
+                onChange={(e) =>
+                  change({ ...period, unit: e.target.value as BusinessPeriod['unit'] })
+                }
+              >
+                {Object.entries({
+                  month: l('自然月', 'Month'),
+                  day: l('单日', 'Day'),
+                  quarter: l('自然季度', 'Quarter'),
+                  year: l('自然年', 'Year'),
+                  fiscalMonth: l('财务月', 'Fiscal month'),
+                  fiscalQuarter: l('财务季度', 'Fiscal quarter'),
+                  fiscalYear: l('财年', 'Fiscal year'),
+                  fiscal445: '4-4-5',
+                }).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {period.unit.startsWith('fiscal') && (
+              <label>
+                {l('财年起始月', 'Fiscal start month')}
+                <select
+                  className={button}
+                  value={period.firstMonth}
+                  onChange={(e) => change({ ...period, firstMonth: Number(e.target.value) })}
+                >
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      {i + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              {period.unit === 'month'
+                ? l('业务月份', 'Business month')
+                : l('业务日期', 'Business date')}
               <input
                 className={button}
-                type="month"
-                min="0001-01"
-                max="9999-12"
-                value={month}
-                onChange={(e) => {
-                  chooseMonth(e.target.value);
-                  more(24);
-                }}
+                type={period.unit === 'month' ? 'month' : 'date'}
+                min={period.unit === 'month' ? '0001-01' : '0001-01-01'}
+                max={period.unit === 'month' ? '9999-12' : '9999-12-31'}
+                value={period.unit === 'month' ? period.anchor.slice(0, 7) : period.anchor}
+                onChange={(e) =>
+                  change({
+                    ...period,
+                    today: false,
+                    anchor:
+                      e.target.value && e.target.value + (period.unit === 'month' ? '-01' : ''),
+                  })
+                }
               />
             </label>
+            <label>
+              {l('业务时区', 'Business time zone')}
+              <select
+                className={button + ' max-w-48'}
+                value={period.zone}
+                onChange={(e) =>
+                  change({
+                    ...period,
+                    zone: e.target.value,
+                    anchor: period.today ? businessDay(e.target.value) : period.anchor,
+                  })
+                }
+              >
+                {Array.from(
+                  new Set([
+                    period.zone,
+                    'UTC',
+                    'Asia/Shanghai',
+                    'America/New_York',
+                    'Europe/London',
+                    ...(Intl.supportedValuesOf?.('timeZone') ?? []),
+                  ]),
+                ).map((z) => (
+                  <option key={z}>{z}</option>
+                ))}
+              </select>
+            </label>
+            <button
+              className={button}
+              onClick={() => change({ ...period, anchor: businessDay(period.zone), today: true })}
+            >
+              {l('当地今天', 'Today in zone')}
+            </button>
             <label className="flex items-center gap-1 text-sm">
               <input
                 type="checkbox"
@@ -442,11 +541,11 @@ function Catalog({
             </label>
           </>
         )}
-        {(query || kind || month || currentOnly) && (
+        {(query || kind || period.anchor || currentOnly) && (
           <button
             className={button}
             onClick={() => {
-              chooseMonth('');
+              change({ ...period, anchor: '', today: false });
               trust(false);
               search('');
               filter('');
@@ -506,17 +605,24 @@ function Catalog({
                 ? l('共 ' + visible.length + ' 项', visible.length + ' items')
                 : l('没有匹配的资产', 'No matching assets')}
       </p>
-      {month && (
+      {period.anchor && (
         <p className="text-sm text-slate-600">
-          {l(
-            '仅显示可按月查询的报表。打开后按所选自然月查询，数据覆盖范围以查询结果为准。',
-            'Showing reports with one calendar range. The selected month is applied when opened. Check results for coverage.',
+          {selection ? (
+            <>
+              {selection.name} {selection.start} – {selection.end} · {selection.zone} ·{' '}
+              {l(
+                '按业务日查询，数据覆盖以结果为准。',
+                'Business dates. Check results for coverage.',
+              )}
+            </>
+          ) : (
+            l('期间无效，请调整日期。', 'Invalid period. Adjust date.')
           )}
         </p>
       )}
       {data &&
         section === 'all' &&
-        !month &&
+        !period.anchor &&
         !currentOnly &&
         !query &&
         !kind &&
@@ -544,11 +650,15 @@ function Catalog({
                 className="min-w-0 flex-1 space-y-2"
                 to={row.href}
                 id={target}
-                state={{ fromCenter: section, centerKey: key, businessMonth: month }}
+                state={{
+                  fromCenter: section,
+                  centerKey: key,
+                  businessPeriod: period,
+                }}
                 onClick={() => {
                   if (positions.size >= 32) positions.delete(positions.keys().next().value!);
                   positions.set(scope + '|' + key, {
-                    month,
+                    period,
                     currentOnly,
                     query,
                     kind,

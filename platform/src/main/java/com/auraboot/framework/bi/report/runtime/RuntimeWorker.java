@@ -381,6 +381,7 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
                             ? new ReportAudit(false)
                             : null;
             PaperLayout.Plan plan;
+            List<DatasetEngine.Source> inputs;
             InstanceLineage.InstanceSnapshot instances = null;
             ReaderProjection exploration = null;
             if ("block".equals(doc.at("/layout/kind").asText())) {
@@ -389,6 +390,7 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
                         audit == null
                                 ? engine.blocks(trial)
                                 : audit.collect(() -> engine.blocks(trial));
+                inputs = facts.preview().sources();
                 if (c.publication() != null) exploration = ReaderProjection.project(doc, facts);
                 checkQuality(mode, rules, audit);
                 stage(l, "LAYOUT");
@@ -412,6 +414,7 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
                                         ? engine.calculate(trial, lineage)
                                         : audit.collect(() -> engine.calculate(trial, lineage)))
                                 .preview();
+                inputs = calc.sources();
                 checkQuality(mode, rules, audit);
                 stage(l, "LAYOUT");
                 var opts =
@@ -441,7 +444,17 @@ returning run_id,format,fence,subscription_id is not null,stage='RECOVERING'
                             ? com.auraboot.framework.behavior.service.AnalyticsQueryFingerprint.of(
                                     source.path("query"))
                             : null;
-            var data = security.encode(new Seal(plan, allowed, hash, exploration, instances));
+            var data =
+                    security.encode(
+                            new Seal(
+                                    plan,
+                                    allowed,
+                                    hash,
+                                    exploration,
+                                    instances,
+                                    !inputs.isEmpty()
+                                            && inputs.stream()
+                                                    .allMatch(sourceRow -> sourceRow.rows() == 0)));
             String checkpoint = security.protect(t, l.run(), "plan", data);
             ledger.access(ledger.status(id), file);
             tx.executeWithoutResult(

@@ -146,7 +146,14 @@ public final class PaperLayout {
             @com.fasterxml.jackson.annotation.JsonInclude(
                             com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                     ChartPreview.Stats chartPreview,
-            List<OutputPolicy.Chart> outputCharts) {
+            List<OutputPolicy.Chart> outputCharts, boolean noData) {
+        public Plan(double width, double height, double left, double right, double top,
+                double bottom, double headerHeight, double footerHeight, double scale,
+                int repeat, String digest, List<Page> pages, Imprint imprint,
+                ChartPreview.Stats chartPreview, List<OutputPolicy.Chart> outputCharts) {
+            this(width, height, left, right, top, bottom, headerHeight, footerHeight, scale,
+                    repeat, digest, pages, imprint, chartPreview, outputCharts, false);
+        }
         public Plan(double width, double height, double left, double right, double top,
                 double bottom, double headerHeight, double footerHeight, double scale,
                 int repeat, String digest, List<Page> pages, Imprint imprint,

@@ -152,7 +152,7 @@ export function ReadingMode({ plan, children }: { plan: Plan; children: ReactNod
       )}
       {detail ? (
         <div data-testid="readable-detail" className="min-w-0 space-y-2 text-base leading-6">
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600 max-md:sr-only">
             {t(
               '按本页行序展示，图表、交互与完整排版请切换到纸面。',
               'In page order. Switch to paper for charts, interactions and full layout.',
@@ -166,7 +166,7 @@ export function ReadingMode({ plan, children }: { plan: Plan; children: ReactNod
               {line.boxes.map((b, k) =>
                 b.ink?.text?.trim() ? (
                   <span
-                    className="max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap tabular-nums last:font-semibold"
+                    className="block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap tabular-nums last:font-semibold max-md:text-[15px]"
                     key={k}
                   >
                     {b.ink.text}

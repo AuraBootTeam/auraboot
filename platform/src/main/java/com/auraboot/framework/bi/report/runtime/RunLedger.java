@@ -368,7 +368,8 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
         access(v, v.subscriptionId() != null);
         require(v.state().equals("SUCCEEDED"), 409, "NOT_SEALED");
         require(v.pages() != null && page > 0 && page <= v.pages(), 422, "PAGE");
-        var plan = read(actor().tenantId(), run).plan();
+        var seal = read(actor().tenantId(), run);
+        var plan = seal.plan();
         return new PaperLayout.Plan(
                 plan.width(),
                 plan.height(),
@@ -384,7 +385,7 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '24 hours')
                 List.of(plan.pages().get(page - 1)),
                 plan.imprint(),
                 null,
-                plan.outputCharts());
+                plan.outputCharts(), seal.noData());
     }
 
     @Transactional

@@ -44572,6 +44572,9 @@
             "format": "double",
             "type": "number"
           },
+          "noData": {
+            "type": "boolean"
+          },
           "outputCharts": {
             "items": {
               "$ref": "#/components/schemas/ReportOutputChart"
