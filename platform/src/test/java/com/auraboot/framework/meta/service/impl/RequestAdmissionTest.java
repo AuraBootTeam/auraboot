@@ -12,6 +12,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RequestAdmissionTest {
     @Test
+    void tenantScopeIgnoresPayloadAndSeparatesCommandsAndTenants() {
+        var lock = mock(DistributedLock.class);
+        var gate = new RequestAdmission("suggest=@tenant,check=@tenant", 250, lock);
+        gate.call("suggest", 1L, null, () -> true);
+        gate.call("suggest", 1L, Map.of("@tenant", "spoof", "pid", "B"), () -> true);
+        gate.call("suggest", 2L, Map.of(), () -> true);
+        gate.call("check", 1L, Map.of(), () -> true);
+        var keys = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(lock, times(4)).tryLock(keys.capture(), anyLong(), eq(TimeUnit.NANOSECONDS));
+        var lanes = keys.getAllValues();
+        assertEquals(lanes.get(0), lanes.get(1));
+        assertNotEquals(lanes.get(0), lanes.get(2));
+        assertNotEquals(lanes.get(0), lanes.get(3));
+        assertThrows(IllegalArgumentException.class, () -> new RequestAdmission("suggest=@tenant|pid", 250));
+    }
+
+    @Test
     void sharedLaneSpansCommandsAndReleasesOnlyOnAcquisitionEvenWhenBusinessFails() {
         var lock = mock(DistributedLock.class);
         when(lock.tryLock(anyString(), longThat(n -> n > 0 && n <= 250_000_000), eq(TimeUnit.NANOSECONDS)))
