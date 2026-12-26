@@ -73,8 +73,9 @@ test('fresh delivery demo imports the linked quotation sample with a business-sp
   const result = await runQuickstart([business], ['--project-delivery'], { AURA_DEMO_REQUIRE_EMPTY: '1' }, false);
   assert.equal(result.code, 0, result.output);
   const imports = result.calls.filter(call => call.path === '/api/plugins/import/import-directory-sync');
-  assert.equal(imports.length, 8);
-  assert.ok(imports.at(-3).body.path.endsWith('/customer-delivery-extension'));
+  assert.equal(imports.length, 9);
+  assert.ok(imports.at(-4).body.path.endsWith('/customer-delivery-extension'));
+  assert.ok(imports.at(-3).body.path.endsWith('/showcase'));
   assert.ok(imports.at(-2).body.path.endsWith('/core-decisionops'));
   assert.ok(imports.at(-1).body.path.endsWith('/component-atlas'));
   assert.ok(!imports.some(call => call.body.path.endsWith('/agent-control-plane')));

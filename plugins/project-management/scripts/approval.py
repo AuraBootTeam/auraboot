@@ -28,7 +28,7 @@ def prepare(request, plugins, examples):
     if len(actions) != len(REVIEW) or {a['code'] for a in actions} != REVIEW:
         raise SystemExit('Missing or ambiguous BPM review permissions.')
     for name in ('page-manager', 'project-management', 'customer-delivery-extension',
-                 'component-atlas',):
+                 'showcase', 'component-atlas'):
         request('/api/plugins/import/import-directory-sync', dict(
             path=str(Path(plugins) / name), conflictStrategy='SKIP', autoPublishModels=True,
             autoPublishFields=True, autoPublishCommands=True, autoPublishPages=True,

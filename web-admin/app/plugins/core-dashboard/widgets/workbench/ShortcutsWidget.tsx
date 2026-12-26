@@ -20,6 +20,7 @@ import { resolveIcon } from '~/utils/icon-resolver';
 
 export interface ShortcutItem {
   label: string;
+  description?: string;
   icon: string;
   path: string;
   color?: string;
@@ -117,18 +118,26 @@ export function ShortcutsWidget({
   }, [rootData?.menus, t]);
 
   const visibleMenuPaths = React.useMemo(
-    () => new Set(menuShortcuts.map((item) => item.path)),
-    [menuShortcuts],
+    () => new Set(flattenMenus(rootData?.menus ?? [])
+      .map(item => item.path)
+      .filter((path): path is string => !!path && path.startsWith('/') && !path.startsWith('//'))),
+    [rootData?.menus],
   );
 
   const filterToVisibleMenus = useCallback(
     (shortcuts: ShortcutItem[]) => {
-      if (visibleMenuPaths.size === 0) return shortcuts;
-      return shortcuts.filter((item) =>
-        [...visibleMenuPaths].some((menuPath) => pathMatchesMenu(item.path, menuPath)),
+      // Business pages can link to a child record. Tools require their own visible menu.
+      // Retain the standalone dashboard fallback when no navigation context is present.
+      const local = shortcuts.filter(({ path }) =>
+        path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') &&
+        !/\s|(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path));
+      if (!rootData?.menus) return local;
+      return local.filter((item) =>
+        visibleMenuPaths.has(item.path) || [...visibleMenuPaths].some((menuPath) =>
+          menuPath.startsWith('/p/') && pathMatchesMenu(item.path, menuPath)),
       );
     },
-    [visibleMenuPaths],
+    [visibleMenuPaths, rootData?.menus],
   );
 
   const loadFavorites = useCallback(async () => {
@@ -227,6 +236,10 @@ export function ShortcutsWidget({
       : items;
   const hiddenCount = items.length - visibleItems.length;
 
+  const detailed = items.some(item => item.description);
+  const grid = detailed
+    ? '[grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]'
+    : '[grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr))]';
   const cardClass = `rounded-card bg-panel border border-border flex flex-col ${autoHeight ? '' : 'h-full'} ${className}`;
 
   if (loading) {
@@ -282,7 +295,7 @@ export function ShortcutsWidget({
       </div>
 
       {/* Fill the available width and preserve touch targets as the grid wraps. */}
-      <ul ref={listRef} data-testid="shortcuts-list" className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto px-3 pb-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr))]">
+      <ul ref={listRef} data-testid="shortcuts-list" className={`grid min-h-0 flex-1 content-start gap-2 overflow-y-auto px-3 pb-3 ${grid}`}>
         {visibleItems.map((item, index) => {
           const isDragging = dragIndex === index;
           const isDropTarget =
@@ -310,8 +323,11 @@ export function ShortcutsWidget({
                 >
                   {renderShortcutIcon(item)}
                 </span>
-                <span className="flex-1 truncate text-sm font-medium text-text-1">
-                  {item.label}
+                <span className="min-w-0 flex-1 text-sm font-medium text-text-1">
+                  <span className="block truncate">{item.label}</span>
+                  {item.description && (
+                    <span className="mt-0.5 block text-xs font-normal leading-5 text-text-2">{item.description}</span>
+                  )}
                 </span>
                 {editing && item.engagementId != null ? (
                   <button

@@ -11,6 +11,9 @@
       "tpm_ts_description",
       "tpm_ts_priority",
       "tpm_ts_assignee",
+      "tpm_ts_cover",
+      "tpm_ts_parent",
+      "tpm_ts_start_date",
       "tpm_ts_due_date"
     ],
     "autoSetFields": {
@@ -50,6 +53,9 @@
       "tpm_ts_description",
       "tpm_ts_priority",
       "tpm_ts_assignee",
+      "tpm_ts_cover",
+      "tpm_ts_parent",
+      "tpm_ts_start_date",
       "tpm_ts_due_date"
     ],
     "permissions": [

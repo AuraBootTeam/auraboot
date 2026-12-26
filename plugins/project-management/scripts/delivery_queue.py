@@ -44,6 +44,10 @@ def install(references, projects, owners, shift, execute, call):
                            tpm_ts_assignee=assignee,
                            tpm_ts_description=f'{row[0]} · {PACKAGES[customer][part]}，由{row[5]}复核交付记录。',
                            tpm_ts_priority=priority, tpm_ts_due_date=(due - timedelta(days=days)).isoformat())
+            payload['tpm_ts_start_date'] = (due - timedelta(days=days + 3 + position % 4)).isoformat()
+            if project.get('cover'):
+                payload['tpm_ts_cover'] = project['cover']
+            payload['tpm_ts_parent'] = project['tasks'][min(part, len(project['tasks']) - 1)]
             pid = execute('tpm:create_task', payload)
             state = 'todo'
             if position < completed or (position == completed and stage != '需求确认'):

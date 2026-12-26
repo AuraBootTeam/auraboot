@@ -165,3 +165,9 @@ The printed links and local start.json also lead to these three stops.
 This opt-in sample uses fictional values, ordinary commands, file uploads and
 per-installation record IDs. It requires no external AI service. The standard
 quickstart without the delivery option does not install this sample.
+
+### Explore the platform on a fresh local installation
+
+With the project delivery demo enabled, sign in as the installer. Home shows the project shortcuts first, then platform tools according to your access. Open the field examples to edit and reopen a sample. In team tasks, use the view switcher for the list, priority board, calendar, Gantt chart, hierarchy, resource schedule, gallery and quick entry. These are personal views for the installer. The separate quote line views still use the original quotation data.
+
+The demo adds six field examples, eight project covers and a disabled task archive automation. Its condition targets one generated review task. Enabling the example requires a BPM runtime and replaces that task's description on completion. Inspect the target before enabling it. Model-backed AI actions require a configured provider. Run the seed only on an empty local demo, never on a customer database.
