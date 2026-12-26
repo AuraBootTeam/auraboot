@@ -195,12 +195,21 @@ export function NotificationDropdown({
       setOpen(false);
       const pda = pdaNotificationTarget(notification.sourceType);
       if (pda) {
-        if (!notification.isRead) {
-          void fetchResult(`/api/notifications/${notification.id}/read`, { method: 'put' }).catch(() =>
-            console.warn('Notification read state could not be saved'),
-          );
+        const refreshQueue =
+          window.location.pathname === pda && notification.sourceType?.startsWith('wms_handoff_');
+        const read = notification.isRead
+          ? Promise.resolve()
+          : fetchResult(`/api/notifications/${notification.id}/read`, { method: 'put' }).catch(() =>
+              console.warn('Notification read state could not be saved'),
+            );
+        if (refreshQueue) {
+          // The route is already mounted. Re-read ownership after the read receipt has settled.
+          void read.then(() => {
+            if (window.location.pathname === pda) window.location.assign(pda);
+          });
+        } else {
+          navigate(pda);
         }
-        navigate(pda);
         return;
       }
       if (notification.sourceType && notification.sourceId) {
