@@ -52,6 +52,10 @@ async function login(role) {
     await page.getByText(user.tenantName, { exact: true }).first().click();
     await page.waitForURL((url) => url.pathname !== '/tenant-selection');
   }
+  // A previous space switch can persist across logins, even when the picker is skipped.
+  const identity = await (await page.request.get('/api/auth/me')).json();
+  assert.equal(identity.code, '0');
+  assert.equal(String(identity.data.user.tenantId), tenant, 'Unexpected active tenant for ' + role);
   return page;
 }
 async function capture(page, id) {

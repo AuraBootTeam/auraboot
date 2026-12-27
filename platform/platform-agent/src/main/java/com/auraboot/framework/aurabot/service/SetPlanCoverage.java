@@ -13,7 +13,7 @@ final class SetPlanCoverage {
     private boolean started;
 
     static boolean membershipOnly(String question) {
-        return question != null && question.matches("(?is).*(哪些|筛选.{0,40}(?:没有|不存在|未见)|\\bwhich\\b).*")
+        return question != null && question.matches("(?is).*(哪些|筛选.{0,40}(?:没有|不存在|未见|存在)|\\bwhich\\b).*")
                 && !question.matches("(?is).*(指标|统计|合计|汇总|总额|总数|平均|最大|最小|排名|排序|前\\s*\\d+|分组|几笔|多少|笔数|数量|总金额"
                         + "|至少\\s*\\d+|\\b(count|rank|sum|avg|average|total|top|group by|max|min)\\b).*");
     }
