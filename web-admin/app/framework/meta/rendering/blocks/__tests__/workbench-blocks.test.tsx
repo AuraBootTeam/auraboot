@@ -380,7 +380,7 @@ describe('MetricStripBlockRenderer', () => {
     expect(card.className).not.toMatch(/bg-(emerald|amber|rose|violet|green|blue)-50/);
   });
 
-  it('renders a tone-tinted lucide icon chip when a metric declares one', () => {
+  it('renders a tone-tinted lucide icon chip when a metric declares one', async () => {
     const runtime = makeRuntime({ data: { summary: { c: 3 } } });
     const block: BlockConfig = {
       id: 'm',
@@ -393,7 +393,7 @@ describe('MetricStripBlockRenderer', () => {
 
     const card = screen.getByTestId('metric-strip-item-k');
     // A real lucide <svg> renders, inside a chip carrying the amber status token.
-    expect(card.querySelector('svg')).not.toBeNull();
+    await waitFor(() => expect(card.querySelector('svg.lucide-inbox')).not.toBeNull());
     expect(card.querySelector('.text-status-amber')).not.toBeNull();
   });
 

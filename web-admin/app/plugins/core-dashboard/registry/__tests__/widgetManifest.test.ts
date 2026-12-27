@@ -57,8 +57,11 @@ for (const registration of factorySource.matchAll(/\bregSync\('([a-z-]+)',\s*(\w
 // The dashboard plugin's own widgets, registered after the framework's: `registerChartComponent('calendar', CalendarWidget)`.
 const entrySource = readFileSync(path.join(pluginDir, 'index.ts'), 'utf8');
 const entryImports = importsByName(entrySource, pluginDir);
+for (const binding of entrySource.matchAll(/const\s+(\w+)\s*=\s*lazy\(\(\)\s*=>\s*import\('([^']+)'\)/g)) {
+  entryImports.set(binding[1], resolveModule(binding[2], pluginDir));
+}
 const dashboardComponentOfKey = new Map<string, string>();
-for (const registration of entrySource.matchAll(/registerChartComponent\('([a-z-]+)',\s*(\w+)\)/g)) {
+for (const registration of entrySource.matchAll(/registerChartComponent\('([a-z-]+)',\s*(?:\(props\)\s*=>\s*createElement\()?(\w+)(?=[,)])/g)) {
   dashboardComponentOfKey.set(registration[1], entryImports.get(registration[2]) ?? '');
 }
 
