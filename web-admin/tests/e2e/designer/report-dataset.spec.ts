@@ -12895,6 +12895,11 @@ test('F05 replays joined, cleaned and grouped orders in the selected month and r
       _trace: { field: 'sales', op: 'sum' },
     },
   });
+  expect(sources[0]._proof).toMatchObject({ origins: 1, effects: 2, selected: 1 });
+  expect(sources[0]._proof.reconciled == null).toBeTruthy();
+  expect(sources[0]._proof.stages.map((stage: {kind: string}) => stage.kind))
+    .toEqual(['main', 'join', 'source', 'clean', 'group', 'scope']);
+  expect(sources[0]._origin).toBe(sources[1]._origin);
   expect(sources).toHaveLength(2);
   for (const row of sources) {
     expect(row).toMatchObject({
@@ -17161,6 +17166,7 @@ sys.stdout.buffer.write(data.getvalue())`,
 
 test('G06 trace limit is explicit and source-safe filtering restores evidence', async ({
   request,
+  page,
 }) => {
   test.setTimeout(180000);
   const code = id(),
@@ -17209,6 +17215,12 @@ test('G06 trace limit is explicit and source-safe filtering restores evidence', 
   const check = async (filters: unknown[]) => {
     const rows = await post(request, url, input(filters));
     expect(rows).toHaveLength(20);
+    expect(rows[0]._proof).toMatchObject({
+      inputs: 128,
+      origins: 128,
+      selected: 128,
+      reconciled: '8256',
+    });
     expect(rows[0]).toMatchObject({ _total: '8256', _readOnly: true, _evidence: 'ADDITIVE' });
     expect(rows[0]).not.toHaveProperty('pid');
   };
@@ -17223,6 +17235,22 @@ test('G06 trace limit is explicit and source-safe filtering restores evidence', 
   expect(limited.status()).toBe(413);
   expect(await limited.text()).toContain('TRACE_INPUT_LIMIT');
   await check([eq(area, 'North')]);
+  const { chat, ask } = await sharedChat(page, code);
+  await ask.fill('按BatchValue合计');
+  await ask.press('Enter');
+  await chat.getByTestId('ask-confirm').click();
+  const result = chat.getByTestId('explore-result');
+  await result.getByRole('button', { name: /^8,?385(\.00)?$/ }).click({ timeout: 20000 });
+  const review = chat.getByTestId('record-actions');
+  await expect(review.getByRole('alert')).toContainText('128');
+  await review.getByLabel(/限定字段|Narrow field/).selectOption(area);
+  await review.getByLabel(/匹配值|Match value/).fill('North');
+  await review.getByRole('button', { name: /缩小范围并重查|Narrow and retry/ }).click();
+  await expect(review.getByTestId('trace-proof')).toContainText('8256');
+  await expect(review).toContainText('Group = North');
+  await expect(review.getByRole('button', { name: /发起跟进|Follow up/i })).toHaveCount(0);
+  await review.getByRole('button', { name: /恢复原范围|Restore scope/ }).click();
+  await expect(review.getByRole('alert')).toContainText('128');
   // Unpivot 64×8 and 57×9. Both stay within the input cap.
   const expanded = async (count: number, width: number) => {
     const copy = structuredClone(document);
@@ -18609,3 +18637,179 @@ sys.stdout.buffer.write(o.getvalue())`,
     await designer.context.close();
   }
 });
+
+for (const kind of ['block', 'cellGrid'] as const) {
+  test(
+    'I05 sealed ' + kind + ' contribution, source correction and inbox verification',
+    async ({ request, page }, info) => {
+      test.setTimeout(150000);
+      const { code, area, document } = await anomalyOrders(request, true);
+      const checked = (await (await request.get(catalogApi + '/' + code + '/1/check')).json()).data;
+      const doc = structuredClone(document);
+      doc.datasets = [
+        {
+          id: 'orders',
+          fields: checked.fields,
+          grain: checked.grain,
+          filters: [],
+          orderBy: [],
+          source: { kind: 'shared', code, version: 1 },
+        },
+      ];
+      const chart = load('charts.block').layout.blocks.find(
+        (b: { kind: string }) => b.kind === 'chart',
+      );
+      chart.series[0].measure = 'amount';
+      chart.dataset = 'orders';
+      if (kind === 'block') {
+        doc.layout.blocks = [
+          {
+            id: 'byArea',
+            kind: 'groupedTable',
+            dataset: 'orders',
+            groups: [{ field: area, subtotal: false }],
+            measures: ['amount'],
+            grandTotal: true,
+            repeatHeader: true,
+          },
+          chart,
+        ];
+      } else {
+        doc.layout = {
+          kind,
+          dataset: 'orders',
+          sheet: { name: 'Check', position: 0 },
+          rows: [{ id: 'row', heightMm: 9 }],
+          columns: [
+            { id: 'region', widthMm: 42 },
+            { id: 'total', widthMm: 42 },
+          ],
+          freeze: { rows: 0, columns: 0 },
+          repeatHeaderRows: 0,
+          merges: [],
+          cells: ['region', 'total'].map((key, i) => ({
+            id: key,
+            row: 'row',
+            column: key,
+            style: i ? 'money' : 'note',
+            content: i
+              ? { kind: 'measure', measure: 'amount' }
+              : { kind: 'dimension', field: area, expand: 'down', order: 'asc' },
+            scope: {
+              left: i ? { mode: 'explicit', cell: 'region' } : { mode: 'none' },
+              top: { mode: 'none' },
+            },
+          })),
+        };
+      }
+      const { pid } = await save(request, id(), doc);
+      await page.goto('/report-designer/' + pid);
+      const job = await sealBlock(page);
+      const sealed = page.getByTestId('sealed-preview'),
+        trace = sealed.getByTestId('result-lineage');
+      await trace.locator('summary').first().click();
+      await trace.getByRole('button', { name: /在纸面点选结果|Pick a printed result/ }).click();
+      const cell = sealed.locator('[data-instance]').filter({ hasText: '400' }).first();
+      const position = await cell.getAttribute('data-instance');
+      await cell.click();
+      const review = trace.getByTestId('instance-review');
+      const path = '/api/report-portal/follow-up';
+      const listed = page.waitForResponse(
+        (r) => r.url().endsWith(path) && r.request().postDataJSON().action === 'LIST',
+      );
+      await review
+        .getByRole('button', { name: /核查该实例贡献|Inspect instance contributions/ })
+        .click();
+      const response = await listed;
+      expect(response.ok(), (await response.text()).slice(0, 240)).toBeTruthy();
+      const source = (await response.json()).data[0];
+      expect(source._instance).toEqual({ run: job.runId, position, value: '400' });
+      expect(source._proof).toMatchObject({
+        origins: 1,
+        effects: 1,
+        selected: 1,
+        reconciled: '400',
+      });
+      await expect(review.getByTestId('trace-proof')).toContainText('Central');
+      const opening = page.waitForResponse(
+        (r) => r.url().endsWith(path) && r.request().postDataJSON().action === 'CREATE',
+      );
+      page.once('dialog', (d) => d.accept());
+      await review.getByRole('button', { name: /发起跟进|Follow up/ }).click();
+      const task = (await (await opening).json()).data[0]._task;
+      expect(task).toMatch(/^report-[a-f0-9]{64}$/);
+      if (kind === 'block') {
+        const line = (
+          await (await request.get('/api/report-runs/' + job.runId + '/pages/1')).json()
+        ).data.pages[0].lines;
+        const y = line.findIndex((l: { component: string }) => l.component === chart.id);
+        const index = line[y].categories.indexOf('Central');
+        const result = await post(request, path, {
+          page: 1,
+          action: 'LIST',
+          dataset: { _instance: { run: job.runId, position: [1, y, index, 0].join('/') } },
+        });
+        expect(result[0]._total).toBe('400');
+        expect(result[0]._task).toBeUndefined();
+        const graph = await sealedLineage(request, job.runId);
+        const chartNode = graph.nodes!.findIndex(
+          (n) => n.kind === 'BLOCK' && n.target === chart.id,
+        );
+        expect(chartNode).toBeGreaterThanOrEqual(0);
+        await trace
+          .getByLabel(/选择结果或依赖|Select result or dependency/)
+          .selectOption(String(chartNode));
+        await review.getByLabel(/核查分组|Review group/).selectOption({ label: 'Central' });
+        await review
+          .getByRole('button', { name: /核查该实例贡献|Inspect instance contributions/ })
+          .click();
+        await expect(review.getByTestId('contribution')).toContainText('400 → 0');
+        await expect(review.getByRole('link', { name: /查看跟进|View follow-up/ })).toHaveCount(0);
+      }
+      const change = await request.put('/api/dynamic/e2et_order/' + source.pid, {
+        data: { e2et_order_amount: 325 },
+      });
+      expect(String((await change.json()).code)).toMatch(/^(0|200)$/);
+      const staleCheck = await request.post(path, {
+        data: { pid: task, action: 'RESOLVE', dataset: { _expected: '400' } },
+      });
+      expect(staleCheck.status()).toBe(409);
+      await page.goto('/inbox');
+      const item = page
+        .locator('[data-testid^="inbox-row-"]')
+        .filter({ hasText: task.slice(7, 15) });
+      await item.locator('[data-testid^="inbox-item-"]').click({ timeout: 20000 });
+      const follow = page.getByTestId('follow-record');
+      await expect(follow.getByTestId('trace-verification')).toContainText('-75', {
+        timeout: 20000,
+      });
+      await expect(follow).toContainText(position!);
+      await expect(follow).toContainText('Central');
+      page.once('dialog', (d) => d.accept());
+      await follow.getByRole('button', { name: /标记完成|Mark complete/ }).click();
+      await expect(follow).toContainText(/完成时|At resolution/);
+      await page.reload();
+      await expect(follow).toContainText(/完成时|At resolution/);
+      await follow.getByRole('button', { name: /回看原封存页|View original page/ }).click();
+      const original = follow.getByTestId('trace-page').locator('[data-review-target=true]');
+      await expect(original).toHaveAttribute('data-instance', position!);
+      await expect(original).toContainText('400');
+      await follow.screenshot({ path: info.outputPath('verified.png') });
+      const [record] = await post(request, path, { pid: task, action: 'OPEN' });
+      expect(record._resolved).toBe('325');
+      expect(record._verification).toEqual({ before: '400', current: '325', delta: '-75' });
+      expect(record._instance).toEqual(source._instance);
+      const stale = await request.post(path, {
+        data: {
+          action: 'CREATE',
+          page: 1,
+          pid: source.pid,
+          dataset: { _instance: source._instance },
+        },
+      });
+      expect(stale.status()).toBe(422);
+      await post(request, catalogApi, { code, expected: 1, action: 'WITHDRAW' });
+      expect((await request.post(path, { data: { pid: task, action: 'OPEN' } })).ok()).toBeFalsy();
+    },
+  );
+}

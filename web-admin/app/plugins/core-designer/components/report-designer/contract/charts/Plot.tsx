@@ -39,7 +39,7 @@ type Props = {
   shape: string;
   series: Series[];
   selected?: number[];
-  onPick?: (index: number) => void;
+  onPick?: (index: number, seriesIndex: number) => void;
   onBrush?: (indices: number[]) => void;
   legend?: boolean;
 };
@@ -107,12 +107,12 @@ export function Plot({
         onPointerEnter={focus}
         onPointerLeave={() => setHover(undefined)}
         onClick={() => {
-          if (!suppress.current) onPick?.(i);
+          if (!suppress.current) onPick?.(i, series.indexOf(s));
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onPick?.(i);
+            onPick?.(i, series.indexOf(s));
           }
         }}
         opacity={!selected.length || selected.includes(i) ? 1 : 0.26}
@@ -177,7 +177,7 @@ export function Plot({
                   data-sector={i}
                   transform={'translate(370,' + (36 + i * 26) + ')'}
                   onClick={() => {
-                    if (!suppress.current) onPick?.(i);
+                    if (!suppress.current) onPick?.(i, series.indexOf(s));
                   }}
                   className="cursor-pointer"
                 >

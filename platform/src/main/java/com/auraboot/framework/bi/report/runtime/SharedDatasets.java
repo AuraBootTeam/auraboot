@@ -1187,7 +1187,8 @@ public class SharedDatasets {
             models.put(id, source.at("/source/modelCode").asText());
             TraceEvidence.inputs(identities.size());
         }
-        var baseline = transform(recipe, false, null, inputs::get);
+        // Collect stage counters once. Never return intermediate samples to a viewer.
+        var baseline = transform(recipe, true, null, inputs::get);
         require(baseline.check.issues.isEmpty(), 422, "QUALITY_FAILED");
         require(
                 baseline.check.fields.equals(idsAsNodes(ds.path("fields")))
@@ -1207,6 +1208,7 @@ public class SharedDatasets {
         var total = measure(selected, field, op);
         var out = new ArrayList<Map<String, Object>>();
         String model = null;
+        var roles = new LinkedHashMap<List<String>, Integer>();
         int ordinal = 0;
         long started = System.nanoTime();
         for (var input : inputs.entrySet()) {
@@ -1229,6 +1231,8 @@ public class SharedDatasets {
                 var row = new LinkedHashMap<String, Object>();
                 model = models.get(input.getKey());
                 row.put("pid", identities.get(excluded));
+                var identity = List.of(model, identities.get(excluded));
+                row.put("_origin", roles.computeIfAbsent(identity, key -> roles.size() + 1));
                 row.put("_source", ordinal);
                 row.put("_row", i + 1);
                 var descriptor = recipe.document.path("datasets").get(ordinal - 1);
@@ -1270,7 +1274,12 @@ public class SharedDatasets {
                                                 Set.of("clean", "filter", "calculate", "sort")
                                                         .contains(step.path("kind").asText()));
         var evidence = TraceEvidence.classify(independent, op, total, out);
-        out.forEach(row -> row.put("_evidence", evidence.name()));
+        var proof = TraceEvidence.proof(baseline.check, identities.size(), selected.size(),
+                roles.size(), out.size(), evidence, total);
+        out.forEach(row -> {
+            row.put("_evidence", evidence.name());
+            row.put("_proof", proof);
+        });
         boolean unique =
                 evidence != TraceEvidence.INSUFFICIENT
                         && out.size() == 1

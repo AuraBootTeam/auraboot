@@ -229,6 +229,8 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
     { hasPermission } = useAuth();
   const manage = hasPermission('report.definition.manage');
   const [mode, review] = useState<Mode>();
+  const [inspected, inspect] = useState('');
+
   const [p, update] = useState(initial),
     [draft, saveDraft] = useState<string>(),
     [result, show] = useState<Result>(),
@@ -237,6 +239,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
     [note, message] = useState(''),
     [error, warn] = useState(''),
     [link, to] = useState('');
+  const selectedMetric = parent?.measures.find((m) => m.id === inspected) ?? parent?.measures[0];
   function set(next: Plan) {
     if (
       (p.top || p.sort !== 'source') &&
@@ -502,7 +505,35 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             result={result}
           />
           {parent && (
-            <RecordActions key={JSON.stringify([manage, p.ds])} dataset={p.ds} manage={manage} />
+            <div className="space-y-2">
+              {p.ds.source.kind === 'shared' && (
+                <select
+                  value={selectedMetric?.id}
+                  aria-label={l('核查指标', 'Review measure')}
+                  className={input}
+                  onChange={(e) => inspect(e.target.value)}
+                >
+                  {parent.measures.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {selectedMetric?.kind === 'derived' && (
+                <p>{l('衍生指标仅追溯来源行数', 'Derived metrics show source row counts only')}</p>
+              )}
+              <RecordActions
+                key={JSON.stringify([manage, p.ds, selectedMetric?.id])}
+                dataset={p.ds}
+                manage={manage}
+                metric={
+                  selectedMetric?.kind === 'aggregate'
+                    ? { field: selectedMetric.field, op: selectedMetric.op }
+                    : undefined
+                }
+              />
+            </div>
           )}
           <Results
             key={JSON.stringify([p.rank, p.sort, p.view, p.top])}
@@ -511,7 +542,8 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             onDrill={
               parent
                 ? undefined
-                : (g) => {
+                : (g, measure) => {
+                    inspect(measure ?? p.measures[0].id);
                     back(p);
                     void execute(drill(p, g));
                   }
