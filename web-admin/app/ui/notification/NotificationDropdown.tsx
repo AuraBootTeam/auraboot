@@ -158,12 +158,17 @@ export function NotificationDropdown({
     setOpen((prev) => !prev);
   }, []);
   useEffect(() => {
-    if (open) void fetchLatest();
-    else {
+    if (open) {
+      void fetchLatest();
+      const refresh = () => void fetchLatest();
+      window.addEventListener('aura:sse-connected', refresh);
+      return () => window.removeEventListener('aura:sse-connected', refresh);
+    } else {
       generation.current++;
       setLoading(false);
     }
-  }, [open, fetchLatest]);
+    // Delivery can commit after the reconnect snapshot but before the next count frame.
+  }, [open, fetchLatest, unreadCount]);
 
   // Close on click outside
   useEffect(() => {
