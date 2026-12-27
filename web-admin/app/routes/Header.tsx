@@ -118,7 +118,7 @@ export default function Header({
     return trail.slice(-2);
   }, [pathname, search, presentation, workspace, rootData?.menus, simplified, t]);
   const brandRail = showSidebar && hasMenus && !workspace && !simplified;
-  const homeSearch = brandRail && (pathname === '/' || pathname === '/home');
+  const homeSearch = !!user && brandRail && (pathname === '/' || pathname === '/home');
   const compactBrand = brandRail && sidebarWidth === 68;
   const isHydrated = useHydrated();
 
@@ -356,10 +356,10 @@ export default function Header({
           {/* Right: toolbar */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             {/* Global search Cmd+K */}
-            {!simplified && !homeSearch && <CommandPalette />}
+            {user && !simplified && !homeSearch && <CommandPalette />}
 
             {/* AuraBot remains explicitly accessible on business workspaces. */}
-            {!simplified && (
+            {user && !simplified && (
               <button
                 onClick={toggleAI}
                 disabled={agent !== 'installed' || agentLoading}
@@ -381,11 +381,11 @@ export default function Header({
               </button>
             )}
 
-            {!simplified && (
+            {user && !simplified && (
               <span aria-hidden className="bg-border mx-1 hidden h-5 w-px sm:block" />
             )}
             {/* Notification centre bell (unread badge + SSE live updates) */}
-            {!simplified && showNotifications && (
+            {user && !simplified && showNotifications && (
               <ActivityCenter
                 key={`notifications:${notificationScope}`}
                 streamCount={
@@ -490,13 +490,13 @@ export default function Header({
                   to="/login"
                   className="font-medium text-gray-600 transition-colors hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
                 >
-                  {t('auth.login')}
+                  {t('auth.login', undefined, locale?.startsWith('zh') ? '登录' : 'Sign in')}
                 </Link>
                 <Link
                   to="/signup"
                   className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white transition-colors hover:bg-blue-700"
                 >
-                  {t('auth.register')}
+                  {t('auth.register', undefined, locale?.startsWith('zh') ? '注册' : 'Sign up')}
                 </Link>
               </div>
             )}
