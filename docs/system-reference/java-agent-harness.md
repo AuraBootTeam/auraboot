@@ -25,7 +25,7 @@ Web、移动、IM、桌面共用会话和任务。Java 连接模型网关、上�
 
 ## 验证范围
 
-以上为目标。以测试和真实运行记录区分已验证能力与待覆盖范围。
+本次多端验收覆盖 HTTP、CLI、Web、macOS Electron 开发版及 IM。原生手机应用验证不在本次范围内。浏览器窄屏测试仅验证 Web 布局，IM 收发测试仅验证消息链路。
 
 ### Java 运行时约定
 
@@ -86,7 +86,7 @@ macOS arm64、Electron 33.4.11、中文、1400 × 900 开发版验证通过。�
 
 隔离库使用仅有一个个人机器人会话的测试账号，沿用 `AgentResumeLiveIT` 配置，增加 `AURA_RESUME_IM_TEST=true`，选择 `*AgentResumeLiveIT.imAmendsAndFollowsCheckpoint`。首次实测发现未带消息编号时补充内容写入两次，修复后使用带编号重发和无编号重发复测。真实登录、选租户、HTTP 发消息并读取历史，逐条对照本地 WebSocket 的消息编号、会话和正文。检查他人任务拒绝、过早恢复拒绝、暂停、补充、恢复、旧编号追踪与重复恢复拒绝。DeepSeek Flash 核对四条关联 CRM 记录，后继耗时 4.241 秒，4962 / 592 输入输出 token，估算 0.001991 美元。数据和账号均在本地副本。
 
-`ImRunControlsIT` 在 PostgreSQL 上验证消息边界、权限拒绝、回滚与重复事件，身份、权限和消息服务使用测试替身。本地与 Redis 广播测试模拟同一账号的两个租户和无租户连接，Redis 单元测试对序列化后的消息执行回调。iOS 发送接口已核对请求格式，原生界面尚未实测。
+`ImRunControlsIT` 在 PostgreSQL 上验证消息边界、权限拒绝、回滚与重复事件，身份、权限和消息服务使用测试替身。本地与 Redis 广播测试模拟同一账号的两个租户和无租户连接，Redis 单元测试对序列化后的消息执行回调。iOS 发送接口已核对请求格式，未运行原生界面。
 
 #### 跨节点回执隔离
 
@@ -127,7 +127,7 @@ PostgreSQL 测试用真实过期时间戳模拟执行器丢失，分别覆盖旧
 | 真实写入与关联读取 | `CrmHarnessLiveIT`，真实 DeepSeek Flash、Spring、PostgreSQL、销售成员、真实工具执行器 | 受限于合成记录和指定工具。直接运行 Java 循环，另有 HTTP、CLI 与浏览器登录后的异步恢复验证。浏览器场景只读 |
 | 预算、截断、契约、搜索及摘要 | `StepLoopServiceLlmResponseGuardTest`、`ToolInputContractTest`、`HarnessPolicyTest`、`DslListFilterContractTest` | 包含错误路径和边界输入。真实销售及无权成员验证技能加载，切换用户或租户后原目录拒绝继续查询 |
 | 暂停与恢复、审批回滚 | `AgentRunTerminalStoreIT`、`AgentApprovalRollbackIT` | 真实数据库、事务与检查点，覆盖身份不符、后继插入失败回滚、重复领取与原 PID 追踪。拒绝与过期夹具在隔离库直接建立，未走审批页面 |
-| 成果交付 | CRM 写入后读取动作引用，四对象联查 | 已复核客户跟进、报价草稿编辑、采购和排程草稿、库存下载。浏览器已验证四对象查询及最终答复，macOS Electron 开发版已验收查询任务，IM 已验证 HTTP 与 WebSocket 回执，原生手机界面未验收 |
+| 成果交付 | CRM 写入后读取动作引用，四对象联查 | 已复核客户跟进、报价草稿编辑、采购和排程草稿、库存下载。浏览器已验证四对象查询及最终答复，macOS Electron 开发版已验收查询任务，IM 已验证 HTTP 与 WebSocket 回执 |
 
 复测使用独立 CRM 测试数据库，预先通过销售账号创建两条合成线索，企业名以 ABX- 开头。一条保持 new，另一条通过联系、合格、转化生成客户、联系人和商机。设置 `TEST_DATABASE_URL`、`TEST_DATABASE_USERNAME`、`AURA_CRM_TEST_MEMBER`、`AURA_CRM_DENIED_MEMBER`（无权成员）、`AURA_CRM_TEST_PID`（已转化）、`AURA_CRM_UPDATE_PID`（新线索）。沿用 `LiveLlmSeeder` 的 `AURA_LIVE_LLM_PROVIDER`、`AURA_LIVE_LLM_MODEL`、`AURA_LIVE_LLM_BASE_URL`、`AURA_LIVE_LLM_API_KEY_ENV` 配置。凭据只从进程环境读取。更新用例会实际修改合成线索评分。
 
