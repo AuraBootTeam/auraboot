@@ -2206,6 +2206,66 @@
         },
         "type": "object"
       },
+      "AnalysisActionItem": {
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AnalysisActionReceipt": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisActionItem"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AnalysisActionRequest": {
+        "properties": {
+          "op": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "selected": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "AnalyticsExecution": {
         "properties": {
           "cohortRule": {
@@ -2921,6 +2981,32 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AiTranslationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ApiResponseAnalysisActionReceipt": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "context": {},
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisActionReceipt"
               },
               {
                 "type": "null"
@@ -69923,6 +70009,77 @@
         },
         "tags": [
           "aura-bot-controller"
+        ]
+      }
+    },
+    "/api/ai/aurabot/analysis/{id}/actions": {
+      "post": {
+        "operationId": "applyAnalysisAction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAnalysisActionReceipt"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-action-controller"
+        ]
+      }
+    },
+    "/api/ai/aurabot/analysis/{id}/download": {
+      "get": {
+        "operationId": "downloadAnalysisWorkbook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "byte",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analysis-download-controller"
         ]
       }
     },

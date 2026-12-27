@@ -8,6 +8,22 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MetricTurnTest {
+    @Test void clarifyAnUndefinedMetricWithoutExecutingAnExtraInspection() {
+        var request = Map.<String, Object>of("metric", "clarify", "inspect", List.of("商机"));
+        assertEquals(Map.of("metric", "clarify"), MetricTurn.normalize(request, "请统计销售额这个业务指标。"));
+        assertSame(request, MetricTurn.normalize(request, "查看《商机》原报表指标"));
+        var mixed = Map.<String, Object>of("metric", "clarify", "rules", List.of());
+        assertSame(mixed, MetricTurn.normalize(mixed, "请统计销售额这个业务指标。"));
+    }
+
+    @Test void onlyRedirectStandaloneDiscoveryForAnExplicitCalculation() {
+        var discovery = Map.<String, Object>of("metric", "discover");
+        assertTrue(MetricTurn.inspectForCalculation(discovery, "统计每个部门的报销金额合计"));
+        assertFalse(MetricTurn.inspectForCalculation(discovery, "能查哪些报销金额合计指标"));
+        assertFalse(MetricTurn.inspectForCalculation(Map.of("metric", "clarify"), "统计报销合计"));
+        assertFalse(MetricTurn.inspectForCalculation(Map.of("metric", "discover", "rules", List.of()), "统计报销合计"));
+    }
+
     @Test void unverifiedKpiOffersClarificationWithoutSubstitutingForAnExplicitReport() {
         var input = Map.<String, Object>of("metric", "unavailable");
         assertEquals(Map.of("metric", "clarify"), MetricTurn.normalize(input, "请统计缺陷率指标"));
@@ -66,5 +82,15 @@ class MetricTurnTest {
         assertFalse(MetricTurn.focused("导出完整统计报表"));
         assertFalse(MetricTurn.focused("哪些客户有未关闭商机"));
         assertTrue(MetricTurn.focused("分别统计每个客户的订单合计"));
+    }
+
+    @Test void conversionKeepsTheRequestedDimensionAndRejectsConflictingUnits() {
+        for (String unit : List.of("minute", "min", "分钟", "kg")) {
+            var input = Map.<String, Object>of("aggregate", Map.of("metrics",
+                    List.of(Map.of("op", "sum", "targetUnit", unit))));
+            var expected = Map.of("aggregate", Map.of("metrics", List.of(Map.of("op", "sum")), "targetUnit", "分钟"));
+            assertEquals(unit.equals("kg") ? Map.of("metric", "unavailable") : expected,
+                    MetricTurn.normalize(input, "维修时长合计，换算为分钟。"));
+        }
     }
 }

@@ -133,6 +133,19 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
                 LlmMessageTapeSupport.serializeMessages(messages));
     }
 
+    int completeUnstartedCalls(List<LlmChatRequest.Message> messages, boolean confirmedSucceeded) {
+        if (!confirmedSucceeded) {
+            return LlmMessageTapeSupport.completeDanglingToolResults(objectMapper, messages);
+        }
+        // A second proposal still requires its own authorization. Never automatically replay a call.
+        return LlmMessageTapeSupport.completeDanglingToolResults(objectMapper, messages, Map.of(
+                "success", false, "notExecuted", true, "status", "not_started",
+                "error", "This separate action was not executed. Only the confirmed action ran. "
+                        + "For a distinct outstanding action explicitly requested by the user, propose it "
+                        + "separately for its own confirmation. Never repeat a completed, failed, denied "
+                        + "or uncertain write. If the distinction is unclear, ask the user."));
+    }
+
     @Override
     public TurnOutcome resumeApprovedChatTool(TurnContext ctx,
                                               PendingToolSnapshot pending,
@@ -212,7 +225,7 @@ public class AuraBotPendingContinuationService implements PendingContinuationSer
         // before going back to the model — OpenAI-compatible providers reject a tape
         // with unanswered tool_call_ids outright (DeepSeek: "insufficient tool
         // messages following tool_calls message"), killing the whole resumed turn.
-        int synthesized = LlmMessageTapeSupport.completeDanglingToolResults(objectMapper, messages);
+        int synthesized = completeUnstartedCalls(messages, success);
         if (synthesized > 0) {
             log.info("Resume tape: answered {} unexecuted sibling tool call(s) for turn {}",
                     synthesized, ctx != null ? ctx.turnId() : null);

@@ -53,7 +53,8 @@ public class MetricDiscovery {
         var fields = SetCriterion.definitions(node);
         var chosen = new LinkedHashMap<String, Object>();
         fields.forEach((label, type) -> {
-            if (question.contains(label) || NUMERIC.contains(String.valueOf(type))
+            if (question.contains(label) || label.contains("币种") || NUMERIC.contains(String.valueOf(type))
+                    || Set.of("date", "datetime", "timestamp").contains(String.valueOf(type))
                     || type instanceof java.util.Collection<?> options
                     && options.stream().map(String::valueOf).anyMatch(question::contains)) {
                 chosen.put(label, type);
@@ -131,17 +132,18 @@ public class MetricDiscovery {
                         "filters", List.of()).equals(scope)) {
             return notice("报表采用发布时的固定范围。当前列表存在筛选或选择，请先清除条件再查询原报表。");
         }
-        var reading = reports.read(root.model(), root.visible(), title);
-        if (reading == null) {
+        var readings = reports.readAll(root.model(), root.visible(), title);
+        if (readings == null || readings.isEmpty()) {
             return notice("无法唯一核实该报表、数据或访问权限，未用临时统计代替。");
         }
-        var measure = reading.measure();
+        var measure = readings.getFirst().measure();
         var version = "《" + measure.title() + "》第" + measure.generation() + "版";
         return Map.of("outcome", "aggregate_result", "dimension", "原报表范围", "scope", version,
                 "conditions", "按发布定义和当前成员权限重新计算，未附加列表条件。定义修订 " + measure.revision(),
-                "summary", version + " · " + measure.label() + "为 " + reading.value() + measure.unit()
+                "summary", version + " · " + String.join("，", readings.stream().map(r ->
+                        r.measure().label() + "为 " + r.value() + r.measure().unit()).toList())
                         + "。按原报表范围重新计算，不应用当前页面筛选。",
-                "columns", List.of(measure.label() + " " + measure.unit()),
-                "rows", List.of(Map.of("group", version, "values", List.of(reading.value()))));
+                "columns", readings.stream().map(r -> r.measure().label() + " " + r.measure().unit()).toList(),
+                "rows", List.of(Map.of("group", version, "values", readings.stream().map(PublishedMeasureReader.Reading::value).toList())));
     }
 }

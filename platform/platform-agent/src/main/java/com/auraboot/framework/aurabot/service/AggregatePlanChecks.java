@@ -36,6 +36,35 @@ final class AggregatePlanChecks {
                 missing.add("Each numeric metric requires field. Move the field label out of path into field.");
             }
         }
+        if (question.matches("(?s).*(增长率|同比|环比|占比|比率|转化率|完成率|合格率|复发率).*")
+                && (!(plan.get("formulas") instanceof List<?> formulas) || formulas.isEmpty())) {
+            missing.add("Include formulas using independently resolved numerator and denominator, or clarify.");
+        }
+        if (question.matches("(?s).*(同比|环比|本月|上月|本季度|上季度|本周|上周|近[0-9]+天).*")
+                && list.stream().noneMatch(item -> item instanceof Map<?, ?> m && m.containsKey("period"))) {
+            missing.add("Specify the requested business period and date field or clarify.");
+        }
+        if ("all".equals(plan.get("groupBy")) && question.matches("(?s).*(每台|每个|每家|每位|每份|逐家|逐台|逐条).*")) {
+            missing.add("Do not collapse the requested per-record groups. Use groupBy=each for the current list.");
+        }
+        if (question.matches("(?s).*(原币种|按币种分别|分币种).*") && !"split".equals(plan.get("currency"))) {
+            missing.add("Use currency=split with groupBy=all, no conversion.");
+        }
+        if (question.matches("(?s).*(折算为|换算为|折算成|换算成).*") && !plan.containsKey("rateDate") && !plan.containsKey("targetUnit")) {
+            missing.add("Missing target currency or user-specified rate date. Clarify if unknown.");
+        }
+        if (plan.containsKey("currency") && list.stream().anyMatch(item ->
+                item instanceof Map<?, ?> metric && "count".equals(metric.get("op")))) {
+            missing.add("Currency plans use only requested money measures. Do not append a record count.");
+        }
+        if (question.matches("(?s).*(同比|环比).*") && question.contains("合计")
+                && !question.matches("(?s).*(数量|次数|笔数|个数|单数|几笔|多少条).*")
+                && list.stream().anyMatch(item -> item instanceof Map<?, ?> m && "count".equals(m.get("op")))) {
+            missing.add("Only sum the requested values in the specified order. No extra record count. Update formula indices.");
+        }
+        if (question.matches("(?s).*(同比|环比).*") && !comparablePeriods(plan, list, question)) {
+            missing.add("Growth needs current numerator and prior denominator of the same period unit, field and scope.");
+        }
         var quoted = EQUALITY.matcher(question);
         while (quoted.find()) {
             String phrase = quoted.group(1);
@@ -60,6 +89,42 @@ final class AggregatePlanChecks {
         return Map.of("success", true, "outcome", "definitions", "missing", List.copyOf(missing),
                 "instruction", "No records read. Resubmit aggregate with ALL metrics, filters, having, orderBy, limit "
                         + "as requested. metric is a one-based index. Never discard a condition.");
+    }
+
+    private static boolean comparablePeriods(Map<?, ?> plan, List<?> list, String question) {
+        if (!(plan.get("formulas") instanceof List<?> formulas) || formulas.isEmpty()) {
+            return false;
+        }
+        boolean compared = false;
+        for (Object item : formulas) {
+            if (!(item instanceof Map<?, ?> formula)
+                    || !Set.of("growth", "delta").contains(String.valueOf(formula.get("op")))) {
+                continue;
+            }
+            if (!(formula.get("numerator") instanceof Number a) || !(formula.get("denominator") instanceof Number b)
+                    || a.intValue() < 1 || b.intValue() < 1 || a.intValue() > list.size() || b.intValue() > list.size()
+                    || !(list.get(a.intValue() - 1) instanceof Map<?, ?> left)
+                    || !(list.get(b.intValue() - 1) instanceof Map<?, ?> right)
+                    || !(left.get("period") instanceof Map<?, ?> current)
+                    || !(right.get("period") instanceof Map<?, ?> prior)
+                    || !java.util.Objects.equals(left.get("filters"), right.get("filters"))) {
+                return false;
+            }
+            int distance = question.contains("同比") ? switch (String.valueOf(current.get("unit"))) {
+                case "year" -> 1;
+                case "quarter" -> 4;
+                case "month" -> 12;
+                default -> 0;
+            } : 1;
+            var expected = new java.util.HashMap<Object, Object>(current);
+            int offset = current.get("offset") instanceof Number n ? n.intValue() : 0;
+            expected.put("offset", offset - distance);
+            if (distance == 0 || !expected.equals(prior)) {
+                return false;
+            }
+            compared = true;
+        }
+        return compared;
     }
 
     private static boolean preservesEquality(Object item, String phrase, String value) {

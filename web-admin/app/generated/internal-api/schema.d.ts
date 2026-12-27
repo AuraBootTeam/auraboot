@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 8332fbb63be636eced044f20835c12276c2a8da840d35071251f4b9384bbc8b1
+ * Contract SHA-256: 400d8520f54787cf3929294ea637ee1e4076d1ab522d232005a017522f16e169
  */
 export interface paths {
     "/api/activities": {
@@ -3160,6 +3160,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getActions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/aurabot/analysis/{id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["applyAnalysisAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/aurabot/analysis/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadAnalysisWorkbook"];
         put?: never;
         post?: never;
         delete?: never;
@@ -26731,6 +26763,26 @@ export interface components {
             sourceLocale?: string;
             targetLocale?: string;
         };
+        AnalysisActionItem: {
+            evidence?: string;
+            label?: string;
+            result?: string;
+            status?: string;
+        };
+        AnalysisActionReceipt: {
+            action?: string;
+            /** Format: int32 */
+            revision?: number;
+            rows?: components["schemas"]["AnalysisActionItem"][];
+            state?: string;
+            target?: string;
+        };
+        AnalysisActionRequest: {
+            op?: string;
+            /** Format: int32 */
+            revision?: number;
+            selected?: number[];
+        };
         AnalyticsExecution: {
             cohortRule?: string;
             completedSuccessRate?: number;
@@ -26979,6 +27031,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["AiTranslationResult"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseAnalysisActionReceipt: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["AnalysisActionReceipt"] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -52190,6 +52250,54 @@ export interface operations {
                     "*/*": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    applyAnalysisAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisActionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAnalysisActionReceipt"];
+                };
+            };
+        };
+    };
+    downloadAnalysisWorkbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
                 };
             };
         };

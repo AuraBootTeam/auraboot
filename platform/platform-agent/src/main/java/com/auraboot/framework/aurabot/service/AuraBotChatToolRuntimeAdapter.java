@@ -181,13 +181,20 @@ class AuraBotChatToolRuntimeAdapter {
                             .findFirst().orElseThrow();
                     FormFillContract.validate(definition.getParameterSchema(), call.input() != null ? call.input() : Map.of(), sourceText);
                 }
+                boolean guideCalculation = false;
                 Map<String, Object> input = call.input() != null ? call.input() : Map.of();
                 if ("platform_filter_set".equals(call.toolName())) {
+                    if (modelCode != null && listScope != null
+                            && com.auraboot.framework.agent.provider.MetricUnits.incompatibleRequest(sourceText)) {
+                        return Map.of("success", true, "outcome", "metric_notice", "summary",
+                                "原单位与目标单位的物理量不同，无法直接换算。请使用同类单位，例如小时换算为分钟。");
+                    }
                     input = MetricTurn.normalize(input, sourceText);
                     if (modelCode == null || listScope == null || input.size() != 1
+                            || input.containsKey("follow") != MetricTurn.follow(sourceText)
                             || !MetricTurn.allowed(input, sourceText)
                             || !(input.containsKey("metric") || input.containsKey("report")
-                            || input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
+                            || input.containsKey("follow") || input.containsKey("inspect") || input.containsKey("rules") || input.containsKey("aggregate"))) {
                         return unavailableToolResult(call.toolName());
                     }
                     input = new java.util.LinkedHashMap<>(input);
@@ -202,12 +209,19 @@ class AuraBotChatToolRuntimeAdapter {
                         input.clear();
                         input.put("metric", "clarify");
                     }
+                    guideCalculation = MetricTurn.inspectForCalculation(input, sourceText);
+                    if (guideCalculation) {
+                        input.clear();
+                        input.put("inspect", List.of());
+                    }
                     var correction = input.get("aggregate") instanceof Map<?, ?> plan
                             ? coverage.aggregateCorrection(plan, sourceText)
                             : coverage.correction(input.get("rules"));
                     if (correction != null) return correction;
                     input.put("page", modelCode);
                     input.put("scope", listScope);
+                    if (sessionId != null && (input.containsKey("rules") || input.containsKey("aggregate")
+                            || input.containsKey("follow"))) input.put("conversation", sessionId);
                 }
                 if ("platform_related_records".equals(call.toolName())) {
                     if (pagePid == null || modelCode == null || !(input.get("path") instanceof List<?>) || !input.keySet().equals(java.util.Set.of("path"))) {
@@ -226,6 +240,13 @@ class AuraBotChatToolRuntimeAdapter {
                 if ("platform_related_records".equals(call.toolName())
                         && "visible_records".equals(executed.get("outcome"))) {
                     coverage.relatedRead();
+                }
+                if (guideCalculation && "definitions".equals(executed.get("outcome"))) {
+                    var guidance = new java.util.LinkedHashMap<>(executed);
+                    guidance.put("instruction", "Calculate all requested values. Use [] for this object or one exact next "
+                            + "or timeline label for a direct child. Inspect that path before going deeper. "
+                            + "Never append the root object to a child path. Submit aggregate or clarify.");
+                    return guidance;
                 }
                 return executed;
             }

@@ -16,7 +16,7 @@ import static org.mockito.Mockito.*;
 
 class RelatedSetQueryTest {
     private final DynamicDataService data = mock(DynamicDataService.class);
-    private final RelatedSetQuery query = new RelatedSetQuery(null, null, null, null, data, null, null);
+    private final RelatedSetQuery query = new RelatedSetQuery(null, null, null, null, null, null, data, null, null);
     private final Instant now = Instant.parse("2026-12-27T10:00:00Z");
 
     @Test void paginationIsExactOrFailsClosed() {
