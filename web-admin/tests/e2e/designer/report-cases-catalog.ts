@@ -398,6 +398,8 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   await page.goto(url);
   await directory.getByRole('searchbox').fill(document.title, { timeout: 35000 });
   await expect(card).toContainText(/未认证|Uncertified/);
+  const trustStatus = card.getByTestId('catalog-trust');
+  await expect(trustStatus).toContainText(/未核实数据截至时间|coverage is unverified/);
   const details = card.locator('summary');
   await details.click();
   await card.getByLabel(/业务负责人|Steward/).fill('华北财务' + code);
@@ -416,6 +418,9 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   await card.getByLabel(/有效小时数|Valid hours/).fill('24');
   await card.getByRole('button', { name: /校验并认证|Validate and certify/ }).click();
   await expect(card).toContainText(/时效内|Current/);
+  await expect(trustStatus).toContainText(/有效至|Valid until/);
+  await expect(trustStatus).toContainText(/最近审核|Last review/);
+  await expect(trustStatus).toContainText('华北财务' + code);
   await directory.getByRole('searchbox').fill('华北财务' + code);
   await directory.getByRole('combobox').selectOption('certified');
   await card.screenshot({ path: info.outputPath('catalog.png') });
@@ -511,6 +516,7 @@ export const checkD07D08CertifiedBusinessDataFollowUps: Scenario = async (
   await directory.getByRole('searchbox').fill(code);
   await details.click();
   await card.getByRole('button', { name: /撤销认证|Revoke certification/ }).click();
+  await expect(trustStatus).toContainText(/认证已撤销|Certification withdrawn/);
   await expect(card).toContainText(/未认证|Uncertified/);
   await post(request, endpoint, {
     expected: 3,

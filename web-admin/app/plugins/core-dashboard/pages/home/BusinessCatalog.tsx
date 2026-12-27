@@ -1,5 +1,5 @@
 import { CatalogPager, useCatalogPage, type Navigation } from './CatalogPager';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   api,
   shared,
@@ -254,28 +254,7 @@ export function BusinessCatalog({
               <p className="text-xs break-all text-slate-600">
                 {t('数据集编号', 'Dataset ID')} · {row.code}
               </p>
-              <div className="flex flex-wrap gap-2">
-                <span className={row.certified ? 'text-emerald-800' : 'text-slate-600'}>
-                  {row.certified ? t('已认证', 'Certified') : t('未认证', 'Uncertified')}
-                </span>
-                <span className={row.freshness === 'STALE' ? 'text-red-700' : 'text-slate-600'}>
-                  {states[row.freshness]}
-                </span>
-              </div>
-              <p>
-                {row.steward || t('负责人待确认', 'Steward unconfirmed')} ·{' '}
-                {row.grain || t('业务粒度待确认', 'Grain unconfirmed')}
-              </p>
-              <p>
-                {t('发布于', 'Published')} {new Date(row.published).toLocaleString()} ·{' '}
-                {row.sources} {t('个来源', 'sources')} · {row.steps} {t('步加工', 'steps')}
-              </p>
-              {row.dataAsOf && (
-                <p>
-                  {t('负责人确认数据截至', 'Steward attests data through')}{' '}
-                  {new Date(row.dataAsOf).toLocaleString()} · {row.freshnessHours} h
-                </p>
-              )}
+              <TrustSummary row={row} states={states} />
               <div className="flex gap-2">
                 <button className={btn} onClick={() => openSource(quick)}>
                   {quick ? t('用此数据制表', 'Build report') : t('分析与问数', 'Analyze and ask')}
@@ -306,5 +285,91 @@ export function BusinessCatalog({
       </div>
       <CatalogPager {...pager} />
     </fieldset>
+  );
+}
+
+export function trustState(row: SourceCard, now: number) {
+  const expiry = Date.parse(row.dataAsOf ?? '') + row.freshnessHours * 3600000;
+  if (
+    !row.certified ||
+    !Number.isFinite(expiry) ||
+    row.freshnessHours <= 0 ||
+    row.freshness === 'UNKNOWN'
+  )
+    return { state: 'UNKNOWN' as const };
+  return {
+    state: row.freshness === 'STALE' || expiry <= now ? ('STALE' as const) : ('CURRENT' as const),
+    expiry,
+  };
+}
+
+function TrustSummary({
+  row,
+  states,
+}: {
+  row: SourceCard;
+  states: Record<SourceCard['freshness'], string>;
+}) {
+  const t = useLabel();
+  const [now, tick] = useState(Date.now);
+  const { state, expiry } = trustState(row, now);
+  useEffect(() => {
+    if (!expiry || state !== 'CURRENT') return;
+    const timer = window.setInterval(() => tick(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, [expiry, state]);
+  return (
+    <div data-testid="catalog-trust" className="space-y-2 text-sm">
+      <div className="flex flex-wrap gap-2 font-medium">
+        <span className={row.certified ? 'text-emerald-800' : 'text-slate-600'}>
+          {row.certified
+            ? t('已认证', 'Certified')
+            : row.decision > 0
+              ? t('认证已撤销 · 未认证', 'Certification withdrawn · Uncertified')
+              : t('本版本未认证', 'Uncertified revision')}
+        </span>
+        <span className={state === 'STALE' ? 'text-red-700' : 'text-slate-600'}>
+          {states[state]}
+        </span>
+      </div>
+      {row.certified && (
+        <p>
+          {t('业务负责人', 'Steward')} · {row.steward} · {t('每行代表', 'One row represents')}{' '}
+          {row.grain}
+        </p>
+      )}
+      {expiry !== undefined && row.dataAsOf ? (
+        <p>
+          {t('负责人确认数据截至', 'Steward attests data through')}{' '}
+          {new Date(row.dataAsOf).toLocaleString()} · {row.freshnessHours} h<br />
+          {t('有效至', 'Valid until')} {new Date(expiry).toLocaleString()}
+        </p>
+      ) : (
+        <p>
+          {t(
+            '未核实数据截至时间。发布于下方所示时间，不能据此判断数据新旧。',
+            'Data coverage is unverified. Publication time does not establish freshness.',
+          )}
+        </p>
+      )}
+      {state === 'STALE' && (
+        <p className="text-amber-800">
+          {t(
+            '已超过有效期，请向负责人核实后再使用。',
+            'Outside the validity window. Check with the steward before use.',
+          )}
+        </p>
+      )}
+      <p className="text-xs text-slate-600">
+        {t('发布于', 'Published')} {new Date(row.published).toLocaleString()} · {row.sources}{' '}
+        {t('个来源', 'sources')} · {row.steps} {t('步加工', 'steps')}
+        {row.reviewedAt && (
+          <>
+            {' '}
+            · {t('最近审核', 'Last review')} {new Date(row.reviewedAt).toLocaleString()}
+          </>
+        )}
+      </p>
+    </div>
   );
 }

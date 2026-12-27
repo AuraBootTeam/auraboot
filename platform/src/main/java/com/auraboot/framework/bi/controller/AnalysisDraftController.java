@@ -33,6 +33,14 @@ public class AnalysisDraftController {
     }
 
     @RequirePermission(MetaPermission.REPORT_ANALYSIS_DRAFT)
+    @GetMapping("/readers")
+    public ResponseEntity<ApiResponse<List<AnalysisDrafts.ReaderChoice>>> requestedReaderRoles(
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "0") int page) {
+        return ok(drafts.readers(query, page));
+    }
+
+    @RequirePermission(MetaPermission.REPORT_ANALYSIS_DRAFT)
     @GetMapping("/drafts")
     public ResponseEntity<ApiResponse<List<AnalysisDrafts.Item>>> personalReportDrafts(
             @RequestParam(defaultValue = "0") int offset) {

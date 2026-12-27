@@ -617,6 +617,7 @@ async function inventoryReplay(request: APIRequestContext, document: ReturnType<
       expect(row).not.toHaveProperty('pid');
     }
     expect(rows[0]._origin).not.toEqual(rows[1]._origin);
+    return code;
   };
 }
 
@@ -790,7 +791,48 @@ export const checkI05SealedKindContributionSourceCorrectionAnd =
     await follow.screenshot({ path: info.outputPath('verified.png') });
     const [record] = await post(request, path, { pid: task, action: 'OPEN' });
     await probeIssuedLinks(page, browser, [{ path, data: { pid: task, action: 'OPEN' } }]);
-    await replay?.('325');
+    if (replay) {
+      const paired = await replay('325');
+      const reader = await actor(
+        page,
+        browser,
+        ['report.analysis.explore', 'model.e2et_order.read', 'e2et.order.read'],
+        'all',
+        false,
+      );
+      try {
+        await post(request, '/api/report-publications/' + pid, {
+          action: 'PUBLISH',
+          expected: 0,
+          revision: 1,
+          role: reader.roleCode,
+        });
+        const tab = reader.page;
+        await tab.goto('/reports/view/' + pid);
+        const panel = tab.getByTestId('reader-review');
+        await panel.getByRole('button', { name: /核对数据与跟进|Reconcile and follow up/ }).click();
+        const catalog = panel.getByTestId('business-catalog');
+        await catalog.getByRole('searchbox').fill(paired);
+        await catalog
+          .getByRole('article')
+          .filter({ hasText: paired })
+          .getByRole('button', { name: /分析与问数|Analyze and ask/ })
+          .click();
+        await panel.getByRole('combobox').first().selectOption(area);
+        await panel.getByRole('combobox').nth(1).selectOption('stock');
+        await panel.getByRole('button', { name: /查询并核对|Run check/ }).click();
+        await panel
+          .getByRole('row')
+          .filter({ hasText: 'Central' })
+          .getByRole('button', { name: /^325(\.00)?$/ })
+          .click();
+        await expect(panel.getByTestId('published-comparison')).toContainText(/325.*300.*25/);
+        await expect(panel.getByRole('button', { name: /发起跟进|Follow up/ })).toHaveCount(0);
+        await expect(tab).toHaveURL(new RegExp('/reports/view/' + pid + '$'));
+      } finally {
+        await reader.context.close();
+      }
+    }
     expect(record._resolved).toBe('325');
     expect(record._verification).toEqual({ before: '400', current: '325', delta: '-75' });
     expect(record._instance).toEqual(source._instance);

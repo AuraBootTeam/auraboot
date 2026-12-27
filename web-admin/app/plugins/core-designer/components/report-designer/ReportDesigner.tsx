@@ -1,3 +1,4 @@
+import { ReaderReview } from '~/plugins/core-dashboard/pages/home/ReaderReview';
 import { PersonalQueries } from './contract/panel/PersonalQueries';
 import { resolvePeriod } from './contract/businessPeriod';
 import { SourceStatus, type Trust } from './contract/ReaderTools';
@@ -141,6 +142,7 @@ function ReaderContent({ report: r, route }: { report: Reader; route?: Values })
             {r.title} · v{r.revision}
           </h1>
           <SourceStatus value={r} />
+          {!route && !r.fill && !r.analysis && <ReaderReview key={axis} />}
           {selection && (
             <div className="flex flex-wrap gap-2 text-sm">
               {targets.length > 1 && (

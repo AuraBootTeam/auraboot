@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 178877a8e43fefe407e2734ab16c8cd624a712cbf3c042da204339b54ef3d356
+ * Contract SHA-256: 1934f282876d24e260673cdbdd56c70e0be11e1f3b11ee783ac0898ccae26771
  */
 export interface paths {
     "/api/activities": {
@@ -21337,6 +21337,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-analysis/readers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["requestedReaderRoles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report-analysis/reviews": {
         parameters: {
             query?: never;
@@ -29474,6 +29490,14 @@ export interface components {
             code?: string;
             context?: unknown;
             data?: components["schemas"]["Reader"][] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ApiResponseListReaderChoice: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["ReaderChoice"][] | null;
             message?: string;
             /** Format: int64 */
             timestamp?: number;
@@ -42643,6 +42667,10 @@ export interface components {
             revision?: number;
             role?: string;
             user?: string;
+        };
+        ReaderChoice: {
+            label?: string;
+            value?: string;
         };
         ReaderDecision: {
             audience?: boolean;
@@ -82585,6 +82613,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMapStringReaderIntent"];
+                };
+            };
+        };
+    };
+    requestedReaderRoles: {
+        parameters: {
+            query?: {
+                page?: number;
+                query?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListReaderChoice"];
                 };
             };
         };

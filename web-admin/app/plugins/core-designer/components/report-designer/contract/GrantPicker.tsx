@@ -26,6 +26,14 @@ async function find(kind: string, keyword: string, page: number): Promise<Option
       more: members.length === size,
     };
   }
+  if (kind === 'reader') {
+    const query = new URLSearchParams({ query: keyword, page: String(page) });
+    const rows = await request<Choice[]>('/api/report-analysis/readers?' + query);
+    return {
+      rows: rows.slice(0, size).map((r) => ({ ...r, hint: r.value })),
+      more: rows.length > size,
+    };
+  }
   if (kind !== 'role') throw Error('Unknown audience');
   const params = new URLSearchParams({
     pageNum: String(page + 1),
@@ -60,7 +68,7 @@ export function GrantPicker({
   single?: boolean;
   kind: string;
   subject: string;
-  onChange: (next: string) => void;
+  onChange: (next: string, label?: string) => void;
 }) {
   const t = useLabel();
   const selected = subject ? subject.split(',') : [];
@@ -136,7 +144,7 @@ export function GrantPicker({
       onChange(selected.filter((v) => v !== row.value).join(','));
     } else if (selected.length < size) {
       remember((old) => new Map(old).set(row.value, row.label));
-      onChange(single ? row.value : [...selected, row.value].join(','));
+      onChange(single ? row.value : [...selected, row.value].join(','), row.label);
     }
   }
   const label =

@@ -90,7 +90,7 @@ public final class RunProtocol {
             String channel,
             String department) {}
 
-    public record File(String format, byte[] bytes, DownloadTiming timing) {}
+    public record File(String format, byte[] bytes, DownloadTiming timing, String filename) {}
 
     public record DownloadTiming(long authorize, long connection, long query, long verify, long recheck) {
         static DownloadTiming measure(long start, long checked, long acquired, long read, long verified, long end) {
