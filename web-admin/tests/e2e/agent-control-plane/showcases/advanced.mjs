@@ -217,23 +217,36 @@ export function advanced({
           asset_id: asset,
           stage: 'working',
           occurred,
-          labor: j === 0 ? 100 : [100, 102, 99, 100, 101, 190][i],
+          labor: j === 0 ? [150, 50, 100, 100, 100, 100][i] : [150, 51, 99, 102, 100, 190][i],
           job_currency_code: 'CNY',
         });
       }
     }
     const sql = `select a.${p}_asset_name label,sum(j.${p}_labor) filter(where j.${p}_occurred='${quarter}') x,sum(j.${p}_labor) filter(where j.${p}_occurred='${previous}') y from mt_${p}_job j join mt_${p}_asset a on a.tenant_id=j.tenant_id and a.pid=j.${p}_asset_id where a.tenant_id=${tenant} and a.${p}_asset_name like '${mark}%' group by 1 order by 1`;
-    const rows = JSON.parse(read('select json_agg(fact) from (' + sql + ') fact'));
-    writeFileSync(output + '/D2-oracle.json', JSON.stringify({ sql, rows }));
+    const oracle =
+      'select json_agg(fact) from (select *, x-y delta, 100*(x-y)/nullif(y,0) growth from (' +
+      sql +
+      ') sums order by label) fact';
+    const rows = JSON.parse(read(oracle));
+    assert.equal(rows.length, 6);
+    assert.ok(rows.some((r) => r.delta !== r.growth));
+    writeFileSync(output + '/D2-oracle.json', JSON.stringify({ sql: oracle, rows }));
     const page = await list('buyer', p + '_asset', mark);
     await ask(
       page,
       'D2',
       '按当前列表每台设备统计维修工单，按故障日期，依次列出本季度人工费合计、上季度人工费合计、环比增长率。比较各设备的变化贡献并指出异常。',
       (hit) => {
+        // A change-contribution question may also return the absolute delta. Check every column.
+        assert.match(hit.columns[2], /^增长率.*%/);
+        assert.ok([3, 4].includes(hit.columns.length));
+        if (hit.columns.length === 4) assert.match(hit.columns[3], /^变化量/);
         assert.deepEqual(
           hit.rows.toSorted((a, b) => a.group.localeCompare(b.group)),
-          rows.map((r) => ({ group: r.label, values: [r.x, r.y, r.x - r.y].map(String) })),
+          rows.map((r) => ({
+            group: r.label,
+            values: [r.x, r.y, r.growth, r.delta].slice(0, hit.columns.length).map(String),
+          })),
         );
         assert.match(hit.diagnosis.summary, /从 600 变为 692，净变化 92/);
         assert.deepEqual(
