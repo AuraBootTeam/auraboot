@@ -83,6 +83,177 @@ class AgentRunTerminalStoreIT {
     private String runStatus() { return jdbc.queryForObject("SELECT run_status FROM ab_agent_run WHERE tenant_id=? AND pid=?", String.class, tenant, runPid); }
     private String taskStatus() { return jdbc.queryForObject("SELECT task_status FROM ab_agent_task WHERE tenant_id=? AND pid=?", String.class, tenant, taskPid); }
     private int events() { return jdbc.queryForObject("SELECT count(*) FROM ab_behavior_outcome_outbox WHERE tenant_id=? AND run_id=?", Integer.class, tenant, runPid); }
+    private void blockedFailure() {
+        jdbc.update("UPDATE ab_agent_task SET task_status='blocked' WHERE tenant_id=? AND pid=?", tenant, taskPid);
+        jdbc.update("UPDATE ab_agent_run SET run_status='failed' WHERE tenant_id=? AND pid=?", tenant, runPid);
+    }
+
+    @Test void blockedRunRetryHasOneWinner() throws Exception {
+        blockedFailure();
+        var controls = new AgentRuntimeDataService(data);
+        assertThat(controls.claimTaskRetry(tenant + 1, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "another-agent", 0)).isFalse();
+        assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 1)).isFalse();
+        var gate = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.Callable<Boolean> retry = () -> {
+            gate.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            return controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0);
+        };
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(retry);
+            var second = pool.submit(retry);
+            assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(true, false);
+        }
+        assertThat(taskStatus()).isEqualTo("todo");
+        assertThat(jdbc.queryForObject("SELECT retry_count FROM ab_agent_task WHERE tenant_id=? AND pid=?",
+                Integer.class, tenant, taskPid)).isEqualTo(1);
+    }
+
+    @Test void retryRefusesTerminalExhaustedAndSupersededRuns() {
+        blockedFailure();
+        var controls = new AgentRuntimeDataService(data);
+        for (var status : List.of("done", "cancelled", "in_progress", "todo")) {
+            jdbc.update("UPDATE ab_agent_task SET task_status=? WHERE tenant_id=? AND pid=?", status, tenant, taskPid);
+            assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        }
+        blockedFailure();
+        jdbc.update("UPDATE ab_agent_task SET max_retries=0 WHERE tenant_id=? AND pid=?", tenant, taskPid);
+        assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        jdbc.update("UPDATE ab_agent_task SET max_retries=3 WHERE tenant_id=? AND pid=?", tenant, taskPid);
+        data.insert("ab_agent_run", Map.of("tenant_id", tenant, "pid", taskPid,
+                "task_id", taskPid, "agent_id", "terminal-fixture", "run_status", "failed",
+                "actor_user_id", 91L, "principal_type", "human_delegated"));
+        assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        assertThat(controls.claimTaskRetry(tenant, taskPid, taskPid, "terminal-fixture", 0)).isTrue();
+    }
+
+    @Test void retryRequiresReviewAfterPartialResultBudgetOrWrite() {
+        blockedFailure();
+        var controls = new AgentRuntimeDataService(data);
+        for (var reason : List.of("PARTIAL: unverified command", "BUDGET_EXCEEDED")) {
+            jdbc.update("UPDATE ab_agent_run SET error_message=? WHERE tenant_id=? AND pid=?", reason, tenant, runPid);
+            assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        }
+        jdbc.update("UPDATE ab_agent_run SET error_message=NULL WHERE tenant_id=? AND pid=?", tenant, runPid);
+        data.insert("ab_agent_action", Map.of("tenant_id", tenant, "pid", runPid, "run_id", runPid,
+                "action_code", "test", "action_type", "execute", "target_model", "fixture"));
+        assertThat(controls.claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+        assertThat(taskStatus()).isEqualTo("blocked");
+    }
+
+    @Test void userPauseBelongsToInitiatorAndResumeHasOneWinner() throws Exception {
+        var controls = new AgentRuntimeDataService(data);
+        jdbc.update("UPDATE ab_agent_run SET context_envelope='{}', initiator_user_id=92, "
+                + "execution_plan='[]'::jsonb, metadata='{}' WHERE tenant_id=? AND pid=?", tenant, runPid);
+        assertThat(controls.requestPause(tenant + 1, 92, runPid)).isFalse();
+        assertThat(controls.requestPause(tenant, 91, runPid)).isFalse();
+        assertThat(controls.requestPause(tenant, 92, runPid)).isTrue();
+        assertThat(controls.progress(tenant, 91, runPid)).isEmpty();
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().pauseRequested()).isTrue();
+        var json = new ObjectMapper().findAndRegisterModules();
+        var loop = new StepLoopService(null, data, json, null, null, null,
+                new com.auraboot.framework.agent.config.AgentProperties(), Runnable::run, null,
+                new com.auraboot.framework.agent.runtime.JdbcDurableWorkflowCheckpointStore(jdbc, json));
+        var step = new com.auraboot.framework.agent.dto.AgentPlanStep(0, "Execute task directly");
+        assertThatThrownBy(() -> loop.executePlanSteps(List.of(step), 0, tenant, runPid, taskPid, "terminal-fixture",
+                "system", "user", List.of(), Map.of(), null,
+                com.auraboot.framework.agent.provider.LlmProviderFactory.ProviderConfig.builder().build(), null, false))
+                .isInstanceOf(StepLoopService.UserPause.class);
+        assertThat(runStatus()).isEqualTo("pending");
+        assertThat(taskStatus()).isEqualTo("in_progress");
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.WAITING_USER);
+        assertThat(controls.amendPausedStep(tenant, 91, runPid, "different actor")).isFalse();
+        assertThat(controls.amendPausedStep(tenant, 92, runPid, "only overdue accounts")).isTrue();
+        assertThat(controls.amendPausedStep(tenant, 92, runPid, "only overdue accounts")).isFalse();
+        var plan = new PlanService(data, json, null).loadPlanFromRun(runPid);
+        assertThat(plan.get(0).getDescription()).endsWith("only overdue accounts");
+        assertThat(controls.claimPausedRun(tenant, 91, runPid, "other")).isFalse();
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, "first")).isTrue();
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, "first")).isFalse();
+        assertThat(controls.amendPausedStep(tenant, 92, runPid, "too late")).isFalse();
+        assertThat(jdbc.queryForObject("select count(*) from ab_agent_run_checkpoint where run_pid=? "
+                + "and tenant_id=? and reason='user_pause'", Integer.class, runPid, tenant)).isEqualTo(1);
+    }
+
+    @Test void pausedAdmissionLinksOneSuccessorOrRollsBackTheClaim() {
+        var controls = new AgentRuntimeDataService(data);
+        jdbc.update("update ab_agent_run set initiator_user_id=92, run_status='pending', error_message='WAITING_USER' where tenant_id=? and pid=?", tenant, runPid);
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, "first")).isTrue();
+        controls.releasePausedRun(tenant, 92, runPid, "first");
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, runPid)).isTrue();
+        var child = new java.util.HashMap<String, Object>(Map.of("tenant_id", tenant, "pid", runPid,
+                "task_id", taskPid, "agent_id", "terminal-fixture", "run_status", "running",
+                "actor_user_id", 91L, "initiator_user_id", 93L, "resumed_from", runPid));
+        var update = Map.<String, Object>of("task_status", "in_progress");
+        assertThatThrownBy(() -> store.createClaimed(tenant, runPid, taskPid, child, update, 1)).hasMessageContaining("identity mismatch");
+        child.put("initiator_user_id", 92L);
+        assertThatThrownBy(() -> store.createClaimed(tenant, runPid, taskPid, child, update, 1)).isInstanceOf(RuntimeException.class);
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.QUEUED);
+        var next = UUID.randomUUID().toString().replace("-", "").substring(0, 26);
+        jdbc.update("update ab_agent_run set updated_at=now()-interval '6 minutes' where tenant_id=? and pid=?", tenant, runPid);
+        store.recoverAbandonedResume(tenant, runPid);
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.WAITING_USER);
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, next)).isTrue();
+        controls.releasePausedRun(tenant, 92, runPid, runPid);
+        store.recoverAbandonedResume(tenant, runPid);
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.QUEUED);
+        assertThatThrownBy(() -> store.createClaimed(tenant, runPid, taskPid, child, update, 1)).hasMessageContaining("claim");
+        child.put("pid", next);
+        String busy = UUID.randomUUID().toString().replace("-", "").substring(0, 26);
+        assertThat(data.insert("ab_agent_run", Map.of("tenant_id", tenant, "pid", busy, "task_id", taskPid,
+                "agent_id", "terminal-fixture", "run_status", "running"))).isOne();
+        assertThatThrownBy(() -> store.createClaimed(tenant, next, taskPid, child, update, 1)).hasMessageContaining("capacity");
+        assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state()).isEqualTo(RunProgress.State.QUEUED);
+        jdbc.update("update ab_agent_run set run_status='success' where tenant_id=? and pid=?", tenant, busy);
+        store.createClaimed(tenant, next, taskPid, child, update, 1);
+        controls.releasePausedRun(tenant, 92, runPid, next);
+        jdbc.update("update ab_agent_run set updated_at=now()-interval '6 minutes' where tenant_id=? and pid=?", tenant, runPid);
+        store.recoverAbandonedResume(tenant, runPid);
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, "first")).isFalse();
+        assertThat(controls.progress(tenant, 93, runPid)).isEmpty();
+        var progress = controls.progress(tenant, 92, runPid).orElseThrow();
+        assertThat(progress.runPid()).isEqualTo(next);
+        assertThat(progress.state()).isEqualTo(RunProgress.State.RUNNING);
+        assertThatThrownBy(() -> store.createClaimed(tenant, next, taskPid, child, update, 1)).hasMessageContaining("claim");
+    }
+
+    @Test void workerAdmissionRacingAbandonedClaimRecoveryHasOneWinner() throws Exception {
+        var controls = new AgentRuntimeDataService(data);
+        jdbc.update("update ab_agent_run set initiator_user_id=92, run_status='pending', error_message='WAITING_USER' where tenant_id=? and pid=?", tenant, runPid);
+        String next = UUID.randomUUID().toString().replace("-", "").substring(0, 26);
+        assertThat(controls.claimPausedRun(tenant, 92, runPid, next)).isTrue();
+        jdbc.update("update ab_agent_run set updated_at=now()-interval '6 minutes' where tenant_id=? and pid=?", tenant, runPid);
+        assertThat(store.recoverAbandonedResume(tenant + 1, runPid)).isZero();
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        var workers = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var recovery = workers.submit(() -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return store.recoverAbandonedResume(tenant, runPid);
+            });
+            var admission = workers.submit(() -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                try {
+                    store.createClaimed(tenant, next, taskPid, Map.of("tenant_id", tenant, "pid", next, "task_id", taskPid,
+                            "agent_id", "terminal-fixture", "run_status", "running", "actor_user_id", 91L,
+                            "initiator_user_id", 92L, "resumed_from", runPid), Map.of("task_status", "in_progress"), 1);
+                    return 1;
+                } catch (IllegalStateException denied) {
+                    assertThat(denied.getMessage()).contains("claim");
+                    return 0;
+                }
+            });
+            int inserted = admission.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(inserted + recovery.get(15, java.util.concurrent.TimeUnit.SECONDS)).isOne();
+            assertThat(jdbc.queryForObject("select count(*) from ab_agent_run where tenant_id=? and resumed_from=?",
+                    Integer.class, tenant, runPid)).isEqualTo(inserted);
+            assertThat(controls.progress(tenant, 92, runPid).orElseThrow().state())
+                    .isEqualTo(inserted == 1 ? RunProgress.State.RUNNING : RunProgress.State.WAITING_USER);
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
     @Test void admittedExecutionRecordsOneStartAndItsOwnTerminalFact() {
         lifecycle(new AtomicInteger()).recordExecutionStarted(tenant, runPid, taskPid);
         store.started(tenant, runPid, taskPid);
@@ -343,4 +514,103 @@ class AgentRunTerminalStoreIT {
         } finally { start.countDown(); pool.shutdownNow(); }
     }
 
+
+    private CommandWriteJournal reserve() {
+        return CommandWriteJournal.begin(data, tenant, runPid, taskPid, 2, "fixture:create", "fixture", runPid);
+    }
+
+    private void expireHeartbeat() {
+        jdbc.update("UPDATE ab_agent_run SET updated_at=now()-interval '10 minutes' WHERE tenant_id=? AND pid=?", tenant, runPid);
+    }
+
+    private void receipt(long owner, int minutes) {
+        jdbc.update("""
+                INSERT INTO ab_idempotency_record (tenant_id,client_request_id,command_code,request_hash,outcome,expires_at)
+                VALUES (?,?,'fixture:create','hash','{"recordPid":"original"}',now()+? * interval '1 minute')
+                """, owner, "fixture:create:" + runPid, minutes);
+    }
+
+    private boolean sweep() {
+        return store.failStale(tenant, runPid, taskPid, () -> {});
+    }
+
+    private int actions() {
+        return jdbc.queryForObject("SELECT count(*) FROM ab_agent_action WHERE tenant_id=? AND run_id=?", Integer.class, tenant, runPid);
+    }
+
+    @Test void renewedHeartbeatAndReservationOwnershipAreRespected() {
+        expireHeartbeat();
+        var journal = reserve();
+        assertThatThrownBy(this::reserve).isInstanceOf(IllegalStateException.class);
+        assertThat(new CommandWriteJournal(tenant, runPid, taskPid).finish(data)).isFalse();
+        assertThat(sweep()).isFalse();
+        assertThat(journal.finish(data)).isTrue();
+        expireHeartbeat();
+        assertThat(sweep()).isTrue();
+        assertThat(actions()).isZero();
+        assertThat(new AgentRuntimeDataService(data).claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isTrue();
+    }
+
+    @Test void interruptedReceiptAndOutboxRollBackTogether() {
+        reserve();
+        receipt(tenant, 60);
+        expireHeartbeat();
+        context.getBean(FaultPublisher.class).failNextInsert();
+        assertThatThrownBy(this::sweep).hasMessageContaining("injected");
+        assertThat(actions()).isZero();
+        assertThat(events()).isZero();
+        assertThat(runStatus()).isEqualTo("running");
+    }
+
+    @Test void interruptedWriteReconcilesOnce() {
+        var journal = reserve();
+        receipt(tenant, 60);
+        expireHeartbeat();
+        assertThat(sweep()).isTrue();
+        assertThat(sweep()).isFalse();
+        assertThat(events()).isOne();
+        assertThat(actions()).isOne();
+        assertThat(taskStatus()).isEqualTo("blocked");
+        assertThat(jdbc.queryForMap("SELECT * FROM ab_agent_action WHERE tenant_id=? AND pid=?", tenant, journal.action()))
+                .containsEntry("action_type", "read").containsEntry("target_record_pid","original")
+                .containsEntry("actor_user_id",91L).containsEntry("command_result","replayed");
+        assertThat(new AgentRuntimeDataService(data).claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+    }
+
+    @Test void existingWriteAuditWinsDuringRecovery() {
+        var journal = reserve();
+        receipt(tenant, 60);
+        jdbc.update("""
+                INSERT INTO ab_agent_action (tenant_id,pid,run_id,action_code,action_type,target_model)
+                VALUES (?,?,?,'fixture.create','create','fixture')
+                """, tenant, journal.action(), runPid);
+        expireHeartbeat();
+        assertThat(sweep()).isTrue();
+        assertThat(actions()).isOne();
+        assertThat(jdbc.queryForObject("SELECT action_type FROM ab_agent_action WHERE tenant_id=? AND pid=?",
+                String.class,tenant,journal.action())).isEqualTo("create");
+    }
+
+    @Test void expiredAndForeignReceiptsCannotAuthorizeReplay() {
+        reserve();
+        receipt(tenant, -60);
+        receipt(tenant+1, 60);
+        expireHeartbeat();
+        assertThat(sweep()).isTrue();
+        assertThat(actions()).isZero();
+        assertThat(jdbc.queryForObject("SELECT error_message FROM ab_agent_run WHERE tenant_id=? AND pid=?",
+                String.class,tenant,runPid)).startsWith("PARTIAL:");
+        jdbc.update("UPDATE ab_agent_run SET error_message=NULL WHERE tenant_id=? AND pid=?", tenant, runPid);
+        assertThat(new AgentRuntimeDataService(data).claimTaskRetry(tenant, taskPid, runPid, "terminal-fixture", 0)).isFalse();
+    }
+
+    @Test void declinedOutcomeWithPidDoesNotProveSuccess() {
+        reserve();
+        receipt(tenant, 60);
+        jdbc.update("UPDATE ab_idempotency_record SET outcome=outcome || '{\"success\":false}'::jsonb WHERE tenant_id=?",tenant);
+        expireHeartbeat();
+        assertThat(sweep()).isTrue();
+        assertThat(actions()).isZero();
+        assertThat(taskStatus()).isEqualTo("blocked");
+    }
 }

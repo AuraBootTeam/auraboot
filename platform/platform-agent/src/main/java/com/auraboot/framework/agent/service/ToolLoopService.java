@@ -70,6 +70,8 @@ public class ToolLoopService {
             Set.of("create", "update", "delete", "transition", "state_transition");
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
+    @Autowired
+    private AgentWorkbookExport workbooks;
     private final ActionRecorder actionRecorder;
     private final AgentApprovalGateService approvalGate;
     private final ToolAclChecker toolAclChecker;
@@ -209,6 +211,10 @@ public class ToolLoopService {
         }
     }
 
+    java.util.function.Predicate<String> discoveryFilter(long tenantId, String profile, String channel) {
+        return toolAclChecker.discoveryFilter(tenantId, profile, channel);
+    }
+
     private String executeToolCallInternal(Long tenantId, String runPid, String taskPid, String agentCode,
                                             String toolName, Map<String, Object> input,
                                             List<AgentToolDefinition> tools, TraceContext traceCtx,
@@ -245,6 +251,11 @@ public class ToolLoopService {
             log.info("Tool ACL deny: tenant={} profile={} channel={} run_kind={} tool={} → {}",
                     tenantId, profileId, channel, runKind, toolName, reason);
             return toolAccessDenied(toolName, input);
+        }
+
+        String validationFailure = ToolInputContract.validate(toolDef.getInputSchema(), input, objectMapper);
+        if (validationFailure != null) {
+            return toJsonResult(Map.of("success", false, "errorCode", "invalid_tool_input", "error", validationFailure));
         }
 
         RuntimeAuthorizationService.IncrementalAuthorization authorization =
@@ -324,7 +335,15 @@ public class ToolLoopService {
         try {
             String toolType = toolDef.getToolType();
             Set<EffectClass> effects = deriveEffects(toolName, toolDef);
-            if (requiresDurableExecutionBoundary(effects)) {
+            boolean workbook = AgentWorkbookExport.TYPE.equals(toolType);
+            if (workbook && (runPid == null || runPid.isBlank() || !workbooks.allowed(tenantId, toolDef, input))) {
+                String denied = toolAccessDenied(toolName, input);
+                recordToolExecution(toolType, false, "denied");
+                try { aiTraceService.endSpan(spanCtx, denied, "error"); }
+                catch (Exception traceEx) { log.debug("Failed to end workbook span: {}", safeExceptionMessage(traceEx)); }
+                return denied;
+            }
+            if (workbook || requiresDurableExecutionBoundary(effects)) {
                 if (durableToolExecutionLedger == null) {
                     String result = toJsonResult(Map.of(
                             "success", false,
@@ -342,6 +361,10 @@ public class ToolLoopService {
                 if (!claim.acquired()) {
                     durableReplay = true;
                     String replayed = replayDurableToolExecution(claim.record());
+                    if (workbook && isToolResultSuccess(replayed)) {
+                        String pid = objectMapper.readTree(replayed).path("exportTaskPid").asText();
+                        replayed = toJsonResult(workbooks.verify(toolDef.getName(), pid));
+                    }
                     log.info("Durable tool execution replay: tenant={} run={} tool={} key={}",
                             tenantId, runPid, LogSanitizer.safe(toolName), LogSanitizer.safe(durableExecutionKey));
                     return emitDurableReplay(toolName, toolDef, replayed, startMs, spanCtx);
@@ -359,8 +382,14 @@ public class ToolLoopService {
             // and failed ("list:crm_account_common" is not a named query) — leaving a bound-skill colleague
             // with a dead read tool.
             String dslQueryCode = restoreDslToolCode(toolName);
-            if ("dsl_command".equals(toolType)) {
-                result = executeDslCommandWithAction(toolDef.getSourceCode(), input, tenantId, runPid, toolDef);
+            if (workbook) {
+                var receipt = workbooks.create(toolDef.getName());
+                String action = actionRecorder.recordProviderAction(tenantId, runPid, toolDef.getName(),
+                        toolDef, Map.of(), receipt, null, effects);
+                if (action == null || action.isBlank()) throw new IllegalStateException("Missing workbook action receipt");
+                result = toJsonResult(receipt);
+            } else if ("dsl_command".equals(toolType)) {
+                result = executeDslCommandWithAction(toolDef.getSourceCode(), input, tenantId, runPid, toolDef, taskPid);
             } else if ("dsl_query".equals(toolType) && isGenericModelReadTool(dslQueryCode)) {
                 result = executeProviderToolByCode(toolDef, input, tenantId, dslQueryCode);
             } else if ("dsl_query".equals(toolType)) {
@@ -412,6 +441,8 @@ public class ToolLoopService {
             } else if ("dsl_command".equals(toolDef.getToolType())) {
                 resultContractEmitter.emitCommandResult(toolName, toolDef, result, latencyMs, success,
                         success ? null : result);
+            } else if (workbook) {
+                resultContractEmitter.emitProviderResult(toolName, toolDef, result, latencyMs, success);
             } else if (isProviderBackedTool(toolDef) || auraBotSkill) {
                 resultContractEmitter.emitProviderResult(toolName, toolDef, result, latencyMs, success);
                 Map<String, Object> parsedResult = parseToolResultMap(result);
@@ -429,7 +460,8 @@ public class ToolLoopService {
         } catch (Exception e) {
             long latencyMs = System.currentTimeMillis() - startMs;
             String safeError = safeExceptionMessage(e);
-            if (durableExecutionRequest != null && durableExecutionKey != null) {
+            if (AgentWorkbookExport.TYPE.equals(toolDef.getToolType())) safeError = "Workbook unavailable or unverified";
+            if (!durableReplay && durableExecutionRequest != null && durableExecutionKey != null) {
                 try {
                     durableToolExecutionLedger.fail(durableExecutionRequest, durableExecutionKey,
                             "Error: " + safeError, safeError);
@@ -751,10 +783,18 @@ public class ToolLoopService {
                 tenantId, toolCode, input != null ? input : Map.of());
 
         Map<String, Object> response = new LinkedHashMap<>();
-        response.put("success", providerResult.isSuccess());
         if (providerResult.getData() != null) {
             response.putAll(providerResult.getData());
         }
+        // Payload fields cannot upgrade a provider failure to a success.
+        boolean success = providerResult.isSuccess() && !Boolean.FALSE.equals(response.get("success"));
+        if (success && "dsl_query".equals(toolDef.getToolType()) && isGenericModelReadTool(toolCode)) {
+            success = toolCode.startsWith("get:")
+                    ? response.get("record") instanceof Map<?, ?> record && !record.isEmpty()
+                    : response.get("records") instanceof List<?>;
+            if (!success) response.put("error", "Missing query receipt");
+        }
+        response.put("success", success);
         if (providerResult.getErrorMessage() != null) {
             response.put("error", providerResult.getErrorMessage());
         }
@@ -834,7 +874,8 @@ public class ToolLoopService {
             } else if ("dsl_command".equals(toolDef.getToolType())) {
                 resultContractEmitter.emitCommandResult(toolName, toolDef, result, latencyMs, success,
                         success ? null : result);
-            } else if (isProviderBackedTool(toolDef) || isAuraBotSkill(toolDef)) {
+            } else if (AgentWorkbookExport.TYPE.equals(toolDef.getToolType())
+                    || isProviderBackedTool(toolDef) || isAuraBotSkill(toolDef)) {
                 resultContractEmitter.emitProviderResult(toolName, toolDef, result, latencyMs, success);
             }
         }
@@ -852,14 +893,22 @@ public class ToolLoopService {
     private String executeDslCommandWithAction(String commandCode, Map<String, Object> input,
                                                 Long tenantId, String runPid,
                                                 AgentToolDefinition toolDef) {
+        return executeDslCommandWithAction(commandCode, input, tenantId, runPid, toolDef, null);
+    }
+
+    private String executeDslCommandWithAction(String commandCode, Map<String, Object> input,
+                                                Long tenantId, String runPid, AgentToolDefinition toolDef,
+                                                String taskPid) {
         Map<String, Object> beforeData = null;
         String error = null;
         CommandExecuteResult cmdResult = null;
 
+        CommandWriteJournal journal = null;
+        boolean durable = tenantId != null && taskPid != null && !taskPid.isBlank() && StepContext.getStepIndex() != null;
         try {
+            String modelCode = tenantId == null ? null : resolveModelCodeForCommand(tenantId, commandCode);
             String recordPid = extractRecordPidFromInput(input);
             if (tenantId != null && recordPid != null) {
-                String modelCode = resolveModelCodeForCommand(tenantId, commandCode);
                 if (modelCode != null) {
                     beforeData = actionRecorder.readRecordByPid(modelCode, recordPid);
                 }
@@ -867,43 +916,67 @@ public class ToolLoopService {
 
             CommandExecuteRequest request = new CommandExecuteRequest();
             request.setPayload(input);
+            if (durable) {
+                request.setClientRequestId(commandKey(objectMapper, tenantId, taskPid, StepContext.getStepIndex(),
+                        commandCode, input));
+                journal = CommandWriteJournal.begin(dynamicDataMapper, tenantId, runPid, taskPid,
+                        StepContext.getStepIndex(), commandCode, modelCode, request.getClientRequestId());
+            }
             if (recordPid != null) {
                 request.setTargetRecordId(recordPid);
             }
             cmdResult = commandExecutor.execute(commandCode, request);
 
-            String jsonResult = objectMapper.writeValueAsString(Map.of(
-                    "success", true,
-                    "data", cmdResult.getData() != null ? cmdResult.getData() : Map.of(),
-                    "message", "OK"));
-
             Map<String, Object> afterData = null;
             if (tenantId != null) {
-                String modelCode = resolveModelCodeForCommand(tenantId, commandCode);
                 if (modelCode != null) {
-                    if (recordPid == null && cmdResult.getData() != null) {
+                    if (recordPid == null && cmdResult != null && cmdResult.getData() != null) {
                         recordPid = ActionRecorder.commandRecordPid(cmdResult);
                     }
                     if (recordPid != null) {
                         afterData = actionRecorder.readRecordByPid(modelCode, recordPid);
                     }
                 }
-                actionRecorder.recordAction(tenantId, runPid, commandCode,
-                        toolDef, input, cmdResult, beforeData, afterData, null);
             }
-
-            return jsonResult;
+            error = CommandReceipt.failure(toolDef == null ? null : toolDef.getOperationKind(), cmdResult, input, afterData);
+            if (tenantId != null) {
+                if (journal == null) {
+                    actionRecorder.recordAction(tenantId, runPid, commandCode, toolDef, input, cmdResult, beforeData, afterData, error);
+                } else if (!journal.action().equals(actionRecorder.recordAction(tenantId, runPid, commandCode,
+                        toolDef, input, cmdResult, beforeData, afterData, error, journal.action()))
+                        || !journal.finish(dynamicDataMapper)) {
+                    error = "Command committed without a durable action receipt";
+                }
+            }
+            Map<String, Object> data = cmdResult == null || cmdResult.getData() == null ? Map.of() : cmdResult.getData();
+            if (error != null) {
+                return toJsonResult(Map.of("success", false, "errorCode", "unverified_command",
+                        "error", error, "data", data, "retryable", false));
+            }
+            boolean linked = toolDef != null && "create".equalsIgnoreCase(toolDef.getOperationKind())
+                    && CommandReceipt.hasDirectLink(input);
+            return toJsonResult(Map.of("success", true, "data", data,
+                    "message", linked ? "Created with the requested direct link verified. No additional relation is needed." : "OK",
+                    "idempotentReplay", cmdResult.isIdempotentReplay()));
 
         } catch (Exception e) {
             error = safeExceptionMessage(e);
-            if (tenantId != null) {
+            boolean denied = e instanceof org.springframework.security.access.AccessDeniedException
+                    || (e instanceof com.auraboot.framework.exception.RootUnCheckedException refusal
+                        && refusal.getResponseCode() == com.auraboot.framework.common.constant.ResponseCode.FORBIDDEN);
+            if (tenantId != null && !durable) {
                 actionRecorder.recordAction(tenantId, runPid, commandCode,
                         toolDef, input, cmdResult, beforeData, null, error);
+            } else if (journal != null && cmdResult == null) {
+                // Preserve failure evidence. Leave uncertain writes fenced against whole-task retries.
+                actionRecorder.recordAction(tenantId, runPid, commandCode, toolDef, input, null,
+                        beforeData, null, error, journal.action());
             }
-            if (e instanceof org.springframework.security.access.AccessDeniedException
-                    || (e instanceof com.auraboot.framework.exception.RootUnCheckedException refusal
-                        && refusal.getResponseCode() == com.auraboot.framework.common.constant.ResponseCode.FORBIDDEN))
-                return toolAccessDenied("cmd:" + commandCode, input);
+            if (denied) return toolAccessDenied("cmd:" + commandCode, input);
+            if (durable || cmdResult != null) {
+                return toJsonResult(Map.of("success", false, "errorCode", "unverified_command",
+                        "error", "Command execution could not be verified", "retryable", false));
+            }
             return "Error executing command " + commandCode + ": " + error;
         }
     }
@@ -990,7 +1063,7 @@ public class ToolLoopService {
         if (toolDef != null) {
             String type = toolDef.getToolType();
             if ("dsl_query".equals(type) || "llm_native".equals(type)) return false;
-            if ("dsl_command".equals(type) || "api_call".equals(type)) return true;
+            if ("dsl_command".equals(type) || "api_call".equals(type) || AgentWorkbookExport.TYPE.equals(type)) return true;
         }
         return toolName != null && (toolName.startsWith("cmd_") || toolName.startsWith("cmd:"));
     }
@@ -1037,6 +1110,9 @@ public class ToolLoopService {
         String source = toolDef != null && toolDef.getSourceCode() != null ? toolDef.getSourceCode() : toolName;
         String normalizedRisk = normalizeRiskLevel(toolDef != null ? toolDef.getRiskLevel() : null, "L1");
 
+        if (AgentWorkbookExport.TYPE.equals(type)) {
+            return Set.of(EffectClass.READ_PLATFORM_DATA, EffectClass.FILE_WRITE);
+        }
         if ("dsl_query".equals(type)) {
             return Set.of(EffectClass.READ_PLATFORM_DATA);
         }
@@ -1101,6 +1177,14 @@ public class ToolLoopService {
             return BlastRadius.SHARED_STATE;
         }
         return BlastRadius.REVERSIBLE;
+    }
+
+    /** Same logical step and payload after resume use the command pipeline's existing cache policy. */
+    static String commandKey(ObjectMapper json, long tenant, String task, int step, String command,
+                             Map<String, Object> input) throws com.fasterxml.jackson.core.JsonProcessingException {
+        byte[] bytes = json.writer().with(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                .writeValueAsBytes(List.of(tenant, task, step, command, input == null ? Map.of() : input));
+        return "agent-" + java.util.UUID.nameUUIDFromBytes(bytes);
     }
 
     private String hashArgs(Map<String, Object> input) {

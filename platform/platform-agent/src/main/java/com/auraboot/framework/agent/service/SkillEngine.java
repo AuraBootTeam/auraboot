@@ -414,6 +414,7 @@ public class SkillEngine {
 
             return SkillResult.builder()
                     .status(loopResult.success ? SkillResult.Status.SUCCESS : SkillResult.Status.FAILED)
+                    .errorMessage(loopResult.failureReason)
                     .textSummary(loopResult.lastResponse)
                     .data(Map.of(
                             "response", loopResult.lastResponse != null ? loopResult.lastResponse : "",

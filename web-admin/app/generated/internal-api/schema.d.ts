@@ -1,6 +1,6 @@
 /**
  * Generated from the internal OpenAPI contract. Do not edit.
- * Contract SHA-256: 58fba0428ef16f5778ef468e7c7e4b80e19fa721a9740165f43577ae02d38340
+ * Contract SHA-256: a5839475f84e1900312735d651577d50324b56c3b3ff2d4ecffa9e347295b880
  */
 export interface paths {
     "/api/activities": {
@@ -2584,6 +2584,54 @@ export interface paths {
             cookie?: never;
         };
         get: operations["listConfiguredProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/run/{runPid}/instruction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addInstruction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/run/{runPid}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pauseRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/run/{runPid}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["progress"];
         put?: never;
         post?: never;
         delete?: never;
@@ -30937,6 +30985,14 @@ export interface components {
             /** Format: int64 */
             timestamp?: number;
         };
+        ApiResponseRunProgress: {
+            code?: string;
+            context?: unknown;
+            data?: components["schemas"]["RunProgress"] | null;
+            message?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
         ApiResponseRunProtocolView: {
             code?: string;
             context?: unknown;
@@ -43894,6 +43950,15 @@ export interface components {
             id?: string;
             label?: string;
         };
+        RunProgress: {
+            pauseRequested?: boolean;
+            runPid?: string;
+            /** @enum {string} */
+            state?: "RUNNING" | "QUEUED" | "COMPLETED" | "PARTIAL" | "WAITING_APPROVAL" | "WAITING_USER" | "BUDGET_EXCEEDED" | "FAILED" | "CANCELLED";
+            /** Format: int32 */
+            step?: number;
+            taskPid?: string;
+        };
         RunProtocolView: {
             /** Format: int32 */
             attempts?: number;
@@ -50608,6 +50673,78 @@ export interface operations {
                 };
                 content: {
                     "*/*": Record<string, never>;
+                };
+            };
+        };
+    };
+    addInstruction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    pauseRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runPid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRunProgress"];
                 };
             };
         };

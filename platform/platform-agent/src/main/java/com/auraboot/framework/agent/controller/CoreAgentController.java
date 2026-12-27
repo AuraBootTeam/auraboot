@@ -108,7 +108,12 @@ public class CoreAgentController {
     @GetMapping("/tools/registry")
     public ResponseEntity<ApiResponse<Map<String, Object>>> listToolRegistry(@RequestParam(required = false) String modelHint) {
         Long tenantId = MetaContext.getCurrentTenantId();
+        Long userId = MetaContext.getCurrentUserId();
+        if (tenantId == null || userId == null || tenantId <= 0 || userId <= 0) {
+            throw new org.springframework.security.access.AccessDeniedException("Tenant and user required for discovery");
+        }
         ToolDiscoveryContext ctx = ToolDiscoveryContext.builder()
+                .userId(userId)
                 .tenantId(tenantId)
                 .modelHint(modelHint)
                 .maxResults(Integer.MAX_VALUE)

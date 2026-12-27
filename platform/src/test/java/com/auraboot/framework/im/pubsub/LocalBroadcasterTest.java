@@ -85,4 +85,19 @@ class LocalBroadcasterTest {
         broadcaster.publishToUser(7L, WsFrame.builder().type("MESSAGE").build());
         verify(sessionRegistry).getSessions(7L);
     }
+
+    @Test
+    void scopedReceiptReachesOnlyMatchingTenantOfSameUser() throws Exception {
+        var current = mock(WebSocketSession.class);
+        var other = mock(WebSocketSession.class);
+        var unknown = mock(WebSocketSession.class);
+        when(sessionRegistry.getSessions(1L)).thenReturn(List.of(current, other, unknown));
+        for (var session : List.of(current, other, unknown)) when(session.isOpen()).thenReturn(true);
+        when(current.getAttributes()).thenReturn(java.util.Map.of("tenantId", 9L));
+        when(other.getAttributes()).thenReturn(java.util.Map.of("tenantId", 10L));
+        broadcaster.publishToTenantUser(9L, 1L, WsFrame.builder().type("MESSAGE").data("receipt").build());
+        verify(current).sendMessage(any(TextMessage.class));
+        verify(other, never()).sendMessage(any());
+        verify(unknown, never()).sendMessage(any());
+    }
 }

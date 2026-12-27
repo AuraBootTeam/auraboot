@@ -37,6 +37,15 @@ public class LocalBroadcaster implements ImMessageBroadcaster {
 
     @Override
     public void publish(List<Long> targetUserIds, WsFrame frame) {
+        deliver(targetUserIds, frame, null);
+    }
+
+    @Override
+    public void publishToTenantUser(long tenantId, long userId, WsFrame frame) {
+        deliver(List.of(userId), frame, tenantId);
+    }
+
+    private void deliver(List<Long> targetUserIds, WsFrame frame, Long tenantId) {
         String payload;
         try {
             payload = objectMapper.writeValueAsString(frame);
@@ -47,7 +56,7 @@ public class LocalBroadcaster implements ImMessageBroadcaster {
         TextMessage message = new TextMessage(payload);
         for (Long userId : targetUserIds) {
             for (WebSocketSession session : sessionRegistry.getSessions(userId)) {
-                if (session.isOpen()) {
+                if (session.isOpen() && (tenantId == null || tenantId.equals(session.getAttributes().get("tenantId")))) {
                     try {
                         session.sendMessage(message);
                     } catch (IOException e) {
