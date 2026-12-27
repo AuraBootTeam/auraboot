@@ -34,6 +34,7 @@ import {
   type Asset,
 } from './analysisCatalog';
 
+const Discovery = lazy(() => import('./Discovery').then((m) => ({ default: m.Discovery })));
 const Explore = lazy(() => import('./Explore'));
 const home = '/home?workspace=analysis';
 const button =
@@ -75,6 +76,14 @@ export default function AnalysisCenter() {
   const manage = reports && hasPermission('report.definition.manage');
   const explore = manage || (active && hasPermission('report.analysis.explore'));
   const access = { reports, boards, manage };
+  const author = manage || (explore && hasPermission('report.analysis.draft'));
+  const role = manage
+    ? label('管理工作区', 'Administration')
+    : author
+      ? label('制表工作区', 'Author workspace')
+      : explore
+        ? label('分析工作区', 'Analyst workspace')
+        : label('阅读工作区', 'Reader workspace');
   const tabs: Partial<Record<Section, string>> = {};
   if (reports || boards) {
     tabs.all = label('全部资产', 'Assets');
@@ -86,13 +95,52 @@ export default function AnalysisCenter() {
     if (reports) tabs.tasks = label('任务与订阅', 'Jobs and subscriptions');
     if (manage) tabs.manage = label('管理', 'Administration');
   }
+  if (explore && !tabs.all) tabs.all = label('统一搜索', 'Search');
   if (explore) tabs.business = label('业务数据目录', 'Business data');
-  if (manage || (explore && hasPermission('report.analysis.draft')))
-    tabs.quick = label('快速制表', 'Quick report');
+  if (author) tabs.quick = label('快速制表', 'Quick report');
   if (explore) tabs.explore = label('自助分析', 'Explore');
   const section = (hash.slice(1) || (reports || boards ? 'all' : 'explore')) as Section;
+  const primaryAction = manage
+    ? [
+        'manage',
+        label('检查发布与责任', 'Review publications and owners'),
+        label('核对资产责任人、发布范围和运行状态', 'Check owners, audience and job status'),
+      ]
+    : author
+      ? [
+          'quick',
+          label('从业务数据制表', 'Build from business data'),
+          label('选数据、排版并提交审核', 'Choose a source, design and submit for review'),
+        ]
+      : explore
+        ? [
+            'business',
+            label('选择数据开始分析', 'Choose data to analyze'),
+            label(
+              '查看数据口径、时效和认证状态',
+              'Review definitions, freshness and certification',
+            ),
+          ]
+        : reports
+          ? [
+              'recent',
+              label('接着上次阅读', 'Continue reading'),
+              label('重新打开最近查看的报表', 'Reopen recently viewed reports'),
+            ]
+          : [
+              'favorite',
+              label('打开常用看板', 'Open saved dashboards'),
+              label('浏览收藏的看板', 'Browse your favorites'),
+            ];
   const allowed = Object.hasOwn(tabs, section);
-  const scope = JSON.stringify([user?.tenantId, user?.pid ?? user?.id, access, section]);
+  const scope = JSON.stringify([
+    user?.tenantId,
+    user?.pid ?? user?.id,
+    access,
+    explore,
+    author,
+    section,
+  ]);
   return (
     <main
       data-testid="analysis-center"
@@ -108,6 +156,14 @@ export default function AnalysisCenter() {
         </Link>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold">{label('分析中心', 'Analysis center')}</h1>
+          {allowed && (
+            <span
+              data-testid="workspace-role"
+              className="mr-auto rounded-full bg-blue-100 px-3 py-1 text-sm text-blue-900"
+            >
+              {role}
+            </span>
+          )}
           <div className="flex flex-wrap gap-2">
             {boards && (
               <Link className={button} to="/dashboards">
@@ -132,32 +188,60 @@ export default function AnalysisCenter() {
             )}
           </div>
         </div>
-        <nav className="flex flex-wrap gap-x-5 border-b border-slate-200 text-sm">
-          {Object.entries(tabs).map(([key, name]) => (
-            <Link
-              key={key}
-              data-testid={'center-' + key}
-              aria-current={section === key ? 'page' : undefined}
-              className="border-b-2 border-transparent py-3 font-medium text-slate-600 hover:text-blue-700 aria-[current=page]:border-blue-600 aria-[current=page]:text-blue-700"
-              to={home + '#' + key}
-            >
-              {name}
-            </Link>
-          ))}
+        <nav className="flex flex-wrap gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-2 text-sm">
+          {[
+            [label('找数', 'Find'), ['all', 'favorite', 'recent', 'views']],
+            [label('分析与制作', 'Create'), ['business', 'explore', 'quick', 'dataset']],
+            [label('工作', 'Work'), ['tasks', 'manage']],
+          ].map(([name, keys]) => {
+            const entries = (keys as Section[]).filter((k) => tabs[k]);
+            return (
+              entries.length > 0 && (
+                <div key={String(name)} className="flex flex-wrap items-center gap-1">
+                  <span className="px-2 text-xs font-medium text-slate-500">{name}</span>
+                  {entries.map((key) => (
+                    <Link
+                      key={key}
+                      data-testid={'center-' + key}
+                      aria-current={section === key ? 'page' : undefined}
+                      className="rounded-lg px-2 py-2 font-medium text-slate-700 hover:bg-slate-100 aria-[current=page]:bg-blue-700 aria-[current=page]:text-white"
+                      to={home + '#' + key}
+                    >
+                      {tabs[key]}
+                    </Link>
+                  ))}
+                </div>
+              )
+            );
+          })}
         </nav>
-        {section === 'all' && quickTasks.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="font-medium text-slate-600">{label('我的任务', 'My tasks')}</span>
-            {quickTasks.map(([id, name]) => (
-              <Link
-                key={id}
-                className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-blue-700 hover:bg-blue-50"
-                to={home + '&task=' + id + '#tasks'}
-              >
-                {name}
-                <ArrowUpRight size={14} />
-              </Link>
-            ))}
+        {section === 'all' && allowed && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-blue-50 to-slate-100 px-4 py-3">
+            <Link
+              data-testid="workspace-action"
+              to={home + '#' + primaryAction[0]}
+              className="block text-sm text-slate-600"
+            >
+              <span className="flex items-center gap-2 text-base font-semibold text-blue-800">
+                {primaryAction[1]} <ArrowUpRight size={16} />
+              </span>
+              {primaryAction[2]}
+            </Link>
+            {quickTasks.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-medium text-slate-600">{label('我的任务', 'My tasks')}</span>
+                {quickTasks.map(([id, name]) => (
+                  <Link
+                    key={id}
+                    className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-blue-700 hover:bg-blue-50"
+                    to={home + '&task=' + id + '#tasks'}
+                  >
+                    {name}
+                    <ArrowUpRight size={14} />
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {reports && !manage && new URLSearchParams(search).get('steward') === 'mine' ? (
@@ -191,6 +275,7 @@ export default function AnalysisCenter() {
           <Catalog
             key={scope}
             scope={scope}
+            explore={explore}
             access={access}
             section={section}
             label={label}
@@ -212,18 +297,21 @@ const positions = new Map<
     kind: string;
     limit: number;
     trail: string[];
+    folder: string;
     target: string;
   }
 >();
 function Catalog({
   scope,
   access,
+  explore,
   section,
   label: l,
   translate,
 }: {
   scope: string;
   access: Access;
+  explore: boolean;
   section: Section;
   label: (zh: string, en: string) => string;
   translate: (key: string) => string;
@@ -232,6 +320,7 @@ function Catalog({
   const [nonce, reload] = useState(0);
   const { state, key } = useLocation();
   const restore = useRef(positions.get(scope + '|' + (state?.centerKey || key))).current;
+  const [folder, topic] = useState(restore?.folder ?? '');
   const [query, search] = useState(restore?.query ?? '');
   const [currentOnly, trust] = useState(restore?.currentOnly ?? false);
   const [period, configure] = useState<BusinessPeriod>(
@@ -253,6 +342,7 @@ function Catalog({
       change({ ...period, anchor: '', today: false });
       trust(false);
     }
+    if (next !== 'report') topic('');
     setKind(next);
   }
   const [limit, more] = useState(restore?.limit ?? 24);
@@ -297,15 +387,36 @@ function Catalog({
             boards &&
             trail.length === 1 &&
             !resources &&
+            !folder &&
+            !period.anchor &&
+            !currentOnly &&
             (!kind || kind === 'dashboard') &&
             section !== 'views' &&
             section !== 'recent',
           reports: reports && !resources && (!kind || kind === 'report'),
-          manage: manage && (resources || (section === 'all' && kind === 'design')),
+          manage:
+            manage &&
+            (resources ||
+              (section === 'all' &&
+                (kind === 'design' ||
+                  (!folder &&
+                    !period.anchor &&
+                    !currentOnly &&
+                    !kind &&
+                    !!query.trim() &&
+                    trail.length === 1)))),
         },
         signal,
         resources,
-        { section, query, period: !!period.anchor, currentOnly, limit: 24, cursor: trail.at(-1) },
+        {
+          section,
+          query,
+          folder,
+          period: !!period.anchor,
+          currentOnly,
+          limit: 24,
+          cursor: trail.at(-1),
+        },
         quiet
           ? undefined
           : (partial) => {
@@ -366,6 +477,7 @@ function Catalog({
     kind,
     query,
     period.anchor,
+    folder,
     currentOnly,
     trail,
   ]);
@@ -432,16 +544,37 @@ function Catalog({
   ];
   const placeholder = resources
     ? l('搜索数据集', 'Search datasets')
-    : l('搜索名称或目录', 'Search by title or folder');
+    : section === 'all' && !kind && explore && !folder && !period.anchor && !currentOnly
+      ? l(
+          '搜索报表、看板、指标、业务数据或个人方案',
+          'Search reports, dashboards, measures, business data or plans',
+        )
+      : reports && (!kind || kind === 'report')
+        ? l('搜索名称、指标或目录', 'Search by title, measure or folder')
+        : l('搜索名称或目录', 'Search by title or folder');
+  const topics = [...new Set(rows.flatMap((r) => (r.folder ? [r.folder] : [])))];
+  function remember(target: string) {
+    if (positions.size >= 32) positions.delete(positions.keys().next().value!);
+    positions.set(scope + '|' + key, {
+      period,
+      currentOnly,
+      query,
+      kind,
+      limit,
+      trail,
+      target,
+      folder,
+    });
+  }
   return (
     <section className="space-y-4" aria-busy={!data && !failed && !offline}>
       {section === 'all' && (
-        <div className="grid gap-2 sm:grid-cols-3" data-testid="center-shortcuts">
+        <div className="flex flex-wrap gap-2" data-testid="center-shortcuts">
           {shortcuts.map(({ key: k, name, icon: Icon }) => (
             <button
               key={k}
               aria-pressed={kind === k}
-              className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-medium hover:border-blue-400 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
+              className="flex min-h-10 grow items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-medium hover:border-blue-400 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
               onClick={() => {
                 filter(kind === k ? '' : k);
                 resetPages();
@@ -470,9 +603,11 @@ function Catalog({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex min-h-10 min-w-0 grow basis-64 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm focus-within:ring-2 focus-within:ring-blue-500">
+        <label className="flex min-h-12 min-w-0 grow basis-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm focus-within:ring-2 focus-within:ring-blue-500">
           <Search className="text-slate-400" size={17} />
           <input
+            id="asset-search"
+            maxLength={512}
             type="search"
             aria-label={placeholder}
             placeholder={placeholder}
@@ -593,7 +728,7 @@ function Catalog({
             </label>
           </>
         )}
-        {(query || kind || period.anchor || currentOnly) && (
+        {(folder || query || kind || period.anchor || currentOnly) && (
           <button
             className={button}
             onClick={() => {
@@ -637,6 +772,53 @@ function Catalog({
           <RefreshCw size={16} />
         </button>
       </div>
+      {section === 'all' && reports && (folder || topics.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="topics">
+          <b>{l('业务目录', 'Business folders')}</b>
+          {folder ? (
+            <button
+              className={button}
+              onClick={() => {
+                topic('');
+                resetPages();
+              }}
+            >
+              {folder} ×
+            </button>
+          ) : (
+            topics.map((f) => (
+              <button
+                key={f}
+                className="max-w-full rounded-full bg-blue-50 px-3 py-2 break-all text-blue-800 hover:bg-blue-100"
+                onClick={() => {
+                  topic(f);
+                  resetPages();
+                }}
+              >
+                {f}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+      {section === 'all' &&
+        explore &&
+        !offline &&
+        !folder &&
+        !kind &&
+        !period.anchor &&
+        !currentOnly &&
+        query.trim() &&
+        trail.length === 1 && (
+          <Suspense fallback={<p>{l('搜索中…', 'Searching…')}</p>}>
+            <Discovery
+              key={query + ':' + nonce}
+              query={query.trim()}
+              manage={manage}
+              remember={() => remember('asset-search')}
+            />
+          </Suspense>
+        )}
       {failed && (
         <p role="alert">{l('操作未完成，请刷新后重试。', 'Action failed. Refresh and retry.')}</p>
       )}
@@ -655,7 +837,12 @@ function Catalog({
               ? l('正在读取…', 'Loading…')
               : visible.length
                 ? l('本页 ' + visible.length + ' 项', visible.length + ' items on this page')
-                : l('没有匹配的资产', 'No matching assets')}
+                : section === 'all' && explore && query.trim() && !kind
+                  ? l(
+                      '本页没有匹配的报表、看板或设计稿',
+                      'No matching reports, dashboards or designs on this page',
+                    )
+                  : l('没有匹配的资产', 'No matching assets')}
       </p>
       {period.anchor && (
         <p className="text-sm text-slate-600">
@@ -707,18 +894,7 @@ function Catalog({
                   centerKey: key,
                   businessPeriod: period,
                 }}
-                onClick={() => {
-                  if (positions.size >= 32) positions.delete(positions.keys().next().value!);
-                  positions.set(scope + '|' + key, {
-                    period,
-                    currentOnly,
-                    query,
-                    kind,
-                    limit,
-                    trail,
-                    target,
-                  });
-                }}
+                onClick={() => remember(target)}
               >
                 <div className="flex items-center gap-2 text-xs text-slate-600">
                   <span className={'rounded-md p-2 ' + accents[row.kind]}>
@@ -742,6 +918,15 @@ function Catalog({
                   )}
                 </div>
                 <h2 className="line-clamp-2 font-semibold break-words">{row.title}</h2>
+                {row.kind === 'report' &&
+                  query.trim() &&
+                  ![row.title, row.folder].some((v) =>
+                    v?.toLowerCase().includes(query.trim().toLowerCase()),
+                  ) && (
+                    <span className="text-xs text-blue-800">
+                      {l('命中报表指标', 'Matched report measure')}
+                    </span>
+                  )}
                 {row.kind === 'report' && <SourceStatus value={row} />}
                 <div className="truncate text-xs text-slate-500">
                   {[
