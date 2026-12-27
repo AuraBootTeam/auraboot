@@ -738,13 +738,17 @@ export const checkR5SharedDatasetPinsTheRevisionAnd: Scenario = async ({
     await tab.getByTestId('center-all').click();
     const hub = tab.getByTestId('analysis-center');
     await expect(hub.getByTestId('workspace-role')).toHaveText(/分析工作区|Analyst workspace/);
-    await hub.getByRole('searchbox').fill(code);
+    // The outgoing exploration also has a field search while the route changes.
+    const assets = hub.getByRole('searchbox', {
+      name: /搜索报表、看板|Search reports, dashboards/,
+    });
+    await assets.fill(code);
     const matches = hub.getByTestId('discovery');
     await expect(matches.getByRole('link')).toHaveCount(2);
     await matches.getByTestId('source-match-' + code).click();
     await expect(directory.getByRole('searchbox')).toHaveValue(code);
     await command(tab, /返回搜索结果|Back to search results/).click();
-    await expect(hub.getByRole('searchbox')).toHaveValue(code);
+    await expect(assets).toHaveValue(code);
     await matches.getByTestId('saved-match-' + code).click();
     await expect(tab.getByLabel('Top N', { exact: true })).toHaveValue('1');
     await command(tab, /运行分析|Run analysis/).click();

@@ -206,8 +206,22 @@ export function dispatch(
     if (signal.event === 'change') write(signal.source!, signal.value ?? '');
     else {
       queue.push(signal);
-      if (signal.event === 'dashboard' && panel.dashboard && !signal.region)
-        write(panel.dashboard.parameter, signal.value ?? '');
+      if (signal.event === 'dashboard' && panel.dashboard) {
+        const { parameter, group } = panel.dashboard;
+        const p = input.get(parameter);
+        if (!signal.region) write(parameter, signal.value ?? '');
+        else if (signal.region.group === group && p) {
+          // A brush carries its size as the event value. Only bind actual keys.
+          const keys = signal.region.keys;
+          const selected =
+            p.kind === 'text' && p.multiple
+              ? keys
+              : keys.length === 1 && valid(p, keys[0])
+                ? keys[0]
+                : '';
+          write(parameter, selected);
+        }
+      }
     }
     const seen = new Set<string>();
     while (queue.length) {

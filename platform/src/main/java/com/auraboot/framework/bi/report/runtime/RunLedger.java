@@ -95,7 +95,46 @@ where j.tenant_id=? and r.member_id=? and r.user_id=? and r.env_id=?
     }
 
     public List<View> history(String pid) {
-        return views("and r.report_pid=? order by j.created_at desc limit 50", pid);
+        // Check each execution once for the current actor. The history also contains
+        // retired runs whose encrypted input has already been erased.
+        var rows = views("and r.report_pid=? order by j.created_at desc limit 50", pid);
+        var visible = new HashMap<List<?>, Boolean>();
+        var result = new ArrayList<View>();
+        for (var v : rows) {
+            if (v.revoked() || !v.expiresAt().isAfter(Instant.now())) {
+                result.add(retired(v));
+            } else if (visible.computeIfAbsent(List.of(v.runId(), fileAccess(v)), ignored -> visible(v))) {
+                result.add(v);
+            }
+        }
+        return result;
+    }
+
+    private static View retired(View v) {
+        return new View(v.runId(), v.jobId(), v.pid(), v.revision(), "CANCELLED", "CANCELLED",
+                v.format(), 0, null, v.createdAt(), null, v.expiresAt(), null, null, null, null,
+                v.subscriptionId(), null, null, v.revoked(), null, null);
+    }
+
+    private static boolean fileAccess(View v) {
+        return v.subscriptionId() != null || !"view".equals(v.format());
+    }
+
+    private boolean visible(View v) {
+        try {
+            access(v, fileAccess(v));
+            return true;
+        } catch (Problem ex) {
+            if (ex.status == 403 || ex.status == 404 || ex.status == 409 || ex.status == 410) return false;
+            throw ex;
+        }
+    }
+
+    // Ownership suffices for internal scheduling, never for returning job metadata.
+    public View detail(UUID job) {
+        var v = status(job);
+        access(v, fileAccess(v));
+        return v;
     }
 
     public View status(UUID job) {
@@ -201,6 +240,11 @@ where tenant_id=? and id=? and state='FAILED' and failure='TRANSIENT' and fence=
 
     @Transactional
     public UUID submit(Command cmd, String token, boolean reuse) {
+        return submit(cmd, token, reuse, false);
+    }
+
+    @Transactional
+    public UUID submit(Command cmd, String token, boolean reuse, boolean opening) {
         var a = actor();
         long t = a.tenantId();
         lock(t);
@@ -230,17 +274,23 @@ where x.tenant_id=r.tenant_id and x.run_id=r.id and x.request_key=?))
         }
         String scope = admit(cmd, false);
         var input = security.capture(cmd, "view");
-        if (reuse) {
+        // A reader, an embed and a dashboard can open the same publication together.
+        // Only automatic opens opt into the short window. Explicit reruns stay fresh.
+        if (reuse || (opening && cmd.publication() != null)) {
             var previous =
                     views(
                             """
-and r.report_pid=? and r.fingerprint=? and r.scope_hash=? and j.format='view' and j.state='SUCCEEDED'
-and not r.revoked and r.expires_at>now() and r.sealed_at>now()-interval '60 seconds'
-order by r.sealed_at desc limit 1 for share of r
+and r.report_pid=? and r.fingerprint=? and r.scope_hash=? and j.format='view'
+and not r.revoked and r.expires_at>now() and j.subscription_id is null
+and ((? and j.state='SUCCEEDED' and r.sealed_at>now()-interval '60 seconds')
+  or (? and j.state in ('QUEUED','RUNNING','SUCCEEDED') and r.created_at>now()-interval '2 seconds'))
+order by r.created_at desc limit 1 for share of r
 """,
                             cmd.pid(),
                             fingerprint,
-                            scope);
+                            scope,
+                            reuse,
+                            cmd.publication() != null);
             if (!previous.isEmpty()) {
                 var sealed = previous.getFirst();
                 Envelope old = null;
@@ -550,7 +600,7 @@ values(?,?,?,?,?,?,?,?,?,?,?,now()+?*interval '1 hour')
 
     @Transactional
     public View cancel(UUID id, int fence) {
-        var v = status(id);
+        var v = detail(id);
         if ("CANCELLED".equals(v.state())) return v;
         cancelActive(v.runId(), id, fence, null);
         return status(id);
@@ -951,7 +1001,7 @@ order by tenant_id<=?,tenant_id,next_at,id limit 1 for update skip locked
     public record Attempt(int number, Instant startedAt, Instant endedAt, String outcome) {}
 
     public List<Attempt> attempts(UUID job) {
-        status(job);
+        detail(job);
         return db.query(
                 "select fence,started_at,ended_at,outcome from ab_report_attempt where tenant_id=?"
                         + " and job_id=? order by fence",
