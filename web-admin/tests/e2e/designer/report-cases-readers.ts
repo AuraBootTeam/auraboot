@@ -403,6 +403,10 @@ export const checkP1B01SharedRecipeThroughAgentD04: Scenario = async (
         .sort(),
     ).toEqual([['South', 272]]);
     await expect(chat.getByTestId('explore-result')).toContainText('455');
+    const axis = chat.getByTestId('axis-rows');
+    await expect(axis).toBeVisible();
+    // In the assistant rail, the axis needs room for a label and a removable field.
+    expect((await axis.boundingBox())!.width).toBeGreaterThan(180);
     const trial = page.waitForResponse((r) => r.url().endsWith('/report-definitions/trial'));
     await chat.getByRole('button', { name: /运行分析|Run analysis/ }).click();
     const pivot = (await (await trial).json()).data;

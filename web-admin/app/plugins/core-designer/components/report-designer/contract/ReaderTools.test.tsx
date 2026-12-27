@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, fireEvent, screen } from '@testing-library/react';
 import { businessRange, ReadingMode, SourceStatus } from './ReaderTools';
@@ -30,12 +31,17 @@ describe('Business reading', () => {
     const plan = {
       pages: [{ lines: [{ boxes: [{ ink: { text }, raw: 'private-source' }] }] }],
     } as unknown as Plan;
-    const view = render(
-      <ReadingMode plan={plan}>
-        <span>Paper</span>
-      </ReadingMode>,
-    );
+    function Reader({ run }: { run: string }) {
+      const [manual, pick] = useState<boolean>();
+      return (
+        <ReadingMode key={run} plan={plan} manual={manual} pick={pick}>
+          <span>Paper</span>
+        </ReadingMode>
+      );
+    }
+    const view = render(<Reader run="first" />);
     fireEvent.click(screen.getByText('Readable details'));
+    view.rerender(<Reader run="filtered" />);
     expect(screen.getByText(text)).toBeTruthy();
     expect(view.container.textContent).not.toContain('private-source');
     fireEvent.click(screen.getByText('Paper layout'));

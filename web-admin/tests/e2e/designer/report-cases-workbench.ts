@@ -471,6 +471,7 @@ export const checkE05CalendarLookupMobileAmountsAndScoped: Scenario = async (
   await center.getByRole('searchbox').fill(code, { timeout: 25000 });
   const asset = center.getByTestId('asset-report-' + pid);
   await expect(asset).toContainText(/未认证|Unverified/);
+  await center.getByRole('button', { name: /期间与认证|Period and certification/ }).click();
   await center.getByLabel(/业务月份|Business month/).fill(current);
   const trusted = center.getByRole('checkbox', { name: /仅已认证|Certified and current/ });
   await trusted.check();
@@ -672,6 +673,7 @@ export const checkF04FiscalPeriodAndMobileAmountLayout =
     const asset = center.getByTestId('asset-report-' + pid);
     await expect(asset).toContainText(/未认证|Unverified/);
 
+    await center.getByRole('button', { name: /期间与认证|Period and certification/ }).click();
     await center.getByLabel(/期间类型|Period type/).selectOption('fiscalQuarter');
     await center.getByLabel(/财年起始月|Fiscal start month/).selectOption('4');
     const date = center.getByLabel(/业务日期|Business date/);

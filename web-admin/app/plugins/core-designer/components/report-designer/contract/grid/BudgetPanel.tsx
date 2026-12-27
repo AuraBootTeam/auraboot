@@ -1,8 +1,15 @@
 import { useState } from 'react';
 import { useLabel, buttonClass as btn, inputClass as input } from './GridSetup';
 import type { Form } from './entry';
-export type Dispatch = { employees: string[]; due: string; dataset: string; field: string };
+export type Dispatch = {
+  employees: string[];
+  due: string;
+  dataset: string;
+  field: string;
+  controlTotal?: string;
+};
 export type Budget = Omit<Dispatch, 'employees'> & {
+  difference?: string;
   assigned: boolean;
   version: number;
   sealed: boolean;
@@ -27,6 +34,8 @@ export function BudgetPanel({
 }) {
   const t = useLabel();
   const [codes, setCodes] = useState(''),
+    [controlTotal, control] = useState(''),
+    [extension, extend] = useState(''),
     [due, setDue] = useState(''),
     [index, choose] = useState(0);
   const fields = Object.entries(form.fields).flatMap(([dataset, columns]) =>
@@ -77,14 +86,29 @@ export function BudgetPanel({
               ))}
             </select>
           </label>
+          <label>
+            {t('集团控制总额（可选）', 'Group control total (optional)')}{' '}
+            <input
+              className={input}
+              value={controlTotal}
+              onChange={(e) => control(e.target.value)}
+              inputMode="decimal"
+            />
+          </label>
           <button
             type="button"
             className={btn}
-            disabled={!metric || !employees.length || !due}
+            disabled={
+              !metric ||
+              !employees.length ||
+              !due ||
+              (!!controlTotal && !/^-?[0-9]{1,32}([.][0-9]{1,12})?$/.test(controlTotal))
+            }
             onClick={() =>
               send('DISPATCH', undefined, {
                 employees,
                 due,
+                controlTotal: controlTotal || undefined,
                 dataset: metric.dataset,
                 field: metric.field,
               })
@@ -124,6 +148,40 @@ export function BudgetPanel({
                   </tbody>
                 </table>
               </div>
+              {budget.controlTotal != null && (
+                <p data-testid="budget-control" className="break-all">
+                  {t('集团控制总额', 'Group control total')} {budget.controlTotal} ·{' '}
+                  {t('已入账差额', 'Posted difference')} {budget.difference}
+                </p>
+              )}
+              {!budget.sealed && total.posted < total.expected && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label>
+                    {t('延期至', 'Extend through')}{' '}
+                    <input
+                      className={input}
+                      type="date"
+                      value={extension}
+                      onChange={(e) => extend(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={btn}
+                    disabled={!extension || extension <= budget.due}
+                    onClick={() =>
+                      send('EXTEND', undefined, {
+                        due: extension,
+                        employees: [],
+                        dataset: budget.dataset,
+                        field: budget.field,
+                      })
+                    }
+                  >
+                    {labels.EXTEND}
+                  </button>
+                </div>
+              )}
               {budget.tasks.map((r, i) => (
                 <p key={i}>
                   {r.departments.join(' / ')} · {r.name} · {labels[r.state]} {r.amount}

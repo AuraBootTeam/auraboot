@@ -25,6 +25,7 @@ import { dashboardService } from '../../services/dashboardService';
 import { BusinessCatalog } from './BusinessCatalog';
 import { AnswerEvidence } from './AnswerEvidence';
 import { SharedQuestion } from './SharedQuestion';
+import { Segments } from './Segments';
 import { ExploreFields } from './ExploreFields';
 import { run, Results, recommendation } from './ExploreWidget';
 import { start, plan, dimensions, drill, block, type Plan, type Result } from './exploration';
@@ -235,13 +236,47 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
   const [p, update] = useState(initial),
     [draft, saveDraft] = useState<string>(),
     [result, show] = useState<Result>(),
-    [parent, back] = useState<Plan>(),
+    [parents, back] = useState<Plan[]>([]),
     [busy, lock] = useState(false),
     [note, message] = useState(''),
     [error, warn] = useState(''),
     [link, to] = useState('');
+  const parent = parents.at(-1);
   const selectedMetric = parent?.measures.find((m) => m.id === inspected) ?? parent?.measures[0];
+  const [past, remember] = useState<Plan[]>([]),
+    [future, redo] = useState<Plan[]>([]);
+  function restore(previous: boolean) {
+    const source = previous ? past : future;
+    const target = source.at(-1);
+    if (!target) return;
+    if (previous) {
+      remember(past.slice(0, -1));
+      redo([...future, p]);
+    } else {
+      redo(future.slice(0, -1));
+      remember([...past, p]);
+    }
+    update(target);
+    back([]);
+    show(undefined);
+    review(undefined);
+    saveDraft(undefined);
+    to('');
+    message('');
+    warn('');
+  }
   function set(next: Plan) {
+    if (
+      !next.top ||
+      dimensions(next).some((a) => next.ds.fields.find((f) => f.id === a)?.type !== 'string')
+    )
+      next = { ...next, remainder: undefined };
+    if (next.levels?.some((f) => dimensions(next).includes(f)))
+      next = { ...next, levels: next.levels.filter((f) => !dimensions(next).includes(f)) };
+    if (next !== p && JSON.stringify({ ...next, title: p.title }) !== JSON.stringify(p)) {
+      remember([...past.slice(-29), p]);
+      redo([]);
+    }
     if (
       (p.top || p.sort !== 'source') &&
       (next.top !== p.top || next.sort !== p.sort || next.rank !== p.rank)
@@ -309,11 +344,11 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
       to('/dashboards/view/' + encodeURIComponent(board.code));
     } else {
       const dsl = {
-          ...block(v),
+          ...block(v, !!v.remainder),
           readerView: {
             view: v.view,
-            sort: v.sort,
-            top: v.top,
+            sort: v.remainder ? 'source' : v.sort,
+            top: v.remainder ? 0 : v.top,
             rank: Math.max(
               0,
               v.measures.findIndex((m) => m.id === v.rank),
@@ -337,7 +372,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
   const source = p.ds.source,
     recommend = recommendation(p);
   return (
-    <fieldset className="min-w-0 space-y-4" disabled={busy}>
+    <fieldset className="@container min-w-0 space-y-4" disabled={busy}>
       <div className="flex flex-wrap items-center gap-3">
         <button className={btn} onClick={close}>
           {l('返回方案', 'Back to plans')}
@@ -358,7 +393,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
           <button
             className={btn}
             onClick={() => {
-              back(undefined);
+              back(parents.slice(0, -1));
               void execute(parent);
             }}
           >
@@ -385,7 +420,7 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
               to('');
             }}
             apply={(next, answer) => {
-              back(undefined);
+              back([]);
               set(next);
               show(answer);
             }}
@@ -403,7 +438,21 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
           </p>
         </div>
       )}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={btn} disabled={!past.length} onClick={() => restore(true)}>
+          {l('撤销分析操作', 'Undo analysis change')}
+        </button>
+        <button
+          type="button"
+          className={btn}
+          disabled={!future.length}
+          onClick={() => restore(false)}
+        >
+          {l('重做分析操作', 'Redo analysis change')}
+        </button>
+      </div>
       <ExploreFields key={parent ? 'detail' : 'summary'} p={p} change={change} />
+      <Segments p={p} change={change} />
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         <button
           disabled={!dimensions(p).length || !p.measures.length || !p.title.trim()}
@@ -541,11 +590,20 @@ function Workspace({ quick, drafting, editing, initial, close, save, exists }: P
             data={result}
             p={p}
             onDrill={
-              parent
+              parent && !p.levels?.length
                 ? undefined
                 : (g, measure) => {
+                    if (p.remainder && g.key.every((k) => k === p.remainder)) {
+                      warn(
+                        l(
+                          '取消合并其他并重新运行后可下钻。',
+                          'Turn off Other and run again to drill.',
+                        ),
+                      );
+                      return;
+                    }
                     inspect(measure ?? p.measures[0].id);
-                    back(p);
+                    back([...parents, p]);
                     void execute(drill(p, g));
                   }
             }

@@ -298,6 +298,8 @@ export interface DataSourceConfig {
   body?: string | Record<string, any>;
   autoFetch?: boolean; // Default: true
   pagination?: boolean;
+  /** Opt in a read-only list command when its page refreshes after an SSE gap. */
+  refreshOnReconnect?: boolean;
   /** Explicit placement of runtime pageNum/pageSize, without changing other request inputs. */
   paginationRequest?: PaginationRequestConfig;
   /** Defaults to optionList. Use raw to retain an API object's explicit paging or business metadata. */

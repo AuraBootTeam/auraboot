@@ -128,6 +128,16 @@ public class ReportPortalController {
         return result(portal.admin());
     }
 
+    public record Confirm(String token) {}
+
+    @PostMapping("/retention")
+    @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
+    public ResponseEntity<
+                    ApiResponse<com.auraboot.framework.bi.report.runtime.ReportRetention.Manifest>>
+            pruneReportFiles(@RequestBody Confirm input) {
+        return result(portal.prune(input.token()));
+    }
+
     @PostMapping("/admin")
     @RequirePermission(MetaPermission.REPORT_DEFINITION_MANAGE)
     public ResponseEntity<ApiResponse<Boolean>> change(@RequestBody ReportPortal.Change action) {

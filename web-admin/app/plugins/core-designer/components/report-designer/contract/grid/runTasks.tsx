@@ -1,11 +1,11 @@
 import { request } from '../../services/reportDesignerService';
 
 export type Attempt = { number: number; startedAt: string; endedAt?: string; outcome?: string };
-export function timings(job: Task, t: (zh: string, en: string) => string) {
+export function timings(job: Task, t: (zh: string, en: string) => string, inline = true) {
   return job.queueMs != null && job.processingMs != null ? (
     <span data-testid="export-timing">
-      {' '}
-      · {t('排队', 'Queued')} {job.queueMs} ms · {t('处理（含重试）', 'Processing incl. retries')}{' '}
+      {inline && ' · '}
+      {t('排队', 'Queued')} {job.queueMs} ms · {t('处理（含重试）', 'Processing incl. retries')}{' '}
       {job.processingMs} ms
     </span>
   ) : null;

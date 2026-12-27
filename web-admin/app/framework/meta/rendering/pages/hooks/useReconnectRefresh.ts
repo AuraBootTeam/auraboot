@@ -40,6 +40,21 @@ export function useReconnectRefresh(enabled: boolean, refresh: () => void) {
 export function reconnectQueryIds(sources: unknown, hidden: ReadonlySet<string>): string[] {
   if (!sources || typeof sources !== 'object') return [];
   return Object.entries(sources)
-    .filter(([id, source]) => !hidden.has(id) && source?.type === 'namedQuery')
+    .filter(([id, source]) => {
+      if (hidden.has(id) || !source) return false;
+      if (source.type === 'namedQuery') return true;
+      // A POST table must explicitly opt in as a read. Never replay arbitrary
+      // command URLs, interpolated handlers, or form submissions on reconnect.
+      return (
+        source.type === 'api' &&
+        source.refreshOnReconnect === true &&
+        source.method === 'post' &&
+        source.adaptor === 'commandTable' &&
+        source.params?.operationType === 'EXECUTE' &&
+        source.body == null &&
+        typeof source.endpoint === 'string' &&
+        /^\/api\/meta\/commands\/execute\/[a-z][a-z0-9_]*:list_[a-z0-9_]+$/.test(source.endpoint)
+      );
+    })
     .map(([id]) => id);
 }

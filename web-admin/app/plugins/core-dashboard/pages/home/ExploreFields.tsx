@@ -153,7 +153,7 @@ export function ExploreFields({ p, change }: Props) {
     set(undefined);
   };
   return (
-    <div className="grid gap-4 md:grid-cols-[17rem_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-[17rem_minmax(0,1fr)]">
       <aside className="space-y-3 rounded-xl bg-slate-50 p-3">
         <input
           type="search"

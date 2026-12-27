@@ -1,3 +1,4 @@
+import { FormulaReplace } from './FormulaReplace';
 import { useState, useMemo } from 'react';
 import { buttonClass as btn, inputClass as input, useLabel } from './grid/GridSetup';
 import { Coordinates } from './grid/coordinates';
@@ -10,12 +11,14 @@ export function BatchBindings({
   code,
   params,
   disabled,
+  locate,
   apply,
 }: {
   doc: ReportDocument;
   code: string;
   params?: string;
   disabled: boolean;
+  locate: (id: string) => void;
   apply: (d: ReportDocument) => void;
 }) {
   const t = useLabel();
@@ -98,6 +101,15 @@ export function BatchBindings({
         }}
       >
         <fieldset disabled={busy || disabled} className="space-y-2">
+          <FormulaReplace
+            locate={locate}
+            entries={[
+              ...formulas.map((c) => ({ id: 'cell' + c.id, cell: c.id, text: c.text })),
+              ...doc.measures.flatMap((m) =>
+                m.kind === 'derived' ? [{ id: 'expr' + m.id, text: formulaText(m.expr) }] : [],
+              ),
+            ]}
+          />
           {doc.measures.map((m) =>
             m.kind === 'aggregate' ? (
               <label key={m.id} className="flex flex-wrap items-center gap-2">

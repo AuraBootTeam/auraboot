@@ -173,3 +173,36 @@ it('shares draft, Block, grid and display semantics with the server', () => {
     expect(population.map((g) => g.values.sales)).toEqual(contract.values);
   }
 });
+
+it('round trips named groups, sets and remainder through both report modes', () => {
+  const v = plan({
+    ...example(),
+    top: 1,
+    remainder: 'Other',
+    buckets: [{ field: 'region', members: ['east', 'west'], label: 'Coast' }],
+  });
+  for (const mode of ['block', 'grid'] as const) {
+    const copy = reopen(propose(v, mode));
+    expect(copy.buckets).toEqual(v.buckets);
+    expect(copy.remainder).toBe('Other');
+    expect(grid(copy).analysisBuckets).toEqual(block(v, true).analysisBuckets);
+  }
+  const tail = { key: ['Other', 'Other'], values: { sales: 99 } };
+  expect(ranked(v, [tail, ...groups])).toEqual([groups[2], tail]);
+  expect(() => drill(v, tail)).toThrow();
+});
+it('intersects a drilled group with the active membership set and advances one level', () => {
+  const v = plan({
+    ...example(),
+    columns: [],
+    levels: ['status'],
+    buckets: [
+      { field: 'region', members: ['east', 'west'], label: 'Coast' },
+      { field: 'region', members: ['east'] },
+    ],
+  });
+  const detail = drill(v, { key: ['Coast'], values: { sales: 45 } });
+  expect(detail.rows).toEqual(['status']);
+  expect(detail.buckets).toEqual([{ field: 'region', members: ['east'] }]);
+  expect(() => plan({ ...v, buckets: [...v.buckets!, v.buckets![0]] })).toThrow();
+});

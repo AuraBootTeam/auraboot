@@ -3360,10 +3360,19 @@ for (const block of [false, true]) {
     await press('Enter');
     await expect(publication.locator(':scope > summary')).toBeFocused();
     const reader = publication.getByLabel(/可读角色编码|Reader role code/);
+    const audience = publication.getByLabel(/分享对象|Share with/);
     await expect(reader).toBeEnabled();
+    await press('Tab');
+    await expect(audience).toBeFocused();
     await press('Tab');
     await expect(reader).toBeFocused();
     await page.keyboard.insertText('*');
+    await expect(audience).toHaveValue('all');
+    await expect(reader).toHaveCount(0);
+    await press('Tab');
+    await expect(
+      publication.getByRole('button', { name: /模拟读者|Simulate reader/ }),
+    ).toBeFocused();
     await press('Tab');
     await expect(
       publication.getByRole('button', { name: /发布当前版本|Publish revision/ }),

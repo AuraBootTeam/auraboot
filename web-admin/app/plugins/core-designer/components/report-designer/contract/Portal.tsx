@@ -1,3 +1,4 @@
+import { RetentionBatch } from './DeliveryPolicy';
 import { GrantPicker } from './GrantPicker';
 import { useEffect, useRef, useState } from 'react';
 import { request } from '../services/reportDesignerService';
@@ -300,6 +301,7 @@ export function PortalAdmin() {
                 {t('待清除内容', 'Due for scrubbing')} {retention.due} ({retention.due_bytes} B) ·{' '}
                 {t('待删除运行记录', 'Due for deletion')} {retention.purge}
               </p>
+              <RetentionBatch dry={retention.dry_run} />
               <button
                 className="text-blue-700 underline"
                 type="button"
@@ -384,12 +386,17 @@ export function PortalAdmin() {
               <option value="all">{t('继承范围', 'Inherit audience')}</option>
               <option value="role">{t('角色', 'Role')}</option>
               <option value="department">{t('仅直属部门', 'Direct department only')}</option>
-              <option value="department_tree">{t('部门及下级', 'Department and descendants')}</option>
+              <option value="department_tree">
+                {t('部门及下级', 'Department and descendants')}
+              </option>
               <option value="user">{t('个人', 'User')}</option>
             </select>
             {rule.kind === 'department_tree' && (
               <p>
-                {t('包含所选部门及其全部在用下级部门。组织调整后，访问权限随之更新。', 'Includes the selected departments and active descendants. Access follows changes to the organization.')}
+                {t(
+                  '包含所选部门及其全部在用下级部门。组织调整后，访问权限随之更新。',
+                  'Includes the selected departments and active descendants. Access follows changes to the organization.',
+                )}
               </p>
             )}
             {rule.kind !== 'all' && (
